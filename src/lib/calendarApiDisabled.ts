@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { inEnglish } from "./said";
+
 const CALENDAR_API_ENABLE_URL =
   "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
 
@@ -14,7 +16,7 @@ export function calendarApiDisabled(error: string | null): { enableUrl: string }
   if (!error) return null;
   if (
     !/Google API this needs isn.t turned on|has not been used in project|accessNotConfigured/i.test(
-      error,
+      inEnglish(error),
     )
   ) {
     return null;

@@ -21,6 +21,7 @@
 // With `text` it is the table of text's Month: the same stream, set in the mono face and flat, with none
 // of the classes the looks dress the grid by.
 
+import { sayCommas } from "../../../kit/lib/words";
 import {
   startTransition,
   useCallback,
@@ -758,12 +759,12 @@ export function MonthView({
                               ? declinedName(
                                   spokenName(
                                     draft,
-                                    [
-                                      b.ev.all_day ? "" : formatClockIso(b.ev.start),
-                                      drawnTitle(b.ev),
-                                    ]
-                                      .filter(Boolean)
-                                      .join(", "),
+                                    sayCommas(
+                                      [
+                                        b.ev.all_day ? "" : formatClockIso(b.ev.start),
+                                        drawnTitle(b.ev),
+                                      ].filter(Boolean),
+                                    ),
                                   ),
                                   declined,
                                 )

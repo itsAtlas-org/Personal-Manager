@@ -299,12 +299,12 @@ pub fn init(app: &AppHandle) {
 
 /// The tray's menu, in PM's language.
 fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
-    let item = |id: &str, text: &str| {
-        MenuItem::with_id(app, id, say(text), true, None::<&str>).map_err(tauri_err)
+    let item = |id: &str, text: String| {
+        MenuItem::with_id(app, id, text, true, None::<&str>).map_err(tauri_err)
     };
-    let show = item("briefing", "Today's briefing")?;
-    let open = item("open", "Open PM")?;
-    let quit = item("quit", "Quit PM")?;
+    let show = item("briefing", say("Today's briefing"))?;
+    let open = item("open", say("Open PM"))?;
+    let quit = item("quit", say("Quit PM"))?;
     Menu::with_items(app, &[&show, &open, &quit]).map_err(tauri_err)
 }
 

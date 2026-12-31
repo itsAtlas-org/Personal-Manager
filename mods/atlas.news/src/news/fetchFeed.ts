@@ -14,6 +14,7 @@ import { parseFeed } from "./feeds";
 import { mergeStories } from "./library";
 import type { FeedCache } from "./stored";
 import { HOUR, MINUTE, type FeedStory, type Source, type Story } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 const ACCEPT =
   "application/atom+xml, application/rss+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.1";
@@ -45,16 +46,22 @@ function clock(at: number, now: number): string {
   const then = new Date(at);
   const time = formatClock(then);
   const today = then.toDateString() === new Date(now).toDateString();
-  return today ? time : `${time} on ${formatDateLocal(then)}`;
+  return today ? time : say("{time} on {then}", { time, then: formatDateLocal(then) });
 }
 
 /** What to say while a publisher's wait lasts. */
 export const waitText = (source: Source, until: number, now: number): string =>
-  `${source.name} asked News to wait. It can be read again after ${clock(until, now)}.`;
+  say("{name} asked News to wait. It can be read again after {until}.", {
+    name: source.name,
+    until: clock(until, now),
+  });
 
 /** What to say when News is opened soon after a failure: it doesn't ask again by itself yet. */
 export const failedText = (source: Source, until: number, now: number): string =>
-  `${source.name} couldn't be read. News tries again after ${clock(until, now)}.`;
+  say("{name} couldn't be read. News tries again after {until}.", {
+    name: source.name,
+    until: clock(until, now),
+  });
 
 /** The feed has not changed, so it still lists the stories that carry no date of their own. They are
  *  handed to the merge as listed again: dropped by age now, they would come back as new the next time
@@ -98,10 +105,15 @@ export async function fetchFeed(
       }
     }
     if (reply.status !== 200) {
-      return failed(`${source.name} answered with an error (${reply.status}).`);
+      return failed(
+        say("{name} answered with an error ({status}).", {
+          name: source.name,
+          status: reply.status,
+        }),
+      );
     }
     const got = parseFeed(source, reply.text, now);
-    if (!got) return failed(`${source.name} sent something News can't read.`);
+    if (!got) return failed(say("{name} sent something News can't read.", { name: source.name }));
     return {
       kind: "ok",
       cache: {
@@ -116,6 +128,6 @@ export async function fetchFeed(
   } catch (error) {
     if (isNotAllowed(error)) return { kind: "off" };
     if (error instanceof PmError) return failed(error.message, false);
-    return failed(`${source.name} sent something News can't read.`);
+    return failed(say("{name} sent something News can't read.", { name: source.name }));
   }
 }

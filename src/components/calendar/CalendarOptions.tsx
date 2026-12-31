@@ -24,11 +24,14 @@
 // from the checkbox, not from a label that flips. With Show events off the Event kinds switch has nothing to
 // act on, but it stays where it is, greyed, so the panel never moves under the pointer.
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
   DAY_COUNT_MAX,
   DAY_COUNT_MIN,
   RANGE_CHOICES,
+  RANGE_HOURS,
+  readSwipeDays,
+  writeSwipeDays,
   type AgendaMode,
   type CalendarRange,
   type CalendarViewMode,
@@ -51,6 +54,8 @@ import {
   type SegOption,
 } from "../ui";
 import { HoursFields } from "./RangeControl";
+import { SwipeDaysSelect } from "./SwipeDaysSelect";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface CalendarOptionsProps {
   view: CalendarViewMode;
@@ -86,21 +91,25 @@ export interface CalendarOptionsProps {
 }
 
 const AGENDA_OPTIONS: SegOption<AgendaMode>[] = [
-  { value: "runway", label: "Runway", title: "Your tasks in columns, from today on" },
-  { value: "list", label: "List", title: "Your events, day by day" },
+  { value: "runway", label: say("Runway"), title: say("Your tasks in columns, from today on") },
+  { value: "list", label: say("List"), title: say("Your events, day by day") },
 ];
 
 const DRAWN_OPTIONS: SegOption<"grid" | "text">[] = [
-  { value: "grid", label: "Grid", title: "The calendar as a grid, or a board of cards" },
-  { value: "text", label: "Text", title: "The same days as a compact table of text, to read only" },
+  { value: "grid", label: say("Grid"), title: say("The calendar as a grid, or a board of cards") },
+  {
+    value: "text",
+    label: say("Text"),
+    title: say("The same days as a compact table of text, to read only"),
+  },
 ];
 
 const KIND_OPTIONS: SegOption<EventKinds>[] = [
-  { value: "all", label: "All", title: "Every event" },
+  { value: "all", label: say("All"), title: say("Every event") },
   {
     value: "all-day",
-    label: "All-day",
-    title: "Only all-day events, and your tasks and milestones",
+    label: say("All-day"),
+    title: say("Only all-day events, and your tasks and milestones"),
   },
 ];
 
@@ -132,10 +141,14 @@ export function CalendarOptions(props: CalendarOptionsProps) {
     <Popover
       align="right"
       escapeClipping
-      ariaLabel="Options"
+      ariaLabel={say("Options")}
       trigger={({ open, toggle }) => (
         <Tooltip
-          label={out.words ? `Options · ${out.words}` : "Change what this view shows"}
+          label={
+            out.words
+              ? say("Options · {words}", { words: out.words })
+              : say("Change what this view shows")
+          }
           // Below, as Pop out and Refresh: the pop-out's bar is at the top edge, where above is off-screen.
           placement="below"
         >
@@ -146,7 +159,7 @@ export function CalendarOptions(props: CalendarOptionsProps) {
             aria-expanded={open}
             // Marked while its panel is open, so a reader can tell which control owns it.
             className="aria-expanded:bg-surface"
-            aria-label={out.words ? `Options, ${out.words}` : undefined}
+            aria-label={out.words ? say("Options, {words}", { words: out.words }) : undefined}
             data-help={grid ? "calendar-header" : "calendar-filters"}
             onClick={(e) => {
               // WebKit doesn't focus a button it is clicked on, and Escape gives focus back to
@@ -160,7 +173,7 @@ export function CalendarOptions(props: CalendarOptionsProps) {
           >
             {/* The marks are edged in --ink4, as the switch's chosen segment is: a pale accent alone is too faint on light. */}
             <span className="inline-flex items-center gap-1.5">
-              Options
+              {say("Options")}
               {out.count > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[0.625rem] font-semibold leading-none text-accent-ink shadow-[inset_0_0_0_1px_var(--ink4)]">
                   {out.count}
@@ -184,22 +197,23 @@ export function CalendarOptions(props: CalendarOptionsProps) {
           className="flex flex-col gap-0.5 p-1"
           onKeyDown={(e) => outOfPanel(e, panelRef.current, triggerRef.current, close)}
         >
-          <Row label="Show as" help="calendar-header">
+          <Row label={say("Show as")} help="calendar-header">
             <SegmentedControl
-              ariaLabel="Show the calendar as"
+              ariaLabel={say("Show the calendar as")}
               options={DRAWN_OPTIONS}
               value={textTable ? "text" : "grid"}
               onChange={(v) => props.onTextTableChange(v === "text")}
             />
           </Row>
           {view === "day" && <DaysRow {...props} />}
+          {grid && <StepRow />}
           {hours && <HoursRows {...props} />}
           {agenda && (
             // It changes how this one view lays out, so it sits with what else does and nowhere else
             // (one control, one home).
-            <Row label="Layout" help="calendar-runway">
+            <Row label={say("Layout")} help="calendar-runway">
               <SegmentedControl
-                ariaLabel="Agenda layout"
+                ariaLabel={say("Agenda layout")}
                 options={AGENDA_OPTIONS}
                 value={agendaMode}
                 onChange={props.onAgendaModeChange}
@@ -209,9 +223,9 @@ export function CalendarOptions(props: CalendarOptionsProps) {
           {!grid && (
             // Never Week or Day: a hidden timed event would leave the hour grid empty where you create
             // and drag. It thins what KIND of event shows; which calendars show is the sidebar's list.
-            <Row label="Event kinds" help="calendar-filters">
+            <Row label={say("Event kinds")} help="calendar-filters">
               <SegmentedControl
-                ariaLabel="Which events"
+                ariaLabel={say("Which events")}
                 options={KIND_OPTIONS}
                 value={eventKinds}
                 onChange={props.onEventKindsChange}
@@ -222,21 +236,23 @@ export function CalendarOptions(props: CalendarOptionsProps) {
           {agenda && <div className="mx-2 my-1 border-t border-rule" />}
           {runway && (
             <Tick
-              label="Show events"
+              label={say("Show events")}
               checked={showEvents}
               onToggle={props.onToggleEvents}
-              title="Each day's events and pinboard entries, at the top of its column"
+              title={say("Each day's events and pinboard entries, at the top of its column")}
               help="calendar-runway"
             />
           )}
           {agenda && (
             <Tick
-              label="Show done"
+              label={say("Show done")}
               checked={!hideDone}
               onToggle={props.onToggleHideDone}
-              title="The tasks you've finished, the milestones that are met and the events that have ended. Late and open work always shows."
+              title={say(
+                "The tasks you've finished, the milestones that are met and the events that have ended. Late and open work always shows.",
+              )}
               help="calendar-filters"
-              note={out.count > 0 ? `${out.count} hidden` : undefined}
+              note={out.count > 0 ? say("{count} hidden", { count: out.count }) : undefined}
             />
           )}
         </div>
@@ -296,7 +312,7 @@ function DaysRow({ dayCount, onDayCountChange }: CalendarOptionsProps) {
       className="flex items-center justify-between gap-6 px-2 py-1 text-xs text-ink2"
       data-help="calendar-header"
     >
-      Days shown
+      {say("Days shown")}
       <Select
         bar
         value={String(dayCount)}
@@ -315,6 +331,32 @@ function DaysRow({ dayCount, onDayCountChange }: CalendarOptionsProps) {
   );
 }
 
+/** Day and Week: how far one sideways swipe goes, and ← and → with it. The one setting, also in
+ *  Settings → General; it's read each time the panel opens, since Settings can change it over a
+ *  calendar that stays mounted, and the calendar reads it at each step. */
+function StepRow() {
+  const id = useId();
+  const [step, setStep] = useState(readSwipeDays);
+  return (
+    <label
+      htmlFor={id}
+      className="flex items-center justify-between gap-6 whitespace-nowrap px-2 py-1 text-xs text-ink2"
+      data-help="settings-calendar-swipe-days"
+    >
+      {say("← → and side scroll move")}
+      <SwipeDaysSelect
+        id={id}
+        bar
+        value={step}
+        onChange={(d) => {
+          setStep(d);
+          writeSwipeDays(d);
+        }}
+      />
+    </label>
+  );
+}
+
 /** The grid's hours: which range it frames, and, folded under it, when that range starts and ends.
  *  24h is the whole day, so it has nothing to set. */
 function HoursRows({
@@ -328,9 +370,9 @@ function HoursRows({
   const [setting, setSetting] = useState(false);
   return (
     <div data-help="calendar-header">
-      <Row label="Hours" help="calendar-header">
+      <Row label={say("Hours")} help="calendar-header">
         <SegmentedControl
-          ariaLabel="Time-grid hours"
+          ariaLabel={say("Time-grid hours")}
           options={HOURS_OPTIONS}
           value={range}
           onChange={onRangeChange}
@@ -344,13 +386,15 @@ function HoursRows({
             onClick={() => setSetting((v) => !v)}
             className="flex min-h-[var(--tap-min,24px)] w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left text-xs text-ink2 hover:bg-surface hover:text-ink"
           >
-            Set the hours…
-            <span className={cn("text-ink3 transition", setting && "rotate-180")}>
-              <ChevronDownIcon />
-            </span>
+            {sayWith("Set the hours…<span><chevrondownicon/></span>", {
+              span: (c) => (
+                <span className={cn("text-ink3 transition", setting && "rotate-180")}>{c}</span>
+              ),
+              chevrondownicon: <ChevronDownIcon />,
+            })}
           </button>
           {setting && (
-            <div role="group" aria-label={`${range} hours`} className="px-2 pb-1 pt-1.5">
+            <div role="group" aria-label={RANGE_HOURS[range]} className="px-2 pb-1 pt-1.5">
               <HoursFields
                 effective={resolveRangeBounds(range, customBounds, coords, cursor)}
                 isCustom={!!customBounds[range]}

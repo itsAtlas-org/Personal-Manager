@@ -54,8 +54,8 @@ fn settle(speech: &Speech) {
 impl Heard {
     pub fn saying(text: &str) -> Self {
         Self {
-            done: vec![],
             text: text.into(),
+            ..Self::default()
         }
     }
 }
@@ -64,8 +64,8 @@ impl Passage {
     pub fn of(text: &str) -> Self {
         Self {
             text: text.into(),
-            start: 0.0,
             end: 1.0,
+            ..Self::default()
         }
     }
 }
@@ -175,8 +175,10 @@ fn an_engine_that_cannot_be_set_up_says_why_and_a_second_press_is_refused_meanwh
     // The folder with the engine's own files isn't there.
     speech.install(id).unwrap();
     settle(&speech);
-    let why = speech.status().trouble.unwrap();
+    let shown = speech.status();
+    let why = shown.trouble.unwrap();
     assert!(why.contains("sidecar"), "{why}");
+    assert_eq!(shown.trouble_with, Some(id.as_str()));
     // The next one begins with a clean slate.
     speech.remove(id).unwrap();
     settle(&speech);
@@ -191,12 +193,12 @@ fn removing_the_last_model_takes_the_engine_with_it() {
     std::fs::create_dir_all(part.join("test_wavs")).unwrap();
     std::fs::write(part.join("tokens.txt"), b"abc").unwrap();
     std::fs::create_dir_all(speech.dir().join("venv")).unwrap();
-    assert_eq!(speech.status().models[0].here, 3);
+    assert_eq!(speech.status().models[0].weights.here, 3);
     speech.choose_language("fr-FR").unwrap();
     speech.remove(&model.id).unwrap();
     settle(&speech);
     let shown = speech.status();
-    assert_eq!((shown.models[0].here, shown.trouble), (0, None));
+    assert_eq!((shown.models[0].weights.here, shown.trouble), (0, None));
     assert!(!speech.dir().exists());
     assert_eq!(shown.language, "fr-FR", "what was chosen stays");
 }
@@ -257,7 +259,8 @@ fn only_a_try_of_the_chosen_model_is_shown() {
 
 /// The real engine on this computer, from the install to the sandbox. `#[ignore]` because it installs the
 /// speech engine's packages. With `PM_SPEECH_SMOKE_MODEL=1` it also downloads the model (680 MB) unless the
-/// folder has it, and tries it, as the button in Settings does:
+/// folder has it, and tries it, as the button in Settings does. `PM_SPEECH_SMOKE_ID` names another model of
+/// the list than the first:
 ///   PM_SPEECH_SMOKE_DATA=/some/empty/folder cargo test --manifest-path src-tauri/Cargo.toml --lib \
 ///     the_real_engine -- --ignored --nocapture
 #[test]
@@ -297,8 +300,11 @@ fn the_real_engine_installs_runs_confined_and_keeps_to_itself() {
         }
         speech.status().trouble
     };
+    if let Ok(id) = std::env::var("PM_SPEECH_SMOKE_ID") {
+        speech.choose_model(&id).unwrap();
+    }
     let install = || {
-        speech.install(&catalogue::first().id).unwrap();
+        speech.install(&speech.model().id).unwrap();
         watch("install")
     };
     let mut trouble = install();

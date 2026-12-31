@@ -21,9 +21,11 @@ import { Button, Callout, Dialog, Input, useFieldA11y } from "../ui";
 import { EngineNote } from "./EngineNote";
 import { IntoView } from "./IntoView";
 import { useProjectPlace } from "./useProjectPlace";
+import { say } from "../../kit/lib/words";
 
 /** "Notes (copy)", or the title alone where that would be too long. */
-const copyTitle = (title: string) => (nameTooLong(`${title} (copy)`) ? title : `${title} (copy)`);
+const copyTitle = (title: string) =>
+  nameTooLong(say("{title} (copy)", { title })) ? title : say("{title} (copy)", { title });
 
 interface Props {
   session: DocumentSession;
@@ -46,10 +48,12 @@ export function SaveAsDialog({ session, onClose }: Props) {
   const unsorted = isUnsorted(name);
   const { projects, note } = useProjectPlace(project);
   const place = !unsorted
-    ? (note ?? "Empty it to leave the document Unsorted.")
+    ? (note ?? say("Empty it to leave the document Unsorted."))
     : readReviewAiEnabled()
-      ? "Empty means Unsorted: it goes to Review, where PM suggests a project."
-      : "Empty means Unsorted: it waits in Review for you to file it.";
+      ? say(
+          "Empty means Unsorted: it waits under To review in Documents, where PM suggests a project.",
+        )
+      : say("Empty means Unsorted: it waits under To review in Documents for you to file it.");
 
   const titleField = useFieldA11y({
     error: titleOver ? TITLE_TOO_LONG : undefined,
@@ -89,13 +93,13 @@ export function SaveAsDialog({ session, onClose }: Props) {
     <Dialog
       open
       onClose={busy ? () => {} : onClose}
-      title="Save as a new document"
+      title={say("Save as a new document")}
       helpId="document-editor-save"
       widthClassName="max-w-md"
       footer={
         <>
           <Button variant="tertiary" onClick={onClose} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           {/* `aria-disabled` while it works, so the press doesn't lose its focus. */}
           <Button
@@ -105,7 +109,7 @@ export function SaveAsDialog({ session, onClose }: Props) {
             aria-disabled={busy || undefined}
             disabled={tooLong}
           >
-            {busy ? "Saving…" : "Save"}
+            {busy ? say("Saving…") : say("Save")}
           </Button>
         </>
       }
@@ -119,7 +123,7 @@ export function SaveAsDialog({ session, onClose }: Props) {
       >
         <div className="flex flex-col gap-1">
           <label {...titleField.labelProps} className="text-sm text-ink2">
-            Title
+            {say("Title")}
           </label>
           <Input
             {...titleField.controlProps}
@@ -137,14 +141,14 @@ export function SaveAsDialog({ session, onClose }: Props) {
         </div>
         <div className="flex flex-col gap-1">
           <label {...projectField.labelProps} className="text-sm text-ink2">
-            Project
+            {say("Project")}
           </label>
           <Input
             {...projectField.controlProps}
             list={listId}
             value={project}
             readOnly={busy}
-            placeholder="Unsorted"
+            placeholder={say("Unsorted")}
             onChange={(e) => setProject(e.target.value)}
           />
           <datalist id={listId}>

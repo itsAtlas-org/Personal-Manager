@@ -24,6 +24,7 @@
 // address.
 
 import type { Document } from "./types";
+import { say } from "../kit/lib/words";
 
 /**
  * A short provenance label — "Google Drive · you@example.com", "Google Drive · shared with you" —
@@ -35,8 +36,8 @@ export function sourceLabel(doc: Pick<Document, "source_id">): string | null {
 
   const drive = id.startsWith("gdrive:") ? id.slice("gdrive:".length) : null;
   if (drive !== null) {
-    if (drive.startsWith("swm:")) return "Google Drive · shared with you";
-    if (drive.startsWith("sd:")) return "Google Drive · a shared drive";
+    if (drive.startsWith("swm:")) return say("Google Drive · shared with you");
+    if (drive.startsWith("sd:")) return say("Google Drive · a shared drive");
     const email = drive.split(":")[0];
     return email ? `Google Drive · ${email}` : "Google Drive";
   }
@@ -47,7 +48,7 @@ export function sourceLabel(doc: Pick<Document, "source_id">): string | null {
     return email ? `OneDrive · ${email}` : "OneDrive";
   }
 
-  if (id.startsWith("local:")) return "This device";
+  if (id.startsWith("local:")) return say("This device");
   return null;
 }
 
@@ -129,12 +130,12 @@ export function documentBreadcrumb(
     const rest = id.slice("gdrive:".length);
     // Shared-with-me has no root of its own to climb to, so PM names the collection. An account's
     // own Drive and a shared drive both already start at a real folder Drive named.
-    if (rest.startsWith("swm:")) return ["Shared with you", ...trail];
+    if (rest.startsWith("swm:")) return [say("Shared with you"), ...trail];
     return trail;
   }
   // A tracked folder's trail is relative to the root you picked, so it needs saying whose folders
   // these are — and a file sitting directly in that root still deserves the one crumb.
-  if (id.startsWith("local:")) return ["This device", ...trail];
+  if (id.startsWith("local:")) return [say("This device"), ...trail];
   if (id.startsWith("onedrive:")) return trail.length > 0 ? ["OneDrive", ...trail] : [];
   return trail;
 }
@@ -192,12 +193,12 @@ export function sourceRank(doc: Pick<Document, "source_id" | "source_state">): n
  *  bug. `SourceBadge` beside the title says the same thing in its own words; this is the sortable,
  *  scannable form of it. */
 export function sourceSummary(doc: Pick<Document, "source_id" | "source_state">): string {
-  const origin = sourceLabel(doc) ?? "In your vault";
+  const origin = sourceLabel(doc) ?? say("In your vault");
   switch (doc.source_state) {
     case "source_missing":
-      return `${origin} · not there any more`;
+      return say("{origin} · not there any more", { origin });
     case "unreachable":
-      return `${origin} · can’t reach it`;
+      return say("{origin} · can’t reach it", { origin });
     default:
       return origin;
   }

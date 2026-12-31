@@ -35,6 +35,7 @@ import {
   Popover,
   ProjectChip,
   SegmentedControl,
+  SplitButton,
   Select,
   StackChip,
   TaskDataProvider,
@@ -195,6 +196,16 @@ const COMPONENTS: Record<string, [ReactElement, string | RegExp]> = {
       confirm body
     </ConfirmDialog>,
     "confirm body",
+  ],
+  SplitButton: [
+    <SplitButton
+      key="s"
+      label="Add"
+      menuLabel="More to add"
+      main={{ label: "Note", tip: "New note", onClick: () => {} }}
+      rows={[{ id: "a", label: "New folder", onSelect: () => {} }]}
+    />,
+    "Note",
   ],
   Tooltip: [
     <Tooltip key="t" label="tip">

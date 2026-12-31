@@ -1314,7 +1314,7 @@ pub fn register_pointer(
                 },
             )?;
             // Not an arrival. The user has seen this document; it has simply turned out to live in
-            // one more place, which is not news the Review queue should re-open.
+            // one more place, which is not news the review queue should re-open.
             return Ok(Registered {
                 document: ingest::load_document(&conn, existing)?,
                 created: false,

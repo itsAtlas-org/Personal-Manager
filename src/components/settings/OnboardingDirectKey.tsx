@@ -21,6 +21,7 @@ import type { UseDirectProviders } from "../../lib/useDirectProviders";
 import { useRoutes } from "../../lib/useRoutes";
 import { SectionLabel } from "../ui";
 import { DirectProviderCard } from "./DirectProviderCard";
+import { say } from "../../kit/lib/words";
 
 const ROLES: RoleName[] = ["chat", "background"];
 
@@ -115,7 +116,7 @@ export function OnboardingDirectKey({
     from: DirectProvidersState | null,
   ): string {
     const model = from && providerView(from, provider)?.roles[role].model;
-    if (!model) throw new Error("PM has no model for that provider.");
+    if (!model) throw new Error(say("PM has no model for that provider."));
     return model;
   }
 
@@ -144,10 +145,12 @@ export function OnboardingDirectKey({
 
   return (
     <div className="pt-3">
-      <SectionLabel>Your own key (optional)</SectionLabel>
+      <SectionLabel>{say("Your own key (optional)")}</SectionLabel>
       <p className="mt-1 text-sm text-ink3">
-        Rather not use OpenRouter? Use your own {orList(directNames())} key. It's off unless you
-        turn it on, and it isn't zero data retention.
+        {say(
+          "Rather not use OpenRouter? Use your own {orList} key. It's off unless you turn it on, and it isn't zero data retention.",
+          { orList: orList(directNames()) },
+        )}
       </p>
       <div className="mt-3 space-y-3">
         {state.providers.map((view) => {
@@ -164,7 +167,9 @@ export function OnboardingDirectKey({
                 onKeySaved={(_r, next) => void adopt(view.provider, next)}
               />
               {saved && view.key === "present" && (
-                <p className="text-xs font-medium text-st-track">✓ Saved to your keychain.</p>
+                <p className="text-xs font-medium text-st-track">
+                  {say("✓ Saved to your keychain.")}
+                </p>
               )}
             </div>
           );

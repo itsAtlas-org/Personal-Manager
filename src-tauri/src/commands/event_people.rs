@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Who is coming to a calendar event, and when PM reminds of it: thin commands over `crate::event_kept`
-//! (what is kept) and `crate::people::on_events` (the names). Not calendar writes (I-22): nobody is invited
-//! and nothing leaves PM, so any event has them, a read-only one too, with editing on or off.
+//! Who is coming to a calendar event, who was at one PM recorded, and when PM reminds of it: thin commands
+//! over `crate::event_kept` (what is kept), `crate::people::on_events` and `crate::people::at_meeting` (the
+//! names). Not calendar writes (I-22): nobody is invited and nothing leaves PM, so any event has them, a
+//! read-only one too, with editing on or off.
 //!
 //! All of them for the main window and the pop-out Calendar, which shows the same event. Not model-path code:
 //! what they answer names the user's contacts.
 
+use chrono::Duration;
 use tauri::{AppHandle, Manager, State, Window};
 
 use super::shared::{require_people_window, resolve_zone};
@@ -15,9 +17,15 @@ use crate::blocking::spawn_blocking_result;
 use crate::error::Result;
 use crate::event_kept;
 use crate::event_projects::Reach;
+use crate::ingest::load_document;
+use crate::people::at_meeting::{self, AtMeeting};
 use crate::people::expected::{self, Expected, Meeting};
 use crate::people::on_events::{self, DueReminder, EventKept};
+use crate::speech::minutes;
 use crate::{clock, AppState};
+
+/// No recording is longer, in seconds (`speech::recorder`).
+const LONGEST: f64 = 8.0 * 3600.0;
 
 /// Who is coming to the event in the open panel, and its reminder.
 #[tauri::command]
@@ -44,6 +52,30 @@ pub async fn expected_guests(
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         expected::expected(&conn, &meeting, chrono::Utc::now())
+    })
+    .await
+}
+
+/// Who was at the meeting `document` was made from, which lasted `seconds`, as far as the calendar knows:
+/// for giving its speakers their names. `None` when it knows nothing. Off the main thread: it may look at
+/// every calendar there is.
+#[tauri::command]
+pub async fn people_at_meeting(
+    window: Window,
+    app: AppHandle,
+    document: i64,
+    seconds: f64,
+) -> Result<Option<AtMeeting>> {
+    require_people_window(&window)?;
+    spawn_blocking_result("who was at a meeting", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let made_from = load_document(&conn, document)?.source_id;
+        let Some(began) = made_from.as_deref().and_then(minutes::began) else {
+            return Ok(None);
+        };
+        let lasted = Duration::seconds(seconds.clamp(0.0, LONGEST) as i64);
+        at_meeting::of_recording(&conn, began, began + lasted)
     })
     .await
 }

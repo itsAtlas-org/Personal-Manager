@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/core";
+import { emit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
+import { said, saidIn } from "./said";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AccountLeft,
+  AccountService,
+  LinkedEverything,
   AssistantAppTalk,
   AssistantChange,
   EventChange,
@@ -64,6 +68,7 @@ import type {
   MailToFile,
   MailServerFound,
   Meeting,
+  MeetingPill,
   OpenedMail,
 } from "./types";
 import type {
@@ -272,6 +277,7 @@ import type {
   PeopleCountry,
   PeopleGuestMatch,
   ExpectedGuest,
+  AtMeeting,
   MeetingToFill,
   PersonRef,
   TimelineCursor,
@@ -311,6 +317,7 @@ import type {
   SignInPage,
   SizedVault,
   StoredWhere,
+  FiledDocument,
   ReviewDecision,
   RetagEvent,
   RetagScope,
@@ -432,7 +439,7 @@ const ASKED_ON_A_TIMER = new Set([
 const askedAlready = new Map<string, Promise<unknown>>();
 
 /** The one invoke used by every wrapper below: passes results and string rejections
- *  through untouched, and normalizes the single structured rejection shape into a
+ *  through (what Rust says in them in PM's language: lib/said.ts), and normalizes the single structured rejection shape into a
  *  `VaultError` — so no caller can ever see `[object Object]`, and no vault-path command
  *  can be missed by a per-wrapper list.
  *
@@ -459,13 +466,25 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return send<T>(cmd, args);
 }
 
+/** Events and a call's progress carry Rust's words too. */
+const listen = <T>(name: string, handler: (event: Event<T>) => void): Promise<UnlistenFn> =>
+  tauriListen<T>(name, (event) => handler({ ...event, payload: saidIn(name, event.payload) }));
+
+function channelTo<T>(cmd: string, onMessage: (message: T) => void): TauriChannel<T> {
+  const channel = new TauriChannel<T>();
+  channel.onmessage = (message) => onMessage(saidIn(cmd, message));
+  return channel;
+}
+
 async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
     const out = await tauriInvoke<T>(cmd, args);
     if (isSettingWrite(cmd)) announceSettingSaved();
-    return out;
+    // A mod's call answers with what the mod asked for, which is nobody's to change; ModFrame says its errors.
+    return cmd === "mod_call" ? out : saidIn(cmd, out);
   } catch (e) {
-    throw isVaultFaultShaped(e) ? new VaultError(e) : e;
+    if (isVaultFaultShaped(e)) throw new VaultError({ ...e, message: said(e.message) });
+    throw typeof e === "string" ? said(e) : e;
   }
 }
 
@@ -691,6 +710,10 @@ export const followTimeZone = (device: string) =>
  *  with the webview's own to tell when only a restart will catch PM up with a change. */
 export const osTimeZone = () => invoke<string | null>("os_time_zone");
 
+/** The region format this computer is set to, as a language tag ("en-GB"), or null when it names none.
+ *  `lib/regionFormat.ts` is its one reader. */
+export const osRegionFormat = () => invoke<string | null>("os_region_format");
+
 /** Whether this computer has opted in to the travel check's location read, in this vault (a
  *  per-device record only Rust reads; the toggle is never the authority). */
 export const getTravelLocation = () => invoke<boolean>("get_travel_location");
@@ -855,7 +878,7 @@ export const scorePassphrase = (passphrase: string) =>
  *  a silently-downgraded encryption policy that PM forced back on, or a failed integrity check. Also when
  *  another account asks for a shared vault with a PM that is too old to open it. */
 export const onVaultMetaWarning = (handler: (message: string) => void): Promise<UnlistenFn> =>
-  listen<string>("vault://meta-warning", (e) => handler(e.payload));
+  listen<string>("vault://meta-warning", (e) => handler(said(e.payload)));
 
 /** Forget this profile's cached passphrase key, so it's asked for again next launch.
  *  Does not lock the current session. */
@@ -1069,8 +1092,7 @@ export function sendMessage(
    *  Brave; with "auto", PM decides. The backend checks the key and the settings again. */
   webSearch: WebChoice = "off",
 ): Promise<void> {
-  const channel = new Channel<ChatEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<ChatEvent>("send_message", onEvent);
   return invoke<void>("send_message", {
     conversationId,
     content,
@@ -1163,7 +1185,7 @@ export const saveDocumentText = (
 ) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
- *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
+ *  tags and importance). An empty `project` leaves it Unsorted, where PM proposes a filing. An empty
  *  `title` is taken from the text's first line. */
 export const createDocument = (
   title: string,
@@ -1195,8 +1217,7 @@ export function ingestPaths(
   onEvent: (event: IngestEvent) => void,
   copyPhotosToVault = false,
 ): Promise<void> {
-  const channel = new Channel<IngestEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<IngestEvent>("ingest_paths", onEvent);
   return invoke<void>("ingest_paths", { paths, copyPhotosToVault, onEvent: channel });
 }
 
@@ -1306,7 +1327,7 @@ export const reviewQueue = () => invoke<Document[]>("review_queue");
 /** Just the review-queue length for the sidebar badge (F-47) — avoids materialising the whole queue. */
 export const reviewQueueCount = () => invoke<number>("review_queue_count");
 
-/** The AI proposals persisted for documents still in the review queue. The Review tab hydrates its
+/** The AI proposals persisted for documents still in the review queue. Documents hydrates its
  *  in-memory cache from this on load, so re-opening the app repaints proposals the model already
  *  produced instead of re-billing for them. */
 export const cachedProposals = () =>
@@ -1318,14 +1339,18 @@ export function proposeMetadata(
   onEvent: (event: ReviewEvent) => void,
   documentIds?: number[],
 ): Promise<void> {
-  const channel = new Channel<ReviewEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<ReviewEvent>("propose_metadata", onEvent);
   return invoke<void>("propose_metadata", { documentIds: documentIds ?? null, onEvent: channel });
 }
 
-/** Confirm a review pass — writes the metadata and logs every correction. */
+/** Confirm a review pass — writes the metadata and logs every correction. Answers with what
+ *  `undoReview` needs to take it back. */
 export const commitReview = (decisions: ReviewDecision[]) =>
-  invoke<void>("commit_review", { decisions });
+  invoke<FiledDocument[]>("commit_review", { decisions });
+
+/** Take an approval back: the documents wait again as they did. Answers with the ones that do; one that
+ *  was changed since is left as it is. */
+export const undoReview = (filed: FiledDocument[]) => invoke<number[]>("undo_review", { filed });
 
 // --- Whole-library re-tag (#580) ---
 
@@ -1509,8 +1534,7 @@ export function proposeProjectMetadata(
   onEvent: (event: ProjectProposalEvent) => void,
   names?: string[],
 ): Promise<void> {
-  const channel = new Channel<ProjectProposalEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<ProjectProposalEvent>("propose_project_metadata", onEvent);
   return invoke<void>("propose_project_metadata", { names: names ?? null, onEvent: channel });
 }
 
@@ -1828,6 +1852,11 @@ export const peopleGuestMatches = (query: string, limit: number) =>
 export const expectedGuests = (meeting: MeetingToFill) =>
   invoke<ExpectedGuest[]>("expected_guests", { meeting });
 
+/** Who was at the meeting a document was made from, which lasted `seconds`, as far as the calendar knows.
+ *  Null when it knows nothing. For the user's own eyes. */
+export const peopleAtMeeting = (document: number, seconds: number) =>
+  invoke<AtMeeting | null>("people_at_meeting", { document, seconds });
+
 /** The text an address's parts make, the way its country writes it (Rust composes it: the page never
  *  writes an address). Reads and writes nothing. */
 export const composeAddress = (parts: Record<string, string>) =>
@@ -2112,6 +2141,22 @@ export const turnOnIcloudMail = (appleId: string, address: string | null) =>
 export const removeIcloudMail = (appleId: string) =>
   invoke<AppleRelease>("remove_icloud_mail", { appleId });
 
+/** Link several things of a Google account with one sign-in in the browser, each with the right to change
+ *  things there. `email` names an account PM knows, so signing in as another is refused; a Client ID and
+ *  secret sign in through that account's own project. One that can't be linked leaves the others linked.
+ *  Follow with `syncCalendar` for the events. */
+export const linkGoogleEverything = (
+  services: AccountService[],
+  o: { email?: string; clientId?: string; clientSecret?: string } = {},
+) => invoke<LinkedEverything>("link_google_everything", { services, ...o });
+
+/** The same for a Microsoft account. */
+export const linkMicrosoftEverything = (services: AccountService[], email?: string) =>
+  invoke<LinkedEverything>("link_microsoft_everything", { services, email });
+
+/** The Google and Microsoft accounts that don't let PM do everything yet. No network. */
+export const accountsNotEverything = () => invoke<AccountLeft[]>("accounts_not_everything");
+
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
  *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
@@ -2165,6 +2210,8 @@ export const listMail = (wanted: {
   scope: MailScope;
   words?: string;
   unread_only?: boolean;
+  /** The mails of one conversation in one row. */
+  stacked?: boolean;
   after?: MailAfter | null;
 }) => invoke<MailPage>("list_mail", { wanted });
 
@@ -2198,9 +2245,9 @@ export const putMailWaiting = (id: number, waiting: boolean) =>
 /** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
 export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
 
-/** Put a tag on a mail, or take it off. */
-export const putMailTag = (id: number, tag: number, on: boolean) =>
-  invoke<void>("put_mail_tag", { id, tag, on });
+/** Put a tag on mails, or take it off. */
+export const putMailTag = (ids: number[], tag: number, on: boolean) =>
+  invoke<void>("put_mail_tag", { ids, tag, on });
 
 export const renameMailTag = (tag: number, name: string) =>
   invoke<void>("rename_mail_tag", { tag, name });
@@ -2227,8 +2274,8 @@ export const leaveMailPile = (sourceId: string, who: string, left: boolean) =>
 /** The person says yes to a pile: PM moves it from now on, in parts, also after it was closed. */
 export const moveMailPile = (yes: MailPileYes) => invoke<void>("move_mail_pile", { yes });
 
-export const sayToMailMove = (id: number, say: "stop" | "go_on" | "take_back" | "close") =>
-  invoke<void>("say_to_mail_move", { id, say });
+export const sayToMailMove = (id: number, saying: "stop" | "go_on" | "take_back" | "close") =>
+  invoke<void>("say_to_mail_move", { id, say: saying });
 
 /** Read a rule out of the person's words. A model sees the words, and no mail. */
 export const mailRuleFromWords = (words: string) =>
@@ -2253,9 +2300,9 @@ export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail
 /** Forget a rule. The mail it moved stays where it is. */
 export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
-/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
-export const markMailOpened = (id: number, opened: boolean) =>
-  invoke<void>("mark_mail_opened", { id, opened });
+/** Mark mails as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (ids: number[], opened: boolean) =>
+  invoke<void>("mark_mail_opened", { ids, opened });
 
 // Filing: each is a press of the person's.
 
@@ -3110,6 +3157,10 @@ export const installVoice = (model: string) => invoke<VoiceStatus>("install_voic
 /** Delete this model from this computer, and the engine with the last one. */
 export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
 
+/** Download the model that tells a meeting's voices apart. */
+export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
+export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3152,14 +3203,12 @@ export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("voice://changed", () => handler());
 /** Opens the microphone. `onEvent` ends with `over`. */
 export const startDictation = (onEvent: (event: DictationEvent) => void) => {
-  const channel = new Channel<DictationEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<DictationEvent>("start_dictation", onEvent);
   return invoke<DictationBegun>("start_dictation", { onEvent: channel });
 };
 /** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
 export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
-  const channel = new Channel<DictationEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<DictationEvent>("retry_dictation", onEvent);
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
@@ -3170,8 +3219,7 @@ export const startModDictation = (
   again: number | null,
   onLeft: (event: DictationEvent) => void,
 ) => {
-  const channel = new Channel<DictationEvent>();
-  channel.onmessage = onLeft;
+  const channel = channelTo<DictationEvent>("start_mod_dictation", onLeft);
   return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
 };
 /** Closes the microphone. The last words still come. */
@@ -3193,15 +3241,17 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
- *  is recorded too, and your microphone turned down meanwhile unless you wear `headphones`. */
-export const startMeeting = (
-  name: string,
-  keepSound: boolean,
-  summary: boolean,
-  computer: boolean,
-  headphones: boolean,
-) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer, headphones });
+/** Opens the microphone. An empty name becomes the date and time. With `speakers` the document says who
+ *  spoke. With `computer` what this computer plays is recorded too, and your microphone turned down meanwhile
+ *  unless you wear `headphones`. */
+export const startMeeting = (as: {
+  name: string;
+  keepSound: boolean;
+  summary: boolean;
+  speakers: boolean;
+  computer: boolean;
+  headphones: boolean;
+}) => invoke<Meeting>("start_meeting", as);
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -3210,6 +3260,17 @@ export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
 /** Saves the sound as `path`, and deletes PM's own copy. */
 export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
 export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
+
+/** The pill that floats above the other windows while PM records, as chosen on this computer. */
+export const meetingPill = () => invoke<MeetingPill>("meeting_pill");
+/** While PM records, the pill comes, goes or changes at once. */
+export const setMeetingPill = (on: boolean, words: boolean) =>
+  invoke<MeetingPill>("set_meeting_pill", { on, words });
+/** Fires in every window when it was changed in one of them. */
+export const onMeetingPill = (handler: (pill: MeetingPill) => void): Promise<UnlistenFn> =>
+  listen<MeetingPill>("meeting://pill", (e) => handler(e.payload));
+/** For "Remove PM data", as {@link destroyCalendarWindow}. */
+export const destroyMeetingPill = () => invoke<void>("destroy_meeting_pill");
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
@@ -3528,8 +3589,7 @@ export function askInFocus(
   text: string,
   onWords: (words: string) => void,
 ): Promise<FocusExchange | null> {
-  const channel = new Channel<string>();
-  channel.onmessage = onWords;
+  const channel = channelTo<string>("ask_in_focus", onWords);
   return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
 }
 
@@ -3990,8 +4050,7 @@ export function pullLocalModel(
   model: string,
   onProgress: (event: PullProgress) => void,
 ): Promise<void> {
-  const channel = new Channel<PullProgress>();
-  channel.onmessage = onProgress;
+  const channel = channelTo<PullProgress>("pull_local_model", onProgress);
   return invoke<void>("pull_local_model", { model, onEvent: channel });
 }
 
@@ -4035,7 +4094,7 @@ export interface ModEventMessage {
  *  session's events come back on `onEvent` until the session ends; the backend keeps the channel with
  *  the session and drops it with it. */
 export const modFrameOpen = (modId: string, onEvent: (message: ModEventMessage) => void) => {
-  const events = new Channel<ModEventMessage>();
+  const events = new TauriChannel<ModEventMessage>();
   events.onmessage = onEvent;
   return invoke<ModFrameOpened>("mod_frame_open", { modId, events });
 };
@@ -4290,7 +4349,7 @@ export const watchedEntries = (watch: number) =>
 /** Whether one watch's new entries are filed in projects, and whether PM asks first. */
 export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
   invoke<void>("set_watch_sorting", { watch, sorting });
-/** The new entries, and the names in the work log, that wait in Review. */
+/** The new entries, and the names in the work log, that wait for a yes. */
 export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
 /** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
 export const fileEntries = (decisions: EntryDecision[]) =>

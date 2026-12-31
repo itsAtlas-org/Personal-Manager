@@ -8,6 +8,7 @@ import type { CSSProperties } from "react";
 import {
   ACCENTS,
   LOOK_NAMES,
+  MODE_WORDS,
   SYSTEMS,
   accentName,
   schemeSwatch,
@@ -18,6 +19,8 @@ import type { Mode, ModePref, System } from "../../theme";
 import { SegmentedControl, cn } from "../ui";
 import { SetupIcon, type SetupIconName } from "../onboarding/setupIcons";
 import { radioKeys } from "./radioKeys";
+import { formatClock } from "../../lib/format";
+import { say } from "../../kit/lib/words";
 
 /** A small drawing of a page in one look, made from that look's own tokens. The variables are set on
  *  the drawing alone, so seven looks can stand side by side; what a look does beyond colour and type is
@@ -36,7 +39,7 @@ function Preview({ system, mode, accent }: { system: System; mode: Mode; accent:
         <i />
       </span>
       <span className="lp-page">
-        <span className="lp-title">Today</span>
+        <span className="lp-title">{say("Today")}</span>
         <span className="lp-hot" />
         <span className="lp-row" />
         <span className="lp-row" />
@@ -51,8 +54,11 @@ export function LookAbout({ className }: { className?: string }) {
   const { system } = useTheme();
   return (
     <p className={cn("text-sm text-ink2", className)}>
-      {LOOK_NAMES[system].about}
-      {system === "plain" && " It has no levels: size alone shows what matters."}
+      {system === "plain"
+        ? say("{about} It has no levels: size alone shows what matters.", {
+            about: LOOK_NAMES[system].about,
+          })
+        : LOOK_NAMES[system].about}
     </p>
   );
 }
@@ -64,7 +70,7 @@ export function LookPicker() {
     <div className="@container">
       <div
         role="radiogroup"
-        aria-label="Look"
+        aria-label={say("Look")}
         onKeyDown={radioKeys(SYSTEMS, system, setSystem)}
         className="grid grid-cols-2 gap-3 @md:grid-cols-4"
       >
@@ -104,7 +110,7 @@ export function SchemePicker({ compact = false }: { compact?: boolean }) {
   return (
     <div
       role="radiogroup"
-      aria-label="Colours"
+      aria-label={say("Colours")}
       onKeyDown={radioKeys(ids, accent, setAccent)}
       className="flex flex-wrap gap-2"
     >
@@ -145,10 +151,15 @@ export function SchemePicker({ compact = false }: { compact?: boolean }) {
 }
 
 const MODES: { id: ModePref; name: string; icon: SetupIconName; line: string }[] = [
-  { id: "light", name: "Light", icon: "sun", line: "Always light" },
-  { id: "dark", name: "Dark", icon: "moon", line: "Always dark" },
-  { id: "system", name: "Computer", icon: "screen", line: "Follows your computer" },
-  { id: "auto", name: "Sunrise", icon: "sunrise", line: "Light by day, dark after sunset" },
+  { id: "light", name: say("Light"), icon: "sun", line: say("Always light") },
+  { id: "dark", name: say("Dark"), icon: "moon", line: say("Always dark") },
+  { id: "system", name: say("Computer"), icon: "screen", line: say("Follows your computer") },
+  {
+    id: "auto",
+    name: say("Sunrise"),
+    icon: "sunrise",
+    line: say("Light by day, dark after sunset"),
+  },
 ];
 const MODE_IDS = MODES.map((m) => m.id);
 
@@ -160,7 +171,7 @@ export function ModeCards() {
     <div className="@container">
       <div
         role="radiogroup"
-        aria-label="Light or dark"
+        aria-label={say("Light or dark")}
         onKeyDown={radioKeys(MODE_IDS, modePref, setModePref)}
         className="grid gap-2 @sm:grid-cols-2"
       >
@@ -194,20 +205,40 @@ export function ModeCards() {
       </div>
       {(modePref === "system" || modePref === "auto") && (
         <p role="status" className="mt-2 text-xs text-ink3">
-          {modePref === "system" && `Your computer is set to ${mode} now.`}
-          {modePref === "auto" &&
-            (modeSource === "auto"
-              ? `It is ${mode} now${
-                  modeNextChange
-                    ? `, and ${other} from ${modeNextChange.toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}`
-                    : ""
-                }. PM works it out on this computer, from ${
-                  autoLocation.trim() ? "the place you set" : "your time zone"
-                }.`
-              : "PM can’t tell where you are, so it follows your computer for now.")}
+          {modePref === "system"
+            ? say("Your computer is set to {mode} now.", { mode: MODE_WORDS[mode] })
+            : ""}
+          {modePref === "auto"
+            ? modeSource === "auto"
+              ? modeNextChange
+                ? autoLocation.trim()
+                  ? say(
+                      "It is {mode} now, and {other} from {modeNextChange}. PM works it out on this computer, from the place you set.",
+                      {
+                        mode: MODE_WORDS[mode],
+                        other: MODE_WORDS[other],
+                        modeNextChange: formatClock(modeNextChange),
+                      },
+                    )
+                  : say(
+                      "It is {mode} now, and {other} from {modeNextChange}. PM works it out on this computer, from your time zone.",
+                      {
+                        mode: MODE_WORDS[mode],
+                        other: MODE_WORDS[other],
+                        modeNextChange: formatClock(modeNextChange),
+                      },
+                    )
+                : autoLocation.trim()
+                  ? say(
+                      "It is {mode} now. PM works it out on this computer, from the place you set.",
+                      { mode: MODE_WORDS[mode] },
+                    )
+                  : say(
+                      "It is {mode} now. PM works it out on this computer, from your time zone.",
+                      { mode: MODE_WORDS[mode] },
+                    )
+              : say("PM can’t tell where you are, so it follows your computer for now.")
+            : ""}
         </p>
       )}
     </div>
@@ -219,14 +250,14 @@ export function ModePicker() {
   const { modePref, setModePref } = useTheme();
   return (
     <SegmentedControl
-      ariaLabel="Light or dark"
+      ariaLabel={say("Light or dark")}
       value={modePref}
       onChange={setModePref}
       options={[
-        { value: "light", label: "Light" },
-        { value: "dark", label: "Dark" },
-        { value: "system", label: "Computer" },
-        { value: "auto", label: "Sunrise" },
+        { value: "light", label: say("Light") },
+        { value: "dark", label: say("Dark") },
+        { value: "system", label: say("Computer") },
+        { value: "auto", label: say("Sunrise") },
       ]}
     />
   );

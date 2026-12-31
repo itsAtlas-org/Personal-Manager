@@ -10,6 +10,8 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { openContextMenu, wantsAppMenu, type MenuItem } from "../lib/contextMenu";
 import type { FocusColumn, FocusPanel } from "../lib/focusPrefs";
+import { GripIcon } from "../kit/ui/GripIcon";
+import { say } from "../kit/lib/words";
 
 /** What a press picks the section up by. The lead has no heading but its own sentence. */
 const HANDLE = "h2, .pm-lead-head, [data-focus-grip]";
@@ -59,17 +61,10 @@ export function FocusSection({
       <span
         data-focus-grip=""
         className="pm-focus-grip"
-        title={`Drag to move ${label}`}
+        title={say("Drag to move {label}", { label })}
         aria-hidden
       >
-        <svg width="6" height="14" viewBox="0 0 6 14" fill="currentColor">
-          {[1.5, 7, 12.5].map((y) => (
-            <g key={y}>
-              <circle cx="1" cy={y} r="1" />
-              <circle cx="5" cy={y} r="1" />
-            </g>
-          ))}
-        </svg>
+        <GripIcon />
       </span>
       {children}
     </div>

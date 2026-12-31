@@ -85,4 +85,15 @@ describe("PM's words", () => {
       "2 फ़ाइलें",
     ]);
   });
+
+  it("puts Chinese's space between its own characters and a Latin name or a number", () => {
+    setWords("zh-Hans", { "Edit {name}": "编辑{name}的资料", "In {name}": "在{name}中" });
+    expect(say("Edit {name}", { name: "Mara" })).toBe("编辑 Mara 的资料");
+    expect(say("Edit {name}", { name: "小明" })).toBe("编辑小明的资料");
+    expect(sayList(["Mail", "Kalender", "Drive"])).toBe("Mail、Kalender 和 Drive");
+    expect(sayList(["邮件", "文件"])).toBe("邮件和文件");
+    expect(read(sayWith("In {name}", { name: "Garden" }))).toBe("在 Garden 中");
+    setWords("de", { "Edit {name}": "{name}bearbeiten" });
+    expect(say("Edit {name}", { name: "Mara" })).toBe("Marabearbeiten");
+  });
 });

@@ -22,12 +22,20 @@ import type {
   MailRow,
   MailToFile,
 } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 export interface FilingNote {
   text: string;
-  /** The press it tells of, while that can be taken back. */
-  press: number | null;
+  /** The same with the whole name of the folder, for when it is pointed at. */
+  title?: string;
+  /** It didn't all go well, so none of the words may be cut off. */
+  trouble?: boolean;
+  /** What it tells of can be taken back. */
+  undo?: boolean;
 }
+
+/** What can be taken back: a press that moved mail, or something PM did in its own copy. */
+type Step = number | (() => Promise<void>);
 
 interface Wanted {
   accounts: readonly MailAccount[] | null;
@@ -43,8 +51,8 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
   const [leaving, setLeaving] = useState<ReadonlySet<number>>(new Set());
   const [note, setNote] = useState<FilingNote | null>(null);
   const asked = useRef({ expected: 0, ready: 0 });
-  /** The presses that can be taken back, the newest last. */
-  const presses = useRef<number[]>([]);
+  /** What can be taken back, the newest last. */
+  const steps = useRef<Step[]>([]);
   /** One after the other: an undo waits for the press before it to be through. */
   const turn = useRef<Promise<void>>(Promise.resolve());
   const inTurn = (step: () => Promise<void>) =>
@@ -89,14 +97,22 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     return inTurn(() => move(mails, folder, archived));
   }
 
+  function saying(done: MailFiled, folder: string | null, archived: boolean) {
+    if (done.press !== null) steps.current.push(done.press);
+    setNote({
+      text: filedWords(done, folder, archived),
+      title: filedWords(done, folder, archived, true),
+      trouble: done.stopped !== null || done.missing > 0,
+      undo: done.press !== null,
+    });
+  }
+
   async function move(mails: MailToFile[], folder: string | null, archived: boolean) {
     const ids = mails.map((m) => m.id);
     try {
-      const done = await fileMail(mails);
-      if (done.press !== null) presses.current.push(done.press);
-      setNote({ text: filedWords(done, folder, archived), press: done.press });
+      saying(await fileMail(mails), folder, archived);
     } catch (e) {
-      setNote({ text: String(e), press: null });
+      setNote({ text: String(e), trouble: true });
     }
     // The list is read again first, so a mail that went doesn't flash up.
     await reload();
@@ -105,40 +121,58 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
 
   /** Say what a new rule did with the mail that was there, which is taken back like a press. */
   async function did(done: MailFiled, folder: string | null, archived: boolean) {
-    if (done.press !== null) presses.current.push(done.press);
-    setNote({ text: filedWords(done, folder, archived), press: done.press });
+    saying(done, folder, archived);
     await reload();
   }
 
-  /** Take back the newest press that wasn't yet. Pressed again, the one before it. */
+  /** Say what was done in PM alone, and how it is taken back. */
+  function could(text: string, back: () => Promise<void>) {
+    steps.current.push(back);
+    setNote({ text, undo: true });
+  }
+
+  /** Take back the newest that wasn't yet. Pressed again, the one before it. */
   const undo = () =>
     inTurn(async () => {
-      const press = presses.current.pop();
-      if (press !== undefined) await putBack(press);
+      const step = steps.current.pop();
+      if (typeof step === "number") await putBack(step);
+      else if (step) await takeBack(step);
     });
 
+  async function takeBack(step: () => Promise<void>) {
+    try {
+      await step();
+      setNote(null);
+    } catch (e) {
+      steps.current.push(step);
+      setNote({ text: String(e), trouble: true, undo: true });
+    }
+    await reload();
+  }
+
   async function putBack(press: number) {
-    setNote({ text: "Putting it back…", press: null });
+    setNote({ text: say("Putting it back…") });
     try {
       const done = await undoMailFiling(press);
       // What the server didn't take back can be tried again.
-      if (done.stopped) presses.current.push(press);
+      if (done.stopped) steps.current.push(press);
       setNote({
         text:
           done.stopped ??
           (done.moved.length === 0 && done.missing > 0
-            ? "It isn’t in that folder any more."
-            : "Put back."),
-        press: done.stopped ? press : null,
+            ? say("It isn’t in that folder any more.")
+            : say("Put back.")),
+        trouble: done.stopped !== null,
+        undo: done.stopped !== null,
       });
     } catch (e) {
-      presses.current.push(press);
-      setNote({ text: String(e), press });
+      steps.current.push(press);
+      setNote({ text: String(e), trouble: true, undo: true });
     }
     await reload();
   }
 
   const make = useCallback((sourceId: string, name: string) => makeMailFolder(sourceId, name), []);
 
-  return { expected, ready, leaving, note, setNote, file, did, undo, make };
+  return { expected, ready, leaving, note, setNote, file, did, could, undo, make };
 }

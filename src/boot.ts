@@ -7,13 +7,16 @@
 
 import { appLanguageAtStart } from "./lib/ipc";
 import { setWords } from "./kit/lib/words";
-import { loadWords } from "./locales";
+import { setSaid } from "./lib/said";
+import { loadSaid, loadWords } from "./locales";
 
 async function start() {
   try {
     const language = await appLanguageAtStart(navigator.languages);
     document.documentElement.lang = language;
-    setWords(language, await loadWords(language));
+    const [words, saidWords] = await Promise.all([loadWords(language), loadSaid(language)]);
+    setWords(language, words);
+    setSaid(...saidWords);
   } catch (e) {
     // English, which needs no words: a PM in the wrong language can be used, and one that didn't start can't.
     console.error("language: PM starts in English", e);

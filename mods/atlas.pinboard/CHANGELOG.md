@@ -3,6 +3,25 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.6.3
+
+- In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
+  it in English, as before.
+
+## 1.6.2
+
+- The names of months and weekdays in the date picker follow PM's Region format (Settings, General). An older
+  PM leaves it to the computer, as before.
+
+## 1.6.1
+
+- A saved note that nobody has filed yet "waits to be reviewed": PM's Review tab is part of Documents now.
+
+## 1.6.0
+
+- One add button, as on the Calendar: "+ Note" adds a note, and the arrow beside it adds a timeline, a folder
+  or a task list. They were four buttons in a row.
+
 ## 1.5.2
 
 - When PM has tidied up what you said, the sign beside the note says so, with "Back to what I said".

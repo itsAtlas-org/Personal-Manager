@@ -196,6 +196,7 @@ async function mount(state: DirectProvidersState, onClose = vi.fn()) {
   render(<SetupFlow onDone={onClose} />);
   press("Continue");
   press("Continue");
+  press("Continue");
   await screen.findByText("Your own key (optional)");
   return onClose;
 }

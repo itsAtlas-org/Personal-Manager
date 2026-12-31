@@ -19,6 +19,7 @@
 
 import { timeChoices } from "../lib/calendarEdit/timeSlots";
 import { Select, cn } from "./ui";
+import { formatHM } from "../lib/format";
 
 export interface TimeChoice {
   value: string;
@@ -26,7 +27,7 @@ export interface TimeChoice {
 }
 
 interface Props {
-  /** `HH:MM`, 24h. */
+  /** `HH:MM`, 24h, whichever clock it is shown on. */
   value: string;
   onChange: (hm: string) => void;
   /** The time Google holds for this field, kept on offer whatever `value` is now. */
@@ -57,8 +58,10 @@ export function TimeField({
   const offered: readonly TimeChoice[] = choices
     ? choices.some((c) => c.value === value)
       ? choices
-      : [...choices, { value, label: value }].sort((a, b) => a.value.localeCompare(b.value))
-    : timeChoices(value, held).map((hm) => ({ value: hm, label: hm }));
+      : [...choices, { value, label: formatHM(value) }].sort((a, b) =>
+          a.value.localeCompare(b.value),
+        )
+    : timeChoices(value, held).map((hm) => ({ value: hm, label: formatHM(hm) }));
   return (
     <Select
       id={id}

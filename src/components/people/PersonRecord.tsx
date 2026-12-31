@@ -62,6 +62,7 @@ import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } fr
 import { PersonTimeLine } from "./TimeThere";
 import { YouBadge } from "./YouBadge";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
+import { say, sayAs, sayCommas } from "../../kit/lib/words";
 
 interface Props {
   /** The list's row for them: the header until their full record arrives. */
@@ -103,13 +104,13 @@ function asPerson(value: unknown): Person | null {
 
 /** The kind's word where a detail has no label of its own. */
 const KIND_WORD: Partial<Record<PersonDetail["kind"], string>> = {
-  email: "Email",
-  phone: "Phone",
-  address: "Address",
-  web: "Link",
-  date: "Date",
-  relation: "Relation",
-  custom: "Field",
+  email: say("Email"),
+  phone: say("Phone"),
+  address: say("Address"),
+  web: sayAs("a web address", "Link"),
+  date: say("Date"),
+  relation: say("Relation"),
+  custom: say("Field"),
 };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -207,7 +208,7 @@ export function PersonRecord({
                 variant="tertiary"
                 size="xs"
                 aria-pressed={starred}
-                aria-label={starred ? "Unstar this person" : "Star this person"}
+                aria-label={starred ? say("Unstar this person") : say("Star this person")}
                 onClick={() => onStar(!starred)}
               >
                 {starred ? "★" : "☆"}
@@ -215,12 +216,12 @@ export function PersonRecord({
             )}
             {person && !trashed && !isMe && onLogMeeting && (
               <Button variant="secondary" size="xs" onClick={onLogMeeting}>
-                Log a meeting
+                {say("Log a meeting")}
               </Button>
             )}
             {person && !trashed && (
               <Button variant="secondary" size="xs" onClick={() => onEdit(person)}>
-                Edit
+                {say("Edit")}
               </Button>
             )}
             {person && !trashed && onSetMe && (
@@ -228,8 +229,10 @@ export function PersonRecord({
                 variant="tertiary"
                 size="xs"
                 aria-haspopup="menu"
-                aria-label={`More for ${name}`}
-                onClick={(e) => openContextMenu(e, `More for ${name}`, [meMenuItem(isMe, onSetMe)])}
+                aria-label={say("More for {name}", { name })}
+                onClick={(e) =>
+                  openContextMenu(e, say("More for {name}", { name }), [meMenuItem(isMe, onSetMe)])
+                }
               >
                 ⋯
               </Button>
@@ -244,14 +247,14 @@ export function PersonRecord({
             <LabelPicker
               labels={labels}
               targets={[{ labels: carried }]}
-              buttonLabel="Add label"
+              buttonLabel={say("Add label")}
               onToggle={onToggleLabel}
               onNew={onNewLabel}
             />
           )}
           {carried.length > 0 && (
             <ul
-              aria-label="Labels"
+              aria-label={say("Labels")}
               className="m-0 mt-0.5 flex min-w-0 flex-1 list-none flex-wrap gap-1.5 p-0"
             >
               {carried.map((l, i) => (
@@ -266,7 +269,7 @@ export function PersonRecord({
                       type="button"
                       data-chip-x
                       className="text-ink3 hover:text-ink"
-                      aria-label={`Remove the label ${l.name}`}
+                      aria-label={say("Remove the label {name}", { name: l.name })}
                       onClick={() => {
                         refocusChip.current = i;
                         onToggleLabel(l.id, false);
@@ -285,8 +288,10 @@ export function PersonRecord({
 
       {person?.trashed_at && (
         <Callout tone="info" size="sm" body="ink">
-          In Trash since {formatDate(person.trashed_at)}. Restore them from the Trash filter to
-          change anything.
+          {say(
+            "In Trash since {trashedAt}. Restore them from the Trash filter to change anything.",
+            { trashedAt: formatDate(person.trashed_at) },
+          )}
         </Callout>
       )}
 
@@ -329,13 +334,13 @@ export function PersonRecord({
         </>
       ) : failed ? (
         <Callout tone="danger" size="sm">
-          <span>PM couldn't read this person just now.</span>{" "}
+          <span>{say("PM couldn't read this person just now.")}</span>{" "}
           <Button variant="tertiary" size="xs" onClick={() => setAttempt((n) => n + 1)}>
-            Try again
+            {say("Try again")}
           </Button>
         </Callout>
       ) : (
-        <div role="status" aria-label="Reading this person" className="flex flex-col gap-3">
+        <div role="status" aria-label={say("Reading this person")} className="flex flex-col gap-3">
           <Skeleton className="h-5" />
           <Skeleton className="h-5" />
           <Skeleton className="h-5" />
@@ -372,7 +377,7 @@ function NameLines({
     .join(" ");
   // Nicknames and former names, in the person's own order.
   const otherNames = recordOrder(person.order).name.map((kind) => ({
-    lead: kind === "nickname" ? "Also known as" : "Formerly",
+    lead: kind === "nickname" ? say("Also known as") : say("Formerly"),
     names: detailsOfKinds(person, [kind]).map((d) => d.value),
   }));
   // Yours, if you chose one before saying this is you, is hidden.
@@ -382,10 +387,10 @@ function NameLines({
       {toYou.length > 0 && (
         <div className="break-words text-ink2">
           <p>
-            <span className="sr-only">Relation to you: </span>
+            <span className="sr-only">{say("Relation to you:")} </span>
             {relationWords(toYou)}
           </p>
-          <OwnNote what="Relation to you" />
+          <OwnNote what={say("Relation to you")} />
         </div>
       )}
       {parts !== "" && parts !== person.display_name && <p className="break-words">{parts}</p>}
@@ -393,7 +398,7 @@ function NameLines({
         ({ lead, names }) =>
           names.length > 0 && (
             <p key={lead} className="break-words">
-              {lead} {names.join(", ")}
+              {lead} {sayCommas(names)}
             </p>
           ),
       )}
@@ -419,7 +424,11 @@ function RecordSection({
 }) {
   const [open, setOpen] = useRememberedFold(`people.record.${id}`, true);
   const title =
-    id === "projects" ? "Projects" : id === "sources" ? "Sources" : sectionTitle(id, isMe);
+    id === "projects"
+      ? say("Projects")
+      : id === "sources"
+        ? say("Sources")
+        : sectionTitle(id, isMe);
   return (
     <section aria-label={title} className="pm-person-section">
       <Collapsible title={title} open={open} onOpenChange={setOpen} meta={count}>
@@ -469,7 +478,7 @@ function Sections({
       <Button
         variant="tertiary"
         size="xs"
-        aria-label={`Show on map: ${oneLine(d.value)}`}
+        aria-label={say("Show on map: {value}", { value: oneLine(d.value) })}
         onClick={() =>
           onShowPlace({
             person: person.uid,
@@ -478,7 +487,7 @@ function Sections({
           })
         }
       >
-        Show on map
+        {say("Show on map")}
       </Button>
     ) : null;
   const offers = emptySections(person);
@@ -514,7 +523,7 @@ function Sections({
         </ul>
         {detailsOfKinds(person, SECTION_KINDS.contact).some((d) => d.place) && (
           <div className="mt-1.5">
-            <OwnNote what="Map pins" />
+            <OwnNote what={say("Map pins")} />
           </div>
         )}
       </RecordSection>
@@ -532,9 +541,11 @@ function Sections({
       <RecordSection id="work">
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {detailsOfSection(person, "work").map((d) => {
-            const role = [d.parts?.title ?? d.parts?.field, d.parts?.department]
-              .filter((s): s is string => !!s)
-              .join(", ");
+            const role = sayCommas(
+              [d.parts?.title ?? d.parts?.field, d.parts?.department].filter(
+                (s): s is string => !!s,
+              ),
+            );
             const span = rangeText(d);
             return (
               <li key={d.id} className="text-sm">
@@ -552,7 +563,7 @@ function Sections({
       <RecordSection id="dates">
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {birthday !== null && (
-            <Pair name="Birthday" value={birthday} note={<StoredNote field="birthday" />} />
+            <Pair name={say("Birthday")} value={birthday} note={<StoredNote field="birthday" />} />
           )}
           {leapling && person.leap_day !== null && (
             <li
@@ -563,7 +574,9 @@ function Sections({
               <span className="w-24 shrink-0" aria-hidden="true" />
               <div className="min-w-0 flex-1 break-words text-ink2">
                 <span>
-                  {`In years without 29 February, marked on ${LEAP_DAY_WORDS[person.leap_day]}.`}
+                  {say("In years without 29 February, marked on {leapDay}.", {
+                    leapDay: LEAP_DAY_WORDS[person.leap_day],
+                  })}
                 </span>
                 <OwnNote />
               </div>
@@ -581,7 +594,7 @@ function Sections({
           {detailsOfKinds(person, SECTION_KINDS.dates).map((d) => (
             <Pair
               key={d.id}
-              name={d.label || "Date"}
+              name={d.label || say("Date")}
               value={formatPartial(d.value)}
               note={<StoredNote field="detail" id={d.id} />}
             />
@@ -595,11 +608,11 @@ function Sections({
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {person.met_where.trim() !== "" && (
             <Pair
-              name="Place"
+              name={say("Place")}
               value={<span className="whitespace-pre-line">{person.met_where}</span>}
             />
           )}
-          {person.met_on && <Pair name="When" value={formatPartial(person.met_on)} />}
+          {person.met_on && <Pair name={say("When")} value={formatPartial(person.met_on)} />}
         </ul>
         <OwnNote />
       </RecordSection>
@@ -611,7 +624,9 @@ function Sections({
             <li key={d.id} className="flex flex-wrap items-baseline gap-2 text-sm">
               {/* "Place" with no date, not "Now": an earlier place can be listed too. */}
               <span className="w-24 shrink-0 break-words text-xs text-ink3">
-                {d.from_date ? `Since ${formatPartial(d.from_date)}` : "Place"}
+                {d.from_date
+                  ? say("Since {fromDate}", { fromDate: formatPartial(d.from_date) })
+                  : say("Place")}
               </span>
               <div className="min-w-[min(100%,8rem)] flex-1 break-words text-ink2">
                 <span>{d.value}</span>
@@ -630,7 +645,7 @@ function Sections({
           {detailsOfKinds(person, SECTION_KINDS.relations).map((d) => (
             <Pair
               key={d.id}
-              name={d.label || "Relation"}
+              name={d.label || say("Relation")}
               value={personLink(d.linked && !d.linked.in_trash ? d.linked.id : undefined, d.value)}
               note={<StoredNote field="detail" id={d.id} />}
             />
@@ -639,8 +654,12 @@ function Sections({
           {person.related_to?.map((r) => (
             <Pair
               key={`${r.id}:${r.label}`}
-              name={r.label ? `${r.label[0].toUpperCase()}${r.label.slice(1)} of` : "Related to"}
-              value={personLink(r.id, r.is_me ? "You" : r.name)}
+              name={
+                r.label
+                  ? say("{relation} of", { relation: r.label[0].toUpperCase() + r.label.slice(1) })
+                  : say("Related to")
+              }
+              value={personLink(r.id, r.is_me ? say("You") : r.name)}
             />
           ))}
         </ul>
@@ -652,7 +671,7 @@ function Sections({
           {detailsOfKinds(person, SECTION_KINDS.custom).map((d) => (
             <Pair
               key={d.id}
-              name={d.label || "Field"}
+              name={d.label || say("Field")}
               value={d.value}
               note={<StoredNote field="detail" id={d.id} />}
             />
@@ -690,7 +709,7 @@ function Sections({
       {!trashed && offers.length > 0 && (
         <div>
           <Popover
-            ariaLabel="Add details"
+            ariaLabel={say("Add details")}
             trigger={({ open, toggle }) => (
               <Button
                 variant="secondary"
@@ -699,7 +718,7 @@ function Sections({
                 aria-expanded={open}
                 onClick={toggle}
               >
-                Add details
+                {say("Add details")}
               </Button>
             )}
             panelClassName="min-w-[12rem] p-2"
@@ -717,7 +736,7 @@ function Sections({
                       onEdit(person, id);
                     }}
                   >
-                    {id === "name" ? "Other names" : sectionTitle(id, person.is_me)}
+                    {id === "name" ? say("Other names") : sectionTitle(id, person.is_me)}
                   </Button>
                 ))}
               </div>
@@ -764,20 +783,26 @@ function LeapDayQuestion({
   }
   return (
     <li className="flex flex-col gap-1.5 text-sm">
-      <p className="text-ink2">Born on 29 February. Which day should PM mark in other years?</p>
+      <p className="text-ink2">
+        {say("Born on 29 February. Which day should PM mark in other years?")}
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" size="xs" onClick={() => void choose("feb28")}>
-          28 February
+          {say("28 February")}
         </Button>
         <Button variant="secondary" size="xs" onClick={() => void choose("mar1")}>
-          1 March
+          {say("1 March")}
         </Button>
       </div>
       {moved && (
         <p role="status" className="text-xs text-ink3">
           {person.is_me
-            ? "Your record was changed somewhere else, so the latest details are showing. Choose again."
-            : "They were changed somewhere else, so their latest details are showing. Choose again."}
+            ? say(
+                "Your record was changed somewhere else, so the latest details are showing. Choose again.",
+              )
+            : say(
+                "They were changed somewhere else, so their latest details are showing. Choose again.",
+              )}
         </p>
       )}
     </li>
@@ -854,19 +879,19 @@ function ContactLine({ d, action }: { d: PersonDetail; action?: ReactNode }) {
       <Button
         variant="tertiary"
         size="xs"
-        aria-label={`Copy ${oneLine(shown)}`}
+        aria-label={say("Copy {shown}", { shown: oneLine(shown) })}
         onClick={() =>
           copyViaHost(
             shown,
             name === d.value
               ? copiedWords(d.kind)
               : name.startsWith("+")
-                ? "Phone number copied"
-                : "Username copied",
+                ? say("Phone number copied")
+                : say("Username copied"),
           )
         }
       >
-        Copy
+        {say("Copy")}
       </Button>
     </li>
   );

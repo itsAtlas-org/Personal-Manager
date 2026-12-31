@@ -32,6 +32,7 @@ import {
   listTaskStacks,
   updateTask,
 } from "../../lib/ipc";
+import { milestoneName } from "../../lib/milestoneName";
 import { madeByText } from "../../kit/lib/madeBy";
 import { useRememberedFold } from "../../lib/foldPrefs";
 import { formatDateOnly } from "../../lib/format";
@@ -75,6 +76,7 @@ import {
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { EventPicker } from "./EventPicker";
 import { StackEditor } from "./StackEditor";
+import { say, sayAs, sayCommas } from "../../kit/lib/words";
 
 /** The longest title and note the backend takes. */
 const TITLE_MAX = 500;
@@ -263,13 +265,13 @@ function TaskEditorBody({
         ? task.effective_deadline
         : eventPin;
   // What's linked, for the Links fold's header while it's folded away.
-  const linksMeta = [
-    !fixedProject && clean(project) ? "project" : null,
-    milestoneId !== null ? "milestone" : null,
-    eventUid !== null ? "event" : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const linksMeta = sayCommas(
+    [
+      !fixedProject && clean(project) ? "project" : null,
+      milestoneId !== null ? "milestone" : null,
+      eventUid !== null ? "event" : null,
+    ].filter(Boolean),
+  );
   const selectedStack =
     stackSel && stackSel !== NEW_STACK ? stacks.find((s) => String(s.id) === stackSel) : undefined;
 
@@ -320,11 +322,11 @@ function TaskEditorBody({
   async function save() {
     const name = title.trim();
     if (!name) {
-      setError("A task needs a title.");
+      setError(say("A task needs a title."));
       return;
     }
     if (stackSel === NEW_STACK && !newStackTitle.trim()) {
-      setError("Give the new stack a name.");
+      setError(say("Give the new stack a name."));
       return;
     }
     setBusy(true);
@@ -391,7 +393,7 @@ function TaskEditorBody({
 
   const fieldLabel = "mb-1 block text-xs text-ink3";
   const milestoneText = (m: Milestone) =>
-    `${scope ? "" : `${m.project_name} · `}${m.label}${
+    `${scope ? "" : `${m.project_name} · `}${milestoneName(m.label)}${
       m.due_date ? ` · ${formatDateOnly(m.due_date.slice(0, 10))}` : ""
     }`;
 
@@ -401,18 +403,26 @@ function TaskEditorBody({
     linkedDeadline = linkedMilestone?.due_date
       ? `◆ ${linkedMilestone.label}: ${formatDateOnly(linkedMilestone.due_date.slice(0, 10))}`
       : milestones === null
-        ? "Reading the milestone…"
-        : `This milestone has no date yet, so your own date is used${
-            deadline ? ` (${formatDateOnly(deadline)})` : ", and you haven't set one"
-          }.`;
+        ? say("Reading the milestone…")
+        : deadline
+          ? say("This milestone has no date yet, so your own date is used ({deadline}).", {
+              deadline: formatDateOnly(deadline),
+            })
+          : say(
+              "This milestone has no date yet, so your own date is used, and you haven't set one.",
+            );
   } else if (deadlineFrom === "event") {
     const ownDate = (iso: string | null) =>
-      `That event isn't in your calendars right now, so your own date is used${
-        iso ? ` (${formatDateOnly(iso)})` : ", and you haven't set one"
-      }.`;
+      iso
+        ? say("That event isn't in your calendars right now, so your own date is used ({iso}).", {
+            iso: formatDateOnly(iso),
+          })
+        : say(
+            "That event isn't in your calendars right now, so your own date is used, and you haven't set one.",
+          );
     if (savedEventLink) {
       // The link as saved: say what the backend resolved it to, not what the picker's list holds.
-      const eventTitle = linkedChoice?.title ?? task?.event_title ?? "The event";
+      const eventTitle = linkedChoice?.title ?? task?.event_title ?? say("The event");
       linkedDeadline =
         task?.deadline_missing || !task?.effective_deadline
           ? ownDate(task?.effective_deadline ?? task?.deadline ?? null)
@@ -421,7 +431,8 @@ function TaskEditorBody({
       const pin = eventPin ?? linkedChoice.date;
       linkedDeadline = `📅 ${linkedChoice.title}: ${formatDateOnly(pin)}`;
     } else {
-      linkedDeadline = choices === null ? "Reading your calendars…" : ownDate(deadline || null);
+      linkedDeadline =
+        choices === null ? say("Reading your calendars…") : ownDate(deadline || null);
     }
   }
 
@@ -430,7 +441,7 @@ function TaskEditorBody({
       <Dialog
         open
         onClose={busy ? () => {} : onClose}
-        title={task ? "Edit task" : "New task"}
+        title={task ? say("Edit task") : say("New task")}
         widthClassName="max-w-lg"
         footer={
           <>
@@ -441,14 +452,14 @@ function TaskEditorBody({
                 disabled={busy}
                 className="mr-auto"
               >
-                Delete task
+                {say("Delete task")}
               </Button>
             )}
             <Button variant="tertiary" onClick={onClose} disabled={busy}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button variant="primary" onClick={() => void save()} disabled={busy || !title.trim()}>
-              {busy ? "Saving…" : task ? "Save" : "Add task"}
+              {busy ? say("Saving…") : task ? say("Save") : say("Add task")}
             </Button>
           </>
         }
@@ -456,11 +467,13 @@ function TaskEditorBody({
         <div className="mt-4 flex flex-col gap-4">
           {task?.madeBy && (
             // Who made it, from the ledger; the tier word always rides with the name.
-            <p className="text-xs text-ink3">Made by {madeByText(task.madeBy)}</p>
+            <p className="text-xs text-ink3">
+              {say("Made by {madeBy}", { madeBy: madeByText(task.madeBy) })}
+            </p>
           )}
           <div>
             <label htmlFor={ids.title} className={fieldLabel}>
-              Title
+              {say("Title")}
             </label>
             <Input
               id={ids.title}
@@ -468,7 +481,7 @@ function TaskEditorBody({
               maxLength={TITLE_MAX}
               required
               data-autofocus
-              placeholder="What needs doing?"
+              placeholder={say("What needs doing?")}
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -486,37 +499,37 @@ function TaskEditorBody({
 
           <div>
             <label htmlFor={ids.why} className={fieldLabel}>
-              Why (optional)
+              {say("Why (optional)")}
             </label>
             <Textarea
               id={ids.why}
               value={why}
               rows={2}
               maxLength={WHY_MAX}
-              placeholder="A note for later you"
+              placeholder={say("A note for later you")}
               onChange={(e) => setWhy(e.target.value)}
             />
           </div>
 
           <Collapsible
-            title={<span className="text-xs text-ink3">Links (all optional)</span>}
+            title={<span className="text-xs text-ink3">{say("Links (all optional)")}</span>}
             open={linksOpen}
             onOpenChange={setLinksOpen}
             meta={linksMeta || undefined}
           >
             <fieldset className="mt-2 flex flex-col gap-3 rounded-[var(--radius-sm)] border border-border p-3">
-              <legend className="sr-only">Links</legend>
+              <legend className="sr-only">{say("Links")}</legend>
               {!fixedProject && (
                 <div>
                   <label htmlFor={ids.project} className={fieldLabel}>
-                    Project
+                    {say("Project")}
                   </label>
                   <div className="flex items-center gap-2">
                     <Input
                       id={ids.project}
                       list={ids.projectList}
                       value={project}
-                      placeholder="No project"
+                      placeholder={say("No project")}
                       onChange={(e) => setProject(e.target.value)}
                       onBlur={settleProject}
                       className="h-8 min-w-0 flex-1 text-xs"
@@ -531,10 +544,10 @@ function TaskEditorBody({
                         variant="tertiary"
                         size="xs"
                         onClick={clearProject}
-                        aria-label="Clear the project"
+                        aria-label={say("Clear the project")}
                         className="shrink-0"
                       >
-                        Clear
+                        {say("Clear")}
                       </Button>
                     )}
                   </div>
@@ -543,7 +556,7 @@ function TaskEditorBody({
 
               <div>
                 <label htmlFor={ids.milestone} className={fieldLabel}>
-                  Milestone
+                  {say("Milestone")}
                 </label>
                 <div className="flex items-center gap-2">
                   <Select
@@ -553,10 +566,10 @@ function TaskEditorBody({
                     onChange={(e) => chooseMilestone(e.target.value)}
                     className="min-w-0 flex-1"
                   >
-                    <option value="">None</option>
+                    <option value="">{say("None")}</option>
                     {milestoneId !== null && !linkedMilestone && (
                       <option value={String(milestoneId)}>
-                        {task?.milestone_label ?? "Linked milestone"}
+                        {task?.milestone_label ?? say("Linked milestone")}
                       </option>
                     )}
                     {milestoneOptions.map((m) => (
@@ -570,23 +583,25 @@ function TaskEditorBody({
                       variant="tertiary"
                       size="xs"
                       onClick={clearMilestone}
-                      aria-label="Clear the milestone"
+                      aria-label={say("Clear the milestone")}
                       className="shrink-0"
                     >
-                      Clear
+                      {say("Clear")}
                     </Button>
                   )}
                 </div>
                 {milestones !== null && milestoneOptions.length === 0 && (
                   <p className="mt-1 text-xs text-ink3">
-                    {scope ? `${scope} has no milestones yet.` : "No project has milestones yet."}
+                    {scope
+                      ? say("{scope} has no milestones yet.", { scope })
+                      : say("No project has milestones yet.")}
                   </p>
                 )}
               </div>
 
               <div>
                 <span id={ids.event} className={fieldLabel}>
-                  Calendar event
+                  {say("Calendar event")}
                 </span>
                 <EventPicker
                   labelledBy={ids.event}
@@ -603,7 +618,7 @@ function TaskEditorBody({
 
           <div>
             <span id={ids.deadlineFrom} className={fieldLabel}>
-              Deadline
+              {say("Deadline")}
             </span>
             <SegmentedControl
               aria-labelledby={ids.deadlineFrom}
@@ -615,13 +630,13 @@ function TaskEditorBody({
                   value: "milestone",
                   label: DEADLINE_FROM_LABEL.milestone,
                   disabled: milestoneId === null,
-                  title: milestoneId === null ? "Link a milestone first" : undefined,
+                  title: milestoneId === null ? say("Link a milestone first") : undefined,
                 },
                 {
                   value: "event",
                   label: DEADLINE_FROM_LABEL.event,
                   disabled: eventUid === null,
-                  title: eventUid === null ? "Link a calendar event first" : undefined,
+                  title: eventUid === null ? say("Link a calendar event first") : undefined,
                 },
               ]}
             />
@@ -631,20 +646,20 @@ function TaskEditorBody({
                   id={ids.deadline}
                   value={deadline}
                   onCommit={setDeadline}
-                  ariaLabel="Deadline date"
+                  ariaLabel={say("Deadline date")}
                   wrapperClassName="min-w-0 flex-1 basis-32"
                   className="h-8 px-2 text-xs"
                 />
                 <SegmentedControl
-                  ariaLabel="How firm the deadline is"
+                  ariaLabel={say("How firm the deadline is")}
                   value={deadlineKind}
                   onChange={setDeadlineKind}
                   options={[
-                    { value: "hard", label: "Hard deadline" },
+                    { value: "hard", label: say("Hard deadline") },
                     {
                       value: "soft",
-                      label: "Aim for",
-                      title: "A date to aim for, not a hard stop",
+                      label: say("Aim for"),
+                      title: say("A date to aim for, not a hard stop"),
                     },
                   ]}
                 />
@@ -655,21 +670,21 @@ function TaskEditorBody({
           </div>
 
           <div>
-            <span className={fieldLabel}>When I'll do it (optional)</span>
+            <span className={fieldLabel}>{say("When I'll do it (optional)")}</span>
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor={ids.doStart} className="text-xs text-ink3">
-                From
+                {sayAs("a day", "From")}
               </label>
               <DateField
                 id={ids.doStart}
                 value={doStart}
                 onCommit={changeDoStart}
-                ariaLabel="Start doing it on"
+                ariaLabel={say("Start doing it on")}
                 wrapperClassName="min-w-0 flex-1 basis-28"
                 className="h-8 px-2 text-xs"
               />
               <label htmlFor={ids.doEnd} className="text-xs text-ink3">
-                to
+                {sayAs("between two times", "to")}
               </label>
               <DateField
                 id={ids.doEnd}
@@ -677,8 +692,8 @@ function TaskEditorBody({
                 onCommit={setDoEnd}
                 disabled={!doStart}
                 min={doStart || undefined}
-                ariaLabel="Finish doing it by"
-                title={doStart ? undefined : "Pick a start day first"}
+                ariaLabel={say("Finish doing it by")}
+                title={doStart ? undefined : say("Pick a start day first")}
                 wrapperClassName="min-w-0 flex-1 basis-28"
                 className="h-8 px-2 text-xs"
               />
@@ -688,38 +703,38 @@ function TaskEditorBody({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex items-center gap-2">
               <span id={ids.lane} className="text-xs text-ink3">
-                Lane
+                {say("Lane")}
               </span>
               <SegmentedControl
                 aria-labelledby={ids.lane}
                 value={lane}
                 onChange={setLane}
                 options={[
-                  { value: "foreground", label: "Foreground" },
+                  { value: "foreground", label: say("Foreground") },
                   {
                     value: "background",
-                    label: "Background",
-                    title: "Ticks along beside your main work",
+                    label: say("Background"),
+                    title: say("Ticks along beside your main work"),
                   },
                 ]}
               />
             </div>
             <div className="flex items-center gap-2">
               <span id={ids.parked} className="text-xs text-ink3">
-                Parked
+                {say("Parked")}
               </span>
               <Toggle
                 aria-labelledby={ids.parked}
                 checked={parked}
                 onChange={setParked}
-                title="Set aside: kept, but off the plan until you bring it back"
+                title={say("Set aside: kept, but off the plan until you bring it back")}
               />
             </div>
           </div>
 
           <div>
             <label htmlFor={ids.stack} className={fieldLabel}>
-              Stack
+              {say("Stack")}
             </label>
             <div className="flex items-center gap-2">
               <Select
@@ -729,24 +744,24 @@ function TaskEditorBody({
                 onChange={(e) => setStackSel(e.target.value)}
                 className="min-w-0 flex-1"
               >
-                <option value="">No stack</option>
+                <option value="">{say("No stack")}</option>
                 {stacks.map((s) => (
                   <option key={s.id} value={String(s.id)}>
                     {s.title || STACK_KIND_LABEL[s.kind]}
                   </option>
                 ))}
-                <option value={NEW_STACK}>New stack…</option>
+                <option value={NEW_STACK}>{say("New stack…")}</option>
               </Select>
               {selectedStack && (
                 <Button
                   variant="tertiary"
                   size="xs"
                   onClick={() => setEditingStack(selectedStack)}
-                  aria-label="Edit the stack"
-                  title="Rename it, change how its tasks relate, edit its note or delete it"
+                  aria-label={say("Edit the stack")}
+                  title={say("Rename it, change how its tasks relate, edit its note or delete it")}
                   className="shrink-0"
                 >
-                  Edit
+                  {say("Edit")}
                 </Button>
               )}
             </div>
@@ -761,20 +776,20 @@ function TaskEditorBody({
               <div className="mt-2 flex flex-col gap-2 rounded-[var(--radius-sm)] border border-dashed border-border p-2">
                 <div>
                   <label htmlFor={ids.stackTitle} className={fieldLabel}>
-                    Stack name
+                    {say("Stack name")}
                   </label>
                   <Input
                     id={ids.stackTitle}
                     value={newStackTitle}
                     maxLength={TITLE_MAX}
-                    placeholder="e.g. Visa paperwork"
+                    placeholder={say("e.g. Visa paperwork")}
                     onChange={(e) => setNewStackTitle(e.target.value)}
                     className="h-8 text-xs"
                   />
                 </div>
                 <div>
                   <label htmlFor={ids.stackKind} className={fieldLabel}>
-                    How its tasks relate
+                    {say("How its tasks relate")}
                   </label>
                   <Select
                     id={ids.stackKind}
@@ -792,7 +807,7 @@ function TaskEditorBody({
                 </div>
                 <div>
                   <label htmlFor={ids.stackNote} className={fieldLabel}>
-                    Note (optional)
+                    {say("Note (optional)")}
                   </label>
                   <Input
                     id={ids.stackNote}
@@ -809,7 +824,7 @@ function TaskEditorBody({
           {task && (
             <div>
               <label htmlFor={ids.status} className={fieldLabel}>
-                Status
+                {say("Status")}
               </label>
               <Select
                 id={ids.status}

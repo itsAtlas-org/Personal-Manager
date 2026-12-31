@@ -19,6 +19,7 @@ import { useDevMode } from "../lib/capabilities";
 import { Markdown } from "../lib/markdown";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
 import { Button, Popover, SectionInfo } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /** The depth bounds mirror the backend clamp (`db::RETRIEVAL_K_{MIN,MAX}`). */
 const K_MIN = 1;
@@ -155,19 +156,19 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
       align="right"
       open={open}
       onOpenChange={setOpen}
-      ariaLabel="Explain retrieval"
+      ariaLabel={say("Explain retrieval")}
       panelClassName="w-[min(92vw,34rem)] max-h-[60vh] overflow-y-auto"
       trigger={({ open: isOpen, toggle }) => (
         <button
           type="button"
           onClick={toggle}
           data-help="chat-retrieval-explain"
-          title="See which notes this chat retrieved and tune how deep it searches"
+          title={say("See which notes this chat retrieved and tune how deep it searches")}
           className="flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink3 hover:text-ink2"
           style={isOpen ? { color: "var(--ink2)" } : undefined}
         >
           <span aria-hidden="true">🔍</span>
-          <span>Explain</span>
+          <span>{say("Explain")}</span>
         </button>
       )}
     >
@@ -182,11 +183,11 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Query to explain…"
+            placeholder={say("Query to explain…")}
             className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 text-sm text-ink"
           />
           <Button type="submit" variant="secondary" disabled={running || !query.trim()}>
-            {running ? "Running…" : "Explain"}
+            {running ? say("Running…") : say("Explain")}
           </Button>
         </form>
 
@@ -195,7 +196,7 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
         <div className="mt-3 rounded-[var(--radius-sm)] border border-border bg-surface p-3">
           <div className="flex items-center gap-3">
             <label className="flex flex-1 items-center gap-2 text-xs text-ink3">
-              Depth (k)
+              {say("Depth (k)")}
               <input
                 type="range"
                 min={K_MIN}
@@ -203,7 +204,7 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
                 value={k}
                 onChange={(e) => setK(Number(e.target.value))}
                 className="flex-1 accent-[var(--accent)]"
-                aria-label="Retrieval depth (candidate pool size)"
+                aria-label={say("Retrieval depth (candidate pool size)")}
               />
               <span className="w-6 text-right font-num text-ink">{k}</span>
             </label>
@@ -213,23 +214,36 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
               disabled={!dirty || committing}
               title={
                 dirty
-                  ? "Make this the depth every chat searches at"
-                  : "This is already your retrieval depth"
+                  ? say("Make this the depth every chat searches at")
+                  : say("This is already your retrieval depth")
               }
             >
-              {committing ? "Saving…" : "Use this depth"}
+              {committing ? say("Saving…") : say("Use this depth")}
             </Button>
           </div>
           <p className="mt-2 text-xs text-ink3">
-            Depth is how many notes get weighed, not how many results you see.
-            {savedK != null && !dirty ? ` Your saved depth is ${savedK}.` : ""}
-            {dirty ? " Previewing — not saved yet." : ""}
+            {savedK != null && !dirty
+              ? dirty
+                ? say(
+                    "Depth is how many notes get weighed, not how many results you see. Your saved depth is {savedK}. Previewing — not saved yet.",
+                    { savedK },
+                  )
+                : say(
+                    "Depth is how many notes get weighed, not how many results you see. Your saved depth is {savedK}.",
+                    { savedK },
+                  )
+              : dirty
+                ? say(
+                    "Depth is how many notes get weighed, not how many results you see. Previewing — not saved yet.",
+                  )
+                : say("Depth is how many notes get weighed, not how many results you see.")}
           </p>
-          <SectionInfo title="What does depth change?">
+          <SectionInfo title={say("What does depth change?")}>
             <p>
-              Depth is the size of the candidate <em>pool</em> the reranker gets to weigh. Widen it
-              and a note that ranked just below the cut can finally reach the reranker. A note
-              beyond it never does, however relevant it is.
+              {sayWith(
+                "Depth is the size of the candidate <i>pool</i> the reranker gets to weigh. Widen it and a note that ranked just below the cut can finally reach the reranker. A note beyond it never does, however relevant it is.",
+                { i: (c) => <em>{c}</em> },
+              )}
             </p>
           </SectionInfo>
         </div>
@@ -239,13 +253,24 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
         {explain && (
           <div className="mt-3">
             <p className="font-mono text-[0.6875rem] text-ink3">
-              {explain.embedder_label} · rerank {explain.reranking_enabled ? "on" : "off"}
-              {explain.reranking_enabled ? ` (applied: ${explain.reranked ? "yes" : "no"})` : ""} ·
-              k={explain.k}
+              {explain.reranking_enabled
+                ? explain.reranked
+                  ? say("{embedderLabel} · rerank on (applied: yes) · k={k}", {
+                      embedderLabel: explain.embedder_label,
+                      k: explain.k,
+                    })
+                  : say("{embedderLabel} · rerank on (applied: no) · k={k}", {
+                      embedderLabel: explain.embedder_label,
+                      k: explain.k,
+                    })
+                : say("{embedderLabel} · rerank off · k={k}", {
+                    embedderLabel: explain.embedder_label,
+                    k: explain.k,
+                  })}
             </p>
             {explain.rows.length === 0 ? (
               <p className="mt-2 text-xs text-ink3">
-                No candidates — nothing indexed matched this query.
+                {say("No candidates — nothing indexed matched this query.")}
               </p>
             ) : (
               <RetrievalScoreTable rows={explain.rows} />
@@ -257,14 +282,14 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
               is the user's to make on the slider — there is deliberately no apply button here. */}
         <div className="mt-3 border-t border-rule pt-3">
           <label className="text-xs text-ink3" htmlFor="retrieval-symptom">
-            Not finding what you expect? Describe it and PM will suggest what to try.
+            {say("Not finding what you expect? Describe it and PM will suggest what to try.")}
           </label>
           <div className="mt-1 flex flex-wrap items-end gap-2">
             <input
               id="retrieval-symptom"
               value={symptom}
               onChange={(e) => setSymptom(e.target.value)}
-              placeholder="e.g. it keeps missing notes I know I wrote"
+              placeholder={say("e.g. it keeps missing notes I know I wrote")}
               className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 text-sm text-ink"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -277,9 +302,11 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
               variant="secondary"
               onClick={diagnose}
               disabled={diagnosing || !symptom.trim() || !explain}
-              title={explain ? "" : "Run an explain first so the diagnostic has something to read"}
+              title={
+                explain ? "" : say("Run an explain first so the diagnostic has something to read")
+              }
             >
-              {diagnosing ? "Thinking…" : "Diagnose"}
+              {diagnosing ? say("Thinking…") : say("Diagnose")}
             </Button>
           </div>
           {diagErr && <p className="mt-2 text-xs text-[var(--st-due)]">{diagErr}</p>}

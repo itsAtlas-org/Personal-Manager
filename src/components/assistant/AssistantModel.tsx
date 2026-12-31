@@ -6,6 +6,7 @@
 
 import { assistantDataLine, rowName } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
+import { say, sayWith } from "../../kit/lib/words";
 
 export function AssistantModel({ onOpenModels }: { onOpenModels?: () => void }) {
   const { assistant, assistantOwn } = useRoutes();
@@ -13,11 +14,21 @@ export function AssistantModel({ onOpenModels }: { onOpenModels?: () => void }) 
   if (!assistant || !first) return null;
   return (
     <div className="mt-6 border-t border-rule pt-4 text-sm text-ink2">
-      <h3 className="font-semibold text-ink">The model it uses</h3>
+      <h3 className="font-semibold text-ink">{say("The model it uses")}</h3>
       <p className="mt-1 break-words">
-        {rowName(first)}
-        {assistant.entries.length > 1 && `, then ${assistant.entries.length - 1} more`}
-        {!assistantOwn && ", the same as Background"}
+        {assistant.entries.length > 1
+          ? !assistantOwn
+            ? say("{first}, then {x} more, the same as Background", {
+                first: rowName(first),
+                x: assistant.entries.length - 1,
+              })
+            : say("{first}, then {x} more", {
+                first: rowName(first),
+                x: assistant.entries.length - 1,
+              })
+          : !assistantOwn
+            ? say("{first}, the same as Background", { first: rowName(first) })
+            : rowName(first)}
       </p>
       <p className="mt-1">{assistantDataLine(assistant)}</p>
       {onOpenModels && (
@@ -26,7 +37,9 @@ export function AssistantModel({ onOpenModels }: { onOpenModels?: () => void }) 
           onClick={onOpenModels}
           className="mt-1 text-accent-text hover:brightness-110"
         >
-          Change it in AI &amp; Models <span aria-hidden="true">→</span>
+          {sayWith("Change it in AI & Models <span>→</span>", {
+            span: (c) => <span aria-hidden="true">{c}</span>,
+          })}
         </button>
       )}
     </div>

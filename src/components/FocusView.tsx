@@ -23,6 +23,7 @@ import {
   proposeProjectMetadata,
   setProjectMetadata,
 } from "../lib/ipc";
+import { milestoneName } from "../lib/milestoneName";
 import { useArchiveProject } from "../lib/archiveProject";
 import { useDocumentWrites } from "../lib/documentWrites";
 import { subscribeUntilCleanup } from "../lib/subscribe";
@@ -54,7 +55,7 @@ import type {
   ProjectProposal,
   ProjectSize,
 } from "../lib/types";
-import { formatDate, formatDateOnly, formatEventWhen } from "../lib/format";
+import { formatDate, formatDateOnly, formatEventWhen, dayInWords } from "../lib/format";
 import { useFocusModPanels, useFocusStrip } from "../lib/focusModPanels";
 import type { ModView } from "../lib/nav";
 import { runMutation } from "../lib/runMutation";
@@ -115,6 +116,9 @@ import {
 import { upcomingRows, useUpcomingOverlays } from "../lib/upcoming";
 import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
+import { importanceWord } from "../lib/importance";
+import { say, sayAs, sayCount } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 interface Props {
   /** Open the per-project scoped view. */
@@ -154,6 +158,11 @@ let cachedEvents: AgendaEvent[] = [];
 
 const NO_MEETINGS: readonly OwedMeeting[] = [];
 
+const SIZE_WORDS = {
+  quick: say("quick"),
+  standard: say("standard"),
+  large: say("large"),
+} as const;
 const SIDES: readonly FocusColumn[] = ["left", "right"];
 const PANEL_LABEL = Object.fromEntries(FOCUS_PANELS.map((p) => [p.id, p.label])) as Record<
   CoreFocusPanel,
@@ -162,12 +171,12 @@ const PANEL_LABEL = Object.fromEntries(FOCUS_PANELS.map((p) => [p.id, p.label]))
 const modView = (panel: { mod_id: string }): ModView => `mod:${panel.mod_id}`;
 /** Moving a panel, as the Pinboard moves a card: Alt with an arrow, and the same steps in a menu. */
 const ALT = IS_MAC ? "⌥" : "Alt+";
-const ALT_NAME = IS_MAC ? "Option" : "Alt";
+const ALT_NAME = IS_MAC ? say("Option") : say("Alt");
 const MOVES: readonly [FocusStep, string, string][] = [
-  ["up", "Move up", "↑"],
-  ["down", "Move down", "↓"],
-  ["left", "Move to the left column", "←"],
-  ["right", "Move to the right column", "→"],
+  ["up", say("Move up"), "↑"],
+  ["down", say("Move down"), "↓"],
+  ["left", say("Move to the left column"), "←"],
+  ["right", say("Move to the right column"), "→"],
 ];
 const STEP_KEYS: Record<string, FocusStep | undefined> = {
   ArrowUp: "up",
@@ -477,16 +486,19 @@ export function FocusView({
 
   function arrange(id: FocusPanel, next: FocusArrangement | null) {
     const name = labelOf(id);
-    if (!next) return setSaid(`${name} can\u2019t go further that way.`);
-    if (next === arrangement) return setSaid(`${name} put back.`);
+    if (!next) return setSaid(say("{name} can’t go further that way.", { name }));
+    if (next === arrangement) return setSaid(say("{name} put back.", { name }));
     writeFocusArrangement(page, next);
     setArrangements((cur) => ({ ...cur, [page]: next }));
     const column = focusColumnOf(next, id);
     const list = (oneColumn ? [...next.left, ...next.right] : next[column]).filter(
       (x) => x === id || onPage(x),
     );
-    const where = oneColumn ? "" : ` in the ${column} column`;
-    setSaid(`${name} moved to place ${list.indexOf(id) + 1} of ${list.length}${where}.`);
+    const place = { name, x: list.indexOf(id) + 1, n: list.length };
+    if (oneColumn) setSaid(say("{name} moved to place {x} of {n}.", place));
+    else if (column === "left")
+      setSaid(say("{name} moved to place {x} of {n} in the left column.", place));
+    else setSaid(say("{name} moved to place {x} of {n} in the right column.", place));
   }
   const drag = useFocusDrag(pageRef, {
     name: labelOf,
@@ -633,10 +645,10 @@ export function FocusView({
   const projectList = (
     <div className="pm-projects @container">
       <div className="pm-projects-head mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="pm-h2">Projects</h2>
+        <h2 className="pm-h2">{say("Projects")}</h2>
         {!loading && projects.length > 0 && (
           <div className="flex items-center gap-1.5 text-xs text-ink3" data-help="focus-sort">
-            <span>Sort</span>
+            <span>{say("Sort")}</span>
             <Select
               value={sort.key}
               onChange={(e) => {
@@ -645,8 +657,8 @@ export function FocusView({
                 setSort((cur) => (cur.key === key ? cur : { key, dir: DEFAULT_DIR[key] }));
               }}
               compact
-              title="Reorder projects"
-              aria-label="Sort projects by"
+              title={say("Reorder projects")}
+              aria-label={say("Sort projects by")}
             >
               {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
                 <option key={k} value={k}>
@@ -659,8 +671,8 @@ export function FocusView({
               onClick={() => setSort((s) => ({ ...s, dir: s.dir === "asc" ? "desc" : "asc" }))}
               title={
                 sort.dir === "asc"
-                  ? "Ascending. Click for descending"
-                  : "Descending. Click for ascending"
+                  ? say("Ascending. Click for descending")
+                  : say("Descending. Click for ascending")
               }
               className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 hover:bg-surface hover:text-ink"
             >
@@ -680,17 +692,19 @@ export function FocusView({
       ) : projects.length === 0 ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-ink3">
-            No projects yet. Add some documents, then sort them in Review.
+            {say("No projects yet. Add some documents, then sort them there under To review.")}
           </p>
           {onOpenDocuments && (
             <Button variant="secondary" size="sm" onClick={onOpenDocuments}>
-              Go to Documents
+              {say("Go to Documents")}
             </Button>
           )}
         </div>
       ) : (
         <>
-          {sorted.length === 0 && <p className="text-sm text-ink3">Every project is archived.</p>}
+          {sorted.length === 0 && (
+            <p className="text-sm text-ink3">{say("Every project is archived.")}</p>
+          )}
           {showPower && sorted.length > 0 && <ProjectTableHead />}
           <ul
             className={`pm-proj-list ${showPower ? "pm-proj-table" : ""}`}
@@ -725,7 +739,7 @@ export function FocusView({
             <Collapsible
               className="mt-4"
               defaultOpen={false}
-              title="Archive"
+              title={sayAs("a place", "Archive")}
               meta={<span className="font-num text-xs text-ink3">{archived.length}</span>}
             >
               <ul className="mt-2 flex flex-col gap-1">
@@ -737,7 +751,7 @@ export function FocusView({
                       if (!wantsAppMenu(e)) return;
                       openContextMenu(
                         e,
-                        `Archived project ${p.name}`,
+                        say("Archived project {name}", { name: projectName(p.name) }),
                         projectMenuItems(
                           {
                             open: () => onOpenProject(p.name),
@@ -753,20 +767,20 @@ export function FocusView({
                       type="button"
                       onClick={() => onOpenProject(p.name)}
                       className="min-w-0 flex-1 truncate text-left text-sm text-ink2"
-                      title={`Open ${p.name}`}
+                      title={say("Open {name}", { name: projectName(p.name) })}
                     >
-                      {p.name}
+                      {projectName(p.name)}
                       <span className="ml-2 font-num text-xs text-ink3">
-                        {p.doc_count} doc{p.doc_count === 1 ? "" : "s"}
+                        {sayCount(p.doc_count, "{n} doc", "{n} docs")}
                       </span>
                     </button>
                     <Button
                       variant="tertiary"
                       size="sm"
                       onClick={() => void setArchived(p.name, false)}
-                      title="Put this project back in the list"
+                      title={say("Put this project back in the list")}
                     >
-                      Unarchive
+                      {say("Unarchive")}
                     </Button>
                   </li>
                 ))}
@@ -781,13 +795,17 @@ export function FocusView({
   // Switching a panel off and on, and the columns, in one place for the looks that keep one menu.
   const layoutControl = (
     <SegmentedControl
-      ariaLabel="Focus layout"
+      ariaLabel={say("Focus layout")}
       className="hidden lg:inline-flex"
       value={layout}
       onChange={changeLayout}
       options={[
-        { value: "split", label: "Split", title: "Briefing and agenda beside the project list" },
-        { value: "vertical", label: "Stacked", title: "Everything in one column" },
+        {
+          value: "split",
+          label: say("Split"),
+          title: say("Briefing and agenda beside the project list"),
+        },
+        { value: "vertical", label: say("Stacked"), title: say("Everything in one column") },
       ]}
     />
   );
@@ -822,12 +840,12 @@ export function FocusView({
       noCalendar &&
       onConnectCalendar && (
         <section className="pm-sec mb-6">
-          <h2 className="pm-h2">Upcoming</h2>
+          <h2 className="pm-h2">{say("Upcoming")}</h2>
           <p className="mb-2 mt-1 text-sm text-ink3">
-            Connect a calendar to see what is coming up.
+            {say("Connect a calendar to see what is coming up.")}
           </p>
           <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
-            Connect a calendar
+            {say("Connect a calendar")}
           </Button>
         </section>
       )
@@ -854,7 +872,7 @@ export function FocusView({
           menu={() => [
             ...moveItems(id, onPage),
             { kind: "separator" },
-            { label: "Hide", disabled: visibleCount === 1, onSelect: () => togglePanel(id) },
+            { label: say("Hide"), disabled: visibleCount === 1, onSelect: () => togglePanel(id) },
           ]}
         >
           {content[id]}
@@ -887,37 +905,38 @@ export function FocusView({
     <div className="pm-focus flex h-full flex-col">
       <header className="pm-focus-head flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 pb-3 pt-4">
         <div className="flex items-center gap-1" data-help="focus-header">
-          <h1 className="pm-h1">Focus</h1>
-          <Explain title="What is Focus?">
+          <h1 className="pm-h1">{say("Focus")}</h1>
+          <Explain title={say("What is Focus?")}>
             <p>
-              Every project on one page, each with one status, so you can see what to look at right
-              now.
+              {say(
+                "Every project on one page, each with one status, so you can see what to look at right now.",
+              )}
             </p>
           </Explain>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <span className="pm-focus-date text-sm text-ink3" aria-hidden="true">
-            {new Date().toLocaleDateString("en-GB", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-            })}
+            {dayInWords(new Date())}
           </span>
           {hasLevels && (
             <SegmentedControl
-              ariaLabel="How much to show"
+              ariaLabel={say("How much to show")}
               value={depth}
               onChange={(next) => {
                 setMore(false);
                 setDepth(next);
               }}
               options={[
-                { value: "min", label: "Glance", title: "Only what needs you first" },
-                { value: "standard", label: "Day", title: "Your day and your projects" },
+                { value: "min", label: say("Glance"), title: say("Only what needs you first") },
+                {
+                  value: "standard",
+                  label: sayAs("level", "Day"),
+                  title: say("Your day and your projects"),
+                },
                 {
                   value: "power",
-                  label: "Everything",
-                  title: "Projects as a table, with every detail",
+                  label: say("Everything"),
+                  title: say("Projects as a table, with every detail"),
                 },
               ]}
             />
@@ -930,16 +949,16 @@ export function FocusView({
           {!glance && (
             <Popover
               align="right"
-              ariaLabel="Panels to show"
+              ariaLabel={say("Panels to show")}
               trigger={({ open, toggle }) => (
                 <Button
                   variant="secondary"
                   onClick={toggle}
                   aria-expanded={open}
                   data-help="focus-panels"
-                  title="Choose which panels this tab shows"
+                  title={say("Choose which panels this tab shows")}
                 >
-                  {plain ? "View" : "Panels"}
+                  {plain ? say("View") : say("Panels")}
                   <span className="font-num text-xs text-ink3">
                     {visibleCount}/{panelIds.length}
                   </span>
@@ -952,7 +971,7 @@ export function FocusView({
                   <Fragment key={side}>
                     {!oneColumn && (
                       <li className="px-2 pb-0.5 pt-1.5 text-xs font-semibold text-ink3">
-                        {side === "left" ? "Left" : "Right"}
+                        {side === "left" ? say("Left") : say("Right")}
                       </li>
                     )}
                     {ids.map((id) => {
@@ -974,7 +993,9 @@ export function FocusView({
                                 ? "cursor-default opacity-60"
                                 : "cursor-pointer hover:bg-surface"
                             }`}
-                            title={locked ? "At least one panel has to stay visible" : undefined}
+                            title={
+                              locked ? say("At least one panel has to stay visible") : undefined
+                            }
                           >
                             <input
                               type="checkbox"
@@ -1018,11 +1039,14 @@ export function FocusView({
                     onChange={() => writeFocusStripOn(!stripOn)}
                     className="accent-[var(--accent)]"
                   />
-                  <span className={stripOn ? "" : "text-ink3"}>Line of the day</span>
+                  <span className={stripOn ? "" : "text-ink3"}>{say("Line of the day")}</span>
                 </label>
               )}
               <p className="max-w-52 px-2 pt-2 text-xs text-ink3">
-                Drag a heading to move its panel, or press {ALT_NAME} with an arrow key here.
+                {say(
+                  "Drag a heading to move its panel, or press {altname} with an arrow key here.",
+                  { altname: ALT_NAME },
+                )}
               </p>
               {arrangements[page] && (
                 <Button
@@ -1030,10 +1054,10 @@ export function FocusView({
                   size="sm"
                   onClick={() => {
                     writeFocusArrangement(page, null);
-                    setSaid("The panels are back where they started.");
+                    setSaid(say("The panels are back where they started."));
                   }}
                 >
-                  Put them back
+                  {say("Put them back")}
                 </Button>
               )}
             </Popover>
@@ -1071,7 +1095,7 @@ export function FocusView({
                 {lead}
                 {focusBox}
                 <Button variant="tertiary" onClick={() => setMore((v) => !v)} aria-expanded={more}>
-                  {more ? "Show less" : "Show more"}
+                  {more ? say("Show less") : say("Show more")}
                 </Button>
               </div>
             )}
@@ -1104,12 +1128,12 @@ export function FocusView({
                   <div
                     role="separator"
                     aria-orientation="vertical"
-                    aria-label="Resize the columns"
+                    aria-label={say("Resize the columns")}
                     aria-valuenow={Math.round(split * 100)}
                     aria-valuemin={Math.round(FOCUS_SPLIT_MIN * 100)}
                     aria-valuemax={Math.round(FOCUS_SPLIT_MAX * 100)}
                     tabIndex={0}
-                    title="Drag to resize · double-click for the usual split"
+                    title={say("Drag to resize · double-click for the usual split")}
                     onPointerDown={startSplitDrag}
                     onDoubleClick={() => {
                       setSplit(0.5);
@@ -1153,7 +1177,7 @@ export function FocusView({
                   emptySide === "right" ? "right-6" : "left-6"
                 }`}
               >
-                {emptySide === "right" ? "Right column" : "Left column"}
+                {emptySide === "right" ? say("Right column") : say("Left column")}
               </div>
             )}
             {drag.line && (
@@ -1186,12 +1210,12 @@ function meetingBeside(p: ProjectOverview) {
 export function ProjectTableHead() {
   return (
     <div className="pm-tbl pm-tbl-head" aria-hidden="true">
-      <span className="pm-tbl-name">Project</span>
-      <span className="pm-tbl-status">Status</span>
-      <span className="pm-tbl-next">Next</span>
-      <span className="pm-tbl-date">Date</span>
-      <span className="pm-tbl-files">Files</span>
-      <span className="pm-tbl-active">Active</span>
+      <span className="pm-tbl-name">{say("Project")}</span>
+      <span className="pm-tbl-status">{say("Status")}</span>
+      <span className="pm-tbl-next">{say("Next")}</span>
+      <span className="pm-tbl-date">{say("Date")}</span>
+      <span className="pm-tbl-files">{say("Files")}</span>
+      <span className="pm-tbl-active">{say("Active")}</span>
     </div>
   );
 }
@@ -1231,12 +1255,18 @@ export function ProjectCard({
   const milestone = project.governing_milestone?.due_date ? project.governing_milestone : null;
   const still =
     project.standing_still != null
-      ? `Nothing has moved for ${project.standing_still} day${project.standing_still === 1 ? "" : "s"}`
+      ? sayCount(
+          project.standing_still,
+          "Nothing has moved for {n} day",
+          "Nothing has moved for {n} days",
+        )
       : null;
-  const priority = effectiveImportance(project) && (
+  const level = effectiveImportance(project);
+  const priority = level && (
     <span className="inline-block first-letter:uppercase">
-      {effectiveImportance(project)} priority
-      {!project.importance && project.auto_importance ? " (auto)" : ""}
+      {!project.importance && project.auto_importance
+        ? say("{priority} priority (auto)", { priority: importanceWord(level) })
+        : say("{priority} priority", { priority: importanceWord(level) })}
     </span>
   );
   // The event taken for a deadline, then the next linked meeting, which is why a project can sit
@@ -1262,7 +1292,7 @@ export function ProjectCard({
     if (!wantsAppMenu(e)) return;
     openContextMenu(
       e,
-      `Project ${project.name}`,
+      say("Project {name}", { name: projectName(project.name) }),
       projectMenuItems(
         {
           open: onOpen,
@@ -1294,7 +1324,7 @@ export function ProjectCard({
                 <StatusMark status={project.status} className="h-3.5 w-3.5" />
               </span>
               <span className={`pm-proj-name ${minimal ? "text-lg" : ""}`}>
-                {project.name}
+                {projectName(project.name)}
                 {showPower && priority && (
                   <span className="block text-xs font-normal text-ink3">{priority}</span>
                 )}
@@ -1308,11 +1338,13 @@ export function ProjectCard({
                     {/* A near deadline on a project nothing has happened on. */}
                     {still && <span className="block text-st-due">{still}</span>}
                     {project.blocked_by && (
-                      <span className="block">blocked by {project.blocked_by}</span>
+                      <span className="block">
+                        {say("blocked by {blockedBy}", { blockedBy: project.blocked_by })}
+                      </span>
                     )}
                     {milestone && (
                       <span className="block">
-                        {milestone.label}
+                        {milestoneName(milestone.label)}
                         {project.milestones.length > 1 ? ` +${project.milestones.length - 1}` : ""}
                       </span>
                     )}
@@ -1323,7 +1355,7 @@ export function ProjectCard({
                   </span>
                   <span className="pm-proj-files font-num">
                     {project.doc_count}
-                    <span className="sr-only"> doc{project.doc_count === 1 ? "" : "s"}</span>
+                    <span className="sr-only"> {sayCount(project.doc_count, "doc", "docs")}</span>
                   </span>
                   <span className="pm-proj-active font-num">
                     {project.last_activity && !still && formatDate(project.last_activity)}
@@ -1339,26 +1371,33 @@ export function ProjectCard({
                       {/* The only place the governing date shows, and Smart sorts on it first. */}
                       {milestone?.due_date && (
                         <span>
-                          {milestone.label} {formatDateOnly(milestone.due_date.slice(0, 10))}
+                          {milestoneName(milestone.label)}{" "}
+                          {formatDateOnly(milestone.due_date.slice(0, 10))}
                           {project.milestones.length > 1
                             ? ` +${project.milestones.length - 1}`
                             : ""}
                         </span>
                       )}
-                      {project.blocked_by && <span>blocked by {project.blocked_by}</span>}
+                      {project.blocked_by && (
+                        <span>
+                          {say("blocked by {blockedBy}", { blockedBy: project.blocked_by })}
+                        </span>
+                      )}
                     </span>
                   )}
                   {showMeta && (
                     <span className="pm-proj-meta flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-                      <span>
-                        {project.doc_count} doc{project.doc_count === 1 ? "" : "s"}
-                      </span>
+                      <span>{sayCount(project.doc_count, "{n} doc", "{n} docs")}</span>
                       {priority}
                       {/* No size chip: `quick` is already carried by the Quick win status, and the
                           other two values told you nothing the card didn't. The FIELD stays (still
                           editable in Triage, still a sort key). */}
                       {project.last_activity && !still && (
-                        <span>active {formatDate(project.last_activity)}</span>
+                        <span>
+                          {say("active {lastActivity}", {
+                            lastActivity: formatDate(project.last_activity),
+                          })}
+                        </span>
                       )}
                     </span>
                   )}
@@ -1370,7 +1409,7 @@ export function ProjectCard({
               onClick={onEdit}
               className="pm-proj-triage shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-xs hover:underline"
             >
-              {editing ? "Close" : "Triage"}
+              {editing ? say("Close") : say("Triage")}
             </button>
           </div>
 
@@ -1498,66 +1537,72 @@ function MetaEditor({
             onClick={onSuggest}
             disabled={suggestDisabled}
             data-help="focus-suggest"
-            title="Let the AI propose a size, blocker and deadline for this project"
+            title={say("Let the AI propose a size, blocker and deadline for this project")}
           >
-            {suggesting ? "Suggesting…" : "Suggest attributes (AI)"}
+            {suggesting ? say("Suggesting…") : say("Suggest attributes (AI)")}
           </Button>
         </div>
       )}
       {proposal && (
         <Callout tone="info" className="mb-3">
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-medium">AI suggestion</span>
+            <span className="font-medium">{say("AI suggestion")}</span>
             <button
               onClick={applyProposal}
               disabled={applying}
               className="rounded-[var(--radius-sm)] px-2 py-0.5 text-accent-text transition hover:bg-accent-soft disabled:opacity-50"
             >
-              Use it
+              {say("Use it")}
             </button>
           </div>
           <p className="text-ink3">
-            {proposal.size ? `size ${proposal.size}` : "no size"}
-            {proposal.blocked_by ? ` · blocked by ${proposal.blocked_by}` : ""}
-            {proposal.deadline ? ` · due ${formatDateOnly(proposal.deadline.slice(0, 10))}` : ""}
+            {proposal.size
+              ? say("size {size}", { size: SIZE_WORDS[proposal.size] })
+              : say("no size")}
+            {proposal.blocked_by
+              ? ` ${say("· blocked by {blockedBy}", { blockedBy: proposal.blocked_by })}`
+              : ""}
+            {proposal.deadline
+              ? ` ${say("· due {formatDateOnly}", { formatDateOnly: formatDateOnly(proposal.deadline.slice(0, 10)) })}`
+              : ""}
           </p>
           {proposal.reasoning && <p className="mt-1 text-ink3">{proposal.reasoning}</p>}
         </Callout>
       )}
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
-        <Field label="Size">
+        <Field label={say("Size")}>
           <Select
             value={size ?? ""}
             onChange={(e) => setSize((e.target.value || null) as ProjectSize)}
             className="w-full"
           >
             <option value="">—</option>
-            <option value="quick">quick</option>
-            <option value="standard">standard</option>
-            <option value="large">large</option>
+            <option value="quick">{SIZE_WORDS.quick}</option>
+            <option value="standard">{SIZE_WORDS.standard}</option>
+            <option value="large">{SIZE_WORDS.large}</option>
           </Select>
         </Field>
-        <Field label="Priority">
+        <Field label={say("Priority")}>
           <Select
             value={importance ?? ""}
             onChange={(e) => setImportance((e.target.value || null) as Importance)}
             className="w-full"
-            title="A manual priority for this project. Auto shows no tag."
+            title={say("A manual priority for this project. Auto shows no tag.")}
           >
-            <option value="">Auto (no tag)</option>
-            <option value="high">high</option>
-            <option value="medium">medium</option>
-            <option value="low">low</option>
+            <option value="">{say("Auto (no tag)")}</option>
+            <option value="high">{say("high")}</option>
+            <option value="medium">{say("medium")}</option>
+            <option value="low">{say("low")}</option>
           </Select>
           {importance === null && project.auto_importance && (
             <p className="mt-1 text-xs text-ink3">
-              Auto currently resolves to:{" "}
-              <span className="capitalize">{project.auto_importance}</span>
+              {say("Auto currently resolves to:")}{" "}
+              <span className="capitalize">{importanceWord(project.auto_importance)}</span>
             </p>
           )}
         </Field>
-        <Field label="Blocked by">
+        <Field label={say("Blocked by")}>
           <ProjectSelect value={blockedBy} options={otherProjects} onChange={setBlockedBy} />
         </Field>
       </div>
@@ -1567,7 +1612,7 @@ function MetaEditor({
           "this was never its own project" — is now this explicit, irreversible action (#279). */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <span className="text-xs text-ink3">
-          Done with this project, or was it part of another?
+          {say("Done with this project, or was it part of another?")}
         </span>
         <div className="flex shrink-0 gap-2">
           {/* The gentle one first (#1018): Archive keeps everything and is undone from the Archive
@@ -1575,27 +1620,29 @@ function MetaEditor({
           <Button
             variant="tertiary"
             onClick={onArchive}
-            title="Move it to the Archive folder: no status or reminders, and it leaves the Chats list. Undo any time."
+            title={say(
+              "Move it to the Archive folder: no status or reminders, and it leaves the Chats list. Undo any time.",
+            )}
           >
-            Archive
+            {say("Archive")}
           </Button>
           {otherProjects.length > 0 && (
             <Button variant="tertiary" onClick={onMerge}>
-              Merge into…
+              {say("Merge into…")}
             </Button>
           )}
           <Button variant="tertiary" onClick={onDelete}>
-            Delete…
+            {say("Delete…")}
           </Button>
         </div>
       </div>
 
       <div className="mt-3">
         <div className="flex items-center gap-1">
-          <span className="text-xs text-ink3">Milestones</span>
-          <Explain title="How do milestones work?">
-            <p>The nearest one that isn't done sets when the project is Due soon.</p>
-            <p>A project set to the size quick shows as a Quick win.</p>
+          <span className="text-xs text-ink3">{say("Milestones")}</span>
+          <Explain title={say("How do milestones work?")}>
+            <p>{say("The nearest one that isn't done sets when the project is Due soon.")}</p>
+            <p>{say("A project set to the size quick shows as a Quick win.")}</p>
           </Explain>
         </div>
         <div className="mt-1.5">
@@ -1611,7 +1658,7 @@ function MetaEditor({
 
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="primary" onClick={save} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? say("Saving…") : say("Save")}
         </Button>
       </div>
     </div>

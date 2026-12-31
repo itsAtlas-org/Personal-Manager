@@ -8,6 +8,7 @@
 
 import type { CalendarViewMode } from "../../../lib/calendarPrefs";
 import { useDepth } from "../../../theme";
+import { sayCount, sayWith } from "../../../kit/lib/words";
 
 interface Props {
   view: CalendarViewMode;
@@ -29,19 +30,20 @@ export function TerminalChrome({ view, flag, filters = [], label, count, noun = 
   const { showPower } = useDepth();
   return (
     <div className="flex items-center gap-2 border-b border-rule bg-panel px-4 py-1 font-mono text-xs">
-      <span className="text-ink4">~/pm</span>
+      <span className="text-ink4">{"~/pm"}</span>
       <span aria-hidden className="text-ink3">
         ❯
       </span>
       <span className="text-ink2">
-        cal --{flag ?? view}
-        {filters.map((f) => ` --${f}`)}
+        {sayWith("cal --{x}{map}", { x: flag ?? view, map: filters.map((f) => ` --${f}`) })}
       </span>
       <span className="ml-auto truncate text-ink3">{label}</span>
       {showPower && (
         <span className="shrink-0 text-ink4">
-          · {count} {noun}
-          {count === 1 ? "" : "s"}
+          {"· "}
+          {noun === "task"
+            ? sayCount(count, "{n} task", "{n} tasks")
+            : sayCount(count, "{n} event", "{n} events")}
         </span>
       )}
     </div>

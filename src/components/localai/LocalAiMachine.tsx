@@ -25,6 +25,7 @@ import {
 import { sectionHelp, sectionLabel } from "./sections";
 import type { Measure } from "./useMeasure";
 import { Button, Callout, Collapsible, SectionInfo, SectionLabel, Select } from "../ui";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** The measurement, and what the tab knows that the section needs to offer it. */
 export interface MeasureControls extends Measure {
@@ -143,7 +144,7 @@ export function LocalAiMachine({
               setPicking(!pickerShown);
             }}
           >
-            Measure speed
+            {say("Measure speed")}
           </Button>
           <Button
             variant="tertiary"
@@ -152,7 +153,7 @@ export function LocalAiMachine({
             onClick={() => onRescan()}
             disabled={rescanning}
           >
-            {rescanning ? "Scanning…" : "Re-scan"}
+            {rescanning ? say("Scanning…") : say("Re-scan")}
           </Button>
         </span>
       </div>
@@ -166,7 +167,7 @@ export function LocalAiMachine({
         <FocusWatch onDropped={onDropped}>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <label htmlFor={menuId} className="text-xs text-ink3">
-              Model to measure
+              {say("Model to measure")}
             </label>
             <Select
               ref={select}
@@ -204,7 +205,7 @@ export function LocalAiMachine({
                 void measure.start(model);
               }}
             >
-              Start
+              {say("Start")}
             </Button>
           </div>
           <p id={introId} className="mt-1.5 text-xs text-ink4">
@@ -241,32 +242,36 @@ export function LocalAiMachine({
             <IngestProgress
               className="mt-1.5"
               {...progressOf(job)}
-              label={`Measuring ${job.name}`}
+              label={say("Measuring {name}", { name: job.name })}
               startedAt={job.started_at_ms}
             />
             <FocusWatch onDropped={onDropped}>
               <Button variant="secondary" size="sm" className="mt-2" onClick={measure.cancel}>
-                Cancel
+                {say("Cancel")}
               </Button>
             </FocusWatch>
           </>
         )}
       </div>
       {loading ? (
-        <p className="mt-2 text-xs text-ink4">Scanning your hardware…</p>
+        <p className="mt-2 text-xs text-ink4">{say("Scanning your hardware…")}</p>
       ) : recs ? (
-        <Collapsible title="What PM found on this computer" defaultOpen={false} className="mt-3">
+        <Collapsible
+          title={say("What PM found on this computer")}
+          defaultOpen={false}
+          className="mt-3"
+        >
           <HardwareReadout recs={recs} />
         </Collapsible>
       ) : (
-        <p className="mt-2 text-xs text-ink4">Couldn't read your hardware.</p>
+        <p className="mt-2 text-xs text-ink4">{say("Couldn't read your hardware.")}</p>
       )}
       {recs && <SpeedResults rows={recs.speed_measurements} floorTps={recs.chat_speed.floor_tps} />}
-      <SectionInfo title="How PM reads your machine">
+      <SectionInfo title={say("How PM reads your machine")}>
         <p>
-          PM checks your memory, processor and graphics card on this computer and uses them to work
-          out which local models would run well, and how fast. A speed measurement keeps these
-          details with your PM data, so your backups and a shared vault include them.
+          {say(
+            "PM checks your memory, processor and graphics card on this computer and uses them to work out which local models would run well, and how fast. A speed measurement keeps these details with your PM data, so your backups and a shared vault include them.",
+          )}
         </p>
       </SectionInfo>
     </div>
@@ -301,7 +306,7 @@ function SpeedResults({ rows, floorTps }: { rows: LocalSpeedMeasurement[]; floor
       {newest && showPower && <ResultDetail key={newest.measured_at} row={newest} />}
       {earlier.length > 0 && (
         <Collapsible
-          title={`Earlier measurements (${earlier.length})`}
+          title={say("Earlier measurements ({n})", { n: earlier.length })}
           defaultOpen={false}
           className="mt-2"
         >
@@ -319,14 +324,7 @@ function SpeedResults({ rows, floorTps }: { rows: LocalSpeedMeasurement[]; floor
 }
 
 function Headline({ row }: { row: LocalSpeedMeasurement }) {
-  const { lead, figure, tail } = headline(row);
-  return (
-    <>
-      {lead}
-      <strong className="font-semibold text-ink">{figure}</strong>
-      {tail}
-    </>
-  );
+  return headline(row, (speed) => <strong className="font-semibold text-ink">{speed}</strong>);
 }
 
 function Result({ row, floorTps }: { row: LocalSpeedMeasurement; floorTps: number }) {
@@ -351,14 +349,21 @@ function Result({ row, floorTps }: { row: LocalSpeedMeasurement; floorTps: numbe
 function ResultDetail({ row }: { row: LocalSpeedMeasurement }) {
   const estimate = exactEstimate(row);
   const figures: Array<[string, string]> = [
-    ["Runs", `${row.runs.map((r) => r.toFixed(1)).join(", ")} tok/s`],
-    ["Spread", `${row.spread_pct}%`],
-    ...(estimate === null ? [] : [["PM's estimate", `${estimate} tok/s`] as [string, string]]),
+    [say("Runs"), say("{join} tok/s", { join: sayCommas(row.runs.map((r) => r.toFixed(1))) })],
+    [say("Spread"), `${row.spread_pct}%`],
+    ...(estimate === null
+      ? []
+      : [[say("PM's estimate"), say("{estimate} tok/s", { estimate })] as [string, string]]),
     // Against PM's estimate as it is today, which the one above may no longer be.
     ...(row.factor === null
       ? []
-      : [["Correction", `${row.factor.toFixed(2)} × PM's estimate`] as [string, string]]),
-    ["Thinking", row.thinking ? "on" : "off"],
+      : [
+          [
+            say("Correction"),
+            say("{factor} × PM's estimate", { factor: row.factor.toFixed(2) }),
+          ] as [string, string],
+        ]),
+    [say("Thinking"), row.thinking ? say("on") : say("off")],
   ];
   return (
     <div className="mt-2">
@@ -398,7 +403,7 @@ function CopyResultsButton({ text }: { text: string }) {
         )
       }
     >
-      {copied ? "Copied ✓" : "Copy results"}
+      {copied ? say("Copied ✓") : say("Copy results")}
     </Button>
   );
 }
@@ -416,18 +421,24 @@ function HardwareReadout({ recs }: { recs: LocalRecommendations }) {
   // cached scan's figure, which can be minutes older than the fits beside it.
   const free = recs.live_available_ram_gb ?? h.available_ram_gb;
   const rows: Array<[string, string]> = [
-    ["Memory", `${formatGib(free)} free of ${formatGib(h.total_ram_gb)}`],
     [
-      "Processor",
-      `${h.cpu_brand ?? "—"}${h.cpu_cores ? ` · ${h.cpu_cores} cores` : ""}${h.cpu_threads ? ` / ${h.cpu_threads} threads` : ""}`,
+      say("Memory"),
+      say("{free} free of {totalRamGb}", {
+        free: formatGib(free),
+        totalRamGb: formatGib(h.total_ram_gb),
+      }),
     ],
     [
-      "Graphics",
+      say("Processor"),
+      `${h.cpu_brand ?? "—"}${h.cpu_cores ? ` · ${sayCount(h.cpu_cores, "{n} core", "{n} cores")}` : ""}${h.cpu_threads ? ` / ${sayCount(h.cpu_threads, "{n} thread", "{n} threads")}` : ""}`,
+    ],
+    [
+      say("Graphics"),
       h.gpu_name
-        ? `${h.gpu_name}${h.vram_gb ? ` · ${formatGib(h.vram_gb)}${h.unified_memory ? " unified" : " VRAM"}` : ""}${h.gpu_bandwidth_gbps ? ` · ${h.gpu_bandwidth_gbps.toFixed(0)} GB/s published` : ""}`
-        : "No dedicated GPU detected",
+        ? `${h.gpu_name}${h.vram_gb ? ` · ${h.unified_memory ? say("{size} unified", { size: formatGib(h.vram_gb) }) : `${formatGib(h.vram_gb)} VRAM`}` : ""}${h.gpu_bandwidth_gbps ? ` · ${say("{speed} GB/s published", { speed: h.gpu_bandwidth_gbps.toFixed(0) })}` : ""}`
+        : say("No dedicated GPU detected"),
     ],
-    ["Free disk", formatGib(h.disk_free_gb)],
+    [say("Free disk"), formatGib(h.disk_free_gb)],
   ];
   return (
     <div className="mt-3">
@@ -441,7 +452,7 @@ function HardwareReadout({ recs }: { recs: LocalRecommendations }) {
       </dl>
       {h.is_wsl && (
         <p className="mt-1.5 text-xs text-ink4">
-          Running under WSL — GPU access depends on your WSL setup.
+          {say("Running under WSL — GPU access depends on your WSL setup.")}
         </p>
       )}
       {h.notes.length > 0 && <p className="mt-1.5 text-xs text-ink4">{h.notes.join(" ")}</p>}
@@ -451,29 +462,43 @@ function HardwareReadout({ recs }: { recs: LocalRecommendations }) {
           against free RAM minus a reserve — the one number most likely to explain a verdict they
           disagreed with. Only the GPU half is conditional now. */}
       <p className="mt-1.5 text-xs text-ink4">
-        Sized with ~{recs.reserve_gb.toFixed(0)} GB of RAM
         {h.vram_gb != null && !h.unified_memory
-          ? ` and ~${recs.gpu_reserve_gb.toFixed(0)} GB of GPU memory`
-          : ""}{" "}
-        kept free, measured as PM scored these models.
+          ? say(
+              "Sized with ~{reserveGb} GB of RAM and ~{gpuReserveGb} GB of GPU memory kept free, measured as PM scored these models.",
+              {
+                reserveGb: recs.reserve_gb.toFixed(0),
+                gpuReserveGb: recs.gpu_reserve_gb.toFixed(0),
+              },
+            )
+          : say(
+              "Sized with ~{reserveGb} GB of RAM kept free, measured as PM scored these models.",
+              { reserveGb: recs.reserve_gb.toFixed(0) },
+            )}
       </p>
       {h.vram_gb != null && !h.unified_memory && h.gpu_bandwidth_gbps == null && (
         <p className="mt-1.5 text-xs text-ink4">
-          Speed estimates use a default graphics-memory bandwidth — this card's exact model wasn't
-          recognised.
+          {say(
+            "Speed estimates use a default graphics-memory bandwidth — this card's exact model wasn't recognised.",
+          )}
         </p>
       )}
       {h.unified_memory && (
         <p className="mt-1.5 text-xs text-ink4">
           {recs.speed_measurements.some((m) => m.standing === "corrects")
-            ? "PM corrects speeds here with your measurements where it can. Without one it gives no speed for a model in shared memory, because how fast that memory is varies too much from chip to chip."
-            : "PM doesn't estimate speed on chips that share memory with the processor yet — how fast that memory is varies too much from chip to chip."}
+            ? say(
+                "PM corrects speeds here with your measurements where it can. Without one it gives no speed for a model in shared memory, because how fast that memory is varies too much from chip to chip.",
+              )
+            : say(
+                "PM doesn't estimate speed on chips that share memory with the processor yet — how fast that memory is varies too much from chip to chip.",
+              )}
         </p>
       )}
       {showPower && (
         <p className="mt-1.5 text-xs text-ink4">
-          PM's model list: version {recs.catalog_version}, built{" "}
-          {ddmmyyyy(recs.catalog_generated_at)}.
+          {say("PM's model list: version {catalogVersion}, built {catalogGeneratedAt}.", {
+            catalogVersion: recs.catalog_version,
+            catalogGeneratedAt: ddmmyyyy(recs.catalog_generated_at),
+          })}
         </p>
       )}
     </div>

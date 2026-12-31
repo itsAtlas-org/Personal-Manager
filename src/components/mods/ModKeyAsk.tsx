@@ -22,6 +22,7 @@ import { Button, Dialog } from "../ui";
 import { ModName } from "./ModName";
 import { ModSecretFields } from "./ModSecretFields";
 import { TierBadge } from "./TierBadge";
+import { say } from "../../kit/lib/words";
 
 export function ModKeyAsks() {
   const asks = useModKeyAsks();
@@ -38,7 +39,7 @@ export function ModKeyAsks() {
         open
         title={
           <>
-            A key for <ModName name={mod.name} />
+            {say("A key for")} <ModName name={mod.name} />
           </>
         }
         onClose={close}
@@ -46,7 +47,7 @@ export function ModKeyAsks() {
         helpId="mods-key-ask"
         footer={
           <Button variant="primary" onClick={close} data-autofocus>
-            Done
+            {say("Done")}
           </Button>
         }
       >
@@ -55,8 +56,9 @@ export function ModKeyAsks() {
             <TierBadge tier={mod.tier} />
           </p>
           <p>
-            This mod needs a key to use a service. Type it here: it goes to PM and is kept on this
-            computer, and the mod is never shown it.
+            {say(
+              "This mod needs a key to use a service. Type it here: it goes to PM and is kept on this computer, and the mod is never shown it.",
+            )}
           </p>
           <ModSecretFields modId={mod.id} slots={[slot]} onChanged={() => void refresh()} />
         </div>

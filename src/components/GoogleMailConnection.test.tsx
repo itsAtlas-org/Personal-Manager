@@ -122,6 +122,22 @@ describe("Gmail in Settings", () => {
     expect(screen.queryByRole("button", { name: /Turn on filing/ })).toBeNull();
   });
 
+  it("links with everything on when that is ticked, and offers the rest of it to a linked one", async () => {
+    await show([]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Turn on everything" }));
+    ipc.mailOverview.mockResolvedValue([account({ can_file: true })]);
+    await press("Link Gmail");
+    const all = { filing: true, sending: true, rules: true };
+    expect(ipc.linkGoogleMail).toHaveBeenLastCalledWith(all);
+    expect(screen.getByText(/Not yet: sending and rules\./)).toBeTruthy();
+    ipc.mailOverview.mockResolvedValue([
+      account({ can_file: true, can_send: true, can_rule: true }),
+    ]);
+    await press(`Turn on everything for ${SAM}`);
+    expect(ipc.linkGoogleMail).toHaveBeenLastCalledWith({ reconnect: SAM, ...all });
+    expect(screen.queryByText(/Not yet/)).toBeNull();
+  });
+
   it("asks a signed-out account to reconnect before anything else", async () => {
     await show([account({ needs_reconnect: true })]);
     expect(screen.queryByRole("button", { name: /Turn on filing/ })).toBeNull();

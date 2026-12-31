@@ -41,6 +41,7 @@ import { DeletedRow } from "./ChangesToCheck";
 import { DeleteThereTick } from "./DeleteThereTick";
 import { gateOf, keptInSync, statusOf, type ContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   person: Person;
@@ -101,7 +102,9 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   /** ", 1 of 2" for a switch that shares its account with another: they would read the same. */
   const which = (s: PersonSource) => {
     const there = rows.filter((r) => r.provider === s.provider && r.account === s.account);
-    return there.length > 1 ? `, ${there.indexOf(s) + 1} of ${there.length}` : "";
+    return there.length > 1
+      ? say(", {x} of {n}", { x: there.indexOf(s) + 1, n: there.length })
+      : "";
   };
 
   /** After a row's own write, focus must not drop to the page if its control went with it. Resolves
@@ -226,8 +229,11 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
       </ul>
       <ConfirmDialog
         open={switching !== null}
-        title={`Switch off ${contactsBookName(switching?.provider ?? "google")} for ${person.display_name}?`}
-        confirmLabel="Switch off"
+        title={say("Switch off {contactsBookName} for {displayName}?", {
+          contactsBookName: contactsBookName(switching?.provider ?? "google"),
+          displayName: person.display_name,
+        })}
+        confirmLabel={say("Switch off")}
         busy={busy}
         initialFocus="cancel"
         helpId="people-record"
@@ -276,7 +282,7 @@ function OfferRow({
   return (
     <li className="flex items-center justify-between gap-3">
       <span className="min-w-0 break-words">
-        {`Not in ${contactsBookName(provider)} (${account})`}
+        {say("Not in {provider} ({account})", { provider: contactsBookName(provider), account })}
         {waits && (
           <span id={why} className="block text-xs text-ink3">
             {cantGoOnWords(gate, account, reconnect)}
@@ -285,7 +291,10 @@ function OfferRow({
       </span>
       <Toggle
         checked={false}
-        ariaLabel={`In ${contactsBookName(provider)} (${account})`}
+        ariaLabel={say("In {provider} ({account})", {
+          provider: contactsBookName(provider),
+          account,
+        })}
         aria-describedby={waits ? why : undefined}
         disabled={pending || waits}
         onChange={onSwitchOn}
@@ -319,7 +328,11 @@ function AccountRow({
   onRetry: () => void;
 }) {
   const acct = source.account;
-  const label = `In ${contactsBookName(source.provider)} (${acct})${which}`;
+  const label = say("In {provider} ({acct}){which}", {
+    provider: contactsBookName(source.provider),
+    acct,
+    which,
+  });
   // On: a live link and one waiting to be created. Off: a switched-off link and a delete not yet sent.
   // No switch: a copy (nothing syncs) and a link whose account isn't signed in. A Google create that was
   // sent and isn't found yet has one that waits, disabled, until it links or Retry is offered; switching
@@ -341,7 +354,7 @@ function AccountRow({
           <>
             {" "}
             <Button variant="secondary" size="xs" disabled={trashed || pending} onClick={onRetry}>
-              Retry
+              {say("Retry")}
             </Button>
           </>
         )}

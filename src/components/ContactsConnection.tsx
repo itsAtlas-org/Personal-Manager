@@ -68,6 +68,7 @@ import { GoogleGrantNote } from "./GoogleGrantNote";
 import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
 import { useContactsAsks } from "./useContactsAsks";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 export function ContactsConnection({
   configured,
@@ -118,7 +119,7 @@ export function ContactsConnection({
       setNote(
         out.sending_turned_off
           ? RECONNECT_TURNED_SENDING_OFF
-          : `Linked ${out.account.email}. PM is reading its contacts now.`,
+          : say("Linked {email}. PM is reading its contacts now.", { email: out.account.email }),
       );
       contacts.reloadSettling();
     });
@@ -160,9 +161,12 @@ export function ContactsConnection({
       // `forgotten.people` counts link rows (a person can hold several, and a deleted contact's
       // tombstone is one too), so it is said as links, never as a number of people.
       setNote(
-        `PM forgot ${out.forgotten.people} ${
-          out.forgotten.people === 1 ? "link" : "links"
-        } to Google contacts for ${email}. Nobody was deleted.`,
+        sayCount(
+          out.forgotten.people,
+          "PM forgot {n} link to Google contacts for {email}. Nobody was deleted.",
+          "PM forgot {n} links to Google contacts for {email}. Nobody was deleted.",
+          { email },
+        ),
       );
       contacts.reload();
     });
@@ -200,10 +204,10 @@ export function ContactsConnection({
           attention:
             [
               accounts.some((a) => needsReconnect(a, statusOf(a)))
-                ? "Contacts needs you to reconnect"
+                ? say("Contacts needs you to reconnect")
                 : null,
               apiDisabled || error || statuses.some((s) => s.error)
-                ? "Contacts has an error"
+                ? say("Contacts has an error")
                 : null,
               ...contactsWaiting(linked, statuses),
             ]
@@ -254,19 +258,19 @@ export function ContactsConnection({
       <ServiceParts
         service="contacts"
         title="Google Contacts"
-        about={{ title: "What does Contacts do?", body: <p>{CONTACTS_BLURB}</p> }}
+        about={{ title: say("What does Contacts do?"), body: <p>{CONTACTS_BLURB}</p> }}
         parts={parts}
         add={(account) =>
           !configured ? (
-            <SignInFirst company="Google" to="link your contacts" />
+            <SignInFirst company="Google" to={say("link your contacts")} />
           ) : (
             <AddByBrowser
               account={account}
               company="Google"
               label={
                 accounts.length === 0 || account !== null
-                  ? "Link a Google account"
-                  : "Link another account"
+                  ? say("Link a Google account")
+                  : say("Link another account")
               }
               waiting={busy === `link:${account ?? "new"}`}
               disabled={anyBusy}
@@ -275,7 +279,7 @@ export function ContactsConnection({
               <ContactsModeChoice
                 name="contacts-new-mode"
                 provider="google"
-                legend="How should PM use these contacts?"
+                legend={say("How should PM use these contacts?")}
                 current={newMode}
                 onSelect={setNewMode}
                 disabled={anyBusy}
@@ -291,10 +295,14 @@ export function ContactsConnection({
               <Callout className="mt-2">
                 <p>
                   {linkFailed
-                    ? "PM couldn't link your Google account yet: the"
-                    : "Your Google account is linked, but the"}{" "}
-                  <span className="font-medium">Google People API</span> isn&apos;t turned on in
-                  your Google Cloud project yet.
+                    ? sayWith(
+                        "PM couldn't link your Google account yet: the <span>Google People API</span> isn't turned on in your Google Cloud project yet.",
+                        { span: (c) => <span className="font-medium">{c}</span> },
+                      )
+                    : sayWith(
+                        "Your Google account is linked, but the <span>Google People API</span> isn't turned on in your Google Cloud project yet.",
+                        { span: (c) => <span className="font-medium">{c}</span> },
+                      )}
                 </p>
                 <p className="mt-1">
                   <a
@@ -303,10 +311,11 @@ export function ContactsConnection({
                     rel="noreferrer"
                     className="text-accent-text underline hover:brightness-110"
                   >
-                    Turn on the Google People API
-                  </a>{" "}
-                  (with your project selected), give it a minute, then{" "}
-                  {linkFailed ? "link again." : "Sync now."}
+                    {say("Turn on the Google People API")}
+                  </a>
+                  {linkFailed
+                    ? ` ${say("(with your project selected), give it a minute, then link again.")}`
+                    : ` ${say("(with your project selected), give it a minute, then Sync now.")}`}
                 </p>
               </Callout>
             ) : (
@@ -367,7 +376,7 @@ export function ContactsModeChoice({
     <fieldset className="conn-group">
       <legend className="flex items-center gap-1 text-sm text-ink2">
         {legend}
-        <Explain title="Copy once or keep in sync?">
+        <Explain title={say("Copy once or keep in sync?")}>
           {(["once", "live"] as const).map((mode) => (
             <p key={mode}>
               <span className="font-medium text-ink">{words[mode].label}</span>:{" "}
@@ -451,7 +460,7 @@ export function AccountBlock({
   const sending = a.sending;
   const apple = a.provider === "icloud";
   const google = a.provider === "google";
-  const waitingFor = `Waiting for ${providerCompany(a.provider)}…`;
+  const waitingFor = say("Waiting for {provider}…", { provider: providerCompany(a.provider) });
   // Two providers' rows at one address must not share a radio group.
   const radios = `contacts-mode-${google ? "" : `${a.provider}-`}${a.email}`;
   const paused = a.paused_since !== null;
@@ -481,12 +490,12 @@ export function AccountBlock({
               disabled={anyBusy || !configured}
               onClick={() => onLink(a.mode ?? newMode)}
             >
-              {busy === `link:${a.email}` ? waitingFor : "Reconnect"}
+              {busy === `link:${a.email}` ? waitingFor : say("Reconnect")}
             </Button>
           )}
           {sync && <SyncButton item={sync} syncing={status?.syncing} disabled={anyBusy} />}
           <Popover
-            ariaLabel={`Actions for ${a.email}`}
+            ariaLabel={say("Actions for {email}", { email: a.email })}
             trigger={({ open, toggle }) => (
               <Button
                 ref={menuRef}
@@ -494,7 +503,7 @@ export function AccountBlock({
                 size="sm"
                 aria-haspopup="true"
                 aria-expanded={open}
-                aria-label={`Actions for ${a.email}`}
+                aria-label={say("Actions for {email}", { email: a.email })}
                 disabled={anyBusy}
                 onClick={toggle}
               >
@@ -515,7 +524,7 @@ export function AccountBlock({
                       onLink("once");
                     }}
                   >
-                    Copy again
+                    {say("Copy again")}
                   </Button>
                 )}
                 <Button
@@ -527,7 +536,7 @@ export function AccountBlock({
                     onRemove();
                   }}
                 >
-                  Remove…
+                  {say("Remove…")}
                 </Button>
               </div>
             )}
@@ -544,7 +553,7 @@ export function AccountBlock({
             disabled={anyBusy || !configured}
             onClick={() => onLink(newMode)}
           >
-            Link again
+            {say("Link again")}
           </Button>
         </div>
       )}
@@ -554,7 +563,7 @@ export function AccountBlock({
           {live && (
             <div className="conn-row">
               <span id={syncId} className="text-sm text-ink2">
-                Sync
+                {say("Sync")}
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 <span className="text-xs text-ink3">
@@ -577,7 +586,7 @@ export function AccountBlock({
             <ContactsModeChoice
               name={radios}
               provider={a.provider}
-              legend="How PM uses them"
+              legend={say("How PM uses them")}
               current={a.mode}
               onSelect={onSwitchMode}
               // Only where the choice can be made: without Google sign-in set up it is disabled.
@@ -612,7 +621,7 @@ export function AccountBlock({
                     <span id={labelId} className="text-sm text-ink2">
                       {sendSwitchWords(a.provider)}
                     </span>
-                    <Explain title="What does PM send?">
+                    <Explain title={say("What does PM send?")}>
                       <p>{consentNote(a.provider)}</p>
                     </Explain>
                   </span>
@@ -639,7 +648,9 @@ export function AccountBlock({
                         if (!anyBusy) onAskAgain?.();
                       }}
                     >
-                      {busy === `sending:${a.email}` ? "Waiting for Google…" : "Ask Google again…"}
+                      {busy === `sending:${a.email}`
+                        ? say("Waiting for Google…")
+                        : say("Ask Google again…")}
                     </Button>
                   </div>
                 )}

@@ -21,6 +21,7 @@ import {
 } from "../../lib/peopleTransfer";
 import type { PeopleExportDone } from "../../lib/types";
 import { Button, Callout, Dialog, RadioChoice } from "../ui";
+import { say, sayCount } from "../../kit/lib/words";
 
 interface Props {
   choices: readonly ExportChoice[];
@@ -67,7 +68,7 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
       // null: the save dialog was cancelled. Nothing was written, and nothing needs saying.
       if (result !== null) setDone(result);
     } catch (err) {
-      setProblem(errorWords(err, "PM couldn't export. Nothing was written."));
+      setProblem(errorWords(err, say("PM couldn't export. Nothing was written.")));
     } finally {
       setBusy(false);
     }
@@ -79,21 +80,21 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
       onClose={() => {
         if (!busy) onClose();
       }}
-      title={done ? "Export finished" : exportTitle(count)}
+      title={done ? say("Export finished") : exportTitle(count)}
       helpId="people-export"
       widthClassName="max-w-lg"
       footer={
         done ? (
           <Button variant="primary" onClick={onClose}>
-            Done
+            {say("Done")}
           </Button>
         ) : (
           <>
             <Button variant="tertiary" onClick={onClose} disabled={busy}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button variant="primary" onClick={() => void run()} disabled={busy || count === 0}>
-              {busy ? "Exporting…" : "Export"}
+              {busy ? say("Exporting…") : say("Export")}
             </Button>
           </>
         )
@@ -104,7 +105,7 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
           <p role="status" className="text-ink">
             {exportedLine(done)}
           </p>
-          <p>{done.files.length === 1 ? "The file:" : "The files:"}</p>
+          <p>{sayCount(done.files.length, "The file:", "The files:")}</p>
           <ul className="list-disc pl-5">
             {done.files.map((f) => (
               <li key={f} className="break-all">
@@ -117,7 +118,7 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
         <>
           {choices.length > 1 && (
             <fieldset className="mt-2">
-              <legend className="text-xs font-medium text-ink3">Who to export</legend>
+              <legend className="text-xs font-medium text-ink3">{say("Who to export")}</legend>
               {choices.map((c) => {
                 const n = countOf(c);
                 return (
@@ -128,14 +129,16 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
                     current={key}
                     onSelect={setKey}
                     label={c.label}
-                    detail={n === null ? "Counting…" : peopleCount(n)}
+                    detail={n === null ? say("Counting…") : peopleCount(n)}
                     disabled={busy}
                   />
                 );
               })}
             </fieldset>
           )}
-          {count === 0 && <p className="mt-2 text-sm text-ink3">There is nobody here to export.</p>}
+          {count === 0 && (
+            <p className="mt-2 text-sm text-ink3">{say("There is nobody here to export.")}</p>
+          )}
           <label
             htmlFor={`${base}-timeline`}
             className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-ink2"
@@ -148,11 +151,12 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
               disabled={busy}
               onChange={(e) => setTimeline(e.target.checked)}
             />
-            Include the timeline (a spreadsheet file)
+            {say("Include the timeline (a spreadsheet file)")}
           </label>
           <p className="mt-2 text-xs text-ink3">
-            People in Trash are left out, and so is what each person is to you. PM asks where to
-            save the file next.
+            {say(
+              "People in Trash are left out, and so is what each person is to you. PM asks where to save the file next.",
+            )}
           </p>
         </>
       )}

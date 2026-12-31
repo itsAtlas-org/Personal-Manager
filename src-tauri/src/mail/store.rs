@@ -16,6 +16,7 @@ mod found;
 mod gmail;
 mod outlook;
 mod rules;
+mod stacks;
 mod tags;
 mod threads;
 mod tidy;
@@ -38,6 +39,7 @@ pub use found::*;
 pub use gmail::*;
 pub use outlook::*;
 pub use rules::*;
+pub use stacks::talk;
 pub use tags::*;
 pub use threads::*;
 pub use tidy::*;
@@ -916,14 +918,20 @@ pub struct FolderRow {
 /// Unread is unread at the server and not opened in PM.
 const UNREAD: &str = "m.seen = 0 AND m.opened_at IS NULL";
 
-/// Each account's folders, by its row's id.
+/// Each account's folders, by its row's id. The unread mails are looked up once for all folders: by the
+/// folder, every mail with a label was read on its own, 0.26 s for 20,000 of them, and the page asks after
+/// every few mails that come.
 pub fn folder_rows(conn: &Connection) -> Result<HashMap<String, Vec<FolderRow>>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT f.source_id, f.id, f.name, f.role, f.seen_status, s.provider, \
-                (SELECT COUNT(*) FROM mail_messages m WHERE m.folder_id = f.id AND {UNREAD}) \
-                + (SELECT COUNT(*) FROM mail_labels l JOIN mail_messages m ON m.id = l.message_id \
-                    WHERE l.folder_id = f.id AND {UNREAD}) \
+        "WITH unread AS MATERIALIZED (SELECT m.id, m.folder_id FROM mail_messages m WHERE {UNREAD}), \
+              many AS (SELECT folder_id, COUNT(*) AS unread \
+                         FROM (SELECT folder_id FROM unread \
+                               UNION ALL \
+                               SELECT l.folder_id FROM unread u CROSS JOIN mail_labels l ON l.message_id = u.id) \
+                        GROUP BY folder_id) \
+         SELECT f.source_id, f.id, f.name, f.role, f.seen_status, s.provider, COALESCE(many.unread, 0) \
            FROM mail_folders f JOIN connector_sources s ON s.id = f.source_id \
+           LEFT JOIN many ON many.folder_id = f.id \
           ORDER BY f.name COLLATE NOCASE, f.id"
     ))?;
     let mut out: HashMap<String, Vec<FolderRow>> = HashMap::new();
@@ -1023,6 +1031,9 @@ pub struct Wanted {
     pub words: String,
     #[serde(default)]
     pub unread_only: bool,
+    /// The mails of one conversation in one row.
+    #[serde(default)]
+    pub stacked: bool,
     #[serde(default)]
     pub after: Option<After>,
 }
@@ -1050,6 +1061,9 @@ pub struct MailRow {
     pub flagged: bool,
     pub answered: bool,
     pub files: usize,
+    /// In a stacked list, the older mails of its conversation that the list has too, the newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rest: Vec<MailRow>,
 }
 
 #[derive(Clone, Serialize)]
@@ -1109,6 +1123,7 @@ fn mail_row(r: &Row<'_>) -> rusqlite::Result<MailRow> {
         labels: serde_json::from_str(&r.get::<_, String>(13)?).unwrap_or_default(),
         to: first_few(&r.get::<_, String>(14)?),
         tags: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
+        rest: Vec::new(),
     })
 }
 
@@ -1117,8 +1132,9 @@ fn first_few(recipients: &str) -> Vec<Party> {
     to.into_iter().chain(cc).take(4).collect()
 }
 
-pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
-    let mut sql = format!("{} WHERE ", *ROW);
+/// What a list asks of a mail `m` in its folder `f`, but for where the page starts.
+fn asked(conn: &Connection, wanted: &Wanted) -> Result<(String, Vec<rusqlite::types::Value>)> {
+    let mut sql = String::new();
     let mut with: Vec<rusqlite::types::Value> = Vec::new();
     match &wanted.scope {
         Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
@@ -1175,6 +1191,15 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
         );
         with.extend((0..4).map(|_| rusqlite::types::Value::from(like.clone())));
     }
+    Ok((sql, with))
+}
+
+pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
+    let (which, mut with) = asked(conn, wanted)?;
+    if wanted.stacked {
+        return stacks::page(conn, &which, &with, wanted.after.as_ref());
+    }
+    let mut sql = format!("{} WHERE {which}", *ROW);
     if let Some(after) = &wanted.after {
         sql.push_str(" AND (m.received_at, m.id) < (?, ?)");
         with.push(after.received_at.clone().into());

@@ -349,7 +349,7 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
   [
     "src-tauri/src/commands/event_people.rs",
-    "who is coming to a calendar event, by name, for its details and the reminder on Focus: the user's own eyes",
+    "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
   ],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
   [
@@ -359,6 +359,10 @@ export const MAY_NAME_ADDRESS_BOOK = [
   [
     "src-tauri/src/commands/contacts_microsoft.rs",
     "the Outlook contacts commands (link, copy once, stop, forget, read now)",
+  ],
+  [
+    "src-tauri/src/commands/everything.rs",
+    "links an account's services with one page: hands Contacts its part of the sign-in, no contact value",
   ],
   ["src-tauri/src/commands/mod.rs", "declares the command modules and re-exports them"],
   ["src-tauri/src/lib.rs", "names every module and registers every command"],

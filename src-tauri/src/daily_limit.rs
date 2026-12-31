@@ -165,7 +165,7 @@ pub(crate) fn refusal_sentence(p: CloudProvider, spent: f64, limit: f64) -> Stri
     };
     format!(
         "{name} is paused: PM has logged at least ${spent} today, over your daily limit of ${limit}. \
-         It starts again at 00:00 (your day), or sooner if you raise the limit {where_to_raise}. \
+         It starts again at midnight (your day), or sooner if you raise the limit {where_to_raise}. \
          PM won't send this reply to another company on its own; you can choose to.",
         spent = usd_text(spent),
         limit = usd_text(limit),

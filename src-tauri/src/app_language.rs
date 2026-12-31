@@ -28,7 +28,7 @@ const MAX_BYTES: u64 = 4 * 1024;
 /// Told to every window when it changes: each loads its page again.
 pub const CHANGED: &str = "language://changed";
 
-/// The words match `APP_LANGUAGES` in `src/kit/lib/words.ts` (a test reads that file).
+/// The words match `APP_LANGUAGES` in `src/kit/lib/plainWords.ts` (a test reads that file).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppLanguage {
     #[default]
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn the_page_has_the_same_languages() {
-        let page = include_str!("../../src/kit/lib/words.ts");
+        let page = include_str!("../../src/kit/lib/plainWords.ts");
         let codes: Vec<String> = AppLanguage::ALL
             .iter()
             .map(|l| format!("\"{}\"", l.code()))

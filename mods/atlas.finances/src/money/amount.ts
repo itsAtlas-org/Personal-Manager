@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Money: amounts in a currency's smallest unit, read from what a person types and written as their
-// computer writes money.
+// Money: amounts in a currency's smallest unit, read from what a person types and written the way
+// their region does (PM's "Region format").
+
+import { namesLocale, perRegion } from "../../../../src/kit/lib/region";
 
 /** The currencies offered first, the most used of them at the top. Any other is under them. */
 const COMMON = [
@@ -62,13 +64,14 @@ const OF_REGION: Readonly<Record<string, string>> = {
 /** The most an amount may be, in its smallest unit: sums of thousands of them stay exact. */
 export const AMOUNT_MOST = 1e12;
 
-const formats = new Map<string, Intl.NumberFormat>();
+const formats = perRegion((locale) => ({ locale, of: new Map<string, Intl.NumberFormat>() }));
 
 function formatOf(currency: string): Intl.NumberFormat {
-  let format = formats.get(currency);
+  const { locale, of } = formats();
+  let format = of.get(currency);
   if (!format) {
-    format = new Intl.NumberFormat(undefined, { style: "currency", currency });
-    formats.set(currency, format);
+    format = new Intl.NumberFormat(locale, { style: "currency", currency });
+    of.set(currency, format);
   }
   return format;
 }
@@ -81,7 +84,7 @@ export const isCurrency = (value: unknown): value is string =>
 export const decimalsOf = (currency: string): number =>
   formatOf(currency).resolvedOptions().maximumFractionDigits ?? 2;
 
-/** An amount as money, in the computer's own way of writing it. */
+/** An amount as money, in the way of writing it in use. */
 export const moneyText = (amount: number, currency: string): string =>
   formatOf(currency).format(amount / 10 ** decimalsOf(currency));
 
@@ -107,17 +110,17 @@ export function readAmount(text: string, currency: string): number | null {
   return amount <= AMOUNT_MOST ? amount : null;
 }
 
-const names = (() => {
+const names = perRegion(() => {
   try {
-    return new Intl.DisplayNames(undefined, { type: "currency" });
+    return new Intl.DisplayNames(namesLocale(), { type: "currency" });
   } catch {
     return null;
   }
-})();
+});
 
 /** "GBP, British Pound". */
 export function currencyText(currency: string): string {
-  const name = names?.of(currency);
+  const name = names()?.of(currency);
   return name && name !== currency ? `${currency}, ${name}` : currency;
 }
 

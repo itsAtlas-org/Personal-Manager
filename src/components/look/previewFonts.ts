@@ -6,6 +6,7 @@
 // over. These few faces are therefore read ahead, in a quiet moment, where the redraw holds nothing up.
 
 import { FONTS, SYSTEMS, type System } from "../../theme";
+import { say } from "../../kit/lib/words";
 
 /** How long PM has been left alone before it reads them. */
 const QUIET_MS = 2000;
@@ -24,7 +25,10 @@ export function readPreviewFontsWhenQuiet(win: Window = window): () => void {
       for (const system of SYSTEMS) {
         // A face that can't be read is only the preview's loss: it shows the next font in line.
         win.document.fonts
-          ?.load(`${titleWeight(system)} 1em ${FONTS[system].head}`, "Today")
+          ?.load(
+            say("{system} 1em {head}", { system: titleWeight(system), head: FONTS[system].head }),
+            say("Today"),
+          )
           .catch(() => {});
       }
     }, QUIET_MS);

@@ -31,6 +31,7 @@ import { Recipients } from "./Recipients";
 import { TurnOnSending } from "./TurnOnSending";
 import { useDraftFiles } from "./useDraftFiles";
 import { WriteHelp } from "./WriteHelp";
+import { say, sayAs, sayCount } from "../../kit/lib/words";
 
 /** How long after the last key a draft is kept. */
 const SAVE_AFTER_MS = 800;
@@ -63,7 +64,7 @@ const One = ({ label, list, added }: { label: string; list: MailParty[]; added: 
               {partyWords(p)}
               {added.includes(p.address.toLowerCase()) && (
                 <span className="ml-2 text-xs font-semibold text-st-due">
-                  wasn&rsquo;t on the mail you answer
+                  {say("wasn’t on the mail you answer")}
                 </span>
               )}
             </li>
@@ -94,7 +95,7 @@ function LookOver({
   const people = look.to.length + look.cc.length + look.bcc.length;
   return (
     <section
-      aria-label="Before it goes"
+      aria-label={say("Before it goes")}
       className="flex flex-col gap-4 p-6"
       data-help="mail-send-check"
     >
@@ -103,20 +104,20 @@ function LookOver({
         tabIndex={-1}
         className="font-head text-xl font-semibold text-ink outline-none"
       >
-        Send this to {people === 1 ? "one person" : `${people} people`}?
+        {sayCount(people, "Send this to one person?", "Send this to {n} people?")}
       </h2>
       <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2">
-        <One label="From" list={[look.from]} added={[]} />
-        <One label="To" list={look.to} added={look.added} />
-        <One label="Cc" list={look.cc} added={look.added} />
-        <One label="Blind copy" list={look.bcc} added={look.added} />
-        <dt className="text-xs text-ink3">Subject</dt>
+        <One label={sayAs("who sent it", "From")} list={[look.from]} added={[]} />
+        <One label={sayAs("who gets it", "To")} list={look.to} added={look.added} />
+        <One label={say("Cc")} list={look.cc} added={look.added} />
+        <One label={say("Blind copy")} list={look.bcc} added={look.added} />
+        <dt className="text-xs text-ink3">{say("Subject")}</dt>
         <dd className="m-0 break-words text-sm font-semibold text-ink">
           {subjectWords(look.subject)}
         </dd>
         {look.files.length > 0 && (
           <>
-            <dt className="text-xs text-ink3">{look.files.length === 1 ? "File" : "Files"}</dt>
+            <dt className="text-xs text-ink3">{sayCount(look.files.length, "File", "Files")}</dt>
             <dd className="m-0">
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-sm text-ink">
                 {look.files.map((f) => (
@@ -131,18 +132,18 @@ function LookOver({
       </dl>
       {left > 0 && (
         <p className="text-sm font-semibold text-st-due">
-          {left === 1 ? "Its file doesn’t" : `Its ${left} files don’t`} go along.
+          {sayCount(left, "Its file doesn’t go along.", "Its {n} files don’t go along.")}
         </p>
       )}
       <div className="whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-border2 p-4 text-[0.9375rem] leading-relaxed text-ink2">
-        {look.words || <span className="text-ink3">This mail has no text.</span>}
+        {look.words || <span className="text-ink3">{say("This mail has no text.")}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" disabled={sending} onClick={onSend}>
-          {sending ? "Sending…" : "Send"}
+          {sending ? say("Sending…") : say("Send")}
         </Button>
         <Button disabled={sending} onClick={onBack}>
-          Back
+          {say("Back")}
         </Button>
       </div>
     </section>
@@ -162,21 +163,23 @@ function Unsure({
   onClose: () => void;
 }) {
   return (
-    <section aria-label="Not sure it went" className="flex flex-col items-start gap-3 p-6">
+    <section aria-label={say("Not sure it went")} className="flex flex-col items-start gap-3 p-6">
       <h2 className="font-head text-xl font-semibold text-ink">
         {subjectWords(draft.subject.trim())}
       </h2>
       <p className="text-sm text-ink2">
-        PM lost the connection while this was going out, so it may have been sent. Look in Sent in{" "}
-        {there} before you send it again.
+        {say(
+          "PM lost the connection while this was going out, so it may have been sent. Look in Sent in {there} before you send it again.",
+          { there },
+        )}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={() => onDecide(true)}>
-          It was sent
+          {say("It was sent")}
         </Button>
-        <Button onClick={() => onDecide(false)}>It wasn&rsquo;t: keep it as a draft</Button>
+        <Button onClick={() => onDecide(false)}>{say("It wasn’t: keep it as a draft")}</Button>
         <Button variant="tertiary" onClick={onClose}>
-          Later
+          {say("Later")}
         </Button>
       </div>
     </section>
@@ -263,7 +266,7 @@ export function Composer({
   }, [id, kind, keep, firstEdit]);
 
   const account = accounts.find((a) => a.source_id === edit.source_id);
-  const there = account ? MAIL_PROVIDER[account.provider] : "your mailbox";
+  const there = account ? MAIL_PROVIDER[account.provider] : say("your mailbox");
 
   const finish = (said?: string) => {
     done.current = true;
@@ -275,7 +278,7 @@ export function Composer({
     if (helping) return;
     const bad = Object.values(left.current)[0];
     if (bad !== undefined) {
-      setError(`“${bad}” isn’t an address. Change it or take it out.`);
+      setError(say("“{bad}” isn’t an address. Change it or take it out.", { bad }));
       return;
     }
     setBusy("look");
@@ -306,14 +309,14 @@ export function Composer({
       return;
     }
     setBusy(null);
-    if (outcome === "sent") return finish("Sent.");
+    if (outcome === "sent") return finish(say("Sent."));
     if (outcome === "sent_without_copy")
-      return finish("Sent. PM couldn’t put a copy of it in Sent.");
+      return finish(say("Sent. PM couldn’t put a copy of it in Sent."));
     setLook(null);
     if (outcome === "unsure") setDraft((d) => ({ ...d, state: "unsure" }));
     else {
       const why = (await mailDrafts().catch(() => [])).find((d) => d.id === id)?.said;
-      setError(why ?? "It wasn’t sent.");
+      setError(why ?? say("It wasn’t sent."));
     }
     onChanged();
   }
@@ -343,7 +346,7 @@ export function Composer({
       />
     );
   if (draft.state === "sending")
-    return <p className="p-6 text-sm text-ink3">This mail is on its way.</p>;
+    return <p className="p-6 text-sm text-ink3">{say("This mail is on its way.")}</p>;
   if (look)
     return (
       <LookOver
@@ -387,16 +390,16 @@ export function Composer({
       <h2 className="font-head text-xl font-semibold text-ink">{KIND_WORDS[kind]}</h2>
       {problem !== null && <Callout as="p">{problem}</Callout>}
       <div className="flex items-center gap-2">
-        <span className="w-10 shrink-0 text-xs text-ink3">From</span>
+        <span className="w-10 shrink-0 text-xs text-ink3">{sayAs("who sent it", "From")}</span>
         <Input
-          aria-label="Your name"
-          placeholder="Your name"
+          aria-label={say("Your name")}
+          placeholder={say("Your name")}
           className="min-w-0 flex-1"
           value={edit.from_name}
           onChange={(e) => setEdit({ from_name: e.target.value })}
         />
         <Select
-          aria-label="Send from"
+          aria-label={say("Send from")}
           className="min-w-0 flex-[1.5]"
           value={edit.source_id}
           onChange={(e) => setEdit({ source_id: e.target.value })}
@@ -414,21 +417,23 @@ export function Composer({
         </div>
         {!copies && (
           <Button size="xs" variant="tertiary" className="mt-1" onClick={() => setCopies(true)}>
-            Cc, Bcc
+            {say("Cc, Bcc")}
           </Button>
         )}
       </div>
       {copies && line("cc", "Cc")}
-      {copies && line("bcc", "Bcc")}
+      {copies && line("bcc", say("Bcc"))}
       {draft.came_from !== null && (
         <p className="pl-12 text-xs text-ink3">
-          The mail came from {draft.came_from}, and asks for answers at the address above.
+          {say("The mail came from {cameFrom}, and asks for answers at the address above.", {
+            cameFrom: draft.came_from,
+          })}
         </p>
       )}
       <div className="flex items-center gap-2">
-        <span className="w-10 shrink-0 text-xs text-ink3">Subject</span>
+        <span className="w-10 shrink-0 text-xs text-ink3">{say("Subject")}</span>
         <Input
-          aria-label="Subject"
+          aria-label={say("Subject")}
           className="min-w-0 flex-1"
           maxLength={500}
           value={edit.subject}
@@ -436,7 +441,7 @@ export function Composer({
         />
       </div>
       <Textarea
-        aria-label="Your text"
+        aria-label={say("Your text")}
         autoFocus={kind === "reply" || kind === "reply_all"}
         rows={9}
         className="mt-1 min-h-40 resize-y leading-relaxed"
@@ -461,7 +466,9 @@ export function Composer({
       {draft.quote !== null && edit.quoted && (
         <details className="text-xs text-ink3">
           <summary className="cursor-pointer">
-            {draft.quote.forwarded ? "The mail you forward" : "With the mail you answer under it"}
+            {draft.quote.forwarded
+              ? say("The mail you forward")
+              : say("With the mail you answer under it")}
           </summary>
           <div className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-border2 pl-3">
             {draft.quote.head}
@@ -475,7 +482,7 @@ export function Composer({
               className="mt-1"
               onClick={() => setEdit({ quoted: false })}
             >
-              Leave it out
+              {say("Leave it out")}
             </Button>
           )}
         </details>
@@ -490,12 +497,12 @@ export function Composer({
             disabled={busy !== null || helping}
             onClick={() => void toLook()}
           >
-            Check and send
+            {say("Check and send")}
           </Button>
         )}
         <div className="flex gap-2">
           <Button variant="tertiary" onClick={() => onClose()}>
-            Keep for later
+            {say("Keep for later")}
           </Button>
           <Button
             variant="tertiary"
@@ -514,7 +521,7 @@ export function Composer({
                 );
             }}
           >
-            Discard
+            {say("Discard")}
           </Button>
         </div>
       </div>

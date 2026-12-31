@@ -7,7 +7,12 @@
     "",
     "`licence` is read by a person, from the publisher's own page, never from a converted copy's tag, and `just",
     "model-licences` fails without it. `rough` languages are the ones the publisher lists as working less well.",
-    "Changing any file of a model means a new `id`: that is the name of its folder on people's computers."
+    "Changing any file of a model means a new `id`: that is the name of its folder on people's computers.",
+    "`from` is for a file that comes from another repository than the model's: its repository and revision.",
+    "",
+    "",
+    "`speakers` is the one that tells a meeting's voices apart (sidecar/pm_speakers.py), for whoever wants that too. It",
+    "was measured on 15 hours of public recordings of meetings before it came here."
   ],
   "version": 1,
   "models": [
@@ -15,7 +20,7 @@
       "id": "nemotron-3.5-560ms",
       "name": "Nemotron 3.5",
       "maker": "NVIDIA",
-      "about": "Words appear about half a second after you say them.",
+      "about": "Knows 28 languages, German and Hindi well and Chinese less so. Words appear about half a second after you say them.",
       "repo": "csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
       "revision": "ab43d895f5985b1bbab8b6eac8607fcdc05343f3",
       "page": "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b",
@@ -59,6 +64,7 @@
       ],
       "sample": {
         "path": "test_wavs/en.wav",
+        "language": "en-US",
         "words": "The tribal chief then called for the boy and presented him with fifty pieces of gold"
       },
       "languages": [
@@ -223,6 +229,107 @@
           "rough": false
         }
       ]
+    },
+    {
+      "id": "x-asr-zh-en-480ms",
+      "name": "X-ASR",
+      "maker": "the X-ASR project",
+      "about": "The best one for Chinese, also with English words in it, and good at English. Light enough for a slow computer. It knows no other language.",
+      "repo": "lorneluo/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05",
+      "revision": "4b86b17a5b96dcf6026a73e2239271faa9d6f5df",
+      "page": "https://huggingface.co/GilgameshWind/X-ASR-zh-en",
+      "licence": {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "open": true,
+        "summary": "A permissive open-source licence. Use, change and redistribute the model freely, including commercially; keep the notices and you are done. Nothing restricts what you may use it for.",
+        "reviewed": "2026-12-31: the publisher's page (GilgameshWind/X-ASR-zh-en, revision 689ff18c) says \"This model is released under the Apache-2.0 License\", and its code has the same licence. The files are byte for byte those of the release of k2-fsa/sherpa-onnx."
+      },
+      "memory_mb": 300,
+      "threads": 2,
+      "detects_language": true,
+      "files": [
+        {
+          "path": "encoder.int8.onnx",
+          "bytes": 155278641,
+          "sha256": "908596dcc137a73b95be908ca55e88caa1b3dbbe8027c171615f4b0609c5eb1e"
+        },
+        {
+          "path": "decoder.onnx",
+          "bytes": 11309084,
+          "sha256": "a1cbc9eac2d5e3fb6617a218c67ad6daaa7f4e0fd225f08b2c22ab0413c8c257"
+        },
+        {
+          "path": "joiner.int8.onnx",
+          "bytes": 2581422,
+          "sha256": "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3"
+        },
+        {
+          "path": "tokens.txt",
+          "bytes": 58806,
+          "sha256": "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c"
+        },
+        {
+          "path": "test_wavs/0.wav",
+          "bytes": 321744,
+          "sha256": "7d93384ca14702cc584a7a33fe2fed92e89e708549161cb12ea38c916882103b",
+          "from": {
+            "repo": "csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
+            "revision": "98590b7ed6443e77b714204da2757d75e1a642f4"
+          }
+        }
+      ],
+      "sample": {
+        "path": "test_wavs/0.wav",
+        "language": "zh-CN",
+        "words": "昨天是 Monday today is 礼拜二 the day after tomorrow 是星期三"
+      },
+      "languages": [
+        {
+          "code": "zh-CN",
+          "name": "Chinese (Mandarin)",
+          "rough": false
+        },
+        {
+          "code": "en-US",
+          "name": "English",
+          "rough": false
+        }
+      ]
     }
-  ]
+  ],
+  "speakers": {
+    "id": "nemotron-3-diarization",
+    "name": "Nemotron 3 Diarization",
+    "maker": "NVIDIA",
+    "repo": "DimQ1/nemotron-3-diarization-onnx",
+    "revision": "abdef3b34628e38018558aeb701478c9a67458f8",
+    "page": "https://huggingface.co/nvidia/Nemotron-3-Diarization",
+    "licence": {
+      "id": "OpenMDW-1.1",
+      "name": "OpenMDW 1.1",
+      "url": "https://openmdw.ai/license/1-1/",
+      "open": true,
+      "summary": "An open licence for models, from the Linux Foundation. Use, change and share the model freely, also at work, and keep its notices when you pass it on. Your rights end if you sue somebody over the model itself.",
+      "reviewed": "2026-12-30: the publisher's page (nvidia/Nemotron-3-Diarization, revision 52a43267) says \"Use of this model is governed by the OpenMDW License Agreement, version 1.1\" and \"ready for commercial or non-commercial use\"."
+    },
+    "files": [
+      {
+        "path": "int8/diar_step.int8.onnx",
+        "bytes": 104653656,
+        "sha256": "a67c6ee1d8afa85ac4fb237442e40644abae91b96786d3015e95bac1f0a79f0a"
+      },
+      {
+        "path": "int8/diar_frontend.onnx",
+        "bytes": 1186102,
+        "sha256": "d989c70605b36e3a1ccbf9c49d50f4c6e7ef9cb70a9a4688531f47e29619751b"
+      },
+      {
+        "path": "int8/diar_config.json",
+        "bytes": 13184,
+        "sha256": "c9ca962306f145b4ddd7f74399cbbae6c37f4435364a6489a97b4ba1056791e3"
+      }
+    ]
+  }
 }

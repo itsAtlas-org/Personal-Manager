@@ -15,6 +15,7 @@ import { addOffer, type AddAction } from "../../lib/calendarBar";
 import { addRowKeys, createKeyHint, taskTip } from "../../lib/calendarNavKey";
 import { useCharacterShortcuts } from "../../lib/keyboardPrefs";
 import { SplitButton, VisuallyHidden, type SplitButtonRow } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export interface CalendarAddProps {
   /** A Google account is connected. Without one nothing here makes an event. */
@@ -70,24 +71,24 @@ export function CalendarAddButton({
   }, [blocked]);
 
   const rows: Record<AddAction, Omit<SplitButtonRow, "id">> = {
-    task: { label: "New task", onSelect: onCreateTask, help: "calendar-new-task" },
+    task: { label: say("New task"), onSelect: onCreateTask, help: "calendar-new-task" },
     event: {
-      label: "New event",
+      label: say("New event"),
       onSelect: onCreate,
       reason: createReason,
       help: "calendar-new-event",
       ...addRowKeys("event", letters),
     },
     quick: {
-      label: "Quick event or task",
+      label: say("Quick event or task"),
       onSelect: onQuickCreate,
       reason: createReason,
       help: "calendar-new-event",
       ...addRowKeys("quick", letters),
     },
-    window: { label: "New window", onSelect: () => onNewWindow?.(), help: "calendar-runway" },
+    window: { label: say("New window"), onSelect: () => onNewWindow?.(), help: "calendar-runway" },
     zone: {
-      label: "New time zone…",
+      label: say("New time zone…"),
       onSelect: () => onNewZone?.(),
       reason: zoneReason,
       separated: true,
@@ -99,14 +100,14 @@ export function CalendarAddButton({
   return (
     <div className="relative">
       <SplitButton
-        label="Add"
-        menuLabel="More to add"
+        label={say("Add")}
+        menuLabel={say("More to add")}
         help={makesEvent ? "calendar-new-event" : "calendar-new-task"}
         mainRef={createRef}
         main={
           makesEvent
             ? {
-                label: "+ New event",
+                label: say("+ New event"),
                 tip: createReason ?? event.tip,
                 shortcuts: event.shortcuts,
                 unavailable: blocked,
@@ -117,9 +118,9 @@ export function CalendarAddButton({
                 },
               }
             : {
-                label: "+ New task",
+                label: say("+ New task"),
                 // With an account it's + New event in the other views, so it keeps that width here.
-                widest: google ? "+ New event" : undefined,
+                widest: google ? say("+ New event") : undefined,
                 // `c` makes an event only while a calendar can take one.
                 tip: taskTip(google && createReason === null, letters),
                 onClick: onCreateTask,

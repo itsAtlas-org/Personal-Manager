@@ -13,9 +13,9 @@
 //!    BOTH personal Microsoft accounts and work/school accounts work, and asks for `offline_access`
 //!    (rather than Google's `access_type=offline`) to get a refresh token.
 //!
-//! Every connect asks for **read-only** scopes (`Files.Read`, `Calendars.Read`, `Contacts.Read`,
-//! `Mail.Read`); PM never writes to OneDrive (spec non-goal #4). Each service signs in for itself and keeps
-//! its own token, so allowing one never allows another. The two scopes that do more,
+//! A connect of one service asks for **read-only** scopes (`Files.Read`, `Calendars.Read`, `Contacts.Read`,
+//! `Mail.Read`). Each service keeps a token of its own, so allowing one never allows another; a person who
+//! links everything at once ([`everything_scopes`]) allows them on one page, and each still gets only its part. The two scopes that do more,
 //! [`CALENDAR_EDIT_SCOPE`] and [`mail_scope_for`], are asked for only when the user turns on editing for an
 //! Outlook calendar account, or lets PM send or make rules in an Outlook mailbox. [`calendar_request`],
 //! [`authorized_send_mail`] and [`authorized_rules`] are the only functions that can send Graph anything but a
@@ -26,8 +26,10 @@ use tauri::AppHandle;
 
 use crate::error::{Error, Result};
 use crate::oauth_loopback;
+use crate::one_sign_in::{self, Pass, Service};
 use crate::secret::Secret;
 use crate::secrets;
+use crate::shared_http::{new_client, Shared};
 
 /// `/common` so both personal Microsoft accounts (consumers) and work/school accounts (orgs) can
 /// sign in; the user's app registration must allow both account types for this to resolve.
@@ -82,6 +84,43 @@ pub fn mail_scope_for(sends: bool, rules: bool) -> String {
 /// accounts, and carries no permission to change a contact.
 pub const CONTACTS_SCOPE: &str = "Contacts.Read offline_access User.Read";
 
+/// Everything PM can do with one service of an account. Contacts are only read (INVARIANTS.md I-40).
+fn everything_of(service: Service) -> String {
+    match service {
+        Service::Calendar => CALENDAR_EDIT_SCOPE.into(),
+        Service::Contacts => CONTACTS_SCOPE.into(),
+        Service::Files => ONEDRIVE_EDIT_SCOPE.into(),
+        Service::Mail => mail_scope_for(true, true),
+    }
+}
+
+/// The scope set that links `services` with one page ("Link everything at once").
+pub fn everything_scopes(services: &[Service]) -> String {
+    one_sign_in::together(services.iter().map(|s| everything_of(*s)))
+}
+
+/// Whether a sign-in may do all of [`everything_scopes`] in `service`. Microsoft's page is a yes or a no to
+/// the whole of it. An answer that doesn't say is taken at its word, as a link of one service takes it.
+pub fn holds(granted: Option<&str>, service: Service) -> bool {
+    granted.is_none_or(|g| {
+        everything_of(service)
+            .split_ascii_whitespace()
+            .filter(|s| !matches!(*s, "offline_access" | "User.Read"))
+            .all(|s| scope_grants(g, s))
+    })
+}
+
+/// The part of `whole` that `service` keeps, as [`crate::google::part_for`]. Microsoft lets one refresh
+/// token renew a pass for any of the permissions it was given for.
+pub fn part_for(whole: &Token, service: Service) -> Token {
+    Token {
+        scope: Some(everything_of(service)),
+        expiry: 0,
+        part: true,
+        ..whole.clone()
+    }
+}
+
 /// The stored OAuth token blob (one keychain entry, JSON). `expiry` is Unix seconds. The
 /// bearer/refresh values are [`Secret`], so the derived `Debug` can never print them.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -92,6 +131,10 @@ pub struct Token {
     pub expiry: i64,
     #[serde(default)]
     pub scope: Option<String>,
+    /// One service's part of a sign-in that opens several ([`part_for`]): its refresh token is worth more
+    /// than its `scope` says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
 }
 
 /// Whether a token's granted scopes hold `permission` (`Calendars.ReadWrite`). Microsoft writes a
@@ -125,11 +168,18 @@ fn client_id() -> Result<String> {
         .ok_or_else(|| Error::Other("Add your Microsoft client ID in Settings first.".into()))
 }
 
-fn http() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(Error::from)
+/// The client of everything PM only reads at Microsoft. What signs in or changes something takes
+/// [`new_client`] instead.
+static READS: Shared = Shared::new();
+
+/// Send one read, built by `build`.
+async fn read(
+    build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+) -> Result<reqwest::Response> {
+    let build = &build;
+    READS
+        .read(|client| async move { Ok(build(&client).send().await?) })
+        .await
 }
 
 /// Run the OAuth consent flow and RETURN the token without persisting it: open the browser to
@@ -272,14 +322,17 @@ async fn say_get(
     most: usize,
 ) -> Result<GraphReply> {
     only_graph(url)?;
-    let mut request = http()?
-        .get(url)
-        .timeout(wait)
-        .bearer_auth(token.access_token.expose());
-    if !prefer.is_empty() {
-        request = request.header("Prefer", prefer.join(", "));
-    }
-    let resp = request.send().await?;
+    let resp = read(|client| {
+        let request = client
+            .get(url)
+            .timeout(wait)
+            .bearer_auth(token.access_token.expose());
+        match prefer.is_empty() {
+            true => request,
+            false => request.header("Prefer", prefer.join(", ")),
+        }
+    })
+    .await?;
     let status = resp.status().as_u16();
     let retry_after = resp
         .headers()
@@ -307,7 +360,7 @@ pub async fn authorized_send_mail(token_key: &str, mail: String) -> Result<Graph
         token = do_refresh(&client_id, token_key, false).await?;
     }
     let say = |token: Token, mail: String| async move {
-        let resp = http()?
+        let resp = new_client()?
             .post(format!("{GRAPH_API}/me/sendMail"))
             .timeout(FILE_WAIT)
             .bearer_auth(token.access_token.expose())
@@ -357,7 +410,7 @@ pub async fn authorized_rules(token_key: &str, change: RuleChange<'_>) -> Result
     }
     let mut again = true;
     loop {
-        let client = http()?;
+        let client = new_client()?;
         let request = match change {
             RuleChange::Make(rule) => client.post(&url).json(rule),
             RuleChange::Delete(_) => client.delete(&url),
@@ -417,11 +470,7 @@ pub fn scope_set_has(granted: &str, wanted: &str) -> bool {
 /// to learn which account a fresh token grants (`/me`), before it is saved under that account's key.
 /// No refresh (the token is seconds old).
 pub async fn get_json_with_token(token: &Token, url: &str) -> Result<serde_json::Value> {
-    let resp = http()?
-        .get(url)
-        .bearer_auth(token.access_token.expose())
-        .send()
-        .await?;
+    let resp = read(|client| client.get(url).bearer_auth(token.access_token.expose())).await?;
     json_or_err(resp).await
 }
 
@@ -488,7 +537,7 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
         // Skips `load_token`/`do_refresh` entirely: a poisoned link costs no keychain read and
         // can never trigger a refresh. Still DB-free, so rule #4 is unaffected.
         eprintln!("microsoft: following a non-Graph link unauthenticated");
-        return Ok(http()?.get(url).send().await?);
+        return read(|client| client.get(url)).await;
     }
     let client_id = client_id()?;
     let mut token = load_token(token_key)?;
@@ -498,18 +547,14 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
         token = do_refresh(&client_id, token_key, false).await?;
     }
 
-    let mut resp = http()?
-        .get(url)
-        .bearer_auth(token.access_token.expose())
-        .send()
-        .await?;
+    let ask = |token: &Token| {
+        let bearer = token.access_token.clone();
+        read(move |client| client.get(url).bearer_auth(bearer.expose()))
+    };
+    let mut resp = ask(&token).await?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         token = do_refresh(&client_id, token_key, true).await?;
-        resp = http()?
-            .get(url)
-            .bearer_auth(token.access_token.expose())
-            .send()
-            .await?;
+        resp = ask(&token).await?;
     }
     if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
         let wait = resp
@@ -520,11 +565,7 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
             .unwrap_or(2)
             .min(60);
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        resp = http()?
-            .get(url)
-            .bearer_auth(token.access_token.expose())
-            .send()
-            .await?;
+        resp = ask(&token).await?;
     }
     Ok(resp)
 }
@@ -677,7 +718,11 @@ async fn exchange_code(
         ("client_id", client_id),
         ("code_verifier", verifier),
     ];
-    let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    let resp = new_client()?
+        .post(TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
     token_from_response(resp).await
 }
 
@@ -699,12 +744,20 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
     let refresh = current.refresh_token.clone().ok_or_else(|| {
         Error::Reauth("Microsoft session expired — reconnect in Settings.".into())
     })?;
-    let params = [
+    let base = [
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh.expose()),
         ("client_id", client_id),
     ];
-    let resp = http()?.post(TOKEN_ENDPOINT).form(&params).send().await?;
+    let ask = |pass: Pass<'_>| {
+        let form = pass.form(&base);
+        new_client().map(|c| c.post(TOKEN_ENDPOINT).form(&form).send())
+    };
+    let pass = Pass::of(current.part, current.scope.as_deref());
+    let mut resp = ask(pass)?.await?;
+    if pass.ask_whole_after(resp.status().as_u16()) {
+        resp = ask(Pass::Whole)?.await?;
+    }
     if !resp.status().is_success() {
         let status = resp.status();
         let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());
@@ -716,9 +769,8 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
     }
     // What was granted stands when Microsoft's answer doesn't repeat it: the scope says whether
     // editing is on (`calendar_editing`), and a refresh never takes a permission away.
-    if token.scope.is_none() {
-        token.scope = current.scope;
-    }
+    token.scope = one_sign_in::scope_after_renewal(current.part, current.scope, token.scope);
+    token.part = current.part;
     if !replace_token(token_key, &token)? {
         // Disconnected while Microsoft was answering: the sign-in stays gone.
         return Err(not_connected());
@@ -751,6 +803,7 @@ async fn token_from_response(resp: reqwest::Response) -> Result<Token> {
         refresh_token: t.refresh_token.map(Secret::from),
         expiry: oauth_loopback::now_unix() + t.expires_in.unwrap_or(3600),
         scope: t.scope,
+        part: false,
     })
 }
 
@@ -854,6 +907,41 @@ mod tests {
         assert!(url.contains("state=state-abc"));
         // Public client — a secret must never appear in the authorize URL.
         assert!(!url.contains("client_secret"));
+    }
+
+    #[test]
+    fn everything_is_asked_once_and_kept_in_parts() {
+        use Service::*;
+        let services = [Calendar, Contacts, Files, Mail];
+        let all = everything_scopes(&services);
+        assert_eq!(
+            all,
+            "Calendars.ReadWrite offline_access User.Read Contacts.Read Files.ReadWrite Mail.Read \
+             Mail.Send MailboxSettings.ReadWrite"
+        );
+        let whole = Token {
+            access_token: Secret::from("pass".to_string()),
+            refresh_token: Some(Secret::from("refresh".to_string())),
+            expiry: i64::MAX,
+            scope: Some(all.clone()),
+            part: false,
+        };
+        for service in services {
+            assert!(holds(Some(&all), service) && holds(None, service));
+            assert!(!holds(Some("User.Read"), service));
+            let part = part_for(&whole, service);
+            assert!(part.part && part.expiry == 0);
+            for other in services {
+                assert_eq!(holds(part.scope.as_deref(), other), other == service);
+            }
+        }
+        // PM never asks to change contacts.
+        assert!(!all.contains("Contacts.ReadWrite"));
+        // As Microsoft writes them.
+        assert!(holds(
+            Some("https://graph.microsoft.com/files.readwrite"),
+            Files
+        ));
     }
 
     /// A refused refresh reads as before, and is `Reauth` only when signing in again is the way out.
@@ -986,6 +1074,7 @@ mod tests {
             refresh_token: None,
             expiry: 0,
             scope: None,
+            part: false,
         };
         let refused = read_with_token(&token, "https://evil.example/v1.0/me", &[]).await;
         assert!(refused.is_err_and(|e| e.to_string().contains("doesn't ask")));

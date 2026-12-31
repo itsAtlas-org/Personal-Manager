@@ -20,6 +20,7 @@
 import type { ModHost } from "../../../../src/kit/host";
 import type { ThemeStore } from "../../../../src/kit/theme";
 import { chosenOverLook, olderPmVars, wearFonts } from "../../../look";
+import { wearRegion } from "../../../region";
 
 /** The most properties, and the longest name and value, taken from a snapshot. PM sets about thirty. */
 const MAX_VARS = 200;
@@ -97,6 +98,7 @@ export function frameThemeStore(host: ModHost): FrameThemeStore {
     if (!next) return;
     snapshot = next;
     wearFonts(next.vars);
+    wearRegion(next.vars);
     for (const cb of [...subscribers]) cb(next.blob);
   };
   host.onEvent((event) => {

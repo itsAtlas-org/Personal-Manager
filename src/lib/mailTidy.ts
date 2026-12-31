@@ -6,35 +6,37 @@
 
 import { emptyRule, type RuleForm } from "./mailRules";
 import type { MailMove, MailPile } from "./types";
+import { formatNumber, localFormat } from "./format";
+import { say, sayCount } from "../kit/lib/words";
 
 /** How old mail has to be to be tidied, in days. */
 export const TIDY_AGES = [
-  { days: 14, words: "Older than two weeks" },
-  { days: 90, words: "Older than three months" },
-  { days: 365, words: "Older than a year" },
-  { days: 0, words: "All of it" },
+  { days: 14, words: say("Older than two weeks") },
+  { days: 90, words: say("Older than three months") },
+  { days: 365, words: say("Older than a year") },
+  { days: 0, words: say("All of it") },
 ] as const;
 
-const count = (n: number) => n.toLocaleString("en-GB");
-export const mailsWords = (n: number) => (n === 1 ? "1 mail" : `${count(n)} mails`);
+export const mailsWords = (n: number) =>
+  sayCount(n, "{n} mail", "{n} mails", { n: formatNumber(n) });
 
 export const pileName = (pile: Pick<MailPile, "kind" | "name">) =>
   pile.kind === "newsletters"
-    ? "Other newsletters"
+    ? say("Other newsletters")
     : pile.kind === "old"
-      ? "More than a year old"
+      ? say("More than a year old")
       : pile.name;
 
-const month = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+const monthOf = localFormat({ month: "short", year: "numeric" });
+const month = (iso: string) => monthOf(new Date(iso));
 
 /** `3 senders, 12 unread, Mar 2024 to Nov 2026`. */
 export function pileWords(pile: MailPile): string {
   const [from, to] = [month(pile.oldest), month(pile.newest)];
   return [
-    pile.senders > 1 && `${count(pile.senders)} senders`,
-    pile.unread > 0 && `${count(pile.unread)} unread`,
-    from === to ? from : `${from} to ${to}`,
+    pile.senders > 1 && say("{senders} senders", { senders: formatNumber(pile.senders) }),
+    pile.unread > 0 && say("{unread} unread", { unread: formatNumber(pile.unread) }),
+    from === to ? from : say("{from} to {to}", { from, to }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -51,18 +53,21 @@ export function movePart(move: MailMove): number {
 
 /** What a move is doing. `folder` is where to, as the page calls it. */
 export function moveWords(move: MailMove, folder: string): string {
-  const at = `${count(move.moved)} of ${count(move.mails)}`;
+  const at = say("{moved} of {mails}", {
+    moved: formatNumber(move.moved),
+    mails: formatNumber(move.mails),
+  });
   switch (move.state) {
     case "moving":
-      return `${at} moved to ${folder}`;
+      return say("{at} moved to {folder}", { at, folder });
     case "stopped":
-      return `Stopped. ${at} moved to ${folder}`;
+      return say("Stopped. {at} moved to {folder}", { at, folder });
     case "done":
-      return `${mailsWords(move.moved)} moved to ${folder}`;
+      return say("{moved} moved to {folder}", { moved: mailsWords(move.moved), folder });
     case "back":
-      return `Putting back, ${count(move.moved)} to go`;
+      return say("Putting back, {moved} to go", { moved: formatNumber(move.moved) });
     case "back_stopped":
-      return `${mailsWords(move.moved)} still in ${folder}`;
+      return say("{moved} still in {folder}", { moved: mailsWords(move.moved), folder });
   }
 }
 

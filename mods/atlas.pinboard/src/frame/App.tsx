@@ -18,6 +18,8 @@ import {
 import type { ModHost } from "../../../../src/kit/host";
 import { PinboardView } from "../components/PinboardView";
 import { dismissLinkFailure, openLink, useLinkFailure } from "../lib/linkFailure";
+import { useRegionLocale } from "../../../../src/kit/lib/region";
+import { say } from "../../../../src/kit/lib/words";
 
 /** The notice a link that did not open leaves, in PM's own words, until it is dismissed or the next
  *  link is clicked. */
@@ -31,13 +33,15 @@ function LinkNotice() {
     >
       <span className="min-w-0">{text}</span>
       <Button variant="tertiary" size="xs" onClick={dismissLinkFailure}>
-        Dismiss
+        {say("Dismiss")}
       </Button>
     </div>
   );
 }
 
 export function App({ host, theme, tasks }: { host: ModHost; theme: ThemeStore; tasks: TaskData }) {
+  // Drawn again when PM's region format changes.
+  useRegionLocale();
   return (
     <ThemeProvider store={theme}>
       <TaskDataProvider data={tasks}>

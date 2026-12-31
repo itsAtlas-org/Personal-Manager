@@ -3,7 +3,7 @@
 
 // The sidebar's tab list, drawn from lib/nav: the entries, their order and which ones show all come
 // from there, so this file only says how a tab LOOKS. Some tabs carry something extra: Chats has its
-// "+ New" beside it, Review its count of documents waiting, People its count of meetings
+// "+ New" beside it, Documents its count of files to review, People its count of meetings
 // waiting for a "who did you meet?" answer, Focus a dot when something its box looked up on the web
 // came back while another tab was open, and Assistant one while another app's suggestion waits.
 //
@@ -25,6 +25,7 @@ import { useLookedUpElsewhere } from "../lib/focusTalk";
 import { useModRows } from "../lib/modRows";
 import {
   isActiveEntry,
+  learningToolsShown,
   navMenuItems,
   navMovesBlocked,
   readNavPlacement,
@@ -36,6 +37,7 @@ import {
 import { AttentionDot } from "./AttentionDot";
 import { cn, NavItem, VisuallyHidden } from "./ui";
 import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, useNavDrag } from "./useNavDrag";
+import { say } from "../kit/lib/words";
 
 /** How long the held tab's bar takes to fill: from the hint to the pick-up, so it is full exactly
  *  when the tab lifts. */
@@ -44,6 +46,7 @@ const HOLD_FILL = { "--pm-nav-hold": `${NAV_HOLD_MS - NAV_HOLD_HINT_MS}ms` } as 
 interface Props {
   view: View;
   onNavigate: (view: View) => void;
+  /** Files and entries that wait to be reviewed: the count on the Documents row. */
   reviewCount: number;
   /** Meetings waiting for a "who did you meet?" answer: the count on the People row. */
   peopleCount?: number;
@@ -84,8 +87,8 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
     notReady: blocked,
     onMove: apply,
   });
-  const lifted = (id: string) => drag.dragging.includes(id);
-  const held = (id: string) => drag.pressing.includes(id);
+  const lifted = (id: string) => drag.dragging === id;
+  const held = (id: string) => drag.pressing === id;
 
   function onMenu(e: ReactMouseEvent) {
     if (!wantsAppMenu(e)) return;
@@ -93,7 +96,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
     const entry = resolved.shown.find((x) => x.id === row?.dataset.navId);
     openContextMenu(
       e,
-      entry ? `${entry.label} tab` : "Sidebar tabs",
+      entry ? say("{label} tab", { label: entry.label }) : say("Sidebar tabs"),
       // The placement as it is stored: read again after a tick, which has just changed it.
       () =>
         navMenuItems(entry?.id ?? null, entries, readNavPlacement(ctx.depth), ctx, apply, blocked),
@@ -109,7 +112,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
       // While a tab is carried, every row under the pointer shows the grabbing hand, not its own.
       className={cn(
         "relative flex flex-col gap-1 px-2 pb-2",
-        drag.dragging.length > 0 && "cursor-grabbing select-none [&_*]:cursor-grabbing",
+        drag.dragging !== null && "cursor-grabbing select-none [&_*]:cursor-grabbing",
       )}
       style={HOLD_FILL}
       onContextMenu={onMenu}
@@ -122,16 +125,16 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
             onClick={() => onNavigate(entry.id)}
             helpId={entry.helpId}
             trailing={
-              entry.id === "review" ? (
+              entry.id === "documents" && learningToolsShown(resolved) ? (
                 <CountBadge count={reviewCount} />
               ) : entry.id === "people" ? (
                 <CountBadge count={peopleCount} />
               ) : entry.id === "focus" && lookedUp ? (
-                <AttentionDot label="Something PM looked up is waiting in Focus" />
+                <AttentionDot label={say("Something PM looked up is waiting in Focus")} />
               ) : entry.source === "mod" ? (
                 // A mod chose its own tab's name, so PM marks the row: a mod can't pass its tab
                 // off as one of PM's by calling it "Settings".
-                <span className="text-xs text-ink3">mod</span>
+                <span className="text-xs text-ink3">{say("mod")}</span>
               ) : undefined
             }
             // Held: from a moment in, a bar under the tab fills until the second is up, so the hold
@@ -177,11 +180,11 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
               onClick={onNew}
               data-help="sidebar-new-chat"
               data-nav-nodrag=""
-              title="New conversation"
-              aria-label="New conversation"
+              title={say("New conversation")}
+              aria-label={say("New conversation")}
               className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
             >
-              +<span className="hidden @[7.5rem]:inline"> New</span>
+              +<span className="hidden @[7.5rem]:inline"> {say("New")}</span>
             </button>
           </div>
         );
@@ -215,7 +218,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
 function CountBadge({ count }: { count?: number }) {
   if (count == null || count <= 0) return null;
   return (
-    <span className="ml-2 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 font-num text-xs font-medium text-accent-text">
+    <span className="pm-count ml-2 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 font-num text-xs font-medium text-accent-text">
       {count}
     </span>
   );

@@ -34,29 +34,29 @@ import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine, wideningWords } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
 import { UnsignedConsentDialog } from "./UnsignedConsentDialog";
+import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 // The mod's name sits in PM's own title, so it is quoted and clipped to its own box (ModName).
 const TITLE: Record<ConsentScreen["kind"], (name: string, version: string) => ReactNode> = {
   update: (name, version) => (
     <>
-      Update <ModName name={name} /> to version {version}?
+      {sayWith("Update <modname/> to version {version}?", {
+        modname: <ModName name={name} />,
+        version,
+      })}
     </>
   ),
-  repair: (name) => (
-    <>
-      Put <ModName name={name} /> back?
-    </>
-  ),
+  repair: (name) => <>{sayWith("Put <modname/> back?", { modname: <ModName name={name} /> })}</>,
   fresh: (name) => (
     <>
-      Install <ModName name={name} />?
+      {say("Install")} <ModName name={name} />?
     </>
   ),
 };
 const GO: Record<ConsentScreen["kind"], string> = {
-  update: "Update",
-  repair: "Put back",
-  fresh: "Install",
+  update: say("Update"),
+  repair: say("Put back"),
+  fresh: say("Install"),
 };
 
 /** Close a staged screen: forget it and the refusal it was showing. */
@@ -112,18 +112,18 @@ function ExpiredDialog({
   return (
     <Dialog
       open
-      title={because === null ? "This screen ran out of time" : "This didn't go through"}
+      title={because === null ? say("This screen ran out of time") : say("This didn't go through")}
       onClose={working ? () => {} : () => closeScreen(screen)}
       widthClassName="max-w-md"
       helpId="mods-consent-expired"
       footer={
         <>
           <Button variant="tertiary" onClick={() => closeScreen(screen)} disabled={working}>
-            Close
+            {say("Close")}
           </Button>
           {restart && (
             <Button variant="primary" onClick={again} disabled={working}>
-              {working ? "Starting again…" : "Start again"}
+              {working ? say("Starting again…") : say("Start again")}
             </Button>
           )}
         </>
@@ -132,23 +132,30 @@ function ExpiredDialog({
       <div className="mt-2 space-y-3 text-sm text-ink2">
         {because === null ? (
           <p>
-            Nothing was installed. The install screen for {quoteName(screen.name)} only lasts ten
-            minutes, and locking PM or switching to another vault ends it sooner.
+            {say(
+              "Nothing was installed. The install screen for {name} only lasts ten minutes, and locking PM or switching to another vault ends it sooner.",
+              { name: quoteName(screen.name) },
+            )}
           </p>
         ) : (
           <>
-            <p>Nothing was installed. PM couldn&apos;t finish {quoteName(screen.name)}:</p>
+            <p>
+              {say("Nothing was installed. PM couldn't finish {name}:", {
+                name: quoteName(screen.name),
+              })}
+            </p>
             <Callout size="md">{because}</Callout>
             <p>
-              An install screen works only once, even when it fails, so it can&apos;t be pressed
-              again.
+              {say(
+                "An install screen works only once, even when it fails, so it can't be pressed again.",
+              )}
             </p>
           </>
         )}
         <p>
           {restart
-            ? "Start again to get a fresh one."
-            : "Close this and start again from the Mods tab."}
+            ? say("Start again to get a fresh one.")
+            : say("Close this and start again from the Mods tab.")}
         </p>
         {error && <Callout size="md">{error}</Callout>}
       </div>
@@ -189,7 +196,7 @@ function SignedConsentDialog({
       footer={
         <>
           <Button variant="tertiary" onClick={() => closeScreen(screen)} disabled={working}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" onClick={go} disabled={working}>
             {working ? `${DOING[kind]}…` : GO[kind]}
@@ -201,22 +208,31 @@ function SignedConsentDialog({
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink3">
           <TierBadge tier={screen.tier} />
           <span className="break-words">
-            {madeByLine(screen.authors, screen.author)}
-            {screen.tier === "second" && screen.commit
-              ? ` · reviewed by Atlas at commit ${modText(screen.commit).slice(0, 12)}`
-              : ""}
+            {screen.tier === "second" && screen.commit ? (
+              say("{authors} · reviewed by Atlas at commit {slice}", {
+                authors: madeByLine(screen.authors, screen.author),
+                slice: modText(screen.commit).slice(0, 12),
+              })
+            ) : (
+              <>
+                {madeByLine(screen.authors, screen.author)}
+                {""}
+              </>
+            )}
           </span>
         </p>
         <p className="text-xs text-ink3">
           {screen.from === "file"
-            ? "From a file you chose. PM checked its signature."
-            : "From the catalogue. PM checked it is the one the catalogue lists."}
+            ? say("From a file you chose. PM checked its signature.")
+            : say("From the catalogue. PM checked it is the one the catalogue lists.")}
         </p>
         {screen.description && <p className="break-words">{modText(screen.description)}</p>}
 
         {kind === "update" && screen.widening.length > 0 && (
           <Callout tone="warning" size="md" live={false}>
-            <p className="font-medium">This update asks for more than you allowed before:</p>
+            <p className="font-medium">
+              {say("This update asks for more than you allowed before:")}
+            </p>
             <ul className="list-disc pl-5">
               {screen.widening.map((w) => (
                 <li key={w} className="break-words">
@@ -228,9 +244,9 @@ function SignedConsentDialog({
         )}
 
         <div className="space-y-2">
-          <p className="font-medium text-ink">What it asks to do</p>
+          <p className="font-medium text-ink">{say("What it asks to do")}</p>
           {screen.permissions.length === 0 ? (
-            <p className="text-ink3">It doesn&apos;t ask for anything.</p>
+            <p className="text-ink3">{say("It doesn't ask for anything.")}</p>
           ) : (
             <ul className="space-y-2">
               {screen.permissions.map((p) => {
@@ -243,7 +259,7 @@ function SignedConsentDialog({
                         {words}
                         {p.isNew && (
                           <span className="ml-2 rounded-full border border-border2 px-1.5 py-px text-xs font-normal text-ink2">
-                            New
+                            {say("New")}
                           </span>
                         )}
                       </span>
@@ -252,7 +268,7 @@ function SignedConsentDialog({
                     <PermissionNote id={p.id} />
                     {p.why && (
                       <p className="break-words text-xs text-ink3">
-                        The maker says: &ldquo;{modText(p.why)}&rdquo;
+                        {say("The maker says: “{why}”", { why: modText(p.why) })}
                       </p>
                     )}
                     {p.answerRequired ? (
@@ -262,12 +278,12 @@ function SignedConsentDialog({
                           className="accent-[var(--accent)]"
                           checked={answers[p.id] ?? false}
                           disabled={working}
-                          aria-label={`Allow: ${words}`}
+                          aria-label={say("Allow: {words}", { words })}
                           onChange={(e) =>
                             setAnswers((prev) => ({ ...prev, [p.id]: e.target.checked }))
                           }
                         />
-                        Allow
+                        {say("Allow")}
                       </label>
                     ) : (
                       <p className="pt-1 text-xs text-ink3">{standingLine(p)}</p>
@@ -281,30 +297,39 @@ function SignedConsentDialog({
 
         {screen.focusPanel !== null && (
           <p className="break-words text-xs text-ink3">
-            Its panel on Focus: &ldquo;{modText(screen.focusPanel)}&rdquo;
+            {say("Its panel on Focus: “{focusPanel}”", { focusPanel: modText(screen.focusPanel) })}
           </p>
         )}
         {screen.voiceInput && (
           <p className="text-xs text-ink3">
-            It puts a microphone on PM&rsquo;s text boxes. PM listens only when you press it, and
-            the mod gets neither the sound nor the words.
+            {say(
+              "It puts a microphone on PM’s text boxes. PM listens only when you press it, and the mod gets neither the sound nor the words.",
+            )}
           </p>
         )}
         {screen.voiceMeetings && (
           <p className="text-xs text-ink3">
-            It adds a Meetings tab, where PM records a meeting when you press Record. The mod gets
-            neither the sound nor the words.
+            {say(
+              "It adds a Meetings tab, where PM records a meeting when you press Record. The mod gets neither the sound nor the words.",
+            )}
           </p>
         )}
         {screen.internetHosts.length > 0 && (
           <p className="break-words text-xs text-ink3">
-            Sites it may reach: {screen.internetHosts.map(modText).join(", ")}
+            {say("Sites it may reach: {join}", {
+              join: sayCommas(screen.internetHosts.map(modText)),
+            })}
           </p>
         )}
         {screen.secrets.length > 0 && (
           <p className="break-words text-xs text-ink3">
-            Saved keys it keeps:{" "}
-            {screen.secrets.map((s) => `${modText(s.name)} (for ${modText(s.host)})`).join(", ")}
+            {say("Saved keys it keeps: {join}", {
+              join: sayCommas(
+                screen.secrets.map((s) =>
+                  say("{name} (for {host})", { name: modText(s.name), host: modText(s.host) }),
+                ),
+              ),
+            })}
           </p>
         )}
 

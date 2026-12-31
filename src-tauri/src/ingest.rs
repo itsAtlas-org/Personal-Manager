@@ -147,8 +147,8 @@ pub struct Document {
     pub source_id: Option<String>,
     /// The immediate parent folder of a connector-synced item: `_id` is the stable, connector-unique
     /// key (a Drive/OneDrive folder id, or a local full path) and `_name` the leaf name for display.
-    /// Both `None` for a vault / chat / photo document. Powers the Review "apply this filing to the
-    /// rest of the folder" action, which groups by (source_type, source_parent_folder_id).
+    /// Both `None` for a vault / chat / photo document. Powers "Approve this and the
+    /// rest of its folder" under To review, which groups by (source_type, source_parent_folder_id).
     pub source_parent_folder_id: Option<String>,
     pub source_parent_folder_name: Option<String>,
     /// The folders ABOVE the item, root-most first — the breadcrumb (#736), and a mirror of the
@@ -194,7 +194,7 @@ pub const REBUILD_EVENT: &str = "ingest://progress";
 ///
 /// Distinct from [`REBUILD_EVENT`], which reports *progress* through a job. This reports an
 /// *arrival*, and only for rows that are genuinely new and unreviewed — the Documents list and the
-/// Review queue can therefore fill in live during a sync instead of waiting for it to finish.
+/// review queue can therefore fill in live during a sync instead of waiting for it to finish.
 ///
 /// A rebuild deliberately does NOT emit this: its rows are not new, and a large one would fire tens
 /// of thousands of events for documents already on screen.
@@ -455,7 +455,7 @@ pub fn run(
                 ingested += 1;
                 // The same arrival the connectors announce, for the drag-and-drop path. The channel
                 // event below feeds the importing view's own Activity list and reaches only the
-                // caller; this is global, so the Documents list and the Review queue fill in live
+                // caller; this is global, so the Documents list and the review queue fill in live
                 // whichever screen the user is actually on.
                 if !document.reviewed {
                     let _ = app.emit(DOCUMENT_LANDED, &document);
@@ -2944,20 +2944,10 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
     Ok(doc_id)
 }
 
-/// Insert one leaf's keyword-search row into `chunks_fts`. On a multilingual vault the text is run
-/// through [`crate::fts_segment::fts_tokens`] and re-joined with spaces, so the default `unicode61`
-/// tokenizer sees each CJK bigram (and each Latin word) as its own token — without which a
-/// space-less CJK run collapses to one unmatchable token and keyword search silently dies (F-33).
-/// The English/default path (`multilingual == false`) inserts the text verbatim, so those vaults'
-/// FTS rows stay byte-for-byte identical. Must stay in lockstep with the query-side segmentation in
-/// `retrieval::fts_query`: both go through the one shared `fts_segment` helper so a query bigram
-/// always equals an indexed token.
-fn insert_fts_row(tx: &Connection, rowid: i64, text: &str, multilingual: bool) -> Result<()> {
-    let content: std::borrow::Cow<'_, str> = if multilingual {
-        crate::fts_segment::fts_tokens(text).join(" ").into()
-    } else {
-        text.into()
-    };
+/// Insert one leaf's keyword-search row into `chunks_fts`, cut into words as a question will be
+/// ([`crate::fts_segment::fts_row`]).
+fn insert_fts_row(tx: &Connection, rowid: i64, text: &str) -> Result<()> {
+    let content = crate::fts_segment::fts_row(text);
     // Cached: this runs once per leaf inside the ingest loops, so don't re-parse the SQL per row.
     tx.prepare_cached("INSERT INTO chunks_fts (rowid, content) VALUES (?1, ?2)")?
         .execute(params![rowid, content.as_ref()])?;
@@ -2979,9 +2969,6 @@ pub(crate) fn append_chat_chunks(
     chat_turn_id: i64,
     chunk_at: &str,
 ) -> Result<i64> {
-    // CJK-segment the FTS content only on multilingual vaults (F-33); resolved once per call — a
-    // single sync settings read on this same connection, no lock held across an await.
-    let multilingual = crate::db::selected_embedder(tx)?.multilingual;
     let mut uid_to_id: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
     let mut leaf_idx = 0usize;
     let mut ordinal = start_ordinal;
@@ -3020,7 +3007,7 @@ pub(crate) fn append_chat_chunks(
         if chunk.kind == ChunkKind::Leaf {
             let vector = embedding_blob(&embeddings[leaf_idx]);
             insert_vec.execute(params![chunk_id, vector])?;
-            insert_fts_row(tx, chunk_id, &chunk.embed_content, multilingual)?;
+            insert_fts_row(tx, chunk_id, &chunk.embed_content)?;
             leaf_idx += 1;
         }
     }
@@ -3042,8 +3029,6 @@ fn insert_chunks(
     index_only: bool,
     stored_summary: Option<&str>,
 ) -> Result<()> {
-    // CJK-segment the FTS content only on multilingual vaults (F-33); resolved once per document.
-    let multilingual = crate::db::selected_embedder(tx)?.multilingual;
     let mut uid_to_id: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
     let mut leaf_idx = 0usize;
     let mut first_leaf_id: Option<i64> = None;
@@ -3088,7 +3073,7 @@ fn insert_chunks(
             // docs index nothing here — keeping the body out of the index — and become
             // keyword-findable by their summary, attached to the first leaf rowid below.
             if !index_only {
-                insert_fts_row(tx, chunk_id, &chunk.embed_content, multilingual)?;
+                insert_fts_row(tx, chunk_id, &chunk.embed_content)?;
             }
             first_leaf_id.get_or_insert(chunk_id);
             leaf_idx += 1;
@@ -3098,7 +3083,7 @@ fn insert_chunks(
     if index_only {
         if let (Some(rowid), Some(summary)) = (first_leaf_id, stored_summary) {
             if !summary.trim().is_empty() {
-                insert_fts_row(tx, rowid, summary, multilingual)?;
+                insert_fts_row(tx, rowid, summary)?;
             }
         }
     }
@@ -3829,7 +3814,7 @@ fn rewrite_vault_metadata(
     // none of the three → `None`, unchanged behaviour).
     //
     // The chat arm is not symmetry for its own sake. Every organisation write funnels through here —
-    // approving a chat in Review, editing its project, or renaming/merging the project that owns it —
+    // approving a chat, editing its project, or renaming/merging the project that owns it —
     // and dropping the block demoted the conversation to an ordinary document at the next Rebuild,
     // silently. Anything added to a source-type block from here on must be round-tripped here too.
     let content_hash = fields.get("content_hash").map(String::as_str).unwrap_or("");

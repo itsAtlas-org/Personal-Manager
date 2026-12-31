@@ -47,6 +47,16 @@ export function toSelectionEnd(field: Field): void {
 const asksForSpace = (before: string): boolean =>
   before !== "" && !/[\s([{"'“‘«/\-—–@#]$/.test(before);
 
+/** Whether a passage that follows `before` begins without a space: Chinese and Japanese have none, and their
+ *  marks are as wide as a letter with the space already in them. */
+export const isClose = (before: string, passage: string): boolean =>
+  /[，。？！、；：]$/.test(before) ||
+  (/[\u3040-\u30ff\u3400-\u9fff]$/.test(before) && /^[\u3040-\u30ff\u3400-\u9fff]/.test(passage));
+
+/** Passages as one text. */
+export const joined = (passages: string[]): string =>
+  passages.reduce((all, p) => (all ? all + (isClose(all, p) ? "" : " ") + p : p), "");
+
 /** An editor may keep a space as one that doesn't break. */
 const plain = (text: string): string => text.replace(/\u00a0/g, " ");
 
@@ -62,9 +72,8 @@ export class Writer {
   private spoken: string | null = null;
   /** All that stood in the box right after that. */
   private then = "";
-  /** Where it begins, in a typed box, and what stands before the first word. */
+  /** Where it begins, in a typed box. */
   private readonly from: number;
-  private readonly first: string;
   /** What goes before the next word: a space, and a full stop held back. */
   private lead: string;
   private readonly isLine: boolean;
@@ -82,8 +91,7 @@ export class Writer {
       field.setSelectionRange(0, 0);
       field.setSelectionRange(at, end);
     }
-    this.first = asksForSpace(this.before()) ? " " : "";
-    this.lead = this.first;
+    this.lead = asksForSpace(this.before()) ? " " : "";
   }
 
   /** `done` won't change any more, `text` may. False when the words couldn't go in. */
@@ -93,10 +101,10 @@ export class Writer {
     let settled = "";
     for (const passage of passages) {
       const [words, held] = this.hold(passage);
-      settled += this.lead + words;
+      settled += this.leadTo(words, settled) + words;
       this.lead = `${held} `;
     }
-    const tail = saying && this.lead + this.hold(saying)[0];
+    const tail = saying && this.leadTo(saying, settled) + this.hold(saying)[0];
     if (!this.replace(this.tail, settled + tail)) return false;
     this.all = this.all.slice(0, this.all.length - this.tail.length) + settled + tail;
     this.tail = tail;
@@ -106,7 +114,7 @@ export class Writer {
   /** Puts a clean text in the place of all that was said. False when that isn't there any more, or was clean
    *  already. */
   tidy(text: string): boolean {
-    const clean = this.first + this.hold(oneLine(text))[0];
+    const clean = (this.all.startsWith(" ") ? " " : "") + this.hold(oneLine(text))[0];
     if (!this.wrote || clean === this.all || !this.fits(clean)) return false;
     if (!this.replace(this.all, clean)) return false;
     this.spoken = this.all;
@@ -210,7 +218,19 @@ export class Writer {
 
   /** In a box of one line (a title, a search) a full stop at the end is left out until more follows. */
   private hold(passage: string): [words: string, held: string] {
-    return this.isLine && /[^.]\.$/.test(passage) ? [passage.slice(0, -1), "."] : [passage, ""];
+    return this.isLine && /[^.]\.$|。$/.test(passage)
+      ? [passage.slice(0, -1), passage.slice(-1)]
+      : [passage, ""];
+  }
+
+  /** `lead`, without its space where `words` follow closely. `settled` has gone in since the last take. */
+  private leadTo(words: string, settled: string): string {
+    if (!this.lead.endsWith(" ")) return this.lead;
+    const held = this.lead.slice(0, -1);
+    const stands = this.before();
+    const kept = stands.endsWith(this.tail) ? stands.length - this.tail.length : stands.length;
+    const before = stands.slice(0, kept) + settled + held;
+    return isClose(before, words) ? held : this.lead;
   }
 
   /** Puts `next` where `now` stands left of the cursor, leaving alone what they begin with alike. */

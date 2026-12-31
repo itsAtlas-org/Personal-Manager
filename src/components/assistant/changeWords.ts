@@ -10,37 +10,40 @@ import { TASK_STATUS_LABEL } from "../../lib/tasks";
 import type { AssistantEntry, AssistantField, CalendarEvent, SeenTimes } from "../../lib/types";
 import { whenText } from "../calendar/parts/whenText";
 import { quoteName } from "../mods/modText";
+import { say, sayAs } from "../../kit/lib/words";
 
 /** The words before the thing's name: [while it waits, once it is done]. */
 function verbs(entry: AssistantEntry): [string, string] {
   const { change } = entry;
   switch (change.kind) {
     case "add_task":
-      return ["Add the task", "Added the task"];
+      return [say("Add the task"), say("Added the task")];
     case "edit_task": {
       const onlyMoved = entry.fields.every((f) => f.name.startsWith("do_") || f.name === "parked");
-      return onlyMoved ? ["Move", "Moved"] : ["Change", "Changed"];
+      return onlyMoved ? [say("Move"), say("Moved")] : [say("Change"), say("Changed")];
     }
     case "task_status":
-      if (change.status === "done") return ["Tick off", "Ticked off"];
-      return change.status === "doing" ? ["Start", "Started"] : ["Open again", "Opened again"];
+      if (change.status === "done") return [say("Tick off"), say("Ticked off")];
+      return change.status === "doing"
+        ? [sayAs("a task", "Start"), say("Started")]
+        : [sayAs("a task", "Open again"), say("Opened again")];
     case "delete_task":
-      return ["Delete the task", "Deleted the task"];
+      return [say("Delete the task"), say("Deleted the task")];
     case "add_milestone":
-      return ["Add the milestone", "Added the milestone"];
+      return [say("Add the milestone"), say("Added the milestone")];
     case "milestone_label":
     case "milestone_status":
     case "milestone_date":
-      return ["Change the milestone", "Changed the milestone"];
+      return [say("Change the milestone"), say("Changed the milestone")];
     case "quiet_milestone":
     case "quiet_flag":
-      return ["Put off the reminder about", "Put off the reminder about"];
+      return [say("Put off the reminder about"), say("Put off the reminder about")];
     case "resolve_flag":
-      return ["Mark as done", "Marked as done"];
+      return [say("Mark as done"), say("Marked as done")];
     case "move_event":
-      return ["Move the event", "Moved the event"];
+      return [say("Move the event"), say("Moved the event")];
     case "add_event":
-      return ["Add the event", "Added the event"];
+      return [say("Add the event"), say("Added the event")];
   }
 }
 
@@ -49,27 +52,27 @@ const wasMade = (entry: AssistantEntry) => entry.state === "applied" || entry.st
 export const verb = (entry: AssistantEntry) => verbs(entry)[wasMade(entry) ? 1 : 0];
 
 const LABEL: Record<string, string> = {
-  title: "Title",
-  label: "Name",
-  status: "Progress",
-  project: "Project",
-  milestone_id: "Milestone",
-  do_start: "Do on",
-  do_end: "Until",
-  due_date: "Date",
-  deadline: "Deadline",
-  deadline_from: "Deadline follows",
-  deadline_kind: "Deadline is",
-  parked: "Set aside",
-  quiet_until: "Quiet until",
-  why: "Why",
-  tasks: "Tasks that belong to it",
+  title: say("Title"),
+  label: say("Name"),
+  status: say("Progress"),
+  project: say("Project"),
+  milestone_id: say("Milestone"),
+  do_start: say("Do on"),
+  do_end: say("Until"),
+  due_date: say("Date"),
+  deadline: say("Deadline"),
+  deadline_from: say("Deadline follows"),
+  deadline_kind: say("Deadline is"),
+  parked: say("Set aside"),
+  quiet_until: say("Quiet until"),
+  why: say("Why"),
+  tasks: say("Tasks that belong to it"),
 };
 
 const FOLLOWS: Record<string, string> = {
-  date: "its own date",
-  milestone: "the milestone",
-  event: "the event",
+  date: say("its own date"),
+  milestone: say("the milestone"),
+  event: say("the event"),
 };
 
 const STATUS: Record<string, string> = {
@@ -78,12 +81,12 @@ const STATUS: Record<string, string> = {
 };
 
 function value(name: string, raw: string | null): string {
-  if (raw === null) return "none";
+  if (raw === null) return say("none");
   if (/^\d{4}-\d\d-\d\d$/.test(raw)) return formatDateOnly(raw);
   if (name === "status") return STATUS[raw] ?? raw;
-  if (name === "parked") return raw === "true" ? "yes" : "no";
+  if (name === "parked") return raw === "true" ? say("yes") : say("no");
   if (name === "deadline_from") return FOLLOWS[raw] ?? raw;
-  if (name === "deadline_kind") return raw === "hard" ? "fixed" : "a date to aim for";
+  if (name === "deadline_kind") return raw === "hard" ? say("fixed") : say("a date to aim for");
   return raw;
 }
 
@@ -112,12 +115,12 @@ export const isEvent = (entry: AssistantEntry) =>
 /** When the event is, in the Calendar's own words. */
 export function eventFacts({ change }: AssistantEntry): Fact[] {
   const when = (at: SeenTimes) => whenText(at as CalendarEvent);
-  if (change.kind === "add_event") return [{ label: "When", from: null, to: when(change.at) }];
+  if (change.kind === "add_event") return [{ label: say("When"), from: null, to: when(change.at) }];
   if (change.kind !== "move_event") return [];
-  const which = { following: "this one and those after it", all: "all of them" };
+  const which = { following: say("this one and those after it"), all: say("all of them") };
   return [
-    { label: "When", from: when(change.from), to: when(change.to) },
-    ...(change.scope ? [{ label: "Which", from: null, to: which[change.scope] }] : []),
+    { label: say("When"), from: when(change.from), to: when(change.to) },
+    ...(change.scope ? [{ label: say("Which"), from: null, to: which[change.scope] }] : []),
   ];
 }
 
@@ -128,15 +131,21 @@ export const isWhole = (entry: AssistantEntry) =>
 export function origin(entry: AssistantEntry): string {
   switch (entry.origin.from) {
     case "focus":
-      return entry.said ? `You asked: “${entry.said}”` : "You asked";
+      return entry.said ? say("You asked: “{said}”", { said: entry.said }) : say("You asked");
     case "chat":
-      return "From a chat";
+      return say("From a chat");
     case "notice":
-      return "PM noticed it";
+      return say("PM noticed it");
     case "app":
       // One it made itself, or one it suggested that the person said yes to: the log can't tell them apart.
-      return `${wasMade(entry) ? "From" : "Suggested by"} ${entry.said ? `the app ${quoteName(entry.said)}` : "an app"}`;
+      return wasMade(entry)
+        ? entry.said
+          ? say("From the app {said}", { said: quoteName(entry.said) })
+          : say("From an app")
+        : entry.said
+          ? say("Suggested by the app {said}", { said: quoteName(entry.said) })
+          : say("Suggested by an app");
     default:
-      return entry.said || "The assistant's idea";
+      return entry.said || say("The assistant's idea");
   }
 }

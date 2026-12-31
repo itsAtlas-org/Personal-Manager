@@ -14,6 +14,7 @@
 import { copyViaHost, type MenuItem } from "../kit/lib/contextMenu";
 import { openSource } from "./ipc";
 import type { Document } from "./types";
+import { say } from "../kit/lib/words";
 
 export interface DocumentMenuHandlers {
   /** Open the reader on the document. */
@@ -26,6 +27,8 @@ export interface DocumentMenuHandlers {
   /** Open the row's inline editor for its project and importance (the Documents tab's Edit button,
    *  which only shows with the learning tools on). Absent where the row has no such editor. */
   edit?: () => void;
+  /** Say yes to a file that waits to be reviewed. Absent where the row has no Approve. */
+  approve?: () => void;
   /** Import a Google Sheet fully. Absent while an import runs, as the row's button is disabled. */
   importFully?: () => void;
   /** Watch it for additions, or stop (`watchItem`). Absent where it can't be watched. */
@@ -67,7 +70,7 @@ const editableThere = (doc: Document): boolean =>
 
 /** The menu's accessible name: "Chat <title>" for a saved chat, else "Document <title>". */
 export function documentMenuLabel(doc: Document): string {
-  return `${doc.source_type === "chat" ? "Chat" : "Document"} ${doc.title}`;
+  return `${doc.source_type === "chat" ? say("Chat") : say("Document")} ${doc.title}`;
 }
 
 export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuItem[] {
@@ -77,15 +80,15 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
   const link = doc.external_ref && /^https?:\/\//i.test(doc.external_ref) ? doc.external_ref : null;
   const edit = h.edit;
   return [
-    { label: doc.source_type === "chat" ? "Open chat" : "Open", onSelect: h.open },
+    { label: doc.source_type === "chat" ? say("Open chat") : say("Open"), onSelect: h.open },
     ...(h.editText && (doc.source_type === "vault" || editableThere(doc))
       ? // Not "Edit": what may be done with the text is only known once its file has been read.
-        [{ label: "Open in the editor", onSelect: h.editText } satisfies MenuItem]
+        [{ label: say("Open in the editor"), onSelect: h.editText } satisfies MenuItem]
       : []),
     ...(hasOpenableSource(doc)
       ? [
           {
-            label: isLocal ? "Show in folder" : "Open source",
+            label: isLocal ? say("Show in folder") : say("Open source"),
             onSelect: () => openDocumentSource(doc),
           } satisfies MenuItem,
         ]
@@ -93,28 +96,31 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
     ...(project && project !== "Unsorted" && openProject
       ? [
           {
-            label: `Open project ${project}`,
+            label: say("Open project {project}", { project }),
             onSelect: () => openProject(project),
           } satisfies MenuItem,
         ]
       : []),
     { kind: "separator" },
-    ...(edit ? [{ label: "Change project or importance", onSelect: edit } satisfies MenuItem] : []),
+    ...(h.approve ? [{ label: say("Approve"), onSelect: h.approve } satisfies MenuItem] : []),
+    ...(edit
+      ? [{ label: say("Change project or importance"), onSelect: edit } satisfies MenuItem]
+      : []),
     ...(canImportFully(doc) && h.importFully
-      ? [{ label: "Import fully", onSelect: h.importFully } satisfies MenuItem]
+      ? [{ label: say("Import fully"), onSelect: h.importFully } satisfies MenuItem]
       : []),
     ...(h.watch ? [h.watch] : []),
     { kind: "separator" },
-    { label: "Copy title", onSelect: () => copyViaHost(doc.title, "Title copied") },
+    { label: say("Copy title"), onSelect: () => copyViaHost(doc.title, say("Title copied")) },
     ...(link
       ? [
           {
-            label: "Copy link",
-            onSelect: () => copyViaHost(link, "Link copied"),
+            label: say("Copy link"),
+            onSelect: () => copyViaHost(link, say("Link copied")),
           } satisfies MenuItem,
         ]
       : []),
     { kind: "separator" },
-    { label: "Delete…", danger: true, onSelect: h.askDelete },
+    { label: say("Delete…"), danger: true, onSelect: h.askDelete },
   ];
 }

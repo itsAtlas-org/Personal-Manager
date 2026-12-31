@@ -11,6 +11,7 @@ import {
   moneyText,
   readAmount,
 } from "./amount";
+import { AMERICAN, BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
 
 describe("an amount somebody types", () => {
   it("may have a point or a comma for its decimals, and either for its thousands", () => {
@@ -65,6 +66,15 @@ describe("an amount somebody types", () => {
 it("money is written with its currency", () => {
   expect(moneyText(1099, "GBP")).toContain("10.99");
   expect(moneyText(1099, "JPY")).toContain("1,099");
+});
+
+it("money is written the way of the region in use, and again when that changes", () => {
+  setRegionLocale(BRITISH);
+  expect(moneyText(123456, "USD")).toBe("US$1,234.56");
+  expect(moneyText(123456, "GBP")).toBe("£1,234.56");
+  setRegionLocale(AMERICAN);
+  expect(moneyText(123456, "USD")).toBe("$1,234.56");
+  setRegionLocale(null);
 });
 
 describe("the currencies", () => {

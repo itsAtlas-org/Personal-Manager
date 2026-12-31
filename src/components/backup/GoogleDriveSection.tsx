@@ -14,6 +14,7 @@ import type { BackupPhase } from "../../lib/types";
 import { Button, SectionInfo, SectionLabel, Select } from "../ui";
 import { CloudDestinationPanel } from "./CloudDestinationPanel";
 import type { UseGdriveBackup } from "./useGdriveBackup";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface GoogleDriveSectionProps {
   state: UseGdriveBackup;
@@ -64,16 +65,17 @@ export function GoogleDriveSection({
     <div className="mt-6">
       <SectionLabel>Google Drive</SectionLabel>
       {gdrive === null ? (
-        <p className="mt-2 text-xs text-ink4">Checking your Google Drive connection&hellip;</p>
+        <p className="mt-2 text-xs text-ink4">{say("Checking your Google Drive connection…")}</p>
       ) : !gdriveGranted ? (
         <div className="mt-2 flex max-w-md flex-col gap-2">
           <p className="text-xs text-ink4">
-            Let PM save backups to your Google Drive. You approve it once, in your browser, and it
-            only lets PM manage the backups it creates.
+            {say(
+              "Let PM save backups to your Google Drive. You approve it once, in your browser, and it only lets PM manage the backups it creates.",
+            )}
           </p>
           {gdrive.accounts.length > 0 && (
             <label className="flex items-center justify-between gap-2 text-xs text-ink3">
-              <span>Account</span>
+              <span>{say("Account")}</span>
               <Select
                 compact
                 className="min-w-0"
@@ -101,7 +103,7 @@ export function GoogleDriveSection({
               }
               disabled={busy}
             >
-              {gdriveBusy ? "Granting… finish in your browser" : "Grant backup access…"}
+              {gdriveBusy ? say("Granting… finish in your browser") : say("Grant backup access…")}
             </Button>
           </div>
         </div>
@@ -128,12 +130,12 @@ export function GoogleDriveSection({
           onClearRestored={onClearRestored}
         />
       )}
-      <SectionInfo title="How Google Drive backups work">
+      <SectionInfo title={say("How Google Drive backups work")}>
         <p>
-          Keep your encrypted backups on your own Google Drive. They&rsquo;re already encrypted
-          before they leave your computer; PM only ever touches its own &ldquo;Personal Manager
-          Backups&rdquo; folder (the <span className="font-mono">drive.file</span> permission),
-          never the rest of your Drive.
+          {sayWith(
+            "Keep your encrypted backups on your own Google Drive. They’re already encrypted before they leave your computer; PM only ever touches its own “Personal Manager Backups” folder (the <span>drive.file</span> permission), never the rest of your Drive.",
+            { span: (c) => <span className="font-mono">{c}</span> },
+          )}
         </p>
       </SectionInfo>
     </div>

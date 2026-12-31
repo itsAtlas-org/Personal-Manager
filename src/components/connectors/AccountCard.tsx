@@ -8,6 +8,7 @@ import { useId, type ReactNode, type Ref } from "react";
 import { syncPhase, useSyncQueue, type SyncItem } from "../../lib/syncQueue";
 import { cn } from "../ui";
 import { SyncIconButton } from "./SyncButton";
+import { say } from "../../kit/lib/words";
 
 /** How one service of an account stands. `none`: PM doesn't get it from this account. */
 export type TileTone = "ok" | "busy" | "attention" | "quiet" | "none";
@@ -36,6 +37,7 @@ export function AccountCard({
   onOpen,
   panelRef,
   cardRef,
+  head,
   foot,
   children,
 }: {
@@ -49,6 +51,8 @@ export function AccountCard({
   panelRef?: Ref<HTMLDivElement>;
   /** The card itself, for focus to come back to. */
   cardRef?: Ref<HTMLDivElement>;
+  /** Over the tiles. */
+  head?: ReactNode;
   /** Under the tiles, whichever is open. */
   foot?: ReactNode;
   children?: ReactNode;
@@ -67,13 +71,14 @@ export function AccountCard({
       <p id={`${id}-name`} className="conn-card-name">
         {name}
       </p>
+      {head}
       <div className="conn-tiles">
         {tiles.map((t) => {
           const phase = t.sync ? syncPhase(queue, t.sync.id) : null;
           // What the queue does with it is newer than what its block last said.
           const tone = phase === "running" ? "busy" : phase === "waiting" ? "quiet" : t.tone;
           const status =
-            phase === "running" ? "Syncing…" : phase === "waiting" ? "Queued" : t.status;
+            phase === "running" ? say("Syncing…") : phase === "waiting" ? say("Queued") : t.status;
           return (
             <div
               key={t.key}
@@ -110,7 +115,12 @@ export function AccountCard({
                   </span>
                 )}
               </button>
-              {t.sync && <SyncIconButton items={[t.sync]} label={`Sync ${t.sync.name}`} />}
+              {t.sync && (
+                <SyncIconButton
+                  items={[t.sync]}
+                  label={say("Sync {name}", { name: t.sync.name })}
+                />
+              )}
             </div>
           );
         })}

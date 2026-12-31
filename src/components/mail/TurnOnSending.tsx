@@ -8,11 +8,14 @@ import { letMailSend, linkGoogleMail, linkOutlookMail } from "../../lib/ipc";
 import type { MailAccount } from "../../lib/types";
 import { useBusyRun } from "../../lib/useBusyRun";
 import { Button, Callout } from "../ui";
+import { OrEverything } from "./WholeMail";
+import { allowWholeMail } from "./allowMail";
+import { say } from "../../kit/lib/words";
 
 const ASKS: Record<Exclude<MailAccount["provider"], "server">, { who: string; how: string }> = {
-  gmail: { who: "Google", how: "Google asks you to allow it once." },
-  outlook: { who: "Microsoft", how: "Microsoft asks you to allow it once." },
-  icloud: { who: "Apple", how: "PM uses the app-specific password it has." },
+  gmail: { who: "Google", how: say("Google asks you to allow it once.") },
+  outlook: { who: "Microsoft", how: say("Microsoft asks you to allow it once.") },
+  icloud: { who: "Apple", how: say("PM uses the app-specific password it has.") },
 };
 
 export function TurnOnSending({ account }: { account: MailAccount }) {
@@ -20,7 +23,9 @@ export function TurnOnSending({ account }: { account: MailAccount }) {
   if (account.provider === "server")
     return (
       <p className="min-w-0 text-xs text-ink3">
-        PM can&rsquo;t send from {account.address} yet. It only reads the mail there.
+        {say("PM can’t send from {address} yet. It only reads the mail there.", {
+          address: account.address,
+        })}
       </p>
     );
   const { who, how } = ASKS[account.provider];
@@ -39,10 +44,22 @@ export function TurnOnSending({ account }: { account: MailAccount }) {
           disabled={busy !== null}
           onClick={() => void run("sending", turnOn)}
         >
-          {busy ? `Waiting for ${who}…` : "Turn on sending"}
+          {busy ? say("Waiting for {who}…", { who }) : say("Turn on sending")}
         </Button>
+        <OrEverything
+          account={account}
+          disabled={busy !== null}
+          onTurnOn={() =>
+            void run("everything", async () => {
+              await allowWholeMail(account);
+            })
+          }
+        />
         <span className="min-w-0 text-xs text-ink3">
-          For {account.address}. {how} Each mail still asks before it goes.
+          {say("For {address}. {how} Each mail still asks before it goes.", {
+            address: account.address,
+            how,
+          })}
         </span>
       </div>
       {error !== null && <Callout as="p">{error}</Callout>}

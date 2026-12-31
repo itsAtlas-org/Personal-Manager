@@ -30,6 +30,7 @@ import {
   tintedBadge,
 } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
+import { say, sayWith } from "../kit/lib/words";
 
 /**
  * The **zero-auth calendar subscription**: paste a calendar's private "secret address in iCal format".
@@ -102,7 +103,7 @@ export function IcsFeedSubscription({
       setAdding(false);
       findDuplicates();
       await refresh();
-      setNote("Calendar feed added and synced.");
+      setNote(say("Calendar feed added and synced."));
     });
 
   const removeFeed = (id: string) =>
@@ -161,9 +162,9 @@ export function IcsFeedSubscription({
           attention:
             [
               shown.some((f) => overview?.accounts.some((a) => a.id === f.id && a.state !== "ok"))
-                ? "A calendar link didn’t sync"
+                ? say("A calendar link didn’t sync")
                 : null,
-              error ? "A calendar link has an error" : null,
+              error ? say("A calendar link has an error") : null,
             ]
               .filter(Boolean)
               .join(". ") || null,
@@ -176,32 +177,39 @@ export function IcsFeedSubscription({
     <div data-help={scoped ? `connectors-ics-${provider}` : "connectors-ics"}>
       <div className="flex items-center gap-2">
         <h4 className="text-sm font-semibold text-ink">
-          {scoped ? "Apple calendar by link" : "Calendar subscription (iCal)"}
+          {scoped ? say("Apple calendar by link") : say("Calendar subscription (iCal)")}
         </h4>
-        <Explain title={scoped ? "What is an Apple calendar link?" : "What is a calendar link?"}>
+        <Explain
+          title={scoped ? say("What is an Apple calendar link?") : say("What is a calendar link?")}
+        >
           {scoped ? (
             <p>
-              Add an Apple calendar by its public link, with no password and no account. It is
-              read-only.
+              {say(
+                "Add an Apple calendar by its public link, with no password and no account. It is read-only.",
+              )}
             </p>
           ) : (
             <p>
-              Paste any calendar’s private iCal/ICS link, from Google, Outlook or anywhere else.
-              There is no sign-in, and it works even with Advanced Protection. It is read-only.
-              Google and Outlook can also sign in above
-              {every ? "." : ", and Apple has its own row."}
+              {every
+                ? say(
+                    "Paste any calendar’s private iCal/ICS link, from Google, Outlook or anywhere else. There is no sign-in, and it works even with Advanced Protection. It is read-only. Google and Outlook can also sign in above.",
+                  )
+                : say(
+                    "Paste any calendar’s private iCal/ICS link, from Google, Outlook or anywhere else. There is no sign-in, and it works even with Advanced Protection. It is read-only. Google and Outlook can also sign in above, and Apple has its own row.",
+                  )}
             </p>
           )}
           <p>
-            It feeds your agenda, schedule questions in chat, and “Due soon” when a one-off event is
-            linked to a project or names it.
+            {say(
+              "It feeds your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it.",
+            )}
           </p>
         </Explain>
         <span
           className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs"
           style={tintedBadge("--st-quick")}
         >
-          no sign-in
+          {say("no sign-in")}
         </span>
       </div>
       {shown.length > 0 && (
@@ -225,11 +233,15 @@ export function IcsFeedSubscription({
                       className="shrink-0 text-xs text-st-due"
                       title={
                         src.state === "error"
-                          ? "The last sync didn’t reach the end of this feed. The events already mirrored are kept (nothing was removed) and the next sync picks up the rest."
-                          : "PM couldn’t reach this feed on the last sync. Its events are kept until it syncs again."
+                          ? say(
+                              "The last sync didn’t reach the end of this feed. The events already mirrored are kept (nothing was removed) and the next sync picks up the rest.",
+                            )
+                          : say(
+                              "PM couldn’t reach this feed on the last sync. Its events are kept until it syncs again.",
+                            )
                       }
                     >
-                      {src.state === "error" ? "sync didn’t finish" : "unreachable"}
+                      {src.state === "error" ? say("sync didn’t finish") : say("unreachable")}
                     </span>
                   )}
                   {cal && (
@@ -237,22 +249,26 @@ export function IcsFeedSubscription({
                       compact
                       value={cal.kind ?? ""}
                       disabled={busy != null}
-                      aria-label={`Is ${f.label} a work or personal calendar?`}
-                      title="Whether this calendar's events count as work or personal."
+                      aria-label={say("Is {label} a work or personal calendar?", {
+                        label: f.label,
+                      })}
+                      title={say("Whether this calendar's events count as work or personal.")}
                       onChange={(e) => setKind(f.id, (e.target.value || null) as EventKind | null)}
                       className="shrink-0 text-xs"
                     >
-                      <option value="">Untyped</option>
-                      <option value="work">Work</option>
-                      <option value="personal">Personal</option>
+                      <option value="">{say("Untyped")}</option>
+                      <option value="work">{say("Work")}</option>
+                      <option value="personal">{say("Personal")}</option>
                     </Select>
                   )}
                 </div>
                 <PartBar
                   status={
                     src?.last_synced_at
-                      ? `Last synced ${formatWhen(src.last_synced_at)}`
-                      : "Not synced yet"
+                      ? say("Last synced {lastSyncedAt}", {
+                          lastSyncedAt: formatWhen(src.last_synced_at),
+                        })
+                      : say("Not synced yet")
                   }
                 >
                   <SyncButton item={syncItem("calendar", f.id, f.label)} disabled={busy != null} />
@@ -263,21 +279,22 @@ export function IcsFeedSubscription({
                     disabled={busy != null}
                     className="shrink-0 hover:text-st-due"
                   >
-                    Remove
+                    {say("Remove")}
                   </Button>
                 </PartBar>
                 {same && (
                   <p className="mt-2 text-xs text-ink3">
-                    This shows the same events as &ldquo;{same.calendar_name}&rdquo; in your iCloud
-                    account {same.apple_id}, so you don&rsquo;t need both. PM checks the iCloud one
-                    more often.{" "}
+                    {say(
+                      "This shows the same events as “{calendarName}” in your iCloud account {appleId}, so you don’t need both. PM checks the iCloud one more often.",
+                      { calendarName: same.calendar_name, appleId: same.apple_id },
+                    )}{" "}
                     <Button
                       variant="tertiary"
                       size="xs"
                       onClick={() => setConfirm({ id: f.id, label: f.label })}
                       disabled={busy != null}
                     >
-                      Remove this subscription
+                      {say("Remove this subscription")}
                     </Button>
                   </p>
                 )}
@@ -289,37 +306,37 @@ export function IcsFeedSubscription({
 
       {(read || error) && !showForm && (
         <Button className="mt-2" onClick={() => setAdding(true)}>
-          {shown.length > 0 ? "Add another calendar link" : "Add a calendar link"}
+          {shown.length > 0 ? say("Add another calendar link") : say("Add a calendar link")}
         </Button>
       )}
       {showForm && (
         <div className="conn-card mt-2">
-          <p className="conn-card-name">Add a calendar by its private link</p>
+          <p className="conn-card-name">{say("Add a calendar by its private link")}</p>
           <Button
             size="sm"
             className="mt-2"
             aria-expanded={showGuide}
             onClick={() => setShowGuide((s) => !s)}
           >
-            {showGuide ? "Hide the steps" : "Where do I find this?"}
+            {showGuide ? say("Hide the steps") : say("Where do I find this?")}
           </Button>
           {showGuide && <FeedGuide only={provider} />}
           <div className="conn-fields">
             <Input
               type="text"
-              aria-label="Label"
+              aria-label={say("Label")}
               value={feedLabel}
               onChange={(e) => setFeedLabel(e.target.value)}
-              placeholder="Label (optional, e.g. Work)"
+              placeholder={say("Label (optional, e.g. Work)")}
             />
             <Input
               data-dictation="off"
               type="text"
               autoComplete="off"
-              aria-label="The calendar’s link"
+              aria-label={say("The calendar’s link")}
               value={feedUrl}
               onChange={(e) => setFeedUrl(e.target.value)}
-              placeholder="Paste the calendar’s iCal/ICS URL (https://…)"
+              placeholder={say("Paste the calendar’s iCal/ICS URL (https://…)")}
             />
             <span className="col-span-full flex gap-2">
               <Button
@@ -327,11 +344,11 @@ export function IcsFeedSubscription({
                 onClick={addFeed}
                 disabled={busy != null || !feedUrl.trim()}
               >
-                {busy === "add-feed" ? "Adding…" : "Add feed"}
+                {busy === "add-feed" ? say("Adding…") : say("Add feed")}
               </Button>
               {adding && (
                 <Button variant="tertiary" onClick={() => setAdding(false)}>
-                  Cancel
+                  {say("Cancel")}
                 </Button>
               )}
             </span>
@@ -348,9 +365,9 @@ export function IcsFeedSubscription({
 
       <ConfirmDialog
         open={confirm != null}
-        title="Remove this calendar feed?"
+        title={say("Remove this calendar feed?")}
         danger
-        confirmLabel="Remove"
+        confirmLabel={say("Remove")}
         onConfirm={() => {
           const c = confirm;
           setConfirm(null);
@@ -358,8 +375,10 @@ export function IcsFeedSubscription({
         }}
         onClose={() => setConfirm(null)}
       >
-        This removes “{confirm?.label}” and its mirrored events. You can re-add the feed URL
-        anytime.
+        {say(
+          "This removes “{label}” and its mirrored events. You can re-add the feed URL anytime.",
+          { label: confirm?.label },
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -371,24 +390,33 @@ function FeedGuide({ only }: { only?: "apple" }) {
   const said = "text-ink2";
   const apple = (
     <SetupSteps>
-      <SetupStep name="Open iCloud Calendar">
-        Go to <PageLink href="https://www.icloud.com/calendar/">iCloud Calendar</PageLink> on the
-        web, or the Calendar app on a Mac.
+      <SetupStep name={say("Open iCloud Calendar")}>
+        {sayWith(
+          "Go to <pagelink>iCloud Calendar</pagelink> on the web, or the Calendar app on a Mac.",
+          { pagelink: (c) => <PageLink href="https://www.icloud.com/calendar/">{c}</PageLink> },
+        )}
       </SetupStep>
-      <SetupStep name="Share the calendar">
-        Click the share icon next to it and turn on <span className={said}>Public Calendar</span>.
+      <SetupStep name={say("Share the calendar")}>
+        {sayWith("Click the share icon next to it and turn on <span>Public Calendar</span>.", {
+          span: (c) => <span className={said}>{c}</span>,
+        })}
       </SetupStep>
-      <SetupStep name="Copy the link">
-        <span className={said}>Copy Link</span>. If it starts with{" "}
-        <span className="font-mono text-[0.6875rem] text-ink2">webcal://</span>, change it to{" "}
-        <span className="font-mono text-[0.6875rem] text-ink2">https://</span>.
+      <SetupStep name={say("Copy the link")}>
+        {sayWith(
+          "<span>Copy Link</span>. If it starts with <span2>webcal://</span2>, change it to",
+          {
+            span: (c) => <span className={said}>{c}</span>,
+            span2: (c) => <span className="font-mono text-[0.6875rem] text-ink2">{c}</span>,
+          },
+        )}{" "}
+        <span className="font-mono text-[0.6875rem] text-ink2">{say("https://")}</span>.
       </SetupStep>
     </SetupSteps>
   );
   return (
     <div className="mt-2">
       <p className="text-xs text-ink3">
-        Keep the link private: anyone who has it can read that calendar.
+        {say("Keep the link private: anyone who has it can read that calendar.")}
       </p>
       {only ? (
         <div className="mt-3">{apple}</div>
@@ -396,35 +424,51 @@ function FeedGuide({ only }: { only?: "apple" }) {
         <>
           <SectionInfo title="Google Calendar">
             <SetupSteps>
-              <SetupStep name="Open Google Calendar">
-                Go to <PageLink href="https://calendar.google.com/">Google Calendar</PageLink> on
-                the web.
+              <SetupStep name={say("Open Google Calendar")}>
+                {sayWith("Go to <pagelink>Google Calendar</pagelink> on the web.", {
+                  pagelink: (c) => <PageLink href="https://calendar.google.com/">{c}</PageLink>,
+                })}
               </SetupStep>
-              <SetupStep name="Open the calendar’s settings">
-                Hover it in the left list → ⋮ → <span className={said}>Settings and sharing</span>.
+              <SetupStep name={say("Open the calendar’s settings")}>
+                {sayWith("Hover it in the left list → ⋮ → <span>Settings and sharing</span>.", {
+                  span: (c) => <span className={said}>{c}</span>,
+                })}
               </SetupStep>
-              <SetupStep name="Copy the link">
-                Under <span className={said}>Integrate calendar</span>, copy the{" "}
-                <span className={said}>Secret address in iCal format</span>.
+              <SetupStep name={say("Copy the link")}>
+                {sayWith("Under <span>Integrate calendar</span>, copy the", {
+                  span: (c) => <span className={said}>{c}</span>,
+                })}{" "}
+                <span className={said}>{say("Secret address in iCal format")}</span>.
               </SetupStep>
             </SetupSteps>
           </SectionInfo>
-          <SectionInfo title="Outlook (outlook.com or Microsoft 365)">
+          <SectionInfo title={say("Outlook (outlook.com or Microsoft 365)")}>
             <SetupSteps>
-              <SetupStep name="Open Outlook’s calendar settings">
-                Go to{" "}
-                <PageLink href="https://outlook.office.com/calendar/">Outlook Calendar</PageLink> on
-                the web → <span className={said}>Settings</span> (gear) →{" "}
-                <span className={said}>Calendar → Shared calendars</span>.
+              <SetupStep name={say("Open Outlook’s calendar settings")}>
+                {say("Go to")}{" "}
+                <PageLink href="https://outlook.office.com/calendar/">
+                  {say("Outlook Calendar")}
+                </PageLink>{" "}
+                {sayWith("on the web → <span>Settings</span> (gear) →", {
+                  span: (c) => <span className={said}>{c}</span>,
+                })}{" "}
+                <span className={said}>{say("Calendar → Shared calendars")}</span>.
               </SetupStep>
-              <SetupStep name="Publish the calendar">
-                Under <span className={said}>Publish a calendar</span>, pick it and{" "}
-                <span className={said}>Can view all details</span>, then{" "}
-                <span className={said}>Publish</span>.
+              <SetupStep name={say("Publish the calendar")}>
+                {sayWith(
+                  "Under <span>Publish a calendar</span>, pick it and <span2>Can view all details</span2>, then",
+                  {
+                    span: (c) => <span className={said}>{c}</span>,
+                    span2: (c) => <span className={said}>{c}</span>,
+                  },
+                )}{" "}
+                <span className={said}>{say("Publish")}</span>.
               </SetupStep>
-              <SetupStep name="Copy the link">
-                Copy the <span className={said}>ICS</span> link, not the HTML one. Or connect
-                Outlook under Microsoft for an automatic sign-in instead.
+              <SetupStep name={say("Copy the link")}>
+                {sayWith(
+                  "Copy the <span>ICS</span> link, not the HTML one. Or connect Outlook under Microsoft for an automatic sign-in instead.",
+                  { span: (c) => <span className={said}>{c}</span> },
+                )}
               </SetupStep>
             </SetupSteps>
           </SectionInfo>

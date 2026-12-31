@@ -5,8 +5,9 @@
 // and why a part ended. Pure. The limits named here are OpenFreeMap's terms, which Rust keeps to
 // (`map_data/download.rs`).
 
-import { formatBytes, formatDateFull } from "../../lib/format";
+import { formatBytes, formatDateFull, formatNumber } from "../../lib/format";
 import type { MapAreaBounds, MapAreaInfo, MapAreaSize } from "../../lib/types";
+import { say } from "../../kit/lib/words";
 
 const KM_PER_DEGREE = 111.2;
 
@@ -24,26 +25,36 @@ export function areaPlace([west, south, east, north]: MapAreaBounds): string {
   const high = (north - south) * KM_PER_DEGREE;
   const at = (n: number, [plus, minus]: string) =>
     `${Math.abs(n).toFixed(2)}° ${n < 0 ? minus : plus}`;
-  return `About ${km(wide)} by ${km(high)} km, around ${at(lat, "NS")}, ${at(lon, "EW")}.`;
+  return say("About {wide} by {high} km, around {lat}, {lon}.", {
+    wide: km(wide),
+    high: km(high),
+    lat: at(lat, "NS"),
+    lon: at(lon, "EW"),
+  });
 }
 
 /** How much a download comes to. */
 export function sizeWords({ bytes, parts, tooLarge }: MapAreaSize): string {
-  if (tooLarge) return "Too large for one download.";
-  const about = `About ${formatBytes(bytes)}`;
+  if (tooLarge) return say("Too large for one download.");
+  const about = say("About {bytes}", { bytes: formatBytes(bytes) });
   return parts > 1
-    ? `${about}, in about ${parts} parts: PM stops a little under OpenFreeMap's 50 MB for one download, so each part is another press.`
+    ? say(
+        "{about}, in about {parts} parts: PM stops a little under OpenFreeMap's 50 MB for one download, so each part is another press.",
+        { about, parts },
+      )
     : `${about}.`;
 }
 
 /** Said wherever the areas are listed or go, when PM couldn't read all of a list of them. Rust says the same
  *  in "Remove PM data" (`wipe.rs`). */
-export const LIST_UNREAD =
-  "PM couldn't read all of its list of the areas you downloaded, so files that end in \".mbtiles\" may still be in folders you chose. They aren't encrypted.";
+export const LIST_UNREAD = say(
+  "PM couldn't read all of its list of the areas you downloaded, so files that end in \".mbtiles\" may still be in folders you chose. They aren't encrypted.",
+);
 
 /** Said of the areas wherever they are listed: what one is, and what it needs the internet for. */
-export const AREA_IS =
-  "An area is the map itself, of one place. Once it's here you can look at it without the internet, as close as you chose.";
+export const AREA_IS = say(
+  "An area is the map itself, of one place. Once it's here you can look at it without the internet, as close as you chose.",
+);
 
 /** Whether every square of an area came, and it only isn't in its place yet: nobody is asked for more. */
 export const isAllHere = (area: MapAreaInfo) => area.state === "partial" && area.squares >= area.of;
@@ -63,13 +74,13 @@ const isOnlyWanted = (area: MapAreaInfo) => area.state === "waiting" && area.byt
 function whyNotThere(area: MapAreaInfo): string {
   switch (area.end) {
     case "folder":
-      return "PM couldn't put it in the folder you chose.";
+      return say("PM couldn't put it in the folder you chose.");
     case "disk":
-      return "PM couldn't save it in the folder you chose. Check that the disk isn't full.";
+      return say("PM couldn't save it in the folder you chose. Check that the disk isn't full.");
     case "stopped":
-      return "You stopped it before it was in the folder you chose.";
+      return say("You stopped it before it was in the folder you chose.");
     default:
-      return "PM closed before it was in the folder you chose.";
+      return say("PM closed before it was in the folder you chose.");
   }
 }
 
@@ -77,59 +88,89 @@ function whyNotThere(area: MapAreaInfo): string {
 function why(area: MapAreaInfo): string {
   switch (area.end) {
     case "limit":
-      return "OpenFreeMap allows 3,000 squares or about 50 MB in one download, so PM stopped there.";
+      return say(
+        "OpenFreeMap allows 3,000 squares or about 50 MB in one download, so PM stopped there.",
+      );
     case "stopped":
-      return "You stopped it.";
+      return say("You stopped it.");
     case "network":
-      return "PM couldn't reach OpenFreeMap.";
+      return say("PM couldn't reach OpenFreeMap.");
     case "site":
-      return "OpenFreeMap didn't send what PM asked for. It may have changed its map since.";
+      return say("OpenFreeMap didn't send what PM asked for. It may have changed its map since.");
     case "disk":
-      return "PM couldn't save the rest. Check that the disk isn't full.";
+      return say("PM couldn't save the rest. Check that the disk isn't full.");
     default:
-      return "PM closed before it was done.";
+      return say("PM closed before it was done.");
   }
 }
 
 /** How an area stands, in a line or two. */
 export function areaWords(area: MapAreaInfo): string {
-  const here = `${area.squares.toLocaleString("en-GB")} of ${area.of.toLocaleString("en-GB")} squares`;
+  const here = say("{squares} of {of} squares", {
+    squares: formatNumber(area.squares),
+    of: formatNumber(area.of),
+  });
   switch (area.state) {
     case "ready":
-      return `${formatBytes(area.bytes)}, downloaded ${formatDateFull(area.at)}.`;
+      return say("{bytes}, downloaded {at}.", {
+        bytes: formatBytes(area.bytes),
+        at: formatDateFull(area.at),
+      });
     case "downloading":
-      if (isBeingPlaced(area)) return "All of it is here. PM is putting it in its place.";
-      return `Downloading: ${here}, ${formatBytes(area.bytes)}.`;
+      if (isBeingPlaced(area)) return say("All of it is here. PM is putting it in its place.");
+      return say("Downloading: {here}, {bytes}.", { here, bytes: formatBytes(area.bytes) });
     case "waiting": {
       if (isToBePlaced(area)) {
-        return "All of it is here. PM puts it in its place once the download before it is done.";
+        return say(
+          "All of it is here. PM puts it in its place once the download before it is done.",
+        );
       }
-      const waits = "Waiting for its turn: PM downloads one area at a time.";
+      const waits = say("Waiting for its turn: PM downloads one area at a time.");
       return area.squares > 0
-        ? `${waits} Partly here: ${here}, ${formatBytes(area.bytes)}.`
+        ? say("{waits} Partly here: {here}, {bytes}.", {
+            waits,
+            here,
+            bytes: formatBytes(area.bytes),
+          })
         : waits;
     }
     case "missing":
       switch (area.place) {
         case "foreign":
-          return "The file where it was kept isn't the one PM made, so PM doesn't use it.";
+          return say("The file where it was kept isn't the one PM made, so PM doesn't use it.");
         case "unreadable":
-          return "PM can't read its file. Another program may have it open, it may be damaged, or the drive it's on isn't answering.";
+          return say(
+            "PM can't read its file. Another program may have it open, it may be damaged, or the drive it's on isn't answering.",
+          );
         default:
-          return "PM can't find it where it was kept. If that's on a drive, connect the drive.";
+          return say(
+            "PM can't find it where it was kept. If that's on a drive, connect the drive.",
+          );
       }
     case "partial":
       if (isAllHere(area)) {
         return area.folder === null
-          ? `All of it is here, ${formatBytes(area.bytes)}, but PM hasn't put it in its place yet.`
-          : `All of it is here, in PM's own folder for now, ${formatBytes(area.bytes)}. ${whyNotThere(area)}`;
+          ? say("All of it is here, {bytes}, but PM hasn't put it in its place yet.", {
+              bytes: formatBytes(area.bytes),
+            })
+          : say("All of it is here, in PM's own folder for now, {bytes}. {area}", {
+              bytes: formatBytes(area.bytes),
+              area: whyNotThere(area),
+            });
       }
       if (area.squares > 0) {
-        return `Partly here: ${here}, ${formatBytes(area.bytes)}. ${why(area)}`;
+        return say("Partly here: {here}, {bytes}. {area}", {
+          here,
+          bytes: formatBytes(area.bytes),
+          area: why(area),
+        });
       }
       return area.bytes > 0
-        ? `PM can't read what is here of it, ${formatBytes(area.bytes)}. ${why(area)}`
-        : `Nothing of it is here yet. ${why(area)}`;
+        ? say("PM can't read what is here of it, {bytes}. {area}", {
+            bytes: formatBytes(area.bytes),
+            area: why(area),
+          })
+        : say("Nothing of it is here yet. {area}", { area: why(area) });
   }
 }
 
@@ -141,22 +182,31 @@ function mayBeLeft({ folder, place }: MapAreaInfo): string | null {
     case "here":
       return null;
     case "foreign":
-      return `There is a file by its name in ${folder} that isn't PM's. PM leaves it there.`;
+      return say("There is a file by its name in {folder} that isn't PM's. PM leaves it there.", {
+        folder,
+      });
     case "away":
-      return `PM finds nothing of it in ${folder} now. If that's on a drive that isn't connected, what PM had begun to put there stays, and it isn't encrypted.`;
+      return say(
+        "PM finds nothing of it in {folder} now. If that's on a drive that isn't connected, what PM had begun to put there stays, and it isn't encrypted.",
+        { folder },
+      );
     case "unreadable":
-      return `PM can't look in ${folder} now. If it had begun to put the area there, that stays there, and it isn't encrypted.`;
+      return say(
+        "PM can't look in {folder} now. If it had begun to put the area there, that stays there, and it isn't encrypted.",
+        { folder },
+      );
   }
 }
 
 /** Which folder of the person's own an area is in, or goes to: it comes in to PM's own first. */
 export function folderWords(area: MapAreaInfo): string | null {
   if (area.folder === null) return null;
-  if (area.state === "ready" || area.state === "missing") return `Folder: ${area.folder}`;
+  if (area.state === "ready" || area.state === "missing")
+    return say("Folder: {folder}", { folder: area.folder });
   const goes =
     isAllHere(area) || isBeingPlaced(area) || isToBePlaced(area)
-      ? `The folder you chose: ${area.folder}.`
-      : `Goes to ${area.folder} once all of it is here.`;
+      ? say("The folder you chose: {folder}.", { folder: area.folder })
+      : say("Goes to {folder} once all of it is here.", { folder: area.folder });
   return [goes, isOnlyWanted(area) ? null : mayBeLeft(area)]
     .filter((words) => words !== null)
     .join(" ");
@@ -166,16 +216,25 @@ export function folderWords(area: MapAreaInfo): string | null {
 function takeOffWords({ folder, place }: MapAreaInfo): string {
   if (folder === null) {
     return place === "away"
-      ? "PM can't find its file in PM's own folder, so this only takes it off the list."
-      : "PM can't use its file any more. This deletes it from PM's own folder.";
+      ? say("PM can't find its file in PM's own folder, so this only takes it off the list.")
+      : say("PM can't use its file any more. This deletes it from PM's own folder.");
   }
   switch (place) {
     case "foreign":
-      return `This only takes it off the list. The file by its name in ${folder} isn't the one PM made, and stays there. If the one PM made is somewhere else, that stays too, and it isn't encrypted.`;
+      return say(
+        "This only takes it off the list. The file by its name in {folder} isn't the one PM made, and stays there. If the one PM made is somewhere else, that stays too, and it isn't encrypted.",
+        { folder },
+      );
     case "unreadable":
-      return `PM can't read its file, so this only takes it off the list. The file stays in ${folder}, and it isn't encrypted.`;
+      return say(
+        "PM can't read its file, so this only takes it off the list. The file stays in {folder}, and it isn't encrypted.",
+        { folder },
+      );
     default:
-      return `PM can't find its file now, so this only takes it off the list. It was in ${folder}. If that's on a drive that isn't connected, the file stays there, and it isn't encrypted.`;
+      return say(
+        "PM can't find its file now, so this only takes it off the list. It was in {folder}. If that's on a drive that isn't connected, the file stays there, and it isn't encrypted.",
+        { folder },
+      );
   }
 }
 
@@ -183,19 +242,24 @@ function takeOffWords({ folder, place }: MapAreaInfo): string {
  *  `place` goes with the answer. */
 export function deleteWords(area: MapAreaInfo): string {
   if (area.state === "missing") return takeOffWords(area);
-  const again = "To have it again, you download it again.";
-  if (area.state === "downloading") return `PM stops the download and deletes what came. ${again}`;
-  if (isOnlyWanted(area)) return "PM won't download it.";
+  const again = say("To have it again, you download it again.");
+  if (area.state === "downloading")
+    return say("PM stops the download and deletes what came. {again}", { again });
+  if (isOnlyWanted(area)) return say("PM won't download it.");
   if (area.folder !== null && area.state === "ready") {
-    return `PM deletes its file (${formatBytes(area.bytes)}) from ${area.folder}, and nothing else there. ${again}`;
+    return say("PM deletes its file ({bytes}) from {folder}, and nothing else there. {again}", {
+      bytes: formatBytes(area.bytes),
+      folder: area.folder,
+      again,
+    });
   }
-  return [`This frees ${formatBytes(area.bytes)}.`, mayBeLeft(area), again]
+  return [say("This frees {bytes}.", { bytes: formatBytes(area.bytes) }), mayBeLeft(area), again]
     .filter((words) => words !== null)
     .join(" ");
 }
 
 /** What the button that goes on with an area says. It says "download" only where more is asked for. */
 export function nextWords(area: MapAreaInfo): string {
-  if (!isAllHere(area)) return "Download the next part";
-  return area.folder === null ? "Put it in its place" : "Put it in the folder";
+  if (!isAllHere(area)) return say("Download the next part");
+  return area.folder === null ? say("Put it in its place") : say("Put it in the folder");
 }

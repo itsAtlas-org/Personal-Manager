@@ -8,6 +8,7 @@ import { useId } from "react";
 
 import {
   LOOK_NAMES,
+  MODE_WORDS,
   coordsForTimezone,
   deviceCoords,
   formatCoords,
@@ -29,43 +30,45 @@ import {
 import { ExampleFocus } from "../look/ExampleFocus";
 import { radioKeys } from "../look/radioKeys";
 import { ResetLink } from "./ResetControls";
+import { formatClock } from "../../lib/format";
+import { say, sayAs } from "../../kit/lib/words";
 
 const FONTS: ReadonlyArray<{ value: FontChoice; label: string }> = [
-  { value: "theme", label: "Look’s own" },
-  { value: "serif", label: "Serif" },
-  { value: "mono", label: "Mono" },
-  { value: "system", label: "System" },
-  { value: "atkinson", label: "Atkinson" },
+  { value: "theme", label: say("Look’s own") },
+  { value: "serif", label: say("Serif") },
+  { value: "mono", label: say("Mono") },
+  { value: "system", label: say("System") },
+  { value: "atkinson", label: say("Atkinson") },
 ];
 const SIZES: ReadonlyArray<{ value: FontScale; label: string; title: string }> = [
-  { value: "small", label: "Small", title: "90%" },
-  { value: "default", label: "Default", title: "100%" },
-  { value: "large", label: "Large", title: "115%" },
-  { value: "xlarge", label: "XL", title: "130%" },
+  { value: "small", label: say("Small"), title: "90%" },
+  { value: "default", label: say("Default"), title: "100%" },
+  { value: "large", label: say("Large"), title: "115%" },
+  { value: "xlarge", label: say("XL"), title: "130%" },
 ];
 const CORNER_OPTIONS: ReadonlyArray<{ value: Corners; label: string }> = [
-  { value: "theme", label: "Look’s own" },
-  { value: "square", label: "Square" },
-  { value: "soft", label: "Soft" },
-  { value: "round", label: "Round" },
+  { value: "theme", label: say("Look’s own") },
+  { value: "square", label: say("Square") },
+  { value: "soft", label: say("Soft") },
+  { value: "round", label: say("Round") },
 ];
 const DOT_OPTIONS: ReadonlyArray<{ value: Dots; label: string }> = [
-  { value: "small", label: "Close" },
-  { value: "medium", label: "Medium" },
-  { value: "large", label: "Wide" },
-  { value: "xlarge", label: "Wider" },
-  { value: "huge", label: "Widest" },
+  { value: "small", label: say("Close") },
+  { value: "medium", label: say("Medium") },
+  { value: "large", label: say("Wide") },
+  { value: "xlarge", label: say("Wider") },
+  { value: "huge", label: say("Widest") },
 ];
 const DOT_WEIGHT_OPTIONS: ReadonlyArray<{ value: DotWeight; label: string }> = [
-  { value: "fine", label: "Fine" },
-  { value: "medium", label: "Medium" },
-  { value: "big", label: "Big" },
-  { value: "huge", label: "Huge" },
+  { value: "fine", label: say("Fine") },
+  { value: "medium", label: say("Medium") },
+  { value: "big", label: say("Big") },
+  { value: "huge", label: say("Huge") },
 ];
 const MOTION_OPTIONS: ReadonlyArray<{ value: Motion; label: string }> = [
-  { value: "full", label: "Full" },
-  { value: "calm", label: "Calm" },
-  { value: "off", label: "Off" },
+  { value: "full", label: say("Full") },
+  { value: "calm", label: say("Calm") },
+  { value: "off", label: say("Off") },
 ];
 
 /** The device's time zone, when it is one PM can place on the map. */
@@ -111,7 +114,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
     resetAppearance,
   } = useTheme();
   const noLevelsId = useId();
-  const now = mode === "dark" ? "dark" : "light";
+  const now = MODE_WORDS[mode];
   const detected = modePref === "auto" ? deviceCoords() : null;
 
   return (
@@ -124,19 +127,22 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
       >
         <SectionLabel
           action={
-            !appearanceIsDefault && <ResetLink onReset={resetAppearance} label="Reset appearance" />
+            !appearanceIsDefault && (
+              <ResetLink onReset={resetAppearance} label={say("Reset appearance")} />
+            )
           }
           explain={
-            <Explain title="What is a look?">
+            <Explain title={say("What is a look?")}>
               <p>
-                A look changes corners, type, background and movement together. Each has three
-                colour schemes, in light and dark.
+                {say(
+                  "A look changes corners, type, background and movement together. Each has three colour schemes, in light and dark.",
+                )}
               </p>
-              <p>Changes apply at once and are saved with your vault.</p>
+              <p>{say("Changes apply at once and are saved with your vault.")}</p>
             </Explain>
           }
         >
-          Look and colours
+          {say("Look and colours")}
         </SectionLabel>
         <div className="set-look-room mt-4">
           <div className="set-look">
@@ -146,11 +152,12 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
               <div className="pm-set-rows mt-5">
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1 text-sm text-ink2">
-                    Colours
-                    <Explain title="What do the colours change?">
+                    {say("Colours")}
+                    <Explain title={say("What do the colours change?")}>
                       <p>
-                        The highlight used for selection, links and focus rings, and the ground it
-                        sits on.
+                        {say(
+                          "The highlight used for selection, links and focus rings, and the ground it sits on.",
+                        )}
                       </p>
                     </Explain>
                   </span>
@@ -158,7 +165,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                 </div>
                 {system === "daybook" && (
                   <>
-                    <SettingRow label="Dot size">
+                    <SettingRow label={say("Dot size")}>
                       {(a11y) => (
                         <SegmentedControl
                           {...a11y}
@@ -168,7 +175,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                         />
                       )}
                     </SettingRow>
-                    <SettingRow label="Dot spacing">
+                    <SettingRow label={say("Dot spacing")}>
                       {(a11y) => (
                         <SegmentedControl
                           {...a11y}
@@ -182,51 +189,70 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                 )}
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1 text-sm text-ink2">
-                    Light or dark
-                    <Explain title="What do Computer and Sunrise do?">
-                      <p>Computer follows your computer’s own light or dark setting.</p>
+                    {say("Light or dark")}
+                    <Explain title={say("What do Computer and Sunrise do?")}>
+                      <p>{say("Computer follows your computer’s own light or dark setting.")}</p>
                       <p>
-                        Sunrise follows sunrise and sunset where you are, so PM turns dark in the
-                        evening by itself.
+                        {say(
+                          "Sunrise follows sunrise and sunset where you are, so PM turns dark in the evening by itself.",
+                        )}
                       </p>
                     </Explain>
                   </span>
                   <ModePicker />
                 </div>
                 {modePref === "system" && (
-                  <p className="text-xs text-ink3">Following your computer’s setting: {now} now.</p>
+                  <p className="text-xs text-ink3">
+                    {say("Following your computer’s setting: {now} now.", { now })}
+                  </p>
                 )}
                 {modePref === "auto" && (
                   <>
                     <p className="text-xs text-ink3">
                       {modeSource === "auto" ? (
                         <>
-                          Sunrise and sunset: {now} now
-                          {modeCoords ? ` · ${formatCoords(modeCoords)}` : ""}
                           {modeNextChange
-                            ? ` · ${mode === "dark" ? "light" : "dark"} from ${modeNextChange.toLocaleTimeString(
-                                [],
-                                { hour: "2-digit", minute: "2-digit" },
-                              )}`
-                            : ""}
-                          .
+                            ? mode === "dark"
+                              ? say(
+                                  "Sunrise and sunset: {now} now{x} · light from {modeNextChange}.",
+                                  {
+                                    now,
+                                    x: modeCoords ? ` · ${formatCoords(modeCoords)}` : "",
+                                    modeNextChange: formatClock(modeNextChange),
+                                  },
+                                )
+                              : say(
+                                  "Sunrise and sunset: {now} now{x} · dark from {modeNextChange}.",
+                                  {
+                                    now,
+                                    x: modeCoords ? ` · ${formatCoords(modeCoords)}` : "",
+                                    modeNextChange: formatClock(modeNextChange),
+                                  },
+                                )
+                            : say("Sunrise and sunset: {now} now{x}.", {
+                                now,
+                                x: modeCoords ? ` · ${formatCoords(modeCoords)}` : "",
+                              })}
                         </>
                       ) : (
                         <>
-                          PM couldn’t work out where you are, so it follows your computer’s light or
-                          dark setting for now. Enter a location below for sunrise and sunset.
+                          {say(
+                            "PM couldn’t work out where you are, so it follows your computer’s light or dark setting for now. Enter a location below for sunrise and sunset.",
+                          )}
                         </>
                       )}
                     </p>
                     <div className="flex items-center justify-between gap-3">
                       <span className="flex items-center gap-1 text-sm text-ink2">
-                        Location
-                        <Explain title="How is my location used?">
+                        {say("Location")}
+                        <Explain title={say("How is my location used?")}>
                           <p>
-                            A latitude and longitude, used only to work out sunrise and sunset. Left
-                            blank, PM uses your computer’s time zone{placedZone()}.
+                            {say(
+                              "A latitude and longitude, used only to work out sunrise and sunset. Left blank, PM uses your computer’s time zone{placedZone}.",
+                              { placedZone: placedZone() },
+                            )}
                           </p>
-                          <p>Nothing about your location leaves this device.</p>
+                          <p>{say("Nothing about your location leaves this device.")}</p>
                         </Explain>
                       </span>
                       <div className="flex items-center gap-2">
@@ -235,19 +261,23 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                           value={autoLocation}
                           onChange={(e) => setAutoLocation(e.target.value)}
                           placeholder={
-                            detected ? `${formatCoords(detected)} (detected)` : "e.g. 51.51, -0.13"
+                            detected
+                              ? say("{detected} (detected)", { detected: formatCoords(detected) })
+                              : "e.g. 51.51, -0.13"
                           }
-                          aria-label="Location for sunrise and sunset, as latitude, longitude"
+                          aria-label={say(
+                            "Location for sunrise and sunset, as latitude, longitude",
+                          )}
                           className="w-48"
                         />
                         {autoLocation && (
                           <Button
                             variant="tertiary"
                             size="sm"
-                            aria-label="Reset location"
+                            aria-label={say("Reset location")}
                             onClick={() => setAutoLocation("")}
                           >
-                            Reset
+                            {say("Reset")}
                           </Button>
                         )}
                       </div>
@@ -257,21 +287,25 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
               </div>
             </div>
             <div className="set-look-example">
-              <ExampleFocus label={`An example Focus page in ${LOOK_NAMES[system].name}`} />
+              <ExampleFocus
+                label={say("An example Focus page in {name}", { name: LOOK_NAMES[system].name })}
+              />
             </div>
           </div>
         </div>
       </div>
 
       <div id="sec-look-type" data-settings-section className="pm-set-section">
-        <SectionLabel>Font and size</SectionLabel>
+        <SectionLabel>{say("Font and size")}</SectionLabel>
         <div className="pm-set-rows mt-4">
           <SettingRow
-            label="Font"
+            label={say("Font")}
             explain={
-              <Explain title="What do the fonts do?">
-                <p>Look’s own keeps the type the look was drawn with. The others replace it.</p>
-                <p>Atkinson Hyperlegible has letters that are easy to tell apart.</p>
+              <Explain title={say("What do the fonts do?")}>
+                <p>
+                  {say("Look’s own keeps the type the look was drawn with. The others replace it.")}
+                </p>
+                <p>{say("Atkinson Hyperlegible has letters that are easy to tell apart.")}</p>
               </Explain>
             }
           >
@@ -280,12 +314,13 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
             )}
           </SettingRow>
           <SettingRow
-            label="Text size"
+            label={say("Text size")}
             explain={
-              <Explain title="What does text size change?">
+              <Explain title={say("What does text size change?")}>
                 <p>
-                  All of PM’s text and spacing together, like a browser’s zoom. It is the same
-                  setting as on the Accessibility page.
+                  {say(
+                    "All of PM’s text and spacing together, like a browser’s zoom. It is the same setting as on the Accessibility page.",
+                  )}
                 </p>
               </Explain>
             }
@@ -305,20 +340,25 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
       <div id="sec-look-level" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain title="What do Glance, Day and Everything show?">
+            <Explain title={say("What do Glance, Day and Everything show?")}>
               <p>
-                They show or hide detail. Nothing moves. Glance keeps things spare: no extra lines,
-                slightly larger type, more room.
+                {say(
+                  "They show or hide detail. Nothing moves. Glance keeps things spare: no extra lines, slightly larger type, more room.",
+                )}
               </p>
-              <p>Day adds the second line of detail, model notes and extra columns.</p>
-              <p>Everything adds token counts, what a call cost, exact times and keyboard hints.</p>
+              <p>{say("Day adds the second line of detail, model notes and extra columns.")}</p>
+              <p>
+                {say(
+                  "Everything adds token counts, what a call cost, exact times and keyboard hints.",
+                )}
+              </p>
             </Explain>
           }
         >
-          How much shows
+          {say("How much shows")}
         </SectionLabel>
         <div className="pm-set-rows mt-4">
-          <SettingRow label="Level">
+          <SettingRow label={say("Level")}>
             {(a11y) => (
               <SegmentedControl
                 {...a11y}
@@ -327,29 +367,30 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                 onChange={setDepth}
                 disabled={!hasLevels}
                 options={[
-                  { value: "min", label: "Glance" },
-                  { value: "standard", label: "Day" },
-                  { value: "power", label: "Everything" },
+                  { value: "min", label: say("Glance") },
+                  { value: "standard", label: sayAs("level", "Day") },
+                  { value: "power", label: say("Everything") },
                 ]}
               />
             )}
           </SettingRow>
           {!hasLevels && (
             <p id={noLevelsId} className="text-xs text-ink3">
-              Plain has no levels: size alone says what matters. Your choice comes back with another
-              look.
+              {say(
+                "Plain has no levels: size alone says what matters. Your choice comes back with another look.",
+              )}
             </p>
           )}
-          <SettingRow label="Models in use" helpId="settings-models-footer">
+          <SettingRow label={say("Models in use")} helpId="settings-models-footer">
             {(a11y) => <Toggle {...a11y} checked={modelsVisible} onChange={setModelsVisible} />}
           </SettingRow>
         </div>
       </div>
 
       <div id="sec-look-motion" data-settings-section className="pm-set-section">
-        <SectionLabel>Corners and motion</SectionLabel>
+        <SectionLabel>{say("Corners and motion")}</SectionLabel>
         <div className="pm-set-rows mt-4">
-          <SettingRow label="Corners">
+          <SettingRow label={say("Corners")}>
             {(a11y) => (
               <SegmentedControl
                 {...a11y}
@@ -360,12 +401,14 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
             )}
           </SettingRow>
           <SettingRow
-            label="Motion"
+            label={say("Motion")}
             explain={
-              <Explain title="What is Calm?">
-                <p>Full includes each look’s own small flourishes.</p>
-                <p>Calm keeps only movement that says something happened. Off stops it all.</p>
-                <p>If your computer asks for less motion, PM always listens.</p>
+              <Explain title={say("What is Calm?")}>
+                <p>{say("Full includes each look’s own small flourishes.")}</p>
+                <p>
+                  {say("Calm keeps only movement that says something happened. Off stops it all.")}
+                </p>
+                <p>{say("If your computer asks for less motion, PM always listens.")}</p>
               </Explain>
             }
           >
@@ -379,13 +422,14 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
             )}
           </SettingRow>
           <SettingRow
-            label="Click ripples"
-            description={motion === "full" ? undefined : "Shown only with Motion on Full."}
+            label={say("Click ripples")}
+            description={motion === "full" ? undefined : say("Shown only with Motion on Full.")}
             explain={
-              <Explain title="What are click ripples?">
+              <Explain title={say("What are click ripples?")}>
                 <p>
-                  The small mark a click leaves where you pressed. Each look draws its own. The soft
-                  light that follows the pointer is not part of this.
+                  {say(
+                    "The small mark a click leaves where you pressed. Each look draws its own. The soft light that follows the pointer is not part of this.",
+                  )}
                 </p>
               </Explain>
             }
@@ -402,10 +446,10 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
           {onOpenAccessibility && (
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-ink3">
-                Contrast, button size and colour-blind colours
+                {say("Contrast, button size and colour-blind colours")}
               </span>
               <Button variant="tertiary" size="sm" onClick={onOpenAccessibility}>
-                Open Accessibility
+                {say("Open Accessibility")}
               </Button>
             </div>
           )}
@@ -413,7 +457,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
       </div>
 
       <div id="sec-look-settings" data-settings-section className="pm-set-section">
-        <SectionLabel>Settings layout</SectionLabel>
+        <SectionLabel>{say("Settings layout")}</SectionLabel>
         <SettingsLayoutPicker />
       </div>
     </>
@@ -421,8 +465,12 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
 }
 
 const LAYOUTS: { id: SettingsLayout; name: string; line: string }[] = [
-  { id: "beside", name: "Side by side", line: "Pick a section and it opens on the right." },
-  { id: "board", name: "Board", line: "Every section of a page at once, as panels." },
+  {
+    id: "beside",
+    name: say("Side by side"),
+    line: say("Pick a section and it opens on the right."),
+  },
+  { id: "board", name: say("Board"), line: say("Every section of a page at once, as panels.") },
 ];
 
 /** How Settings itself shows a page, each way as a small drawing of it. */
@@ -432,7 +480,7 @@ function SettingsLayoutPicker() {
   return (
     <div
       role="radiogroup"
-      aria-label="Settings layout"
+      aria-label={say("Settings layout")}
       onKeyDown={radioKeys(
         LAYOUTS.map((l) => l.id),
         layout,

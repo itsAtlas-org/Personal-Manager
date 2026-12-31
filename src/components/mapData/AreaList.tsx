@@ -15,6 +15,7 @@ import { Button, ConfirmDialog, Progress, SectionLabel, VisuallyHidden } from ".
 import { AREA_IS, areaWords, deleteWords, folderWords, nextWords } from "./areaWords";
 import { FocusHeir } from "./FocusHeir";
 import { useHold } from "./useHold";
+import { say } from "../../kit/lib/words";
 
 export function AreaList({
   areas,
@@ -68,16 +69,23 @@ export function AreaList({
     setWas(going);
     const left = was.split(" ").filter((id) => !going.split(" ").includes(id));
     const done = areas.filter(({ id }) => left.includes(id));
-    setEnded(done.map((area) => `${area.name}: ${areaWords(area)}`).join(" "));
+    setEnded(
+      done
+        .map((area) => say("{name}: {text}", { name: area.name, text: areaWords(area) }))
+        .join(" "),
+    );
   }
 
   return (
     // Focusable, for when the row that had the focus goes.
     <section ref={section} tabIndex={-1} className="focus:outline-none">
-      <SectionLabel as="h3">Map areas</SectionLabel>
+      <SectionLabel as="h3">{say("Map areas")}</SectionLabel>
       {!asking && (
         <p className="mt-2 text-xs text-ink3">
-          {AREA_IS} To get another, go close to the place on the map and press Download there.
+          {say(
+            "{areais} To get another, go close to the place on the map and press Download there.",
+            { areais: AREA_IS },
+          )}
         </p>
       )}
       {wentWrong}
@@ -102,17 +110,19 @@ export function AreaList({
         </span>
       </VisuallyHidden>
       <p className="mt-2 text-xs text-ink3">
-        They work with streaming off too. Every vault on this computer can use them, and
-        they&apos;re in no backup.
+        {say(
+          "They work with streaming off too. Every vault on this computer can use them, and they're in no backup.",
+        )}
       </p>
       <p className="mt-1 text-xs text-ink3">
-        A mod that shows the map sees which areas you have and what they are called, but not where
-        you keep them.
+        {say(
+          "A mod that shows the map sees which areas you have and what they are called, but not where you keep them.",
+        )}
       </p>
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete “${deleting?.name ?? ""}”?`}
-        confirmLabel="Delete"
+        title={say("Delete “{x}”?", { x: deleting?.name ?? "" })}
+        confirmLabel={say("Delete")}
         danger
         busy={busy}
         initialFocus="cancel"
@@ -180,10 +190,10 @@ function Area({
                 variant="secondary"
                 aria-label={
                   going
-                    ? `Stop downloading ${area.name}`
+                    ? say("Stop downloading {name}", { name: area.name })
                     : waiting
-                      ? `Cancel ${area.name}`
-                      : `${next}: ${area.name}`
+                      ? say("Cancel {name}", { name: area.name })
+                      : say("{name}: {text}", { name: next, text: area.name })
                 }
                 aria-disabled={cant || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
@@ -194,7 +204,7 @@ function Area({
                   else onNext();
                 }}
               >
-                {going ? "Stop" : waiting ? "Cancel" : next}
+                {going ? say("Stop") : waiting ? say("Cancel") : next}
               </Button>
             </FocusHeir>
           )}
@@ -203,14 +213,14 @@ function Area({
               <Button
                 size="sm"
                 variant="tertiary"
-                aria-label={`Keep ${area.name} in PM's own folder`}
+                aria-label={say("Keep {name} in PM's own folder", { name: area.name })}
                 aria-disabled={busy || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => {
                   if (!busy) onKeepHere();
                 }}
               >
-                Keep it in PM&apos;s own folder
+                {say("Keep it in PM's own folder")}
               </Button>
             </FocusHeir>
           )}
@@ -218,14 +228,14 @@ function Area({
             ref={deleteButton}
             size="sm"
             variant="tertiary"
-            aria-label={`Delete ${area.name}`}
+            aria-label={say("Delete {name}", { name: area.name })}
             aria-disabled={busy || undefined}
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onClick={() => {
               if (!busy) onDelete();
             }}
           >
-            Delete
+            {say("Delete")}
           </Button>
         </div>
       </div>
@@ -233,12 +243,12 @@ function Area({
         <>
           <Progress
             className="mt-2"
-            label={`Downloading ${area.name}`}
+            label={say("Downloading {name}", { name: area.name })}
             value={area.squares / area.of}
-            valueText={`${area.squares} of ${area.of} squares`}
+            valueText={say("{squares} of {of} squares", { squares: area.squares, of: area.of })}
           />
           <p className="mt-1 text-xs text-ink3">
-            This goes on when you close the window. Stop ends it, and so does closing PM.
+            {say("This goes on when you close the window. Stop ends it, and so does closing PM.")}
           </p>
         </>
       )}

@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Setup: what every new download and every new vault goes through, and what "Run setup again" in Settings
-// opens over a vault already in use (`again`). One question a screen: how it looks, what to look after,
-// who does the thinking, how files are kept, then a recap. A vault that already holds projects (run again,
-// or restored on a new computer) also shows them.
+// opens over a vault already in use (`again`). One question a screen. The first asks how much: setup's own
+// questions alone (how it looks, what to look after, who does the thinking, how files are kept), or with
+// some or all of Settings between them (setupScreens.ts). Then a recap. A vault that already holds projects
+// (run again, or restored on a new computer) also shows them.
 //
-// On a first run the answers are kept here and written together by "Open PM", so Back and a change of mind
-// cost nothing. (The exceptions write when pressed, as they do in Settings: the look, Local AI and its
-// model, an own provider's key and the model lists, an account or a calendar link.) Run again, nothing is written
-// except by a button that says what it does.
+// On a quick first run the answers are kept here and written together by "Open PM", so Back and a change of
+// mind cost nothing. (The exceptions write when pressed, as they do in Settings: the look, Local AI and its
+// model, an own provider's key and the model lists, an account or a calendar link.) Settings' screens need
+// what comes before them to be real, so with those the thinking and the vault are written on leaving their
+// steps. Run again, setup's own steps write nothing except by a button that says what it does.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addLocalFolder,
   aiProviderStatus,
@@ -28,7 +30,13 @@ import {
   syncLocalFolder,
   vaultStatus,
 } from "../../lib/ipc";
-import { refreshLocalAiSwitch, setLocalAiEnabled, useLocalAiSwitch } from "../../lib/localAiSwitch";
+import {
+  localAiShown,
+  refreshLocalAiSwitch,
+  setLocalAiEnabled,
+  useLocalAiSwitch,
+} from "../../lib/localAiSwitch";
+import { PLATFORM } from "../../lib/setupGuide";
 import { directReady } from "../../lib/directProviders";
 import { placeThisComputer } from "../../lib/routeSteps";
 import type {
@@ -39,22 +47,40 @@ import type {
   LocalFolder,
   ProjectOverview,
 } from "../../lib/types";
+import { useMcpOffered } from "../../lib/mcpOffered";
+import { SettingsPendingProvider, useSettingsPending } from "../../lib/settingsPending";
+import { useMeetingsOn, useVoiceInputOn } from "../../lib/dictation/on";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import { LOOK_NAMES, accentName, useTheme } from "../../theme";
+import { LOOK_NAMES, MODE_WORDS, accentName, useTheme } from "../../theme";
 import { IcsFeedSubscription } from "../IcsFeedSubscription";
-import { LanguageChoice } from "../LanguageChoice";
 import { ExampleFocus } from "../look/ExampleFocus";
 import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
+import type { SettingsTab } from "../settings/registry";
 import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
 import { AddStep } from "./AddStep";
 import { foundProjects } from "./foundProjects";
+import { HowMuchStep } from "./HowMuchStep";
 import { ProjectsStep } from "./ProjectsStep";
+import { SettingsStep } from "./SettingsStep";
+import { SetupProgress } from "./SetupProgress";
+import {
+  chaptersOf,
+  LEVEL_NAMES,
+  readPlace,
+  screenOf,
+  screenWith,
+  stepFor,
+  writePlace,
+  type Level,
+  type OwnStep,
+} from "./setupScreens";
 import { SignInGuide } from "./SignInGuide";
-import { SERVICES, type Service } from "./signInSteps";
+import { isWhole, linkedName, SERVICES, SINGLES, type Service } from "./signInSteps";
 import { ThinkStep, type Thinker } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 export interface SetupFlowProps {
   /** Leave setup: PM opens on Focus (first run), or goes back to what was behind it (`again`). */
@@ -64,32 +90,54 @@ export interface SetupFlowProps {
   again?: boolean;
 }
 
-type Step = "look" | "add" | "projects" | "think" | "vault" | "done";
+const MODE_NAMES = {
+  light: say("Light"),
+  dark: say("Dark"),
+  system: say("Computer"),
+  auto: say("Sunrise"),
+} as const;
 
-const STEP_NAMES: Record<Step, string> = {
-  look: "Look",
-  add: "Your things",
-  projects: "Your projects",
-  think: "Thinking",
-  vault: "Your vault",
-  done: "Done",
-};
+export function SetupFlow(props: SetupFlowProps) {
+  return (
+    <SettingsPendingProvider>
+      <Flow {...props} />
+    </SettingsPendingProvider>
+  );
+}
 
-const MODE_NAMES = { light: "Light", dark: "Dark", system: "Computer", auto: "Sunrise" } as const;
-
-export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
+function Flow({ onDone, again = false }: SetupFlowProps) {
   const [projects, setProjects] = useState<ProjectOverview[]>([]);
   const found = foundProjects(projects).length;
-  const steps: Step[] = [
-    "look",
-    "add",
-    ...(again || found > 0 ? (["projects"] as const) : []),
-    "think",
-    ...(again ? [] : (["vault"] as const)),
-    "done",
-  ];
-  const [step, setStep] = useState<Step>("look");
+  const pendingEdits = useSettingsPending();
+  // The Local AI switch (D7): "This computer" switches it on for a brand-new user.
+  const localAi = useLocalAiSwitch();
+  const localShown = localAiShown(localAi);
+  const apps = useMcpOffered();
+  const voice = [useVoiceInputOn(), useMeetingsOn()].includes(true);
+  const features = useMemo(() => ({ localAi: localShown, apps, voice }), [localShown, apps, voice]);
+
+  const [level, setLevel] = useState<Level>("quick");
+  // Screens this level leaves out that a link led to.
+  const [also, setAlso] = useState<readonly string[]>([]);
+  const planFor = (l: Level) =>
+    chaptersOf({
+      level: l,
+      features,
+      projects: again || found > 0,
+      vault: !again,
+      lock: PLATFORM !== "linux",
+      also,
+    });
+  const chapters = planFor(level);
+  const steps = chapters.flatMap((c) => c.steps);
+  const [step, setStep] = useState("much");
   const at = steps.indexOf(step);
+  const screen = screenOf(step);
+  const [reached, setReached] = useState<ReadonlySet<string>>(new Set());
+  // Where the last run was left. A first run has none: what it was leaves nothing to go on from.
+  const [left] = useState(() => (again ? readPlace() : null));
+  // Written on the way, on a first run with Settings' screens in it.
+  const [vaultWritten, setVaultWritten] = useState(false);
   const { system, accent, mode, modePref } = useTheme();
 
   const [choice, setChoice] = useState<Thinker>("cloud");
@@ -99,8 +147,6 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
   const [status, setStatus] = useState<AiProviderStatus | null>(null);
   const [localReady, setLocalReady] = useState(false);
-  // The Local AI switch (D7): "This computer" switches it on for a brand-new user.
-  const localAi = useLocalAiSwitch();
   // Setup switched it on itself, so finishing with another choice switches it back off. A switch that
   // was already on (an existing local user back in setup) is theirs, and left.
   const switchedOnHere = useRef(false);
@@ -168,7 +214,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
   // links something closes).
   const { refresh: readAccounts } = signIns;
   useEffect(() => {
-    if (step === "look" || step === "vault" || linking !== null) return;
+    if (!["add", "projects", "think", "done"].includes(step) || linking !== null) return;
     if (step === "add" || step === "done") void readAccounts();
     void (async () => {
       try {
@@ -193,16 +239,73 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
 
   // A new question takes the keyboard, so it is read and Tab starts from it.
   const heading = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const moved = useRef(false);
   useEffect(() => {
-    if (moved.current) heading.current?.focus();
+    if (!moved.current) return;
+    if (scroller.current) scroller.current.scrollTop = 0;
+    heading.current?.focus();
   }, [step, linking]);
-  function go(next: Step) {
+  function go(next: string) {
     moved.current = true;
     setError(null);
     setLinking(null);
+    setReached((r) => new Set([...r, next]));
     setStep(next);
   }
+  // Kept from here on, so that closing the window half-way through all of it costs nothing.
+  const written = again || vaultWritten;
+  useEffect(() => {
+    if (written && step !== "much") writePlace({ level, step });
+  }, [written, level, step]);
+
+  /** Leave this step, writing first what has to be: what is still being typed on a screen of Settings, and
+   *  on a first run with such screens the thinking and the vault. A write that fails stays, and says so. */
+  async function leave(then: () => void, who = choice) {
+    const tabs = screen?.parts.map((p) => p.tab) ?? [];
+    const typed = tabs.some((t) => (pendingEdits?.labelsForTab(t) ?? []).length > 0);
+    const early =
+      !again &&
+      level !== "quick" &&
+      (step === "vault" || (step === "think" && (ready || who === "none")));
+    if (!typed && !early) {
+      then();
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      for (const tab of tabs) await pendingEdits?.saveTab(tab);
+      if (early && step === "think") await writeThinking(who);
+      if (early && step === "vault") {
+        await writeVault();
+        setVaultWritten(true);
+      }
+      then();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const move = (next: string) => void leave(() => go(next));
+
+  /** A link in a section to another page of Settings: the screen here that has it. */
+  function toTab(tab: SettingsTab) {
+    // Local AI's own "on" row links to it the moment it is switched on.
+    const to = stepFor(tab, { ...features, localAi: true });
+    if (to) follow(to);
+  }
+  function toSection(id: string) {
+    const to = screenWith(id)?.id;
+    if (to === step) document.getElementById(id)?.scrollIntoView({ block: "start" });
+    else if (to) follow(to);
+  }
+  function follow(to: string) {
+    if (!steps.includes(to)) setAlso((a) => [...a, to]);
+    move(to);
+  }
+
   function openLinking(next: Service | "link" | null) {
     moved.current = true;
     setError(null);
@@ -276,11 +379,60 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
   const ready = again || choice === "none" || (choice === "cloud" ? cloudReady : localReady);
   const waitingFor =
     choice === "cloud"
-      ? "To continue, add a key that covers chat and background work, or choose another option."
-      : "Connect a server and pick a model to continue, or choose another option.";
+      ? say(
+          "To continue, add a key that covers chat and background work, or choose another option.",
+        )
+      : say("Connect a server and pick a model to continue, or choose another option.");
+
+  /** The key, and who answers. Asked again it writes only what changed. */
+  async function writeThinking(who = choice) {
+    if (who === "cloud" && key.trim()) {
+      await setOpenRouterKey(key.trim());
+      setKey("");
+      setKeyAlreadySet(true);
+    }
+    // Tried "This computer", then finished with something else: hand both roles back to the cloud
+    // (connecting pointed them local) and switch Local AI off again. Routing first, while the switch
+    // is still on; off then empties the local models that connecting chose.
+    if (who !== "local" && switchedOnHere.current) {
+      await placeThisComputer("chat", "cloud");
+      await placeThisComputer("background", "cloud");
+      await setLocalAiEnabled(false);
+      switchedOnHere.current = false;
+    }
+    window.dispatchEvent(new Event("pm:settings-changed"));
+  }
+
+  /** How files are kept, and then the files. Asked again it writes only what changed. */
+  async function writeVault() {
+    // Language and encryption first, while PM still holds no files. A joined vault has both already
+    // and neither call may run against it (issue #337).
+    if (!joinedVault && langOpts && embedderId && embedderId !== langOpts.selected) {
+      await setVaultEmbedder(embedderId);
+      // So a change back after a later step fails is still seen as a change.
+      setLangOpts({ ...langOpts, selected: embedderId });
+    }
+    if (!joinedVault && filesEncrypted !== null && encryptFiles !== filesEncrypted) {
+      await setFilesEncrypted(encryptFiles);
+      setFilesEncryptedNow(encryptFiles);
+    }
+    const added: string[] = [];
+    for (const path of pending) {
+      added.push(await addLocalFolder(path));
+      setPending((p) => p.filter((x) => x !== path));
+    }
+    // Indexing runs on its own from here: nobody waits for it in setup.
+    for (const folder of added) void syncLocalFolder(folder).catch(() => {});
+    // Always a device vault: sharing is set up afterwards, by the guided flow that moves the vault to
+    // a folder other accounts can reach (issue #337).
+    // So that a finish with no key (a local model, or nobody yet) isn't asked again at the next
+    // launch (#295).
+    await setOnboardingDone();
+  }
 
   async function finish() {
     if (again) {
+      writePlace(null);
       window.dispatchEvent(new Event("pm:settings-changed"));
       onDone();
       return;
@@ -288,44 +440,9 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
     setSaving(true);
     setError(null);
     try {
-      if (choice === "cloud" && key.trim()) {
-        await setOpenRouterKey(key.trim());
-        setKey("");
-        setKeyAlreadySet(true);
-      }
-      // Tried "This computer", then finished with something else: hand both roles back to the cloud
-      // (connecting pointed them local) and switch Local AI off again. Routing first, while the switch
-      // is still on; off then empties the local models that connecting chose.
-      if (choice !== "local" && switchedOnHere.current) {
-        await placeThisComputer("chat", "cloud");
-        await placeThisComputer("background", "cloud");
-        await setLocalAiEnabled(false);
-        switchedOnHere.current = false;
-      }
-      window.dispatchEvent(new Event("pm:settings-changed"));
-      // Language and encryption first, while PM still holds no files. A joined vault has both already
-      // and neither call may run against it (issue #337).
-      if (!joinedVault && langOpts && embedderId && embedderId !== langOpts.selected) {
-        await setVaultEmbedder(embedderId);
-        // So a change back after a later step fails is still seen as a change.
-        setLangOpts({ ...langOpts, selected: embedderId });
-      }
-      if (!joinedVault && filesEncrypted !== null && encryptFiles !== filesEncrypted) {
-        await setFilesEncrypted(encryptFiles);
-        setFilesEncryptedNow(encryptFiles);
-      }
-      const added: string[] = [];
-      for (const path of pending) {
-        added.push(await addLocalFolder(path));
-        setPending((p) => p.filter((x) => x !== path));
-      }
-      // Indexing runs on its own from here: nobody waits for it in setup.
-      for (const folder of added) void syncLocalFolder(folder).catch(() => {});
-      // Always a device vault: sharing is set up afterwards, by the guided flow that moves the vault to
-      // a folder other accounts can reach (issue #337).
-      // So that a finish with no key (a local model, or nobody yet) isn't asked again at the next
-      // launch (#295).
-      await setOnboardingDone();
+      await writeThinking();
+      await writeVault();
+      writePlace(null);
       onDone();
     } catch (e) {
       setError(String(e));
@@ -334,165 +451,210 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
     }
   }
 
-  const title: Record<Step, string> = {
-    look: "How should PM look?",
+  const title: Record<OwnStep, string> = {
+    much: again
+      ? say("How much do you want to go through?")
+      : say("How much do you want to set up?"),
+    look: say("How should PM look?"),
     add:
       linking === null
-        ? "What should PM look after?"
+        ? say("What should PM look after?")
         : linking === "link"
-          ? "Add a calendar link"
+          ? say("Add a calendar link")
           : signIns.state.linked[linking].length > 0
-            ? `${SERVICES[linking].name} is linked`
-            : `Link ${SERVICES[linking].name}`,
-    projects: found > 0 ? "What PM has found" : "Your projects",
-    think: "Who should do the thinking?",
-    vault: joinedVault ? "What is yours alone here?" : "How should PM keep your files?",
-    done: again ? "That's everything" : "You're set",
+            ? say("{service} is linked", { service: linkedName(linking) })
+            : isWhole(linking)
+              ? say("Link everything from {company}", { company: linkedName(linking) })
+              : say("Link {service}", { service: linkedName(linking) }),
+    projects: found > 0 ? say("What PM has found") : say("Your projects"),
+    think: say("Who should do the thinking?"),
+    vault: joinedVault ? say("What is yours alone here?") : say("How should PM keep your files?"),
+    done: again ? say("That's everything") : say("You're set"),
   };
 
-  const linkedNames = (Object.keys(SERVICES) as Service[])
-    .filter((s) => signIns.state.linked[s].length > 0)
-    .map((s) => SERVICES[s].name);
+  const linkedNames = SINGLES.filter((s) => signIns.state.linked[s].length > 0).map(
+    (s) => SERVICES[s].name,
+  );
   const nothingAdded = pending.length + folders.length + feeds.length + linkedNames.length === 0;
 
-  const recap: { step: Step; name: string; value: string }[] = [
+  // A quick run has nothing worth going on from: it is over in a minute.
+  const resume =
+    left && planFor(left.level).some((c) => c.steps.includes(left.step)) && screenOf(left.step)
+      ? {
+          name: screenOf(left.step)!.title,
+          go: () => {
+            setLevel(left.level);
+            go(left.step);
+          },
+        }
+      : null;
+
+  const vaultWords = joinedVault
+    ? say("The shared vault")
+    : sayCommas(
+        [
+          filesEncrypted === null
+            ? null
+            : encryptFiles
+              ? say("Files encrypted")
+              : say("Files not encrypted by PM"),
+          langOpts &&
+            say("{x} search", {
+              x: langOpts.options.find((o) => o.id === embedderId)?.label ?? "",
+            }),
+        ].filter(Boolean),
+      ) || say("Database encrypted");
+  const saying =
+    step === "much"
+      ? again
+        ? say("Your vault and your saved settings stay as they are until you change one.")
+        : say(
+            "PM is a private assistant: your documents, notes and chats are kept on this device. Everything can be changed later in Settings.",
+          )
+      : step === "look"
+        ? say("A choice here applies at once.")
+        : screen?.say;
+
+  const recap: { step: OwnStep; name: string; value: string }[] = [
+    {
+      step: "much",
+      name: say("Setup"),
+      value: say("{level}, {n} steps", { level: LEVEL_NAMES[level], n: steps.length }),
+    },
     {
       step: "look",
-      name: "Look",
-      value: `${LOOK_NAMES[system].name}, ${accentName(accent)}, ${MODE_NAMES[modePref]}`,
+      name: say("Look"),
+      value: sayCommas([LOOK_NAMES[system].name, accentName(accent), MODE_NAMES[modePref]]),
     },
     {
       step: "add",
-      name: "Your things",
+      name: say("Your things"),
       value:
-        [
-          ...linkedNames,
-          pending.length + folders.length > 0 &&
-            `${pending.length + folders.length} ${pending.length + folders.length === 1 ? "folder" : "folders"}`,
-          feeds.length > 0 && `${feeds.length} calendar ${feeds.length === 1 ? "link" : "links"}`,
-        ]
-          .filter(Boolean)
-          .join(", ") || "Nothing yet. Settings → Connectors, any time.",
+        sayCommas(
+          [
+            ...linkedNames,
+            pending.length + folders.length > 0 &&
+              sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
+            feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
+          ].filter(Boolean),
+        ) || say("Nothing yet. Settings → Connectors, any time."),
     },
     ...(steps.includes("projects")
       ? [
           {
             step: "projects" as const,
-            name: "Projects",
-            value: found > 0 ? `${found} found` : "None yet",
+            name: say("Projects"),
+            value: found > 0 ? say("{found} found", { found }) : say("None yet"),
           },
         ]
       : []),
     {
       step: "think",
-      name: "Thinking",
+      name: say("Thinking"),
       value: again
-        ? [
-            // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
-            keyAlreadySet ? "OpenRouter key saved" : status?.has_cloud_key && "a cloud model",
-            status?.local_configured && "a model on this computer",
-          ]
-            .filter(Boolean)
-            .join(", ") || "Unchanged"
+        ? sayCommas(
+            [
+              // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+              keyAlreadySet
+                ? say("OpenRouter key saved")
+                : status?.has_cloud_key && say("a cloud model"),
+              status?.local_configured && say("a model on this computer"),
+            ].filter(Boolean),
+          ) || say("Unchanged")
         : choice === "none"
-          ? "Nobody yet. Settings → AI & Models, any time."
+          ? say("Nobody yet. Settings → AI & Models, any time.")
           : choice === "local"
-            ? "A model on this computer"
-            : "A cloud model",
+            ? say("A model on this computer")
+            : say("A cloud model"),
     },
     ...(again
       ? []
       : [
           {
             step: "vault" as const,
-            name: "Your vault",
-            value: joinedVault
-              ? "The shared vault"
-              : [
-                  filesEncrypted === null
-                    ? null
-                    : encryptFiles
-                      ? "Files encrypted"
-                      : "Files not encrypted by PM",
-                  langOpts &&
-                    `${langOpts.options.find((o) => o.id === embedderId)?.label ?? ""} search`,
-                ]
-                  .filter(Boolean)
-                  .join(", ") || "Database encrypted",
+            name: say("Your vault"),
+            value: vaultWords,
           },
         ]),
   ];
 
-  // Steps made of pictures and panels take the room a wide window has; words keep to a readable line.
-  const wide =
-    step === "look"
-      ? "max-w-[88rem]"
-      : (step === "add" && linking === null) || step === "think"
-        ? "max-w-5xl min-[90rem]:max-w-6xl"
-        : "max-w-3xl";
+  // Every step begins at the same edge; the look has a page to show and takes more room. Words keep to a
+  // readable line.
+  const wide = step === "look" ? "max-w-[88rem]" : "max-w-5xl min-[90rem]:max-w-6xl";
+  const words = linking !== null || step === "projects" || step === "vault" || step === "done";
 
   return (
     <div className="pm-page flex h-full flex-col">
       {/* App draws its own under setup, or not yet: a sign-in started here is followed here. */}
       <SignInStrip />
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`setup-page mx-auto w-full px-6 pb-6 ${wide}`}>
-          <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="shrink-0">
+        <div className="mx-auto w-full max-w-[88rem] px-6 pt-4">
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-head text-sm font-semibold text-ink">
-                {again ? "Run setup again" : "Welcome to PM"}
+                {again ? say("Run setup again") : say("Welcome to PM")}
               </span>
               <span
-                title="PM is in alpha — under active development; expect rough edges and changes between updates."
+                title={say(
+                  "PM is in alpha — under active development; expect rough edges and changes between updates.",
+                )}
                 className="pm-badge rounded-[var(--radius-sm)] border border-ink4 px-1.5 text-xs text-ink3"
               >
-                Alpha
+                {say("Alpha")}
               </span>
             </div>
             <div className="flex items-center gap-3">
-              <ol aria-label="Setup steps" className="flex items-center gap-1.5">
-                {steps.map((s, i) => (
-                  <li
-                    key={s}
-                    aria-current={s === step ? "step" : undefined}
-                    className="setup-dot"
-                    data-state={i < at ? "done" : i === at ? "here" : "todo"}
-                  >
-                    <span className="sr-only">{STEP_NAMES[s]}</span>
-                  </li>
-                ))}
-              </ol>
-              <span className="font-num text-xs text-ink3">
-                Step {at + 1} of {steps.length}
-              </span>
+              {at >= 0 && (
+                <span className="font-num text-xs text-ink3">
+                  {say("Step {x} of {n}", { x: at + 1, n: steps.length })}
+                </span>
+              )}
               {again && (
-                <Button variant="tertiary" size="sm" onClick={onDone}>
-                  Close setup
+                <Button variant="tertiary" size="sm" onClick={() => void leave(onDone)}>
+                  {say("Close setup")}
                 </Button>
               )}
             </div>
-          </header>
-
-          {/* Above the first question, so that whoever can't read this page finds their language on it. */}
-          {step === "look" && (
-            <div className="mt-6">
-              <LanguageChoice from={again ? "setup-again" : "first-setup"} />
-            </div>
-          )}
-
-          {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
-          <div ref={heading} tabIndex={-1} className="mt-6">
-            <h1 className="pm-h1">{title[step]}</h1>
           </div>
-          {step === "look" && (
-            <p className="mt-2 text-sm text-ink3">
-              {again
-                ? "A choice applies at once. Your vault and your saved settings stay as they are."
-                : "PM is a private assistant: your documents, notes and chats are kept on this device. A choice here applies at once."}
-            </p>
-          )}
+          <SetupProgress
+            chapters={chapters}
+            step={at >= 0 ? step : null}
+            reached={(s) =>
+              (written || reached.has(s)) && !saving && (ready || steps.indexOf(s) < at)
+            }
+            onGo={move}
+          />
+        </div>
+      </header>
+      <main ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div className={`setup-page mx-auto w-full px-6 pb-6 ${wide}`}>
+          {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
+          <div ref={heading} tabIndex={-1}>
+            <h1 className="pm-h1">{screen ? screen.title : title[step as OwnStep]}</h1>
+          </div>
+          {saying && <p className="mt-2 text-sm text-ink3">{saying}</p>}
 
-          <div className="mt-5">
+          <div className={words ? "mt-5 max-w-3xl" : "mt-5"}>
+            {step === "much" && (
+              <HowMuchStep
+                again={again}
+                level={level}
+                onLevel={setLevel}
+                stepsOf={(l) => planFor(l).flatMap((c) => c.steps).length}
+                resume={resume}
+              />
+            )}
+            {screen && (
+              <SettingsStep
+                key={step}
+                screen={screen}
+                level={level}
+                features={features}
+                onTab={toTab}
+                onSection={toSection}
+                onError={setError}
+              />
+            )}
             {step === "look" && (
               <div className="setup-look">
                 <div className="min-w-0 space-y-5">
@@ -502,7 +664,11 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                 </div>
                 <figure className="min-w-0">
                   <ExampleFocus
-                    label={`An example Focus page in ${LOOK_NAMES[system].name}, ${accentName(accent)}, ${mode}`}
+                    label={say("An example Focus page in {name}, {accent}, {mode}", {
+                      name: LOOK_NAMES[system].name,
+                      accent: accentName(accent),
+                      mode: MODE_WORDS[mode],
+                    })}
                   />
                   <figcaption className="mt-3 flex flex-wrap items-baseline gap-x-2 px-1">
                     <span className="font-head font-semibold text-ink">
@@ -515,7 +681,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
             )}
             {step === "add" && linking === null && (
               <AddStep
-                again={again}
+                again={again || vaultWritten}
                 pending={pending}
                 setPending={setPending}
                 folders={folders}
@@ -562,7 +728,15 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                 busy={saving}
               />
             )}
-            {step === "vault" && (
+            {step === "vault" && vaultWritten && !joinedVault && (
+              <p className="text-sm text-ink2">
+                {say(
+                  "{vaultWords}. It is set, and PM has begun to read. To change it, open Settings → Data & Security, or Settings → Search for the language, after setup.",
+                  { vaultWords },
+                )}
+              </p>
+            )}
+            {step === "vault" && (!vaultWritten || joinedVault) && (
               <VaultStep
                 joined={joinedVault}
                 filesEncrypted={filesEncrypted}
@@ -583,11 +757,15 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                       <Button
                         variant="tertiary"
                         size="sm"
-                        aria-label={`${r.step === "projects" ? "See" : "Change"} ${r.name.toLowerCase()}`}
-                        onClick={() => go(r.step)}
+                        aria-label={
+                          r.step === "projects"
+                            ? say("See {name}", { name: r.name.toLowerCase() })
+                            : say("Change {name}", { name: r.name.toLowerCase() })
+                        }
+                        onClick={() => move(r.step)}
                         disabled={saving}
                       >
-                        {r.step === "projects" ? "See" : "Change"}
+                        {r.step === "projects" ? say("See") : say("Change")}
                       </Button>
                     </dd>
                   </div>
@@ -615,13 +793,17 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
               }
               onClick={() => openLinking(null)}
             >
-              Back to the list
+              {say("Back to the list")}
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
-              {at > 0 && (
-                <Button variant="tertiary" onClick={() => go(steps[at - 1])} disabled={saving}>
-                  Back
+              {at >= 0 && (
+                <Button
+                  variant="tertiary"
+                  onClick={() => move(steps[at - 1] ?? "much")}
+                  disabled={saving}
+                >
+                  {say("Back")}
                 </Button>
               )}
               {step === "done" ? (
@@ -631,21 +813,26 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                   onClick={() => void finish()}
                   disabled={saving || !ready}
                 >
-                  {saving ? "Saving…" : again ? "Done" : "Open PM"}
+                  {saving ? say("Saving…") : again ? say("Done") : say("Open PM")}
                 </Button>
               ) : (
                 <Button
                   variant="primary"
                   size="lg"
-                  onClick={() => go(steps[at + 1])}
-                  disabled={step === "think" && !ready}
+                  onClick={() => move(steps[at + 1])}
+                  disabled={saving || (step === "think" && !ready)}
                 >
-                  Continue
+                  {saving ? say("Saving…") : say("Continue")}
                 </Button>
               )}
               {step === "add" && !again && nothingAdded && (
                 <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
-                  Skip for now
+                  {say("Skip for now")}
+                </Button>
+              )}
+              {screen && written && (
+                <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
+                  {say("Skip the rest")}
                 </Button>
               )}
               {step === "think" && !again && (
@@ -653,10 +840,10 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                   variant="tertiary"
                   onClick={() => {
                     choose("none");
-                    go(steps[at + 1]);
+                    void leave(() => go(steps[at + 1]), "none");
                   }}
                 >
-                  Set up AI later
+                  {say("Set up AI later")}
                 </Button>
               )}
               {(step === "think" || step === "done") && !ready && (

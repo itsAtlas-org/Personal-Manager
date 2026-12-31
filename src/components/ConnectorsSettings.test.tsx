@@ -102,6 +102,9 @@ beforeEach(() => {
       { id: "ics:2", label: "Family", provider: "apple" },
     ],
     listDuplicateFeeds: [],
+    accountsNotEverything: [
+      { company: "google", email: ANA, left: [{ service: "contacts", linked: false }] },
+    ],
     listLocalFolders: [folder("k1", "Notes", false), folder("k2", "iCloud Drive", true)],
     icloudDrive: { system: "macos", path: "/home/ana/iCloud Drive" },
     mailOverview: [

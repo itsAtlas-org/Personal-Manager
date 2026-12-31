@@ -34,7 +34,7 @@ import type {
 } from "../lib/types";
 import { syncItem } from "../lib/syncQueue";
 import { useQueuedSync } from "../lib/useQueuedSync";
-import { formatWhen } from "../lib/format";
+import { formatWhen, formatNumber } from "../lib/format";
 import type { TileTone } from "./connectors/AccountCard";
 import {
   AddByBrowser,
@@ -52,6 +52,7 @@ import { OneDriveFolders } from "./OneDriveFolders";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** Microsoft's app-access management page. Microsoft has no programmatic token revocation (unlike
  *  Google's RFC-7009 revoke), so disconnecting only forgets the local token — fully removing PM's
@@ -107,29 +108,34 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     title: "Google Drive",
     help: "settings-drive",
     signInName: "Google",
-    accountNoun: "Drive",
-    connectLabel: "Connect Google Drive",
-    disconnectTitle: "Disconnect this Google Drive account?",
-    scopeTitle: "Shared drives & scope",
-    indexingAll: "Indexing your Drive",
+    accountNoun: say("Drive"),
+    connectLabel: say("Connect Google Drive"),
+    disconnectTitle: say("Disconnect this Google Drive account?"),
+    scopeTitle: say("Shared drives & scope"),
+    indexingAll: say("Indexing your Drive"),
     firstSyncWhole: "entire Drive",
     blurb: (
       <>
-        Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short
-        summary of each; the full file stays in Drive. When you ask about one, PM reads it there and
-        gives the matching parts to the AI you chat with. An account indexes your{" "}
-        <strong>My Drive</strong> by default. Open its scope to add <strong>shared drives</strong>{" "}
-        (by folder, unless you choose otherwise).
+        {sayWith(
+          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each; the full file stays in Drive. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
+          { b: (c) => <strong>{c}</strong>, b2: (c) => <strong>{c}</strong> },
+        )}
       </>
     ),
-    addHint: "Search your Drive files from PM. It only reads them, and the files stay in Drive.",
+    addHint: say(
+      "Search your Drive files from PM. It only reads them, and the files stay in Drive.",
+    ),
     needsFirstSync: (
       <>
-        <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
-        <strong>My Drive</strong>; narrow or add to it under{" "}
-        <span className="text-ink2">Shared drives &amp; scope</span>. Then press{" "}
-        <span className="text-ink2">Sync now</span>. The first sync can take a while; later ones
-        only fetch what changed.
+        {sayWith(
+          "<span>Choose what to index first.</span> By default that is your whole <b>My Drive</b>; narrow or add to it under <span2>Shared drives & scope</span2>. Then press <span3>Sync now</span3>. The first sync can take a while; later ones only fetch what changed.",
+          {
+            span: (c) => <span className="text-ink2">{c}</span>,
+            b: (c) => <strong>{c}</strong>,
+            span2: (c) => <span className="text-ink2">{c}</span>,
+            span3: (c) => <span className="text-ink2">{c}</span>,
+          },
+        )}
       </>
     ),
     status: driveStatus,
@@ -149,28 +155,33 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     help: "settings-onedrive",
     signInName: "Microsoft",
     accountNoun: "OneDrive",
-    connectLabel: "Connect OneDrive",
-    disconnectTitle: "Disconnect this OneDrive account?",
-    scopeTitle: "Folders & scope",
-    indexingAll: "Indexing your OneDrive",
+    connectLabel: say("Connect OneDrive"),
+    disconnectTitle: say("Disconnect this OneDrive account?"),
+    scopeTitle: say("Folders & scope"),
+    indexingAll: say("Indexing your OneDrive"),
     firstSyncWhole: "entire OneDrive",
     blurb: (
       <>
-        Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short
-        summary of each; the full file stays in OneDrive. When you ask about one, PM reads it there
-        and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive
-        by default. Open its scope to index only the <strong>folders you choose</strong>.
+        {sayWith(
+          "Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short summary of each; the full file stays in OneDrive. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive by default. Open its scope to index only the <b>folders you choose</b>.",
+          { b: (c) => <strong>{c}</strong> },
+        )}
       </>
     ),
-    addHint:
+    addHint: say(
       "Search your OneDrive files from PM. It only reads them, and the files stay in OneDrive.",
+    ),
     needsFirstSync: (
       <>
-        <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
-        <strong>OneDrive</strong>; narrow it under{" "}
-        <span className="text-ink2">Folders &amp; scope</span>. Then press{" "}
-        <span className="text-ink2">Sync now</span>. The first sync can take a while; later ones
-        only fetch what changed.
+        {sayWith(
+          "<span>Choose what to index first.</span> By default that is your whole <b>OneDrive</b>; narrow it under <span2>Folders & scope</span2>. Then press <span3>Sync now</span3>. The first sync can take a while; later ones only fetch what changed.",
+          {
+            span: (c) => <span className="text-ink2">{c}</span>,
+            b: (c) => <strong>{c}</strong>,
+            span2: (c) => <span className="text-ink2">{c}</span>,
+            span3: (c) => <span className="text-ink2">{c}</span>,
+          },
+        )}
       </>
     ),
     status: oneDriveStatus,
@@ -323,12 +334,14 @@ export function CloudDriveConnection({
   const needsFirstSync = !syncing && accounts.some((a) => a.state === "ok" && !a.last_synced_at);
 
   const needs = [
-    accounts.some((a) => a.state !== "ok") ? `A ${meta.title} sync failed` : null,
-    meta.sheets && accounts.some((a) => "has_sheets_scope" in a && !a.has_sheets_scope)
-      ? "Reconnect Drive to read Sheets"
+    accounts.some((a) => a.state !== "ok")
+      ? say("A {title} sync failed", { title: meta.title })
       : null,
-    needsFirstSync ? `Choose what to index, then sync ${meta.title}` : null,
-    error ? `${meta.title} has an error` : null,
+    meta.sheets && accounts.some((a) => "has_sheets_scope" in a && !a.has_sheets_scope)
+      ? say("Reconnect Drive to read Sheets")
+      : null,
+    needsFirstSync ? say("Choose what to index, then sync {title}", { title: meta.title }) : null,
+    error ? say("{title} has an error", { title: meta.title }) : null,
   ].filter(Boolean);
   useConnectorSummary(
     `${provider}-drive`,
@@ -346,15 +359,20 @@ export function CloudDriveConnection({
   /** How an account stands, in the few words its tile has room for. */
   const tile = (a: DriveAccount | OneDriveAccount): { status: string; tone: TileTone } =>
     syncTarget === a.email || (syncing && syncTarget === null)
-      ? { status: "Indexing…", tone: "busy" }
+      ? { status: say("Indexing…"), tone: "busy" }
       : a.state !== "ok"
-        ? { status: a.state === "error" ? "Sync failed" : "Unreachable", tone: "attention" }
+        ? {
+            status: a.state === "error" ? say("Sync failed") : say("Unreachable"),
+            tone: "attention",
+          }
         : !a.last_synced_at
-          ? { status: "Choose what to index", tone: "attention" }
+          ? { status: say("Choose what to index"), tone: "attention" }
           : meta.sheets && "has_sheets_scope" in a && !a.has_sheets_scope
-            ? { status: "Reconnect for Sheets", tone: "attention" }
+            ? { status: say("Reconnect for Sheets"), tone: "attention" }
             : {
-                status: `${a.indexed.toLocaleString()} ${a.indexed === 1 ? "file" : "files"}`,
+                status: sayCount(a.indexed, "{indexed} file", "{indexed} files", {
+                  indexed: formatNumber(a.indexed),
+                }),
                 tone: "ok",
               };
 
@@ -380,21 +398,24 @@ export function CloudDriveConnection({
                 // "a sync didn't finish, cursor held, retry next pass" — NOT that the account is
                 // gone. The default badge called that "unreachable", so one failed file out of
                 // ten thousand painted the whole account dead.
-                badgeLabel={a.state === "error" ? "sync failed" : "unreachable"}
+                badgeLabel={a.state === "error" ? say("sync failed") : say("unreachable")}
                 detail={
                   a.state === "error" ? (
                     <p className="mt-0.5 text-xs text-ink4">
-                      The last sync didn&rsquo;t finish. Press Sync now to retry, or narrow what it
-                      covers below.
+                      {say(
+                        "The last sync didn’t finish. Press Sync now to retry, or narrow what it covers below.",
+                      )}
                     </p>
                   ) : undefined
                 }
                 meta={
                   <>
-                    {a.indexed} indexed
                     {a.last_synced_at
-                      ? ` · synced ${formatWhen(a.last_synced_at)}`
-                      : " · not synced yet"}
+                      ? say("{indexed} indexed · synced {lastSyncedAt}", {
+                          indexed: a.indexed,
+                          lastSyncedAt: formatWhen(a.last_synced_at),
+                        })
+                      : say("{indexed} indexed · not synced yet", { indexed: a.indexed })}
                   </>
                 }
                 syncingThis={syncTarget === a.email}
@@ -410,10 +431,10 @@ export function CloudDriveConnection({
                 reindexDisabled={syncing || busy != null}
                 reindexBlockedReason={
                   syncing
-                    ? "Available once the current sync finishes."
-                    : "Available once the current action finishes."
+                    ? say("Available once the current sync finishes.")
+                    : say("Available once the current action finishes.")
                 }
-                actionLabel="Disconnect"
+                actionLabel={say("Disconnect")}
                 actionDisabled={anyBusy}
                 onAction={() => setConfirmEmail(a.email)}
               >
@@ -430,12 +451,12 @@ export function CloudDriveConnection({
                   >
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-ink2">
-                        Spreadsheets are indexed by name only
+                        {say("Spreadsheets are indexed by name only")}
                       </p>
                       <p className="mt-0.5 text-xs text-ink3">
-                        This account was connected before PM could read Sheets, and Google
-                        can&rsquo;t add a permission to an old sign-in, so it needs one reconnect.
-                        Nothing is re-indexed or lost.
+                        {say(
+                          "This account was connected before PM could read Sheets, and Google can’t add a permission to an old sign-in, so it needs one reconnect. Nothing is re-indexed or lost.",
+                        )}
                       </p>
                     </div>
                     {/* Reconnect re-runs consent, which requests the Sheets scope and unions it onto
@@ -447,7 +468,7 @@ export function CloudDriveConnection({
                       disabled={anyBusy}
                       className="shrink-0"
                     >
-                      Reconnect for Sheets
+                      {say("Reconnect for Sheets")}
                     </Button>
                   </Callout>
                 )}
@@ -472,11 +493,17 @@ export function CloudDriveConnection({
       <ServiceParts
         service="drive"
         title={meta.title}
-        about={{ title: `How ${meta.title} works`, body: <p>{meta.blurb}</p> }}
+        about={{
+          title: say("How {title} works", { title: meta.title }),
+          body: <p>{meta.blurb}</p>,
+        }}
         parts={parts}
         add={(account) =>
           !configured ? (
-            <SignInFirst company={meta.signInName} to={`connect a ${meta.accountNoun} account`} />
+            <SignInFirst
+              company={meta.signInName}
+              to={say("connect a {accountNoun} account", { accountNoun: meta.accountNoun })}
+            />
           ) : (
             <>
               {/* Gated on `busy` only, not `anyBusy`: adding another account stays available while a
@@ -487,7 +514,7 @@ export function CloudDriveConnection({
                 label={
                   accounts.length === 0 || account !== null
                     ? meta.connectLabel
-                    : "Add another account"
+                    : say("Add another account")
                 }
                 waiting={busy === "connect"}
                 disabled={busy != null}
@@ -517,7 +544,7 @@ export function CloudDriveConnection({
                 at all, since the account they named is no longer what the queue holds. */}
             {syncing && ds.queuedAll && (
               <p className="mt-3 text-xs text-ink4">
-                Every account is queued for another pass once this one finishes.
+                {say("Every account is queued for another pass once this one finishes.")}
               </p>
             )}
             {syncing && progress && (
@@ -525,7 +552,7 @@ export function CloudDriveConnection({
                 startedAt={ds.startedAt}
                 processed={progress.processed}
                 total={progress.total}
-                label={syncTarget ? `Indexing ${syncTarget}` : meta.indexingAll}
+                label={syncTarget ? say("Indexing {syncTarget}", { syncTarget }) : meta.indexingAll}
                 stopping={ds.stopping}
                 confirmStop={ds.confirmStop}
                 setConfirmStop={ds.setConfirmStop}
@@ -535,8 +562,13 @@ export function CloudDriveConnection({
             {/* Only while a first sync runs. */}
             {firstSync && (
               <div className="conn-hint" data-help={`${meta.help}-firstsync`}>
-                The <span className="text-ink2">first sync indexes your {meta.firstSyncWhole}</span>
-                . It can take a while and use bandwidth. Later syncs only fetch what changed.
+                {sayWith(
+                  "The <span>first sync indexes your {firstSyncWhole}</span>. It can take a while and use bandwidth. Later syncs only fetch what changed.",
+                  {
+                    span: (c) => <span className="text-ink2">{c}</span>,
+                    firstSyncWhole: meta.firstSyncWhole,
+                  },
+                )}
               </div>
             )}
             {/* The report goes with the last account, as a local folder's does with the last folder. */}
@@ -561,8 +593,8 @@ export function CloudDriveConnection({
 
       <ConfirmDialog
         open={confirmReindex != null}
-        title={`Re-index this ${meta.accountNoun} account?`}
-        confirmLabel="Re-index everything"
+        title={say("Re-index this {accountNoun} account?", { accountNoun: meta.accountNoun })}
+        confirmLabel={say("Re-index everything")}
         onConfirm={() => {
           const email = confirmReindex;
           setConfirmReindex(null);
@@ -571,20 +603,22 @@ export function CloudDriveConnection({
         onClose={() => setConfirmReindex(null)}
       >
         <p>
-          PM will read every file in this account&rsquo;s scope again, instead of asking{" "}
-          {meta.signInName} what has changed since last time. On a large account that takes a while
-          and uses bandwidth.
+          {say(
+            "PM will read every file in this account’s scope again, instead of asking {signInName} what has changed since last time. On a large account that takes a while and uses bandwidth.",
+            { signInName: meta.signInName },
+          )}
         </p>
         {/* What it does NOT do matters as much as what it does — "re-index" reads like "start over",
             and someone with a filed library needs to know their work is safe before pressing it. */}
         <p className="mt-2">
-          Nothing is deleted and nothing you have filed is lost. Files PM already has are recognised
-          and left alone, so this is mostly listing requests rather than re-downloading your
-          documents.
+          {say(
+            "Nothing is deleted and nothing you have filed is lost. Files PM already has are recognised and left alone, so this is mostly listing requests rather than re-downloading your documents.",
+          )}
         </p>
         <p className="mt-2">
-          Worth doing when a file&rsquo;s details look out of date, or you suspect the account and
-          PM have drifted apart &mdash; a change feed only reports what it noticed at the time.
+          {say(
+            "Worth doing when a file’s details look out of date, or you suspect the account and PM have drifted apart — a change feed only reports what it noticed at the time.",
+          )}
         </p>
       </ConfirmDialog>
 
@@ -592,7 +626,7 @@ export function CloudDriveConnection({
         open={confirmEmail != null}
         title={meta.disconnectTitle}
         danger
-        confirmLabel="Disconnect"
+        confirmLabel={say("Disconnect")}
         onConfirm={() => {
           const email = confirmEmail;
           setConfirmEmail(null);
@@ -601,17 +635,18 @@ export function CloudDriveConnection({
         onClose={() => setConfirmEmail(null)}
       >
         <p>
-          This disconnects the account. Its indexed items are kept and stay findable, but marked
-          &ldquo;source unreachable&rdquo; until you reconnect — they are never deleted.
+          {say(
+            "This disconnects the account. Its indexed items are kept and stay findable, but marked “source unreachable” until you reconnect — they are never deleted.",
+          )}
         </p>
         {/* Google revokes an app's access to the whole account, so PM only asks it to when nothing
             else in PM uses the account; the note after the disconnect names what kept it. Backups
             sign in through this same account's Drive sign-in, so that is kept for them too. */}
         {provider === "google" && (
           <p className="mt-2">
-            If Google Calendar or backups still use this account, PM keeps Google&rsquo;s permission
-            (and the sign-in they need) for them and tells you so. Otherwise PM also asks Google to
-            remove its access.
+            {say(
+              "If Google Calendar or backups still use this account, PM keeps Google’s permission (and the sign-in they need) for them and tells you so. Otherwise PM also asks Google to remove its access.",
+            )}
           </p>
         )}
         {/* Microsoft alone can't be revoked from inside the app, so PM disconnecting is only half
@@ -620,15 +655,16 @@ export function CloudDriveConnection({
             doesn't carry it. */}
         {provider === "microsoft" && (
           <p className="mt-2">
-            Microsoft can&rsquo;t revoke an app&rsquo;s access from within the app, so PM forgets it
-            here but Microsoft still lists it. To finish removing it, manage app access at{" "}
+            {say(
+              "Microsoft can’t revoke an app’s access from within the app, so PM forgets it here but Microsoft still lists it. To finish removing it, manage app access at",
+            )}{" "}
             <a
               href={MICROSOFT_APPS_URL}
               target="_blank"
               rel="noreferrer"
               className="underline hover:text-ink2"
             >
-              account.live.com
+              {say("account.live.com")}
             </a>
             .
           </p>

@@ -3,11 +3,12 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { cancelSignIn, openUrl } from "../lib/ipc";
+import { openUrl } from "../lib/ipc";
 import { dismissLinkFailure } from "../lib/linkFailure";
-import { signInClosed, useSignInPages } from "../lib/signInPages";
+import { stopSignIn, useSignInPages } from "../lib/signInPages";
 import type { SignInPage } from "../lib/types";
 import { Button, Callout, CopyLinkButton, IconButton } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * Browser sign-ins PM is waiting on: Google's, Microsoft's or Proton's page, which PM opens in the
@@ -78,11 +79,6 @@ function SignInRow({ page }: { page: SignInPage }) {
       () => setFailed(true),
     );
   };
-  const dismiss = () => {
-    signInClosed(page.id);
-    // Should it fail, the wait ends by itself as it did before.
-    void cancelSignIn(page.id).catch(() => {});
-  };
   return (
     <Callout
       tone="info"
@@ -95,31 +91,41 @@ function SignInRow({ page }: { page: SignInPage }) {
       <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <span>
           {opened
-            ? `${page.label}: finish signing in to ${page.provider} in your browser.`
-            : `${page.label}: PM couldn't open your browser to sign in to ${page.provider}.`}{" "}
+            ? say("{label}: finish signing in to {provider} in your browser.", {
+                label: page.label,
+                provider: page.provider,
+              })
+            : say("{label}: PM couldn't open your browser to sign in to {provider}.", {
+                label: page.label,
+                provider: page.provider,
+              })}{" "}
           <span className="text-ink3">
             {opened
-              ? "To use a different browser on this computer, copy the link and open it there."
-              : "Copy the link and open it in a browser on this computer."}
+              ? say("To use a different browser on this computer, copy the link and open it there.")
+              : say("Copy the link and open it in a browser on this computer.")}
           </span>
         </span>
         <span className="flex shrink-0 gap-2">
-          <CopyLinkButton url={page.url} to={`the ${page.label} sign-in`} />
+          <CopyLinkButton url={page.url} to={say("the {label} sign-in", { label: page.label })} />
           <Button
             variant="tertiary"
             size="sm"
-            aria-label={`${opened ? "Open again" : "Try opening it"}: the ${page.label} sign-in`}
+            aria-label={
+              opened
+                ? say("Open again: the {label} sign-in", { label: page.label })
+                : say("Try opening it: the {label} sign-in", { label: page.label })
+            }
             onClick={open}
           >
-            {opened ? "Open again" : "Try opening it"}
+            {opened ? say("Open again") : say("Try opening it")}
           </Button>
         </span>
       </span>
       <IconButton
-        label={`Cancel the ${page.label} sign-in`}
-        title="Cancel this sign-in"
+        label={say("Cancel the {label} sign-in", { label: page.label })}
+        title={say("Cancel this sign-in")}
         variant="subtle"
-        onClick={dismiss}
+        onClick={() => stopSignIn(page.id)}
       >
         ✕
       </IconButton>

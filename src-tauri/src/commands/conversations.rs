@@ -335,6 +335,85 @@ fn failed_attempt(
     }
 }
 
+/// Says in the log that a message got no answer, and why, however [`send`] ends. A send that is dropped half
+/// way says so too. Which provider and what kind of failure, never a word of the message, the answer or the
+/// error (I-40): a server may repeat the prompt in its own.
+struct NoAnswer {
+    conversation_id: i64,
+    why: Option<String>,
+}
+
+impl NoAnswer {
+    fn yet(conversation_id: i64) -> Self {
+        Self {
+            conversation_id,
+            why: Some("PM stopped before there was one".into()),
+        }
+    }
+
+    fn because(&mut self, why: impl Into<String>) {
+        self.why = Some(why.into());
+    }
+
+    /// The answer is kept.
+    fn answered(mut self) {
+        self.why = None;
+    }
+}
+
+impl Drop for NoAnswer {
+    fn drop(&mut self) {
+        if let Some(why) = &self.why {
+            eprintln!(
+                "chat: conversation {} got no answer: {why}",
+                self.conversation_id
+            );
+        }
+    }
+}
+
+/// Who failed and how, for the log: "Anthropic (rate_limited)". The rows of a list that were tried go along.
+fn failed_how(e: &Error, plan: &llm_gateway::Plan, walked: &[crate::error::Attempt]) -> String {
+    use crate::error::AttemptOutcome;
+    use llm_gateway::{Plan, RoutePlan};
+    let rows = attempts_of(e, walked);
+    let mut each: Vec<String> = rows
+        .iter()
+        .filter_map(|a| {
+            let how = match a.outcome {
+                AttemptOutcome::Answered => return None,
+                AttemptOutcome::Failed(class) => class.as_str(),
+                AttemptOutcome::LocalFailed(why) => why,
+                AttemptOutcome::Skipped(reason) => reason.as_str(),
+            };
+            Some(format!("{} ({how})", a.entry.who()))
+        })
+        .collect();
+    if matches!(e, Error::Exhausted { .. }) {
+        return each.join(", ");
+    }
+    let last = match (e.provider_failure(), e) {
+        (Some(f), _) => format!(
+            "{} ({})",
+            crate::offers::short_name(f.provider),
+            f.class.as_str()
+        ),
+        (None, Error::Http(e)) if e.is_timeout() => "no reply in time".into(),
+        (None, Error::Http(_)) => "no connection".into(),
+        // The gateway's own line says which way a local server failed.
+        (None, _) => match plan {
+            Plan::Route(RoutePlan::LocalOnly(_) | RoutePlan::LocalThenCloud { .. }) => {
+                "the local model".into()
+            }
+            _ => "PM couldn't ask a model".into(),
+        },
+    };
+    if each.last() != Some(&last) {
+        each.push(last);
+    }
+    each.join(", ")
+}
+
 /// What became of each row of the person's list in this request: an exhausted list carries its own
 /// attempts; a walk that STOPPED hands them to the chat as `walked` before it fails.
 fn attempts_of<'a>(
@@ -1095,9 +1174,10 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
     // first; it was never vault-written or indexed (only completed pairs are), so this touches no truth
     // — the user is simply resending. A no-op on a healthy conversation.
     if chat::discard_dangling_user_turn(conn, conversation_id)? {
+        // Why it has none is in a line of its own ([`NoAnswer`]), unless PM was closed meanwhile.
         eprintln!(
-            "chat: conversation {conversation_id} had an unanswered user turn from a prior failed \
-             send; discarded it so this send can proceed"
+            "chat: conversation {conversation_id} still had a message without an answer; it makes way \
+             for this one"
         );
     }
 
@@ -1654,6 +1734,8 @@ pub(super) async fn send(
         (turn, web_on, web_auto, last_search, epoch, power_hint)
     };
 
+    let mut no_answer = NoAnswer::yet(conversation_id);
+
     // What the question needs of PM and the person hasn't been asked about (#1442): ask, and send nothing
     // to a model or to the web before they have answered. The screen sends the message again then.
     let mut asks = turn.asks.clone();
@@ -1676,6 +1758,8 @@ pub(super) async fn send(
     }
     if !asks.is_empty() {
         asks.sort_unstable();
+        // Nothing failed: the screen sends the message again with their answer.
+        no_answer.because("PM asks first what this chat may see");
         let _ = on_event.send(ChatEvent::AskAccess {
             areas: asks,
             project: turn.scope,
@@ -1771,6 +1855,7 @@ pub(super) async fn send(
         // Focus says that the answer is from the web, so without a page there is none. The line waits in the
         // chat as after any reply that failed, and so does a search that was paid for.
         if looks_up.is_some() && !retrieved.iter().any(RetrievedChunk::is_web) {
+            no_answer.because("the web search it needs brought nothing");
             return Err(Error::Other(note));
         }
         let _ = on_event.send(ChatEvent::WebNote { note });
@@ -1898,6 +1983,7 @@ pub(super) async fn send(
     let llm_gateway::LlmOutcome { completion, meta } = match result {
         Ok(o) => o,
         Err(e) => {
+            no_answer.because(failed_how(&e, &plan, &walked));
             // A power-routed turn that failed names the way back to the local model. Both the event
             // and the returned rejection carry it, because the chat hook overwrites the event's
             // message with the rejection's.
@@ -1926,6 +2012,11 @@ pub(super) async fn send(
     // A reply with no answer is reported, never saved — on every route, cloud included. Nothing is
     // persisted: the user turn left behind is cleared by the unanswered-turn cleanup on the next send.
     if let Some(e) = empty_reply_error(&completion, power_hint.as_deref()) {
+        no_answer.because(format!(
+            "{}, from the {} model",
+            completion.unusable_reason().unwrap_or("an empty reply"),
+            meta.provider.as_str()
+        ));
         // Spent tokens are real: log them in their own short scope (the DB mutex is non-reentrant),
         // and never let a DB hiccup replace the user-facing reason.
         if let Ok(conn) = state.conn() {
@@ -2004,6 +2095,12 @@ pub(super) async fn send(
     // (A mid-stream provider ERROR is a different animal and now returns Err above — a failure must
     // not be persisted as a turn at all.)
     let truncated = completion.truncated;
+    if truncated {
+        eprintln!(
+            "chat: the answer in conversation {conversation_id} was cut off at the {} model's maximum length",
+            meta.provider.as_str()
+        );
+    }
     let reply = if truncated {
         format!(
             "{}\n\n_(This reply was cut off — the model reached its maximum length.)_",
@@ -2034,6 +2131,7 @@ pub(super) async fn send(
     let _hold = match state.hold_same_vault_async(epoch).await {
         Ok(hold) => hold,
         Err(e) => {
+            no_answer.because("the vault was busy or another one, so the reply wasn't kept");
             let e = Error::Other(format!("PM couldn't keep this reply. {e}"));
             let _ = on_event.send(ChatEvent::Error {
                 message: e.to_string(),
@@ -2078,6 +2176,7 @@ pub(super) async fn send(
         )?;
         id
     };
+    no_answer.answered();
     // The message has its reply, so there is no second try to keep its search for.
     state.web_unanswered.forget(conversation_id);
 
@@ -2719,9 +2818,6 @@ pub(crate) async fn retrieve_grounding(
                 ..Default::default()
             },
             strategy: retrieval::Strategy::HybridRrf,
-            // The keyword branch mirrors the vault's index tokenisation (F-33); the flag rides the
-            // already-resolved gateway, so no extra DB read and no model id crosses the boundary.
-            multilingual: gateway.embedder().multilingual,
         };
         // Fuse under the lock, then drop it before reranking — the cross-encoder is a sidecar
         // call that can block on a model download. `rerank_and_select` reranks the whole pool then
@@ -3022,6 +3118,48 @@ mod tests {
         // A plain error with no walk behind it has no record and no card.
         assert!(tried_in_list(&Error::Other("x".into()), &[]).is_empty());
         assert!(failed_attempt(&Error::Other("x".into()), &ladder, &[]).is_none());
+        // The log names each, and none of what they said.
+        assert_eq!(
+            failed_how(&e, &ladder, &[]),
+            "Anthropic (no_credit), this computer (other), Gemini (busy)"
+        );
+    }
+
+    /// Who failed and how is in the log, and never what the error says: a server may repeat the prompt.
+    #[test]
+    fn the_log_says_who_gave_no_answer_and_repeats_nothing() {
+        use crate::error::FailureClass;
+        use llm_gateway::{CloudProvider, Plan, RoutePlan};
+        let cloud = cloud_plan(CloudProvider::Gemini);
+        let local = Plan::Route(RoutePlan::LocalOnly(local_arm()));
+        let busy = Error::provider(
+            CloudProvider::Gemini,
+            FailureClass::Busy,
+            "about the lease".into(),
+        );
+        let plain = Error::Other("the server said: about the lease".into());
+        assert_eq!(failed_how(&busy, &cloud, &[]), "Gemini (busy)");
+        assert_eq!(failed_how(&plain, &local, &[]), "the local model");
+        assert_eq!(failed_how(&plain, &cloud, &[]), "PM couldn't ask a model");
+    }
+
+    /// Whatever way out [`send`] takes behind the saved message, the log has a line for it, but not where the
+    /// answer was kept.
+    #[test]
+    fn a_message_without_an_answer_has_its_reason() {
+        let mut none = NoAnswer::yet(1);
+        assert!(none.why.is_some());
+        none.because("Gemini (busy)");
+        assert_eq!(none.why.as_deref(), Some("Gemini (busy)"));
+        let live = include_str!("conversations.rs");
+        let at = |what: &str| live.find(what).unwrap_or_else(|| panic!("no {what}"));
+        let watched = at("let mut no_answer = NoAnswer::yet(conversation_id);");
+        assert!(at("let turn = gather_turn(&conn, conversation_id, content.clone())?;") < watched);
+        assert!(watched < at("return Err(Error::Other(ASKS_FIRST.into()))"));
+        assert!(
+            at("state.web_links.keep(chat, id, &citations, own_search);")
+                < at("no_answer.answered();")
+        );
     }
 
     /// The event's shape the webview reads: flat, tagged `not_working`.

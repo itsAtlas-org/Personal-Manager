@@ -125,6 +125,10 @@ describe("speechProblems", () => {
 
   it("refuses a branch for a revision, and a file nobody can check", () => {
     expect(of({ revision: "main" })).toMatch(/isn't pinned to a commit/);
+    const a = { path: "a.onnx", bytes: 5, sha256: "b".repeat(64) };
+    expect(of({ files: [{ ...a, from: { repo: "o/r", revision: "main" } }] })).toMatch(
+      /takes a\.onnx from a repository that isn't pinned/,
+    );
     expect(of({ files: [{ path: "a.onnx", bytes: 0, sha256: "x" }] })).toMatch(
       /how big a\.onnx is[^]*no SHA-256 for a\.onnx/,
     );
@@ -142,6 +146,14 @@ describe("speechProblems", () => {
   it("notices a model that is there twice, and a list with none", () => {
     expect(speechProblems({ models: [speechModel(), speechModel()] }).join()).toMatch(/twice/);
     expect(speechProblems({}).join()).toMatch(/lists no model/);
+  });
+
+  it("holds the model that tells voices apart to the same", () => {
+    const models = [speechModel()];
+    const speakers = (over) => speechModel({ id: "voices", ...over });
+    expect(speechProblems({ models, speakers: speakers() })).toEqual([]);
+    expect(speechProblems({ models, speakers: speakers({ licence: null }) })).not.toEqual([]);
+    expect(speechProblems({ models, speakers: speechModel() }).join()).toMatch(/twice/);
   });
 });
 

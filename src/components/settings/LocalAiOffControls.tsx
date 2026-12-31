@@ -11,6 +11,7 @@ import { placeThisComputer } from "../../lib/routeSteps";
 import { refreshLocalAiSwitch, setLocalAiEnabled } from "../../lib/localAiSwitch";
 import type { LocalAiSwitch, RouteView } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, Explain, SettingRow } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 // What AI & Models shows while Local AI is switched off (D7). The Local AI tab, and with it the
 // switch and every routing control, is gone then, so the two things someone needs from it live
@@ -25,12 +26,13 @@ import { Button, Callout, ConfirmDialog, Explain, SettingRow } from "../ui";
 /** The words every surface uses for a role with nothing to answer it, Bobby's verbatim. Mirrors
  *  `local_ai_switch::LOCAL_AI_OFF_MESSAGE`, which the backend's own refusals carry; a test reads
  *  the Rust source to keep the two the same. */
-export const LOCAL_AI_OFF_MESSAGE =
-  "Local AI is off. Pick a model in AI & Models to keep using AI.";
+export const LOCAL_AI_OFF_MESSAGE = say(
+  "Local AI is off. Pick a model in AI & Models to keep using AI.",
+);
 
 const ROLES = [
-  { role: "chat", label: "Chat", what: "Nothing answers your chats." },
-  { role: "background", label: "Background", what: "Nothing does PM's background work." },
+  { role: "chat", label: say("Chat"), what: say("Nothing answers your chats.") },
+  { role: "background", label: say("Background"), what: say("Nothing does PM's background work.") },
 ] as const;
 
 export function LocalAiPickPrompt({
@@ -88,10 +90,10 @@ export function LocalAiPickPrompt({
                 onClick={() => void pick(role, () => placeThisComputer(role, "cloud"))}
               >
                 {busy === role
-                  ? "Saving…"
+                  ? say("Saving…")
                   : model
-                    ? `Use ${shortModel(model)}`
-                    : `Use the cloud ${label.toLowerCase()} model`}
+                    ? say("Use {model}", { model: shortModel(model) })
+                    : say("Use the cloud {label} model", { label: label.toLowerCase() })}
               </Button>
             </li>
           );
@@ -99,8 +101,17 @@ export function LocalAiPickPrompt({
         {assistantNeeds && (
           <li className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0">
-              <span className="font-medium">Assistant.</span> Nothing answers for the assistant.
-              {companies.length > 0 && ` Background's models are at ${andList(companies)}.`}
+              {companies.length > 0
+                ? sayWith(
+                    "<span>Assistant.</span> Nothing answers for the assistant. Background's models are at {companies}.",
+                    {
+                      span: (c) => <span className="font-medium">{c}</span>,
+                      companies: andList(companies),
+                    },
+                  )
+                : sayWith("<span>Assistant.</span> Nothing answers for the assistant.", {
+                    span: (c) => <span className="font-medium">{c}</span>,
+                  })}
             </span>
             <Button
               size="sm"
@@ -108,14 +119,15 @@ export function LocalAiPickPrompt({
               disabled={busy !== null}
               onClick={() => void pick("assistant", () => routeAssistantOwn(false))}
             >
-              {busy === "assistant" ? "Saving…" : "Use the same as Background"}
+              {busy === "assistant" ? say("Saving…") : say("Use the same as Background")}
             </Button>
           </li>
         )}
       </ul>
       <p className="mt-2 text-xs text-ink3">
-        The cloud models are the ones listed below. To use your own model instead, turn Local AI
-        back on.
+        {say(
+          "The cloud models are the ones listed below. To use your own model instead, turn Local AI back on.",
+        )}
       </p>
     </Callout>
   );
@@ -166,21 +178,27 @@ export function LocalAiOffRow({
   return (
     <>
       <SettingRow
-        label="Local AI: Off"
+        label={say("Local AI: Off")}
         description={
           sw.server_saved
-            ? "Run AI on your own computer. PM kept your server's address and token."
-            : "Run AI on your own computer."
+            ? say("Run AI on your own computer. PM kept your server's address and token.")
+            : say("Run AI on your own computer.")
         }
         explain={
-          <Explain title="What is Local AI?">
+          <Explain title={say("What is Local AI?")}>
             <p>
-              It lets PM use models on your own computer, through Ollama, LM Studio or llama-server.
+              {say(
+                "It lets PM use models on your own computer, through Ollama, LM Studio or llama-server.",
+              )}
             </p>
             <p>
               {sw.server_saved
-                ? "Turning it on reconnects at once, because PM kept your server's address and token. You'll choose your models again."
-                : "Turning it on brings back the Local AI page, where you connect your server."}
+                ? say(
+                    "Turning it on reconnects at once, because PM kept your server's address and token. You'll choose your models again.",
+                  )
+                : say(
+                    "Turning it on brings back the Local AI page, where you connect your server.",
+                  )}
             </p>
           </Explain>
         }
@@ -197,29 +215,30 @@ export function LocalAiOffRow({
             disabled={turningOn}
             onClick={() => void turnOn()}
           >
-            {turningOn ? "Turning on…" : "Turn on"}
+            {turningOn ? say("Turning on…") : say("Turn on")}
           </Button>
         )}
       </SettingRow>
       {sw.server_saved && (
         <div className="mt-2">
           <Button size="sm" variant="tertiary" onClick={() => setConfirmForget(true)}>
-            Forget server and token
+            {say("Forget server and token")}
           </Button>
         </div>
       )}
       <ConfirmDialog
         open={confirmForget}
-        title="Forget your model server?"
-        confirmLabel="Forget"
+        title={say("Forget your model server?")}
+        confirmLabel={say("Forget")}
         danger
         busy={forgetting}
         onConfirm={() => void forget()}
         onClose={() => setConfirmForget(false)}
       >
         <p>
-          PM forgets your server&apos;s address and its access token. Your models stay on your
-          server. To use Local AI again, you&apos;ll connect your server afresh.
+          {say(
+            "PM forgets your server's address and its access token. Your models stay on your server. To use Local AI again, you'll connect your server afresh.",
+          )}
         </p>
       </ConfirmDialog>
     </>

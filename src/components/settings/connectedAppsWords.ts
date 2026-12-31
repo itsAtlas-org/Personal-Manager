@@ -7,6 +7,7 @@
 // is never offered, and an app changes something itself only with one of the last two ticks, which start off.
 
 import type { McpScope } from "../../lib/modsTypes";
+import { say } from "../../kit/lib/words";
 
 /** The longest an app's name may be (Rust's `NAME_MAX_CHARS`). */
 export const NAME_MAX = 60;
@@ -23,36 +24,38 @@ interface Choice {
 export const SCOPE_CHOICES: readonly Choice[] = [
   {
     id: "tasks.read",
-    label: "Tasks",
+    label: say("Tasks"),
     // Says what the task record really holds (its "why" note too), and that a task's project or linked
     // event is named only when those boxes are ticked.
-    detail:
+    detail: say(
       "Your tasks: titles, notes, dates and status. A task's project or linked event is named only if you tick those too.",
+    ),
     on: true,
   },
   {
     id: "projects.read",
-    label: "Projects and milestones",
-    detail: "Project names and milestones, and which project a task belongs to.",
+    label: say("Projects and milestones"),
+    detail: say("Project names and milestones, and which project a task belongs to."),
     on: true,
   },
   {
     id: "calendar.read",
-    label: "Calendar events (no attendees)",
+    label: say("Calendar events (no attendees)"),
     // Says the two things a person wouldn't guess: an event marked private goes out like any other
     // (PM's own views show it too), and the location is whatever the organiser typed there, which
     // can be a meeting link. The join link itself is never sent (`calendar_calls::event_dto`). It also
     // says what is left out: quiet calendars (`calendar::agenda_query`) and declined events
     // (`calendar_calls::agenda`); a calendar only hidden in the Calendar view is still shared.
-    detail:
+    detail: say(
       "Event titles, times and locations, including events marked private. A location can hold a meeting link. Never who is invited. Quiet calendars and events you declined are left out.",
+    ),
     on: true,
   },
   {
     // Starts OFF, with its own plain line: it sends text from the person's documents.
     id: "documents.text",
-    label: "Documents search",
-    detail: "Sends text from your documents.",
+    label: say("Documents search"),
+    detail: say("Sends text from your documents."),
     on: false,
   },
 ];
@@ -61,30 +64,34 @@ export const SCOPE_CHOICES: readonly Choice[] = [
 export const DO_CHOICES: readonly Choice[] = [
   {
     id: "assistant.ask",
-    label: "Ask the assistant",
-    detail:
+    label: say("Ask the assistant"),
+    detail: say(
       "PM's assistant answers its questions from what you ticked above and nothing else. An answer can cost AI credit.",
+    ),
     on: false,
   },
   {
     id: "assistant.suggest",
-    label: "Leave suggestions",
-    detail:
+    label: say("Leave suggestions"),
+    detail: say(
       "A new task, another day for one, or that something is finished. Each waits for your yes in Settings, under Assistant.",
+    ),
     on: false,
   },
   {
     id: "tasks.write",
-    label: "Add and change tasks",
-    detail:
+    label: say("Add and change tasks"),
+    detail: say(
       "Right away, without asking you. Each change is listed in Settings, under Assistant, where you can undo it. It can't delete a task. To change one that is there, it needs Tasks above too.",
+    ),
     on: false,
   },
   {
     id: "milestones.write",
-    label: "Add and change milestones",
-    detail:
+    label: say("Add and change milestones"),
+    detail: say(
       "The same for milestones: right away, listed, and yours to undo. It can't delete one. It needs Projects and milestones above.",
+    ),
     on: false,
   },
 ];
@@ -99,13 +106,16 @@ export const SCOPE_LABEL: Record<string, string> = Object.fromEntries(
   ALL_CHOICES.map((s) => [s.id, s.label]),
 );
 
-export const NEEDS_PROJECTS = "To change milestones, tick Projects and milestones too.";
+export const NEEDS_PROJECTS = say("To change milestones, tick Projects and milestones too.");
 
-export const WARN_PROVIDER =
-  "The AI provider of any app you connect is outside PM's zero-data-retention promise: what PM returns to it leaves PM.";
-export const WARN_CONFIG =
-  "Any program running as you can read a connected app's saved configuration and use its token.";
-export const NOTE_UNTRUSTED =
-  "What PM returns is text from your own data; treat it as untrusted by the app.";
+export const WARN_PROVIDER = say(
+  "The AI provider of any app you connect is outside PM's zero-data-retention promise: what PM returns to it leaves PM.",
+);
+export const WARN_CONFIG = say(
+  "Any program running as you can read a connected app's saved configuration and use its token.",
+);
+export const NOTE_UNTRUSTED = say(
+  "What PM returns is text from your own data; treat it as untrusted by the app.",
+);
 
-export const COPY_FAILED = "PM couldn't copy it. Select the text above and copy it yourself.";
+export const COPY_FAILED = say("PM couldn't copy it. Select the text above and copy it yourself.");

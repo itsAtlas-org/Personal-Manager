@@ -65,6 +65,8 @@ import {
   type RepeatValue,
 } from "./recurrenceDraft";
 import { durationLabel, timeChoices } from "./timeSlots";
+import { formatHM } from "../format";
+import { say } from "../../kit/lib/words";
 
 /** One guest as the editor holds it: Google's entry as the editor opened it, or one the user added
  *  (no name or reply yet). */
@@ -171,7 +173,7 @@ export function seedDraft(event: EventForEdit, repeat: RepeatValue = ONCE): Edit
 export function repeatSeed(series: SeriesInfo | null, repeating: boolean): RepeatValue {
   if (series?.rule) return { kind: "rule", rule: copyRule(series.rule) };
   if (series) return { kind: "kept", words: series.repeats };
-  return repeating ? { kind: "kept", words: "Repeats" } : ONCE;
+  return repeating ? { kind: "kept", words: say("Repeats") } : ONCE;
 }
 
 /** A field hands back `\n` whatever Google stored, so `\r\n` and `\n` are the same text: without
@@ -561,7 +563,7 @@ export function endTimeChoices(
   const start = halfInstant(base, t, "start", held);
   const startDay = start === null ? null : wallDateOf(start, t.end_zone);
   if (start === null || startDay === null) {
-    return all.map((hm) => ({ value: hm, label: hm, after: true }));
+    return all.map((hm) => ({ value: hm, label: formatHM(hm), after: true }));
   }
   const sameDay = t.end_date === startDay;
   const out: EndChoice[] = [];
@@ -570,11 +572,11 @@ export function endTimeChoices(
     if (at !== null && at > start) {
       out.push({
         value: hm,
-        label: sameDay ? `${hm} (${durationLabel(at - start)})` : hm,
+        label: sameDay ? `${formatHM(hm)} (${durationLabel(at - start)})` : formatHM(hm),
         after: true,
       });
     } else if (hm === t.end_time) {
-      out.push({ value: hm, label: hm, after: false });
+      out.push({ value: hm, label: formatHM(hm), after: false });
     }
   }
   return out;
@@ -822,19 +824,25 @@ export function lengthOnCalendar(
 const hhmm = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-/** The first time from `time` on `date`, a half hour at a time, that the clocks show in `zone`: a
+/** What a new event's start is rounded up to, in minutes: a half hour, or a quarter for quick create
+ *  (Atlas, 30-12-2026: "starting in the next quarter of a hour chunk"). */
+export const HALF_HOUR = 30;
+export const QUARTER_HOUR = 15;
+
+/** The first time from `time` on `date`, `step` minutes at a time, that the clocks show in `zone`: a
  *  start the clocks skip that night (they go forward) moves on to when the hour is over. `null` when
  *  the rest of the day is skipped. */
-function firstShown(date: string, time: string, zone: string): string | null {
+function firstShown(date: string, time: string, zone: string, step = HALF_HOUR): string | null {
   const [h, m] = time.split(":").map(Number);
-  for (let at = h * 60 + m; at < 24 * 60; at += 30) {
+  for (let at = h * 60 + m; at < 24 * 60; at += step) {
     if (resolveWallTime(date, hhmm(at), zone).kind !== "gap") return hhmm(at);
   }
   return null;
 }
 
 /** A new event's starting fields, on `day` (`YYYY-MM-DD`, in `zone`): on today the next half hour
- *  strictly after `now` (14:10 → 14:30, 14:30 → 15:00, 23:40 → 00:00 the next day), on any other day
+ *  strictly after `now` (14:10 → 14:30, 14:30 → 15:00, 23:40 → 00:00 the next day), or the next
+ *  `step` minutes when they are fewer (a quarter: 14:10 → 14:15), on any other day
  *  09:00, stepping past a time the clocks skip; `lengthMs` long (`endAfterStart`, so a repeated hour
  *  never gives an end before the start). Busy, the calendar's default visibility, not repeating, no
  *  guests, Google's guest permissions, and the calendar's notifications and colour. With no zone at
@@ -844,6 +852,7 @@ export function newEventSeed(
   now: Date,
   zone: string | null,
   lengthMs: number,
+  step = HALF_HOUR,
 ): EditorFields {
   const fields = {
     summary: "",
@@ -872,7 +881,7 @@ export function newEventSeed(
   }
   if (today && today.date === day) {
     const [h, m] = today.time.split(":").map(Number);
-    const next = (Math.floor((h * 60 + m) / 30) + 1) * 30;
+    const next = (Math.floor((h * 60 + m) / step) + 1) * step;
     if (next >= 24 * 60) {
       date = shiftDay(day, 1);
       time = "00:00";
@@ -880,10 +889,10 @@ export function newEventSeed(
       time = hhmm(next);
     }
   }
-  let start = firstShown(date, time, zone);
+  let start = firstShown(date, time, zone, step);
   if (start === null) {
     date = shiftDay(date, 1);
-    start = firstShown(date, "00:00", zone) ?? "00:00";
+    start = firstShown(date, "00:00", zone, step) ?? "00:00";
   }
   const timed: Timed = {
     kind: "timed",
@@ -982,21 +991,21 @@ export function fitToOutlook(draft: EditorFields): { draft: EditorFields; left: 
   const next = { ...draft };
   if (draft.colour.kind !== "calendar") {
     next.colour = { kind: "calendar" };
-    left.push("colour");
+    left.push(say("colour"));
   }
   if (draft.visibility === "public") {
     next.visibility = "default";
-    left.push("“Public”");
+    left.push(say("“Public”"));
   }
   if (PERMS.some((p) => draft.guest_perms[p] !== GOOGLE_PERMS[p])) {
     next.guest_perms = { ...GOOGLE_PERMS };
-    left.push("guest permissions");
+    left.push(say("guest permissions"));
   }
   if (!draft.reminders.use_default) {
     const shown = draft.reminders.overrides.filter((r) => r.method === "popup").slice(0, 1);
     if (shown.length < draft.reminders.overrides.length) {
       next.reminders = { use_default: false, overrides: shown };
-      left.push("notifications past the first");
+      left.push(say("notifications past the first"));
     }
   }
   return { draft: left.length > 0 ? next : draft, left };
@@ -1009,27 +1018,27 @@ export function fitToIcloud(draft: EditorFields): { draft: EditorFields; left: s
   const next = { ...draft };
   if (draft.guests.length > 0) {
     next.guests = [];
-    left.push("guests");
+    left.push(say("guests"));
   }
   next.guest_perms = { ...GOOGLE_PERMS };
   if (draft.colour.kind !== "calendar") {
     next.colour = { kind: "calendar" };
-    left.push("colour");
+    left.push(say("colour"));
   }
   if (draft.visibility !== "default") {
     next.visibility = "default";
-    left.push("visibility");
+    left.push(say("visibility"));
   }
   const words = replacementDescription(draft.description);
   if (!sameDescription(words, draft.description)) {
     next.description = words;
-    left.push("the description's formatting");
+    left.push(say("the description's formatting"));
   }
   if (!draft.reminders.use_default) {
     const shown = draft.reminders.overrides.filter((r) => r.method === "popup");
     if (shown.length < draft.reminders.overrides.length) {
       next.reminders = { use_default: false, overrides: shown };
-      left.push("emailed notifications");
+      left.push(say("emailed notifications"));
     }
   }
   return { draft: next, left };
@@ -1097,23 +1106,29 @@ export interface EventCopy {
 
 /** Google's own Duplicate makes no video call ("no video conferencing by default", Workspace admin
  *  help 9898950): one click adds a new one. */
-export const COPY_CALL_NOTE = "The video call isn't copied. Add a new one if you need it.";
+export const COPY_CALL_NOTE = say("The video call isn't copied. Add a new one if you need it.");
 /** `COPY_CALL_NOTE` on a calendar that offers no Meet: there's nothing to add. */
-export const COPY_CALL_OFF_NOTE = "The video call isn't copied.";
-export const COPY_ATTACHMENTS_NOTE = "Attachments aren't copied: PM can't add attachments yet.";
-export const COPY_GUESTS_NOTE =
-  "The original's guests aren't copied. Add them if this is a meeting.";
-export const COPY_OMITTED_NOTE =
-  "Google didn't send the whole guest list, so the copy has only the guests PM could see.";
+export const COPY_CALL_OFF_NOTE = say("The video call isn't copied.");
+export const COPY_ATTACHMENTS_NOTE = say(
+  "Attachments aren't copied: PM can't add attachments yet.",
+);
+export const COPY_GUESTS_NOTE = say(
+  "The original's guests aren't copied. Add them if this is a meeting.",
+);
+export const COPY_OMITTED_NOTE = say(
+  "Google didn't send the whole guest list, so the copy has only the guests PM could see.",
+);
 
 /** Said of a copy of an occurrence, which starts as a one-off: `repeats` is how the original
  *  repeats in Google Calendar's words, null when PM couldn't read it. */
 export const copyRepeatNote = (repeats: string | null): string =>
-  `The original repeats${repeats ? ` (${repeats})` : ""}; the copy doesn't. Choose Repeat to set it.`;
+  say("The original repeats{x}; the copy doesn't. Choose Repeat to set it.", {
+    x: repeats ? ` (${repeats})` : "",
+  });
 
 /** Said when the original has a linked milestone, which stays with it (C18 critique C2-M5). */
 export const copyMilestoneNote = (label: string): string =>
-  `The “${label}” milestone stays linked to the original.`;
+  say("The “{label}” milestone stays linked to the original.", { label });
 
 /** The calendar roles that may add and change events: the backend's `create_block` refuses every
  *  other. */

@@ -12,6 +12,7 @@
 // itself fails (`python_download_failed`).
 
 import type { SidecarErrorKind } from "../../lib/types";
+import { say } from "./plainWords";
 
 /** True on macOS — same detection the title bar uses (no extra dependency). */
 export const IS_MAC =
@@ -46,21 +47,27 @@ export function guideFor(mode: SetupGuideMode, platform: SetupPlatform): SetupGu
     case "install":
       return platform === "mac"
         ? {
-            title: "Set up the document engine",
-            summary:
+            title: say("Set up the document engine"),
+            summary: say(
               "PM converts and indexes your documents on your device using a small Python engine. Setting it up is a one-time step.",
+            ),
             steps: [
-              "Click “Set it up now”. PM finds a suitable Python automatically — and if there isn’t one, it downloads a private copy just for PM. The first run can take a minute (a little longer if it has to download), and nothing leaves your device beyond that one download.",
+              say(
+                "Click “Set it up now”. PM finds a suitable Python automatically — and if there isn’t one, it downloads a private copy just for PM. The first run can take a minute (a little longer if it has to download), and nothing leaves your device beyond that one download.",
+              ),
             ],
           }
         : {
             // Windows and Linux both ship a bundled interpreter, so setup is fully
             // self-contained on both.
-            title: "Set up the document engine",
-            summary:
+            title: say("Set up the document engine"),
+            summary: say(
               "PM converts and indexes your documents on your device using a small Python engine. Setting it up is a one-time step.",
+            ),
             steps: [
-              "Click “Set it up now” — PM ships with everything it needs and builds the engine. This can take a minute on the first run.",
+              say(
+                "Click “Set it up now” — PM ships with everything it needs and builds the engine. This can take a minute on the first run.",
+              ),
             ],
           };
 
@@ -68,16 +75,24 @@ export function guideFor(mode: SetupGuideMode, platform: SetupPlatform): SetupGu
     case "python_missing": {
       const summary =
         mode === "python_too_old"
-          ? "PM's document engine needs Python 3.12, 3.13 or 3.14, and the Python on this computer is older. (macOS ships an old Python, so this is common on a fresh Mac.)"
-          : "PM's document engine needs Python 3.12, 3.13 or 3.14, and PM couldn't find a suitable one on this computer.";
+          ? say(
+              "PM's document engine needs Python 3.12, 3.13 or 3.14, and the Python on this computer is older. (macOS ships an old Python, so this is common on a fresh Mac.)",
+            )
+          : say(
+              "PM's document engine needs Python 3.12, 3.13 or 3.14, and PM couldn't find a suitable one on this computer.",
+            );
       if (platform === "mac") {
         return {
-          title: "PM needs a newer Python",
+          title: say("PM needs a newer Python"),
           summary,
           steps: [
-            "Install Python 3.12 (3.13 and 3.14 work too) — run `brew install python@3.12`, or download a 3.12 to 3.14 release from python.org and run the installer.",
-            "Click Retry below. PM checks the usual install locations automatically — you don't need the Terminal or any environment variables.",
-            "Still stuck? Open Technical details below to see exactly what PM found.",
+            say(
+              "Install Python 3.12 (3.13 and 3.14 work too) — run `brew install python@3.12`, or download a 3.12 to 3.14 release from python.org and run the installer.",
+            ),
+            say(
+              "Click Retry below. PM checks the usual install locations automatically — you don't need the Terminal or any environment variables.",
+            ),
+            say("Still stuck? Open Technical details below to see exactly what PM found."),
           ],
         };
       }
@@ -85,23 +100,33 @@ export function guideFor(mode: SetupGuideMode, platform: SetupPlatform): SetupGu
         // Only reachable if the bundled interpreter is missing/broken (then
         // packaging_bug is the more likely classification) or on a from-source build.
         return {
-          title: "PM needs a newer Python",
+          title: say("PM needs a newer Python"),
           summary,
           steps: [
-            "Install Python 3.12 (3.13 and 3.14 work too) with your package manager — Fedora: `sudo dnf install python3.12`; Debian 13 and Ubuntu 24.04 or newer: `sudo apt install python3 python3-venv`.",
-            "Older releases such as Debian 12 and Ubuntu 22.04 don't carry a new enough Python. Install 3.12 another way, for example `uv python install 3.12` or from python.org, and make sure it's on your PATH (or set PM_PYTHON).",
-            "Click Retry below.",
-            "Unusual setup? You can point PM at a specific interpreter with the PM_PYTHON environment variable.",
+            say(
+              "Install Python 3.12 (3.13 and 3.14 work too) with your package manager — Fedora: `sudo dnf install python3.12`; Debian 13 and Ubuntu 24.04 or newer: `sudo apt install python3 python3-venv`.",
+            ),
+            say(
+              "Older releases such as Debian 12 and Ubuntu 22.04 don't carry a new enough Python. Install 3.12 another way, for example `uv python install 3.12` or from python.org, and make sure it's on your PATH (or set PM_PYTHON).",
+            ),
+            say("Click Retry below."),
+            say(
+              "Unusual setup? You can point PM at a specific interpreter with the PM_PYTHON environment variable.",
+            ),
           ],
         };
       }
       return {
-        title: "PM needs a newer Python",
+        title: say("PM needs a newer Python"),
         summary,
         steps: [
-          "Install Python 3.12 (3.13 and 3.14 work too) from python.org, not a newer release — tick “Add python.exe to PATH” in the installer.",
-          "Click Retry below.",
-          "Unusual setup? You can point PM at a specific interpreter with the PM_PYTHON environment variable.",
+          say(
+            "Install Python 3.12 (3.13 and 3.14 work too) from python.org, not a newer release — tick “Add python.exe to PATH” in the installer.",
+          ),
+          say("Click Retry below."),
+          say(
+            "Unusual setup? You can point PM at a specific interpreter with the PM_PYTHON environment variable.",
+          ),
         ],
       };
     }
@@ -110,60 +135,80 @@ export function guideFor(mode: SetupGuideMode, platform: SetupPlatform): SetupGu
       // macOS only: no Python was found, so PM tried to download its own copy and
       // that download (or its verification) failed — almost always a network issue.
       return {
-        title: "PM couldn't download Python",
-        summary:
+        title: say("PM couldn't download Python"),
+        summary: say(
           "PM didn't find a Python it can use on this Mac (3.12 to 3.14; an older 3.11 doesn't count), so it tried to download a private copy — but the download didn't finish. That's almost always a network problem, or a firewall/proxy blocking the download.",
+        ),
         steps: [
-          "Check your internet connection.",
-          "A VPN, proxy, or strict firewall can block the download (it comes from GitHub). Allow access or pause it, then click Retry.",
-          "Prefer to install Python yourself? Run `brew install python@3.12`, or download it from python.org — then click Retry and PM will find it (no download needed).",
-          "Still stuck? Open Technical details below to see exactly what PM reported.",
+          say("Check your internet connection."),
+          say(
+            "A VPN, proxy, or strict firewall can block the download (it comes from GitHub). Allow access or pause it, then click Retry.",
+          ),
+          say(
+            "Prefer to install Python yourself? Run `brew install python@3.12`, or download it from python.org — then click Retry and PM will find it (no download needed).",
+          ),
+          say("Still stuck? Open Technical details below to see exactly what PM reported."),
         ],
       };
 
     case "pip_failed":
       return {
-        title: "Couldn't download the engine's components",
-        summary:
+        title: say("Couldn't download the engine's components"),
+        summary: say(
           "The first time it sets up, PM downloads a few Python packages. That download didn't finish — usually a network problem.",
+        ),
         steps: [
-          "Check your internet connection.",
-          "A VPN, proxy, or strict firewall can block PyPI (pypi.org). Allow access or pause it, then Retry.",
-          "Click Retry below once you're back online.",
+          say("Check your internet connection."),
+          say(
+            "A VPN, proxy, or strict firewall can block PyPI (pypi.org). Allow access or pause it, then Retry.",
+          ),
+          say("Click Retry below once you're back online."),
         ],
       };
 
     case "requirements_missing":
       return {
-        title: "Some app files are missing",
-        summary:
+        title: say("Some app files are missing"),
+        summary: say(
           "Part of PM's document engine is missing from this install, so it can't be set up.",
+        ),
         steps: [
-          "Reinstall PM from the latest release.",
-          "If it keeps happening, antivirus software may be quarantining files — allow PM, then reinstall.",
+          say("Reinstall PM from the latest release."),
+          say(
+            "If it keeps happening, antivirus software may be quarantining files — allow PM, then reinstall.",
+          ),
         ],
       };
 
     case "packaging_bug":
       return {
-        title: "This is a problem with PM, not your computer",
-        summary:
+        title: say("This is a problem with PM, not your computer"),
+        summary: say(
           "PM's document engine couldn't start because the Python that ships inside PM is incomplete on this install. That's a bug in PM's packaging — not your computer or your setup — so there's nothing for you to fix. Reporting it helps us fix it for everyone.",
+        ),
         steps: [
-          "Click “Report on GitHub” below — it opens a pre-filled report with the version and the technical details already attached. (Nothing from your documents is included.)",
-          "As a workaround, reinstalling the latest version of PM from the releases page usually lays the files down correctly.",
-          "Open Technical details below if you'd like to see exactly what the engine reported.",
+          say(
+            "Click “Report on GitHub” below — it opens a pre-filled report with the version and the technical details already attached. (Nothing from your documents is included.)",
+          ),
+          say(
+            "As a workaround, reinstalling the latest version of PM from the releases page usually lays the files down correctly.",
+          ),
+          say(
+            "Open Technical details below if you'd like to see exactly what the engine reported.",
+          ),
         ],
       };
 
     case "unknown":
     default:
       return {
-        title: "Document engine setup didn't finish",
-        summary: "Setup hit a problem PM couldn't categorize.",
+        title: say("Document engine setup didn't finish"),
+        summary: say("Setup hit a problem PM couldn't categorize."),
         steps: [
-          "Click Retry below.",
-          "If it keeps failing, open Technical details below and include that text when reporting the issue.",
+          say("Click Retry below."),
+          say(
+            "If it keeps failing, open Technical details below and include that text when reporting the issue.",
+          ),
         ],
       };
   }

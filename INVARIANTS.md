@@ -86,10 +86,11 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
-PM, an imported `.md` or `.txt`). A note's document is written from its note
+PM, a meeting PM wrote down once, an imported `.md` or `.txt`). A note's document is written from its note
 (`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file has
 no text here to write (it is changed where it lives, below); the others can only be saved as a new document. A new title goes in the same write as the
-text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
+text; the project is filed after it, as Documents files one. The names a person gives the speakers of a
+meeting above its text (`components/meetings/SpeakerNames.tsx`) go the same way, as a save of the whole text. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
 
 **A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
@@ -109,7 +110,8 @@ model's path and nothing on a mod's side names any of it, and the path calls no 
   only the difference, a text file keeps its encoding and line ends.
 - What would lose formatting is said before anything is written, and what can't be carried over at all is
   refused. After a save the file is read again, and the page takes over what is really there.
-- An account is asked for the permission to write on the first Edit, never at sign-in. The permission
+- An account is asked for the permission to write on the first Edit, or when the person links everything
+  at once (I-22), never by linking its files alone. The permission
   isn't enough: the person's own yes is kept beside it (`document_editing_allowed`) and goes when the
   account goes.
 
@@ -986,8 +988,16 @@ Calendar tab moves it back as a drop, or asks its own delete question for a new 
 time by then is left as it is, with no way round, and the row is marked undone only once the calendar's change
 has landed. `changes.rs` refuses such a change from anywhere else: suggested, revised, or by a connected app.
 
+**Everything at once.** A person can choose to link an account's calendar, contacts, files and mail with
+one page at Google or Microsoft, and that choice, which says so where it is pressed, is their yes for each
+of them: editing, sending and filing are on afterwards (`commands/everything.rs`). It widens nothing else.
+Each service keeps a token of its own that renews with its own permissions only (`one_sign_in.rs`), every
+write still takes the one path and the checks its own rule names (this one, I-40, I-43, I-47), and what
+waited to be sent to Google Contacts from before stays held. No model, mod or app can start it.
+
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
-Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
+Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing", or everything at
+once, asks for
 `Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
 that permission. The rules a write follows (a fresh copy first, a version compared before it is sent,
 who is emailed, what Undo may put back) are written once, against Google's event shape;
@@ -1116,8 +1126,8 @@ Rust tests (`keys.rs`, `api/table.rs`), not repeated here.
 ### I-26 · Every PM window is built through `mods::build_window` — **Held**
 
 The main window (`tauri.conf.json` says `"create": false`, and `setup()` builds it through
-`mods::build_main_window`), the briefing panel (`tray.rs`) and the pop-out Calendar (`popout.rs`) are
-each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
+`mods::build_main_window`), the briefing panel (`tray.rs`), the pop-out Calendar (`popout.rs`) and
+the pill of a meeting's recording (`pill.rs`) are each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
 (`src-tauri/src/mods/mod.rs`). It adds the navigation guard, the download refusal, the top-frame and
 WebRTC init scripts, WebView2's browser args (which point at PM's sinkhole proxy, or at a dead port
 when the sinkhole couldn't be bound), on Windows PM's one WebView2 environment (which carries those
@@ -1746,7 +1756,7 @@ build offers the section only on an operating system whose live test passed
 ### I-40 · Contact writes to a linked account have one path per provider, and nothing on a model path reaches it — **Enforced**
 
 **Per provider, one path each.** Google's is the next paragraph, Apple's the one after it, and what they
-share follows: both are off until the user turns sending on for the account, both send only what the
+share follows: both are off until the user turns sending, or everything at once (I-22), on for the account, both send only what the
 outbound pass finds marked, and one fence holds them.
 
 PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
@@ -2162,7 +2172,7 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
-  worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
+  worst it can do is stand on the wrong project's page. It still waits to be reviewed, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
 - **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
   and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
@@ -2182,7 +2192,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 
 - **Reading changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
-  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
+  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM, or marked read there, is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
   sync's tests talk to panics on anything that isn't reading.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
@@ -2239,7 +2249,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   whoever wasn't on the mail it answers. What was shown has a seal (`outbox::Look`), and `outbox::claim`
   refuses a mail that isn't the one with that seal. No setting skips this. `commands/mail_send.rs` alone calls
   `mail/send.rs`, which alone hands a mail over; no sync, schedule, model, mod or connected app does either.
-- **Sending is turned on for each account**, when the person first wants to send and never when they link it.
+- **Sending is turned on for each account** by the person: when they first want to send, or when they choose
+  to turn everything on (I-22). Linking the mail alone never does.
   They can take it back in Settings. A provider that refuses turns it off.
 - **No mail goes twice, and none goes later.** One step takes a draft to send it, and only one press can win.
   If it surely didn't go it is a draft again and says why. If nobody can know, since the line went dead or PM
@@ -2371,7 +2382,10 @@ model read mail for anything else (the daily plan) changes this entry on purpose
 - **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
   tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
   (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
-  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. What
+  instead (`tray.rs`). Who wants one gets a pill above the other windows too, with the time, a wave that moves
+  when PM hears something, and Stop, and the last words if they ask for them (`pill.rs`, `PillRoot.tsx`). It is
+  one more sign and never the only one: hiding it changes nothing about the recording, and the sign in the title
+  bar stays. It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. What
   the computer plays counts too: a video, or anything else with speech in it, is somebody speaking, and Stop is
   what ends that. Sound without words, such as music that was left playing, ends it as well, but only when for
   those 15 minutes the microphone alone heard nobody and no words came although PM had listened to all there was.
@@ -2386,6 +2400,14 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   is missing there. The page says whether PM hears any, and what to do while it hears none
   (`speech/system_sound.rs`). It goes into the same sound as the microphone's and is kept or deleted with it.
   `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same test. No text box and no mod gets it.
+- **PM tells voices apart, and knows nobody by theirs.** A meeting's document has "You" and "Others", or Speaker 1,
+  Speaker 2 and so on, when the switch beside Record is on. During a call that is only which side was louder. For the
+  rest a model listens to the whole recording once more after it ended, always on this computer, also when a company
+  wrote the words down (`speech/speakers.rs`, `sidecar/pm_speakers.py`, in the document engine's sandbox). What it
+  makes of a voice stays in that engine's memory and goes when the meeting is written down: PM keeps no voice, no
+  number for one, and can't tell that two meetings had the same person. A name is in the document only when the
+  person saved it there. PM offers those on the calendar event and what was said ("I'm Sam"), works that out on the
+  page without any model, and shows why (`lib/speakers.ts`, `people/at_meeting.rs`).
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2395,10 +2417,11 @@ the program that has it.
 
 **Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/tidy.rs`, `speech/cloud.rs`, `speech/line.rs`,
 `openai_speech.rs`, `elevenlabs_speech.rs`,
-`speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
+`speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
+`people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
-Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
-the same pull request.
+Whatever comes to listen for another reason, sends sound to another service, or keeps anything about a voice,
+changes this entry on purpose, in the same pull request.
 
 ---
 

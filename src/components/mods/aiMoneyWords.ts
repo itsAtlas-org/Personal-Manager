@@ -19,9 +19,10 @@ import { inOllamaCloud, localModelWords } from "../../lib/ollamaCloud";
 import type { AiOwnKey, AiPromptInfo } from "../../lib/modsTypes";
 import { MAX_AI_CAP_USD } from "../../lib/modsTypes";
 import { formatUsd } from "./aiCap";
+import { say, sayList } from "../../kit/lib/words";
 
 /** Where the person sets the Background models. */
-const WHERE = "Settings → AI & Models";
+const WHERE = say("Settings → AI & Models");
 
 const nameOf = (provider: DirectProviderId): string => DIRECT_PROVIDERS[provider].name;
 
@@ -31,43 +32,53 @@ function ownModels(info: AiPromptInfo, key: AiOwnKey): string {
   const local = info.localModel;
   const now =
     info.route === "local-then-cloud"
-      ? ` It tries ${localModelWords([local])} ${local} first.`
+      ? ` ${say("It tries {localModelWords} {local} first.", { localModelWords: localModelWords([local]), local })}`
       : info.route === "cloud-for-power"
-        ? ` You are on battery, so right now it uses only your ${name} key.`
+        ? ` ${say("You are on battery, so right now it uses only your {name} key.", { name })}`
         : "";
-  return `It uses your Background model (${WHERE}): ${info.cloudModels[0]}, on your own ${name} key.${now} PM asks you again before this mod uses another company's key.`;
+  return say(
+    "It uses your Background model ({where}): {x}, on your own {name} key.{now} PM asks you again before this mod uses another company's key.",
+    { where: WHERE, x: info.cloudModels[0], name, now },
+  );
 }
 
 /** Where the text goes on the person's own key, and what that company keeps. */
 function ownSends(info: AiPromptInfo, key: AiOwnKey): string {
   const { company, retention } = DIRECT_PROVIDERS[key.provider];
-  const what =
-    info.route === "local-then-cloud" ? "If your local model can't answer, what" : "What";
+
   const kept = key.terms === "free" ? retention.free : retention.paid;
   const shared =
     key.terms === "shared"
-      ? " You told PM your OpenAI project shares data, so OpenAI may train on it."
+      ? ` ${say("You told PM your OpenAI project shares data, so OpenAI may train on it.")}`
       : "";
   const ollama = inOllamaCloud(info.localModel)
-    ? " Your local model runs in Ollama's cloud, and what that keeps is up to Ollama."
+    ? ` ${say("Your local model runs in Ollama's cloud, and what that keeps is up to Ollama.")}`
     : "";
-  return `${what} the mod writes for the model goes to ${company} on your own key, under ${company}'s terms, not the zero data retention PM asks for on OpenRouter. It can include anything of yours this mod is allowed to read. ${kept}${shared}${ollama}`;
+  const goes =
+    info.route === "local-then-cloud"
+      ? say(
+          "If your local model can't answer, what the mod writes for the model goes to {company} on your own key, under {company}'s terms, not the zero data retention PM asks for on OpenRouter.",
+          { company },
+        )
+      : say(
+          "What the mod writes for the model goes to {company} on your own key, under {company}'s terms, not the zero data retention PM asks for on OpenRouter.",
+          { company },
+        );
+  return `${goes} ${say("It can include anything of yours this mod is allowed to read.")} ${kept}${shared}${ollama}`;
 }
 
 /** "A", "A and B", "A, B and C". */
-function list(items: string[]): string {
-  if (items.length < 2) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
+const list = (items: string[]): string => sayList(items);
 
 export const MONEY_PROMPT_WORDS = {
   /** What the prompt says while it asks PM about the route. */
-  checking: () => "Checking which AI model this would use…",
+  checking: () => say("Checking which AI model this would use…"),
 
   /** The route could not be read; Allow stays off. */
-  failed: () => "PM couldn't check which AI model this would use, so it can't ask about money.",
+  failed: () =>
+    say("PM couldn't check which AI model this would use, so it can't ask about money."),
 
-  intro: () => "This mod wants to ask an AI model to do things for it.",
+  intro: () => say("This mod wants to ask an AI model to do things for it."),
 
   /** Which models the mod's request may go to: the whole Background list, by the facts. */
   models: (info: AiPromptInfo): string => {
@@ -76,22 +87,33 @@ export const MONEY_PROMPT_WORDS = {
     const mine = localModelWords([local]);
     const names = [...cloud, ...(local ? [`${mine} ${local}`] : [])];
     if (info.route === "none" || names.length === 0) {
-      return `PM has no Background model a mod can use, so its requests fail until you set one up in ${WHERE}.`;
+      return say(
+        "PM has no Background model a mod can use, so its requests fail until you set one up in {where}.",
+        { where: WHERE },
+      );
     }
     if (info.ownKey) return ownModels(info, info.ownKey);
     const many = names.length > 1;
     const head = many
-      ? `It uses your Background models (${WHERE})${local && !inOllamaCloud(local) ? ", local ones included" : ""}: ${list(names)}.`
-      : `It uses your Background model (${WHERE}): ${names[0]}.`;
+      ? local && !inOllamaCloud(local)
+        ? say("It uses your Background models ({where}), local ones included: {names}.", {
+            where: WHERE,
+            names: list(names),
+          })
+        : say("It uses your Background models ({where}): {names}.", {
+            where: WHERE,
+            names: list(names),
+          })
+      : say("It uses your Background model ({where}): {x}.", { where: WHERE, x: names[0] });
     const change = many
-      ? "If you change them, it uses the new ones."
-      : "If you change it, it uses the new one.";
+      ? say("If you change them, it uses the new ones.")
+      : say("If you change it, it uses the new one.");
     // What applies now, when it differs from the list.
     const now =
       info.route === "local-then-cloud"
-        ? ` It tries ${mine} first.`
+        ? ` ${say("It tries {mine} first.", { mine })}`
         : info.route === "cloud-for-power"
-          ? " You are on battery, so right now it uses only the cloud ones."
+          ? ` ${say("You are on battery, so right now it uses only the cloud ones.")}`
           : "";
     return `${head}${now} ${change}`;
   },
@@ -100,52 +122,75 @@ export const MONEY_PROMPT_WORDS = {
   sends: (info?: AiPromptInfo): string => {
     if (info?.ownKey) return ownSends(info, info.ownKey);
     return inOllamaCloud(info?.localModel)
-      ? "PM sends the text the mod writes to that model and nothing else of yours. It uses only providers that keep nothing, except Ollama's cloud: what that keeps is up to Ollama."
-      : "PM sends the text the mod writes to that model and nothing else of yours, and sends it only to providers that keep nothing.";
+      ? say(
+          "PM sends the text the mod writes to that model and nothing else of yours. It uses only providers that keep nothing, except Ollama's cloud: what that keeps is up to Ollama.",
+        )
+      : say(
+          "PM sends the text the mod writes to that model and nothing else of yours, and sends it only to providers that keep nothing.",
+        );
   },
 
   /** What it costs, by the facts. */
   cost: (info: AiPromptInfo): string => {
     // No route: nothing to say a price of, and a model on this computer is not what it would use.
     if (info.route === "none")
-      return "PM asks for a monthly limit before it first costs real money.";
+      return say("PM asks for a monthly limit before it first costs real money.");
     if (info.unpriced)
-      return "PM can't tell what this costs, so the mod's requests will be refused.";
+      return say("PM can't tell what this costs, so the mod's requests will be refused.");
     if (info.ownKey?.countsNothing)
-      return "PM counts nothing for an answer on a free Gemini key. It holds the listed price against the limit while a request runs, and keeps it if the request fails in a way that may have cost money.";
+      return say(
+        "PM counts nothing for an answer on a free Gemini key. It holds the listed price against the limit while a request runs, and keeps it if the request fails in a way that may have cost money.",
+      );
     if (info.ownKey)
-      return `It can cost real money, which ${DIRECT_PROVIDERS[info.ownKey.provider].company} bills to you.`;
-    if (info.paid) return "It can cost real money.";
+      return say("It can cost real money, which {company} bills to you.", {
+        company: DIRECT_PROVIDERS[info.ownKey.provider].company,
+      });
+    if (info.paid) return say("It can cost real money.");
     return inOllamaCloud(info.localModel)
-      ? "PM counts no cost for a model in Ollama's cloud."
-      : "A local model costs nothing.";
+      ? say("PM counts no cost for a model in Ollama's cloud.")
+      : say("A local model costs nothing.");
   },
 
   /** The standing line of `ai` for a mod that needs no first-use question (first party): the
    *  table lets it ask, and the money question comes when a request would cost money. */
   standingAuto: () =>
-    "It can use a local model for free. Before it first costs real money, PM asks you for a monthly limit, and before it first uses your own key, PM asks you by name.",
+    say(
+      "It can use a local model for free. Before it first costs real money, PM asks you for a monthly limit, and before it first uses your own key, PM asks you by name.",
+    ),
 
   /** Said in place of the limit field when the mod already has a limit. */
   limit: (capUsd: number) =>
-    `It counts against the monthly limit you set for this mod: $${formatUsd(capUsd)}.`,
+    say("It counts against the monthly limit you set for this mod: ${capUsd}.", {
+      capUsd: formatUsd(capUsd),
+    }),
 
   /** The line above the permission, when the mod may already use AI and only the key is asked. */
   ownLead: (provider: DirectProviderId) =>
-    `This would use your own ${nameOf(provider)} key. The mod is asking to:`,
+    say("This would use your own {provider} key. The mod is asking to:", {
+      provider: nameOf(provider),
+    }),
 
   /** What No does then. On battery there is no local model to fall back to. */
   ownNo: (info: AiPromptInfo, provider: DirectProviderId) =>
     info.route === "cloud-for-power"
-      ? `No keeps this mod off your ${nameOf(provider)} key. While you are on battery it then gets no AI.`
-      : `No keeps this mod off your ${nameOf(provider)} key and changes nothing else.`,
+      ? say(
+          "No keeps this mod off your {provider} key. While you are on battery it then gets no AI.",
+          { provider: nameOf(provider) },
+        )
+      : say("No keeps this mod off your {provider} key and changes nothing else.", {
+          provider: nameOf(provider),
+        }),
 
   /** The Mods tab's line for an answer, beside its button. */
   ownSaid: (provider: DirectProviderId, yes: boolean) =>
-    `Your ${nameOf(provider)} key: you said ${yes ? "yes" : "no"}.`,
+    yes
+      ? say("Your {provider} key: you said yes.", { provider: nameOf(provider) })
+      : say("Your {provider} key: you said no.", { provider: nameOf(provider) }),
 
-  capLabel: () => "Monthly limit",
-  capHelp: () => "You can change it any time in the Mods tab.",
+  capLabel: () => say("Monthly limit"),
+  capHelp: () => say("You can change it any time in the Mods tab."),
   capInvalid: () =>
-    `Type an amount from 0 to ${MAX_AI_CAP_USD.toLocaleString("en-US")}, like 1.00.`,
+    say("Type an amount from 0 to {maxaicapusd}, like 1.00.", {
+      maxaicapusd: new Intl.NumberFormat("en-US").format(MAX_AI_CAP_USD),
+    }),
 } as const;

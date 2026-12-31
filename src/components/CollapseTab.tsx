@@ -6,6 +6,8 @@
 // panel at its minimum width. Shared so the left sidebar and the project focus aside look and behave
 // identically.
 
+import { say } from "../kit/lib/words";
+
 interface Props {
   /** Which window edge the collapsed panel was docked to. */
   side: "left" | "right";
@@ -19,8 +21,8 @@ export function CollapseTab({ side, onExpand }: Props) {
       type="button"
       onClick={onExpand}
       data-help="panel-reopen"
-      title="Show panel"
-      aria-label="Show panel"
+      title={say("Show panel")}
+      aria-label={say("Show panel")}
       className={`flex h-full w-5 min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center bg-panel text-ink3 transition-colors hover:bg-surface hover:text-ink ${
         side === "left" ? "border-r border-border" : "border-l border-border"
       }`}

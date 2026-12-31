@@ -290,6 +290,7 @@ fn the_tab_lists_them_and_counts_them() {
             scope,
             words: String::new(),
             unread_only: false,
+            stacked: false,
             after: None,
         };
         store::list(&b.conn, &wanted)

@@ -4,15 +4,14 @@
 // What the assistant used for a mail it wrote (#1498), in words, as pure functions. What it may look at is
 // decided in Rust (assistant/letters.rs); this only says it.
 
-import { formatDateOnly } from "./format";
+import { formatDateOnly, weekdayName } from "./format";
 import type { MailWritten, MailWrittenFrom } from "./types";
+import { say } from "../kit/lib/words";
 
 /** "Thursday 31-12-2026": the name of the day too, so that a wrong date is easy to spot. */
 export function dayWords(day: string): string {
-  const at = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(at.getTime())) return day;
-  const name = at.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
-  return `${name} ${formatDateOnly(day)}`;
+  const at = new Date(`${day}T12:00:00`);
+  return Number.isNaN(at.getTime()) ? day : `${weekdayName(at)} ${formatDateOnly(day)}`;
 }
 
 /** A detail as the assistant got it, said to the person. That the mail goes to them they know. */
@@ -20,15 +19,20 @@ const toTheReader = (detail: string) =>
   detail === "the mail goes to them"
     ? ""
     : detail === "this is the user"
-      ? "you"
-      : detail.replace(/^the user's /, "your ");
+      ? say("you")
+      : detail.startsWith("the user's ")
+        ? say("your {x}", { x: detail.slice("the user's ".length) })
+        : detail;
 
 /** One line for each thing PM looked up: what it is, and what stands there. */
 export function usedWords(one: MailWrittenFrom): { what: string; says: string } {
   switch (one.what) {
     case "mails":
       return {
-        what: one.count === 1 ? "The mail before it" : `The ${one.count} mails before it`,
+        what:
+          one.count === 1
+            ? say("The mail before it")
+            : say("The {count} mails before it", { count: one.count }),
         says: "",
       };
     case "person":
@@ -38,7 +42,7 @@ export function usedWords(one: MailWrittenFrom): { what: string; says: string } 
         what: dayWords(one.day),
         says:
           one.events.length === 0
-            ? "nothing on your calendar"
+            ? say("nothing on your calendar")
             : one.events.map((e) => `${e.when} ${e.title}`).join(", "),
       };
   }
@@ -47,10 +51,10 @@ export function usedWords(one: MailWrittenFrom): { what: string; says: string } 
 /** Who saw it: a day the assistant wasn't given is there for the person to check. */
 export const seenWords = (one: MailWrittenFrom) =>
   one.what === "day" && !one.given
-    ? "only you see this"
+    ? say("only you see this")
     : one.used
-      ? "used"
-      : "the assistant saw this";
+      ? say("used")
+      : say("the assistant saw this");
 
 /** What in the text nobody gave, as long as it stands there. */
 export const stillUnsaid = (written: MailWritten, text: string) =>

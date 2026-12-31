@@ -30,6 +30,7 @@ import { pinboardMoveDismiss, pinboardUseOldBoard } from "../../lib/ipc";
 import { failureText } from "../../lib/modsTypes";
 import { usePinboardMove } from "../../lib/usePinboardMove";
 import { Button, Callout } from "../ui";
+import { say } from "../../kit/lib/words";
 
 type Busy = "use" | "keep" | "ok" | null;
 
@@ -48,7 +49,7 @@ export function PinboardMoveStrips() {
       await act();
     } catch (e) {
       setProblem(
-        failureText(e, "PM couldn't change anything just now. Both boards are still safe."),
+        failureText(e, say("PM couldn't change anything just now. Both boards are still safe.")),
       );
     } finally {
       setBusy(null);
@@ -62,9 +63,12 @@ export function PinboardMoveStrips() {
         <Callout tone="warning" size="md" live variant="strip">
           <p className="break-words">
             {state.refused === "tooBig"
-              ? "PM couldn't move your Pinboard into its mod yet, because the board is bigger than a mod can save (1 MiB). "
-              : "PM couldn't move your Pinboard into its mod yet, because the saved board couldn't be read as it is. "}
-            Your board is safe in PM&apos;s store, and nothing was changed.
+              ? say(
+                  "PM couldn't move your Pinboard into its mod yet, because the board is bigger than a mod can save (1 MiB). Your board is safe in PM's store, and nothing was changed.",
+                )
+              : say(
+                  "PM couldn't move your Pinboard into its mod yet, because the saved board couldn't be read as it is. Your board is safe in PM's store, and nothing was changed.",
+                )}
           </p>
         </Callout>
       )}
@@ -72,14 +76,12 @@ export function PinboardMoveStrips() {
         <Callout tone="warning" size="md" live variant="strip">
           <div className="space-y-2">
             <p className="break-words">
-              You have a Pinboard in the mod and an older one in PM&apos;s store.
+              {say("You have a Pinboard in the mod and an older one in PM's store.")}
             </p>
             <p className="break-words text-xs">
-              &ldquo;Use my old board&rdquo; first saves the mod&apos;s board as &ldquo;board before
-              move&rdquo;, then puts your old board in its place. &ldquo;Keep this one&rdquo; keeps
-              the mod&apos;s board. Nothing is deleted either way, and the old board stays in
-              PM&apos;s store as it was when this notice came up: a project renamed or merged since
-              then is not renamed on it.
+              {say(
+                "“Use my old board” first saves the mod's board as “board before move”, then puts your old board in its place. “Keep this one” keeps the mod's board. Nothing is deleted either way, and the old board stays in PM's store as it was when this notice came up: a project renamed or merged since then is not renamed on it.",
+              )}
             </p>
             {problem && <p className="break-words text-xs">{problem}</p>}
             <div className="flex flex-wrap gap-2">
@@ -89,7 +91,7 @@ export function PinboardMoveStrips() {
                 disabled={busy !== null}
                 onClick={() => void answer("use", pinboardUseOldBoard)}
               >
-                {busy === "use" ? "Switching..." : "Use my old board"}
+                {busy === "use" ? say("Switching...") : say("Use my old board")}
               </Button>
               <Button
                 variant="secondary"
@@ -97,7 +99,7 @@ export function PinboardMoveStrips() {
                 disabled={busy !== null}
                 onClick={() => void answer("keep", () => pinboardMoveDismiss("conflict"))}
               >
-                Keep this one
+                {say("Keep this one")}
               </Button>
             </div>
           </div>
@@ -107,9 +109,9 @@ export function PinboardMoveStrips() {
         <Callout tone="info" size="md" live variant="strip">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 break-words">
-              Your Pinboard moved into its mod. A few characters in it couldn&apos;t be stored as
-              they were, so they were replaced with a plain replacement mark. Your old board in
-              PM&apos;s store is unchanged.
+              {say(
+                "Your Pinboard moved into its mod. A few characters in it couldn't be stored as they were, so they were replaced with a plain replacement mark. Your old board in PM's store is unchanged.",
+              )}
             </p>
             <Button
               variant="tertiary"
@@ -118,7 +120,7 @@ export function PinboardMoveStrips() {
               disabled={busy !== null}
               onClick={() => void answer("ok", () => pinboardMoveDismiss("repaired"))}
             >
-              OK
+              {say("OK")}
             </Button>
           </div>
         </Callout>
@@ -127,8 +129,9 @@ export function PinboardMoveStrips() {
         <Callout tone="info" size="md" live variant="strip">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 break-words">
-              PM restored your Pinboard as it was when it moved into a mod. Backups without mod data
-              don&apos;t hold later edits.
+              {say(
+                "PM restored your Pinboard as it was when it moved into a mod. Backups without mod data don't hold later edits.",
+              )}
             </p>
             <Button
               variant="tertiary"
@@ -137,7 +140,7 @@ export function PinboardMoveStrips() {
               disabled={busy !== null}
               onClick={() => void answer("ok", () => pinboardMoveDismiss("restored"))}
             >
-              OK
+              {say("OK")}
             </Button>
           </div>
         </Callout>

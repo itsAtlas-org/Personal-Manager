@@ -34,6 +34,7 @@ import { AssistantWatching } from "./AssistantWatching";
 import { ChatsMaySee } from "./ChatsMaySee";
 import { DailyPlan } from "./DailyPlan";
 import { SOURCES, SourceIcon } from "./sources";
+import { say } from "../../kit/lib/words";
 
 export function AssistantSettings({
   onOpenModels,
@@ -86,16 +87,16 @@ export function AssistantSettings({
         <SectionLabel
           id="assistant-may"
           explain={
-            <Explain title="What is the assistant?">
+            <Explain title={say("What is the assistant?")}>
               <p>
-                It looks over everything in PM at once and plans your day, and it can change things
-                for you, once you say yes. You talk to it in the box on Focus. It is still being
-                built: this page shows you exactly what it reads and what it changed.
+                {say(
+                  "It looks over everything in PM at once and plans your day, and it can change things for you, once you say yes. You talk to it in the box on Focus. It is still being built: this page shows you exactly what it reads and what it changed.",
+                )}
               </p>
             </Explain>
           }
         >
-          What it may do
+          {say("What it may do")}
         </SectionLabel>
         <AssistantSwitches
           switches={switches}
@@ -128,7 +129,9 @@ function WouldRead() {
       aria-labelledby="assistant-would-read"
       className="@container"
     >
-      <SectionLabel id="assistant-would-read">What the assistant reads once it is on</SectionLabel>
+      <SectionLabel id="assistant-would-read">
+        {say("What the assistant reads once it is on")}
+      </SectionLabel>
       <ul className="mt-3 grid gap-x-6 gap-y-2.5 text-sm text-ink2 @[30rem]:grid-cols-2 @[48rem]:grid-cols-3">
         {Object.entries(SOURCES).map(([kind, { label, d }]) => (
           <li key={kind} className="flex items-center gap-2.5">

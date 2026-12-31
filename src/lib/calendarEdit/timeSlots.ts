@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Times of day as the calendar's pickers offer them. Lifted out of RangeControl (the Work/Day hours
-// editor) so the event editor's TimeField shares the vocabulary: 24h `HH:MM`, locale-independent,
-// picked from a list rather than typed (WebKitGTK has no `type="time"` widget; see RangeControl).
+// editor) so the event editor's TimeField shares the vocabulary: 24h `HH:MM`, whatever clock they are shown
+// on (`formatHM`), picked from a list rather than typed (WebKitGTK has no `type="time"` widget; see RangeControl).
+
+import { say, sayCount } from "../../kit/lib/words";
 
 /** Decimal hour → "HH:MM". 24 renders as "24:00" — end-of-day, which a time input can't express. */
 export function hoursToHM(h: number): string {
@@ -34,14 +36,17 @@ export function isHM(value: string): boolean {
  *  ("1 hr 10 mins"). Real elapsed time, so a night the clocks change reads true. */
 export function durationLabel(ms: number): string {
   const mins = Math.round(ms / 60_000);
-  if (mins < 60) return `${mins} ${mins === 1 ? "min" : "mins"}`;
+  if (mins < 60) return sayCount(mins, "{n} min", "{n} mins");
   if (mins % 15 === 0) {
     const hrs = mins / 60;
-    return `${hrs} ${hrs === 1 ? "hr" : "hrs"}`;
+    return sayCount(hrs, "{n} hr", "{n} hrs");
   }
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return `${h} ${h === 1 ? "hr" : "hrs"} ${m} ${m === 1 ? "min" : "mins"}`;
+  return say("{hours} {minutes}", {
+    hours: sayCount(h, "{n} hr", "{n} hrs"),
+    minutes: sayCount(m, "{n} min", "{n} mins"),
+  });
 }
 
 /** The editor's time choices with `value` and `held` (the time Google holds) among them: an event at

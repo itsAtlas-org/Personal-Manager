@@ -6,24 +6,25 @@
 // never writes one.
 
 import type { PlacePrecision } from "./types";
+import { say } from "../kit/lib/words";
 
 /** Said wherever a stored pin from OpenStreetMap is shown (the licence asks for it). */
 export const OSM_CREDIT = "© OpenStreetMap contributors";
 
 /** What each precision is called in "Pinned to the building". */
 const PRECISION_WORDS: Record<PlacePrecision, string> = {
-  building: "the building",
-  street: "the street",
-  postcode: "the postcode area",
-  city: "the town",
-  region: "the region",
-  country: "the country",
+  building: say("the building"),
+  street: say("the street"),
+  postcode: say("the postcode area"),
+  city: say("the town"),
+  region: say("the region"),
+  country: say("the country"),
 };
 
 /** The record's pin line: "Pinned to the town". */
 export function pinLine(place: { precision: PlacePrecision }): string {
   const words = PRECISION_WORDS[place.precision];
-  return words ? `Pinned to ${words}` : "Pinned";
+  return words ? say("Pinned to {words}", { words }) : say("Pinned");
 }
 
 /** A free-text address with its flat: the flat as a line of its own after the first line. A blank

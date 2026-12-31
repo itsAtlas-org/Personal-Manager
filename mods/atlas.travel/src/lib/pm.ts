@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The Travel page's door to PM: the calls it makes, each over the bridge (src/kit/host.ts). The frame
+// has no network and no `localStorage` of its own; this file and the page's start-up (frame/) are the
+// only places that know that.
+//
+// What PM answers is read defensively: a reply that is not the shape the call documents says so
+// (`PmAnswerError`) instead of being used. What PM refuses comes out as a `PmError` whose text is PM's
+// own sentence, ready to be shown.
+
+import { ModCallError, type ModHost } from "../../../../src/kit/host";
+import type { Entry } from "../trips/calendar";
+import { say } from "../../../../src/kit/lib/words";
+
+/** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
+export class PmError extends Error {
+  /** PM's stable code, or null when the call never reached PM. */
+  readonly code: string | null;
+
+  constructor(message: string, code: string | null = null) {
+    super(message);
+    this.name = "PmError";
+    this.code = code;
+  }
+}
+
+/** PM answered, but not in the shape the call documents. */
+export class PmAnswerError extends PmError {
+  constructor(call: string) {
+    super(say("PM's answer to {call} wasn't what Travel expected.", { call }));
+    this.name = "PmAnswerError";
+  }
+}
+
+/** The code the page acts on (pm.test.ts pins it to the Rust one). Every other refusal is only shown, in
+ *  PM's words. */
+export const STALE_REVISION = "MOD-4001";
+
+let current: ModHost | null = null;
+
+/** The revision each key was last read or written at: a write names it, and PM refuses one made over
+ *  a value that changed since. A key never read has none, and is never written. */
+const revisions = new Map<string, number>();
+
+/** Connect the page to PM (the frame's start-up) or, with null, let go. */
+export function connectPm(host: ModHost | null): void {
+  current = host;
+  revisions.clear();
+}
+
+async function call(method: string, args: unknown): Promise<unknown> {
+  if (!current) throw new PmError(say("Travel isn't connected to PM."));
+  try {
+    return await current.call(method, args);
+  } catch (error) {
+    if (error instanceof ModCallError) throw new PmError(error.message, error.code);
+    throw new PmError(error instanceof Error ? error.message : say("PM didn't answer."));
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isWhole = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** What the key holds, or null for nothing stored. */
+export async function getStored(key: string): Promise<unknown> {
+  const reply = await call("storage.get", { key });
+  if (!isRecord(reply) || !isWhole(reply.revision) || !("value" in reply)) {
+    throw new PmAnswerError("storage.get");
+  }
+  revisions.set(key, reply.revision);
+  return reply.value;
+}
+
+/** Store `value` over the revision the key was read at. A stale write is refused (`STALE_REVISION`) and
+ *  nothing is overwritten: read the key again first. */
+export async function setStored(key: string, value: unknown): Promise<void> {
+  const expectedRevision = revisions.get(key);
+  if (expectedRevision === undefined) {
+    throw new PmError(say("That was never read, so it won't be saved over."));
+  }
+  const reply = await call("storage.set", { key, value, expectedRevision });
+  if (!isRecord(reply) || !isWhole(reply.revision)) throw new PmAnswerError("storage.set");
+  revisions.set(key, reply.revision);
+}
+
+/** Put these dates on PM's Calendar, in place of the ones sent before. */
+export async function setCalendar(entries: readonly Entry[]): Promise<void> {
+  const reply = await call("calendar.overlay.set", { entries });
+  if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("calendar.overlay.set");
+}

@@ -27,6 +27,7 @@ use super::focus;
 use super::question::{fold, Question, Span};
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
+use crate::lang;
 use crate::openrouter::ChatMessage;
 use crate::retrieval::sanitize_source_field;
 use crate::{clock, db, tasks};
@@ -179,8 +180,7 @@ fn with_weekday(day: NaiveDate) -> String {
 
 /// The question is about what is due, and work that is only planned then is no answer to it.
 fn is_of_due(question: &str) -> bool {
-    fold(question)
-        .split(|c: char| !c.is_alphanumeric())
+    lang::words(&lang::in_english(&fold(question)))
         .any(|w| matches!(w, "due" | "deadline" | "deadlines" | "overdue"))
 }
 
@@ -570,7 +570,8 @@ Most lines start with an id in brackets, like [T1]. Name such a thing in words a
 as written. Never make one up.\n\
 Say only what the lines say. PM picked what seemed to fit, so it is not all there is: \"3 more left out\" means \
 that there are three more. Only what stands under Calendar is an event: a task or a milestone is due or planned \
-on a day, so say that of it. Where PM counts nothing for a day, say that nothing is on then. If the answer isn't \
+on a day, so say that of it. Asked what a day holds, name each \
+thing PM counts for it, never the numbers alone. Where PM counts nothing for a day, say that nothing is on then. If the answer isn't \
 there, say that you didn't find it in what you may tell this app, and don't guess. If it would need something the \
 user hasn't let this app be told of, say which.\n\
 You can't look anything up on the web, and you can't add, change or delete anything, so never write as if you \

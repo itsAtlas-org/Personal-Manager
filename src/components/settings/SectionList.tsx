@@ -7,6 +7,7 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import { RESET_SECTION, sectionsFor, type SettingsSectionDef, type SettingsTab } from "./registry";
 import { sectionIcon } from "./sectionIcons";
+import { say } from "../../kit/lib/words";
 
 /** Which of a page's sections are there now, in order. Some come and go with what is set up (a developer's
  *  tools, what a slow read brings), and one that isn't drawn can't be opened. */
@@ -48,7 +49,7 @@ export function SectionList({
   onPick: (id: string) => void;
 }) {
   return (
-    <nav aria-label={`${title}: sections`}>
+    <nav aria-label={say("{title}: sections", { title })}>
       <ul className="flex flex-col gap-1.5">
         {sections.map((s) => (
           <li key={s.id}>

@@ -22,6 +22,7 @@ import { readConnectorGrouping, type ConnectorGrouping } from "./connectorGroupi
 import { HELP } from "./help";
 import { CORE_NAV, readNavPlacement, resolveNav, type CoreView } from "./nav";
 import type { PmGuide, PmGuidePart } from "./types";
+import { say } from "../kit/lib/words";
 
 /** `tab/<view>`, `settings/<page>` or `settings/<page>/<section>`: what a link to a part of PM opens. */
 export type PlaceId = string;
@@ -34,7 +35,9 @@ export function readPlace(id: PlaceId): Place | null {
   const [kind, first, section, ...more] = id.split("/");
   if (more.length > 0) return null;
   if (kind === "tab") {
-    const entry = section === undefined ? CORE_NAV.find((e) => e.id === first) : undefined;
+    // Review was a tab until it became a view of Documents; an older answer may still link to it.
+    const view = first === "review" ? "documents" : first;
+    const entry = section === undefined ? CORE_NAV.find((e) => e.id === view) : undefined;
     return entry ? { kind, view: entry.id as CoreView } : null;
   }
   const page = kind === "settings" ? SETTINGS_TABS.find((t) => t.id === first) : undefined;
@@ -49,10 +52,11 @@ export function readPlace(id: PlaceId): Place | null {
 export function wayTo(id: PlaceId): string | null {
   const place = readPlace(id);
   if (!place) return null;
-  if (place.kind === "tab") return `${CORE_NAV.find((e) => e.id === place.view)?.label} tab`;
+  if (place.kind === "tab")
+    return say("{label} tab", { label: CORE_NAV.find((e) => e.id === place.view)?.label });
   const page = SETTINGS_TABS.find((t) => t.id === place.tab);
   const section = page?.sections.find((s) => s.id === place.section);
-  return ["Settings", page?.label, section?.label].filter(Boolean).join(" → ");
+  return [say("Settings"), page?.label, section?.label].filter(Boolean).join(" → ");
 }
 
 const connector = (anchor: string) => `settings/connectors/${anchor}`;
@@ -76,6 +80,7 @@ const BY_KIND: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-icloud-drive", connector(CONNECTOR_ANCHORS.files)],
   ["settings-local-", connector(CONNECTOR_ANCHORS.files)],
   ["connectors-google-", connector(CONNECTOR_ANCHORS.signIns)],
+  ["connectors-everything", connector(CONNECTOR_ANCHORS.signIns)],
   ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.signIns)],
   ["connectors-ics", connector(CONNECTOR_ANCHORS.calendars)],
 ];
@@ -99,13 +104,15 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["people-", "tab/people"],
   ["documents-", "tab/documents"],
   ["document-", "tab/documents"],
-  ["review-", "tab/review"],
+  ["review-", "tab/documents"],
   ["teach-", "tab/teach"],
   ["conversations-list", "tab/chat"],
   ["chat-", "tab/chat"],
   ["context-meter", "tab/chat"],
   ["calendar-", "tab/calendar"],
   ["meetings-", "tab/meetings"],
+  // In the meeting's document, which is there without the Meetings mod too.
+  ["meeting-names", "tab/documents"],
   ["mail-", "tab/mail"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
@@ -131,6 +138,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-indexing-speed", connector(CONNECTOR_ANCHORS.speed)],
   ["settings-connectors", "settings/connectors"],
   ["connectors-google-", connector(CONNECTOR_ANCHORS.google)],
+  ["connectors-everything", connector(CONNECTOR_ANCHORS.google)],
   ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.microsoft)],
   ["connectors-ics", connector(CONNECTOR_ANCHORS.links)],
 
@@ -144,6 +152,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-open-anywhere", "settings/general/sec-general-open"],
   ["settings-language", "settings/general/sec-general-language"],
   ["settings-timezone", "settings/general/sec-general-timezone"],
+  ["settings-region", "settings/general/sec-general-region"],
   ["settings-help-mode", "settings/general/sec-general-help"],
 
   ["settings-appearance", "settings/look/sec-general-appearance"],

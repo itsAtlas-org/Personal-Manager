@@ -3,31 +3,18 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalendarAsk } from "../lib/calendarAsk";
-import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
 import { useMeetingsOn, useVoiceInputOn } from "../lib/dictation/on";
 import { APP_SUGGESTED, useAppSuggested } from "../lib/appSuggestions";
 import { useMcpOffered } from "../lib/mcpOffered";
-import { BackupSettings } from "./BackupSettings";
 import { AttentionDot } from "./AttentionDot";
-import { ConnectorsSettings } from "./ConnectorsSettings";
-import { LocalAiSettings } from "./localai/LocalAiSettings";
-import { AssistantSettings } from "./assistant/AssistantSettings";
-import { AiModelsSettings } from "./settings/AiModelsSettings";
-import { ConnectedApps } from "./settings/ConnectedApps";
-import { DataSecuritySettings } from "./settings/DataSecuritySettings";
-import { DeveloperSettings } from "./settings/DeveloperSettings";
-import { LookSettings } from "./settings/LookSettings";
-import { GeneralSettings } from "./settings/GeneralSettings";
-import { AccessibilitySettings } from "./settings/AccessibilitySettings";
-import { SearchSettings } from "./settings/SearchSettings";
-import { VoiceSettings } from "./settings/VoiceSettings";
+import { SettingsPage } from "./settings/SettingsPage";
+import { useIndexingSpeed } from "./settings/useIndexingSpeed";
 import { ModNoticeStrips } from "./mods/ModNoticeStrips";
 import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
 import { FileRunStrip } from "./FileRunStrip";
 import { SignInStrip } from "./SignInStrip";
-import { StorageSettings } from "./StorageSettings";
 import { VaultChangeFailedStrip } from "./VaultChange";
 import { useSettingsLayout } from "../lib/settingsLayout";
 import { scrollBehavior } from "../theme";
@@ -49,6 +36,7 @@ import { sectionIconStyles } from "./settings/sectionIcons";
 import { SavedTick } from "./settings/SavedTick";
 import { SettingsSearch } from "./settings/SettingsSearch";
 import { Button, Callout, Modal, NavItem } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /** The page's own heading, where a search result for a whole page puts the keyboard. */
 const PAGE_TITLE_ID = "settings-page-title";
@@ -108,8 +96,7 @@ export function SettingsView({
   };
   const appSuggested = useAppSuggested();
   const [error, setError] = useState<string | null>(null);
-  // Indexing speed: "fast" (default) or "gentle" (paced for low-end machines).
-  const [indexingSpeed, setIndexingSpeedState] = useState<"fast" | "gentle">("fast");
+  const indexing = useIndexingSpeed(setError);
   // Active tab. The scrolling content pane is reset to the top on a
   // tab change so each tab opens from its first section.
   const [chosenTab, setTab] = useState<SettingsTab>(initialTab ?? "look");
@@ -260,29 +247,6 @@ export function SettingsView({
     });
   }
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const settings = await getSettings();
-        setIndexingSpeedState(settings.indexing_speed === "gentle" ? "gentle" : "fast");
-      } catch (e) {
-        setError(String(e));
-      }
-    })();
-  }, []);
-
-  async function changeIndexingSpeed(next: "fast" | "gentle") {
-    setError(null);
-    const prev = indexingSpeed;
-    setIndexingSpeedState(next); // optimistic — revert if the write fails
-    try {
-      await setIndexingSpeed(next);
-    } catch (e) {
-      setIndexingSpeedState(prev);
-      setError(String(e));
-    }
-  }
-
   // ── Settings: a rail of pages beside the page you are on. Every page saves as it changes. ────────
   const title = SETTINGS_TABS.find((t) => t.id === tab)?.label;
   // Every section stays mounted, the ones not open hidden: syncs, listeners and half-typed text in them go
@@ -327,14 +291,17 @@ export function SettingsView({
         <div className="pm-side flex w-60 shrink-0 flex-col max-[44rem]:w-48">
           <div className="shrink-0 px-3 pb-3 pt-3">
             <Button variant="tertiary" size="sm" onClick={requestClose}>
-              <span aria-hidden>‹ </span>Back
+              {sayWith("<span>‹ </span>Back", { span: (c) => <span aria-hidden>{c}</span> })}
             </Button>
             <h1 id={titleId} className="pm-h2 mt-2 px-2 font-head text-lg font-semibold text-ink">
-              Settings
+              {say("Settings")}
             </h1>
           </div>
           <SettingsSearch features={features} onPick={pickHit}>
-            <nav aria-label="Settings pages" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+            <nav
+              aria-label={say("Settings pages")}
+              className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+            >
               {visibleGroups(SETTINGS_GROUPS, features).map((group) => {
                 const headerId = `settings-group-${group.header.toLowerCase().replace(/ /g, "-")}`;
                 return (
@@ -361,11 +328,19 @@ export function SettingsView({
                                 appSuggested && t.id === "assistant" ? (
                                   <AttentionDot label={APP_SUGGESTED} />
                                 ) : betterFit && t.id === "localai" ? (
-                                  <AttentionDot label="A better-fitting local model is available" />
+                                  <AttentionDot
+                                    label={say("A better-fitting local model is available")}
+                                  />
                                 ) : sheetsNudge && t.id === "connectors" ? (
-                                  <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+                                  <AttentionDot
+                                    label={say(
+                                      "A Google account needs reconnecting to index Sheets",
+                                    )}
+                                  />
                                 ) : contactsNudge && t.id === "connectors" ? (
-                                  <AttentionDot label="A contacts account needs reconnecting" />
+                                  <AttentionDot
+                                    label={say("A contacts account needs reconnecting")}
+                                  />
                                 ) : undefined
                               }
                             >
@@ -425,64 +400,27 @@ export function SettingsView({
                       onClick={() => pickSection(null)}
                       className="pm-set-back text-sm text-ink2"
                     >
-                      <span aria-hidden>‹ </span>All of {title}
+                      {sayWith("<span>‹ </span>All of {title}", {
+                        span: (c) => <span aria-hidden>{c}</span>,
+                        title,
+                      })}
                     </button>
                   )}
-                  {tab === "look" && (
-                    <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
-                  )}
-
-                  {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
-
-                  {tab === "accessibility" && <AccessibilitySettings />}
-
-                  {tab === "ai" && (
-                    <AiModelsSettings
-                      onOpenTeach={onOpenTeach}
-                      onOpenLocalAi={() => selectTab("localai")}
-                    />
-                  )}
-
-                  {tab === "assistant" && (
-                    <AssistantSettings
-                      onCalendar={onCalendar}
-                      onOpenModels={() => {
-                        selectTab("ai");
-                        setTarget({ id: "sec-ai-route-assistant", focus: "heading" });
-                      }}
-                    />
-                  )}
-
-                  {tab === "localai" && features.localAi && (
-                    <LocalAiSettings
-                      onBetterFitChange={onBetterFitChange}
-                      onLocate={(id) => setTarget({ id })}
-                      onOpenAiModels={() => selectTab("ai")}
-                    />
-                  )}
-
-                  {tab === "search" && <SearchSettings />}
-
-                  {tab === "voice" && features.voice && <VoiceSettings />}
-
-                  {tab === "connectors" && (
-                    <ConnectorsSettings
-                      indexingSpeed={indexingSpeed}
-                      onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
-                    />
-                  )}
-
-                  {tab === "apps" && features.apps && <ConnectedApps />}
-
-                  {tab === "data" && <DataSecuritySettings />}
-
-                  {tab === "backup" && <BackupSettings />}
-
-                  {tab === "storage" && (
-                    <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
-                  )}
-
-                  {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
+                  <SettingsPage
+                    tab={tab}
+                    features={features}
+                    indexing={indexing}
+                    onTab={(to, place) => {
+                      selectTab(to);
+                      if (place) setTarget({ id: place, focus: "heading" });
+                    }}
+                    onLocate={(id) => setTarget({ id })}
+                    onRunSetup={onRunSetup}
+                    onOpenDev={onOpenDev}
+                    onOpenTeach={onOpenTeach}
+                    onCalendar={onCalendar}
+                    onBetterFitChange={onBetterFitChange}
+                  />
                 </div>
               </ChosenSection>
             </div>

@@ -31,7 +31,7 @@ use super::access::{Access, Area};
 use super::bundle::{data_line, Gathered, Item, Kind, Room};
 use super::cite::{self, Cited, Target};
 use super::daily;
-use super::for_chat::{self, Found, Reader};
+use super::for_chat::{self, Found, Reader, Then};
 use super::lookup::FromWeb;
 use super::question::{fold, is_named};
 use crate::context_budget::est_messages_tokens_upper;
@@ -368,7 +368,7 @@ const BEHIND_A_NAME: &[&str] = &[
 fn has_a_word_of(label: &str, text: &str) -> bool {
     let (label, text) = (fold(label), fold(text));
     let words = |of: &str| -> HashSet<String> {
-        of.split(|c: char| !c.is_alphanumeric())
+        of.split(|c: char| !crate::lang::is_word_char(c))
             .filter(|w| w.chars().count() > 2 && !matches!(*w, "the" | "and" | "for" | "with"))
             .map(str::to_owned)
             .collect()
@@ -402,7 +402,7 @@ fn named(written: &str, refs: &[Cited]) -> String {
             .chars()
             .next()
             .is_none_or(|c| matches!(c, ',' | ';' | '.' | '\n' | '['));
-        let last = line.rsplit(|c: char| !c.is_alphanumeric()).next();
+        let last = line.rsplit(|c: char| !crate::lang::is_word_char(c)).next();
         let wants_one = last.is_some_and(|w| BEFORE_A_NAME.contains(&fold(w).as_str()));
         let said = fold(line);
         let on_the_line = behind.split(['\n', '[']).next().unwrap_or_default();
@@ -483,6 +483,85 @@ pub fn ids_behind(written: &str, refs: &[Cited]) -> String {
     each.collect::<Vec<_>>().join("\n")
 }
 
+/// How an answer speaks of each kind PM counts, by how the words begin. English, and the plainest of four
+/// other languages.
+const SPEAKS_OF: &[(&str, &[&str])] = &[
+    (
+        "event",
+        &[
+            "event",
+            "meeting",
+            "appointment",
+            "afspra",
+            "termin",
+            "rendez",
+            "cita",
+        ],
+    ),
+    (
+        "task",
+        &[
+            "task", "due", "planned", "taak", "taken", "aufgabe", "tache", "tarea",
+        ],
+    ),
+    (
+        "milestone",
+        &["milestone", "mijlpa", "meilenstein", "jalon", "hito"],
+    ),
+];
+/// The most of them PM names itself.
+const COUNTED_MOST: usize = 6;
+
+/// "You have one task due and one planned" says how many and not what (Atlas, 30-12-2026). Whatever the
+/// answer speaks of and leaves without a name, PM lists under it, with its ids. `then` is what the days hold
+/// where the line asked for those days alone.
+pub fn names_what_it_counts(written: &str, then: &[Then], refs: &[Cited]) -> String {
+    let mut named: HashSet<String> = written
+        .split(['[', ']', ',', ';'])
+        .filter_map(cite::read)
+        .collect();
+    let said = fold(written);
+    let speaks_of = |what: &str| {
+        let words = SPEAKS_OF.iter().find(|(kind, _)| *kind == what);
+        words.is_some_and(|(_, begin)| {
+            said.split(|c: char| !c.is_alphanumeric())
+                .any(|word| begin.iter().any(|b| word.starts_with(b)))
+        })
+    };
+    let mut left_out = 0;
+    let mut lines: Vec<String> = Vec::new();
+    for t in then.iter().filter(|t| speaks_of(t.what)) {
+        match refs.iter().find(|r| r.target == t.target) {
+            // Named, or due and planned in the same days.
+            Some(r) if named.contains(&r.id) => {}
+            Some(r) if lines.len() < COUNTED_MOST => {
+                named.insert(r.id.clone());
+                lines.push(format!(
+                    "- {}, {} [{}]",
+                    cite::defuse(&r.label),
+                    t.how,
+                    r.id
+                ));
+            }
+            _ => left_out += 1,
+        }
+    }
+    if lines.is_empty() {
+        return written.to_owned();
+    }
+    if left_out > 0 {
+        lines.push(format!("- and {left_out} more"));
+    }
+    // Under a list it goes on with that list.
+    let last = written.trim_end().lines().last().unwrap_or_default();
+    let gap = if last.trim_start().starts_with(['-', '*', '•']) {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    format!("{}{gap}{}", written.trim_end(), lines.join("\n"))
+}
+
 /// Today's plan as the assistant wrote it, so that "why is that first?" has an answer. `today` is the day a
 /// plan made now would be for.
 pub fn plan_section(conn: &Connection, today: &str) -> Result<Option<Gathered>> {
@@ -555,7 +634,8 @@ Every line about one thing starts with its id in brackets, like [T1]. Name such 
 behind it, like \"the call with Sam [T1]\", exactly as written. Never make one up.\n\
 Say only what the lines say. PM picked what seemed to fit, so it is not all there is: \"3 more left out\" \
 means that there are three more. Only what stands under Calendar is an event: a task or a milestone is due or \
-planned on a day, so say that of it. Where PM counts nothing for the day they ask about, say that nothing is on \
+planned on a day, so say that of it. Where PM counts what a day holds, name each \
+of those things, and never answer with the numbers alone. Where PM counts nothing for the day they ask about, say that nothing is on \
 then, with the day and its date. If anything else they want isn't there, answer \"I didn't find that in PM.\" and don't \
 guess.\n\
 You can't look anything up on the web, and you can't add, change or delete anything. Asked for that, your whole \

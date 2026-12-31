@@ -8,6 +8,7 @@
 //! **Its own sign-in.** Mail asks Google for two things only, to read mail and to read the names of the
 //! labels. Turning filing on asks for two more, to change which labels a mail wears and to make a label,
 //! turning sending on for one, to send, and a rule that runs in Gmail for one, to make and delete filters.
+//! A person who turns everything on is asked for all of them at once.
 //! PM keeps that sign-in under a key of its own, apart from Calendar's, Contacts' and Drive's.
 //! At Google they are all one grant of the person's own project, so taking Mail out revokes it only when
 //! Mail was the last to use it ([`release_plan`]), as for every other Google service.
@@ -46,6 +47,18 @@ struct Lets {
     file: bool,
     send: bool,
     rules: bool,
+}
+
+impl Lets {
+    /// All that a sign-in with these permissions may do.
+    fn of(granted: &str) -> Self {
+        let has = |scope| google::scope_set_has(granted, scope);
+        Lets {
+            file: has(google::GMAIL_MODIFY_SCOPE) && has(google::GMAIL_NEW_LABEL_SCOPE),
+            send: has(google::GMAIL_SEND_SCOPE),
+            rules: has(google::GMAIL_FILTERS_SCOPE),
+        }
+    }
 }
 
 /// Google's screen has a box for each permission, and one of them was left empty.
@@ -120,27 +133,53 @@ pub async fn link_google_mail(
     let own = own_client(client_id, client_secret)?;
     let saved = saved_project_account(project_of);
     let known = reconnect.map(|e| key_of(&e)).filter(|e| !e.is_empty());
+    let more = Lets {
+        file: filing == Some(true),
+        send: sending == Some(true),
+        rules: rules == Some(true),
+    };
+    link(&app, own, saved, known, more, None).await
+}
+
+/// [`link_google_mail`] once the window and the owner are checked. `more` is what to turn on beside what is
+/// on already. `part` is Mail's part of a page that asked for everything (`commands::everything`): nobody is
+/// asked again, and what it may do is on.
+async fn link(
+    app: &AppHandle,
+    own: Option<(String, String)>,
+    saved: Option<String>,
+    known: Option<String>,
+    more: Lets,
+    part: Option<google::Token>,
+) -> Result<String> {
     let state = app.state::<AppState>();
     // The store the person linked from: Google's page can stay open for minutes.
     let epoch = state.store_epoch();
-    let mut lets = lets_already(&*state.conn()?, saved.as_deref(), &known)?;
-    lets.file |= filing == Some(true);
-    lets.send |= sending == Some(true);
-    lets.rules |= rules == Some(true);
+    let lets = match &part {
+        Some(part) => Lets::of(part.scope.as_deref().unwrap_or_default()),
+        None => {
+            let on = lets_already(&*state.conn()?, saved.as_deref(), &known)?;
+            Lets {
+                file: on.file || more.file,
+                send: on.send || more.send,
+                rules: on.rules || more.rules,
+            }
+        }
+    };
     let scopes = google::mail_scopes_for(lets.file, lets.send, lets.rules);
-    let token = match (&own, &saved, &known) {
-        (Some((id, secret)), ..) => {
-            google::run_consent_with_client(&app, &scopes, LABEL, id.clone(), secret.clone())
-                .await?
+    let token = match (part, &own, &saved, &known) {
+        (Some(part), ..) => part,
+        (None, Some((id, secret)), ..) => {
+            google::run_consent_with_client(app, &scopes, LABEL, id.clone(), secret.clone()).await?
         }
-        (None, Some(email), _) => {
-            google::run_consent_with_saved_project(&app, email, &scopes, LABEL).await?
+        (None, None, Some(email), _) => {
+            google::run_consent_with_saved_project(app, email, &scopes, LABEL).await?
         }
-        (None, None, Some(email)) => {
+        (None, None, None, Some(email)) => {
             let key = gmail::token_key(email);
-            google::run_consent_for_key(&app, &key, email, &scopes, LABEL).await?
+            google::run_consent_for_key(app, &key, email, &scopes, LABEL).await?
         }
-        (None, None, None) => google::run_consent(&app, &scopes, LABEL).await?,
+        (None, None, None, None) => google::run_consent(app, &scopes, LABEL).await?,
     };
     let granted = token.scope.clone().unwrap_or_default();
     check(&granted, lets, None, None)?;
@@ -177,9 +216,18 @@ pub async fn link_google_mail(
     sign_in.settle_locked(&state, written).await?;
     let source = store::gmail_source_id(&email);
     state.mail.forget(&source);
-    mail::announce(&app);
-    mail::start(&app, Some(source));
+    mail::announce(app);
+    mail::start(app, Some(source));
     Ok(email)
+}
+
+/// Link the mail of an account from Mail's part of a page that asked for everything.
+pub(super) async fn link_part(
+    app: &AppHandle,
+    own: Option<(String, String)>,
+    part: google::Token,
+) -> Result<String> {
+    link(app, own, None, None, Lets::default(), Some(part)).await
 }
 
 /// What is on for the account that is meant.
@@ -288,6 +336,8 @@ mod tests {
         // Filing, sending and rules take all of their own.
         for lets in every() {
             let all = google::mail_scopes_for(lets.file, lets.send, lets.rules);
+            // What a page for everything gave is what is on.
+            assert_eq!(Lets::of(&all), lets);
             assert!(check(&all, lets, None, None).is_ok());
             assert!(check(&all, READS, None, None).is_ok());
             for one in all.split(' ').filter(|s| s.contains("/gmail.")) {

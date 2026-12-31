@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, Explain } from "../ui";
 import { BoardContext, sameAccount, type PartState } from "./board";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface AccountPart extends PartState {
   /** The account's settings for this service. */
@@ -115,11 +116,11 @@ export function AddByBrowser({
       {children}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Button variant="primary" onClick={onAdd} disabled={disabled}>
-          {waiting ? `Waiting for ${company}…` : label}
+          {waiting ? say("Waiting for {company}…", { company }) : label}
         </Button>
         {account !== null && (
           <span className="text-xs text-ink3">
-            {company} opens in your browser: pick {account}.
+            {say("{company} opens in your browser: pick {account}.", { company, account })}
           </span>
         )}
       </div>
@@ -136,7 +137,11 @@ export function SignInFirst({ company, to }: { company: string; to: string }) {
   return (
     <>
       <p className="mt-2 text-xs text-ink3">
-        Set up <span className="text-ink2">{company} sign-in</span> first to {to}.
+        {sayWith("Set up <span>{company} sign-in</span> first to {to}.", {
+          span: (c) => <span className="text-ink2">{c}</span>,
+          company,
+          to,
+        })}
       </p>
       {here && <div className="mt-3">{here}</div>}
     </>

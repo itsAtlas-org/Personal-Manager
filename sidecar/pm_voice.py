@@ -18,14 +18,15 @@ Protocol: newline-delimited JSON over stdio, the same as `pm_sidecar.py`. Method
     worker_selftest  {}                                    -> {"ok": true}
     load             {model, threads}                      -> {"seconds"}
     start            {session, model, threads, language}   -> {}
-    feed             {session, audio}                      -> {"done": [...], "text"}
-    finish           {session}                             -> {"done": [...], "text": ""}
+    feed             {session, audio}                      -> {"done": [...], "text", "words"}
+    finish           {session}                             -> the same, with nothing left to say
     cancel           {session}                             -> {}
     stats            {}                                    -> {"cpu_seconds", "peak_bytes"}
 
 `audio` is base64 of 16-bit little-endian mono samples at 16 kHz. `done` holds the passages a pause
-has closed, each `{"text", "start", "end"}` in seconds since the session began, and they never come
-again. `text` is the passage being spoken; it only grows until it is closed.
+has closed, each `{"text", "start", "end", "words"}` in seconds since the session began, and they
+never come again. `text` is the passage being spoken; it only grows until it is closed. `words` are
+the text once more, in pieces that put together are exactly it, each `[piece, when it was said]`.
 
 The words are untrusted data: whatever was said, or played into the room.
 """
@@ -54,6 +55,9 @@ SAMPLE_RATE = 16000
 LEAD_SECONDS = 0.5
 # The model looks a little ahead, so the last word needs some silence after it to come out.
 TAIL_SECONDS = 0.8
+# The model writes a word down a little after it was said (measured with Nemotron 3.5 on speech
+# whose words have known times: 0.16 s on average). It is taken off the words' times.
+LATE_SECONDS = 0.15
 # How long a pause closes a passage. Closing starts the model afresh, which is what keeps it right
 # over a long time: one endless stream lost the first word after a pause, and a stream whose memory
 # was kept across the pause garbled it.
@@ -65,12 +69,13 @@ NEVER = 1.0e9
 # Dictation is one session. The meeting recorder may run beside it, and nothing needs more.
 MAX_SESSIONS = 4
 
-# What a model folder must hold. Rust checks each file's size and SHA-256 when it downloads them.
+# What a model folder must hold, each under one of these names: a publisher leaves a small part as
+# it was. Rust checks each file's size and SHA-256 when it downloads them.
 MODEL_FILES = {
-    "encoder": "encoder.int8.onnx",
-    "decoder": "decoder.int8.onnx",
-    "joiner": "joiner.int8.onnx",
-    "tokens": "tokens.txt",
+    "encoder": ("encoder.int8.onnx",),
+    "decoder": ("decoder.int8.onnx", "decoder.onnx"),
+    "joiner": ("joiner.int8.onnx",),
+    "tokens": ("tokens.txt",),
 }
 
 
@@ -102,22 +107,26 @@ class Session:
     def _now(self):
         return round(self.samples / SAMPLE_RATE, 2)
 
-    def _text(self):
-        text = tidy(self.recognizer.get_result(self.stream))
-        if text and self.began is None:
+    def _words(self):
+        """The passage being spoken, as `words_of` has it."""
+        words = words_of(self.recognizer.get_result_all(self.stream))
+        if words and self.began is None:
             self.began = self._now()
-        return text
+        return words
 
-    def _close(self, text, done):
-        if text:
-            done.append({"text": text, "start": self.began, "end": self._now()})
+    def _passage(self, words):
+        return {"text": joined(words), "start": self.began, "end": self._now(), "words": words}
+
+    def _close(self, words, done):
+        if words:
+            done.append(self._passage(words))
         self.recognizer.reset(self.stream)
         self.began = None
 
     def feed(self, samples):
         """Take in a piece of sound. Returns the passages it closed and the one being spoken."""
         done = []
-        text = ""
+        words = []
         # In steps of 100 ms however much came at once, so that a pause inside a long piece (a
         # recording being caught up on) still closes its passage where the pause was.
         step = SAMPLE_RATE // 10
@@ -125,11 +134,11 @@ class Session:
             piece = samples[at : at + step]
             self._push(piece)
             self.samples += len(piece)
-            text = self._text()
+            words = self._words()
             if self.recognizer.is_endpoint(self.stream):
-                self._close(text, done)
-                text = ""
-        return {"done": done, "text": text}
+                self._close(words, done)
+                words = []
+        return {"done": done, "text": joined(words), "words": words}
 
     def finish(self):
         """The sound has ended: the last words, all closed."""
@@ -138,10 +147,10 @@ class Session:
         self.stream.input_finished()
         while self.recognizer.is_ready(self.stream):
             self.recognizer.decode_stream(self.stream)
-        text = self._text()
-        if text:
-            done.append({"text": text, "start": self.began, "end": self._now()})
-        return {"done": done, "text": ""}
+        words = self._words()
+        if words:
+            done.append(self._passage(words))
+        return {"done": done, "text": "", "words": []}
 
 
 _recognizer = None
@@ -149,9 +158,67 @@ _loaded = None
 _sessions = {}
 
 
-def tidy(text):
-    """The model writes two spaces after a full stop, and one before the first word."""
-    return " ".join(text.split())
+# Scripts written without spaces between words, where every token is a piece of its own. (Hangul
+# isn't here: Korean has spaces.)
+UNSPACED = (
+    (0x0E00, 0x0EFF),  # Thai, Lao
+    (0x1000, 0x109F),  # Myanmar
+    (0x1780, 0x17FF),  # Khmer
+    (0x2E80, 0x312F),  # CJK radicals, kana, bopomofo
+    (0x3190, 0xA4CF),  # Han and others
+    (0xF900, 0xFAFF),
+    (0xFF66, 0xFF9F),  # half-width kana
+    (0x20000, 0x3FFFF),
+)
+
+
+# The marks of Chinese and Japanese, which are as wide as a letter with the space already in them.
+WIDE_MARKS = "，。？！、；："
+
+
+def is_unspaced(char):
+    return any(low <= ord(char) <= high for low, high in UNSPACED)
+
+
+def joined(words):
+    return "".join(piece for piece, _ in words)
+
+
+def words_of(result):
+    """What the engine has of a passage, in words, each with the second it was said in. A piece
+    keeps the space before it."""
+    # The model writes two spaces after a full stop, and one before the first word.
+    text = " ".join(result.text.split())
+    # A token the engine has no letters for has a time all the same, at the end of the list or in
+    # it.
+    times = result.timestamps[: len(result.tokens)]
+    base = result.start_time - LEAD_SECONDS - LATE_SECONDS
+    # When each character that isn't a space came, and whether it is the first of its token.
+    chars = [
+        (time, place == 0)
+        for token, time in zip(result.tokens, times)
+        for place, _ in enumerate(token.strip())
+    ]
+    words = []
+    gap = False
+    at = 0
+    for char in text:
+        if char == " ":
+            gap = True
+            continue
+        # Never without one, whatever the engine makes of its tokens.
+        time, first = chars[min(at, len(chars) - 1)] if chars else (0.0, False)
+        at += 1
+        # A mark in an unspaced script, a vowel sign or a full stop, belongs to the piece before it.
+        begins = first and is_unspaced(char) and char.isalnum()
+        if gap or begins or not words:
+            # Chinese has no space after its marks, whatever the model writes.
+            space = gap and not (words and words[-1][0][-1] in WIDE_MARKS)
+            words.append([(" " if space else "") + char, max(0.0, round(base + time, 2))])
+        else:
+            words[-1][0] += char
+        gap = False
+    return words
 
 
 def samples_of(audio):
@@ -172,10 +239,12 @@ def model_paths(model):
     root = os.environ.get("PM_MODELS_DIR") or ""
     if not root or not model or os.path.basename(model) != model or model in (".", ".."):
         raise NoModel("no such speech model")
-    paths = {part: os.path.join(root, model, name) for part, name in MODEL_FILES.items()}
-    for path in paths.values():
-        if not os.path.isfile(path) or os.path.getsize(path) == 0:
-            raise NoModel(f"the speech model is missing {os.path.basename(path)}")
+    paths = {}
+    for part, names in MODEL_FILES.items():
+        here = (os.path.join(root, model, name) for name in names)
+        paths[part] = next((p for p in here if os.path.isfile(p) and os.path.getsize(p) > 0), None)
+        if paths[part] is None:
+            raise NoModel(f"the speech model is missing {names[0]}")
     return paths
 
 
@@ -205,7 +274,7 @@ def get_recognizer(model, threads):
             rule1_min_trailing_silence=10.0,
             rule2_min_trailing_silence=PAUSE_SECONDS,
             rule3_min_utterance_length=NEVER,
-            **MODEL_FILES,
+            **{part: os.path.basename(path) for part, path in paths.items()},
         )
     finally:
         os.chdir(before)

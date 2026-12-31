@@ -178,7 +178,9 @@ pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<Plaintex
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app2.dialog()
             .file()
-            .set_title("Choose a folder for the plaintext export")
+            .set_title(crate::app_language::say(
+                "Choose a folder for the plaintext export",
+            ))
             .blocking_pick_folder()
     })
     .await

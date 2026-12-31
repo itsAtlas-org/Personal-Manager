@@ -3,6 +3,7 @@
 
 import { namesACloudModel, OLLAMA_CLOUD } from "./ollamaCloud";
 import type { ListWalks, ModelSpend, ServedRoad, UnpricedTokenSlug } from "./types";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 /** Format a USD cost, or "—" when unknown (the model isn't in the price cache yet). */
 export function fmtUsd(v: number | null): string {
@@ -15,7 +16,7 @@ export function fmtUsd(v: number | null): string {
  *  formatter for every total and cost cell, so no screen prints a floor as if it were the whole. */
 export function atLeast(v: number | null, partial: boolean): string {
   if (v == null) return "—";
-  return partial ? `at least ${fmtUsd(v)}` : fmtUsd(v);
+  return partial ? say("at least {v}", { v: fmtUsd(v) }) : fmtUsd(v);
 }
 
 /** The hover text on a figure that is a floor or unknown: a dash says PM couldn't price it at all,
@@ -23,8 +24,8 @@ export function atLeast(v: number | null, partial: boolean): string {
 export function partialTitle(v: number | null, partial: boolean): string | undefined {
   if (!partial) return undefined;
   return v == null
-    ? "PM couldn't price these calls."
-    : "Some of these calls couldn't be priced in full, so this is at least what they cost.";
+    ? say("PM couldn't price these calls.")
+    : say("Some of these calls couldn't be priced in full, so this is at least what they cost.");
 }
 
 /** Own keys only: a lookup by a string from outside must never reach `constructor` or `toString`. */
@@ -34,11 +35,11 @@ function own(table: object, key: string): boolean {
 
 const VIA: Record<ServedRoad, string> = {
   openrouter: "OpenRouter",
-  openai: "Your OpenAI key",
-  gemini: "Your Gemini key",
-  anthropic: "Your Anthropic key",
-  elevenlabs: "Your ElevenLabs key",
-  local: "This computer",
+  openai: say("Your OpenAI key"),
+  gemini: say("Your Gemini key"),
+  anthropic: say("Your Anthropic key"),
+  elevenlabs: say("Your ElevenLabs key"),
+  local: say("This computer"),
 };
 
 /** What a Usage row says about the road it took. A cloud row from before PM recorded it has none and
@@ -47,7 +48,7 @@ const VIA: Record<ServedRoad, string> = {
 export function viaLabel(served: ServedRoad | null, model?: string): string {
   // The stored model name says where a row of Local AI's ran.
   if (served === "local" && model && namesACloudModel(model)) return OLLAMA_CLOUD;
-  return served && own(VIA, served) ? VIA[served] : "Before PM recorded this";
+  return served && own(VIA, served) ? VIA[served] : say("Before PM recorded this");
 }
 
 /** 1234 -> "1.2k", 12 -> "12". Plain counts for the one detail line under a model. */
@@ -65,20 +66,21 @@ export function detailLine(
   s: Pick<ModelSpend, "cached_tokens" | "thinking_tokens" | "refused_requests">,
 ): string | null {
   const parts: string[] = [];
-  if (s.cached_tokens > 0) parts.push(`cached ${fmtCount(s.cached_tokens)}`);
-  if (s.thinking_tokens > 0) parts.push(`thinking ${fmtCount(s.thinking_tokens)}`);
-  if (s.refused_requests > 0) parts.push(`${s.refused_requests} refused`);
+  if (s.cached_tokens > 0) parts.push(say("cached {n}", { n: fmtCount(s.cached_tokens) }));
+  if (s.thinking_tokens > 0) parts.push(say("thinking {n}", { n: fmtCount(s.thinking_tokens) }));
+  if (s.refused_requests > 0)
+    parts.push(say("{refusedRequests} refused", { refusedRequests: s.refused_requests }));
   if (parts.length === 0) return null;
-  const line = parts.join(", ");
+  const line = sayCommas(parts);
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
 const UNPRICED_WORDS: Record<UnpricedTokenSlug, string> = {
-  audio_tokens: "audio tokens",
-  prediction_tokens: "prediction tokens",
-  non_text_prompt: "images or audio in the prompt",
-  server_tool_use: "tool use",
-  new_token_type: "a new kind of token the provider started reporting",
+  audio_tokens: say("audio tokens"),
+  prediction_tokens: say("prediction tokens"),
+  non_text_prompt: say("images or audio in the prompt"),
+  server_tool_use: say("tool use"),
+  new_token_type: say("a new kind of token the provider started reporting"),
 };
 
 /** DD-MM-YYYY in the person's own day. An unreadable stamp is returned as it came. */
@@ -90,13 +92,18 @@ function dayOf(iso: string): string {
 }
 
 /** The Usage tab's standing line for replies a later row of the person's list answered. Background
- *  and Review have no strip, and a row PM remembers as down is passed over without a request, so
+ *  and filing suggestions have no strip, and a row PM remembers as down is passed over without a request, so
  *  this is where a bad first row shows up: how many, the first one's reason (Rust's class words) and
  *  its date. Says "couldn't answer", not "failed", because a row passed over without a request is
  *  counted too. */
 export function listWalksLine(w: Pick<ListWalks, "replies" | "first_reason" | "first_at">): string {
   const n = w.replies;
-  return `${n} ${n === 1 ? "reply" : "replies"} in the last 30 days went to a later model in your list because an earlier one couldn't answer. The first was on ${dayOf(w.first_at)} (${w.first_reason}).`;
+  return sayCount(
+    n,
+    "{n} reply in the last 30 days went to a later model in your list because an earlier one couldn't answer. The first was on {firstAt} ({firstReason}).",
+    "{n} replies in the last 30 days went to a later model in your list because an earlier one couldn't answer. The first was on {firstAt} ({firstReason}).",
+    { firstAt: dayOf(w.first_at), firstReason: w.first_reason },
+  );
 }
 
 /** The Usage tab's warning for a token type PM can't price. Only a slug PM knows is worded; the
@@ -104,5 +111,10 @@ export function listWalksLine(w: Pick<ListWalks, "replies" | "first_reason" | "f
 export function unpricedWarning(slug: string, replies: number): string | null {
   if (!own(UNPRICED_WORDS, slug)) return null;
   const what = UNPRICED_WORDS[slug as UnpricedTokenSlug];
-  return `PM can't price ${what} on ${replies} ${replies === 1 ? "reply" : "replies"} in the last 30 days, so these figures say 'at least'.`;
+  return sayCount(
+    replies,
+    "PM can't price {what} on {n} reply in the last 30 days, so these figures say 'at least'.",
+    "PM can't price {what} on {n} replies in the last 30 days, so these figures say 'at least'.",
+    { what },
+  );
 }

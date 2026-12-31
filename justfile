@@ -29,7 +29,7 @@ default:
 # They only read, so they run side by side: it takes as long as the slowest (ESLint), not the sum.
 # When one fails, just names the recipe on the last line and its output is above, among the others'.
 [parallel]
-check-fast: prettier eslint tsc cargo-fmt ruff ruff-fmt version files headers mods license-subset ci-membership sync-set ipc-commands calendar-write-fence contacts-write-fence document-write-fence tasks-emit people-emit script-deps provider-checks-offline action-pins requirements-lock node-version tauri-versions npm-licenses sidecar-licences model-licences
+check-fast: prettier eslint tsc words cargo-fmt ruff ruff-fmt version files headers mods license-subset ci-membership sync-set ipc-commands calendar-write-fence contacts-write-fence document-write-fence tasks-emit people-emit script-deps provider-checks-offline action-pins requirements-lock node-version tauri-versions npm-licenses sidecar-licences model-licences
 
 # Everything a PR is gated on (adds the compile/test/supply-chain/security checks). One after the other:
 # the tests have time limits of their own, which a compiler beside them can make them miss.
@@ -69,8 +69,10 @@ tsc:
 # Frontend unit tests (vitest). Started as T-07 over the pure src/lib/** modules the audit flagged as
 # guarded by nothing (date formatting, the markdown sanitize allowlist), and now also covers component
 # tests and scripts/**/*.test.mjs — so "frontend" undersells it; see vitest.config.ts for the globs.
-frontend-test:
-    npx vitest run
+# In the British format unless told otherwise (`just frontend-test en_US`), whatever this computer is set to:
+# a test that needs one format sets it (`setRegionLocale`). CI runs both.
+frontend-test region="en_GB":
+    LC_ALL={{region}}.UTF-8 npx vitest run
 
 # Build the PRODUCTION webview bundle — the artifact `tauri build` actually ships.
 # `tsc --noEmit`, ESLint and vitest between them never run the bundler, so a broken
@@ -182,6 +184,7 @@ sidecar-test:
     python sidecar/test_pm_sidecar.py
     python sidecar/test_pm_view.py
     python sidecar/test_pm_edit.py
+    python sidecar/test_pm_speakers.py
     python sidecar/test_pm_voice.py
 
 # --- supply chain & secrets ----------------------------------------------
@@ -354,6 +357,31 @@ requirements-lock:
 # while CI built and bundled on 20, months after 20 went end-of-life.
 node-version:
     node scripts/check-node-version.mjs
+
+# PM's texts and their translations fit together: every text a person reads goes through `say(…)`, and has its
+# words in German, Hindi and Chinese. How to put a finding right is in src/locales/README.md.
+words:
+    node scripts/words.mjs
+
+# Write the translation files anew: in order, without what nothing says any more, and with an empty text for
+# each that is missing.
+words-tidy:
+    node scripts/words.mjs --tidy
+    npx prettier --write src/locales src/kit/locales "mods/*/src/locales"
+
+# Put `say(…)` round the texts of these files that have none. Read the difference afterwards.
+words-mark +files:
+    node scripts/words.mjs --mark {{files}}
+    npx prettier --write {{files}}
+
+# For a reader who corrects the words: a table of all texts for each language, in the folder you name.
+words-list folder:
+    node scripts/words.mjs --list {{folder}}
+
+# Take the corrections from such a table: `just words-take de corrected.csv`.
+words-take language file:
+    node scripts/words.mjs --take {{language}} {{file}}
+    npx prettier --write src/locales src/kit/locales "mods/*/src/locales"
 
 # Tauri's npm packages and Rust crates are on one minor version. `tauri build` refuses anything else,
 # `tauri dev` only logs it, and Dependabot moves the two halves in separate pull requests.

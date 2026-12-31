@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Outlook mail in Settings, under Microsoft: link a mailbox, see when PM last read it, sign in again,
-// remove it. The mail itself is in the Mail tab. PM only reads a mailbox, so there is nothing to choose.
+// remove it. The mail itself is in the Mail tab. PM only reads a mailbox until sending or rules are turned on,
+// or everything at once.
 
 import { useCallback, useEffect, useState } from "react";
 import { linkOutlookMail, mailOverview, onMailChanged, unlinkOutlookMail } from "../lib/ipc";
@@ -26,6 +27,9 @@ import {
 import { Button, Callout, ConfirmDialog } from "./ui";
 import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
+import { EverythingTick, WholeMailRow } from "./mail/WholeMail";
+import { allowWholeMail } from "./mail/allowMail";
+import { say, sayWith } from "../kit/lib/words";
 
 const LINK = "text-accent-text underline hover:brightness-110";
 
@@ -45,6 +49,8 @@ export function OutlookMailConnection({
   const [readError, setReadError] = useState<string | null>(null);
   const { busy, error, run } = useBusyRun();
   const onBoard = useOnBoard();
+  // Linking asks for everything PM can do with mail, not just for reading it.
+  const [whole, setWhole] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -63,7 +69,16 @@ export function OutlookMailConnection({
   const link = (reconnect: string | null) =>
     run(`link:${reconnect ?? ""}`, async () => {
       setRemoved(null);
-      await linkOutlookMail(reconnect);
+      await (whole && reconnect === null
+        ? linkOutlookMail(null, true, true)
+        : linkOutlookMail(reconnect));
+      await refresh();
+    });
+
+  const turnOnAll = (a: MailAccount) =>
+    run(`all:${a.owner}`, async () => {
+      setRemoved(null);
+      await allowWholeMail(a);
       await refresh();
     });
 
@@ -83,9 +98,9 @@ export function OutlookMailConnection({
       : {
           names: linked.map((a) => a.address),
           attention: signedOut
-            ? "PM can’t sign in to an Outlook mailbox"
+            ? say("PM can’t sign in to an Outlook mailbox")
             : readError !== null
-              ? "Outlook Mail has an error"
+              ? say("Outlook Mail has an error")
               : null,
           lastSync: newest(linked.map((a) => a.last_synced_at)),
           syncing: linked.some((a) => a.live.reading),
@@ -103,38 +118,41 @@ export function OutlookMailConnection({
           ...mailTile(a),
           sync: mailSync(a),
           body: (
-            <PartBar
-              status={
-                <span className={a.needs_reconnect ? "text-st-due" : undefined}>
-                  {a.needs_reconnect
-                    ? "PM is signed out. The mail already here is kept."
-                    : mailboxState(a)}
-                </span>
-              }
-            >
-              {a.needs_reconnect && (
-                <Button
-                  size="sm"
-                  disabled={busy !== null || !configured}
-                  aria-label={`Reconnect ${a.address}`}
-                  onClick={() => void link(a.owner)}
-                >
-                  {busy === `link:${a.owner}` ? "Waiting for Microsoft…" : "Reconnect"}
-                </Button>
-              )}
-              <MailSync account={a} disabled={busy !== null} />
-              <StopSending account={a} />
-              <AssistantReads account={a} />
-              <Button
-                variant="tertiary"
-                size="sm"
-                disabled={busy !== null}
-                aria-label={`Remove the mail of ${a.address}`}
-                onClick={() => setRemoving(a.owner)}
+            <>
+              <PartBar
+                status={
+                  <span className={a.needs_reconnect ? "text-st-due" : undefined}>
+                    {a.needs_reconnect
+                      ? say("PM is signed out. The mail already here is kept.")
+                      : mailboxState(a)}
+                  </span>
+                }
               >
-                Remove
-              </Button>
-            </PartBar>
+                {a.needs_reconnect && (
+                  <Button
+                    size="sm"
+                    disabled={busy !== null || !configured}
+                    aria-label={say("Reconnect {address}", { address: a.address })}
+                    onClick={() => void link(a.owner)}
+                  >
+                    {busy === `link:${a.owner}` ? say("Waiting for Microsoft…") : say("Reconnect")}
+                  </Button>
+                )}
+                <MailSync account={a} disabled={busy !== null} />
+                <StopSending account={a} />
+                <AssistantReads account={a} />
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  disabled={busy !== null}
+                  aria-label={say("Remove the mail of {address}", { address: a.address })}
+                  onClick={() => setRemoving(a.owner)}
+                >
+                  {say("Remove")}
+                </Button>
+              </PartBar>
+              <WholeMailRow account={a} busy={busy} onTurnOn={() => void turnOnAll(a)} />
+            </>
           ),
         }));
 
@@ -146,24 +164,21 @@ export function OutlookMailConnection({
     >
       <ServiceParts
         service="mail"
-        title="Outlook Mail"
+        title={say("Outlook Mail")}
         about={{
-          title: "How Outlook Mail works",
+          title: say("How Outlook Mail works"),
           body: (
             <>
               <p>
-                PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
-                it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It changes, moves and deletes nothing, sends only what you write in the Mail tab and
-                press Send on, once you turned sending on there, and makes rules in Outlook only
-                when you do under Rules.
+                {say(
+                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It changes, moves and deletes nothing, sends only what you write in the Mail tab and press Send on, once you turned sending on there, and makes rules in Outlook only when you do under Rules.",
+                )}
               </p>
               <p>
-                It works for outlook.com, Hotmail and Live, and for work or school accounts
-                (Microsoft 365). Many organisations let only an admin allow an app that reads mail.
-                If Microsoft says “Need admin approval”, ask yours to allow your app{" "}
-                <span className="text-ink2">Mail.Read</span>, Mail.Send if you want to send, and
-                MailboxSettings.ReadWrite if you want rules that run in Outlook.
+                {sayWith(
+                  "It works for outlook.com, Hotmail and Live, and for work or school accounts (Microsoft 365). Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app <span>Mail.Read</span>, Mail.Send if you want to send, and MailboxSettings.ReadWrite if you want rules that run in Outlook.",
+                  { span: (c) => <span className="text-ink2">{c}</span> },
+                )}
               </p>
             </>
           ),
@@ -176,33 +191,55 @@ export function OutlookMailConnection({
               company="Microsoft"
               label={
                 linked.length > 0 && account === null
-                  ? "Link another Outlook account"
-                  : "Link Outlook Mail"
+                  ? say("Link another Outlook account")
+                  : say("Link Outlook Mail")
               }
               waiting={busy === `link:${account ?? ""}`}
               disabled={busy !== null}
               onAdd={() => void link(account)}
             >
-              <p className="text-xs text-ink3">Read your mail in PM. PM only reads it.</p>
+              <EverythingTick
+                checked={whole}
+                disabled={busy !== null}
+                onChange={setWhole}
+                otherwise={say("PM only reads it.")}
+                ticked={say("Sending and rules too, asked for together.")}
+              />
             </AddByBrowser>
           ) : (
-            <SignInFirst company="Microsoft" to="link Outlook Mail" />
+            <SignInFirst company="Microsoft" to={say("link Outlook Mail")} />
           )
         }
         notes={
           <>
             {removed !== null && (
               <p role="status" className="mt-2 text-xs text-ink3">
-                Removed the mail of {removed}. Microsoft doesn&rsquo;t let an app give back its own
-                access. To take it away fully, use{" "}
-                <a href={MICROSOFT_APPS.personal} target="_blank" rel="noreferrer" className={LINK}>
-                  account.live.com
-                </a>{" "}
-                for a personal account, or{" "}
-                <a href={MICROSOFT_APPS.work} target="_blank" rel="noreferrer" className={LINK}>
-                  myapps.microsoft.com
-                </a>{" "}
-                for a work or school one. That signs out OneDrive and Outlook Calendar on it too.
+                {sayWith(
+                  "Removed the mail of {removed}. Microsoft doesn’t let an app give back its own access. To take it away fully, use <personal>account.live.com</personal> for a personal account, or <work>myapps.microsoft.com</work> for a work or school one. That signs out OneDrive and Outlook Calendar on it too.",
+                  {
+                    removed,
+                    personal: (c) => (
+                      <a
+                        href={MICROSOFT_APPS.personal}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={LINK}
+                      >
+                        {c}
+                      </a>
+                    ),
+                    work: (c) => (
+                      <a
+                        href={MICROSOFT_APPS.work}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={LINK}
+                      >
+                        {c}
+                      </a>
+                    ),
+                  },
+                )}
               </p>
             )}
             {(error ?? readError) && (
@@ -216,9 +253,9 @@ export function OutlookMailConnection({
 
       <ConfirmDialog
         open={removing !== null}
-        title="Remove this mail from PM?"
+        title={say("Remove this mail from PM?")}
         danger
-        confirmLabel="Remove"
+        confirmLabel={say("Remove")}
         onConfirm={() => {
           const email = removing;
           setRemoving(null);
@@ -226,8 +263,10 @@ export function OutlookMailConnection({
         }}
         onClose={() => setRemoving(null)}
       >
-        PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and
-        its Outlook Mail sign-in. Your mailbox stays as it is, and you can link it again.
+        {say(
+          "PM deletes its copy of the mail of {removing}, what you wrote and haven't sent from it, and its Outlook Mail sign-in. Your mailbox stays as it is, and you can link it again.",
+          { removing },
+        )}
       </ConfirmDialog>
     </div>
   );

@@ -14,6 +14,7 @@
 import { uninstallExportFiles, uninstallNotesPlan, uninstallSaveNote } from "../../lib/ipc";
 import { failureText, type NoteRef, type NotesPlan } from "../../lib/modsTypes";
 import { modText } from "./modText";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** How many unsaved notes before the dialog says saving them can take minutes. */
 export const MANY_NOTES = 50;
@@ -75,7 +76,7 @@ export async function keepNotes(
   try {
     plan = await uninstallNotesPlan(modId);
   } catch (e) {
-    return stopped("failed", [], 0, failureText(e, "PM couldn't read your notes."), null, 0);
+    return stopped("failed", [], 0, failureText(e, say("PM couldn't read your notes.")), null, 0);
   }
   if (!plan) return { kind: "ready", saved: [], alreadySaved: 0, files: null };
   const toSave = choice.notes === "documents" ? plan.toSave : [];
@@ -91,7 +92,7 @@ export async function keepNotes(
         "failed",
         [],
         toSave.length,
-        failureText(e, "PM couldn't write the files."),
+        failureText(e, say("PM couldn't write the files.")),
         null,
         0,
       );
@@ -117,7 +118,7 @@ export async function keepNotes(
         "failed",
         saved,
         toSave.length,
-        failureText(e, "PM couldn't save this note."),
+        failureText(e, say("PM couldn't save this note.")),
         note,
         files?.notes ?? 0,
       );
@@ -165,34 +166,40 @@ export function keepChoiceOf(
   return { notes, board: wantBoard && plan.boardBytes > 0 };
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /** What was kept, for the line the Mods tab says once the mod is gone. Null when nothing was. */
 export function keptSentence(done: Extract<KeepResult, { kind: "ready" }>): string | null {
   const parts: string[] = [];
   if (done.saved.length > 0) {
-    parts.push(`${count(done.saved.length, "note", "notes")} saved as documents`);
+    parts.push(
+      say("{n} saved as documents", { n: sayCount(done.saved.length, "{n} note", "{n} notes") }),
+    );
   }
   if (done.files && done.files.notes > 0) {
-    parts.push(`${count(done.files.notes, "note", "notes")} written as .md files`);
+    parts.push(
+      say("{notes} written as .md files", {
+        notes: sayCount(done.files.notes, "{n} note", "{n} notes"),
+      }),
+    );
   }
-  if (done.files?.boardFile) parts.push("a copy of the whole board saved as a file");
-  return parts.length > 0 ? `Before it went, PM kept ${parts.join(", ")}.` : null;
+  if (done.files?.boardFile) parts.push(say("a copy of the whole board saved as a file"));
+  return parts.length > 0
+    ? say("Before it went, PM kept {join}.", { join: sayCommas(parts) })
+    : null;
 }
 
 /** The sentence about PM's own copy of the board, said whenever the board file is on offer. */
 export const OLD_COPY: Record<NotesPlan["source"], string> = {
-  mod: "PM keeps the board as it was when the Pinboard moved, until a later update clears it.",
-  onlyMod: "PM keeps no other copy of your board.",
-  legacy: "PM also still keeps your board in its own storage.",
+  mod: say("PM keeps the board as it was when the Pinboard moved, until a later update clears it."),
+  onlyMod: say("PM keeps no other copy of your board."),
+  legacy: say("PM also still keeps your board in its own storage."),
 };
-export const BOARD_FILE_NOTE = "A plain-text safety copy. PM can't open it yet.";
+export const BOARD_FILE_NOTE = say("A plain-text safety copy. PM can't open it yet.");
 
 const TITLE_CLAMP = 60;
 
 /** A note's title as one clamped line, or a word for a note with none. */
 export function shownTitle(note: NoteRef): string {
   const t = modText(note.title);
-  if (!t) return "a note with no title";
+  if (!t) return say("a note with no title");
   return t.length > TITLE_CLAMP ? `${t.slice(0, TITLE_CLAMP)}…` : t;
 }

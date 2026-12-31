@@ -16,6 +16,9 @@ import {
 } from "../../lib/docView";
 import { LongRows } from "../LongRows";
 import { cn } from "../ui/cn";
+import { formatNumber } from "../../lib/format";
+import { useRegionLocale } from "../../kit/lib/region";
+import { say } from "../../kit/lib/words";
 
 const ROW_PX = 22;
 const NUMBERS_PX = 44;
@@ -29,13 +32,14 @@ export const SheetsView = memo(function SheetsView({
   zoom: number;
   title: string;
 }) {
+  useRegionLocale();
   const [at, setAt] = useState(0);
   const sheet = doc.sheets[at] ?? doc.sheets[0];
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Grid key={at} sheet={sheet} styles={doc.styles} zoom={zoom} label={sheet.name || title} />
       {doc.sheets.length > 1 && (
-        <div role="group" aria-label="Sheets" className="pm-view-tabs">
+        <div role="group" aria-label={say("Sheets")} className="pm-view-tabs">
           {doc.sheets.map((s, i) => (
             <button
               key={i}
@@ -114,7 +118,7 @@ function Grid({
   const total = NUMBERS_PX + widths.reduce((sum, w) => sum + w, 0);
 
   if (sheet.rows.length === 0) {
-    return <p className="p-3 text-sm text-ink3">This sheet is empty.</p>;
+    return <p className="p-3 text-sm text-ink3">{say("This sheet is empty.")}</p>;
   }
   return (
     <div
@@ -178,8 +182,10 @@ function Grid({
       </table>
       {sheet.of && (
         <p className="pm-view-cut">
-          Showing the first {sheet.rows.length.toLocaleString()} of {sheet.of.toLocaleString()}{" "}
-          rows.
+          {say("Showing the first {n} of {of} rows.", {
+            n: formatNumber(sheet.rows.length),
+            of: formatNumber(sheet.of),
+          })}
         </p>
       )}
     </div>

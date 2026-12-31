@@ -28,6 +28,7 @@ use tokio::sync::oneshot;
 
 use super::microphone::{Deaf, Microphone, Sound, ALLOW};
 use super::{Heard, Trouble, SAMPLE_RATE};
+use crate::lang;
 
 /// The least that the engine is given at a time, and the most, so that Stop is heard in between.
 const LEAST: usize = SAMPLE_RATE / 10;
@@ -257,7 +258,7 @@ impl Dictation {
                 end.map_or((None, Vec::new()), |end| (Some(end.why), end.unsent));
             // One that broke off may have ended in the middle of a passage, and what is here is no whole text.
             if let Some(tidy) = tidy.filter(|_| why.is_none()) {
-                why = tidy_up(tidy, said.take().join(" "), &tell, &asked);
+                why = tidy_up(tidy, lang::joined(&said.take()), &tell, &asked);
             }
             let mut again = None;
             {
@@ -656,7 +657,7 @@ mod tests {
         fn finish(&mut self) -> Result<Heard, Trouble> {
             Ok(Heard {
                 done: vec![Passage::of(&format!("{}.", self.text()))],
-                text: String::new(),
+                ..Heard::default()
             })
         }
     }

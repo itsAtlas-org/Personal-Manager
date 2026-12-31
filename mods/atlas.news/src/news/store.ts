@@ -67,6 +67,7 @@ import {
   type Span,
   type Story,
 } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 /** The key one source's stories are kept under. */
 export const storyKey = (id: SourceId): string => `stories.${id}`;
@@ -99,17 +100,20 @@ const STALE_TRIES = 3;
 
 const SPANS: readonly Span[] = ["day", "week"];
 
-const NOT_SAVED = "Your change wasn't saved.";
-const TOO_FEW = "There aren't enough stories yet for a briefing.";
-const NO_POINTS = "The model's answer couldn't be used. Try again.";
-const NOT_FINISHED = "The last briefing wasn't finished. You can write it again.";
-const SETTINGS_LOCKED = "Your choices can't be read, so they can't be changed.";
-const SAVED_LOCKED = "Your saved stories can't be read, so nothing can be saved.";
-const SAVED_FULL = `You have ${SAVED_MOST} saved stories, which is as many as News keeps. Remove one to save another.`;
+const NOT_SAVED = say("Your change wasn't saved.");
+const TOO_FEW = say("There aren't enough stories yet for a briefing.");
+const NO_POINTS = say("The model's answer couldn't be used. Try again.");
+const NOT_FINISHED = say("The last briefing wasn't finished. You can write it again.");
+const SETTINGS_LOCKED = say("Your choices can't be read, so they can't be changed.");
+const SAVED_LOCKED = say("Your saved stories can't be read, so nothing can be saved.");
+const SAVED_FULL = say(
+  "You have {savedmost} saved stories, which is as many as News keeps. Remove one to save another.",
+  { savedmost: SAVED_MOST },
+);
 
 /** What to say about a failure: PM's own sentence when it is one. */
 const reasonOf = (error: unknown): string =>
-  error instanceof PmError ? error.message : "Something went wrong. Try again.";
+  error instanceof PmError ? error.message : say("Something went wrong. Try again.");
 
 // --- one stored value -----------------------------------------------------------------------------
 
@@ -174,7 +178,7 @@ function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Sh
         problem = reasonOf(error);
         if (!(error instanceof PmError) || error.code !== CODE.staleRevision) break;
       }
-      problem = "It was changed somewhere else at the same time. Try again.";
+      problem = say("It was changed somewhere else at the same time. Try again.");
       try {
         await load();
       } catch (error) {

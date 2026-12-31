@@ -15,6 +15,7 @@
 
 import { rankImportance } from "./importance";
 import type { Importance, ProjectOverview } from "./types";
+import { say } from "../kit/lib/words";
 
 /** The backend's status precedence. Still used by the non-Smart display and kept as a value here so
  *  nothing has to re-derive it; Smart no longer sorts on it directly. */
@@ -34,11 +35,11 @@ export interface Sort {
 }
 
 export const SORT_LABELS: Record<SortKey, string> = {
-  smart: "Smart",
-  deadline: "Deadline",
-  importance: "Importance",
-  size: "Size",
-  recent: "Recent active",
+  smart: say("Smart"),
+  deadline: say("Deadline"),
+  importance: say("Importance"),
+  size: say("Size"),
+  recent: say("Recent active"),
 };
 
 /** The natural direction for each key when it's first chosen (the ↑/↓ toggle flips it). */

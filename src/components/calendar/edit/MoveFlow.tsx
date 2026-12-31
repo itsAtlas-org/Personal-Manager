@@ -45,6 +45,7 @@ import {
   settleSplit,
 } from "./useEventWrites";
 import type { MoveAsk } from "./useMoveDrops";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   ask: MoveAsk;
@@ -87,10 +88,10 @@ export function MoveFlow(props: Props) {
 }
 
 function Flow({ ask, account, announce, onDone }: Props) {
-  const { say } = useService();
+  const { say: worded } = useService();
   const { drop } = ask;
   const event = drop.event;
-  const title = event.summary.trim() || "(no title)";
+  const title = event.summary.trim() || say("(no title)");
   const [step, setStep] = useState<Step>(() => firstStep(ask, account));
   const [view, setView] = useState<ChoicesView>({ state: "loading" });
   const [settling, setSettling] = useState(false);
@@ -137,7 +138,7 @@ function Flow({ ask, account, announce, onDone }: Props) {
   const giveUp = (text: string) => {
     ended.current = true;
     cancelMove(event.id);
-    noteSeriesNotice(say(text));
+    noteSeriesNotice(worded(text));
     if (mounted.current) props.current.onDone();
   };
 

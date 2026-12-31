@@ -58,7 +58,7 @@ describe("the amount a person types", () => {
 describe("the standing line and the Usage read-out", () => {
   it("says what is paused, how much was logged and when it lifts", () => {
     expect(pausedLine(REACHED)).toBe(
-      "Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at 00:00 (your day), or sooner if you raise the limit.",
+      "Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at midnight (your day), or sooner if you raise the limit.",
     );
   });
 

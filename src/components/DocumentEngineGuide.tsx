@@ -20,6 +20,7 @@ import { onPythonInstall } from "../lib/ipc";
 import { CHANGELOG } from "../lib/changelog";
 import { guideFor, PLATFORM, type SetupGuideMode } from "../lib/setupGuide";
 import { withCode } from "./withCode";
+import { say } from "../kit/lib/words";
 
 const REPO_URL = "https://github.com/itsAtlas-org/Personal-Manager";
 
@@ -84,7 +85,7 @@ export function DocumentEngineGuide({ open, onClose, status, busy, onRetry }: Pr
   const isPackagingBug = kind === "packaging_bug";
   const mode: SetupGuideMode = isError ? status.kind : "install";
   const guide = guideFor(mode, PLATFORM);
-  const actionLabel = isError ? "Retry setup" : "Set it up now";
+  const actionLabel = isError ? say("Retry setup") : say("Set it up now");
   const rawMessage = status?.state === "error" ? status.message : null;
   // A packaging bug isn't locally fixable — route the user to a pre-filled report
   // instead of sending them to chase a fix that can't work.
@@ -105,22 +106,22 @@ export function DocumentEngineGuide({ open, onClose, status, busy, onRetry }: Pr
         reportUrl ? (
           <>
             <Button variant="tertiary" onClick={onRetry} disabled={busy}>
-              {busy ? "Working…" : "Retry anyway"}
+              {busy ? say("Working…") : say("Retry anyway")}
             </Button>
             {/* It looks like a button, not a link, so a right-click to copy it isn't obvious. */}
-            <CopyLinkButton url={reportUrl} to="the GitHub report" size="md" />
+            <CopyLinkButton url={reportUrl} to={say("the GitHub report")} size="md" />
             <a
               href={reportUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-sm)] bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink transition hover:brightness-105"
             >
-              Report on GitHub
+              {say("Report on GitHub")}
             </a>
           </>
         ) : (
           <Button variant="primary" onClick={onRetry} disabled={busy}>
-            {busy ? "Working…" : actionLabel}
+            {busy ? say("Working…") : actionLabel}
           </Button>
         )
       }
@@ -143,14 +144,14 @@ export function DocumentEngineGuide({ open, onClose, status, busy, onRetry }: Pr
           mode="percent"
           processed={Math.round(downloadFrac * 100)}
           total={100}
-          label="Downloading Python"
+          label={say("Downloading Python")}
           className="mt-4"
         />
       )}
 
       {rawMessage && (
         <div className="mt-4">
-          <Collapsible title="Technical details" defaultOpen={showPower}>
+          <Collapsible title={say("Technical details")} defaultOpen={showPower}>
             <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 font-mono text-xs text-ink3">
               {rawMessage}
             </pre>
@@ -160,7 +161,7 @@ export function DocumentEngineGuide({ open, onClose, status, busy, onRetry }: Pr
 
       {isPackagingBug && showPower && (
         <div className="mt-4">
-          <p className="mb-1 text-xs font-semibold text-ink3">Diagnostic commands</p>
+          <p className="mb-1 text-xs font-semibold text-ink3">{say("Diagnostic commands")}</p>
           <pre className="overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 font-mono text-xs text-ink3">
             {[
               "# list the bundled interpreter's files",

@@ -16,6 +16,8 @@ pub enum Asked {
     History,
     Mail,
     Headers,
+    /// Who, what and when of a whole conversation.
+    Talk,
     /// Where answers to a mail go, and which conversation it is in.
     Answering,
     LongText,
@@ -62,6 +64,7 @@ impl Asked {
             Asked::History => "the history",
             Asked::Mail => "a mail",
             Asked::Headers => "a mail's headers",
+            Asked::Talk => "a conversation",
             Asked::Answering => "where answers go",
             Asked::LongText => "a long text",
             Asked::Picture => "a picture of a mail",
@@ -148,6 +151,7 @@ impl Odd {
             Asked::History => "history",
             Asked::Mail => "mail",
             Asked::Headers => "headers",
+            Asked::Talk => "talk",
             Asked::Answering => "answering",
             Asked::LongText => "longtext",
             Asked::Picture => "picture",

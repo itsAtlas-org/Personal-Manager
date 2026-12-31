@@ -37,7 +37,7 @@ import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOve
 import { useDocZoom } from "../lib/docZoom";
 import { formatDate } from "../lib/format";
 import { isPlainText } from "../lib/docView";
-import { isPinboardNote } from "../lib/documentFolders";
+import { isMeeting, isPinboardNote } from "../lib/documentFolders";
 import { placeToOpen } from "../lib/placeToOpen";
 import { sourceFacts } from "../lib/sourceFacts";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
@@ -46,29 +46,33 @@ import { DocumentVersion } from "./DocumentVersion";
 import { DocView } from "./docView/DocView";
 import { useDocumentView } from "./docView/useDocumentView";
 import { ViewBar, type Shown } from "./docView/ViewBar";
+import { SpeakerNames } from "./meetings/SpeakerNames";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
 import { editDocument } from "../lib/docEditor/shown";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
+import { say } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 // The document reader: a read-only, docked view onto already-indexed state. It dispatches on
 // `source_type` (a new type later = a new case) and shows it in one of two ways: with its formatting, as
 // its file has it (components/docView, for the kinds of file that have any), or as the text PM took from
 // it, through the app's single sanitizing Markdown boundary. Over the text — for power users — it paints
 // the splitter's chunk boundaries.
-// It never mutates the store: no re-chunking, no boundary editing, and its Edit opens the document
-// editor (components/docEditor), which does the writing. Mounted once at app scope (see
+// It never mutates the store itself: no re-chunking, no boundary editing, and its Edit opens the document
+// editor (components/docEditor), which does the writing. The speakers of a meeting get their names above its
+// text (meetings/SpeakerNames), which saves as the editor does. Mounted once at app scope (see
 // lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat citation.
 
 // The live source types the reader can render. Anything else falls to a graceful placeholder rather than
 // raw bytes or a broken view.
 const KNOWN_TYPES = new Set(["vault", "index_only", "chat", "photo", "spreadsheet"]);
 const TYPE_LABEL: Record<string, string> = {
-  vault: "Document",
-  index_only: "Indexed",
-  chat: "Conversation",
-  photo: "Image",
-  spreadsheet: "Spreadsheet",
+  vault: say("Document"),
+  index_only: say("Indexed"),
+  chat: say("Conversation"),
+  photo: say("Image"),
+  spreadsheet: say("Spreadsheet"),
 };
 
 interface Props {
@@ -388,12 +392,12 @@ export function DocumentReader({
                   type="button"
                   onClick={() => onOpenProject(doc.project)}
                   className="text-accent-text hover:brightness-110"
-                  title={`Open project ${doc.project}`}
+                  title={say("Open project {project}", { project: projectName(doc.project) })}
                 >
-                  · {doc.project}
+                  · {projectName(doc.project)}
                 </button>
               ) : (
-                <span>· {doc.project}</span>
+                <span>· {projectName(doc.project)}</span>
               ))}
           </div>
           {doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
@@ -403,7 +407,7 @@ export function DocumentReader({
               onClick={onOpenPinboard}
               className="mt-1 text-xs text-accent-text hover:brightness-110"
             >
-              Edit on the Pinboard
+              {say("Edit on the Pinboard")}
             </button>
           )}
         </div>
@@ -415,7 +419,7 @@ export function DocumentReader({
             title={policy.reason}
             onClick={() => void editDocument(doc)}
           >
-            {policy.mode === "in_place" ? "Edit" : "Edit a copy"}
+            {policy.mode === "in_place" ? say("Edit") : say("Edit a copy")}
           </Button>
         )}
         {canOverlay && (
@@ -423,13 +427,13 @@ export function DocumentReader({
             type="button"
             onClick={() => void toggleChunks()}
             className="shrink-0 text-xs text-accent-text hover:brightness-110"
-            title="Show the chunk boundaries the splitter placed"
+            title={say("Show the chunk boundaries the splitter placed")}
           >
-            {showChunks ? "Hide chunks" : "Show chunks"}
+            {showChunks ? say("Hide chunks") : say("Show chunks")}
           </button>
         )}
         <IconButton
-          label="Information about this document"
+          label={say("Information about this document")}
           variant="subtle"
           aria-expanded={showInfo}
           aria-controls={infoId}
@@ -440,14 +444,19 @@ export function DocumentReader({
           <InfoIcon />
         </IconButton>
         <IconButton
-          label={windowed ? "Back to the side" : "Open in a window"}
+          label={windowed ? say("Back to the side") : say("Open in a window")}
           variant="subtle"
           onClick={() => setWindowed(!windowed)}
           className="shrink-0"
         >
           <GrowIcon back={windowed} />
         </IconButton>
-        <IconButton label="Close reader" variant="subtle" onClick={onClose} className="shrink-0">
+        <IconButton
+          label={say("Close reader")}
+          variant="subtle"
+          onClick={onClose}
+          className="shrink-0"
+        >
           ✕
         </IconButton>
       </div>
@@ -456,7 +465,7 @@ export function DocumentReader({
         <div
           id={infoId}
           role="region"
-          aria-label="Information about this document"
+          aria-label={say("Information about this document")}
           className="max-h-[40%] shrink-0 overflow-y-auto border-b border-rule px-4 py-2"
         >
           {/* What the SOURCE knows (#701), on the surface where there is room to read it properly.
@@ -465,7 +474,7 @@ export function DocumentReader({
               would make the reader look like it renders different things for different files. */}
           <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
             <div className="flex items-baseline gap-1">
-              <dt className="text-ink3">Added to PM</dt>
+              <dt className="text-ink3">{say("Added to PM")}</dt>
               <dd className="text-ink2">{formatDate(doc.ingested_at)}</dd>
             </div>
             {sourceFacts(doc).map((fact) => (
@@ -502,6 +511,10 @@ export function DocumentReader({
         </ViewBar>
       )}
 
+      {isMeeting(doc) && policy?.mode === "in_place" && (
+        <SpeakerNames key={doc.id} docId={doc.id} body={body} />
+      )}
+
       <div
         ref={atScroller}
         className={`min-h-0 flex-1 px-4 py-3 ${
@@ -517,7 +530,7 @@ export function DocumentReader({
             <>
               {viewed.changed && (
                 <p className="mb-2 text-xs text-ink3">
-                  This is the file you added. What you changed in PM is under Text.
+                  {say("This is the file you added. What you changed in PM is under Text.")}
                 </p>
               )}
               <DocView
@@ -530,18 +543,18 @@ export function DocumentReader({
             </>
           ) : (
             <p className="text-sm text-ink3">
-              Opening…{" "}
+              {say("Opening…")}{" "}
               <button
                 type="button"
                 className="text-accent-text hover:brightness-110"
                 onClick={() => setChoice({ doc: doc.id, shown: "text" })}
               >
-                Show only the text
+                {say("Show only the text")}
               </button>
             </p>
           )
         ) : loading || !readText ? (
-          <p className="text-sm text-ink3">Loading…</p>
+          <p className="text-sm text-ink3">{say("Loading…")}</p>
         ) : error ? (
           <p className="text-sm text-st-due">{error}</p>
         ) : image ? (
@@ -590,7 +603,7 @@ export function DocumentReader({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize reader"
+        aria-label={say("Resize reader")}
         onPointerDown={startResize}
         className="absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize bg-transparent transition-colors hover:bg-accent-soft"
       />
@@ -645,11 +658,12 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
     return (
       <>
         <ChunkStatusNote
-          title="Couldn't load the chunk boundaries"
-          action={<InlineAction label="Try again" onClick={chunk.onRetrySpans} />}
+          title={say("Couldn't load the chunk boundaries")}
+          action={<InlineAction label={say("Try again")} onClick={chunk.onRetrySpans} />}
         >
-          Something went wrong reading this document&apos;s saved chunk map. This is only a view —
-          your document itself is unaffected.
+          {say(
+            "Something went wrong reading this document's saved chunk map. This is only a view — your document itself is unaffected.",
+          )}
         </ChunkStatusNote>
         <Markdown>{body}</Markdown>
       </>
@@ -659,7 +673,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
   if (spans == null || spansLoading) {
     return (
       <>
-        <ChunkStatusNote title="Loading chunk boundaries…" />
+        <ChunkStatusNote title={say("Loading chunk boundaries…")} />
         <Markdown>{body}</Markdown>
       </>
     );
@@ -668,11 +682,10 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
   if (isIndexOnly && !aligned) {
     return (
       <>
-        <ChunkStatusNote title="Chunk boundaries are out of date" action={reindexAction}>
-          PM&apos;s saved chunk map for this item was built from a different version of the source
-          than the copy shown here — most often because the index was rebuilt from the short summary
-          PM keeps offline. Re-index it to rebuild the map from its current text; the boundaries
-          will then line up.
+        <ChunkStatusNote title={say("Chunk boundaries are out of date")} action={reindexAction}>
+          {say(
+            "PM's saved chunk map for this item was built from a different version of the source than the copy shown here — most often because the index was rebuilt from the short summary PM keeps offline. Re-index it to rebuild the map from its current text; the boundaries will then line up.",
+          )}
         </ChunkStatusNote>
         {reindexError && <p className="mb-3 text-xs text-st-due">{reindexError}</p>}
         <Markdown>{body}</Markdown>
@@ -687,12 +700,16 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
     return (
       <>
         <ChunkStatusNote
-          title="No chunk boundaries recorded"
+          title={say("No chunk boundaries recorded")}
           action={isIndexOnly ? reindexAction : undefined}
         >
           {isIndexOnly
-            ? "This item has no saved chunk boundaries. Re-index it to compute them from its current text."
-            : "This document was indexed by an older version of PM, before it recorded chunk boundaries. Rebuild the index from the Documents tab (the “Rebuild” button) to add them."}
+            ? say(
+                "This item has no saved chunk boundaries. Re-index it to compute them from its current text.",
+              )
+            : say(
+                "This document was indexed by an older version of PM, before it recorded chunk boundaries. Rebuild the index from the Documents tab (the “Rebuild” button) to add them.",
+              )}
         </ChunkStatusNote>
         {isIndexOnly && reindexError && <p className="mb-3 text-xs text-st-due">{reindexError}</p>}
         <Markdown>{body}</Markdown>
@@ -736,7 +753,7 @@ function ReindexAction({ reindexing, onReindex }: { reindexing: boolean; onReind
       disabled={reindexing}
       className="rounded-[var(--radius-sm)] bg-accent px-2.5 py-1 text-xs text-accent-ink hover:brightness-110 disabled:opacity-50"
     >
-      {reindexing ? "Re-indexing…" : "Re-index this item"}
+      {reindexing ? say("Re-indexing…") : say("Re-index this item")}
     </button>
   );
 }
@@ -800,7 +817,7 @@ function OpenSourceButton({
         align="left"
         escapeClipping
         panelClassName="max-w-[24rem] p-2"
-        ariaLabel={isLocal ? "Full file path" : "Full source address"}
+        ariaLabel={isLocal ? say("Full file path") : say("Full source address")}
         trigger={({ open, toggle }) => (
           <button
             ref={caretRef}
@@ -815,8 +832,8 @@ function OpenSourceButton({
               if (open) intoPanel(e, panelRef.current);
             }}
             aria-expanded={open}
-            aria-label={isLocal ? "Show the full file path" : "Show the full address"}
-            title={isLocal ? "Show the full file path" : "Show the full address"}
+            aria-label={isLocal ? say("Show the full file path") : say("Show the full address")}
+            title={isLocal ? say("Show the full file path") : say("Show the full address")}
             className="ml-px min-w-[var(--tap-min,24px)] rounded-r-[var(--radius-sm)] bg-accent px-1.5 py-1 text-xs text-accent-ink hover:brightness-110"
           >
             <span aria-hidden>▾</span>
@@ -850,11 +867,13 @@ function OpenSourceButton({
                 }}
                 className="rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink2 hover:bg-surface"
               >
-                Copy
+                {say("Copy")}
               </button>
-              {copied === "done" && <span className="text-xs text-ink3">Copied</span>}
+              {copied === "done" && <span className="text-xs text-ink3">{say("Copied")}</span>}
               {copied === "failed" && (
-                <span className="text-xs text-st-due">Couldn’t copy — select it above instead</span>
+                <span className="text-xs text-st-due">
+                  {say("Couldn’t copy — select it above instead")}
+                </span>
               )}
             </div>
           </div>
@@ -888,7 +907,7 @@ function SourceButton({ doc }: { doc: Document }) {
     <OpenSourceButton
       docId={doc.id}
       location={address}
-      label={isLocal ? "Show in folder" : "Open source"}
+      label={isLocal ? say("Show in folder") : say("Open source")}
       isLocal={isLocal}
     />
   );
@@ -900,8 +919,10 @@ function Summary({ body, fallbackReason }: { body: string; fallbackReason: strin
     <>
       <p className="text-xs text-ink3">
         {fallbackReason
-          ? "PM couldn't fetch the full text right now — the source may be offline, removed, or need re-authorising. Showing the summary it keeps offline."
-          : "No offline summary is stored for this item."}
+          ? say(
+              "PM couldn't fetch the full text right now — the source may be offline, removed, or need re-authorising. Showing the summary it keeps offline.",
+            )
+          : say("No offline summary is stored for this item.")}
       </p>
       {body && (
         <div className="mt-2">
@@ -933,7 +954,9 @@ function ChunkOverlayView({
   const groupStarts = useMemo(() => parentGroupStarts(segments), [segments]);
 
   if (segments.length === 0) {
-    return <p className="text-sm text-ink3">No chunk spans to display for this document.</p>;
+    return (
+      <p className="text-sm text-ink3">{say("No chunk spans to display for this document.")}</p>
+    );
   }
 
   return (
@@ -955,9 +978,14 @@ function ChunkOverlayView({
               containIntrinsicSize: "auto 3rem",
             } as CSSProperties
           }
-          title={`chunk #${seg.ordinal}${
-            seg.parentId != null ? ` · parent ${seg.parentId}` : " · no parent"
-          }`}
+          title={
+            seg.parentId != null
+              ? say("chunk #{ordinal} · parent {parentId}", {
+                  ordinal: seg.ordinal,
+                  parentId: seg.parentId,
+                })
+              : say("chunk #{ordinal} · no parent", { ordinal: seg.ordinal })
+          }
         >
           {raw ? (
             <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink3">
@@ -975,8 +1003,9 @@ function ChunkOverlayView({
 function StaleNote() {
   return (
     <div className="mb-3 rounded-[var(--radius-sm)] border border-border2 bg-surface px-3 py-2 text-xs text-ink3">
-      These boundaries reflect the last index — the retrieval config has changed since. Rebuild to
-      refresh the vault's chunks.
+      {say(
+        "These boundaries reflect the last index — the retrieval config has changed since. Rebuild to refresh the vault's chunks.",
+      )}
     </div>
   );
 }
@@ -984,7 +1013,7 @@ function StaleNote() {
 function Placeholder({ type }: { type: string }) {
   return (
     <div className="rounded-[var(--radius-sm)] border border-dashed border-border2 p-4 text-sm text-ink3">
-      No reader for “{type}” documents yet.
+      {say("No reader for “{type}” documents yet.", { type })}
     </div>
   );
 }

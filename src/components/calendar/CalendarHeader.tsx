@@ -55,6 +55,7 @@ import {
 import { CalendarAddButton, type CalendarAddProps } from "./CalendarAddButton";
 import { CalendarOptions, type CalendarOptionsProps } from "./CalendarOptions";
 import { MiniCalendarPopover } from "./MiniCalendarPopover";
+import { say, sayAs, sayCount } from "../../kit/lib/words";
 
 interface Props {
   view: CalendarViewMode;
@@ -84,11 +85,11 @@ interface Props {
 }
 
 const VIEW_LABEL: Record<CalendarViewMode, string> = {
-  month: "Month",
-  week: "Week",
-  day: "Day",
-  year: "Year",
-  agenda: "Agenda",
+  month: say("Month"),
+  week: say("Week"),
+  day: say("Day"),
+  year: say("Year"),
+  agenda: say("Agenda"),
 };
 
 export function CalendarHeader({
@@ -126,6 +127,10 @@ export function CalendarHeader({
   const characterKeys = useCharacterShortcuts();
   const prevKeys = pageKeyHint("prev", vertical);
   const nextKeys = pageKeyHint("next", vertical);
+  // In the day grids ← and → go as far as Options says, a day unless changed, while ‹ and › page all
+  // that's on screen: there the buttons say how far they go, and name no key.
+  const page = view === "week" ? 7 : view === "day" ? options.dayCount : 0;
+  const pageWords = page === 1 ? say("a day") : sayCount(page, "{n} day", "{n} days");
   const todayKeys = todayKeyHint(characterKeys);
 
   return (
@@ -139,20 +144,26 @@ export function CalendarHeader({
         <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           {runway ? (
             <span className="pm-cal-period flex min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)] items-center px-1 font-head text-sm text-ink">
-              From today
+              {say("From today")}
             </span>
           ) : (
             <>
               <div className="flex items-center gap-1">
                 {/* Each says its keys, in the repo's "label · key" form (and aria-keyshortcuts, which a
                 screen reader announces): the keys are the only way to them otherwise. */}
-                <Tooltip label={`Previous · ${prevKeys.glyphs}`}>
+                <Tooltip
+                  label={
+                    page > 0
+                      ? say("Back {pageWords}", { pageWords })
+                      : say("Previous · {glyphs}", { glyphs: prevKeys.glyphs })
+                  }
+                >
                   <Button
                     variant="tertiary"
                     size="bar"
                     onClick={onPrev}
-                    aria-label="Previous"
-                    aria-keyshortcuts={prevKeys.shortcuts}
+                    aria-label={say("Previous")}
+                    aria-keyshortcuts={page > 0 ? undefined : prevKeys.shortcuts}
                   >
                     ‹
                   </Button>
@@ -165,16 +176,22 @@ export function CalendarHeader({
                     className="pm-cal-today"
                     aria-keyshortcuts={todayKeys.shortcuts}
                   >
-                    Today
+                    {say("Today")}
                   </Button>
                 </Tooltip>
-                <Tooltip label={`Next · ${nextKeys.glyphs}`}>
+                <Tooltip
+                  label={
+                    page > 0
+                      ? say("Forward {pageWords}", { pageWords })
+                      : say("Next · {glyphs}", { glyphs: nextKeys.glyphs })
+                  }
+                >
                   <Button
                     variant="tertiary"
                     size="bar"
                     onClick={onNext}
-                    aria-label="Next"
-                    aria-keyshortcuts={nextKeys.shortcuts}
+                    aria-label={sayAs("the one after", "Next")}
+                    aria-keyshortcuts={page > 0 ? undefined : nextKeys.shortcuts}
                   >
                     ›
                   </Button>
@@ -189,7 +206,7 @@ export function CalendarHeader({
         <div className="col-span-2 row-start-2 flex flex-wrap items-center justify-end gap-x-2.5 gap-y-2 @4xl:col-span-1 @4xl:col-start-2 @4xl:row-start-1">
           {viewOptions.length > 1 && (
             <SegmentedControl
-              ariaLabel="Calendar view"
+              ariaLabel={say("Calendar view")}
               options={viewOptions}
               value={view}
               onChange={onViewChange}
@@ -201,12 +218,15 @@ export function CalendarHeader({
             control, one home per window). The pop-out has no sidebar, so its home is `roster`: a
             stated deviation from Google's sidebar. */}
           {onPopOut && (
-            <Tooltip label="Pop out · keep the calendar in a window of its own" placement="below">
+            <Tooltip
+              label={say("Pop out · keep the calendar in a window of its own")}
+              placement="below"
+            >
               <Button
                 variant="tertiary"
                 size="bar"
                 onClick={onPopOut}
-                aria-label="Pop out"
+                aria-label={say("Pop out")}
                 data-help="calendar-popout"
               >
                 <PopOutIcon />
@@ -228,7 +248,7 @@ export function CalendarHeader({
             <Button
               variant="tertiary"
               size="bar"
-              aria-label="Refresh"
+              aria-label={say("Refresh")}
               aria-describedby={syncedId}
               aria-busy={syncing || undefined}
               aria-disabled={syncing || undefined}

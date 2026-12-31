@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { GoogleUse } from "./types";
+import { say, sayCount, sayList } from "../kit/lib/words";
 
 /** Google's own page for removing an app's access to an account (named by its native-app OAuth
  *  guide). Where a disconnect that kept PM's access sends you to finish the job by hand. */
@@ -23,7 +24,7 @@ export interface GoogleGrantOutcome {
 const USE_NAME: Record<GoogleUse, string> = {
   calendar: "Google Calendar",
   drive: "Google Drive",
-  backup: "backups",
+  backup: say("backups"),
   contacts: "Google Contacts",
   mail: "Gmail",
 };
@@ -31,7 +32,7 @@ const USE_NAME: Record<GoogleUse, string> = {
 /** "a", "a and b", "a, b and c". */
 function joinNames(names: string[]): string {
   if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return sayList(names);
 }
 
 /**
@@ -51,17 +52,36 @@ export function googleGrantNote(outcome: GoogleGrantOutcome): string | null {
   // asked for it: calendar events (Calendar's disconnect says so) and contacts (any disconnect).
   const kept: string[] = [];
   if (service === "calendar" && calendarWrite) {
-    kept.push("the permission to change its calendar events you gave when you turned on editing");
+    kept.push(
+      say("the permission to change its calendar events you gave when you turned on editing"),
+    );
   }
   if (contactsWrite) {
-    kept.push("the permission to change its contacts you gave when you turned on sending");
+    kept.push(say("the permission to change its contacts you gave when you turned on sending"));
   }
-  const including = kept.length > 0 ? `, including ${kept.join(" and ")}` : "";
-  const lead = `Disconnected ${email} from ${USE_NAME[service]}. PM still uses this account for ${joinNames(keptFor.map((u) => USE_NAME[u]))}, so Google keeps PM's access to it${including}.`;
+  const including = kept.length > 0 ? say(", including {join}", { join: sayList(kept) }) : "";
+  const lead = say(
+    "Disconnected {email} from {service}. PM still uses this account for {joinNames}, so Google keeps PM's access to it{including}.",
+    {
+      email,
+      service: USE_NAME[service],
+      joinNames: joinNames(keptFor.map((u) => USE_NAME[u])),
+      including,
+    },
+  );
   const others = keptFor.filter((u) => u !== "backup").map((u) => USE_NAME[u]);
   if (!keptFor.includes("backup")) {
-    return `${lead} To remove PM's access completely, disconnect ${others.length === 1 ? "that" : "those"} too, or remove PM at`;
+    return sayCount(
+      others.length,
+      "{lead} To remove PM's access completely, disconnect that too, or remove PM at",
+      "{lead} To remove PM's access completely, disconnect those too, or remove PM at",
+      { lead },
+    );
   }
-  const disconnectOthers = others.length > 0 ? `disconnect ${joinNames(others)} and ` : "";
-  return `${lead} Turning off backups keeps that access too, so PM can still tidy the backups it already made. To remove it completely, ${disconnectOthers}remove PM at`;
+  const disconnectOthers =
+    others.length > 0 ? `${say("disconnect {others} and", { others: joinNames(others) })} ` : "";
+  return say(
+    "{lead} Turning off backups keeps that access too, so PM can still tidy the backups it already made. To remove it completely, {disconnectOthers}remove PM at",
+    { lead, disconnectOthers },
+  );
 }

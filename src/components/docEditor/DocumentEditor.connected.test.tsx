@@ -13,6 +13,7 @@ import type { ConnectedOpened, Document } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   allowConnectedEditing: vi.fn(),
+  cancelSignIn: vi.fn(async () => {}),
   documentEditPolicy: vi.fn(),
   openConnectedDocument: vi.fn(),
   saveConnectedDocument: vi.fn(),
@@ -30,8 +31,9 @@ vi.mock("../../lib/ipc", () => {
 });
 
 import { CapabilityProvider } from "../../lib/capabilities";
-import { closeEditor, editDocument, editorShown } from "../../lib/docEditor/shown";
+import { dropAllText, editDocument, editorShown } from "../../lib/docEditor/shown";
 import { ReaderProvider } from "../../lib/reader";
+import { signInClosed, signInOpened } from "../../lib/signInPages";
 import { ThemeProvider } from "../../theme";
 import { DocumentEditorHost } from "./DocumentEditorHost";
 
@@ -94,7 +96,7 @@ beforeAll(() => {
 });
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
-  act(closeEditor);
+  act(dropAllText);
   cleanup();
 });
 
@@ -114,6 +116,55 @@ it("is closed by a no", async () => {
   fireEvent.click(button("Cancel"));
   expect(editorShown().state).toBe("closed");
   expect(ipc.allowConnectedEditing).not.toHaveBeenCalled();
+});
+
+const googlesPage = {
+  id: 3,
+  url: "https://accounts.google.com/o/oauth2/v2/auth?state=x",
+  provider: "Google",
+  label: "Google Drive editing",
+  opened: true,
+};
+
+it("can be closed while Google's page is open, and stops waiting for it", async () => {
+  await open(GOOGLE_DOC, false);
+  ipc.allowConnectedEditing.mockReturnValue(new Promise(() => {}));
+  await act(async () => fireEvent.click(button("Ask Google")));
+  act(() => signInOpened(googlesPage));
+  expect(screen.getByRole("dialog", { name: "Beds" }).textContent).toMatch(/Waiting for Google/);
+  button(/Copy link/);
+  fireEvent.click(button("Cancel"));
+  expect(editorShown().state).toBe("closed");
+  expect(ipc.cancelSignIn).toHaveBeenCalledExactlyOnceWith(3);
+});
+
+it("can be closed while the document is opening", async () => {
+  await open(GOOGLE_DOC, false);
+  ipc.openConnectedDocument.mockReturnValue(new Promise(() => {}));
+  ipc.documentEditPolicy.mockReturnValue(new Promise(() => {}));
+  act(dropAllText);
+  act(() => void editDocument(row));
+  fireEvent.click(button("Close"));
+  expect(editorShown().state).toBe("closed");
+  expect(ipc.cancelSignIn).not.toHaveBeenCalled();
+});
+
+it("lets go of a save that waits for Google's yes", async () => {
+  await open(GOOGLE_DOC);
+  await page();
+  const shown = editorShown();
+  if (shown.state !== "open") throw new Error(shown.state);
+  let refuse: (why: string) => void = () => {};
+  ipc.allowConnectedEditing.mockReturnValue(new Promise((_, no) => (refuse = no)));
+  act(() => void shown.session.allowAndSave());
+  act(() => signInOpened(googlesPage));
+  ipc.cancelSignIn.mockImplementationOnce(async () => refuse("Google sign-in cancelled."));
+  await act(async () => fireEvent.click(button("Cancel")));
+  expect(ipc.cancelSignIn).toHaveBeenCalledExactlyOnceWith(3);
+  expect(shown.session.saving).toBeNull();
+  expect(shown.session.permitting).toBeNull();
+  act(() => signInClosed(3));
+  expect(screen.getAllByText("Google sign-in cancelled.").length).toBeGreaterThan(0);
 });
 
 it("shows the file's own look, and offers only what the file can hold", async () => {

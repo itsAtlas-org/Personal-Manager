@@ -10,26 +10,28 @@ import { assistantBundle } from "../../lib/ipc";
 import type { AssistantMode, AssistantPart, AssistantSection } from "../../lib/types";
 import { Button, Callout, SectionLabel, SegmentedControl, Select, Skeleton, cn } from "../ui";
 import { SOURCES, SourceIcon, TEXT_ICON } from "./sources";
+import { formatNumber } from "../../lib/format";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** The models a person can have, by how much they can read at once. */
 const WINDOWS: { label: string; tokens: number | null }[] = [
-  { label: "Cloud model", tokens: null },
-  { label: "Local model, 32,768 tokens", tokens: 32_768 },
-  { label: "Local model, 8,192 tokens", tokens: 8_192 },
-  { label: "Local model, 4,096 tokens", tokens: 4_096 },
+  { label: say("Cloud model"), tokens: null },
+  { label: say("Local model, 32,768 tokens"), tokens: 32_768 },
+  { label: say("Local model, 8,192 tokens"), tokens: 8_192 },
+  { label: say("Local model, 4,096 tokens"), tokens: 4_096 },
 ];
 
 /** How long ago the last look is taken to be. The daily plan goes by its own last run; this is only a look. */
 const SINCE: { label: string; hours: number | null }[] = [
-  { label: "yesterday", hours: 24 },
-  { label: "3 days ago", hours: 72 },
-  { label: "a week ago", hours: 168 },
-  { label: "the start", hours: null },
+  { label: say("yesterday"), hours: 24 },
+  { label: say("3 days ago"), hours: 72 },
+  { label: say("a week ago"), hours: 168 },
+  { label: say("the start"), hours: null },
 ];
 
 const MODES: { value: AssistantMode; label: string }[] = [
-  { value: "what_changed", label: "What changed" },
-  { value: "everything", label: "Everything" },
+  { value: "what_changed", label: say("What changed") },
+  { value: "everything", label: say("Everything") },
 ];
 
 const HOUR_MS = 3_600_000;
@@ -91,10 +93,10 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
       aria-busy={busy}
       data-help="assistant-reads"
     >
-      <SectionLabel id="assistant-reads">What the assistant reads</SectionLabel>
+      <SectionLabel id="assistant-reads">{say("What the assistant reads")}</SectionLabel>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <SegmentedControl
-          ariaLabel="How much it reads"
+          ariaLabel={say("How much it reads")}
           options={MODES}
           value={mode}
           onChange={(next) => {
@@ -103,7 +105,7 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
           }}
         />
         <label className="flex items-center gap-2 text-xs text-ink3">
-          New since
+          {say("New since")}
           <Select value={since} onChange={(e) => setSince(Number(e.target.value))}>
             {SINCE.map((s, i) => (
               <option key={s.label} value={i}>
@@ -113,7 +115,7 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
           </Select>
         </label>
         <Button variant="tertiary" disabled={busy} onClick={() => setAgain((n) => n + 1)}>
-          {busy ? "Reading…" : "Read again"}
+          {busy ? say("Reading…") : say("Read again")}
         </Button>
       </div>
       {error && (
@@ -123,11 +125,11 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
       )}
       {read && read.length > 1 && (
         <label className="mt-3 flex items-center gap-2 text-xs text-ink3">
-          Project
+          {say("Project")}
           <Select value={project} onChange={(e) => setProject(Number(e.target.value))}>
             {read.map((p, i) => (
               <option key={p.project ?? ""} value={i}>
-                {p.project ?? "Not in a project"}
+                {p.project ?? say("Not in a project")}
               </option>
             ))}
           </Select>
@@ -137,7 +139,7 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
       {part && (
         <Reading part={part} open={open} onOpen={setOpen}>
           <label className="flex items-center gap-2">
-            For a
+            {say("For a")}
             <Select value={model} onChange={(e) => setModel(Number(e.target.value))}>
               {WINDOWS.map((w, i) => (
                 <option key={w.label} value={i}>
@@ -182,7 +184,12 @@ function Reading({
             onOpen={() => onOpen(s.kind)}
           />
         ))}
-        <Row icon={TEXT_ICON} label="The exact text" active={!shown} onOpen={() => onOpen(TEXT)} />
+        <Row
+          icon={TEXT_ICON}
+          label={say("The exact text")}
+          active={!shown}
+          onOpen={() => onOpen(TEXT)}
+        />
       </ul>
       <div className="min-w-0 p-4">
         {shown ? <Lines section={shown} /> : <ExactText part={part}>{children}</ExactText>}
@@ -225,7 +232,9 @@ function Row({
 
 /** Why a part isn't all there. The model is told the same thing about "the user". */
 const noted = (s: AssistantSection) =>
-  s.kind === "people" ? "You haven't let the assistant read your contacts." : `Note: ${s.note}.`;
+  s.kind === "people"
+    ? say("You haven't let the assistant read your contacts.")
+    : say("Note: {note}.", { note: s.note });
 
 function Lines({ section: s }: { section: AssistantSection }) {
   const { label } = SOURCES[s.kind];
@@ -233,7 +242,9 @@ function Lines({ section: s }: { section: AssistantSection }) {
     <>
       <h3 className="font-head text-sm font-semibold text-ink">{label}</h3>
       {s.note && <p className="mt-1 text-xs text-ink3">{noted(s)}</p>}
-      {s.lines.length === 0 && !s.note && <p className="mt-2 text-sm text-ink3">Nothing here.</p>}
+      {s.lines.length === 0 && !s.note && (
+        <p className="mt-2 text-sm text-ink3">{say("Nothing here.")}</p>
+      )}
       {/* Focusable, so the keyboard can scroll it. */}
       <ul
         tabIndex={0}
@@ -248,7 +259,9 @@ function Lines({ section: s }: { section: AssistantSection }) {
       </ul>
       {s.left_out > 0 && (
         <p className="mt-2 text-xs text-ink3">
-          {s.left_out.toLocaleString()} more left out: the ones that matter least now.
+          {say("{leftOut} more left out: the ones that matter least now.", {
+            leftOut: formatNumber(s.left_out),
+          })}
         </p>
       )}
     </>
@@ -258,12 +271,16 @@ function Lines({ section: s }: { section: AssistantSection }) {
 function ExactText({ part, children }: { part: AssistantPart; children: ReactNode }) {
   return (
     <>
-      <h3 className="font-head text-sm font-semibold text-ink">The exact text</h3>
+      <h3 className="font-head text-sm font-semibold text-ink">{say("The exact text")}</h3>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink3">
         {children}
         <p>
-          About <span className="font-num">{part.tokens.toLocaleString()}</span> of{" "}
-          <span className="font-num">{part.room.toLocaleString()}</span> tokens used
+          {sayWith("About <span>{tokens}</span> of <span2>{room}</span2> tokens used", {
+            span: (c) => <span className="font-num">{c}</span>,
+            tokens: formatNumber(part.tokens),
+            span2: (c) => <span className="font-num">{c}</span>,
+            room: formatNumber(part.room),
+          })}
         </p>
       </div>
       <pre

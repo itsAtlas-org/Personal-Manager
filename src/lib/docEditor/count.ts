@@ -5,6 +5,8 @@
 // between spaces and has a letter or a number in it, and each Chinese or Japanese character is one.
 
 import type { Node as PMNode } from "prosemirror-model";
+import { formatNumber } from "../format";
+import { sayCount } from "../../kit/lib/words";
 
 export interface Count {
   words: number;
@@ -32,6 +34,7 @@ export const countMarkdown = (text: string): Count =>
       .replace(/^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ x]\][ \t])?/gim, "$1"),
   );
 
-const many = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
-export const sayWords = (n: number): string => many(n, "word");
-export const sayCharacters = (n: number): string => many(n, "character");
+export const sayWords = (n: number): string =>
+  sayCount(n, "{n} word", "{n} words", { n: formatNumber(n) });
+export const sayCharacters = (n: number): string =>
+  sayCount(n, "{n} character", "{n} characters", { n: formatNumber(n) });

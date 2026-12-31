@@ -15,6 +15,7 @@ import { KIND_WORDS } from "../../lib/timeline";
 import type { InteractionKind } from "../../lib/types";
 import { Button, Callout, Dialog, Select, Textarea } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
+import { say } from "../../kit/lib/words";
 
 export interface EntryValues {
   kind: InteractionKind;
@@ -66,7 +67,7 @@ export function EntryDialog({
     }
     // A day, not a month or a year: an entry says which day it was.
     if (date.iso === null || !/^\d{4}-\d{2}-\d{2}$/.test(date.iso)) {
-      setDateError("Give the day, the month and the year.");
+      setDateError(say("Give the day, the month and the year."));
       return;
     }
     setDateError(null);
@@ -91,10 +92,10 @@ export function EntryDialog({
       footer={
         <>
           <Button variant="tertiary" disabled={busy} onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" disabled={busy} onClick={() => void submit()}>
-            {initial ? "Save" : "Log it"}
+            {initial ? say("Save") : say("Log it")}
           </Button>
         </>
       }
@@ -102,7 +103,7 @@ export function EntryDialog({
       <div className="mt-4 flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <label htmlFor={`${base}-kind`} className="text-xs text-ink3">
-            What happened
+            {say("What happened")}
           </label>
           <Select
             id={`${base}-kind`}
@@ -119,10 +120,10 @@ export function EntryDialog({
         </div>
         <div className="flex flex-col gap-1">
           <span aria-hidden className="text-xs text-ink3">
-            Date
+            {say("Date")}
           </span>
           <PartialDateFields
-            name="Date"
+            name={say("Date")}
             fields={fields}
             onChange={setFields}
             error={dateError ?? undefined}
@@ -130,7 +131,7 @@ export function EntryDialog({
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor={`${base}-note`} className="text-xs text-ink3">
-            Note (optional)
+            {say("Note (optional)")}
           </label>
           <Textarea
             id={`${base}-note`}

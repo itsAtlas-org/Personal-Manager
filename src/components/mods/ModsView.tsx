@@ -38,6 +38,7 @@ import { ModRow } from "./ModRow";
 import { ModsDisclaimerGate } from "./ModsDisclaimerGate";
 import { ModsStrips } from "./ModsStrips";
 import { UninstallDialog } from "./UninstallDialog";
+import { say, sayCount } from "../../kit/lib/words";
 
 const TURN_ON_TITLE = "mods-turn-on-title";
 
@@ -69,13 +70,13 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-border px-6 py-3">
-        <h1 className="pm-h1 font-head text-sm font-semibold text-ink">Mods</h1>
+        <h1 className="pm-h1 font-head text-sm font-semibold text-ink">{say("Mods")}</h1>
         <p className="text-xs text-ink3">
           {!loaded
-            ? (problem ?? "Loading…")
+            ? (problem ?? say("Loading…"))
             : rows.length === 0
-              ? "No mods installed"
-              : `${rows.length} mod${rows.length === 1 ? "" : "s"} installed`}
+              ? say("No mods installed")
+              : sayCount(rows.length, "{n} mod installed", "{n} mods installed")}
         </p>
       </header>
       <div className="flex-1 overflow-y-auto" data-help="mods-view">
@@ -87,7 +88,7 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
                   <p className="break-words">{n.text}</p>
                   <div className="pt-1">
                     <Button variant="tertiary" size="sm" onClick={() => dismissModNote(n.id)}>
-                      Dismiss
+                      {say("Dismiss")}
                     </Button>
                   </div>
                 </Callout>
@@ -103,23 +104,23 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
               className="space-y-3"
             >
               <h2 id="mods-installed" className="pm-h2 font-head text-sm font-semibold text-ink">
-                Installed
+                {say("Installed")}
               </h2>
               {!loaded ? (
                 problem ? (
                   <Callout size="md">
-                    <p>PM couldn&apos;t read the list of mods: {problem}</p>
+                    <p>{say("PM couldn't read the list of mods: {problem}", { problem })}</p>
                     <div className="pt-1">
                       <Button variant="secondary" size="sm" onClick={() => void refresh()}>
-                        Try again
+                        {say("Try again")}
                       </Button>
                     </div>
                   </Callout>
                 ) : (
-                  <p className="text-sm text-ink3">Loading…</p>
+                  <p className="text-sm text-ink3">{say("Loading…")}</p>
                 )
               ) : rows.length === 0 ? (
-                <p className="text-sm text-ink3">No mods are installed.</p>
+                <p className="text-sm text-ink3">{say("No mods are installed.")}</p>
               ) : (
                 <ul className="space-y-3">
                   {rows.map((mod) => (
@@ -144,12 +145,13 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
             >
               <div className="flex items-center gap-1">
                 <h2 id="mods-available" className="pm-h2 font-head text-sm font-semibold text-ink">
-                  Available
+                  {say("Available")}
                 </h2>
-                <Explain title="Where do these mods come from?">
+                <Explain title={say("Where do these mods come from?")}>
                   <p>
-                    Mods published through Atlas. PM checks each download is the one the catalogue
-                    lists before it shows you what it asks to do.
+                    {say(
+                      "Mods published through Atlas. PM checks each download is the one the catalogue lists before it shows you what it asks to do.",
+                    )}
                   </p>
                 </Explain>
               </div>
@@ -167,7 +169,7 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
               className="space-y-3"
             >
               <h2 id="mods-from-file" className="pm-h2 font-head text-sm font-semibold text-ink">
-                Install from file
+                {say("Install from file")}
               </h2>
               <InstallFromFile />
             </section>
@@ -196,7 +198,7 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
             />
             <div className="flex justify-end">
               <Button variant="tertiary" onClick={closeTurnOn} disabled={turningOn}>
-                Not now
+                {say("Not now")}
               </Button>
             </div>
           </div>

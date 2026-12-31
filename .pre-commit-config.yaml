@@ -34,6 +34,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: words
+        name: translations fit PM's texts
+        entry: just words
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: cargo-fmt
         name: cargo fmt --check
         entry: just cargo-fmt

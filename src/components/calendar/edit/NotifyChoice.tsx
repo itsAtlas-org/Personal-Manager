@@ -22,6 +22,7 @@ import {
 import type { GuestNotice, Notify, SeriesScope } from "../../../lib/types";
 import { RadioChoice } from "../../ui";
 import { useService } from "./service";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   /** Who Google would email with Send. */
@@ -52,8 +53,8 @@ export function NotifyChoice({
   // Its own radio group: two of these mounted at once never share a name or an id (C12 critique
   // C1, C2-L4).
   const id = useId();
-  const { outlook, say } = useService();
-  const lines = guestLines(notice, scope, kind).map(say);
+  const { outlook, say: worded } = useService();
+  const lines = guestLines(notice, scope, kind).map(worded);
   useEffect(() => {
     if (outlook && value === null) onChange("all");
   }, [outlook, value, onChange]);
@@ -81,7 +82,7 @@ export function NotifyChoice({
             value="all"
             current={value}
             onSelect={onChange}
-            label="Send"
+            label={say("Send")}
             detail={sendDetail(from)}
             disabled={disabled}
           />
@@ -90,7 +91,7 @@ export function NotifyChoice({
             value="none"
             current={value}
             onSelect={onChange}
-            label="Don't send"
+            label={say("Don't send")}
             detail={dontSendDetail(kind)}
             disabled={disabled}
           />

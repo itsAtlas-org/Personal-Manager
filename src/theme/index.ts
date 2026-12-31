@@ -16,6 +16,7 @@ export {
   accentName,
   STATUS,
   LOOK_NAMES,
+  MODE_WORDS,
   LEGACY_SYSTEMS,
   CORNERS,
   FONT_CHOICES,

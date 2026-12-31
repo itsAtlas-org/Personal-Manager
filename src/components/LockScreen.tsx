@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { unlockApp } from "../lib/ipc";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** verifying = OS prompt up; canceled = user dismissed/failed (device can verify, just retry);
  *  error = the verifier couldn't run (offer the escape). */
@@ -80,13 +81,13 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
       }
     >
       <div>
-        <h1 className="pm-h1">PM is locked</h1>
+        <h1 className="pm-h1">{say("PM is locked")}</h1>
         <p className="mt-1 max-w-xs text-sm text-ink3">
           {phase === "verifying"
-            ? "Waiting for you to verify…"
+            ? say("Waiting for you to verify…")
             : phase === "canceled"
-              ? "Verification was cancelled. Try again to continue."
-              : "Couldn't verify on this device."}
+              ? say("Verification was cancelled. Try again to continue.")
+              : say("Couldn't verify on this device.")}
         </p>
       </div>
 
@@ -98,7 +99,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
 
       <div className="flex flex-col items-center gap-2">
         <Button variant="primary" onClick={() => void attempt()} disabled={phase === "verifying"}>
-          {phase === "verifying" ? "Verifying…" : "Unlock"}
+          {phase === "verifying" ? say("Verifying…") : say("Unlock")}
         </Button>
 
         {/* Escape hatch only when the device genuinely can't verify — the lock guards the
@@ -109,7 +110,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             onClick={onUnlocked}
             className="font-ui text-xs text-ink3 underline underline-offset-2 hover:text-ink"
           >
-            Open without verifying
+            {say("Open without verifying")}
           </button>
         )}
       </div>

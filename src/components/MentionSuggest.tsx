@@ -20,6 +20,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import type { MilestoneMention, TagSummary } from "../lib/types";
+import { say } from "../kit/lib/words";
 
 export function MentionSuggest({
   items,
@@ -80,7 +81,7 @@ export function MentionSuggest({
       ref={listRef}
       role="listbox"
       id={listboxId}
-      aria-label="Tags and milestones"
+      aria-label={say("Tags and milestones")}
       className="pm-menu absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1 shadow-lg"
     >
       {items.map((t, i) =>
@@ -99,15 +100,15 @@ export function MentionSuggest({
                 actually use comes before one you typed once — but on screen it was a number nobody
                 was choosing by, competing for attention with the name and the kind, which are. */}
             <span className="shrink-0 text-xs text-ink3">
-              {t.kind === "project" ? "project" : "tag"}
+              {t.kind === "project" ? say("project") : say("tag")}
             </span>
           </>,
         ),
       )}
       {milestones.length > 0 && (
-        <div role="group" aria-label="Milestones">
+        <div role="group" aria-label={say("Milestones")}>
           <div aria-hidden="true" className="px-2 pb-0.5 pt-1 text-xs font-semibold text-ink3">
-            Milestones
+            {say("Milestones")}
           </div>
           {milestones.map((m, i) =>
             option(
@@ -119,7 +120,7 @@ export function MentionSuggest({
                   {m.title}
                 </span>
                 <span className="max-w-[40%] shrink-0 truncate text-xs text-ink3">
-                  {m.done ? `${m.project} · done` : m.project}
+                  {m.done ? say("{project} · done", { project: m.project }) : m.project}
                 </span>
               </>,
             ),

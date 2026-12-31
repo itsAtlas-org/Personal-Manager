@@ -39,6 +39,7 @@ fn with(conn: &Connection, tag: i64) -> Vec<i64> {
         scope: Scope::Tag { id: tag },
         words: String::new(),
         unread_only: false,
+        stacked: false,
         after: None,
     };
     let page = store::list(conn, &wanted).unwrap();

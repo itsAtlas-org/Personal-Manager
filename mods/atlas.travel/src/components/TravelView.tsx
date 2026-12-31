@@ -1,0 +1,384 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The page: the trips to come, and where somebody has been, year by year.
+
+import { useMemo, useState } from "react";
+import { Button, Callout, ConfirmDialog, Select } from "../../../../src/kit";
+import { todayIso } from "../../../../src/kit/lib/dateField";
+import { formatNumber } from "../../../../src/kit/lib/format";
+import { useNowTick } from "../../../../src/kit/lib/useNowTick";
+import { countries, countryName } from "../places/world";
+import { been, isIn, years } from "../trips/been";
+import { tripName } from "../trips/trip";
+import type { Seen } from "../exports/seen";
+import type { Day, TravelStore, Trip } from "../trips/types";
+import { Field } from "./Field";
+import { ImportDialog } from "./ImportDialog";
+import { JourneyForm, StayForm, TripForm } from "./forms";
+import { Section } from "./Section";
+import { TripRow, type Opened } from "./TripRow";
+import { useTravel } from "./useTravel";
+import { countText, dayText, distanceText } from "./words";
+import { WorldPicture } from "./WorldPicture";
+import { say, sayCommas } from "../../../../src/kit/lib/words";
+
+const LOCKED = say(
+  "Travel couldn't read your trips, so it has left them as they are. Open this tab again, or update Travel, to try again.",
+);
+
+type Open = Opened | { form: "new trip" } | { form: "new journey" } | { form: "import" };
+
+export function TravelView({ store }: { store: TravelStore }) {
+  const { ready, trips, seen, home, locked } = useTravel(store);
+  const today = todayIso(useNowTick());
+  const [open, setOpen] = useState<Open | null>(null);
+  const [deleting, setDeleting] = useState<Trip | null>(null);
+
+  const ahead = trips
+    .filter((t) => t.to >= today)
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+
+  const page = () => {
+    if (!ready) return <p className="text-sm text-ink3">{say("Opening your trips…")}</p>;
+    if (locked) {
+      return (
+        <Callout tone="warning" size="md">
+          {LOCKED}
+        </Callout>
+      );
+    }
+    const add = (
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => setOpen({ form: "new trip" })}>
+          {say("Add a trip")}
+        </Button>
+        <Button onClick={() => setOpen({ form: "new journey" })}>
+          {say("Add a flight or journey")}
+        </Button>
+        <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
+          {say("Bring in from Google")}
+        </Button>
+      </div>
+    );
+    if (trips.length === 0 && seen.size === 0) {
+      return (
+        <div data-help="travel-trips" className="space-y-4">
+          <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("No trips yet")}</h2>
+          <p className="max-w-prose text-sm leading-relaxed text-ink3">
+            {say(
+              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos or Timeline.",
+            )}
+          </p>
+          {add}
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-10">
+        {add}
+        <Section title={say("Coming up")} help="travel-trips">
+          {ahead.length === 0 ? (
+            <p className="py-4 text-sm text-ink3">{say("Nothing planned at the moment.")}</p>
+          ) : (
+            <ul className="divide-y divide-rule">
+              {ahead.map((trip) => (
+                <TripRow key={trip.id} trip={trip} today={today} onOpen={setOpen} />
+              ))}
+            </ul>
+          )}
+        </Section>
+        <WhereYouHaveBeen
+          trips={trips}
+          seen={seen}
+          store={store}
+          home={home}
+          today={today}
+          onHome={store.setHome}
+          onOpen={setOpen}
+        />
+      </div>
+    );
+  };
+
+  const close = () => setOpen(null);
+  const form = () => {
+    if (open === null) return null;
+    switch (open.form) {
+      case "import":
+        return <ImportDialog store={store} onClose={close} />;
+      case "new trip":
+        return (
+          <TripForm
+            trip={null}
+            onClose={close}
+            onSave={(draft, place) => {
+              if (place) store.addTrip(draft, place);
+              close();
+            }}
+          />
+        );
+      case "new journey":
+        return (
+          <JourneyForm
+            journey={null}
+            start=""
+            onClose={close}
+            onSave={(draft) => {
+              store.addJourney(null, draft);
+              close();
+            }}
+          />
+        );
+      case "trip":
+        return (
+          <TripForm
+            trip={open.trip}
+            onClose={close}
+            onSave={(draft) => {
+              store.changeTrip(open.trip.id, draft);
+              close();
+            }}
+            onDelete={() => {
+              setDeleting(open.trip);
+              close();
+            }}
+          />
+        );
+      case "journey": {
+        const { trip, journey } = open;
+        return (
+          <JourneyForm
+            journey={journey}
+            start={trip.from}
+            onClose={close}
+            onSave={(draft) => {
+              if (journey) store.changeJourney(trip.id, journey.id, draft);
+              else store.addJourney(trip.id, draft);
+              close();
+            }}
+            onDelete={
+              journey
+                ? () => {
+                    store.removeJourney(trip.id, journey.id);
+                    close();
+                  }
+                : undefined
+            }
+          />
+        );
+      }
+      case "stay": {
+        const { trip, stay } = open;
+        return (
+          <StayForm
+            stay={stay}
+            trip={trip}
+            onClose={close}
+            onSave={(draft) => {
+              if (stay) store.changeStay(trip.id, stay.id, draft);
+              else store.addStay(trip.id, draft);
+              close();
+            }}
+            onDelete={
+              stay
+                ? () => {
+                    store.removeStay(trip.id, stay.id);
+                    close();
+                  }
+                : undefined
+            }
+          />
+        );
+      }
+    }
+  };
+
+  return (
+    <main
+      aria-label={say("Travel")}
+      className="pm-page pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+    >
+      <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">{page()}</div>
+      {form()}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={say("Delete {x}?", { x: deleting ? tripName(deleting) : "" })}
+        confirmLabel={say("Delete")}
+        danger
+        initialFocus="cancel"
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) store.removeTrip(deleting.id);
+          setDeleting(null);
+        }}
+      >
+        {say("The trip goes for good, with its journeys and places.")}
+      </ConfirmDialog>
+    </main>
+  );
+}
+
+const ALL = "all";
+
+function WhereYouHaveBeen({
+  trips,
+  seen,
+  store,
+  home,
+  today,
+  onHome,
+  onOpen,
+}: {
+  trips: readonly Trip[];
+  seen: Seen;
+  store: TravelStore;
+  home: string | null;
+  today: Day;
+  onHome: (country: string | null) => void;
+  onOpen: (opened: Opened) => void;
+}) {
+  const offered = years(trips, seen, today);
+  /** Null is every year. */
+  const [chosen, setChosen] = useState<number | null | undefined>(undefined);
+  const newest = offered.length > 0 ? offered[0] : null;
+  const year =
+    chosen === undefined || (chosen !== null && !offered.includes(chosen)) ? newest : chosen;
+  const found = useMemo(
+    () => been(trips, seen, year, home, today),
+    [trips, seen, year, home, today],
+  );
+  if (newest === null) return null;
+
+  const past = trips
+    .filter((t) => t.to < today && isIn(t, year, today))
+    .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
+  const numbers: [string, string][] = [
+    [say("Countries"), formatNumber(found.countries.length)],
+    [say("Towns"), formatNumber(found.towns.length)],
+    [say("Nights away"), formatNumber(found.nights)],
+    [say("Flights"), formatNumber(found.flights)],
+    [say("Flown"), distanceText(found.flown)],
+  ];
+  return (
+    <Section
+      title={say("Where you've been")}
+      help="travel-been"
+      beside={
+        <Select
+          compact
+          aria-label={say("Year")}
+          value={year ?? ALL}
+          onChange={(e) => setChosen(e.target.value === ALL ? null : Number(e.target.value))}
+        >
+          {offered.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+          <option value={ALL}>{say("All years")}</option>
+        </Select>
+      }
+    >
+      <dl className="flex flex-wrap gap-x-10 gap-y-3 py-4">
+        {numbers.map(([name, value]) => (
+          <div key={name}>
+            <dt className="text-xs text-ink3">{name}</dt>
+            <dd className="font-num text-2xl font-semibold text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <WorldPicture been={found} />
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <p className="min-w-0 flex-1 basis-56 text-sm text-ink2">
+          {found.countries.length === 0
+            ? say("No other countries.")
+            : sayCommas(found.countries.map(countryName))}
+        </p>
+        <Field label={say("Where you live, which isn't counted")}>
+          {(field) => (
+            <Select
+              {...field}
+              compact
+              value={home ?? ""}
+              onChange={(e) => onHome(e.target.value === "" ? null : e.target.value)}
+            >
+              <option value="">{say("Count every country")}</option>
+              {countries().map(({ code, name }) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+      {seen.size > 0 && <Kept seen={seen} store={store} />}
+      {past.length > 0 && (
+        <ul
+          aria-label={say("Past trips")}
+          className="mt-4 divide-y divide-rule border-t border-rule"
+        >
+          {past.map((trip) => (
+            <TripRow key={trip.id} trip={trip} today={today} onOpen={onOpen} />
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** What was brought in from Google, and the way to be rid of it. */
+function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
+  const [asked, setAsked] = useState<"spots" | "all" | null>(null);
+  const days = [...seen.keys()].sort();
+  const exact = [...seen.values()].some((spots) => spots.some((s) => s.at !== null));
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-ink3">
+      <p className="min-w-0 flex-1 basis-56">
+        {exact
+          ? say("From Google: {n}, {dayText} to {dayText2}, with the exact spots.", {
+              n: countText(days.length, "day"),
+              dayText: dayText(days[0]),
+              dayText2: dayText(days[days.length - 1]),
+            })
+          : say("From Google: {n}, {dayText} to {dayText2}, only the towns.", {
+              n: countText(days.length, "day"),
+              dayText: dayText(days[0]),
+              dayText2: dayText(days[days.length - 1]),
+            })}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {exact && (
+          <Button size="sm" variant="tertiary" onClick={() => setAsked("spots")}>
+            {say("Keep only the towns")}
+          </Button>
+        )}
+        <Button size="sm" variant="tertiary" onClick={() => setAsked("all")}>
+          {say("Delete these days")}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={asked !== null}
+        title={
+          asked === "spots" ? say("Forget the exact spots?") : say("Delete the days from Google?")
+        }
+        confirmLabel={asked === "spots" ? say("Forget them") : say("Delete")}
+        danger
+        initialFocus="cancel"
+        onClose={() => setAsked(null)}
+        onConfirm={() => {
+          if (asked === "spots") store.forgetSpots();
+          else store.forgetSeen();
+          setAsked(null);
+        }}
+      >
+        {asked === "spots"
+          ? say(
+              "Travel keeps the day and the town. To have the spots again, bring the export in again.",
+            )
+          : say("Your trips stay. To have the days again, bring the export in again.")}
+      </ConfirmDialog>
+    </div>
+  );
+}

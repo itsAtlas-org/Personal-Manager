@@ -12,13 +12,17 @@ import type { NavEntryDef, View } from "./nav";
 import { subscribeUntilCleanup } from "./subscribe";
 import { panelOfTarget, targetOfPanel, USUAL_PANEL } from "./panelParts";
 import type { OpenAnywhereStatus, OpenPlace } from "./types";
+import { say } from "../kit/lib/words";
 
 /** What a request does in the main window. Windows of their own are opened by Rust and never get here. */
-export type OpenAction = { kind: "view"; view: View } | { kind: "new-document" };
+export type OpenAction =
+  { kind: "view"; view: View } | { kind: "new-document" } | { kind: "to-review" };
 
 /** The action a word names, or null for one this page doesn't know: PM is in front already, as it was. */
 export function openAction(word: string, entries: readonly NavEntryDef[]): OpenAction | null {
   if (word === "new-document") return { kind: "new-document" };
+  // Was a tab until it became a view of Documents; a key or command set up then still goes there.
+  if (word === "review") return { kind: "to-review" };
   // A mod that isn't here any more lands on Focus, as any other link to it does (`isReachable`).
   const known = word.startsWith("mod:") || entries.some((e) => e.id === word && !e.requires);
   return known ? { kind: "view", view: word as View } : null;
@@ -41,15 +45,17 @@ export function openChoices(
       .filter((e) => !e.requires && !e.absent)
       .map((e) => ({ word: e.id as string, label: e.label })),
     windows: [
-      { word: small, label: "A small window with what you tick" },
-      { word: "calendar-window", label: "Calendar, in its own window" },
+      { word: small, label: say("A small window with what you tick") },
+      { word: "calendar-window", label: say("Calendar, in its own window") },
     ],
   };
   const known =
     chosen === "last" ||
     chosen === "new-document" ||
     [...offered.tabs, ...offered.windows].some((c) => c.word === chosen);
-  return { ...offered, gone: known ? null : { word: chosen, label: "A tab that isn't here now" } };
+  const label =
+    chosen === "review" ? say("To review, in Documents") : say("A tab that isn't here now");
+  return { ...offered, gone: known ? null : { word: chosen, label } };
 }
 
 /** Where the chosen thing can come up here. The mouse pointer is for the small window alone. */
@@ -79,7 +85,13 @@ export function acceleratorOf(
   // Windows registers the letter and the page reports the place on the keyboard, which differ on a
   // French or German layout. macOS registers the place.
   const key = windows && /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code;
-  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super", key]
+  return [
+    e.ctrlKey && say("Ctrl"),
+    e.altKey && say("Alt"),
+    e.shiftKey && say("Shift"),
+    e.metaKey && say("Super"),
+    key,
+  ]
     .filter(Boolean)
     .join("+");
 }

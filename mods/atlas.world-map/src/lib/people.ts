@@ -9,6 +9,7 @@
 
 import { PAUSE_MS, type Clock } from "../map/tiles";
 import { CODE, PmAnswerError, PmError, peoplePlaces, type Place, type PlaceKey } from "./pm";
+import { appLanguage, say, sayCommas, sayCount } from "../../../../src/kit/lib/words";
 
 /** What the person can turn on and off, in the order it is shown. */
 export const KINDS = ["home", "work", "other", "now"] as const;
@@ -105,59 +106,57 @@ export class Numbering {
 // --- words ----------------------------------------------------------------------------------------
 
 export const KIND_WORDS: Record<Kind, string> = {
-  home: "Home",
-  work: "Work",
-  other: "Other",
-  now: "Now",
+  home: say("Home"),
+  work: say("Work"),
+  other: say("Other"),
+  now: say("Now"),
 };
 
 /** What a place is to its person: "Home", "Work" or their own word for it, and whether they are there now. */
 export function labelOf({ label, group }: Spot): string {
   const words = label.trim();
   if (group === "now") return words === "" ? KIND_WORDS.now : `${KIND_WORDS.now}: ${words}`;
-  if (group === "other") return words || "Address";
+  if (group === "other") return words || say("Address");
   return KIND_WORDS[group];
 }
 
-export const count = (n: number, one: string, more: string): string =>
-  `${n} ${n === 1 ? one : more}`;
-
-/** What to call one of these, and more. Where somebody is now is a place, and no address. */
-export const placeWords = (spots: readonly Spot[]): [one: string, more: string] =>
-  spots.every(({ kind }) => kind === "address") ? ["address", "addresses"] : ["place", "places"];
+/** How many these are. Where somebody is now is a place, and no address. */
+export const countPlaces = (spots: readonly Spot[]): string =>
+  spots.every(({ kind }) => kind === "address")
+    ? sayCount(spots.length, "{n} address", "{n} addresses")
+    : sayCount(spots.length, "{n} place", "{n} places");
 
 /** How many people these are of: "5 people", or "3 people, 5 addresses" where somebody has more than one. */
 export function whoseWords(spots: readonly Spot[]): string {
   const people = new Set(spots.map(({ person }) => person)).size;
-  const who = count(people, "person", "people");
-  return people === spots.length ? who : `${who}, ${count(spots.length, ...placeWords(spots))}`;
+  const who = sayCount(people, "{n} person", "{n} people");
+  return people === spots.length
+    ? who
+    : say("{name}, {text}", { name: who, text: countPlaces(spots) });
 }
 
 /** An address on one line. */
 export const lineOf = ({ text }: Place): string =>
-  text
-    .split(/\s*\n\s*/)
-    .filter((part) => part !== "")
-    .join(", ");
+  sayCommas(text.split(/\s*\n\s*/).filter((part) => part !== ""));
 
 /** "Since 24-11-2026", or as much of the date as there is. */
 export const sinceOf = ({ since }: Place): string | null =>
-  since === null ? null : `Since ${since.split("-").reverse().join("-")}`;
+  since === null ? null : say("Since {join}", { join: since.split("-").reverse().join("-") });
 
 /** How exactly the pin stands. */
 export const PRECISION_WORDS = {
-  building: "Pinned to the building.",
-  street: "Pinned to the street, not the door.",
-  postcode: "Pinned to the postcode area, not the address.",
-  town: "Pinned to the town, not the address.",
+  building: say("Pinned to the building."),
+  street: say("Pinned to the street, not the door."),
+  postcode: say("Pinned to the postcode area, not the address."),
+  town: say("Pinned to the town, not the address."),
 } as const;
 
 let regionNames: Intl.DisplayNames | null = null;
 
-/** A country's name in English, or its code where there is none. */
+/** A country's name, or its code where there is none. */
 export function countryName(code: string): string {
   try {
-    regionNames ??= new Intl.DisplayNames(["en"], { type: "region" });
+    regionNames ??= new Intl.DisplayNames([appLanguage()], { type: "region" });
     return regionNames.of(code) ?? code;
   } catch {
     return code;

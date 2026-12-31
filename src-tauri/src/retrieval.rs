@@ -349,12 +349,6 @@ pub struct RetrieveQuery<'a> {
     pub k: usize,
     pub filters: Filters,
     pub strategy: Strategy,
-    /// Whether the vault's embedder is multilingual (carried from `ModelEntry.multilingual`, never a
-    /// model id — model-agnostic). When set, the keyword branch segments CJK/kana/Hangul into the
-    /// same bigrams the index stored, so hybrid search doesn't collapse to vector-only for
-    /// non-space-delimited scripts (F-33). English/default vaults leave this `false` and the keyword
-    /// branch is byte-for-byte unchanged.
-    pub multilingual: bool,
 }
 
 /// The fused (pre-rerank) half of retrieval: run the requested strategy's hybrid core and return
@@ -375,7 +369,6 @@ pub fn retrieve_fused(conn: &Connection, q: &RetrieveQuery) -> Result<Vec<Retrie
             q.filters.exclude_chat,
             q.filters.mod_visible,
             q.filters.drop_echoes,
-            q.multilingual,
         ),
     }
 }
@@ -567,7 +560,6 @@ fn hybrid_core(
     exclude_chat: Option<(i64, i64)>,
     mod_visible: bool,
     drop_echoes: bool,
-    multilingual: bool,
 ) -> Result<Vec<RetrievedChunk>> {
     let branch_limit = BRANCH_LIMIT.max(k);
     let pinned_chunks = if pinned_tags.is_empty() {
@@ -595,7 +587,7 @@ fn hybrid_core(
         branch_limit
     };
     let mut vec_hits = vector_search(conn, query_embedding, fetch)?;
-    let mut fts_hits = keyword_search(conn, query_text, fetch, multilingual)?;
+    let mut fts_hits = keyword_search(conn, query_text, fetch)?;
     if let Some(allowed) = &allowed {
         vec_hits.retain(|id| allowed.contains(id));
         fts_hits.retain(|id| allowed.contains(id));
@@ -897,15 +889,9 @@ fn vector_search_scored(
     Ok(rows)
 }
 
-/// BM25-ranked keyword search over `chunks_fts`. Returns chunk ids best-first. `multilingual`
-/// selects the CJK-bigram query builder that mirrors the multilingual index (F-33).
-fn keyword_search(
-    conn: &Connection,
-    query_text: &str,
-    limit: usize,
-    multilingual: bool,
-) -> Result<Vec<i64>> {
-    let Some(match_query) = fts_query(query_text, multilingual) else {
+/// BM25-ranked keyword search over `chunks_fts`. Returns chunk ids best-first.
+fn keyword_search(conn: &Connection, query_text: &str, limit: usize) -> Result<Vec<i64>> {
+    let Some(match_query) = fts_query(query_text) else {
         return Ok(Vec::new());
     };
     let mut stmt = conn
@@ -918,7 +904,6 @@ fn keyword_search(
     Ok(rows)
 }
 
-/// The most bigram phrases a single multilingual query contributes to one MATCH expression. A long
 /// The cap on the number of distinct quoted phrases in one generated FTS5 MATCH expression, for
 /// **every** script (F-32). Pasting a wall of text — or a long space-less CJK run — would otherwise
 /// expand into thousands of OR-ed phrases and stall the keyword branch for seconds *while the DB
@@ -931,21 +916,11 @@ const FTS_TERM_CAP: usize = 64;
 /// ([`FTS_TERM_CAP`], F-32), and OR them together. Returns `None` if nothing usable remains, so the
 /// caller skips the keyword branch rather than hitting an `fts5: syntax error` on stray punctuation.
 ///
-/// Only the *tokeniser* differs by script. The default path splits on non-alphanumerics — so
-/// English/default vaults produce exactly the phrases they did before (dedupe is a no-op for a normal
-/// query with distinct words; the cap only bites a pathological paste). A multilingual vault (F-33)
-/// tokenises via [`crate::fts_segment::fts_tokens`] — the same segmentation the index stored — so a
-/// space-less CJK run becomes OR-ed bigram phrases that actually match, while Latin words in the same
-/// query stay whole.
-fn fts_query(text: &str, multilingual: bool) -> Option<String> {
-    let tokens: Vec<String> = if multilingual {
-        crate::fts_segment::fts_tokens(text)
-    } else {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|t| !t.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
+/// The words come from [`crate::fts_segment::fts_tokens`], the same cut the index stored
+/// ([`crate::fts_segment::fts_row`]), in every vault: a question in Chinese becomes pairs of characters
+/// that match, and one in English the words it always was.
+fn fts_query(text: &str) -> Option<String> {
+    let tokens = crate::fts_segment::fts_tokens(text);
     let mut seen = std::collections::HashSet::new();
     let mut terms: Vec<String> = Vec::new();
     for token in tokens {
@@ -1262,7 +1237,6 @@ pub fn explain(
     // the answer came from, which is the one thing a diagnostic must not get wrong, since the
     // rows it shows are the evidence the user (and the diagnostician) reason from.
     exclude_chat: Option<(i64, i64)>,
-    multilingual: bool,
 ) -> Result<Vec<ExplainCandidate>> {
     use std::collections::HashMap;
 
@@ -1283,7 +1257,7 @@ pub fn explain(
     let fetch = SCOPED_POOL.max(branch_limit);
 
     let mut vec_scored = vector_search_scored(conn, query_embedding, fetch)?;
-    let mut fts_hits = keyword_search(conn, query_text, fetch, multilingual)?;
+    let mut fts_hits = keyword_search(conn, query_text, fetch)?;
     if let Some(allowed) = &allowed {
         vec_scored.retain(|(id, _)| allowed.contains(id));
         fts_hits.retain(|id| allowed.contains(id));
@@ -1631,7 +1605,7 @@ pub fn small_talk_instruction() -> &'static str {
 /// Whether the WHOLE message is a greeting, a thank-you or a question about PM itself (#1289), which
 /// none of the person's files can help to answer. A rule about the message and never a score (I-01),
 /// so a listed phrase inside a longer message is not one. "ok" and "yes" are left off: they answer
-/// PM's own offer to go through a file. English only. PURE.
+/// PM's own offer to go through a file. In the languages PM speaks. PURE.
 pub fn is_small_talk(message: &str) -> bool {
     const SMALL_TALK: &[&str] = &[
         "hi",
@@ -1661,15 +1635,60 @@ pub fn is_small_talk(message: &str) -> bool {
         "what model are you running on",
         "what model are you using",
         "what ai are you",
+        "hallo",
+        "moin",
+        "guten morgen",
+        "guten tag",
+        "guten abend",
+        "gute nacht",
+        "tschüss",
+        "danke",
+        "danke schön",
+        "vielen dank",
+        "wie geht es dir",
+        "wie gehts",
+        "wer bist du",
+        "was bist du",
+        "was kannst du",
+        "wie heißt du",
+        "welches modell bist du",
+        "नमस्ते",
+        "नमस्कार",
+        "हैलो",
+        "सुप्रभात",
+        "शुभ रात्रि",
+        "धन्यवाद",
+        "शुक्रिया",
+        "आप कैसे हैं",
+        "आप कौन हैं",
+        "तुम कौन हो",
+        "आप क्या कर सकते हैं",
+        "आपका नाम क्या है",
+        "你好",
+        "您好",
+        "早上好",
+        "下午好",
+        "晚上好",
+        "晚安",
+        "再见",
+        "谢谢",
+        "谢谢你",
+        "多谢",
+        "你好吗",
+        "你是谁",
+        "你能做什么",
+        "你会做什么",
+        "你叫什么名字",
+        "你是什么模型",
     ];
     let spaced: String = message
         .to_lowercase()
         .chars()
         .filter(|c| !matches!(c, '\'' | '\u{2019}'))
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .map(|c| if crate::lang::is_word_char(c) { c } else { ' ' })
         .collect();
     let said = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
-    let after_greeting = ["hey ", "hi ", "hello "]
+    let after_greeting = ["hey ", "hi ", "hello ", "hallo ", "你好 ", "नमस्ते "]
         .iter()
         .find_map(|greeting| said.strip_prefix(greeting));
     SMALL_TALK.contains(&said.as_str())
@@ -1820,7 +1839,6 @@ mod tests {
                 ..Default::default()
             },
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         retrieve(conn, &q, None).unwrap()
     }
@@ -1968,6 +1986,11 @@ mod tests {
             "What's your name?",
             "what\u{2019}s your name",
             "What AI are you",
+            "Guten Morgen!",
+            "नमस्ते",
+            "धन्यवाद",
+            "你好",
+            "谢谢！",
         ] {
             assert!(is_small_talk(said), "{said}");
         }
@@ -1977,6 +2000,8 @@ mod tests {
             "what can you do about my lease",
             "what model are you using for my notes",
             "hello.txt",
+            "Hallo, fasse die Notizen zusammen",
+            "你好，明天有什么会议",
             "ok",
             "okay",
             "cool",
@@ -2291,62 +2316,53 @@ mod tests {
     #[test]
     fn fts_query_sanitizes_punctuation() {
         assert_eq!(
-            fts_query("hello, world!", false).as_deref(),
+            fts_query("hello, world!").as_deref(),
             Some("\"hello\" OR \"world\"")
         );
-        assert_eq!(fts_query("   !!! ", false).as_deref(), None);
+        assert_eq!(fts_query("   !!! ").as_deref(), None);
         assert_eq!(
-            fts_query("ID-12:34", false).as_deref(),
+            fts_query("ID-12:34").as_deref(),
             Some("\"id\" OR \"12\" OR \"34\"")
         );
     }
 
     #[test]
-    fn fts_query_bigrams_cjk_only_when_multilingual() {
-        // English/default path is untouched: CJK stays one phrase (the F-33 bug we DON'T fix for
-        // non-multilingual vaults, so their MATCH strings never change).
+    fn fts_query_cuts_each_script_as_the_index_does() {
+        // Chinese becomes OR-ed pairs of characters, so a part of what was written is found; Latin words
+        // in the same question stay whole.
         assert_eq!(
-            fts_query("机器学习", false).as_deref(),
-            Some("\"机器学习\"")
-        );
-        // Multilingual path: the same run becomes OR-ed bigram phrases that mirror the index, so a
-        // sub-span query can actually land; Latin words in the same query stay whole.
-        assert_eq!(
-            fts_query("机器学习", true).as_deref(),
+            fts_query("机器学习").as_deref(),
             Some("\"机器\" OR \"器学\" OR \"学习\"")
         );
-        assert_eq!(
-            fts_query("GPT模型", true).as_deref(),
-            Some("\"gpt\" OR \"模型\"")
-        );
-        // Overlapping bigrams dedupe rather than repeat.
-        assert_eq!(fts_query("好好好", true).as_deref(), Some("\"好好\""));
+        assert_eq!(fts_query("GPT模型").as_deref(), Some("\"gpt\" OR \"模型\""));
+        // Overlapping pairs dedupe rather than repeat.
+        assert_eq!(fts_query("好好好").as_deref(), Some("\"好好\""));
     }
 
     #[test]
     fn fts_query_dedupes_and_caps_every_script() {
-        // F-32: the default (English) path now dedupes + caps just like the multilingual one, so a long
+        // F-32: every script dedupes and caps, so a long
         // paste can't build a multi-second, thousands-of-terms OR-expression under the DB mutex.
         // Repeated words collapse to one phrase (a semantically identical MATCH, bounded size).
         assert_eq!(
-            fts_query("spam spam spam eggs", false).as_deref(),
+            fts_query("spam spam spam eggs").as_deref(),
             Some("\"spam\" OR \"eggs\"")
         );
         // A paste of 500 distinct words is capped to exactly FTS_TERM_CAP quoted phrases.
         let many: String = (0..500).map(|i| format!("w{i} ")).collect();
-        let q = fts_query(&many, false).expect("some terms survive");
+        let q = fts_query(&many).expect("some terms survive");
         assert_eq!(
             q.matches(" OR ").count() + 1,
             FTS_TERM_CAP,
-            "the English path is bounded by FTS_TERM_CAP regardless of input size"
+            "a paste of words is bounded by FTS_TERM_CAP regardless of input size"
         );
-        // The multilingual path shares the same cap (it always had one; F-32 unifies the bound).
+        // Pairs of characters share the cap.
         let cjk: String = (0..500).map(|_| '好').collect();
-        let qm = fts_query(&cjk, true).expect("some bigrams survive");
-        let multilingual_terms = qm.matches(" OR ").count() + 1;
+        let qm = fts_query(&cjk).expect("some bigrams survive");
+        let pairs = qm.matches(" OR ").count() + 1;
         assert!(
-            multilingual_terms <= FTS_TERM_CAP,
-            "the multilingual path stays within the same cap"
+            pairs <= FTS_TERM_CAP,
+            "pairs of characters stay within the same cap"
         );
     }
 
@@ -2718,7 +2734,6 @@ mod tests {
                 ..Default::default()
             },
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         retrieve(conn, &q, None).unwrap()
     }
@@ -2883,7 +2898,6 @@ mod tests {
             k: 6,
             filters: Filters::default(),
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
 
         let base = retrieve(&conn, &q, None).unwrap();
@@ -2933,7 +2947,6 @@ mod tests {
                 ..Default::default()
             },
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         let scoped = retrieve(&conn, &q, None).unwrap();
         assert_eq!(scoped.len(), 1);
@@ -3015,7 +3028,6 @@ mod tests {
                 ..Default::default()
             },
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         let got = retrieve(&conn, &with_dedup, None).unwrap();
         let contents: Vec<&str> = got.iter().map(|c| c.content.as_str()).collect();
@@ -3046,7 +3058,7 @@ mod tests {
         // in-window turn as a candidate the answer never actually saw — and the diagnostician, which
         // reasons from these rows, recommended changes against a corpus that doesn't exist.
         let explained = |exclude| {
-            explain(&conn, "agenda", &unit_vec(0), 6, None, &[], exclude, false)
+            explain(&conn, "agenda", &unit_vec(0), 6, None, &[], exclude)
                 .unwrap()
                 .into_iter()
                 .map(|c| c.chunk.content)
@@ -3105,7 +3117,6 @@ mod tests {
                     ..Default::default()
                 },
                 strategy: Strategy::HybridRrf,
-                multilingual: false,
             };
             let mut found: Vec<String> = retrieve_fused(&conn, &query)
                 .unwrap()
@@ -3129,12 +3140,11 @@ mod tests {
         assert!(pool("锅炉保养", true).contains(&turns[3].to_string()));
 
         // The panel explains an answer, so it leaves out the same.
-        let mut explained: Vec<String> =
-            explain(&conn, asked, &unit_vec(0), 6, None, &[], None, false)
-                .unwrap()
-                .into_iter()
-                .map(|c| c.chunk.content)
-                .collect();
+        let mut explained: Vec<String> = explain(&conn, asked, &unit_vec(0), 6, None, &[], None)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.chunk.content)
+            .collect();
         explained.sort();
         assert_eq!(explained, pool(asked, true));
     }
@@ -3155,7 +3165,6 @@ mod tests {
             k: 6,
             filters: Filters::default(),
             strategy: Strategy::HybridRrf,
-            multilingual: false,
         };
         let ids = |v: &[RetrievedChunk]| v.iter().map(|c| c.chunk_id).collect::<Vec<_>>();
 
@@ -3195,7 +3204,7 @@ mod tests {
         );
 
         // A query matching the first chunk in BOTH branches (semantically + the word "purr").
-        let rows = explain(&conn, "purr", &unit_vec(0), 6, None, &[], None, false).unwrap();
+        let rows = explain(&conn, "purr", &unit_vec(0), 6, None, &[], None).unwrap();
         assert!(rows.len() >= 2, "both chunks should be candidates");
 
         // The best match leads and carries scores from both branches.

@@ -21,7 +21,6 @@ import {
   powerSummary,
   powerTag,
   scopeNote,
-  themPhrase,
   whoPhrase,
 } from "./powerRoute";
 import type { LocalLlmStatus, PowerRoleView, PowerView } from "./types";
@@ -178,9 +177,6 @@ describe("whoPhrase / askPhrase", () => {
       "background work (filing, and the titles, summaries and learning PM writes from your chats)",
     );
     expect(askPhrase(true, true)).toBe("your chats and background work");
-    expect(themPhrase(true, false)).toBe("them");
-    expect(themPhrase(false, true)).toBe("it");
-    expect(themPhrase(true, true)).toBe("them");
   });
 
   it("puts only the waiting roles into the consent question", () => {

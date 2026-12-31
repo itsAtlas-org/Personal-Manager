@@ -46,7 +46,7 @@ import { ProjectEntriesPanel } from "./ProjectEntries";
 import { WatchDialog } from "./WatchDialog";
 import { OldVersionBadge } from "./DocumentVersion";
 import { CollapseTab } from "./CollapseTab";
-import { rankImportance } from "../lib/importance";
+import { importanceWord, rankImportance } from "../lib/importance";
 import { useReader } from "../lib/reader";
 import { useArchiveProject } from "../lib/archiveProject";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
@@ -66,6 +66,8 @@ import {
 } from "../lib/milestonePrefs";
 import { useDepth } from "../theme";
 import { useLearningToolsVisible } from "../lib/nav";
+import { say, sayCount } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 const PROJECT_LIST_ID = "focus-projects";
 
@@ -115,8 +117,8 @@ export function ProjectView({
   const [flashId, setFlashId] = useState<number | null>(null);
   const filesRef = useRef<HTMLUListElement>(null);
   const { atLeast, showMeta, showPower } = useDepth();
-  // The focus-panel triage controls are the same learning tool as the Review/Teach tabs, so they
-  // follow those tabs: when the user trusts the AI's filing and hides them, these hide too (the
+  // The focus-panel triage controls are the same learning tool as the Teach tab, so they
+  // follow it: when the user trusts the AI's filing and hides it, these hide too (the
   // panel falls back to the read-only display below).
   const teachVisible = useLearningToolsVisible();
   // Existing project names for the power-depth project datalist (re-file autocomplete).
@@ -487,29 +489,34 @@ export function ProjectView({
   const filesPanel = (
     <>
       <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
-        <h2 className="pm-h3 font-head text-sm font-semibold text-ink">Files</h2>
+        <h2 className="pm-h3 font-head text-sm font-semibold text-ink">{say("Files")}</h2>
         {documents.length > 1 && (
           <div className="flex items-center gap-2 text-xs text-ink3">
-            <SortToggle label="Name" sortKey="name" sort={sort} onSort={toggleSort} />
-            <SortToggle label="Importance" sortKey="importance" sort={sort} onSort={toggleSort} />
+            <SortToggle label={say("Name")} sortKey="name" sort={sort} onSort={toggleSort} />
+            <SortToggle
+              label={say("Importance")}
+              sortKey="importance"
+              sort={sort}
+              onSort={toggleSort}
+            />
           </div>
         )}
       </div>
       {teachVisible && showPower && (
         <datalist id={PROJECT_LIST_ID}>
           {projectNames.map((name) => (
-            <option key={name} value={name} />
+            <option key={name} value={projectName(name)} />
           ))}
         </datalist>
       )}
       {documents.length === 0 ? (
         <div className="flex flex-col items-start gap-2 px-4 py-2">
           <p className="text-xs text-ink3">
-            No documents in this project. Add some in Documents, then file them here.
+            {say("No documents in this project. Add some in Documents, then file them here.")}
           </p>
           {onOpenDocuments && (
             <Button variant="secondary" size="sm" onClick={onOpenDocuments}>
-              Go to Documents
+              {say("Go to Documents")}
             </Button>
           )}
         </div>
@@ -571,13 +578,13 @@ export function ProjectView({
                 <DeleteDocumentButton onClick={() => setDeleting(d)} />
               </div>
               {teachVisible ? (
-                // Manual triage, same controls as the Review tab. Everyone gets the importance
-                // toggle; Everything also gets project (re-file) + tags, like a Review row.
+                // Manual triage, same controls as To review in Documents. Everyone gets the importance
+                // toggle; Everything also gets project (re-file) + tags, like a row there.
                 // Stop clicks here from bubbling to the row's open-reader handler.
                 <div className="mt-1.5 flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {showPower && (
                     <div className="flex items-start gap-1.5 text-xs text-ink3">
-                      <span className="shrink-0 pt-1">Projects</span>
+                      <span className="shrink-0 pt-1">{say("Projects")}</span>
                       <ProjectPicker
                         // Inside this project, a "Primary <this project>" pill on every row just
                         // restates the heading. What's left is what you don't already know: the
@@ -590,7 +597,7 @@ export function ProjectView({
                         }}
                         suggestions={projectNames}
                         listId={PROJECT_LIST_ID}
-                        label={`Add a project to ${d.title}`}
+                        label={say("Add a project to {title}", { title: d.title })}
                       />
                     </div>
                   )}
@@ -602,17 +609,17 @@ export function ProjectView({
                     <TagEditor
                       tags={d.tags}
                       onChange={(tags) => void saveMeta(d, { tags })}
-                      label={`Add a tag to ${d.title}`}
+                      label={say("Add a tag to {title}", { title: d.title })}
                     />
                   )}
                 </div>
               ) : (
                 showMeta && (
                   <div className="flex gap-2 font-num text-xs text-ink3">
-                    {d.importance && <span className="capitalize">{d.importance}</span>}
-                    <span>
-                      {d.chunk_count} chunk{d.chunk_count === 1 ? "" : "s"}
-                    </span>
+                    {d.importance && (
+                      <span className="capitalize">{importanceWord(d.importance)}</span>
+                    )}
+                    <span>{sayCount(d.chunk_count, "{n} chunk", "{n} chunks")}</span>
                   </div>
                 )
               )}
@@ -639,13 +646,13 @@ export function ProjectView({
     <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-milestones">
       {/* Wraps, so a narrow panel puts the sort buttons under the heading, not past its edge. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="pm-h3 font-head text-sm font-semibold text-ink">Milestones</h2>
+        <h2 className="pm-h3 font-head text-sm font-semibold text-ink">{say("Milestones")}</h2>
         {showMeta && milestones.length > 1 && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
             {msVisibility.controlShown && (
               <label
                 className="flex cursor-pointer items-center gap-1"
-                title="Show completed milestones"
+                title={say("Show completed milestones")}
               >
                 <input
                   type="checkbox"
@@ -653,18 +660,23 @@ export function ProjectView({
                   onChange={(e) => setShowCompleted(e.target.checked)}
                   className="accent-[var(--accent)]"
                 />
-                <span>Completed</span>
+                <span>{say("Completed")}</span>
               </label>
             )}
             <SortToggle
-              label="Manual"
+              label={say("Manual")}
               sortKey="manual"
               sort={msSort}
               directional={false}
               onSort={toggleMsSort}
             />
-            <SortToggle label="Deadline" sortKey="deadline" sort={msSort} onSort={toggleMsSort} />
-            <SortToggle label="Name" sortKey="label" sort={msSort} onSort={toggleMsSort} />
+            <SortToggle
+              label={say("Deadline")}
+              sortKey="deadline"
+              sort={msSort}
+              onSort={toggleMsSort}
+            />
+            <SortToggle label={say("Name")} sortKey="label" sort={msSort} onSort={toggleMsSort} />
           </div>
         )}
       </div>
@@ -688,7 +700,7 @@ export function ProjectView({
   // The project's tasks: the same live list the pinboard's Task list shows, scoped to this project.
   const tasksPanel = (
     <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-tasks">
-      <h2 className="pm-h3 font-head text-sm font-semibold text-ink">Tasks</h2>
+      <h2 className="pm-h3 font-head text-sm font-semibold text-ink">{say("Tasks")}</h2>
       <div className="mt-2">
         <CoreTaskList project={project} />
       </div>
@@ -698,32 +710,43 @@ export function ProjectView({
   return (
     <div className="flex h-full flex-col">
       <header className="pm-project-head flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel px-6 py-3">
-        <Button variant="tertiary" onClick={onBack} title="Back to Focus">
-          ← Focus
+        <Button variant="tertiary" onClick={onBack} title={say("Back to Focus")}>
+          {say("← Focus")}
         </Button>
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="pm-h1 min-w-0 truncate">{project}</h1>
+            <h1 className="pm-h1 min-w-0 truncate">{projectName(project)}</h1>
             {overview && !archived && <StatusBadge status={overview.status} />}
           </div>
           {(priority || nextStep) && (
             <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-ink2">
               {nextStep && (
                 <span>
-                  Next: {nextStep.label},{" "}
+                  {say("Next: {label},", { label: nextStep.label })}{" "}
                   <span className="font-num">
                     {formatDateOnly(nextStep.due_date!.slice(0, 10))}
                   </span>
                 </span>
               )}
               {priority && (
-                <span className="inline-block first-letter:uppercase">{priority} priority</span>
+                <span className="inline-block first-letter:uppercase">
+                  {say("{priority} priority", { priority: importanceWord(priority) })}
+                </span>
               )}
             </p>
           )}
           <p className="text-xs text-ink3">
-            {documents.length} document{documents.length === 1 ? "" : "s"} · chat scoped to this
-            project{archived && " · archived"}
+            {archived
+              ? sayCount(
+                  documents.length,
+                  "{n} document · chat scoped to this project · archived",
+                  "{n} documents · chat scoped to this project · archived",
+                )
+              : sayCount(
+                  documents.length,
+                  "{n} document · chat scoped to this project",
+                  "{n} documents · chat scoped to this project",
+                )}
           </p>
         </div>
         <Button
@@ -733,11 +756,13 @@ export function ProjectView({
           disabled={archiving}
           title={
             archived
-              ? "Put this project back in Focus, the briefing and the Chats list"
-              : "Move it to Focus's Archive folder: no status or reminders, and it leaves the Chats list"
+              ? say("Put this project back in Focus, the briefing and the Chats list")
+              : say(
+                  "Move it to Focus's Archive folder: no status or reminders, and it leaves the Chats list",
+                )
           }
         >
-          {archived ? "Unarchive" : "Archive"}
+          {archived ? say("Unarchive") : say("Archive")}
         </Button>
       </header>
 
@@ -752,10 +777,17 @@ export function ProjectView({
               words and where to change it, so a failed reply is never a silent one. */}
           {chat.notWorking && (
             <Callout variant="strip" size="md">
-              {chat.notWorking.info.headline}. {chat.notWorking.info.reason}
-              {chat.notWorking.info.detail ? ` ${chat.notWorking.info.detail}` : ""}
-              {chat.notWorking.info.reassurance ? ` ${chat.notWorking.info.reassurance}` : ""} You
-              can pick another model in Settings &gt; AI &amp; Models.
+              {say(
+                "{headline}. {reason}{x}{x2} You can pick another model in Settings > AI & Models.",
+                {
+                  headline: chat.notWorking.info.headline,
+                  reason: chat.notWorking.info.reason,
+                  x: chat.notWorking.info.detail ? ` ${chat.notWorking.info.detail}` : "",
+                  x2: chat.notWorking.info.reassurance
+                    ? ` ${chat.notWorking.info.reassurance}`
+                    : "",
+                },
+              )}
             </Callout>
           )}
           {chat.fallback && (
@@ -790,18 +822,22 @@ export function ProjectView({
               className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 text-xs text-ink3"
               data-help="chat-idle-prompt"
             >
-              <span>This conversation has been idle since {idleDate}. Start a new one?</span>
+              <span>
+                {say("This conversation has been idle since {idleDate}. Start a new one?", {
+                  idleDate,
+                })}
+              </span>
               <div className="flex shrink-0 items-center gap-3">
                 <Button variant="secondary" size="sm" onClick={chat.newChat}>
-                  New chat
+                  {say("New chat")}
                 </Button>
                 <button
                   type="button"
                   onClick={() => chat.setDismissedIdleFor(chat.convId)}
-                  title="Dismiss"
+                  title={say("Dismiss")}
                   className="text-ink3 hover:text-ink"
                 >
-                  Dismiss
+                  {say("Dismiss")}
                 </button>
               </div>
             </div>
@@ -862,8 +898,8 @@ export function ProjectView({
               onPointerDown={startResize}
               role="separator"
               aria-orientation="vertical"
-              aria-label="Resize panel"
-              title="Drag to resize · drag to the edge to hide"
+              aria-label={say("Resize panel")}
+              title={say("Drag to resize · drag to the edge to hide")}
               data-help="project-resize"
               className={`absolute left-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${
                 resizing ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
@@ -906,8 +942,8 @@ export function ProjectView({
                   onPointerDown={startSplit}
                   role="separator"
                   aria-orientation="horizontal"
-                  aria-label="Resize milestones and tasks against files"
-                  title="Drag to resize"
+                  aria-label={say("Resize milestones and tasks against files")}
+                  title={say("Drag to resize")}
                   data-help="project-split"
                   className={`h-1.5 shrink-0 cursor-row-resize touch-none border-y border-border transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${
                     splitting ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
@@ -968,8 +1004,10 @@ function SortToggle<K extends string>({
       aria-pressed={active}
       title={
         directional
-          ? `Sort by ${label.toLowerCase()} (${active && sort.dir === "desc" ? "descending" : "ascending"})`
-          : `Sort ${label.toLowerCase()}`
+          ? active && sort.dir === "desc"
+            ? say("Sort by {label} (descending)", { label: label.toLowerCase() })
+            : say("Sort by {label} (ascending)", { label: label.toLowerCase() })
+          : say("Sort {label}", { label: label.toLowerCase() })
       }
       className={`inline-flex items-center gap-0.5 hover:text-ink2 ${active ? "text-ink2" : ""}`}
     >

@@ -930,6 +930,16 @@ fn fail_kind_slug(kind: &LocalFailKind) -> &'static str {
     }
 }
 
+/// The same for the log, with the server's status where it answered with one.
+fn local_kind(kind: &LocalFailKind) -> String {
+    match kind {
+        LocalFailKind::ServerError(status) | LocalFailKind::ClientError(status) => {
+            format!("{} {status}", fail_kind_slug(kind))
+        }
+        _ => fail_kind_slug(kind).to_string(),
+    }
+}
+
 /// Normalized metadata about how a completion was actually served — parallel to the raw
 /// [`Completion`] the model returned. Threaded to the usage logger (provider/latency/fallback
 /// columns, #297 PR3 migration v37) and to the chat honesty surface (#297 PR6).
@@ -4370,7 +4380,13 @@ fn cooldown_message(wait: Duration, model: &str) -> String {
 /// same sentence in a settings panel and in a chat error is what lets someone match the two.
 ///
 /// `model` is the one that was asked: one that runs in Ollama's cloud is not called local, by its tag.
+///
+/// The log gets the kind alone: the server's own words may repeat the prompt.
 pub(crate) fn local_failure_to_error(failure: &LocalFailure, model: &str) -> Error {
+    eprintln!(
+        "llm_gateway: a request to the local server failed: {}",
+        local_kind(&failure.kind)
+    );
     let cloud = openai_compat::names_a_cloud_model(model);
     let who = if cloud {
         crate::offers::YOUR_CLOUD_MODEL

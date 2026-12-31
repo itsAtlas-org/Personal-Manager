@@ -39,10 +39,14 @@ import { subscribeUntilCleanup } from "./lib/subscribe";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
 import { useExternalLinks } from "./lib/useExternalLinks";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
+import { useRegionLocale } from "./kit/lib/region";
+import { say } from "./kit/lib/words";
 
 type Gate = "checking" | "open" | "locked" | "curtain";
 
 export default function CalendarWindow() {
+  // Every time and number under here is written anew when the region format changes.
+  useRegionLocale();
   useExternalLinks();
   useEffect(() => installAxisScrollNormalizer(), []);
   useEffect(() => followStoredPrefs(), []);
@@ -106,17 +110,21 @@ export default function CalendarWindow() {
       <div className="max-w-sm text-center">
         <p className="text-sm text-ink2">
           {gate === "curtain"
-            ? "Another account on this computer is using your vault, so the calendar is hidden."
-            : "PM is locked, so the calendar is hidden."}
+            ? say(
+                "Another account on this computer is using your vault, so the calendar is hidden.",
+              )
+            : say("PM is locked, so the calendar is hidden.")}
         </p>
         <p className="mt-1 text-xs text-ink3">
           {gate === "curtain"
-            ? "It comes back here when PM has the vault again."
-            : "Unlock PM in its main window (Open PM, at the top of this window), then try again."}
+            ? say("It comes back here when PM has the vault again.")
+            : say(
+                "Unlock PM in its main window (Open PM, at the top of this window), then try again.",
+              )}
         </p>
         {gate === "locked" && (
           <Button variant="secondary" size="sm" onClick={() => void check()} className="mt-3">
-            Try again
+            {say("Try again")}
           </Button>
         )}
       </div>

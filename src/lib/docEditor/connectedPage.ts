@@ -18,12 +18,14 @@ import type { Side } from "../markdownTags";
 import { HIGHLIGHT } from "../textColour";
 import type { EditBlock, EditParagraph, EditRun, EditTable, Look } from "./connectedTypes";
 import { type CellParagraph, docSchema as S, type Facts, type ListPlace } from "./schema";
+import { say } from "../../kit/lib/words";
 
 /** What can't be saved, in words for the person. */
 export class CantSay extends Error {}
 
-const GONE =
-  "Something that came back with Undo (a picture, a note or a table of contents) isn't in the file any more, so PM can't save it. Take it out again to save the rest.";
+const GONE = say(
+  "Something that came back with Undo (a picture, a note or a table of contents) isn't in the file any more, so PM can't save it. Take it out again to save the rest.",
+);
 
 // --- the file as a page ----------------------------------------------------------------------------------
 
@@ -32,15 +34,15 @@ const LOOKS = new Set(["title", "subtitle", "caption", "code", "quote"]);
 
 /** What a kept thing is called where nothing of it can be shown. */
 const KEPT: Record<string, string> = {
-  picture: "Picture",
-  box: "Text box",
-  page: "Page break",
+  picture: say("Picture"),
+  box: say("Text box"),
+  page: say("Page break"),
   rule: "",
-  formula: "Formula",
+  formula: say("Formula"),
   note: "*",
   symbol: "•",
-  table: "Table",
-  contents: "Table of contents",
+  table: say("Table"),
+  contents: say("Table of contents"),
 };
 
 const isParagraph = (b: EditBlock): b is EditParagraph => b.t === "p";
@@ -95,7 +97,7 @@ export class Reading {
     if (b.t === "table") return this.table(b);
     const key = this.key(b.k);
     if (b.t === "rule") return S.nodes.horizontal_rule.create({ key });
-    return S.nodes.kept_block.create({ key, what: b.what ?? "contents", lines: linesOf(b) });
+    return S.nodes.kept_block.create({ key, what: b.what ?? say("contents"), lines: linesOf(b) });
   }
 
   /** Items that follow each other, at `level` and deeper, as lists in lists. */
@@ -201,7 +203,7 @@ export class Reading {
       else first = para;
       if (b.t === "p") words.push(...this.inline(b, { ...styleLook(b.s), ...b.look }));
       else {
-        const what = b.t === "keep" ? (b.what ?? "contents") : b.t;
+        const what = b.t === "keep" ? (b.what ?? say("contents")) : b.t;
         words.push(
           S.nodes.kept.create({
             key: this.key(b.k),
@@ -228,7 +230,7 @@ const textOf = (b: EditBlock): string =>
 function linesOf(b: Extract<EditBlock, { t: "keep" }>): string[] {
   if (b.x) return [b.x];
   const lines = (b.b ?? []).map(textOf).filter((line) => line.trim());
-  return lines.length ? lines : [KEPT[b.what ?? "contents"] ?? "Part of the document"];
+  return lines.length ? lines : [KEPT[b.what ?? say("contents")] ?? say("Part of the document")];
 }
 
 const tableText = (b: EditTable): string =>

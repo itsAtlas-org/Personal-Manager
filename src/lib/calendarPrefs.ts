@@ -13,6 +13,7 @@ import type { EventKinds } from "./calendarFilters";
 import { readStored, writeStored } from "./storedPrefs";
 import type { Calendar } from "./types";
 import { sameZone } from "./wallTime";
+import { say } from "../kit/lib/words";
 
 /** The calendar's view modes. Day = the N-day time grid with N=1 (see PR2). */
 export type CalendarViewMode = "month" | "week" | "day" | "year" | "agenda";
@@ -33,10 +34,23 @@ export const RANGE_CHOICES: ReadonlyArray<{
   label: string;
   editable: boolean;
 }> = [
-  { value: "work", label: "Work", editable: true },
-  { value: "day", label: "Day", editable: true },
+  { value: "work", label: say("Work"), editable: true },
+  { value: "day", label: say("Day"), editable: true },
   { value: "full", label: "24h", editable: false },
 ];
+
+/** What the hours of a range are called, for a screen reader. */
+export const RANGE_HOURS: Record<CalendarRange, string> = {
+  work: say("work hours"),
+  day: say("day hours"),
+  full: say("full hours"),
+};
+/** The button that sets them. */
+export const SET_RANGE_HOURS: Record<CalendarRange, string> = {
+  work: say("Set work hours"),
+  day: say("Set day hours"),
+  full: say("Set full hours"),
+};
 
 const VIEW_KEY = "pm.calendar.view";
 const RANGE_KEY = "pm.calendar.range";
@@ -627,14 +641,14 @@ export function writeOpenOn(mode: CalendarOpenOn): void {
   }
 }
 
-// --- how far a sideways swipe moves --------------------------------------------------------------
+// --- how far a sideways swipe, and ← →, move -----------------------------------------------------
 
 const SWIPE_DAYS_KEY = "pm.calendar.swipeDays";
 
-/** How far one sideways swipe moves a day grid: a number of days, or `"view"` for as many days as
+/** How far one sideways swipe, or a press of ← or →, moves a day grid: a number of days, or `"view"` for as many days as
  *  are on screen (a week in Week view, the day count in Day view, the Focus tab's Upcoming days).
  *  Bobby, 17-10-2026: "can we add something in settings for choosing how many days side scroll
- *  should scroll at once". */
+ *  should scroll at once"; Atlas, 30-12-2026: in Options as well, and the arrow keys abide by it. */
 export type SwipeDays = number | "view";
 
 export const SWIPE_DAYS_MIN = 1;

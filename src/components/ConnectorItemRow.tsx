@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 import { Button, Popover, VisuallyHidden } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * One row of a connector's item list (a Drive/OneDrive account, or a local folder): the title + a
@@ -63,7 +64,7 @@ export function ConnectorItemRow({
               title !== undefined && (
                 <span className="shrink-0 text-xs text-st-quick">
                   <span aria-hidden>✓</span>
-                  <VisuallyHidden>Working</VisuallyHidden>
+                  <VisuallyHidden>{say("Working")}</VisuallyHidden>
                 </span>
               )
             ) : (
@@ -88,20 +89,20 @@ export function ConnectorItemRow({
               disabled={syncDisabled}
               className={onReindex ? "rounded-r-none" : undefined}
             >
-              {syncingThis ? "Syncing…" : queued ? "Queued" : "Sync now"}
+              {syncingThis ? say("Syncing…") : queued ? say("Queued") : say("Sync now")}
             </Button>
             {onReindex && (
               <Popover
                 align="right"
                 escapeClipping
-                ariaLabel="Sync options"
+                ariaLabel={say("Sync options")}
                 panelClassName="w-64 p-1"
                 trigger={({ open, toggle }) => (
                   <Button
                     size="sm"
                     onClick={toggle}
                     aria-expanded={open}
-                    aria-label="More sync options"
+                    aria-label={say("More sync options")}
                     className="-ml-px rounded-l-none px-1.5"
                   >
                     <span aria-hidden>▾</span>
@@ -119,7 +120,7 @@ export function ConnectorItemRow({
                       }}
                       className="w-full rounded-[var(--radius)] px-2 py-1.5 text-left text-sm text-ink hover:bg-surface disabled:cursor-not-allowed disabled:text-ink4 disabled:hover:bg-transparent"
                     >
-                      Re-index everything
+                      {say("Re-index everything")}
                     </button>
                     {/* The reason sits in the menu, beside the control it explains. A greyed item
                         with no explanation is the thing users report as broken. */}

@@ -16,6 +16,8 @@ import {
   writePayments,
   type Payment,
 } from "./payments";
+import { formatNumber } from "../../../../src/kit/lib/format";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 export interface Statements {
   /** The newest first. */
@@ -61,9 +63,6 @@ export function readAsked(raw: unknown): Read<Asked> {
   if (!answered.every((k) => typeof k === "string" && k.length <= KEY_MOST)) return bad;
   return { kind: "ok", value: { layouts: read as Layout[], answered: answered as string[] } };
 }
-
-const many = (n: number, one: string, more: string): string =>
-  n === 1 ? `1 ${one}` : `${n.toLocaleString()} ${more}`;
 
 export function statementStore(options: {
   queue: Queue;
@@ -114,15 +113,26 @@ export function statementStore(options: {
         layouts: [layout, ...layouts.filter((l) => l.mark !== layout.mark)].slice(0, LAYOUTS_MOST),
         answered,
       }));
-      const said = [`${many(fresh, "payment", "payments")} came in.`];
+      const said = [
+        sayCount(fresh, "{n} payment came in.", "{n} payments came in.", {
+          n: formatNumber(fresh),
+        }),
+      ];
       if (here > 0) {
         said.push(
-          `${many(here, "was", "were")} here already and ${here === 1 ? "isn't" : "aren't"} counted again.`,
+          sayCount(
+            here,
+            "{n} was here already and isn't counted again.",
+            "{n} were here already and aren't counted again.",
+            { n: formatNumber(here) },
+          ),
         );
       }
       if (!room) {
         said.push(
-          `Finances has room for the newest ${PAYMENTS_MOST.toLocaleString()} at most, so the oldest went.`,
+          say("Finances has room for the newest {paymentsmost} at most, so the oldest went.", {
+            paymentsmost: formatNumber(PAYMENTS_MOST),
+          }),
         );
       }
       return said.join(" ");

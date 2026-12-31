@@ -117,6 +117,7 @@ mod ingest;
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
 mod ladder;
+mod lang;
 // A role's list as a plan to run: the planner, the plan type the person's own paths use and the
 // line that says why nothing can answer.
 mod list_plan;
@@ -172,6 +173,7 @@ mod notes;
 mod oauth_loopback;
 // "Not working, use something else": the card a failed chat reply shows, and the one-click offers on it.
 mod offers;
+mod one_sign_in;
 mod onedrive;
 // Open PM from anywhere (#1310): a key or a command that brings PM up where you want it.
 mod open_anywhere;
@@ -191,6 +193,7 @@ mod people_google;
 mod people_icloud;
 mod people_microsoft;
 mod photos;
+mod pill;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
 mod pm_public;
@@ -204,6 +207,7 @@ mod project_activity;
 mod projects;
 mod python_fetch;
 mod region;
+mod region_format;
 mod registry;
 // The JSON a background reply must be, for a local server that can hold a model to it (#787).
 mod reply_shape;
@@ -220,6 +224,7 @@ mod route;
 mod secret;
 mod secrets;
 mod settings;
+mod shared_http;
 mod sidecar;
 // The confinement's allow-set (which directories the worker may read / execute / write) is pure and
 // platform-agnostic, so it is unit-tested everywhere — including the Windows dev box, where nothing
@@ -2015,7 +2020,7 @@ impl AppState {
     pub fn reconcile_index_only(&self) {
         // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
         // the other way round a vault switch in between pairs one vault's file with another's store.
-        let conn = match self.conn() {
+        let mut conn = match self.conn() {
             Ok(c) => c,
             Err(_) => return,
         };
@@ -2053,6 +2058,13 @@ impl AppState {
             // id the file still names keeps its path until the reconcile below has carried the move;
             // the heal after it moves the rest.
             Self::heal_vault_paths(&conn, &vault_root, &cipher);
+        }
+        // The word search of an index an older PM made learns today's cut (Chinese, Hindi), once.
+        match fts_segment::refresh(&mut conn) {
+            Ok(n) if n > 0 => eprintln!("search: cut the words of {n} passages anew"),
+            Ok(_) => {}
+            // The stamp stays old, so the Rebuild prompt offers what this could not do.
+            Err(e) => eprintln!("search: the words were not refreshed ({e})"),
         }
         // #711: fill `provenance_key` on locations written before v55, then fold every set of rows
         // that are provably the same file into one document with many locations. Ordered — the fold
@@ -2654,6 +2666,8 @@ pub fn run() {
             commands::voice_status,
             commands::install_voice,
             commands::remove_voice,
+            commands::install_speakers,
+            commands::remove_speakers,
             commands::try_voice,
             commands::stop_voice,
             commands::set_voice_model,
@@ -2669,6 +2683,9 @@ pub fn run() {
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
+            commands::meeting_pill,
+            commands::set_meeting_pill,
+            commands::destroy_meeting_pill,
             commands::start_meeting,
             commands::stop_meeting,
             commands::write_meeting,
@@ -2765,6 +2782,7 @@ pub fn run() {
             settings::set_time_zone_mode,
             settings::follow_time_zone,
             settings::os_time_zone,
+            region_format::os_region_format,
             // The travel check's opt-in location (#1180, PR 3b): main window reads only.
             location::commands::get_travel_location,
             location::commands::set_travel_location,
@@ -2852,6 +2870,7 @@ pub fn run() {
             commands::cached_proposals,
             commands::propose_metadata,
             commands::commit_review,
+            commands::undo_review,
             commands::set_document_metadata,
             commands::list_entities,
             commands::add_entity_alias,
@@ -2953,6 +2972,7 @@ pub fn run() {
             commands::keep_for_new_event,
             commands::due_event_reminders,
             commands::expected_guests,
+            commands::people_at_meeting,
             commands::dismiss_event_reminder,
             commands::contacts_google_status,
             commands::link_google_contacts,
@@ -3173,6 +3193,9 @@ pub fn run() {
             commands::read_document_image,
             commands::view_document,
             commands::allow_connected_editing,
+            commands::link_google_everything,
+            commands::link_microsoft_everything,
+            commands::accounts_not_everything,
             commands::open_connected_document,
             commands::save_connected_document,
             commands::view_document_pages,

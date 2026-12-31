@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use super::odd::log_line;
 use super::{cost, no_answer, odd, refusal, segment, Answer, Ask, Asked, Client, Google, How};
 use super::{API, MOST, WAIT};
+use crate::app_language::{say, say_with};
 use crate::google;
 use crate::mail::imap::MailError;
 use crate::mail::provider_rules::{Spec, Theirs, ALREADY, NOT_ALLOWED};
@@ -147,41 +148,46 @@ impl Listed {
     /// In words. `called` names a label of the person's.
     pub fn told(&self, called: impl Fn(&str) -> Option<String>) -> Theirs {
         let (c, a) = (&self.criteria, &self.action);
-        let some =
-            |before: &str, value: &str| (!value.is_empty()).then(|| format!("{before}{value}"));
+        let some = |value: &str, words: &dyn Fn() -> String| (!value.is_empty()).then(words);
         let which = [
-            some("from ", &c.from),
-            some("to ", &c.to),
-            (!c.subject.is_empty()).then(|| format!("with {} in the subject", c.subject)),
-            some("that fits ", &c.query),
-            some("that doesn't fit ", &c.negated_query),
-            c.has_attachment.then(|| "with files".into()),
-            c.size
-                .filter(|s| *s > 0)
-                .map(|_| "of a certain size".into()),
+            some(&c.from, &|| say_with("from {who}", &[("who", &c.from)])),
+            some(&c.to, &|| say_with("to {who}", &[("who", &c.to)])),
+            some(&c.subject, &|| {
+                say_with("with {words} in the subject", &[("words", &c.subject)])
+            }),
+            some(&c.query, &|| {
+                say_with("that fits {search}", &[("search", &c.query)])
+            }),
+            some(&c.negated_query, &|| {
+                say_with("that doesn't fit {search}", &[("search", &c.negated_query)])
+            }),
+            c.has_attachment.then(|| say("with files")),
+            c.size.filter(|s| *s > 0).map(|_| say("of a certain size")),
         ];
         let on = a.add_label_ids.iter().map(|l| match l.as_str() {
-            "TRASH" => "deleted".into(),
-            "STARRED" => "starred".into(),
-            "IMPORTANT" => "marked as important".into(),
-            "SPAM" => "marked as spam".into(),
+            "TRASH" => say("deleted"),
+            "STARRED" => say("starred"),
+            "IMPORTANT" => say("marked as important"),
+            "SPAM" => say("marked as spam"),
             l => match called(l) {
-                Some(name) => format!("labelled {name}"),
-                None => "sorted by Gmail".into(),
+                Some(name) => say_with("labelled {name}", &[("name", &name)]),
+                None => say("sorted by Gmail"),
             },
         });
         let off = a.remove_label_ids.iter().filter_map(|l| {
             Some(match l.as_str() {
-                "INBOX" => "kept out of the inbox".to_string(),
-                "UNREAD" => "marked as read".into(),
-                "SPAM" => "never marked as spam".into(),
-                "IMPORTANT" => "never marked as important".into(),
+                "INBOX" => say("kept out of the inbox"),
+                "UNREAD" => say("marked as read"),
+                "SPAM" => say("never marked as spam"),
+                "IMPORTANT" => say("never marked as important"),
                 _ => return None,
             })
         });
         let what: Vec<String> = on
             .chain(off)
-            .chain(some("forwarded to ", &a.forward))
+            .chain(some(&a.forward, &|| {
+                say_with("forwarded to {who}", &[("who", &a.forward)])
+            }))
             .collect();
         Theirs::new(&self.id, which.into_iter().flatten().collect(), what, true)
     }
@@ -217,6 +223,7 @@ impl<A: Filters> Client<A> {
         self.wait_for(cost::FILTERS).await;
         let (status, body) = self.ask.new_filter(&filter).await?;
         if !(200..300).contains(&status) {
+            self.note_refusal(status, &body);
             return Err(refused(status, &body));
         }
         serde_json::from_str::<Made>(&body)
@@ -232,6 +239,7 @@ impl<A: Filters> Client<A> {
         if (200..300).contains(&status) {
             return Ok(());
         }
+        self.note_refusal(status, &body);
         match refused(status, &body) {
             MailError::Gone => Ok(()),
             e => Err(e),

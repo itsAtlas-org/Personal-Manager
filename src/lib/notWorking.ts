@@ -9,6 +9,7 @@
 import { limitUsd } from "./dailyLimit";
 import { inOllamaCloud, OLLAMA_CLOUD } from "./ollamaCloud";
 import type { EntryRef, NotWorkingInfo, NotWorkingLimit, NotWorkingOffer } from "./types";
+import { say, sayCount } from "../kit/lib/words";
 
 /** The line above the buttons. A refusal is told differently: the same prompt would be refused
  *  again, so the person is asked to change the prompt or ask another model, and PM never re-sends it
@@ -16,8 +17,8 @@ import type { EntryRef, NotWorkingInfo, NotWorkingLimit, NotWorkingOffer } from 
 export function introLine(info: Pick<NotWorkingInfo, "class" | "offers">): string | null {
   if (info.offers.length === 0) return null;
   return info.class === "refused"
-    ? "Rephrase it, or ask another model:"
-    : "Use something else for this reply:";
+    ? say("Rephrase it, or ask another model:")
+    : say("Use something else for this reply:");
 }
 
 /** Who answers an offer, for the button's name: "Google, your key", "OpenRouter", "this computer". */
@@ -36,7 +37,7 @@ export function offerNote(
   offer: Pick<NotWorkingOffer, "provider" | "model" | "data_note">,
 ): string {
   return copiedToCloud(offer)
-    ? offer.data_note.replace(/^[^.]*\./, `Goes to ${OLLAMA_CLOUD}.`)
+    ? `${say("Goes to {company}.", { company: OLLAMA_CLOUD })}${offer.data_note.replace(/^[^.]*\./, "")}`
     : offer.data_note;
 }
 
@@ -46,7 +47,7 @@ export function offerVia(
   switch (offer.kind) {
     case "same_key":
     case "other_company":
-      return `${offer.company}, your key`;
+      return say("{company}, your key", { company: offer.company });
     case "openrouter":
       return offer.company;
     case "local":
@@ -62,7 +63,7 @@ export function offerName(offer: NotWorkingOffer): string {
 
 /** The name of the quiet "from now on" button beside an offer. */
 export function fromNowOnName(offer: Pick<NotWorkingOffer, "label">): string {
-  return `Use ${offer.label} from now on`;
+  return say("Use {label} from now on", { label: offer.label });
 }
 
 /** What "from now on" does, said once for the button's description: the company is named because it
@@ -70,26 +71,29 @@ export function fromNowOnName(offer: Pick<NotWorkingOffer, "label">): string {
 export function fromNowOnNote(
   offer: Pick<NotWorkingOffer, "company" | "provider" | "model">,
 ): string {
-  return `Chat will use ${offerCompany(offer)} from now on.`;
+  return say("Chat will use {offer} from now on.", { offer: offerCompany(offer) });
 }
 
 /** The polite announcement when the card appears. It follows the headline: a refusal is not "not
  *  working", and no options is not "0 options". */
 export function announcement(info: Pick<NotWorkingInfo, "headline" | "offers" | "class">): string {
   const n = info.offers.length;
-  const options = n === 0 ? "" : ` ${n} ${n === 1 ? "option" : "options"}.`;
+  const options = n === 0 ? "" : ` ${sayCount(n, "{n} option.", "{n} options.")}`;
   if (info.class === "refused") {
     return `${info.headline}.${options}`;
   }
   const subject = info.headline.replace(/ isn't working right now$/, "");
-  return `${subject} isn't working.${options}`;
+  return say("{subject} isn't working.{options}", { subject, options });
 }
 
 /** The standing line for a reply stopped by the person's own daily limit. "At least" is the same
  *  honest floor the limit's own card uses: PM counts only what it logged. The figures print the way
  *  every other limit line prints them (`limitUsd`), so a limit under a cent never reads "$0.00". */
 export function limitLine(limit: NotWorkingLimit): string {
-  return `PM has logged at least ${limitUsd(limit.spent_today_usd)} of your ${limitUsd(limit.limit_usd)} limit. It starts again at 00:00 (your day), or sooner if you raise the limit.`;
+  return say(
+    "PM has logged at least {spentTodayUsd} of your {limitUsd} limit. It starts again at midnight (your day), or sooner if you raise the limit.",
+    { spentTodayUsd: limitUsd(limit.spent_today_usd), limitUsd: limitUsd(limit.limit_usd) },
+  );
 }
 
 /** Where "Raise your limit" lands in Settings → AI & Models: the block that holds that key's limit

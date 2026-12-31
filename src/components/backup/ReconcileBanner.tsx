@@ -9,6 +9,7 @@
 // touches whichever destination's busy flag feeds the shared `busy` gate).
 
 import { Button } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface ReconcileBannerProps {
   /** This vault's own archive count at the destination; null until the prefix and listing load. */
@@ -56,26 +57,28 @@ export function ReconcileBanner({
     >
       {forGood ? (
         <p>
-          This folder holds <span className="font-medium">{present}</span> backups of this vault,
-          and you keep the last {keepN}. The next automatic backup or &ldquo;Back up now&rdquo;
-          deletes the oldest ones for good: a folder has no trash.
+          {sayWith(
+            "This folder holds <span>{present}</span> backups of this vault, and you keep the last {keepN}. The next automatic backup or “Back up now” deletes the oldest ones for good: a folder has no trash.",
+            { span: (c) => <span className="font-medium">{c}</span>, present, keepN },
+          )}
         </p>
       ) : (
         <p>
-          This destination holds <span className="font-medium">{present}</span> backups of this
-          vault — more than your keep-last-{keepN} limit. Older backups aren&rsquo;t trimmed
-          automatically until you reconcile this.
+          {sayWith(
+            "This destination holds <span>{present}</span> backups of this vault — more than your keep-last-{keepN} limit. Older backups aren’t trimmed automatically until you reconcile this.",
+            { span: (c) => <span className="font-medium">{c}</span>, present, keepN },
+          )}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={onRaiseKeepN} disabled={busy}>
-          Keep all {present}
+          {say("Keep all {present}", { present })}
         </Button>
         <Button variant="tertiary" onClick={onPruneOldest} disabled={busy || destBusy}>
-          {destBusy ? "Trimming…" : `Delete oldest, keep ${keepN}`}
+          {destBusy ? say("Trimming…") : say("Delete oldest, keep {keepN}", { keepN })}
         </Button>
         <Button variant="tertiary" onClick={onDismiss} disabled={busy}>
-          Dismiss
+          {say("Dismiss")}
         </Button>
       </div>
       {note && <p className="text-sm">{note}</p>}

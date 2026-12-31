@@ -8,9 +8,10 @@
 import { useSyncExternalStore } from "react";
 
 import type { LocalServedModel } from "./types";
+import { say } from "../kit/lib/words";
 
-export const OLLAMA_CLOUD = "Ollama's cloud";
-export const YOUR_CLOUD_MODEL = `your model in ${OLLAMA_CLOUD}`;
+export const OLLAMA_CLOUD = say("Ollama's cloud");
+export const YOUR_CLOUD_MODEL = say("your model in {ollamacloud}", { ollamacloud: OLLAMA_CLOUD });
 
 /** Whether an Ollama id asks for the cloud by its tag: `gpt-oss:cloud`, `gpt-oss:120b-cloud`. The
  *  same rule as `names_a_cloud_model` in `src-tauri/src/openai_compat.rs`, with the same test cases:
@@ -100,6 +101,6 @@ export function acceptCloudModel(model: string): void {
 export function localModelWords(models: readonly (string | null | undefined)[]): string {
   const named = models.filter((m): m is string => !!m);
   const cloud = named.filter((m) => inOllamaCloud(m));
-  if (cloud.length === 0) return "your local model";
-  return cloud.length === named.length ? YOUR_CLOUD_MODEL : "your Local AI models";
+  if (cloud.length === 0) return say("your local model");
+  return cloud.length === named.length ? YOUR_CLOUD_MODEL : say("your Local AI models");
 }

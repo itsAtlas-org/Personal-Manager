@@ -8,6 +8,8 @@
 
 import { useEffect, useState } from "react";
 import { MiniMonth } from "./MiniMonth";
+import { monthAndYear } from "../lib/format";
+import { say } from "../lib/words";
 
 interface Props {
   /** The day drawn as selected, and the month opened on. Null opens on `today`. */
@@ -36,7 +38,7 @@ export function MonthPicker({ selected, onPick, isDisabled, footer }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the month, not the Date identity
   }, [selectedMonthKey]);
 
-  const monthLabel = view.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = monthAndYear(view);
   return (
     <div className="w-60 p-1">
       <div className="mb-1 flex items-center justify-between">
@@ -44,7 +46,7 @@ export function MonthPicker({ selected, onPick, isDisabled, footer }: Props) {
           type="button"
           onClick={() => setView((v) => new Date(v.getFullYear(), v.getMonth() - 1, 1))}
           className="rounded-[var(--radius-sm)] px-2 py-0.5 text-ink3 hover:bg-surface"
-          aria-label="Previous month"
+          aria-label={say("Previous month")}
         >
           ‹
         </button>
@@ -53,7 +55,7 @@ export function MonthPicker({ selected, onPick, isDisabled, footer }: Props) {
           type="button"
           onClick={() => setView((v) => new Date(v.getFullYear(), v.getMonth() + 1, 1))}
           className="rounded-[var(--radius-sm)] px-2 py-0.5 text-ink3 hover:bg-surface"
-          aria-label="Next month"
+          aria-label={say("Next month")}
         >
           ›
         </button>

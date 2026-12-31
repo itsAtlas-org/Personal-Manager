@@ -24,10 +24,11 @@ import {
   sayWords,
 } from "../../lib/docEditor/count";
 import type { Spot } from "../../lib/docEditor/find";
-import { formatDateOnly, formatDateTime } from "../../lib/format";
+import { formatDateOnly, formatDateTime, formatNumber } from "../../lib/format";
 import { knownFacts, UNKNOWN, YOU } from "../../lib/sourceFacts";
 import { IconButton, Input, useFieldA11y, VisuallyHidden } from "../ui";
 import { useProjectPlace } from "./useProjectPlace";
+import { say } from "../../kit/lib/words";
 
 export function DocumentTitle({
   session,
@@ -53,7 +54,7 @@ export function DocumentTitle({
     <>
       <VisuallyHidden>
         <h1 id={titleId}>{title}</h1>
-        <label {...field.labelProps}>Title</label>
+        <label {...field.labelProps}>{say("Title")}</label>
       </VisuallyHidden>
       {/* Reads as the heading it is until it is pointed at. */}
       <input
@@ -61,7 +62,7 @@ export function DocumentTitle({
         type="text"
         value={session.typedTitle}
         placeholder={NEW_TITLE}
-        title={session.namedElsewhere ? undefined : "Click to change the title"}
+        title={session.namedElsewhere ? undefined : say("Click to change the title")}
         readOnly={session.saving != null || session.namedElsewhere}
         onChange={(e) => session.setTitle(e.target.value)}
         onBlur={() => {
@@ -112,9 +113,18 @@ function Length({ session, cursor }: { session: DocumentSession; cursor: Spot })
   }, [text, from, to]);
   return (
     <span
-      title={some ? `${sayCharacters(some.characters)} selected` : sayCharacters(all.characters)}
+      title={
+        some
+          ? say("{characters} selected", { characters: sayCharacters(some.characters) })
+          : sayCharacters(all.characters)
+      }
     >
-      {some ? `${some.words.toLocaleString()} of ${sayWords(all.words)}` : sayWords(all.words)}
+      {some
+        ? say("{words} of {words2}", {
+            words: formatNumber(some.words),
+            words2: sayWords(all.words),
+          })
+        : sayWords(all.words)}
     </span>
   );
 }
@@ -135,19 +145,19 @@ export function DocumentFacts({ session, cursor }: { session: DocumentSession; c
   const author = facts ? facts.author : YOU;
   const by = facts?.modifiedBy;
   const saved = session.dirty()
-    ? "Not saved yet"
+    ? say("Not saved yet")
     : session.id == null
-      ? "Nothing written yet"
-      : "Saved";
+      ? say("Nothing written yet")
+      : say("Saved");
   /** Every project there is: what the box suggests is only what goes with the words in it. */
   function choose(button: HTMLElement) {
     const { left, bottom } = button.getBoundingClientRect();
     const at = { clientX: left, clientY: bottom + 4, preventDefault: () => {} };
     openContextMenu(
       at,
-      "Project",
+      say("Project"),
       ["", ...(projects ?? [])].map((name) => ({
-        label: name || "Unsorted",
+        label: name || say("Unsorted"),
         checked: name === project.trim(),
         onSelect: () => session.setProject(name),
       })),
@@ -162,7 +172,7 @@ export function DocumentFacts({ session, cursor }: { session: DocumentSession; c
         {canSave ? (
           <span className="flex items-center gap-1">
             <label {...field.labelProps} className="mr-1">
-              Project
+              {say("Project")}
             </label>
             <Input
               {...field.controlProps}
@@ -170,7 +180,7 @@ export function DocumentFacts({ session, cursor }: { session: DocumentSession; c
               list={listId}
               value={project}
               readOnly={session.saving != null}
-              placeholder="Unsorted"
+              placeholder={say("Unsorted")}
               style={{ width: "12rem", paddingBlock: "0.25rem" }}
               // The focus chooses the whole name, so typing takes its place. The end of the press that
               // gave it would put the cursor in it instead; a second press is for that.
@@ -188,7 +198,7 @@ export function DocumentFacts({ session, cursor }: { session: DocumentSession; c
               ))}
             </datalist>
             <IconButton
-              label="Choose a project"
+              label={say("Choose a project")}
               title=""
               aria-haspopup="menu"
               disabled={session.saving != null}
@@ -198,14 +208,15 @@ export function DocumentFacts({ session, cursor }: { session: DocumentSession; c
             </IconButton>
           </span>
         ) : (
-          <Fact label="Project">{project || "Unsorted"}</Fact>
+          <Fact label={say("Project")}>{project || say("Unsorted")}</Fact>
         )}
-        <Fact label="Author">{author ?? UNKNOWN}</Fact>
-        {facts?.created && <Fact label="Created">{when(facts.created)}</Fact>}
+        <Fact label={say("Author")}>{author ?? UNKNOWN}</Fact>
+        {facts?.created && <Fact label={say("Created")}>{when(facts.created)}</Fact>}
         {facts?.updated && (
-          <Fact label="Last edited">
-            {when(facts.updated)}
-            {by && by !== author && ` by ${by}`}
+          <Fact label={say("Last edited")}>
+            {by && by !== author
+              ? say("{updated} by {by}", { updated: when(facts.updated), by })
+              : when(facts.updated)}
           </Fact>
         )}
         <Length session={session} cursor={cursor} />

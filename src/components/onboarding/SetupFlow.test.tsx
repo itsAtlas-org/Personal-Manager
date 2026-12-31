@@ -6,7 +6,8 @@
 // is applied and kept, and above all that "Run setup again" writes nothing by being walked through or
 // left. The mock is Tauri's own `invoke`, so a write added later is caught without being named here.
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { world } = vi.hoisted(() => ({
@@ -81,7 +82,24 @@ vi.mock("./OnboardingLocalConnect", () => ({
   ),
 }));
 vi.mock("../settings/OnboardingModels", () => ({ OnboardingModels: () => null }));
+// Settings' pages have tests of their own: here each is a box to type in that saves when it is left.
+vi.mock("../settings/SettingsPage", () => ({
+  SettingsPage: ({ tab, onTab }: { tab: string; onTab: (tab: string) => void }) => {
+    const [text, setText] = useState("");
+    useRegisterPending(`t-${tab}`, tab, text !== "", ["Text"], async () => {
+      if (text === "bad") throw new Error("not a number");
+      world.calls.push({ cmd: `save_${tab}`, args: { text } });
+    });
+    return (
+      <>
+        <input aria-label={`type in ${tab}`} onChange={(e) => setText(e.target.value)} />
+        <button onClick={() => onTab("localai")}>to Local AI from {tab}</button>
+      </>
+    );
+  },
+}));
 
+import { useRegisterPending } from "../../lib/settingsPending";
 import { ThemeProvider } from "../../theme";
 import { SetupFlow } from "./SetupFlow";
 
@@ -111,7 +129,8 @@ const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name 
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const settle = () => act(async () => {});
 
-async function open(again = false) {
+/** Setup, at its first step after the question how much (`how`, a level to choose there). */
+async function open(again = false, how?: "Detailed" | "Everything") {
   const onDone = vi.fn();
   render(
     <ThemeProvider>
@@ -119,6 +138,8 @@ async function open(again = false) {
     </ThemeProvider>,
   );
   await settle();
+  if (how) pick(how);
+  await next();
   return onDone;
 }
 const next = async () => {
@@ -388,6 +409,167 @@ describe("a finish that failed part of the way", () => {
     expect(
       world.calls.filter((c) => c.cmd === "set_vault_embedder").map((c) => Object.values(c.args)),
     ).toEqual([["e5"], ["bge"]]);
+  });
+});
+
+describe("how much there is to set up", () => {
+  const chapters = () =>
+    within(screen.getByRole("list", { name: "Setup steps" }))
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+  /** On with Continue until a question comes, and what was asked on the way. */
+  const until = async (title: string) => {
+    const asked: (string | null)[] = [heading()];
+    for (let i = 0; i < 40 && heading() !== title; i++) {
+      await next();
+      asked.push(heading());
+    }
+    expect(heading()).toBe(title);
+    return asked;
+  };
+  const start = async (again: boolean) => {
+    render(
+      <ThemeProvider>
+        <SetupFlow onDone={() => {}} again={again} />
+      </ThemeProvider>,
+    );
+    await settle();
+  };
+  const said = (level: string) =>
+    Number(/(\d+) steps/.exec(screen.getByRole("radio", { name: level }).textContent ?? "")?.[1]);
+
+  it("is asked first, with Quick chosen, and the bar shows what each has", async () => {
+    await start(false);
+    expect(heading()).toBe("How much do you want to set up?");
+    expect(screen.getByRole("radio", { name: "Quick" }).getAttribute("aria-checked")).toBe("true");
+    expect(said("Quick")).toBe(5);
+    expect(said("Detailed")).toBeGreaterThan(said("Quick"));
+    expect(said("Everything")).toBeGreaterThan(said("Detailed"));
+    expect(chapters()).toEqual(["Look", "Your things", "AI", "Your vault", "Finish"]);
+    pick("Detailed");
+    expect(chapters()).toEqual([
+      "Look",
+      "Your things",
+      "AI",
+      "Your vault",
+      "Assistant",
+      "Your day",
+      "Safety",
+      "Finish",
+    ]);
+  });
+
+  it.each(["Detailed", "Everything"] as const)(
+    "%s: walked through again it writes nothing, and has the steps it said",
+    async (how) => {
+      await start(true);
+      const steps = said(how);
+      pick(how);
+      await next();
+      const asked = await until("That's everything");
+      expect(asked).toHaveLength(steps);
+      expect(new Set(asked).size).toBe(steps);
+      expect(writes()).toEqual([]);
+    },
+  );
+
+  it("on a first run, writes the thinking and the vault as they are left, once", async () => {
+    const onDone = await open(false, "Detailed");
+    await until("What should PM look after?");
+    press("Choose a folder");
+    await screen.findByText("/home/sam/Notes");
+    await until("Who should do the thinking?");
+    expect(writes()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+      target: { value: "sk-or-made-up" },
+    });
+    await next();
+    expect(writes()).toEqual(["set_openrouter_key"]);
+    await until("How should PM keep your files?");
+    expect(screen.queryByRole("button", { name: "Skip the rest" })).toBeNull();
+    press("Multilingual");
+    await next();
+    const all = [
+      "set_openrouter_key",
+      "set_vault_embedder",
+      "add_local_folder",
+      "sync_local_folder",
+      "set_onboarding_done",
+    ];
+    expect(writes()).toEqual(all);
+    press("Skip the rest");
+    await settle();
+    expect(heading()).toBe("You're set");
+    press("Change your vault");
+    await settle();
+    expect(screen.queryByRole("button", { name: "Multilingual" })).toBeNull();
+    expect(screen.getByText(/Multilingual search/)).toBeTruthy();
+    press("Finish");
+    await settle();
+    press("Open PM");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(writes().filter((w) => w !== "set_onboarding_done")).toEqual(all.slice(0, 4));
+  });
+
+  it("stays on the vault when it can't be written, and says why", async () => {
+    await open(false, "Detailed");
+    await until("Who should do the thinking?");
+    press("Set up AI later");
+    await settle();
+    await until("How should PM keep your files?");
+    world.failOnce = "set_onboarding_done";
+    await next();
+    expect(heading()).toBe("How should PM keep your files?");
+    expect(screen.getByText(/disk full/)).toBeTruthy();
+  });
+
+  it("saves what is still being typed on a screen of Settings, or stays with it", async () => {
+    await open(true, "Detailed");
+    await next();
+    const box = screen.getByLabelText("type in accessibility");
+    fireEvent.change(box, { target: { value: "bad" } });
+    await next();
+    expect(heading()).toBe("Is everything easy to read?");
+    expect(screen.getByText(/not a number/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: "15" } });
+    await next();
+    expect(heading()).toBe("What should PM look after?");
+    expect(writes()).toEqual(["save_accessibility"]);
+  });
+
+  it("goes where a link in a section leads, though this level doesn't ask it", async () => {
+    await open(true, "Detailed");
+    await until("What else should AI help with?");
+    press("to Local AI from ai");
+    await settle();
+    expect(heading()).toBe("What runs on this computer?");
+  });
+
+  it("goes back to a chapter from the bar, and on from where the last run stopped", async () => {
+    await open(true, "Everything");
+    press("Safety");
+    await settle();
+    expect(heading()).toBe("Who may open PM?");
+    cleanup();
+    await start(true);
+    expect(screen.getByText(/You stopped at “Who may open PM\?”/)).toBeTruthy();
+    press("Go on from there");
+    await settle();
+    expect(heading()).toBe("Who may open PM?");
+    press("Skip the rest");
+    await settle();
+    expect(screen.getByText(/^Everything, \d+ steps$/)).toBeTruthy();
+    press("Done");
+    cleanup();
+    await start(true);
+    expect(screen.queryByText(/You stopped at/)).toBeNull();
+  });
+
+  it("opens no chapter on a first run before its turn", async () => {
+    await open(false, "Detailed");
+    expect((screen.getByRole("button", { name: "Safety" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });
 

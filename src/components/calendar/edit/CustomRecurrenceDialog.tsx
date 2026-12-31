@@ -29,6 +29,7 @@ import { badDateText } from "../../../lib/calendarEdit/editReasons";
 import { Button, Dialog, Select, cn } from "../../ui";
 import { DateField } from "../../DateField";
 import { useService } from "./service";
+import { say, sayAs } from "../../../kit/lib/words";
 
 interface Props {
   /** The rule to start from (the Repeat row's), or null for Google's defaults. */
@@ -46,10 +47,26 @@ interface Props {
 }
 
 const UNITS: { value: RepeatUnit; one: string; many: string }[] = [
-  { value: "day", one: "day", many: "days" },
-  { value: "week", one: "week", many: "weeks" },
-  { value: "month", one: "month", many: "months" },
-  { value: "year", one: "year", many: "years" },
+  {
+    value: "day",
+    one: sayAs("repeat every 1", "day"),
+    many: sayAs("repeat every 2 or more", "days"),
+  },
+  {
+    value: "week",
+    one: sayAs("repeat every 1", "week"),
+    many: sayAs("repeat every 2 or more", "weeks"),
+  },
+  {
+    value: "month",
+    one: sayAs("repeat every 1", "month"),
+    many: sayAs("repeat every 2 or more", "months"),
+  },
+  {
+    value: "year",
+    one: sayAs("repeat every 1", "year"),
+    many: sayAs("repeat every 2 or more", "years"),
+  },
 ];
 
 /** A small number field, in the editor's field tokens. */
@@ -58,7 +75,7 @@ const NUMBER =
 
 /** Rendered only while open (the parent mounts it), so its fields start afresh each time. */
 export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, onClose }: Props) {
-  const { say } = useService();
+  const { say: worded } = useService();
   const [first] = useState(() => formFromRule(rule, startDate));
   const [form, setForm] = useState<RepeatForm>(first);
   // Text the end date field couldn't read: it shows its date again, so Done waits until it's given
@@ -74,10 +91,10 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
   );
   const problem =
     form.ends === "on_date" && badEnd !== null
-      ? badDateText("End date", badEnd)
+      ? badDateText(say("End date"), badEnd)
       : made.ok
         ? null
-        : say(repeatProblemText(made.problem));
+        : worded(repeatProblemText(made.problem));
   const one = form.interval.trim() === "1";
   // The rule's own monthly choice stays on offer when the start date's are others (a rule from
   // another app, or Google's own "last" on a day outside the month's last week).
@@ -106,22 +123,22 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
     <Dialog
       open
       onClose={onClose}
-      title="Custom recurrence"
+      title={say("Custom recurrence")}
       widthClassName="max-w-md"
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" disabled={problem !== null} onClick={done}>
-            Done
+            {say("Done")}
           </Button>
         </>
       }
     >
       <div className="mt-3 flex flex-col gap-4 text-sm text-ink2">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${id}-interval`}>Repeat every</label>
+          <label htmlFor={`${id}-interval`}>{say("Repeat every")}</label>
           <input
             id={`${id}-interval`}
             type="number"
@@ -133,7 +150,7 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
             onChange={(e) => set({ interval: e.currentTarget.value })}
           />
           <Select
-            aria-label="Unit"
+            aria-label={say("Unit")}
             value={form.unit}
             onChange={(e) => set({ unit: e.target.value as RepeatUnit })}
           >
@@ -147,7 +164,7 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
 
         {form.unit === "week" && (
           <div className="flex flex-col gap-1.5">
-            <span id={`${id}-on`}>Repeat on</span>
+            <span id={`${id}-on`}>{say("Repeat on")}</span>
             <div role="group" aria-labelledby={`${id}-on`} className="flex gap-1.5">
               {WEEKDAYS.map((d) => {
                 const on = form.days.includes(d.code);
@@ -177,7 +194,7 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
 
         {form.unit === "month" && (
           <Select
-            aria-label="Monthly on"
+            aria-label={say("Monthly on")}
             className="self-start"
             value={String(monthlyIndex)}
             onChange={(e) => {
@@ -197,7 +214,7 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
         {form.unit === "year" && <p className="text-ink3">{yearlyLabel(form.yearly, startDate)}</p>}
 
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1">Ends</legend>
+          <legend className="mb-1">{say("Ends")}</legend>
           <div className="flex items-center gap-2">
             <input
               id={`${ends}-never`}
@@ -206,7 +223,7 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
               checked={form.ends === "never"}
               onChange={() => set({ ends: "never" })}
             />
-            <label htmlFor={`${ends}-never`}>Never</label>
+            <label htmlFor={`${ends}-never`}>{say("Never")}</label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -217,10 +234,10 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
               onChange={() => set({ ends: "on_date" })}
             />
             <label htmlFor={`${ends}-on`} className="w-10">
-              On
+              {sayAs("a date", "On")}
             </label>
             <DateField
-              ariaLabel="End date"
+              ariaLabel={say("End date")}
               value={form.date}
               clearable={false}
               disabled={form.ends !== "on_date"}
@@ -241,20 +258,20 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
               onChange={() => set({ ends: "after" })}
             />
             <label htmlFor={`${ends}-after`} className="w-10">
-              After
+              {say("After")}
             </label>
             <input
               type="number"
               min={1}
               max={730}
-              aria-label="Occurrences"
+              aria-label={say("Occurrences")}
               className={NUMBER}
               disabled={form.ends !== "after"}
               value={form.count}
               onChange={(e) => set({ count: e.currentTarget.value })}
             />
             <span className="text-ink3">
-              {form.count.trim() === "1" ? "occurrence" : "occurrences"}
+              {form.count.trim() === "1" ? say("occurrence") : say("occurrences")}
             </span>
           </div>
         </fieldset>

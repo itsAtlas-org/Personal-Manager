@@ -74,8 +74,10 @@ export function contentHash(entries) {
  */
 export function speechProblems(list) {
   const problems = [];
-  const models = list.models ?? [];
+  const models = [...(list.models ?? [])];
   if (models.length === 0) problems.push(`${SPEECH_FILE}: lists no model`);
+  // The one that tells a meeting's voices apart is fetched the same way.
+  if (list.speakers) models.push(list.speakers);
   const seen = new Set();
   for (const m of models) {
     const say = (what) =>
@@ -101,6 +103,8 @@ export function speechProblems(list) {
     for (const f of m.files ?? []) {
       if (!(Number.isInteger(f.bytes) && f.bytes > 0)) say(`doesn't say how big ${f.path} is`);
       if (!/^[0-9a-f]{64}$/.test(f.sha256 ?? "")) say(`has no SHA-256 for ${f.path}`);
+      if (f.from && !/^[0-9a-f]{40}$/.test(f.from.revision ?? ""))
+        say(`takes ${f.path} from a repository that isn't pinned to a commit`);
     }
     if (!m.files?.length) say("lists no files");
   }
@@ -170,6 +174,12 @@ export function scan(root) {
           `re-run \`just generate-local-catalog\``,
       );
       continue;
+    }
+    if (JSON.stringify(entry.languages ?? []) !== JSON.stringify(row.languages ?? [])) {
+      problems.push(
+        `${CATALOGUE_FILE}: ${entry.repo}'s \`languages\` are not the ones ${LEDGER_FILE} records — ` +
+          `regenerate the catalogue`,
+      );
     }
     const expected = terms[row.licence];
     if (!expected) continue; // already reported above
