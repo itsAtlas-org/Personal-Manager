@@ -6,7 +6,7 @@
 
 import type { End } from "../trips/types";
 import { AIRPORTS } from "./airports.data";
-import type { Position } from "./world";
+import { distance, type Position } from "./world";
 
 export interface Airport {
   code: string;
@@ -80,6 +80,24 @@ export function findAirports(typed: string, most: number): Airport[] {
     .sort((a, b) => a.rank - b.rank || a.how - b.how || (a.airport.code < b.airport.code ? -1 : 1))
     .slice(0, most)
     .map((f) => f.airport);
+}
+
+/** How far from an airport's middle somebody who flew can have been. */
+const AT_AIRPORT_KM = 30;
+
+/** The airport a flight that began or ended here was at. A large one is likelier than a small one beside it. */
+export function nearestAirport(at: Position): End | null {
+  let best: Airport | null = null;
+  let least = Infinity;
+  for (const one of airports()) {
+    if (Math.abs(one.at[1] - at[1]) > 0.5) continue;
+    const far = distance(one.at, at);
+    const score = far + (2 - one.size) * 10;
+    if (far > AT_AIRPORT_KM || score >= least) continue;
+    best = one;
+    least = score;
+  }
+  return best === null ? null : endOf(best);
 }
 
 export interface Town {

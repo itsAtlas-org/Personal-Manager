@@ -4,8 +4,22 @@
 // The page's one source of truth: what is kept, with what the person just did to it, and the dates that
 // puts on PM's Calendar. The Calendar gets the whole set each time, after what it is made of is stored.
 
+import {
+  byYear,
+  merged,
+  NOWHERE,
+  readSeen,
+  readYears,
+  seenKey,
+  townsOnly,
+  writeSeen,
+  writeYears,
+  YEARS_KEY,
+  type Seen,
+} from "../exports/seen";
+import { homes } from "../exports/suggest";
 import { setCalendar } from "../lib/pm";
-import { reasonOf, shelf, type Change, type Queue } from "../lib/shelf";
+import { reasonOf, shelf, type Change, type Queue, type Shelf } from "../lib/shelf";
 import { calendarEntries } from "./calendar";
 import {
   PARTS_MOST,
@@ -33,6 +47,8 @@ const NOT_SAVED = "Your change wasn't saved.";
 const NOT_ON_CALENDAR = "The dates on PM's Calendar couldn't be brought up to date.";
 const NOT_VALID = "That can't be kept as it is.";
 const FULL = `You have ${TRIPS_MOST} trips, which is as many as Travel keeps. Delete one to add another.`;
+const DAYS_LOCKED =
+  "Travel couldn't read some of the days it keeps, so it has left those years as they are.";
 const PARTS_FULL = `A trip has room for ${PARTS_MOST} journeys and ${PARTS_MOST} places. Add another trip for the rest.`;
 
 export function createTravelStore(env: StoreEnv): TravelStore {
@@ -41,6 +57,8 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     ready: false,
     trips: [],
     home: env.likelyHome(),
+    homeGuessed: true,
+    seen: NOWHERE,
     locked: false,
     notice: null,
   };
@@ -77,6 +95,13 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     });
   }
 
+  /** Where they live by the days they brought in, or else by their language. */
+  const guessed = (seen: Seen): Pick<TravelState, "home" | "homeGuessed"> => {
+    const last = [...seen.keys()].reduce((a, b) => (a > b ? a : b), "");
+    const home = last === "" ? null : (homes(seen, null)(last)?.country ?? null);
+    return { home: home ?? env.likelyHome(), homeGuessed: true };
+  };
+
   const kept = shelf<readonly Trip[]>({
     key: "trips",
     empty: [],
@@ -96,9 +121,62 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     read: readSettings,
     write: (value) => writeSettings(value ?? { home: null }),
     show: (value, problem) =>
-      set({ home: value === null ? env.likelyHome() : value.home, ...unsaved(problem) }),
+      set({
+        ...(value === null ? guessed(state.seen) : { home: value.home, homeGuessed: false }),
+        ...unsaved(problem),
+      }),
     queue,
   });
+
+  /** One value for each year of days, and a list of which there are. The list is written first, so that
+   *  no year is ever there that it doesn't name. */
+  const days = new Map<number, { shelf: Shelf<Seen>; seen: Seen | null }>();
+  const showDays = (problem: string | null) => {
+    const seen = new Map([...days.values()].flatMap(({ seen }) => [...(seen ?? [])]));
+    set({ seen, ...(state.homeGuessed ? guessed(seen) : {}), ...unsaved(problem) });
+  };
+  let yearList: readonly number[] = [];
+  const years = shelf<readonly number[]>({
+    key: YEARS_KEY,
+    empty: [],
+    read: readYears,
+    write: writeYears,
+    show: (list, problem) => {
+      yearList = list ?? [];
+      if (problem !== null) set(unsaved(problem));
+    },
+    queue,
+  });
+  async function openYear(year: number) {
+    if (days.has(year)) return;
+    const one = {
+      seen: null as Seen | null,
+      shelf: shelf<Seen>({
+        key: seenKey(year),
+        empty: NOWHERE,
+        read: readSeen,
+        write: writeSeen,
+        show: (seen, problem) => {
+          one.seen = seen;
+          if (opened) showDays(problem);
+        },
+        queue,
+      }),
+    };
+    let opened = false;
+    days.set(year, one);
+    await one.shelf.open();
+    opened = true;
+  }
+  /** Change years of days, after the ones that were asked for before. */
+  const changeDays = (which: () => readonly number[], make: (seen: Seen, year: number) => Seen) =>
+    void queue(async () => {
+      const wanted = which();
+      for (const year of wanted) await openYear(year);
+      if (wanted.some((year) => days.get(year)?.seen === null)) set({ notice: DAYS_LOCKED });
+      years.change((have) => [...new Set([...have, ...wanted])].sort((a, b) => a - b));
+      for (const year of wanted) days.get(year)?.shelf.change((seen) => make(seen, year));
+    });
 
   function change(make: Change<readonly Trip[]>) {
     kept.change(make);
@@ -134,6 +212,9 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     async start() {
       await kept.open();
       await settings.open();
+      await years.open();
+      for (const year of [...yearList]) await openYear(year);
+      showDays(null);
       set({ ready: true });
       if (!closed && !state.locked) sendDates();
     },
@@ -207,6 +288,43 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     },
     removeStay: (id, stay) =>
       each(id, (trip) => ({ ...trip, stays: trip.stays.filter((s) => s.id !== stay) })),
+    addSeen(seen) {
+      const fresh = byYear(seen);
+      changeDays(
+        () => [...fresh.keys()].sort((a, b) => a - b),
+        (have, year) => merged(have, fresh.get(year) ?? NOWHERE),
+      );
+    },
+    addFound(found, flights) {
+      const room = TRIPS_MOST - state.trips.length;
+      if (found.length > room) set({ notice: FULL });
+      const fresh = found
+        .slice(0, Math.max(0, room))
+        .map(({ from, to, stays, journeys }): Trip => ({
+          id: env.newId(),
+          name: "",
+          note: "",
+          from,
+          to,
+          stays: stays.map((stay) => ({ id: env.newId(), ...stay })),
+          journeys: journeys.map((journey) => ({ id: env.newId(), ...journey })),
+        }));
+      if (fresh.length > 0) change((trips) => [...trips, ...fresh]);
+      // The earliest first, so that a flight back finds the trip that the flight out began.
+      for (const flight of [...flights].sort((a, b) => (a.day < b.day ? -1 : 1))) {
+        this.addJourney(null, flight);
+      }
+    },
+    forgetSpots: () =>
+      changeDays(
+        () => [...days.keys()],
+        (seen) => townsOnly(seen),
+      ),
+    forgetSeen: () =>
+      changeDays(
+        () => [...days.keys()],
+        () => NOWHERE,
+      ),
     setHome: (home) => settings.change(() => ({ home })),
     dismissNotice: () => set({ notice: null }),
     async idle() {

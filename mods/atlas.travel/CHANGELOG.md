@@ -2,6 +2,14 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.1.0
+
+- Bring in from Google: Travel reads a Google Photos export or your phone's Timeline file, on this computer,
+  and finds the trips and flights in it. You tick the ones to keep.
+- You choose whether it remembers only the town of each day, or the exact spot as well. Both can be deleted
+  again.
+- Where you've been counts those days too.
+
 ## 1.0.0
 
 - The first version. Your trips in a tab of their own, each with its flights and other journeys, the places

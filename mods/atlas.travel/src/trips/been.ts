@@ -7,6 +7,8 @@
 import { airport } from "../places/airports";
 import { distance, type Position } from "../places/world";
 import { addDays, earlier, later } from "./days";
+import { homes, isAway } from "../exports/suggest";
+import type { Seen } from "../exports/seen";
 import { visits } from "./trip";
 import type { Day, Place, Trip } from "./types";
 
@@ -27,9 +29,10 @@ export interface Been {
   ways: readonly Flight[];
 }
 
-/** The years with a trip in them that has begun, the newest first. */
-export function years(trips: readonly Trip[], today: Day): number[] {
+/** The years with a trip in them that has begun, or with days that were brought in, the newest first. */
+export function years(trips: readonly Trip[], seen: Seen, today: Day): number[] {
   const found = new Set<number>();
+  for (const day of seen.keys()) if (day <= today) found.add(Number(day.slice(0, 4)));
   for (const { from, to } of trips) {
     if (from > today) continue;
     const last = Number(earlier(to, today).slice(0, 4));
@@ -44,6 +47,7 @@ export const isIn = ({ from, to }: Trip, year: number | null, today: Day): boole
 
 export function been(
   trips: readonly Trip[],
+  seen: Seen,
   year: number | null,
   home: string | null,
   today: Day,
@@ -52,7 +56,13 @@ export function been(
   const last = earlier(year === null ? "9999-12-31" : `${year}-12-31`, today);
   const within = (day: Day): boolean => first <= day && day <= last;
 
-  const countries = new Set<string>();
+  /** Each with the first day there. */
+  const countries = new Map<string, Day>();
+  const visited = (country: string, day: Day) => {
+    if (country === home) return;
+    const have = countries.get(country);
+    if (have === undefined || day < have) countries.set(country, day);
+  };
   const towns = new Map<string, Place>();
   const away = new Set<Day>();
   const ways = new Map<string, Flight>();
@@ -68,7 +78,7 @@ export function been(
     for (const { town, country, day } of visits(trip)) {
       const end = until.get(`${country}:${town}:${day}`) ?? day;
       if (day > last || end < first) continue;
-      if (country !== home) countries.add(country);
+      visited(country, day);
       towns.set(`${country}:${town}`, { town, country });
     }
     // A night is the one that begins on its day, and two trips can't both have it.
@@ -86,8 +96,20 @@ export function been(
       ways.set([from.code, to.code].sort().join("-"), { from: from.at, to: to.at });
     }
   }
+  const livedAt = homes(seen, home);
+  for (const [day, spots] of seen) {
+    if (!within(day)) continue;
+    const base = livedAt(day);
+    for (const spot of spots) {
+      visited(spot.country, day);
+      if (base === null || !isAway(spot, base.at)) continue;
+      const { town, country } = spot;
+      const key = `${country}:${town}`;
+      if (!towns.has(key)) towns.set(key, { town, country });
+    }
+  }
   return {
-    countries: [...countries],
+    countries: [...countries].sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([c]) => c),
     towns: [...towns.values()],
     nights: away.size,
     flights,

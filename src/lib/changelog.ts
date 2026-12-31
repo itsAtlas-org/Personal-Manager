@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.382.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel finds your past trips in a Google Photos or Timeline export. The files are read on your computer, and nothing is sent anywhere.",
+    ],
+  },
+  {
     version: "3.381.0-alpha",
     date: "2026-12-31",
     highlights: [

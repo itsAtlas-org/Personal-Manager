@@ -31,8 +31,8 @@ it("every colour is one of PM's tokens, so every theme and contrast level reache
   expect(filesWith(/#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/i)).toEqual([]);
 });
 
-it("every <label> names its control: Field has the only one", () => {
-  expect(filesWith(/<label\s/)).toEqual(["components/Field.tsx"]);
+it("every <label> names its control: Field has one, and Choice is one round its box", () => {
+  expect(filesWith(/<label\s/).sort()).toEqual(["components/Choice.tsx", "components/Field.tsx"]);
   expect(filesWith(/<label id=\{`\$\{id\}-label`\} htmlFor=\{id\}/)).toEqual([
     "components/Field.tsx",
   ]);

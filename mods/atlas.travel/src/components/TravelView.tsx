@@ -11,22 +11,24 @@ import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { countries, countryName } from "../places/world";
 import { been, isIn, years } from "../trips/been";
 import { tripName } from "../trips/trip";
+import type { Seen } from "../exports/seen";
 import type { Day, TravelStore, Trip } from "../trips/types";
 import { Field } from "./Field";
+import { ImportDialog } from "./ImportDialog";
 import { JourneyForm, StayForm, TripForm } from "./forms";
 import { Section } from "./Section";
 import { TripRow, type Opened } from "./TripRow";
 import { useTravel } from "./useTravel";
-import { distanceText } from "./words";
+import { countText, dayText, distanceText } from "./words";
 import { WorldPicture } from "./WorldPicture";
 
 const LOCKED =
   "Travel couldn't read your trips, so it has left them as they are. Open this tab again, or update Travel, to try again.";
 
-type Open = Opened | { form: "new trip" } | { form: "new journey" };
+type Open = Opened | { form: "new trip" } | { form: "new journey" } | { form: "import" };
 
 export function TravelView({ store }: { store: TravelStore }) {
-  const { ready, trips, home, locked } = useTravel(store);
+  const { ready, trips, seen, home, locked } = useTravel(store);
   const today = todayIso(useNowTick());
   const [open, setOpen] = useState<Open | null>(null);
   const [deleting, setDeleting] = useState<Trip | null>(null);
@@ -50,16 +52,20 @@ export function TravelView({ store }: { store: TravelStore }) {
           Add a trip
         </Button>
         <Button onClick={() => setOpen({ form: "new journey" })}>Add a flight or journey</Button>
+        <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
+          Bring in from Google
+        </Button>
       </div>
     );
-    if (trips.length === 0) {
+    if (trips.length === 0 && seen.size === 0) {
       return (
         <div data-help="travel-trips" className="space-y-4">
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">No trips yet</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
             Add a trip you have planned, or one you have been on. Travel keeps its flights, places
             and booking references together, puts the dates on PM's Calendar, and counts where you
-            have been each year.
+            have been each year. It can also find your past trips in an export from Google Photos or
+            Timeline.
           </p>
           {add}
         </div>
@@ -81,6 +87,8 @@ export function TravelView({ store }: { store: TravelStore }) {
         </Section>
         <WhereYouHaveBeen
           trips={trips}
+          seen={seen}
+          store={store}
           home={home}
           today={today}
           onHome={store.setHome}
@@ -94,6 +102,8 @@ export function TravelView({ store }: { store: TravelStore }) {
   const form = () => {
     if (open === null) return null;
     switch (open.form) {
+      case "import":
+        return <ImportDialog store={store} onClose={close} />;
       case "new trip":
         return (
           <TripForm
@@ -210,24 +220,31 @@ const ALL = "all";
 
 function WhereYouHaveBeen({
   trips,
+  seen,
+  store,
   home,
   today,
   onHome,
   onOpen,
 }: {
   trips: readonly Trip[];
+  seen: Seen;
+  store: TravelStore;
   home: string | null;
   today: Day;
   onHome: (country: string | null) => void;
   onOpen: (opened: Opened) => void;
 }) {
-  const offered = years(trips, today);
+  const offered = years(trips, seen, today);
   /** Null is every year. */
   const [chosen, setChosen] = useState<number | null | undefined>(undefined);
   const newest = offered.length > 0 ? offered[0] : null;
   const year =
     chosen === undefined || (chosen !== null && !offered.includes(chosen)) ? newest : chosen;
-  const found = useMemo(() => been(trips, year, home, today), [trips, year, home, today]);
+  const found = useMemo(
+    () => been(trips, seen, year, home, today),
+    [trips, seen, year, home, today],
+  );
   if (newest === null) return null;
 
   const past = trips
@@ -293,6 +310,7 @@ function WhereYouHaveBeen({
           )}
         </Field>
       </div>
+      {seen.size > 0 && <Kept seen={seen} store={store} />}
       {past.length > 0 && (
         <ul aria-label="Past trips" className="mt-4 divide-y divide-rule border-t border-rule">
           {past.map((trip) => (
@@ -301,5 +319,48 @@ function WhereYouHaveBeen({
         </ul>
       )}
     </Section>
+  );
+}
+
+/** What was brought in from Google, and the way to be rid of it. */
+function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
+  const [asked, setAsked] = useState<"spots" | "all" | null>(null);
+  const days = [...seen.keys()].sort();
+  const exact = [...seen.values()].some((spots) => spots.some((s) => s.at !== null));
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-ink3">
+      <p className="min-w-0 flex-1 basis-56">
+        {`From Google: ${countText(days.length, "day")}, ${dayText(days[0])} to ${dayText(days[days.length - 1])}, ${
+          exact ? "with the exact spots" : "only the towns"
+        }.`}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {exact && (
+          <Button size="sm" variant="tertiary" onClick={() => setAsked("spots")}>
+            Keep only the towns
+          </Button>
+        )}
+        <Button size="sm" variant="tertiary" onClick={() => setAsked("all")}>
+          Delete these days
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={asked !== null}
+        title={asked === "spots" ? "Forget the exact spots?" : "Delete the days from Google?"}
+        confirmLabel={asked === "spots" ? "Forget them" : "Delete"}
+        danger
+        initialFocus="cancel"
+        onClose={() => setAsked(null)}
+        onConfirm={() => {
+          if (asked === "spots") store.forgetSpots();
+          else store.forgetSeen();
+          setAsked(null);
+        }}
+      >
+        {asked === "spots"
+          ? "Travel keeps the day and the town. To have the spots again, bring the export in again."
+          : "Your trips stay. To have the days again, bring the export in again."}
+      </ConfirmDialog>
+    </div>
   );
 }
