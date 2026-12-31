@@ -1,4 +1,4 @@
-PM desktop release — **v3.266.6-alpha**.
+PM desktop release — **v3.361.1-alpha**.
 
 ## Install
 
@@ -33,37 +33,37 @@ Already clicked **Restart now** on macOS 13 or older, and PM won't open? Update 
 
 **🐧 Linux.** The **AppImage** updates itself exactly like the Windows app. A **package** install (**`.rpm`** or **`.deb`**) can't self-update — PM only shows a small "reinstall to update" note when a new version lands; download the new package (see the Linux guide below) and run the same install command. Your notes, projects and settings are kept.
 
-## What's new in 3.266.6-alpha
+## What's new in 3.361.1-alpha
 
-**Write documents in PM, let chat search the web, open PM from anywhere**, contacts that reach Google and iCloud reliably, and a long list of fixes since v3.235.1.
+**A Mail tab, an assistant that plans your day, documents you can change where they live, and a new design in seven looks**, with much more since v3.266.6.
 
 Three things to know when you update:
 
-- **On a Mac, PM now needs Apple Silicon (M1 or later) and macOS 14 or newer.** Update macOS before you click **Restart now**: the section above says how. An Intel Mac keeps the version it has. Nothing changes on Windows and Linux.
 - **Update PM everywhere you use it.** If you share your vault with another account on this computer, update PM there too: once this version has opened the vault, an older one can't, and says to update. The same goes for backups: update PM on any computer before you restore a new backup there.
-- **If you use your own Google Gemini key** and never chose a model for Background, PM now uses Gemini 3.5 Flash-Lite there, because Google switches the older one off in May. It costs a little more: $0.30 per million tokens in and $2.50 out, where it was $0.25 and $1.50. If you chose Gemini 4 Argon for anything, pick another model in **Settings › AI & Models**: Google has retired it.
+- **Chats see nothing of what you keep in PM until you allow it**, old chats included. When a question needs your files, calendar, tasks or contacts, PM asks first, and you allow it for that chat or for every chat. To have chats work as before without being asked, open **What chats can see** in **Settings › Assistant** and set **Files and past chats**, **Calendar** and **What PM learned about you** to **Always**. Without the last one, chats no longer follow the preferences you taught PM, such as the language to answer in.
+- **PM looks different.** Slate became Daybook, Editorial became Front Page and Terminal became Strip Bay. Everything you have is still there, and you choose another look in **Settings › Look**.
 
 And here's what's new:
 
-- **Write in PM.** Open a text or Markdown document you added and press **Edit**, or start one with **New document**. You get a proper page with headings, lists, checkboxes, tables and links. For a PDF, a chat's answer or a Pinboard note, **Edit a copy** makes a document of your own. Files in Google Drive, OneDrive or a folder PM watches are still edited there.
+- **Mail.** Read Gmail, Outlook and iCloud Mail in one place, with the look their senders gave them. Answer and write, save and attach files, and see who waits for whom. Make rules in your own words, and put your own tags on mail. In Gmail and iCloud, file a mail with one press in the folder PM expects, and let PM tidy up a full inbox by sender. PM can't move Outlook mail yet, except by a rule that runs in Outlook itself. You link each account yourself in **Settings › Connectors**. Sending, filing in Gmail, and rules that run at Google or Microsoft are each off until you turn them on. In iCloud Mail, filing works once you link it, but only when you press or by a rule you made. Before a mail goes, PM shows every word and everyone who gets it, and nothing is sent until you press **Send** there. Your mail is encrypted on your computer. It isn't in PM's backups, and neither are your tags, rules and unsent drafts. The first copy of a big mailbox can take hours: recent mail comes first, and PM goes on where it stopped. For Gmail you turn on the Gmail API in your own Google project first, and many organisations let only an admin allow it for Outlook.
 
-- **Chat can search the web.** Save your own Brave Search key in **Settings › Search** and press **Web** beside the message box, or let PM decide when a question needs it. It is off until you turn it on. What you type in that message goes to Brave with your key, or, if you let PM decide, words from what you typed in the chat. Your files never do. Brave charges per search, and PM doesn't count that in its spending. The pages an answer used are linked under it until PM closes or locks.
+- **An assistant.** Turn it on in **Settings › Assistant** and it plans your day: what to do first and why, and what you may have missed. Ask it things in the **Focus** box, or tell it "add a task to renew the insurance by Friday" or "move the dentist to Friday at 10". It shows what will change first, unless you let it do small task changes at once, and there is **Undo**. It reads everything you keep in PM, your contacts too unless you switch that off, but not your mail. It uses your Background model until you choose another, and Settings says where your data goes with that model. Press **Plan my day** once and it makes a plan every day, which your AI company may charge for. You can set the most it may cost in a month.
 
-- **Open PM from anywhere.** Choose a key, and what it opens, in **Settings › General**. **Ctrl K** (⌘K on a Mac) now does things too: type "add task buy milk", press Enter, and a new task opens with its title filled in, ready to save.
+- **Documents.** They open looking like the file they are: Word files, Google Docs, PDFs, slides, spreadsheets and photos. Change a Word file, a Google Doc or a text file right in PM, and **Save** writes it back where it lives, in a watched folder, Google Drive or OneDrive. For Google Drive and OneDrive, PM asks for that permission the first time, for each account. It writes nothing over a file that changed in the meantime. PM's own documents have colours, highlights, alignment, and find and replace.
 
-- **People.** A Social section for Instagram, LinkedIn, Facebook and WhatsApp, what someone is to you (Mum, Flatmate, or your own word), **This is me** for your own record, and a person's sections in the order you like. **Find**, which looked addresses up online, is gone, because PM couldn't say what the service behind it kept.
+- **Documents you watch.** With the assistant on, PM can tell you what was added to a document or a folder you watch, and suggest a project for each new entry. You say yes first, unless you let PM file that document's entries by itself.
 
-- **Contacts that arrive.** Changes that were stuck on "Waiting to go to Google" now go through, usually within a minute. One detail that Google or iCloud won't take no longer holds up the rest, and PM says which it was. If iCloud ever loses a photo or something else PM left alone, PM stops sending to it and tells you. Sending to iCloud is off until you turn it on, and has had little use on real accounts: save a copy of your contacts from iCloud.com first (a PM backup can't put iCloud back).
+- **Calendars.** PM can change **Outlook** and **iCloud** calendars too, not only Google's, once you turn it on for each account. Outlook emails a meeting's guests by itself when you change it, so PM says who before you save. iCloud events with guests stay read-only. Put people on an event without inviting them, and let Focus remind you ahead of time.
 
-- **Calendar, projects and Focus.** Link an event to a project, and drag a milestone to another day. Month shows as many events as fit, with **+N more** to see the rest. Focus tells you when a deadline is close and nothing has moved. Every project can now be deleted.
+- **Seven looks**, each in light and dark with three sets of colours: Daybook, Front Page, Strip Bay, Skylight, Plain, Poster and Margin. You can change the font, the corners and how much moves in any of them.
 
-- **Your files.** PM can encrypt the files of your documents, chats and photos as well as its database: off unless you turn it on, with no password to type. Make a backup first: if your computer's keychain is ever lost, only a backup brings the files back. Backups can go to a folder or a USB drive, and PM keeps working while it makes one. PM also tells you when a backup didn't get somewhere, and why.
+- **Setup and Connectors.** Setup is five short steps and can link your accounts. **Settings › Connectors** shows one card for each account, and **Sync everything** asks them all. PM can bring your **Outlook contacts** into **People**, and read **iCloud Drive** on a Mac, or on a PC with iCloud for Windows.
 
-- **Changing your vault's passphrase is safe while PM is busy.** PM waits for what it is still writing first. If a change is cut off half-way, PM puts it right the next time you open the vault. (The last release asked you to be careful here.)
+- **Answers.** For a file in Google Drive, OneDrive or a watched folder, PM now reads the file itself and not only a summary. You can also say that one document replaces another.
 
-- **AI on your terms.** PM can time a model on your own computer and correct its advice with the result. It says plainly when a model from Ollama runs in the cloud, and asks before a Local only job uses one.
+- **Your other AI apps.** Claude Code, or another AI app on your computer, can ask PM's assistant, leave suggestions, and add or change tasks and milestones, if you tick that for it in **Settings › Connected apps**. An app you connected before has to be revoked and connected again first. You can undo what it changed.
 
-- **Mods.** Any mod can show its dates on your Calendar. A mod can use your own AI key once you say yes, for that mod and that company, and your spending limits count it. Two mods are new: **News**, and a **World Map** that follows shortly after this release. It can show your people if you turn that on: PM works out on your computer where their addresses are, and the map itself comes from OpenFreeMap once you choose it.
+- **Mods.** New versions follow shortly after this release, with four new mods. **Voice** lets you speak instead of typing, **Meetings** writes down what was said, **Finances** keeps your subscriptions and bank statements, and **Daily quote** shows one a day on Focus. The mods you have go on working until then. Voice and Meetings use a speech model on your own computer (a 651 MB download, once you ask for it), unless you choose a company for it. Tell everyone before you record a meeting.
 
 Every line above has its full story inside the app: open **What's New** from the sidebar for the release-by-release detail.
 
