@@ -6,13 +6,15 @@
 // (src/kit/lib/words.ts); so this imports the words and the way to ask for them, and `main.tsx` last.
 
 import { appLanguageAtStart } from "./lib/ipc";
+import { setMoreLanguages } from "./lib/moreLanguages";
 import { setWords } from "./kit/lib/words";
 import { setSaid } from "./lib/said";
 import { loadSaid, loadWords } from "./locales";
 
 async function start() {
   try {
-    const language = await appLanguageAtStart(navigator.languages);
+    const { language, testing } = await appLanguageAtStart();
+    setMoreLanguages(testing);
     document.documentElement.lang = language;
     const [words, saidWords] = await Promise.all([loadWords(language), loadSaid(language)]);
     setWords(language, words);

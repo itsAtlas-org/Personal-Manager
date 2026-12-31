@@ -37,6 +37,7 @@ import {
 import {
   COMPANY,
   SERVICES,
+  addedSince,
   effortLine,
   guideSteps,
   heldFor,
@@ -44,6 +45,7 @@ import {
   isWhole,
   partsOf,
   siblings,
+  takesAnother,
   type Service,
   type StepId,
 } from "./signInSteps";
@@ -148,11 +150,14 @@ function ApiOff({ page, after }: { page: { name: string; url: string }; after: s
 
 export function SignInGuide({
   service,
+  had,
   signIns,
   again,
   onOpen,
 }: {
   service: Service;
+  /** The accounts it was linked to when this was opened for another one, by name. Else none. */
+  had: string[];
   signIns: SignIns;
   again: boolean;
   /** Go straight to another service's guide. */
@@ -161,7 +166,8 @@ export function SignInGuide({
   const { state, typed, type, ticked, tick, busy, error, mode, setMode, askApple } = signIns;
   const { provider, brings } = SERVICES[service];
   const company = COMPANY[provider];
-  const linked = state.linked[service];
+  const linked = addedSince(had, state.linked[service]);
+  const adding = had.length > 0;
   const [settled] = useState(() => ({
     state,
     steps: guideSteps(service, state, askApple),
@@ -172,7 +178,10 @@ export function SignInGuide({
   const { googleAccounts } = state;
   const steps =
     provider === "google"
-      ? guideSteps(service, { ...settled.state, googleAccounts })
+      ? guideSteps(service, { ...settled.state, googleAccounts }).filter(
+          // Another account of a service that is linked goes through the same project: its API is on.
+          (id) => !(adding && settled.state.googleReady && id === "api"),
+        )
       : askApple && provider === "apple"
         ? guideSteps(service, state, true)
         : settled.steps;
@@ -708,6 +717,16 @@ export function SignInGuide({
                         ? say("Turn on mail")
                         : say("Turn on calendars")}
                 </Button>
+                {adding && (
+                  <Button
+                    variant="tertiary"
+                    className="ml-2"
+                    disabled={busy !== null}
+                    onClick={signIns.askOtherApple}
+                  >
+                    {say("Use another Apple account")}
+                  </Button>
+                )}
               </div>
             </>
           ),
@@ -755,14 +774,27 @@ export function SignInGuide({
   };
 
   if (linked.length > 0) {
-    return <Linked service={service} signIns={signIns} again={again} onOpen={onOpen} />;
+    return <Linked service={service} had={had} signIns={signIns} again={again} onOpen={onOpen} />;
   }
 
   const off = apiPage(service, failed);
   return (
     <div className="space-y-4">
-      <p className="text-sm text-ink2">{brings}</p>
-      {short && (
+      {adding ? (
+        <p className="break-words text-sm text-ink2">
+          {provider === "apple"
+            ? say("Already linked: {accounts}. Nothing changes there.", {
+                accounts: sayCommas(had),
+              })
+            : say(
+                "Already linked: {accounts}. Nothing changes there. Pick another account on {company}’s page.",
+                { accounts: sayCommas(had), company },
+              )}
+        </p>
+      ) : (
+        <p className="text-sm text-ink2">{brings}</p>
+      )}
+      {short && !adding && (
         <p className="text-sm text-ink3">
           {provider === "apple"
             ? say("Your Apple account is already linked, so this is quick.")
@@ -841,11 +873,13 @@ export function SignInGuide({
 /** The guide once its account is linked: what happens now, and what of the same provider is quick to add. */
 function Linked({
   service,
+  had,
   signIns,
   again,
   onOpen,
 }: {
   service: Service;
+  had: string[];
   signIns: SignIns;
   again: boolean;
   onOpen: (next: Service) => void;
@@ -857,17 +891,19 @@ function Linked({
   const whole = isWhole(service);
   const came = whole ? signIns.came[service] : undefined;
   const company = provider === "google" ? "Google" : "Microsoft";
-  const emails = state.linked[service].map((a) => a.name);
+  const emails = addedSince(had, state.linked[service]).map((a) => a.name);
   const reading =
     service === "google-contacts"
       ? contactStatuses.find((s) => s.provider === "google" && emails.includes(s.account))?.error
       : service === "google-mail"
-        ? mailboxes.find((m) => m.provider === "gmail" && m.live.error)?.live.error
+        ? mailboxes.find(
+            (m) => m.provider === "gmail" && emails.includes(m.address) && m.live.error,
+          )?.live.error
         : undefined;
   const failed = error?.from === service ? error.message : null;
   const off = apiPage(service, failed ?? reading);
-  // Nothing here was linked before this run, so signing in as one of these again takes nothing away.
-  const another = provider === "google" && state.googleAccounts !== "one";
+  // An Apple account is typed, so another one begins on the list.
+  const another = provider !== "apple" && takesAnother(service, state);
 
   // The page the steps were on has gone, and the button with it.
   const said = useRef<HTMLDivElement>(null);
@@ -924,9 +960,9 @@ function Linked({
       {another && (
         <Button disabled={busy !== null} onClick={() => void signIns.link(service)}>
           {busy === service
-            ? say("Waiting for Google…")
+            ? say("Waiting for {company}…", { company })
             : whole
-              ? say("Link another Google account")
+              ? say("Link another {company} account", { company })
               : say("Link another account's {name}", { name })}
         </Button>
       )}

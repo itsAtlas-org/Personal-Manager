@@ -5,8 +5,9 @@
 // and the sign-ins themselves. It lives in SetupFlow, not in the page that shows it, so a sign-in waiting in
 // the browser, a pasted ID or a ticked step is still there after going on to another page and back.
 //
-// Nothing here runs without a press, and a service is only ever offered while no account of it is linked:
-// connecting an account again asks for reading only, which would turn off editing or sending it had.
+// Nothing here runs without a press, and no account is ever connected a second time: that asks for reading
+// only, which would turn off editing or sending it had. So each sign-in says that it adds one (`adding`),
+// and PM refuses an account it has. What couldn't be read is not offered as if nothing of it were linked.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -49,6 +50,7 @@ import type {
 import { useContactsState } from "../people/useContactsState";
 import {
   PART_OF,
+  SERVICES,
   heldFor,
   isWhole,
   type LinkedAccount,
@@ -76,6 +78,19 @@ const NOTHING_TYPED: Typed = {
   mailAddress: "",
 };
 
+/** What tells which accounts are linked, each read on its own. */
+type Source = "calendars" | "apples" | "drive" | "onedrive" | "mail" | "contacts";
+const sourcesOf = (service: Service): Source[] => {
+  if (service === "google-drive") return ["drive"];
+  if (service === "onedrive") return ["onedrive"];
+  const own = service.endsWith("-calendar")
+    ? "calendars"
+    : service.endsWith("-mail")
+      ? "mail"
+      : "contacts";
+  return service.startsWith("apple-") ? [own, "apples"] : [own];
+};
+
 /** What is running: a one-time part being saved, or a service being linked. */
 export type Busy = "google-client" | "microsoft-client" | Service;
 
@@ -88,6 +103,9 @@ export function useSignIns() {
   const [mailboxes, setMailboxes] = useState<MailAccount[]>([]);
   const [googleAccounts, setGoogleAccounts] = useState<SignInState["googleAccounts"]>(null);
   const [read, setRead] = useState(false);
+  // Reads that failed and never came through: having no account from one of these says nothing.
+  const [unread, setUnread] = useState<ReadonlySet<Source>>(new Set());
+  const [checking, setChecking] = useState(false);
   const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
   // Steps done at the provider's own site, which PM can't see: ticked by the person, once per provider
   // (`google:project`) or per service (`google-contacts:api`).
@@ -101,13 +119,17 @@ export function useSignIns() {
   // Mail alone, with filing, sending and rules asked for on the same page.
   const [wholeMail, setWholeMail] = useState(false);
   // Apple refused the password PM holds, so its guide asks for a new one.
-  const [askApple, setAskApple] = useState(false);
+  const [refused, setRefused] = useState(false);
+  // Or the person has another Apple account in mind than the one PM holds a password for.
+  const [otherApple, setOtherApple] = useState(false);
+  const askApple = refused || otherApple;
 
   // The account each service was just linked to, so the page says so before the next read has landed.
   const [fresh, setFresh] = useState<Partial<Record<Service, string>>>({});
 
   // Each read is a help on its own: one that fails leaves what was known, never the page empty.
   const reads = useRef(0);
+  const cameThrough = useRef(new Set<Source>());
   const refresh = useCallback(async () => {
     const n = ++reads.current;
     const [o, a, d, od, m] = await Promise.allSettled([
@@ -123,6 +145,10 @@ export function useSignIns() {
     if (d.status === "fulfilled" && d.value) setDrive(d.value);
     if (od.status === "fulfilled" && od.value) setOneDrive(od.value);
     if (m.status === "fulfilled" && Array.isArray(m.value)) setMailboxes(m.value);
+    const all = { calendars: o, apples: a, drive: d, onedrive: od, mail: m };
+    for (const [source, { status }] of Object.entries(all))
+      if (status === "fulfilled") cameThrough.current.add(source as Source);
+    setUnread(new Set((Object.keys(all) as Source[]).filter((s) => !cameThrough.current.has(s))));
     setRead(true);
   }, []);
   useEffect(() => {
@@ -141,7 +167,25 @@ export function useSignIns() {
     [],
   );
 
-  const { accounts: people } = contacts;
+  const { accounts: people, unread: contactsUnread, reload: reloadContacts } = contacts;
+  const known = useCallback(
+    (service: Service) => {
+      // Either of these two says whether the company's own one-time part is done.
+      const { provider } = SERVICES[service];
+      const files = provider === "google" ? "drive" : "onedrive";
+      if (provider !== "apple" && unread.has("calendars") && unread.has(files)) return false;
+      return sourcesOf(service).every((s) => (s === "contacts" ? !contactsUnread : !unread.has(s)));
+    },
+    [contactsUnread, unread],
+  );
+  /** Read again what couldn't be read, for the person who presses it. */
+  const checkAgain = useCallback(async () => {
+    setChecking(true);
+    reloadContacts();
+    await refresh();
+    setChecking(false);
+  }, [reloadContacts, refresh]);
+
   const state = useMemo<SignInState>(() => {
     // By the id's own prefix: a calendar link can carry a provider's name without being signed in to it.
     const calendars = (prefix: string): LinkedAccount[] =>
@@ -159,7 +203,7 @@ export function useSignIns() {
       mailboxes
         .filter((m) => m.provider === provider)
         .map((m) => ({ name: m.address, ok: !m.needs_reconnect }));
-    const known = (service: Service, accounts: LinkedAccount[]): LinkedAccount[] => {
+    const withFresh = (service: Service, accounts: LinkedAccount[]): LinkedAccount[] => {
       const name = fresh[service];
       return accounts.length === 0 && name !== undefined ? [{ name, ok: true }] : accounts;
     };
@@ -171,19 +215,19 @@ export function useSignIns() {
       ),
       googleAccounts,
       linked: {
-        "google-everything": known("google-everything", []),
-        "microsoft-everything": known("microsoft-everything", []),
-        "google-calendar": known("google-calendar", calendars("gcal:")),
-        "outlook-calendar": known("outlook-calendar", calendars("outlook:")),
-        "apple-calendar": known("apple-calendar", calendars("icloudcal:")),
-        "google-contacts": known("google-contacts", linkedPeople("google")),
-        "outlook-contacts": known("outlook-contacts", linkedPeople("microsoft")),
-        "apple-contacts": known("apple-contacts", linkedPeople("icloud")),
-        "google-mail": known("google-mail", mail("gmail")),
-        "outlook-mail": known("outlook-mail", mail("outlook")),
-        "apple-mail": known("apple-mail", mail("icloud")),
-        "google-drive": known("google-drive", files(drive)),
-        onedrive: known("onedrive", files(oneDrive)),
+        "google-everything": withFresh("google-everything", []),
+        "microsoft-everything": withFresh("microsoft-everything", []),
+        "google-calendar": withFresh("google-calendar", calendars("gcal:")),
+        "outlook-calendar": withFresh("outlook-calendar", calendars("outlook:")),
+        "apple-calendar": withFresh("apple-calendar", calendars("icloudcal:")),
+        "google-contacts": withFresh("google-contacts", linkedPeople("google")),
+        "outlook-contacts": withFresh("outlook-contacts", linkedPeople("microsoft")),
+        "apple-contacts": withFresh("apple-contacts", linkedPeople("icloud")),
+        "google-mail": withFresh("google-mail", mail("gmail")),
+        "outlook-mail": withFresh("outlook-mail", mail("outlook")),
+        "apple-mail": withFresh("apple-mail", mail("icloud")),
+        "google-drive": withFresh("google-drive", files(drive)),
+        onedrive: withFresh("onedrive", files(oneDrive)),
       },
       appleHeld: {
         calendar: usable.find((a) => !a.calendar)?.apple_id ?? null,
@@ -249,25 +293,29 @@ export function useSignIns() {
   async function signIn(service: Exclude<Service, Whole>): Promise<string> {
     switch (service) {
       case "google-calendar": {
-        const a = await connectGoogleCalendarAccount();
+        const a = await connectGoogleCalendarAccount(undefined, undefined, undefined, true);
         return a.email ?? a.label;
       }
       case "outlook-calendar": {
-        const a = await connectOutlookCalendar();
+        const a = await connectOutlookCalendar(true);
         return a.email ?? a.label;
       }
       case "google-contacts":
-        return (await linkGoogleContacts(mode)).account.email;
+        return (await linkGoogleContacts(mode, undefined, undefined, undefined, true)).account
+          .email;
       case "outlook-contacts":
-        return (await linkOutlookContacts(mode)).email;
+        return (await linkOutlookContacts(mode, undefined, true)).email;
       case "google-mail":
-        return linkGoogleMail(wholeMail ? { filing: true, sending: true, rules: true } : {});
+        return linkGoogleMail({
+          adding: true,
+          ...(wholeMail ? { filing: true, sending: true, rules: true } : {}),
+        });
       case "outlook-mail":
-        return wholeMail ? linkOutlookMail(null, true, true) : linkOutlookMail(null);
+        return linkOutlookMail(null, wholeMail, wholeMail, true);
       case "google-drive":
-        return (await connectDrive()).email;
+        return (await connectDrive(undefined, undefined, undefined, true)).email;
       case "onedrive":
-        return (await connectOneDrive()).email;
+        return (await connectOneDrive(true)).email;
       case "apple-calendar":
       case "apple-contacts":
       case "apple-mail":
@@ -295,7 +343,7 @@ export function useSignIns() {
             ? await turnOnIcloudMail(held, mailbox(held))
             : await addIcloudContacts(held, mode);
       if (out.outcome !== "needs_password") return held;
-      setAskApple(true);
+      setRefused(true);
       forgetPasswordMade();
       setTyped((t) => ({ ...t, appleId: held }));
       throw new Error(
@@ -307,6 +355,18 @@ export function useSignIns() {
     const { appleId, appleSecret } = typed;
     // Cleared as it goes: the page never keeps it.
     setTyped((t) => ({ ...t, appleSecret: "" }));
+    const account = appleId.trim().toLowerCase();
+    const row = apples.find((a) => a.apple_id === account);
+    if (
+      service === "apple-contacts"
+        ? state.linked[service].some((a) => a.name.toLowerCase() === account)
+        : row?.[service === "apple-mail" ? "mail" : "calendar"]
+    )
+      throw new Error(
+        say("{account} is already linked, so nothing changed. Type another Apple account.", {
+          account,
+        }),
+      );
     const out = await linkIcloudAccount(
       appleId.trim(),
       appleSecret,
@@ -314,7 +374,9 @@ export function useSignIns() {
       service === "apple-calendar",
       service === "apple-mail" ? { address: mailbox(appleId.trim()) } : null,
     );
-    setAskApple(false);
+    setRefused(false);
+    setOtherApple(false);
+    setTyped((t) => ({ ...t, appleId: "", mailAddress: "" }));
     forgetPasswordMade();
     return out.apple.apple_id;
   }
@@ -325,6 +387,10 @@ export function useSignIns() {
     state,
     /** Linked on this run of setup, by service. */
     fresh,
+    /** Whether PM could read what a service is linked to. */
+    known,
+    checkAgain,
+    checking,
     contactStatuses: contacts.statuses,
     mailboxes,
     setGoogleAccounts,
@@ -342,8 +408,16 @@ export function useSignIns() {
     setWholeMail,
     busy,
     error,
-    clearError: () => setError(null),
+    /** For a page that opens: nothing said on the one before belongs on it. */
+    begin: () => {
+      setError(null);
+      setOtherApple(false);
+    },
     askApple,
+    askOtherApple: () => {
+      setOtherApple(true);
+      setTyped((t) => ({ ...t, appleId: "", mailAddress: "" }));
+    },
     saveGoogle,
     saveMicrosoft,
     link,

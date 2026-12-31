@@ -5,12 +5,13 @@
 // when its module is loaded (src/kit/lib/words.ts); so this remembers where the person was, for App to open
 // again, and asks first about text that isn't saved.
 
-import type { AppLanguage } from "../kit/lib/words";
+import { appLanguage, type AppLanguage } from "../kit/lib/words";
 import { beforeLosingText } from "./docEditor/shown";
-import { onAppLanguageChanged, setAppLanguage } from "./ipc";
+import { onAppLanguageChanged, setAppLanguage, offerMoreLanguages } from "./ipc";
+import { setMoreLanguages } from "./moreLanguages";
 
 /** Where a change of language can be made. The first setup needs no way back: it is open until it is done. */
-export type LanguagePlace = "settings" | "setup-again" | "first-setup";
+export type LanguagePlace = "settings" | "developer" | "setup-again" | "first-setup";
 
 const KEPT = "pm:language-from";
 
@@ -19,9 +20,24 @@ export function changeLanguage(
   from: LanguagePlace,
   failed: (why: string) => void,
 ): void {
+  loadingAgain(from, () => setAppLanguage(language), failed);
+}
+
+/** The switch "Test more languages". Turned off in another language, PM goes back to English. */
+export function switchMoreLanguages(on: boolean, failed: (why: string) => void): void {
+  const send = () => offerMoreLanguages(on).then(() => setMoreLanguages(on));
+  if (on || appLanguage() === "en") send().catch((e) => failed(String(e)));
+  else loadingAgain("developer", send, failed);
+}
+
+function loadingAgain(
+  from: LanguagePlace,
+  send: () => Promise<void>,
+  failed: (why: string) => void,
+): void {
   beforeLosingText("restart", () => {
     sessionStorage.setItem(KEPT, from);
-    setAppLanguage(language).catch((e) => {
+    send().catch((e) => {
       sessionStorage.removeItem(KEPT);
       failed(String(e));
     });

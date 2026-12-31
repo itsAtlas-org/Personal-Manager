@@ -39,6 +39,8 @@ export interface ContactsState {
   changes: ContactChange[];
   /** The first read has landed (or failed): until then nothing is offered. */
   loaded: boolean;
+  /** The accounts have never been read, so having none here says nothing. */
+  unread?: boolean;
   /** The accounts PM is sending for now: where the Add, import and delete ticks may go. */
   sending: AccountRef[];
   /** Whether PM is sending for this account. */
@@ -103,6 +105,7 @@ export function useContactsState(watch?: unknown): ContactsState {
   const [statuses, setStatuses] = useState<ContactsSyncStatus[]>([]);
   const [changes, setChanges] = useState<ContactChange[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [everRead, setEverRead] = useState(false);
   const sent = useRef(0);
 
   const reload = useCallback(() => {
@@ -116,6 +119,7 @@ export function useContactsState(watch?: unknown): ContactsState {
       if (a.status === "fulfilled" && Array.isArray(a.value)) setAccounts(a.value);
       if (s.status === "fulfilled" && Array.isArray(s.value)) setStatuses(s.value);
       if (c.status === "fulfilled" && Array.isArray(c.value)) setChanges(c.value);
+      if (a.status === "fulfilled") setEverRead(true);
       setLoaded(true);
     });
   }, []);
@@ -186,11 +190,12 @@ export function useContactsState(watch?: unknown): ContactsState {
       statuses,
       changes,
       loaded,
+      unread: loaded && !everRead,
       sending,
       isSendingFor: (provider: string, acct: string) =>
         sending.some((a) => a.provider === provider && a.email === acct),
       reload,
       reloadSettling,
     };
-  }, [accounts, statuses, changes, loaded, reload, reloadSettling]);
+  }, [accounts, statuses, changes, loaded, everRead, reload, reloadSettling]);
 }
