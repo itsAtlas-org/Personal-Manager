@@ -57,4 +57,7 @@ regexes = [
   # An obvious dummy SQLCipher key used only in unit tests (a sequential 00 11 22…
   # byte pattern), not a real secret — trips the default high-entropy rule.
   '''00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff''',
+  # The name under which the Travel mod keeps one year of days: a word in a comment of its test, not a
+  # secret. The history scan reads every branch, so it has to be known on all of them.
+  '''\bprivate-seen-2026\b''',
 ]
