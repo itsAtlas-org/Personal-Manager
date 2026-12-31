@@ -3467,14 +3467,17 @@ export const openCalendarWindow = () => invoke<void>("open_calendar_window");
 /** Destroy the pop-out Calendar, for "Remove PM data" (a second JS context on the same store). */
 export const destroyCalendarWindow = () => invoke<void>("destroy_calendar_window");
 
-/** The language this window starts in. `system` is the computer's languages, the preferred one first: a PM
- *  that nobody has used yet starts in the first of them it has. */
-export const appLanguageAtStart = (system: readonly string[]) =>
-  invoke<AppLanguage>("app_language", { system });
+/** The language this window starts in, and whether any but English can be chosen. */
+export const appLanguageAtStart = () =>
+  invoke<{ language: AppLanguage; testing: boolean }>("app_language");
 
 /** Show PM in `language`. Every window loads its page again, so ask about unsaved text first. */
 export const setAppLanguage = (language: AppLanguage) =>
   invoke<void>("set_app_language", { language });
+
+/** Offer the languages that are being tested, or stop. Stopping puts PM back into English, and every window
+ *  loads its page again if it was in another language. */
+export const offerMoreLanguages = (on: boolean) => invoke<void>("set_language_testing", { on });
 
 /** The language was changed, in this window or another. */
 export const onAppLanguageChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3489,6 +3492,9 @@ export const setOpenAnywhere = (choice: OpenAnywhereChoice) =>
 
 /** Open the desktop's own window for changing the key (Linux). */
 export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_key");
+
+/** Have KDE know the Copilot key, or no longer. It counts from the next login. */
+export const setCopilotKey = (on: boolean) => invoke<OpenAnywhereStatus>("set_copilot_key", { on });
 
 /** What the main window was asked to open and hasn't yet, as a word, once, or null. Ask only past every
  *  lock screen: what is taken is gone. */

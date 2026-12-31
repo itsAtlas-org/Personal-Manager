@@ -780,7 +780,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-open-anywhere": {
     title: say("Open PM from anywhere"),
     body: say(
-      "A keyboard shortcut that brings up PM from any program, to a place you choose. The small window stays on top and shows what you tick: today's briefing, today's tasks, Upcoming, the assistant, or any of them together. It can come up where it is, on the desktop you are on, or at the mouse pointer, as far as your system lets PM choose. The shortcut works while PM is running. A locked PM stays locked; your choice opens if you unlock within five minutes. With a dialog open, a tab or new document won't replace it. On Linux, KDE Plasma (and GNOME from version 48) can set the key if PM is installed as a package; otherwise, or to start PM, put the command shown into your system's shortcut settings. Kept on this computer and not backed up.",
+      "A keyboard shortcut that brings up PM from any program, to a place you choose. The small window stays on top and shows what you tick: today's briefing, today's tasks, Upcoming, the assistant, or any of them together. It can come up where it is, on the desktop you are on, or at the mouse pointer, as far as your system lets PM choose. The shortcut works while PM is running. A locked PM stays locked; your choice opens if you unlock within five minutes. With a dialog open, a tab or new document won't replace it. On Linux, KDE Plasma (and GNOME from version 48) can set the shortcut if PM is installed as a package; otherwise, or to start PM, put the command shown into your system's shortcut settings. On KDE, one more switch may be there for the Copilot key: it counts after you log in again, and turning it off takes it away. Kept on this computer and not backed up.",
     ),
   },
   "settings-focus": {
@@ -1911,6 +1911,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Developer mode"),
     body: say(
       "Adds a read-only Dev tab and shows technical details across PM, for finding problems. It also allows unsigned mods, so it applies to this computer only, never through a backup or shared vault. Turning it off pauses unsigned mods. Off by default.",
+    ),
+  },
+  "settings-developer-languages": {
+    title: say("More languages"),
+    body: say(
+      "PM is being translated into German, Hindi and Simplified Chinese. With the switch on, you can choose one of them here, under General and at the start of the setup. Some texts may still read oddly. Turning it off puts PM back into English. It is kept for this computer and needs no developer mode.",
     ),
   },
   "settings-developer-api": {

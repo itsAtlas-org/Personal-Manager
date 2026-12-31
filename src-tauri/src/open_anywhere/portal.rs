@@ -113,7 +113,9 @@ impl From<zbus::Error> for End {
         if matches!(&e, zbus::Error::MethodError(name, ..) if is_absence(name)) {
             return End::Slow;
         }
-        End::Fault("The desktop didn't set the key up. Turn this off and on to try again.".into())
+        End::Fault(
+            "The desktop didn't set the shortcut up. Turn this off and on to try again.".into(),
+        )
     }
 }
 

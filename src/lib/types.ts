@@ -6497,6 +6497,9 @@ export interface OpenAnywhereStatus extends OpenAnywhereChoice {
   error: string | null;
   /** How to start this PM from a command line, without `--open`. */
   command: string;
+  /** On KDE, where the desktop has no name for the Copilot key: whether PM gave it one, and whether that
+   *  still waits for the next login. */
+  copilot?: { on: boolean; after_login: boolean } | null;
 }
 
 // ---- The assistant (#1441): `commands/assistant_bundle.rs` and `assistant/bundle.rs` ----

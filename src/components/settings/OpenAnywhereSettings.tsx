@@ -7,6 +7,7 @@ import {
   changeOpenAnywhereKey,
   getOpenAnywhere,
   onOpenAnywhereStatus,
+  setCopilotKey,
   setOpenAnywhere,
 } from "../../lib/ipc";
 import { useNav } from "../../lib/nav";
@@ -44,8 +45,8 @@ import { say, sayWith } from "../../kit/lib/words";
 /** What the Copilot key sends, as `accelerator.rs` writes it. */
 const COPILOT_KEY = "Shift+Super+F23";
 
-/** General → Open PM from anywhere (#1310): the key, and what it opens. On Linux the desktop records and
- *  keeps the key, so this shows what it says; on Windows and a Mac PM records it here. */
+/** General → Open PM from anywhere (#1310): the shortcut, and what it opens. On Linux the desktop records
+ *  and keeps it, so this shows what it says; on Windows and a Mac PM records it here. */
 export function OpenAnywhereSettings() {
   const [status, setStatus] = useState<OpenAnywhereStatus | null>(null);
   const [recording, setRecording] = useState(false);
@@ -68,13 +69,17 @@ export function OpenAnywhereSettings() {
     };
   }, []);
 
-  async function change(part: Partial<OpenAnywhereChoice>) {
+  function change(part: Partial<OpenAnywhereChoice>) {
     if (!status) return;
     const { enabled, target, go, accelerator } = status;
+    return keep(setOpenAnywhere({ enabled, target, go, accelerator, ...part }));
+  }
+
+  async function keep(asked: Promise<OpenAnywhereStatus>) {
     setBusy(true);
     setError(null);
     try {
-      setStatus(await setOpenAnywhere({ enabled, target, go, accelerator, ...part }));
+      setStatus(await asked);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -125,7 +130,7 @@ export function OpenAnywhereSettings() {
     >
       <SectionLabel>{say("Open PM from anywhere")}</SectionLabel>
       {!byCommand && (
-        <SettingRow label={say("Open PM with a key")}>
+        <SettingRow label={say("Open PM with a keyboard shortcut")}>
           {(a11y) => (
             <Toggle
               {...a11y}
@@ -137,7 +142,7 @@ export function OpenAnywhereSettings() {
         </SettingRow>
       )}
       {status.enabled && !byCommand && (
-        <SettingRow label={say("Key")}>
+        <SettingRow label={say("Shortcut")}>
           {(a11y) => (
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <span
@@ -145,7 +150,7 @@ export function OpenAnywhereSettings() {
                 className="min-w-0 truncate text-xs text-ink3"
                 data-testid="open-key"
               >
-                {recording ? say("Press the key now, or Escape") : keyWords(status)}
+                {recording ? say("Press the keys now, or Escape") : keyWords(status)}
               </span>
               {status.method === "keys" ? (
                 <>
@@ -154,8 +159,8 @@ export function OpenAnywhereSettings() {
                       recording
                         ? say("Cancel recording")
                         : status.accelerator
-                          ? say("Change the key")
-                          : say("Record a key")
+                          ? say("Change the shortcut")
+                          : say("Record a shortcut")
                     }
                     aria-describedby={a11y["aria-describedby"]}
                     variant="tertiary"
@@ -179,7 +184,7 @@ export function OpenAnywhereSettings() {
               ) : (
                 status.can_change && (
                   <Button
-                    aria-label={say("Change the key")}
+                    aria-label={say("Change the shortcut")}
                     aria-describedby={a11y["aria-describedby"]}
                     variant="tertiary"
                     size="sm"
@@ -190,6 +195,21 @@ export function OpenAnywhereSettings() {
                 )
               )}
             </div>
+          )}
+        </SettingRow>
+      )}
+      {status.copilot && (
+        <SettingRow
+          label={say("Let KDE use the Copilot key")}
+          description={copilotWords(status, status.copilot)}
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={status.copilot?.on ?? false}
+              busy={busy}
+              onChange={(on) => void keep(setCopilotKey(on))}
+            />
           )}
         </SettingRow>
       )}
@@ -248,19 +268,19 @@ export function OpenAnywhereSettings() {
       {byCommand && (
         <div className="mt-2 text-xs text-ink3">
           {sayWith(
-            "PM can’t have a key of its own here. Add this command in your system’s own shortcut settings instead:{command}",
+            "PM can’t have a shortcut of its own here. Add this command in your system’s own shortcut settings instead:{command}",
             { command },
           )}
         </div>
       )}
-      <SectionInfo title={say("How the key works")} helpId="settings-open-anywhere">
+      <SectionInfo title={say("How the shortcut works")} helpId="settings-open-anywhere">
         <p>
           {byCommand
             ? say(
                 "A locked PM still asks you to unlock it first. The command starts PM if it isn’t running, and you can add one for each thing you want to open.",
               )
             : say(
-                "A locked PM still asks you to unlock it first. The key works while PM is behind its tray icon, but not once you have quit PM.",
+                "A locked PM still asks you to unlock it first. The shortcut works while PM is behind its tray icon, but not once you have quit PM.",
               )}
         </p>
         {!byCommand && (
@@ -268,20 +288,20 @@ export function OpenAnywhereSettings() {
             {PLATFORM === "linux" && (
               <p>
                 {say(
-                  "Your desktop asks for the key and keeps it, in its own shortcut settings. KDE can’t record a Copilot key yet: it doesn’t recognise what that key sends. Pick another key for now.",
+                  "Your desktop asks for the shortcut and keeps it, in its own shortcut settings.",
                 )}
               </p>
             )}
             {PLATFORM === "windows" && (
               <p>
                 {say(
-                  "Windows may keep the Copilot key for itself. If pressing it opens something else, record another key.",
+                  "Windows may keep the Copilot key for itself. If pressing it opens something else, record another shortcut.",
                 )}
               </p>
             )}
             <div>
               {sayWith(
-                "This command does the same, and starts PM if it isn’t running. Your system’s shortcut settings can give it a key too, one for each thing you want to open:{command}",
+                "This command does the same, and starts PM if it isn’t running. Your system’s shortcut settings can give it a shortcut too, one for each thing you want to open:{command}",
                 { command },
               )}
             </div>
@@ -366,16 +386,42 @@ function SmallWindow({
   );
 }
 
-/** The key as it is now, in a few words. */
+/** What the switch for the Copilot key does, or what is left to do after it. */
+function copilotWords(
+  { method, state, key_label }: OpenAnywhereStatus,
+  { on, after_login }: { on: boolean; after_login: boolean },
+): string {
+  if (!on) {
+    return after_login
+      ? say("Off from the next time you log in to your computer.")
+      : say(
+          "KDE takes the Copilot key for Meta+Shift, and then pressing it does nothing. This adds two small files to your own keyboard settings, so KDE knows the key.",
+        );
+  }
+  if (after_login) {
+    return say("Log out of your computer and in again. Then you can choose the Copilot key.");
+  }
+  if (method === "command") {
+    return say("KDE knows the key. You can choose it in KDE’s shortcut settings.");
+  }
+  return state === "ready" && isCopilot(key_label)
+    ? say("KDE knows the key.")
+    : say("KDE knows the key. Now you can choose it as the shortcut above.");
+}
+
+/** What KDE calls the key, in whatever language KDE is in. */
+const isCopilot = (label: string) => /^Meta\+[^+]+\+F23$/.test(label);
+
+/** The shortcut as it is now, in a few words. */
 function keyWords(status: OpenAnywhereStatus): string {
   switch (status.state) {
     case "ready":
-      return status.key_label;
+      return isCopilot(status.key_label) ? say("Copilot key") : status.key_label;
     case "waiting":
-      return say("Waiting for your desktop: it may be asking you for the key");
+      return say("Waiting for your desktop: it may be asking you for the shortcut");
     case "failed":
       return say("Not set up");
     default:
-      return say("No key yet");
+      return say("No shortcut yet");
   }
 }

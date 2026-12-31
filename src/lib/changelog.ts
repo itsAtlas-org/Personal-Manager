@@ -24,6 +24,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.396.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "On KDE the Copilot key can open PM: turn on “Let KDE use the Copilot key” in Settings, and log out and in once.",
+    ],
+  },
+  {
+    version: "3.395.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Setup can link more accounts of a service you have linked already."],
+  },
+  {
+    version: "3.394.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "German, Hindi and Simplified Chinese can be tried out: Settings, Developer, Test more languages.",
+    ],
+  },
+  {
     version: "3.393.0-alpha",
     date: "2026-12-31",
     highlights: [
@@ -88,7 +107,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.384.0-alpha",
     date: "2026-12-31",
     highlights: [
-      "PM speaks German, Hindi and Simplified Chinese: choose it in the setup or in Settings, General.",
+      "PM can be shown in German, Hindi and Simplified Chinese. It is being tested: turn on Test more languages in Settings, Developer.",
     ],
   },
   {
