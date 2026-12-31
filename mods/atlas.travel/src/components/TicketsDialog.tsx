@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The flights, trains and stays the person picked in PM's list, as Travel understood them. They look through
-// them, put right what isn't, and say where one goes that the calendar didn't. Nothing is kept before that.
+// them, put right what isn't, and say where one goes that the ticket didn't. Nothing is kept before that.
 
 import { useState, type ReactNode } from "react";
 import { Button, Callout, Dialog } from "../../../../src/kit";
@@ -128,7 +128,7 @@ export function TicketsDialog({
     <Dialog
       open
       onClose={() => onDone([])}
-      title="Bring in from your calendar"
+      title="Bring in tickets"
       footer={
         <>
           <Button variant="tertiary" onClick={() => onDone([])}>

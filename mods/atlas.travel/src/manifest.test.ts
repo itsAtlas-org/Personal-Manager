@@ -84,7 +84,7 @@ beforeAll(async () => {
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Bring in from your calendar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in tickets" }));
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));

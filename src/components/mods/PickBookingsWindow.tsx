@@ -1,24 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// PM's own list of the flights, trains and stays in the person's calendars, for a mod that asked for it
-// (`ui.pickBookings`). The person ticks some and presses the button, and only then is the mod told, of the
+// PM's own list of the flights, trains and stays in the person's calendars, and in their mail once they press
+// the button for it, for a mod that asked for it (`ui.pickBookings`). The person ticks some and presses the button, and only then is the mod told, of the
 // ticked ones alone. It is told nothing when the window is closed.
 //
 // As with the repeating events (PickEventsWindow.tsx), the mod's frame never sees any of this: PM reads the
 // events (`mod_bookings`), and Rust reads the ticked ones again before it hands them over
-// (`mod_hand_bookings`). The mod chose when this window appeared, so its button waits a moment (`useHold`).
+// (`mod_hand_bookings`, and `mail_hand_bookings` with some of the mail's, INVARIANTS.md I-47). The mod chose when this window appeared, so its button waits a moment (`useHold`).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { todayIso } from "../../lib/dateField";
 import { formatDateOnly, formatHM, formatNumber } from "../../lib/format";
-import { modBookings, modHandBookings } from "../../lib/ipc";
+import { mailHandBookings, modBookings, modHandBookings } from "../../lib/ipc";
 import type { ModBooking } from "../../lib/modsTypes";
 import { useHold } from "../mapData/useHold";
 import { Button, Callout, Dialog, Input } from "../ui";
+import { linesOf, type Line } from "./bookingLines";
 import { BOOKINGS_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
+import { useMailBookings, type MailBookings } from "./useMailBookings";
 
 /** From how many on the list can be searched. */
 const SEARCH_FROM = 10;
@@ -29,8 +31,8 @@ const KINDS: Record<ModBooking["kind"], string> = {
   stay: "Stay",
 };
 
-/** "Flight, 11-09-2026 at 09:00, London LHR", and whose word it is. */
-function about({ kind, from, to, place, gmail, calendar }: ModBooking): string {
+/** "Flight, 11-09-2026 at 09:00, London LHR", and where PM has it from. */
+function about({ kind, from, to, place, source }: Line): string {
   const day = formatDateOnly(from.day);
   const when =
     kind === "stay"
@@ -39,7 +41,7 @@ function about({ kind, from, to, place, gmail, calendar }: ModBooking): string {
         ? day
         : `${day} at ${formatHM(from.time)}`;
   const where = place === null ? [] : [place];
-  return [KINDS[kind], when, ...where, gmail ? `${calendar}, from Gmail` : calendar].join(" · ");
+  return [KINDS[kind], when, ...where, source].join(" · ");
 }
 
 export function PickBookingsWindow({
@@ -59,6 +61,7 @@ export function PickBookingsWindow({
   const [handing, setHanding] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
   const alive = useRef(true);
+  const mail = useMailBookings();
 
   useEffect(() => {
     alive.current = true;
@@ -75,38 +78,49 @@ export function PickBookingsWindow({
     };
   }, []);
 
+  const mailed = mail.look?.found;
+  const all = useMemo(() => linesOf(found ?? [], mailed ?? []), [found, mailed]);
   const shown = useMemo(() => {
     const words = search.trim().toLowerCase();
-    return (found ?? []).filter((b) =>
+    return all.filter((b) =>
       `${b.title} ${b.place ?? ""} ${b.from.day.slice(0, 4)}`.toLowerCase().includes(words),
     );
-  }, [found, search]);
+  }, [all, search]);
   const today = todayIso();
   // The next one first, and of what is over the last.
-  const groups: [string, ModBooking[]][] = [
+  const groups: [string, Line[]][] = [
     ["Coming up", shown.filter((b) => b.to.day >= today).reverse()],
     ["Earlier", shown.filter((b) => b.to.day < today)],
   ];
 
-  const put = (ids: readonly string[], on: boolean) =>
+  const isTicked = (line: Line) => line.keys.some((key) => ticked.has(key));
+  const put = (lines: readonly Line[], on: boolean) =>
     setTicked((was) => {
       const now = new Set(was);
-      for (const id of ids) {
-        if (on) now.add(id);
-        else now.delete(id);
+      for (const key of lines.flatMap((line) => line.keys)) {
+        if (on) now.add(key);
+        else now.delete(key);
       }
       return now;
     });
-  const allTicked = shown.length > 0 && shown.every((b) => ticked.has(b.id));
+  const allTicked = shown.length > 0 && shown.every(isTicked);
+  const chosen = all.filter(isTicked);
 
   const held = useHold(found !== null);
-  const tooMany = ticked.size > BOOKINGS_MAX;
+  const tooMany = chosen.length > BOOKINGS_MAX;
 
   async function hand() {
     setHanding(true);
     setWrong(null);
     try {
-      if (await modHandBookings(session, [...ticked])) {
+      const idsOf = (of: Line["of"]) => chosen.filter((b) => b.of === of).map((b) => b.id);
+      const [events, mails] = [idsOf("calendar"), idsOf("mail")];
+      // Somebody who shares the vault has the calendars but not its owner's mail, nor that command.
+      const told =
+        mails.length === 0
+          ? await modHandBookings(session, events)
+          : await mailHandBookings(session, events, mails);
+      if (told) {
         onClose();
         return;
       }
@@ -128,17 +142,19 @@ export function PickBookingsWindow({
       footer={
         <Button
           variant="primary"
-          disabled={held || handing || ticked.size === 0 || tooMany}
+          disabled={held || handing || chosen.length === 0 || tooMany}
           onClick={() => void hand()}
         >
-          {ticked.size === 0 ? "Hand over" : `Hand over ${formatNumber(ticked.size)}`}
+          {chosen.length === 0 ? "Hand over" : `Hand over ${formatNumber(chosen.length)}`}
         </Button>
       }
     >
       <p className="text-sm text-ink2">
-        PM looked for them in your calendars. {name} gets only the ones you tick here: what the
-        event is called, its place, and its days and times.
+        PM looks for them in your calendars, and in your mail if you like. {name} gets only the ones
+        you tick here: what it is called, its place, and its days and times. Out of a mail it also
+        gets the number and the booking reference, and nothing else.
       </p>
+      <FromMail mail={mail} />
       {wrong && (
         <Callout tone="danger" className="mt-3">
           {wrong}
@@ -151,11 +167,12 @@ export function PickBookingsWindow({
       )}
       {found?.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          PM found none. It looks in the calendars you connected in Settings, under Connectors, for
-          events that Gmail made from a booking, and for titles such as “Flight to Rome”.
+          PM found none in your calendars. It looks in the calendars you connected in Settings,
+          under Connectors, for events that Gmail made from a booking, and for titles such as
+          “Flight to Rome”.
         </p>
       )}
-      {found !== null && found.length >= SEARCH_FROM && (
+      {all.length >= SEARCH_FROM && (
         <Input
           type="search"
           aria-label="Search by title, place or year"
@@ -165,7 +182,7 @@ export function PickBookingsWindow({
           className="mt-4 w-full px-3 py-1.5 text-sm"
         />
       )}
-      {found !== null && found.length > 0 && shown.length === 0 && (
+      {all.length > 0 && shown.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
           None of them has those words.
         </p>
@@ -175,12 +192,7 @@ export function PickBookingsWindow({
           size="sm"
           variant="tertiary"
           className="mt-3"
-          onClick={() =>
-            put(
-              shown.map((b) => b.id),
-              !allTicked,
-            )
-          }
+          onClick={() => put(shown, !allTicked)}
         >
           {allTicked ? "Untick all of these" : `Tick all ${formatNumber(shown.length)}`}
         </Button>
@@ -192,12 +204,12 @@ export function PickBookingsWindow({
               <h3 className="text-xs font-medium text-ink2">{title}</h3>
               <ul className="mt-1 divide-y divide-border">
                 {of.map((b) => (
-                  <li key={b.id}>
+                  <li key={b.keys[0]}>
                     <label className="flex cursor-pointer items-start gap-3 py-2">
                       <input
                         type="checkbox"
-                        checked={ticked.has(b.id)}
-                        onChange={(e) => put([b.id], e.target.checked)}
+                        checked={isTicked(b)}
+                        onChange={(e) => put([b], e.target.checked)}
                         className="mt-1 accent-[var(--accent)]"
                       />
                       <span className="min-w-0">
@@ -218,4 +230,60 @@ export function PickBookingsWindow({
       )}
     </Dialog>
   );
+}
+
+/** The button for the mail, how far PM is, and what came of it. */
+function FromMail({
+  mail: { look, looking, stopped, wrong, start, stop },
+}: {
+  mail: MailBookings;
+}) {
+  const isOver = look !== null && look.looked >= look.of;
+  const tried = look !== null || wrong !== null;
+  return (
+    <section aria-label="Your mail" className="mt-4 space-y-2 text-sm text-ink3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {looking ? (
+          <Button size="sm" onClick={stop}>
+            Stop
+          </Button>
+        ) : (
+          (!isOver || stopped.length > 0) && (
+            <Button size="sm" onClick={start}>
+              {!tried
+                ? "Look in your mail too"
+                : wrong !== null || stopped.length > 0
+                  ? "Try again"
+                  : "Look further back"}
+            </Button>
+          )
+        )}
+        <span role="status">{progress(look, looking)}</span>
+      </div>
+      {wrong !== null && <Callout tone="danger">{wrong}</Callout>}
+      {stopped.map(({ source, account, why }) => (
+        <Callout key={source} tone="warning">
+          {account}: {why}
+        </Callout>
+      ))}
+      {look !== null && !looking && look.of > 0 && (
+        <p>
+          PM finds a booking where the airline, hotel or booking site wrote it into the mail for
+          machines to read. Many do, but not all of them.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function progress(look: MailBookings["look"], looking: boolean): string {
+  if (look === null) return looking ? "Looking through your mail…" : "";
+  const { found, looked, of, has_mail } = look;
+  if (!has_mail) return "No mail is connected. You can do that in Settings, under Connectors.";
+  if (of === 0) return "PM found no mail that looks like a booking.";
+  const bookings = found.length === 1 ? "1 booking" : `${formatNumber(found.length)} bookings`;
+  const all = of === 1 ? "the 1 mail that looks" : `the ${formatNumber(of)} mails that look`;
+  const some = `${formatNumber(looked)} of ${all}`;
+  if (looking) return `Looked into ${some} like one, ${bookings} found…`;
+  return `${bookings} found in ${looked >= of ? all : some} like one.`;
 }

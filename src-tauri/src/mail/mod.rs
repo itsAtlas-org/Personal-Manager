@@ -17,6 +17,8 @@
 //!   on for the account.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`files`]: a file that came with a mail, fetched when the person asks for it.
+//! - [`bookings`]: the flights, trains and stays a mail's page says for machines, pure; and [`looking`], which
+//!   looks for them on the person's press.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: the pass of an account read by IMAP.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
@@ -41,6 +43,7 @@
 //! account by itself. An account PM hasn't all of is read on without a pause. No store guard is held while
 //! a server answers, and nothing is written once the vault has changed.
 
+pub mod bookings;
 pub mod copying;
 pub mod filed;
 pub mod files;
@@ -49,6 +52,7 @@ pub mod gmail;
 pub mod imap;
 pub mod learn;
 pub mod letter;
+pub mod looking;
 pub mod outbox;
 pub mod outlook;
 pub mod page;
@@ -277,6 +281,8 @@ pub struct Runtime {
     sending: Mutex<Vec<i64>>,
     /// The pages of the mails opened last.
     pub pages: shown::Pages,
+    /// The bookings found in the mail, on the person's press.
+    pub booked: looking::Kept,
 }
 
 /// What the Mail tab says of an account's reading.
@@ -820,12 +826,14 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
     let shipped = |s: &'static str| s.split("#[cfg(test)]\nmod tests {").next().unwrap_or(s);
     vec![
         ("mod.rs", shipped(include_str!("mod.rs"))),
+        ("bookings.rs", include_str!("bookings.rs")),
         ("copying.rs", shipped(include_str!("copying.rs"))),
         ("filed.rs", shipped(include_str!("filed.rs"))),
         ("files.rs", include_str!("files.rs")),
         ("filing.rs", shipped(include_str!("filing.rs"))),
         ("learn.rs", shipped(include_str!("learn.rs"))),
         ("letter.rs", shipped(include_str!("letter.rs"))),
+        ("looking.rs", include_str!("looking.rs")),
         ("outbox.rs", include_str!("outbox.rs")),
         ("send.rs", include_str!("send.rs")),
         ("server.rs", include_str!("server.rs")),
@@ -860,6 +868,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("shape.rs", shipped(include_str!("shape.rs"))),
         ("shown.rs", shipped(include_str!("shown.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
+        ("store/bookings.rs", include_str!("store/bookings.rs")),
         ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
         ("store/rules.rs", shipped(include_str!("store/rules.rs"))),
         ("store/tags.rs", shipped(include_str!("store/tags.rs"))),
@@ -1020,12 +1029,13 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 23] = [
+        const MAY: [&str; 24] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
             "commands/calendars.rs",
             "commands/mail.rs",
+            "commands/mail_bookings.rs",
             "commands/mail_filing.rs",
             "commands/mail_google.rs",
             "commands/mail_outlook.rs",

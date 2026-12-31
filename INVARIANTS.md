@@ -2287,10 +2287,22 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
   Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.
 - **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch the four tables of a mailbox's copy**, but for the line that takes them out of a
-  backup. No mod, connected app (MCP), search index or log gets any of it, nor a model but as the next point says, and no error repeats an
+  backup. No mod, connected app (MCP), search index or log gets any of it, but for the bookings the person ticks and what a model gets,
+  as the next points say, and no error repeats an
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
+- **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
+  `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
+  trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
+  that window, and never by itself. It asks the mailbox for the pages of the mails whose subject sounds like a
+  booking, with nothing but reading, a few at a time, and stops when the window closes. In a page it reads only
+  what the sender wrote there for machines (schema.org), with no model and no guessing from the words. What it
+  finds is in memory while PM is unlocked and nowhere else. The mod isn't told that PM looked, or what it
+  found. It gets the ticked ones when the person presses the other button: the kind, the places, days and times,
+  the number, the reference and the hotel. Whose name is on it, who sent the mail, its subject, its words and
+  the account are never among them. Outlook is asked for the page as it was sent, scripts and all, for this
+  alone; that page is read as text and never shown.
 - **A question may be answered from mail, of an account the person said yes for** (#1499). `mail/store/found.rs` reads
   those accounts and no other, `assistant/mail_found.rs` works out on this computer which mails fit, and
   `assistant/for_chat.rs` alone asks it, once it knows that mail may be seen. For a question typed in Focus the yes
@@ -2340,7 +2352,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`

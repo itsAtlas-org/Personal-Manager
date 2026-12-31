@@ -40,6 +40,9 @@ use parse::RawMail;
 
 /// The id kind that stays when a mail is moved.
 const LASTING: &str = "IdType=\"ImmutableId\"";
+/// Asks for a mail's page as it was sent. Else Microsoft leaves out every `<script>`, and with them what a mail
+/// says for machines.
+const AS_SENT: &str = "outlook.allow-unsafe-html";
 /// How many mails a page of changes holds.
 const CHANGES_A_PAGE: &str = "odata.maxpagesize=100";
 /// How many ids a page lists: the most Graph gives.
@@ -412,6 +415,12 @@ impl<A: Ask> Client<A> {
         self.mail(id, "id,body").await
     }
 
+    /// The same with all that its sender put in the page. It is only read for what it says and never shown
+    /// (`mail/bookings.rs`).
+    pub async fn page_as_sent(&self, id: &str) -> Answer<RawMail> {
+        self.mail_with(id, "id,body", &[LASTING, AS_SENT]).await
+    }
+
     /// The pictures attached to a mail, those that belong to its page first.
     pub async fn pictures(&self, id: &str) -> Answer<Vec<parse::Listed>> {
         let url = address(
@@ -451,8 +460,12 @@ impl<A: Ask> Client<A> {
     }
 
     async fn mail(&self, id: &str, what: &str) -> Answer<RawMail> {
+        self.mail_with(id, what, &[LASTING]).await
+    }
+
+    async fn mail_with(&self, id: &str, what: &str, prefer: &[&str]) -> Answer<RawMail> {
         let url = address(&["messages", id], &[("$select", what)])?;
-        let mail: RawMail = self.get(&url, &[LASTING]).await?;
+        let mail: RawMail = self.get(&url, prefer).await?;
         if mail.id != id {
             return Err(DIDNT_UNDERSTAND);
         }

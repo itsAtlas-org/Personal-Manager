@@ -381,7 +381,10 @@ from a short list of elements and styles, with no script, form or frame in it. P
 you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
 sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
 files are only named. Mail is in no backup and no export, and no mod or connected app
-gets any of it, nor a model but as this file says under "What the assistant and chats read of your mail". In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
+gets any of it, but for one thing: when one of PM's own mods (Travel) asks for your flights, trains and stays, PM can look for them
+in your mail too, once you press the button for that in PM's own window. It asks the mailbox for the mails that sound like a booking,
+reads what the airline, hotel or booking site wrote in them for machines, on this computer and with no AI, and gives the mod only the bookings
+you tick: what was booked, where, when, its number and its reference, not the mail. Nor does a model get any but as this file says under "What the assistant and chats read of your mail". In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 

@@ -57,7 +57,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           Bring in from Google
         </Button>
         <Button data-help="travel-tickets" onClick={store.askForTickets}>
-          Bring in from your calendar
+          Bring in tickets
         </Button>
       </div>
     );
@@ -69,7 +69,7 @@ export function TravelView({ store }: { store: TravelStore }) {
             Add a trip you have planned, or one you have been on. Travel keeps its flights, places
             and booking references together, puts the dates on PM's Calendar, and counts where you
             have been each year. It can also find your past trips in an export from Google Photos or
-            Timeline, and the flights, trains and hotels in your calendar.
+            Timeline, and the flights, trains and hotels in your calendar and your mail.
           </p>
           {add}
         </div>

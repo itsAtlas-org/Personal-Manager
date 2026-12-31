@@ -2,6 +2,12 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.4.0
+
+- Bring in tickets, which was called Bring in from your calendar, also brings in the bookings that PM finds in
+  your mail, with the flight number and the booking reference. PM looks there only when you ask it to in its
+  list, and Travel gets only what you tick.
+
 ## 1.3.0
 
 - Bring in from your calendar: PM lists the flights, trains and stays it finds in your calendars, you tick

@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Which airport or town some words of a calendar mean: "London LHR", "Heathrow Terminal 5", "Rome with Anna",
+// Which airport or town some words of a calendar or a mail mean: "London LHR", "Heathrow Terminal 5", "Rome with Anna",
 // "1 Mill Lane, Leeds LS1 4AB, United Kingdom". What isn't sure stays words, for the person to say.
 
 import { airport, airportsNamed, endOf, fold } from "../places/airports";
 import { townsNamed } from "../places/towns";
 import type { Typed } from "../places/typed";
-import { countries } from "../places/world";
+import { countries, isCountry } from "../places/world";
 import type { End } from "../trips/types";
+import type { Stop } from "./picked";
 
 /** Words that no town has, which stand beside its name. */
 const BESIDE =
@@ -65,6 +66,12 @@ export function airportOf(text: string, known: ReadonlySet<string>): Typed {
   return typed(text, null);
 }
 
+/** The same for one that a mail names, mostly by its letters. */
+export function airportAt({ name, code }: Stop, known: ReadonlySet<string>): Typed {
+  const said = airport(code);
+  return said === null ? airportOf(name, known) : typed(name === "" ? code : name, endOf(said));
+}
+
 /** What a country is called beside its name in the person's region. */
 const ALSO: Readonly<Record<string, string>> = {
   uk: "GB",
@@ -117,4 +124,15 @@ export function townOf(text: string, likely: readonly string[]): Typed {
     }
   }
   return typed(look[0] ?? "", null, country ?? "");
+}
+
+/** The town that a mail names by itself, with its country's name or two letters. It is one, so it is kept
+ *  also where Travel has never heard of it. */
+export function townAt(town: string, country: string, likely: readonly string[]): Typed {
+  const letters = country.trim().toUpperCase();
+  const code = isCountry(letters) ? letters : countryIn(country);
+  if (code === null) return townOf(town, likely);
+  const there = townsNamed(fold(town)).find((t) => t.country === code);
+  const name = there?.town ?? town.trim();
+  return typed(town, name === "" ? null : { airport: null, town: name, country: code }, code);
 }

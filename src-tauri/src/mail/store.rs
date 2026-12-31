@@ -12,6 +12,7 @@
 //! `mail_labels` holds which others it is in, the inbox among them ([`gmail`]). What asks for a folder's
 //! mail looks in both.
 
+mod bookings;
 mod found;
 mod gmail;
 mod outlook;
@@ -35,6 +36,7 @@ use super::shape::{MailFile, Shape, TextPart};
 use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
 use crate::error::Result;
+pub use bookings::*;
 pub use found::*;
 pub use gmail::*;
 pub use outlook::*;

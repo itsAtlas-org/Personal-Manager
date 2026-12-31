@@ -4,13 +4,14 @@
 // What a calendar's events say about flights, trains and stays: "Flight to Athens (XY 304)" at "London LHR",
 // "LHR-ATH", "Train from Leeds to York", "Stay at The Old Mill" at an address. A calendar says it in many
 // ways, so what isn't plain is left open: the person sees each of them before it is kept, and fills in the rest.
+// A booking in a mail says each thing by itself, so there is little to guess.
 
 import { airport, fold } from "../places/airports";
 import { endFrom, NOTHING, type Typed } from "../places/typed";
 import { daysBetween } from "../trips/days";
 import type { Day, End, Journey, JourneyDraft, StayDraft, Ticket, Trip } from "../trips/types";
-import type { Picked } from "./picked";
-import { airportOf, codesIn, townOf } from "./where";
+import type { Picked, Stop } from "./picked";
+import { airportAt, codesIn, townAt, townOf } from "./where";
 
 export interface FoundJourney extends Omit<JourneyDraft, "from" | "to"> {
   is: "journey";
@@ -91,18 +92,29 @@ function waysIn(title: string): { from: string; to: string } {
 
 // ---- all of them ------------------------------------------------------------------------------------
 
-function journeyOf({ kind, title, place, from: day, time }: Picked): {
-  said: { from: string; to: string };
+function journeyOf({ kind, title, place, from: day, time, booked }: Picked): {
+  said: { from: Stop; to: Stop };
   rest: Omit<FoundJourney, "from" | "to">;
 } {
+  const by = kind === "train" ? "train" : "flight";
+  if (booked !== null) {
+    const { start, end, number, reference } = booked;
+    return {
+      said: { from: start, to: end },
+      rest: { is: "journey", said: title, by, day, time, number, reference },
+    };
+  }
   const number = NUMBER.exec(title) ?? LONG_NUMBER.exec(title);
   const said = waysIn(number ? title.replace(number[0], " ").replace(/\(\s*\)/u, " ") : title);
   return {
-    said: { from: said.from === "" ? place : said.from, to: said.to },
+    said: {
+      from: { name: said.from === "" ? place : said.from, code: "" },
+      to: { name: said.to, code: "" },
+    },
     rest: {
       is: "journey",
       said: title,
-      by: kind === "train" ? "train" : "flight",
+      by,
       day,
       time,
       number: number ? `${number[1]} ${number[2]}` : "",
@@ -142,13 +154,19 @@ export function guess(picked: readonly Picked[], trips: readonly Trip[]): Found[
     }
   }
   for (const { said } of ways.values()) {
-    for (const code of [...codesIn(said.from), ...codesIn(said.to)]) known.add(code);
+    for (const { name, code } of [said.from, said.to]) {
+      for (const one of [code, ...codesIn(name)]) if (airport(one) !== null) known.add(one);
+    }
   }
 
   const journeys = new Map<Picked, FoundJourney>();
   for (const [one, { said, rest }] of ways) {
-    const read = (text: string): Typed =>
-      text === "" ? NOTHING : rest.by === "flight" ? airportOf(text, known) : townOf(text, []);
+    const read = (stop: Stop): Typed =>
+      stop.name === "" && stop.code === ""
+        ? NOTHING
+        : rest.by === "flight"
+          ? airportAt(stop, known)
+          : townOf(stop.name, []);
     journeys.set(one, { ...rest, from: read(said.from), to: read(said.to) });
   }
 
@@ -156,15 +174,16 @@ export function guess(picked: readonly Picked[], trips: readonly Trip[]): Found[
     ...[...journeys.values()].flatMap((j) => (j.to.end === null ? [] : { ...j, to: j.to.end })),
     ...trips.flatMap((t) => t.journeys),
   ];
-  const stayOf = ({ title, place, from, to }: Picked): FoundStay => {
+  const stayOf = ({ title, place, from, to, booked }: Picked): FoundStay => {
     const there = arrivals.filter((a) => justBefore(a.day, from)).map((a) => a.to);
-    const named = title.replace(HOTEL_WORDS, "").trim();
+    const likely = there.map((t) => t.country);
+    const named = booked === null ? title.replace(HOTEL_WORDS, "").trim() : booked.hotel;
     const town = place === "" ? IN_TOWN.exec(named) : null;
-    const hotel = town ? named.slice(0, town.index).trim() : named;
-    let at = townOf(
-      place === "" ? (town?.[1] ?? "") : place,
-      there.map((t) => t.country),
-    );
+    const hotel = town && booked === null ? named.slice(0, town.index).trim() : named;
+    let at =
+      booked !== null && booked.town !== ""
+        ? townAt(booked.town, booked.country, likely)
+        : townOf(place === "" ? (town?.[1] ?? "") : place, likely);
     if (at.end === null && at.country === "" && there.length > 0) {
       const { town, country } = there[there.length - 1];
       at = { text: town, end: { airport: null, town, country }, country };
@@ -176,7 +195,7 @@ export function guess(picked: readonly Picked[], trips: readonly Trip[]): Found[
       from,
       to,
       where: isOnlyHotel(hotel) ? "" : hotel,
-      reference: "",
+      reference: booked?.reference ?? "",
     };
   };
   // Of one day the flight before the hotel.
