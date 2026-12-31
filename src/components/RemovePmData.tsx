@@ -30,12 +30,13 @@ import {
   confirmWipeIdentity,
   destroyBriefingWindow,
   destroyCalendarWindow,
+  destroyMeetingPill,
   launchUninstaller,
   listOldVaults,
   revealAppInFinder,
   wipePmData,
 } from "../lib/ipc";
-import { beforeLosingText, closeEditor } from "../lib/docEditor/shown";
+import { beforeLosingText, dropAllText } from "../lib/docEditor/shown";
 import { formatBytes } from "../lib/format";
 import { GOOGLE_PERMISSIONS_URL } from "../lib/googleGrantNote";
 import { MICROSOFT_APPS } from "../lib/providerPages";
@@ -288,6 +289,11 @@ export function RemovePmData({ biometricAvailable }: Props) {
         } catch {
           /* as above */
         }
+        try {
+          await destroyMeetingPill();
+        } catch {
+          /* as above */
+        }
         // Then stop THIS window writing: the theme provider re-persists eleven keys on any axis or
         // resolved-mode change, and its driver listens to matchMedia and visibilitychange, so
         // clicking away after the clear was enough to put them all back.
@@ -310,7 +316,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
       }
       // What was typed was let go before this began, and its vault may be gone: closing PM from here
       // must not ask about it again.
-      closeEditor();
+      dropAllText();
       setReport(rep);
       setStage("done");
     } catch (e) {

@@ -47,6 +47,7 @@ interface Over {
   view?: CalendarViewMode;
   agendaMode?: AgendaMode;
   textTable?: boolean;
+  dayCount?: number;
   onPopOut?: () => void;
   roster?: ReactNode;
   onRefresh?: () => void;
@@ -64,6 +65,7 @@ function element({
   view = "week",
   agendaMode = "list",
   textTable = false,
+  dayCount = 3,
   ...rest
 }: Over = {}) {
   return (
@@ -83,7 +85,7 @@ function element({
       options={{
         range: "day",
         onRangeChange: vi.fn(),
-        dayCount: 3,
+        dayCount,
         onDayCountChange: vi.fn(),
         customBounds: {},
         onBoundsChange: vi.fn(),
@@ -349,7 +351,7 @@ describe("CalendarHeader: the keys", () => {
   const today = () => screen.getByRole("button", { name: "Today" });
 
   it("names the arrows on ‹ › and t on Today", () => {
-    header({ view: "week" });
+    header({ view: "agenda" });
     expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft");
     expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
@@ -362,10 +364,17 @@ describe("CalendarHeader: the keys", () => {
       expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
       cleanup();
     }
-    for (const view of ["week", "day", "agenda"] as const) {
+    header({ view: "agenda" });
+    expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
+  });
+
+  // There ← and → go as far as Options says and the buttons all that's on screen, so no key is named.
+  it("names no key on ‹ › in Day and Week, whose arrows go their own distance", () => {
+    for (const view of ["week", "day"] as const) {
       header({ view });
-      expect(prev().getAttribute("aria-keyshortcuts")).not.toContain("ArrowUp");
-      expect(next().getAttribute("aria-keyshortcuts")).not.toContain("ArrowDown");
+      expect(prev().hasAttribute("aria-keyshortcuts")).toBe(false);
+      expect(next().hasAttribute("aria-keyshortcuts")).toBe(false);
       cleanup();
     }
   });
@@ -395,8 +404,11 @@ describe("CalendarHeader: the keys", () => {
       expect(shown(today())).toBe("Jump to today · t");
       cleanup();
       header({ view: "week" });
-      expect(shown(prev())).toBe("Previous · ←");
-      expect(shown(next())).toBe("Next · →");
+      expect(shown(prev())).toBe("Back 7 days");
+      expect(shown(next())).toBe("Forward 7 days");
+      cleanup();
+      header({ view: "day", dayCount: 1 });
+      expect(shown(prev())).toBe("Back a day");
     } finally {
       vi.useRealTimers();
     }
@@ -430,10 +442,6 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
     expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
     expect(today().hasAttribute("aria-keyshortcuts")).toBe(false);
     expect(newEvent().hasAttribute("aria-keyshortcuts")).toBe(false);
-    cleanup();
-    header({ view: "week", createReason: null });
-    expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft");
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
   });
 
   it("says no letters in the tooltips", () => {
@@ -454,9 +462,9 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
   it("names the letters again when the switch is on", () => {
     vi.useFakeTimers();
     try {
-      header({ view: "week", createReason: null });
+      header({ view: "month", createReason: null });
       tabbing();
-      expect(tip(prev())).toBe("Previous · ←");
+      expect(tip(prev())).toBe("Previous · ← or ↑");
       expect(tip(today())).toBe("Jump to today · t");
       expect(tip(newEvent())).toBe("New event · c, or Shift+C for a quick event or task");
       expect(newEvent().getAttribute("aria-keyshortcuts")).toBe("c");
@@ -466,17 +474,17 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
   });
 
   it("follows a flip while mounted, both ways", () => {
-    header({ view: "week", createReason: null });
+    header({ view: "month", createReason: null });
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
     act(() => writeCharacterShortcuts(false));
     expect(today().hasAttribute("aria-keyshortcuts")).toBe(false);
     expect(newEvent().hasAttribute("aria-keyshortcuts")).toBe(false);
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
     act(() => resetKeyboardPrefs());
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
     expect(newEvent().getAttribute("aria-keyshortcuts")).toBe("c");
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
   });
 
   it("follows the other window's change, which arrives as a storage event", () => {

@@ -7,6 +7,9 @@
 //
 // It is also where everything that would lose what is typed asks first (`beforeLosingText`): closing the
 // document, whatever starts the page again, and a quit, which the backend holds for it (`quitHeld`).
+//
+// Closing a document while it is being saved closes it at once. Its session stays here until the save is
+// done (`useLeftSaving`), and longer if it wasn't: then the text is only there, and PM says so.
 
 import { useSyncExternalStore } from "react";
 
@@ -32,18 +35,59 @@ let shown: EditorShown = { state: "closed" };
 let asked = 0;
 const listeners = new Set<() => void>();
 
+/** Closed while they were being saved, each with what stops listening to it. */
+const left = new Map<DocumentSession, () => void>();
+let leftNow: readonly DocumentSession[] = [];
+
+const tell = (): void => listeners.forEach((l) => l());
+
 function show(next: EditorShown): void {
   shown = next;
-  listeners.forEach((l) => l());
+  tell();
+}
+
+function onChange(l: () => void): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
 }
 
 export const editorShown = (): EditorShown => shown;
 
 export function useEditorShown(): EditorShown {
-  return useSyncExternalStore((l) => {
-    listeners.add(l);
-    return () => listeners.delete(l);
-  }, editorShown);
+  return useSyncExternalStore(onChange, editorShown);
+}
+
+/** The documents that go on being saved with no window, and those whose save came to nothing. */
+export const leftSaving = (): readonly DocumentSession[] => leftNow;
+
+export const useLeftSaving = (): readonly DocumentSession[] =>
+  useSyncExternalStore(onChange, leftSaving);
+
+function takeBack(session: DocumentSession): void {
+  left.get(session)?.();
+  left.delete(session);
+  leftNow = [...left.keys()];
+}
+
+function leaveSaving(session: DocumentSession): void {
+  const stop = session.subscribe(() => {
+    if (session.saving == null && session.landed) takeBack(session);
+    else leftNow = [...left.keys()];
+    tell();
+  });
+  left.set(session, stop);
+  leftNow = [...left.keys()];
+}
+
+/** Show a document that was left while it was being saved, as it was left. */
+export function goBackTo(session: DocumentSession): void {
+  beforeLosingText("close", () => {
+    // Saved while the question was up.
+    if (!left.has(session)) return;
+    closeEditor();
+    takeBack(session);
+    show({ state: "open", session });
+  });
 }
 
 /** Open the editor. Does nothing while another document is open: it may hold unsaved text. */
@@ -102,6 +146,12 @@ function editThere(doc: Document): Promise<void> {
 }
 
 export function editDocument(doc: Document): Promise<void> {
+  // The file may not have it yet, and nothing else may have it at all.
+  const mine = leftNow.find((s) => s.id === doc.id);
+  if (mine) {
+    if (shown.state !== "open" && shown.state !== "opening") goBackTo(mine);
+    return Promise.resolve();
+  }
   if (doc.source_type === "index_only") return editThere(doc);
   return open(doc.title, async () => {
     const [edit, { DocumentSession }] = await Promise.all([
@@ -122,16 +172,40 @@ export function newDocument(project = ""): Promise<void> {
   });
 }
 
+/** Close the window. A save on its way goes on without it. */
 export function closeEditor(): void {
+  asked++;
+  if (shown.state === "open" && shown.session.saving != null) leaveSaving(shown.session);
+  show({ state: "closed" });
+}
+
+/** Close the window and let go of every text, saved or not. */
+export function dropAllText(): void {
+  [...left.keys()].forEach(takeBack);
   asked++;
   show({ state: "closed" });
 }
 
 // --- what would lose the text --------------------------------------------------------------------------
 
-/** Whether closing now would lose something: text not saved yet, or a save still on its way. */
-export const editorHoldsText = (): boolean =>
-  shown.state === "open" && (shown.session.dirty() || shown.session.saving != null);
+const current = (): DocumentSession | null => (shown.state === "open" ? shown.session : null);
+
+/** Every session whose text is only here: not saved yet, or a save still on its way. */
+function holding(): DocumentSession[] {
+  const session = current();
+  const kept = leftNow.filter((s) => s.saving != null || !s.landed);
+  return session && (session.dirty() || session.saving != null) ? [session, ...kept] : kept;
+}
+
+/** Whether PM's end would lose something. */
+export const editorHoldsText = (): boolean => holding().length > 0;
+
+/** Whether closing the document would. A save on its way goes on, so only what came after it. */
+function closingLoses(): boolean {
+  const session = current();
+  if (!session) return false;
+  return session.saving != null ? session.typedSince : session.dirty();
+}
 
 /** What would lose the text: closing the document, quitting PM, or something that starts PM again on
  *  another vault or version ("restart"). */
@@ -165,8 +239,17 @@ export function useUnsavedAsk(): UnsavedAsk | null {
 /** Do `go`, after asking "Discard changes?" if that would lose something. Only one question is ever up:
  *  a second takes the first one's place. */
 export function beforeLosingText(by: LosingBy, go: () => void): void {
-  if (editorHoldsText()) setAsk({ by, go });
-  else go();
+  if (!(by === "close" ? closingLoses() : editorHoldsText())) return go();
+  const session = current();
+  if (by !== "close" || session?.saving == null) return setAsk({ by, go });
+  // Asked about what was typed after Save. If that save has failed by the time of the answer, there is
+  // more to lose than was said: the document stays, and says what went wrong.
+  setAsk({
+    by,
+    go: () => {
+      if (session.saving != null || session.landed) go();
+    },
+  });
 }
 
 export function answerUnsavedAsk(discard: boolean): void {
@@ -176,7 +259,27 @@ export function answerUnsavedAsk(discard: boolean): void {
 }
 
 /** The text nothing has saved, for "Copy my text". */
-export const unsavedText = (): string => (shown.state === "open" ? shown.session.text() : "");
+export const unsavedText = (): string =>
+  holding()
+    .map((s) => s.text())
+    .join("\n\n");
+
+/** Call `look` now, and each time a session comes, goes or changes. */
+function watchSessions(look: () => void): () => void {
+  let leave: (() => void)[] = [];
+  const follow = () => {
+    leave.forEach((stop) => stop());
+    const session = current();
+    leave = (session ? [session, ...leftNow] : leftNow).map((s) => s.subscribe(look));
+    look();
+  };
+  const stop = onChange(follow);
+  follow();
+  return () => {
+    stop();
+    leave.forEach((l) => l());
+  };
+}
 
 let waitingForSave = false;
 
@@ -186,15 +289,15 @@ let waitingForSave = false;
 export function quitHeld(): void {
   void answerQuit(false).catch(() => {});
   const go = () => void answerQuit(true).catch(() => {});
-  const session = shown.state === "open" ? shown.session : null;
-  if (session?.saving == null || waitingForSave) {
+  const saving = () => holding().some((s) => s.saving != null);
+  if (!saving() || waitingForSave) {
     waitingForSave = false;
     beforeLosingText("quit", go);
     return;
   }
   waitingForSave = true;
-  const stop = session.subscribe(() => {
-    if (session.saving != null) return;
+  const stop = watchSessions(() => {
+    if (saving()) return;
     stop();
     if (!waitingForSave) return;
     waitingForSave = false;
@@ -205,22 +308,10 @@ export function quitHeld(): void {
 /** Call `report` each time the editor starts or stops holding text a quit would lose. */
 export function watchUnsavedText(report: (unsaved: boolean) => void): () => void {
   let last = false;
-  let leaveSession: (() => void) | undefined;
-  const look = () => {
+  return watchSessions(() => {
     const now = editorHoldsText();
     if (now === last) return;
     last = now;
     report(now);
-  };
-  const follow = () => {
-    leaveSession?.();
-    leaveSession = shown.state === "open" ? shown.session.subscribe(look) : undefined;
-    look();
-  };
-  listeners.add(follow);
-  follow();
-  return () => {
-    listeners.delete(follow);
-    leaveSession?.();
-  };
+  });
 }

@@ -456,8 +456,9 @@ export interface Meeting {
   /** How long it is, in seconds, and how much of that has no words yet. */
   seconds: number;
   behind: number;
-  /** How loud it is, from 0 to 1. */
+  /** How loud the microphone is, from 0 to 1, and how loud all that is recorded. */
   level: number;
+  heard: number;
   /** How it goes with what this computer plays: not asked for, nothing played yet, heard, or why it
    *  can't be had. */
   computer: { is: "off" | "quiet" | "heard" } | { is: "trouble"; why: string };
@@ -470,6 +471,15 @@ export interface Meeting {
   document: number | null;
   /** The sound is still here, for the user to save or to delete. */
   sound: boolean;
+}
+
+/** The pill that floats above the other windows while PM records (Rust `Pill`). */
+export interface MeetingPill {
+  on: boolean;
+  /** With the last words in it. */
+  words: boolean;
+  /** Whether it can stay above them on this desktop. */
+  stays: boolean;
 }
 
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
@@ -2266,6 +2276,8 @@ export interface MailRow {
   answered: boolean;
   /** How many files it has. */
   files: number;
+  /** In a stacked list, the older mails of its conversation that the list has too, the newest first. */
+  rest?: MailRow[];
 }
 
 export interface MailPage {
@@ -2342,6 +2354,8 @@ export interface MailFiled {
 }
 export interface OpenedMail {
   mail: MailMessage;
+  /** Its whole conversation, the oldest first, with what the person sent. Left out when it is alone. */
+  talk?: MailRow[];
   no_text: string | null;
 }
 
