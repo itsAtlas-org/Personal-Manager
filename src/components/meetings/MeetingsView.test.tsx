@@ -83,7 +83,7 @@ describe("the Meetings tab", () => {
     await screen.findByText("It is written down on this computer.");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "The garden" } });
     fireEvent.click(button("Record"));
-    expect(ipc.startMeeting).toHaveBeenCalledWith("The garden", false, false, true);
+    expect(ipc.startMeeting).toHaveBeenCalledWith("The garden", false, false, true, false);
     expect(await screen.findByText("12:34")).toBeTruthy();
     expect(screen.getByText("Good morning.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
@@ -96,7 +96,7 @@ describe("the Meetings tab", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Write a summary too" }));
     fireEvent.click(screen.getByRole("switch", { name: "Keep the sound" }));
     fireEvent.click(button("Record"));
-    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", true, true, true));
+    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", true, true, true, false));
   });
 
   it("records the microphone alone when the user wants that", async () => {
@@ -104,8 +104,38 @@ describe("the Meetings tab", () => {
     view();
     fireEvent.click(screen.getByRole("switch", { name: "Record what this computer plays too" }));
     fireEvent.click(button("Record"));
-    await waitFor(() => expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false));
+    await waitFor(() =>
+      expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false, false),
+    );
     expect(await screen.findByText("PM records your microphone.")).toBeTruthy();
+  });
+
+  it("asks about headphones only while the computer's sound is recorded, and never assumes them", async () => {
+    ipc.startMeeting.mockResolvedValue(RECORDING);
+    view();
+    const headphones = () => screen.queryByRole("switch", { name: "I wear headphones" });
+    expect(headphones()!.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(headphones()!);
+    const computer = screen.getByRole("switch", { name: "Record what this computer plays too" });
+    fireEvent.click(computer);
+    expect(headphones()).toBeNull();
+    fireEvent.click(computer);
+    expect(headphones()!.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(button("Record"));
+    await waitFor(() =>
+      expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, true, true),
+    );
+  });
+
+  it("doesn't speak of headphones when the microphone is alone", async () => {
+    ipc.startMeeting.mockResolvedValue({ ...RECORDING, computer: { is: "off" } });
+    view();
+    fireEvent.click(screen.getByRole("switch", { name: "I wear headphones" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Record what this computer plays too" }));
+    fireEvent.click(button("Record"));
+    await waitFor(() =>
+      expect(ipc.startMeeting).toHaveBeenCalledWith("", false, false, false, false),
+    );
   });
 
   it("says whether the others in a call are heard", () => {

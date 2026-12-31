@@ -3155,13 +3155,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
 /** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
- *  is recorded too. */
+ *  is recorded too, and your microphone turned down meanwhile unless you wear `headphones`. */
 export const startMeeting = (
   name: string,
   keepSound: boolean,
   summary: boolean,
   computer: boolean,
-) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
+  headphones: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer, headphones });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
