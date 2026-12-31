@@ -136,6 +136,18 @@ struct Settings {
     cloud_model: Option<String>,
     /// Whether PM's Background model tidies up what was said into a text box ([`tidy`]).
     tidy: bool,
+    pill: PillChoice,
+}
+
+/// The pill that floats while a meeting is recorded ([`crate::pill`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PillChoice {
+    pub on: bool,
+    /// With the last words in it.
+    pub words: bool,
+    /// Where the person left it.
+    pub at: Option<crate::pill::Corner>,
 }
 
 /// What the engine is busy with that isn't listening. One at a time.
@@ -320,6 +332,14 @@ impl Speech {
         }
         *kept = Some(new);
         Ok(())
+    }
+
+    pub fn pill(&self) -> PillChoice {
+        self.settings().pill
+    }
+
+    pub fn change_pill(&self, change: impl FnOnce(&mut PillChoice)) -> Result<(), Trouble> {
+        self.change_settings(|s| change(&mut s.pill))
     }
 
     /// The chosen model, or the first of the list when none is, or one that has left the list.

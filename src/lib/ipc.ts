@@ -64,6 +64,7 @@ import type {
   MailToFile,
   MailServerFound,
   Meeting,
+  MeetingPill,
   OpenedMail,
 } from "./types";
 import type {
@@ -3211,6 +3212,17 @@ export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
 /** Saves the sound as `path`, and deletes PM's own copy. */
 export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
 export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
+
+/** The pill that floats above the other windows while PM records, as chosen on this computer. */
+export const meetingPill = () => invoke<MeetingPill>("meeting_pill");
+/** While PM records, the pill comes, goes or changes at once. */
+export const setMeetingPill = (on: boolean, words: boolean) =>
+  invoke<MeetingPill>("set_meeting_pill", { on, words });
+/** Fires in every window when it was changed in one of them. */
+export const onMeetingPill = (handler: (pill: MeetingPill) => void): Promise<UnlistenFn> =>
+  listen<MeetingPill>("meeting://pill", (e) => handler(e.payload));
+/** For "Remove PM data", as {@link destroyCalendarWindow}. */
+export const destroyMeetingPill = () => invoke<void>("destroy_meeting_pill");
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */

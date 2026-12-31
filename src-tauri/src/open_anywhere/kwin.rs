@@ -55,6 +55,16 @@ pub enum Outcome {
     NotKwin,
 }
 
+/// Whether KWin runs the windows here, and so whether [`ready`] can do anything.
+pub async fn is_there() -> bool {
+    let asked = async {
+        let conn = Connection::session().await?;
+        let bus = zbus::fdo::DBusProxy::new(&conn).await?;
+        zbus::Result::Ok(bus.name_has_owner(KWIN.try_into()?).await?)
+    };
+    matches!(tokio::time::timeout(WAIT, asked).await, Ok(Ok(true)))
+}
+
 /// Whether KWin's window service is there.
 pub async fn available() -> bool {
     let asked = async {
@@ -110,12 +120,12 @@ async fn try_activate(title: &str, go: Go) -> zbus::Result<Outcome> {
 }
 
 /// Where a window goes.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     /// Where it is.
     Stay,
     /// Its top strip under the pointer.
+    #[cfg_attr(not(test), allow(dead_code))]
     Pointer,
     /// The middle of the top edge of the screen in use.
     Top,
@@ -129,33 +139,36 @@ pub enum Place {
 /// stays an ordinary one.
 ///
 /// Without `all_desktops` a window on another desktop comes to the one in front.
-#[cfg_attr(not(test), allow(dead_code))]
 pub async fn ready(title: &str, place: Place, all_desktops: bool) -> Option<Ready> {
     let asked = tokio::time::timeout(WAIT, load(title, place, all_desktops)).await;
     asked.ok()?.ok()
 }
 
 /// A script that waits for the window.
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Ready {
     calls: MessageStream,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl Ready {
     /// Once the window is shown: whether KWin says that it is above the others.
-    pub async fn kept(mut self) -> bool {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub async fn kept(self) -> bool {
+        self.held().await.is_some_and(|held| held.above)
+    }
+
+    /// The same, with where the window is, which on Wayland only KWin can say.
+    pub async fn held(mut self) -> Option<Held> {
         let held = async {
             while let Some(message) = self.calls.next().await {
                 let Ok(message) = message else { continue };
                 let header = message.header();
                 if header.member().is_some_and(|m| m.as_str() == HELD) {
-                    return message.body().deserialize::<bool>().unwrap_or(false);
+                    return message.body().deserialize().ok().and_then(read_held);
                 }
             }
-            false
+            None
         };
-        tokio::time::timeout(WAIT, held).await.unwrap_or(false)
+        tokio::time::timeout(WAIT, held).await.ok()?
     }
 }
 
@@ -213,6 +226,26 @@ fn script(title: &str, pid: u32, me: &str, place: Place, all_desktops: bool) -> 
     format!("const ask = {ask};\n{HOLD}")
 }
 
+/// What the script says of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub above: bool,
+    /// Its corner.
+    pub at: (i32, i32),
+}
+
+/// As words, because a number of
+/// JavaScript's goes over D-Bus as one kind or another.
+fn read_held(said: String) -> Option<Held> {
+    let mut said = said.split(' ');
+    let above = said.next()? == "true";
+    let mut at = || Some(said.next()?.parse::<f64>().ok()?.round() as i32);
+    Some(Held {
+        above,
+        at: (at()?, at()?),
+    })
+}
+
 /// KWin adds " <2>" to a title that two windows have, as while one is closing and the next one opens.
 const HOLD: &str = r#"
 const mine = (w) => w.pid === ask.pid && (w.caption === ask.title || w.caption.startsWith(ask.title + " <"));
@@ -226,7 +259,8 @@ function corner(g) {
     const at = workspace.cursorPos;
     return { x: at.x - g.width / 2, y: at.y - 18, area: area(workspace.screenAt(at)) };
   }
-  const x = here.x + g.width / 2, y = here.y + g.height / 2;
+  // By the middle of its top: a window may reach over the lower edge, and is moved for it.
+  const x = here.x + g.width / 2, y = here.y + Math.min(g.height, 48) / 2;
   const screen = workspace.screens.find((s) => holds(s.geometry, x, y));
   if (screen) return { x: here.x, y: here.y, area: area(screen) };
   const top = area(workspace.activeScreen);
@@ -252,7 +286,7 @@ function hold(w) {
       height: g.height,
     };
   }
-  callDBus(ask.me, "/", "org.itsatlas.pm", "Held", w.keepAbove);
+  callDBus(ask.me, "/", "org.itsatlas.pm", "Held", [w.keepAbove, w.frameGeometry.x, w.frameGeometry.y].join(" "));
 }
 
 workspace.windowAdded.connect(hold);
@@ -404,6 +438,15 @@ mod tests {
         assert_eq!((&ask["pid"], &ask["me"]), (&json!(7), &json!(":1.9")));
         assert_eq!(ask["place"], json!({ "x": -3, "y": 40 }));
         assert!(first(at(Place::Pointer)).contains(r#""place":"pointer""#));
+    }
+
+    #[test]
+    fn what_the_script_says_is_read_whatever_kind_of_number_it_was() {
+        let held = |above, at| Some(Held { above, at });
+        assert_eq!(read_held("true 450 12".into()), held(true, (450, 12)));
+        assert_eq!(read_held("false -3.6 1e3".into()), held(false, (-4, 1000)));
+        assert_eq!(read_held("true".into()), None);
+        assert_eq!(read_held(String::new()), None);
     }
 
     /// Needs a KWin on Wayland: `PM_KWIN=1 cargo test --lib kwin::tests::by_hand -- --ignored`.
