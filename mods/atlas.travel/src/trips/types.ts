@@ -3,6 +3,8 @@
 
 // What the page works with.
 
+import type { Seen } from "../exports/seen";
+
 /** A day, as `YYYY-MM-DD`. */
 export type Day = string;
 
@@ -66,12 +68,24 @@ export interface Trip extends TripDraft {
   journeys: readonly Journey[];
 }
 
+/** A trip somebody's photos say they made. */
+export interface FoundTrip {
+  from: Day;
+  to: Day;
+  stays: readonly StayDraft[];
+  journeys: readonly JourneyDraft[];
+}
+
 export interface TravelState {
   /** What is kept has been read. */
   ready: boolean;
   trips: readonly Trip[];
   /** Where the person lives, or null while they haven't said. */
   home: string | null;
+  /** They haven't said, so `home` is what Travel makes of it. */
+  homeGuessed: boolean;
+  /** Where they were day by day, from what they brought in. */
+  seen: Seen;
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
   locked: boolean;
   /** What went wrong, in words, until it is dismissed. */
@@ -94,6 +108,14 @@ export interface TravelStore {
   addStay(trip: string, draft: StayDraft): void;
   changeStay(trip: string, id: string, draft: StayDraft): void;
   removeStay(trip: string, id: string): void;
+  /** Keep the days that were read from an export, beside the ones that are there. */
+  addSeen(seen: Seen): void;
+  /** The trips and the flights that the person ticked. */
+  addFound(trips: readonly FoundTrip[], flights: readonly JourneyDraft[]): void;
+  /** Keep the towns of the days, and no exact spot any more. */
+  forgetSpots(): void;
+  /** Delete all the days. The trips stay. */
+  forgetSeen(): void;
   setHome(country: string | null): void;
   dismissNotice(): void;
   /** Resolves when nothing is on its way to PM any more. */

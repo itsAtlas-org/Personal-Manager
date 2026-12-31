@@ -43,7 +43,7 @@ const RAW = import.meta.glob("./**/*.{ts,tsx}", {
 }) as Record<string, string>;
 
 /** Only tests import these. */
-const STAND_INS = ["./testing.ts"];
+const STAND_INS = ["./testing.ts", "./exports/testZip.ts"];
 
 /** The page's own sources without their comment lines: prose that names a call is not a use of it. */
 const CODE = Object.entries(RAW)
@@ -133,9 +133,12 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
   expect(keys).toEqual([
     { key: "trips", class: "content" },
     { key: "settings", class: "content" },
+    // Which years of days there are. Each year has a key of its own after it, `private-seen-2026`, which no
+    // manifest can list; PM keeps and backs up a key it isn't told about.
+    { key: "private-seen", class: "content" },
   ]);
   expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key).sort());
-  expect(given("storage.set", "key")).toEqual(keys.map((k) => k.key).sort());
+  expect(given("storage.set", "key")).toEqual(["settings", "trips"]);
 });
 
 it("there is a help entry for every part of the page that points at one, and no other", () => {

@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The files a person chose, read on this computer: every zip of a Google Photos export, or the one file a
+// phone's Timeline makes. Only the small files with words in them are opened, never a picture.
+
+import { photoMoment, timeline, type Flown, type Found, type Moment } from "./moments";
+import { ExportError, zipEntries, zipText, type ZipEntry } from "./zip";
+
+export interface Reading {
+  /** What was looked at so far, of how many. */
+  onProgress: (done: number, all: number) => void;
+  /** Whether the person stopped it. */
+  stopped: () => boolean;
+}
+
+export interface Exported extends Found {
+  /** How many pictures' files were read, with or without a place. */
+  photos: number;
+}
+
+const NOTHING =
+  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, and the Timeline file from your phone.";
+const TOO_LARGE = "That file is too large for a Timeline file.";
+const NO_TIMELINE = "That isn't a Timeline file from Google.";
+const TGZ = "Travel can't open .tgz files. When you make the export, choose .zip.";
+
+/** A picture's file is about 1 KB. */
+const PHOTO_MOST = 1024 * 1024;
+/** Twenty years of Timeline are about 100 MB. */
+const TIMELINE_MOST = 400 * 1024 * 1024;
+/** Files read at the same time. */
+const AT_ONCE = 24;
+
+const json = (text: string): unknown => {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The monthly files of Timeline in an older Takeout. Its Records.json holds every single measurement, which
+ *  says no more about the days. */
+const isTimelineFile = (name: string): boolean =>
+  /\/(?:\d{4}_[A-Z]+|Timeline|location-history)\.json$/i.test(name);
+
+/** Read the files, or say in words (`ExportError`) why one of them can't be. Null when it was stopped. */
+export async function readExport(
+  files: readonly File[],
+  { onProgress, stopped }: Reading,
+): Promise<Exported | null> {
+  const moments = new Map<string, Moment>();
+  const flights = new Map<string, Flown>();
+  let photos = 0;
+  const take = (found: Found) => {
+    for (const moment of found.moments) moments.set(moment.key, moment);
+    for (const f of found.flights) flights.set(`${f.day} ${f.time}`, f);
+  };
+
+  const work: { file: File; entry: ZipEntry }[] = [];
+  for (const file of files) {
+    if (/\.t(?:ar\.)?gz$/i.test(file.name)) throw new ExportError(TGZ);
+    if (!/\.zip$/i.test(file.name)) {
+      if (file.size > TIMELINE_MOST) throw new ExportError(TOO_LARGE);
+      const found = timeline(json(await file.text()));
+      if (found === null) throw new ExportError(NO_TIMELINE);
+      take(found);
+      continue;
+    }
+    const entries = await zipEntries(file, (name) => /\.json$/i.test(name));
+    work.push(...entries.map((entry) => ({ file, entry })));
+  }
+
+  let next = 0;
+  let done = 0;
+  const reader = async () => {
+    while (next < work.length && !stopped()) {
+      const { file, entry } = work[next];
+      next += 1;
+      const old = isTimelineFile(entry.name);
+      const text = await zipText(file, entry, old ? TIMELINE_MOST : PHOTO_MOST);
+      const raw = text === null ? undefined : json(text);
+      if (old) {
+        const found = timeline(raw);
+        if (found !== null) take(found);
+      } else if (typeof raw === "object" && raw !== null && "photoTakenTime" in raw) {
+        photos += 1;
+        const moment = photoMoment(raw);
+        if (moment !== null) moments.set(moment.key, moment);
+      }
+      done += 1;
+      if (done % 200 === 0 || done === work.length) onProgress(done, work.length);
+    }
+  };
+  onProgress(0, work.length);
+  await Promise.all(Array.from({ length: AT_ONCE }, reader));
+  if (stopped()) return null;
+  if (photos === 0 && moments.size === 0 && flights.size === 0) throw new ExportError(NOTHING);
+  return { moments: [...moments.values()], flights: [...flights.values()], photos };
+}

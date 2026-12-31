@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Bringing in a Timeline file, as a person does. The zips are read.test.ts's. All of it is invented.
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
+import { connectPm } from "../lib/pm";
+import { memoryPm, type MemoryPm } from "../testing";
+import { createTravelStore } from "../trips/store";
+import type { TravelStore } from "../trips/types";
+import { TravelView } from "./TravelView";
+
+let pm: MemoryPm;
+let store: TravelStore;
+
+const newStore = () => {
+  let ids = 0;
+  return createTravelStore({
+    today: () => "2026-12-20",
+    newId: () => `new${(ids += 1)}`,
+    likelyHome: () => "GB",
+  });
+};
+async function show() {
+  store = newStore();
+  render(<TravelView store={store} />);
+  await act(async () => {
+    void store.start();
+    await pm.quiet();
+    await store.idle();
+  });
+}
+beforeEach(async () => {
+  setRegionLocale(BRITISH);
+  pm = await memoryPm();
+  await show();
+});
+afterEach(() => {
+  store.close();
+  cleanup();
+  connectPm(null);
+  setRegionLocale(null);
+});
+
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const visit = (from: string, to: string, latLng: string) => ({
+  startTime: `${from}T20:00:00.000+00:00`,
+  endTime: `${to}T08:00:00.000+00:00`,
+  visit: { topCandidate: { placeLocation: { latLng } } },
+});
+const HOME = "51.5000°, -0.1200°";
+const timeline = {
+  semanticSegments: [
+    ...Array.from({ length: 12 }, (_, i) => {
+      const day = `2026-${String(i + 1).padStart(2, "0")}-02`;
+      return visit(day, day, HOME);
+    }),
+    {
+      startTime: "2026-06-10T07:45:00.000+01:00",
+      endTime: "2026-06-10T10:30:00.000+01:00",
+      activity: {
+        start: { latLng: "51.4700°, -0.4543°" },
+        end: { latLng: "38.7742°, -9.1342°" },
+        topCandidate: { type: "FLYING" },
+      },
+    },
+    visit("2026-06-10", "2026-06-14", "38.71234°, -9.14321°"),
+    visit("2026-09-05", "2026-09-07", "48.8600°, 2.3500°"),
+  ],
+};
+
+async function choose(raw: unknown, name = "Timeline.json") {
+  const text = JSON.stringify(raw);
+  const file = Object.assign(new File([text], name), { text: async () => text });
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText("Files from Google"), { target: { files: [file] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+const keep = async () => {
+  await act(async () => {
+    press("Keep them");
+    await pm.quiet();
+    await store.idle();
+  });
+};
+const stored = (key: string) => JSON.stringify(pm.storage.get(key)?.value);
+
+it("finds the trips, and keeps the ones that stay ticked, with only the towns", async () => {
+  press("Bring in from Google");
+  await choose(timeline);
+  expect(screen.getByText(/^Found 20 days in 3 towns\./)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Paris/ }));
+  await keep();
+  expect(store.get().trips).toHaveLength(1);
+  expect(store.get().trips[0]).toMatchObject({
+    from: "2026-06-10",
+    to: "2026-06-14",
+    stays: [{ town: "Lisbon" }],
+    journeys: [{ from: { airport: "LHR" }, to: { airport: "LIS" }, time: "07:45" }],
+  });
+  // Paris was on those days, trip or not.
+  expect(screen.getByText("Portugal, France")).toBeTruthy();
+  expect(screen.getByText(/^From Google: 20 days, .*, only the towns\.$/)).toBeTruthy();
+  expect(stored("private-seen")).toBe('{"v":1,"years":[2026]}');
+  expect(stored("private-seen-2026")).not.toContain("38.7");
+});
+
+it("keeps the exact spots when that is chosen, until they are to be forgotten", async () => {
+  press("Bring in from Google");
+  fireEvent.click(screen.getByRole("radio", { name: /^The exact spot/ }));
+  await choose(timeline);
+  await keep();
+  expect(stored("private-seen-2026")).toContain("38.7123,-9.1432");
+  press("Keep only the towns");
+  await act(async () => {
+    press("Forget them");
+    await pm.quiet();
+    await store.idle();
+  });
+  expect(stored("private-seen-2026")).not.toContain("38.7");
+  expect(stored("private-seen-2026")).toContain("Lisbon");
+});
+
+it("has the days again when the page is opened again, offers no trip twice, and deletes them", async () => {
+  press("Bring in from Google");
+  await choose(timeline);
+  await keep();
+  store.close();
+  cleanup();
+  await show();
+  expect(store.get().seen.size).toBe(20);
+  press("Bring in from Google");
+  await choose(timeline);
+  expect(screen.getByText(/no trip in them that isn't in Travel already/)).toBeTruthy();
+  press("Cancel");
+  press("Delete these days");
+  await act(async () => {
+    press("Delete");
+    await pm.quiet();
+    await store.idle();
+  });
+  expect(store.get().seen.size).toBe(0);
+  expect(store.get().trips).toHaveLength(2);
+});
+
+it("takes the country they were in the most as home, until they say another", async () => {
+  store.close();
+  cleanup();
+  store = createTravelStore({
+    today: () => "2026-12-20",
+    newId: () => `x${Math.random().toString(36).slice(2)}`,
+    likelyHome: () => "US",
+  });
+  render(<TravelView store={store} />);
+  await act(async () => {
+    void store.start();
+    await pm.quiet();
+  });
+  expect(store.get().home).toBe("US");
+  press("Bring in from Google");
+  await choose(timeline);
+  await keep();
+  expect(store.get()).toMatchObject({ home: "GB", homeGuessed: true });
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText("Where you live, which isn't counted"), {
+      target: { value: "PT" },
+    });
+    await store.idle();
+  });
+  expect(store.get()).toMatchObject({ home: "PT", homeGuessed: false });
+});
+
+it("says what is wrong with a file, and another can be chosen", async () => {
+  press("Bring in from Google");
+  await choose({ hello: 1 });
+  expect(screen.getByText("That isn't a Timeline file from Google.")).toBeTruthy();
+  await choose(timeline);
+  expect(screen.getByRole("button", { name: "Keep them" })).toBeTruthy();
+});
