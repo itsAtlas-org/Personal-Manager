@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 
+use crate::app_language::{say, say_with};
 use crate::calendar::{is_line_separator, Calendar};
 
 /// Whom to ask for edit access to one calendar, for the calendar view.
@@ -30,9 +31,6 @@ pub struct AskOwner {
 /// Longest calendar name the email repeats, in characters; a longer one is cut with "…". Keeps the
 /// link under 2,000 characters, which every system's opener takes.
 pub const NAME_MAX: usize = 40;
-
-/// The permission the email asks for, by the name Google's sharing settings give it (Help 37082).
-const PERMISSION: &str = "Make changes and see event details";
 
 /// Whether `text` is an address PM may put in an email: trimmed, at most 254 characters, one `@`, a
 /// local part (1-64) of letters, digits and `. _ % + - '`, and a domain of two or more dot-separated
@@ -171,18 +169,24 @@ fn short_name(name: &str) -> String {
 /// `%0D%0A`. `+` is never a space here.
 pub fn mailto(owner: &str, own: &str, calendar_name: &str) -> String {
     let name = short_name(calendar_name);
-    let subject = format!("Edit access to your calendar “{name}”");
+    let permission = say("Make changes and see event details");
+    let filled = [("own", own), ("name", &name), ("permission", &permission)];
+    let subject = say_with("Edit access to your calendar “{name}”", &filled);
     let body = [
-        "Hi,".to_string(),
+        say("Hi,"),
         String::new(),
-        format!("Could you let {own} make changes to your Google calendar “{name}”?"),
-        String::new(),
-        format!(
-            "In Google Calendar, next to the calendar click More, then Settings and sharing, then \
-             Shared with, and add {own} with “{PERMISSION}”."
+        say_with(
+            "Could you let {own} make changes to your Google calendar “{name}”?",
+            &filled,
         ),
         String::new(),
-        "Thank you.".to_string(),
+        say_with(
+            "In Google Calendar, next to the calendar click More, then Settings and sharing, then \
+             Shared with, and add {own} with “{permission}”.",
+            &filled,
+        ),
+        String::new(),
+        say("Thank you."),
     ]
     .join("\r\n");
     format!(

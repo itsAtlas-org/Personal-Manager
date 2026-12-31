@@ -29,6 +29,7 @@ import {
 } from "../../lib/mailPrefs";
 import type { MailAccount, MailLists, MailScope, MailTag } from "../../lib/types";
 import { cn, Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** The account's colour, beside its address wherever a mail of it is named. */
 export const AccountDot = ({ color }: { color: string }) => (
@@ -64,7 +65,7 @@ function Fold(o: {
       type="button"
       aria-expanded={o.open}
       aria-label={o.label}
-      title={`${o.open ? "Hide" : "Show"} ${o.what}`}
+      title={o.open ? say("Hide {what}", { what: o.what }) : say("Show {what}", { what: o.what })}
       onClick={() => o.onFold(o.open)}
       className="grid h-6 w-6 shrink-0 place-items-center rounded-[var(--radius-sm)] text-ink3 hover:bg-surface hover:text-ink"
     >
@@ -95,7 +96,7 @@ function Rename({ tag, onDone }: { tag: MailTag; onDone: (name: string | null) =
   return (
     <Input
       ref={field}
-      aria-label={`New name for ${tag.name}`}
+      aria-label={say("New name for {name}", { name: tag.name })}
       defaultValue={tag.name}
       maxLength={40}
       onKeyDown={(e) => {
@@ -142,11 +143,11 @@ export function MailBoxes(props: Props) {
   const entries = (hidden: ReadonlySet<string>): Entry[] => [
     ...accounts.map((a) => ({ id: inboxEntry(a), label: a.address })),
     ...OWN_LISTS.map((l) => ({ id: l.entry, label: l.name })),
-    ...tags.map((t) => ({ id: tagEntry(t), label: `${t.name} (tag)` })),
-    ...(accounts.length > 1 ? [{ id: ALL_FOLDERS, label: "All emails" }] : []),
+    ...tags.map((t) => ({ id: tagEntry(t), label: say("{name} (tag)", { name: t.name }) })),
+    ...(accounts.length > 1 ? [{ id: ALL_FOLDERS, label: say("All emails") }] : []),
     ...(hidden.has(ALL_FOLDERS) ? [] : allNodes(accounts)).map((n) => ({
       id: n.entry,
-      label: `${n.name} (all emails)`,
+      label: say("{name} (all emails)", { name: n.name }),
     })),
     ...accounts.flatMap((a) => {
       const nodes = folderNodes(a);
@@ -154,7 +155,7 @@ export function MailBoxes(props: Props) {
       const offered = (some: FolderNode[]): FolderNode[] =>
         some.flatMap((n) => [n, ...(hidden.has(n.entry) ? [] : offered(n.inside))]);
       return [
-        { id: foldersEntry(a), label: `Folders of ${a.address}` },
+        { id: foldersEntry(a), label: say("Folders of {address}", { address: a.address }) },
         ...(hidden.has(foldersEntry(a)) ? [] : offered(nodes)).map((n) => ({
           id: n.entry,
           label: accounts.length > 1 ? `${n.path} (${a.address})` : n.path,
@@ -177,11 +178,11 @@ export function MailBoxes(props: Props) {
     if (entry) {
       const tag = tags.find((t) => tagEntry(t) === entry.id);
       openContextMenu(e, entry.label, [
-        { label: `Hide ${entry.label}`, onSelect: () => hide(entry.id) },
+        { label: say("Hide {label}", { label: entry.label }), onSelect: () => hide(entry.id) },
         ...(tag
           ? [
-              { label: "Rename", onSelect: () => setRenaming(tag.id) },
-              { label: "Delete the tag…", onSelect: () => props.onDeleteTag(tag) },
+              { label: say("Rename"), onSelect: () => setRenaming(tag.id) },
+              { label: say("Delete the tag…"), onSelect: () => props.onDeleteTag(tag) },
             ]
           : []),
       ]);
@@ -192,7 +193,7 @@ export function MailBoxes(props: Props) {
     const hidden = new Set(prefs.hidden);
     openContextMenu(
       e,
-      "Shown in this column",
+      say("Shown in this column"),
       () =>
         entries(hidden).map((x): MenuItem => ({
           label: x.label,
@@ -205,7 +206,7 @@ export function MailBoxes(props: Props) {
             onShow(x.id, show);
           },
         })),
-      { search: "Find an inbox or folder" },
+      { search: say("Find an inbox or folder") },
     );
   }
 
@@ -241,7 +242,7 @@ export function MailBoxes(props: Props) {
       {o.count > 0 && (
         <span className="shrink-0 text-xs text-ink3">
           {o.count}
-          <span className="sr-only"> {o.counts ?? "unread"}</span>
+          <span className="sr-only"> {o.counts ?? say("unread")}</span>
         </span>
       )}
     </button>
@@ -261,7 +262,7 @@ export function MailBoxes(props: Props) {
     .filter((g) => g.nodes.length > 0);
   const together = only === null && shown(ALL_FOLDERS) ? allNodes(accounts, prefs.hidden) : [];
   if (together.length > 0)
-    groups.unshift({ entry: ALL_FOLDERS, label: "All emails", dot: null, nodes: together });
+    groups.unshift({ entry: ALL_FOLDERS, label: say("All emails"), dot: null, nodes: together });
 
   /** A folder, with its arrow and what is in it. Where none has any, no room is kept for arrows. */
   const folder = (n: FolderNode, depth: number, nested: boolean): ReactNode => {
@@ -278,8 +279,8 @@ export function MailBoxes(props: Props) {
           {has ? (
             <Fold
               open={unfolded}
-              label={`Folders in ${n.path}`}
-              what={`what is in ${n.name}`}
+              label={say("Folders in {path}", { path: n.path })}
+              what={say("what is in {name}", { name: n.name })}
               onFold={fold}
             />
           ) : (
@@ -299,7 +300,7 @@ export function MailBoxes(props: Props) {
         </div>
         {has && unfolded && (
           <ul
-            aria-label={`Folders in ${n.path}`}
+            aria-label={say("Folders in {path}", { path: n.path })}
             className="m-0 flex list-none flex-col gap-0.5 p-0"
           >
             {n.inside.map((x) => folder(x, depth + 1, nested))}
@@ -314,16 +315,21 @@ export function MailBoxes(props: Props) {
   return (
     <nav
       ref={nav}
-      aria-label="Inboxes and folders"
+      aria-label={say("Inboxes and folders")}
       data-help="mail-boxes"
       className="flex shrink-0 grow flex-col gap-0.5 p-2"
       onContextMenu={onMenu}
     >
       <div className="flex items-center gap-0.5">
-        <Fold open={open} label="Separate inboxes" what="the separate inboxes" onFold={onFold} />
+        <Fold
+          open={open}
+          label={say("Separate inboxes")}
+          what={say("the separate inboxes")}
+          onFold={onFold}
+        />
         {row({
           key: "all",
-          label: "All inboxes",
+          label: say("All inboxes"),
           count: inboxes.reduce((n, f) => n + f.unread, 0),
           on: scope?.kind === "inboxes",
           className: "pl-1 font-medium",
@@ -331,7 +337,10 @@ export function MailBoxes(props: Props) {
         })}
       </div>
       {open && (
-        <ul aria-label="Separate inboxes" className="m-0 flex list-none flex-col gap-0.5 p-0">
+        <ul
+          aria-label={say("Separate inboxes")}
+          className="m-0 flex list-none flex-col gap-0.5 p-0"
+        >
           {accounts
             .filter((a) => shown(inboxEntry(a)))
             .map((a) => {
@@ -355,7 +364,7 @@ export function MailBoxes(props: Props) {
       )}
       {OWN_LISTS.some((l) => shown(l.entry)) && (
         <ul
-          aria-label="Lists PM makes"
+          aria-label={say("Lists PM makes")}
           data-help="mail-lists"
           className="m-0 mt-3 flex list-none flex-col gap-0.5 border-t border-border p-0 pt-3"
         >
@@ -381,7 +390,7 @@ export function MailBoxes(props: Props) {
             id="mail-tags-title"
             className="mt-3 border-t border-border px-2 pb-1 pt-3 text-xs font-medium text-ink3"
           >
-            Tags
+            {say("Tags")}
           </h2>
           <ul
             aria-labelledby="mail-tags-title"
@@ -418,7 +427,7 @@ export function MailBoxes(props: Props) {
       )}
       {groups.length > 0 && (
         <h2 className="mt-3 border-t border-border px-2 pb-1 pt-3 text-xs font-medium text-ink3">
-          Folders and labels
+          {say("Folders and labels")}
         </h2>
       )}
       {groups.map(({ entry, label, dot, nodes }) => {
@@ -430,8 +439,8 @@ export function MailBoxes(props: Props) {
               <div className="flex min-w-0 items-center gap-1" data-mail-entry={entry}>
                 <Fold
                   open={unfolded}
-                  label={`Folders of ${label}`}
-                  what={`the folders of ${label}`}
+                  label={say("Folders of {label}", { label })}
+                  what={say("the folders of {label}", { label })}
                   onFold={(closed) => props.onFoldFolders(entry, closed)}
                 />
                 {dot && <AccountDot color={dot} />}
@@ -442,7 +451,7 @@ export function MailBoxes(props: Props) {
             )}
             {unfolded && (
               <ul
-                aria-label={`Folders of ${label}`}
+                aria-label={say("Folders of {label}", { label })}
                 className="m-0 flex list-none flex-col gap-0.5 p-0"
               >
                 {nodes.map((n) => folder(n, 0, nested))}

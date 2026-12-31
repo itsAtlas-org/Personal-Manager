@@ -9,6 +9,7 @@ import { CHAT_ACCESS_EVENT, CHAT_AREAS, inShort } from "../lib/chatAccess";
 import { answerChatAccess, chatAccess } from "../lib/ipc";
 import type { ChatArea, ChatAreaState } from "../lib/types";
 import { Callout, Popover, SettingRow, Toggle } from "./ui";
+import { say } from "../kit/lib/words";
 
 export function ChatAccessButton({
   conversationId,
@@ -56,27 +57,29 @@ export function ChatAccessButton({
       align="left"
       open={open}
       onOpenChange={setOpen}
-      ariaLabel="What this chat can see"
+      ariaLabel={say("What this chat can see")}
       panelClassName="w-[min(90vw,24rem)] max-h-[60vh] overflow-y-auto"
       trigger={({ toggle }) => (
         <button
           type="button"
           onClick={toggle}
-          title="What this chat can see of your PM data"
+          title={say("What this chat can see of your PM data")}
           data-help="chat-access"
           className="flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink3 hover:text-ink"
         >
-          PM data: {short}
+          {say("PM data: {short}", { short })}
         </button>
       )}
     >
       <div className="flex flex-col gap-3 p-4 text-sm">
         <div>
-          <h2 className="font-semibold text-ink">What this chat can see</h2>
+          <h2 className="font-semibold text-ink">{say("What this chat can see")}</h2>
           <p className="mt-1 text-xs text-ink3">
             {conversationId === null
-              ? "PM asks when a question needs something. You can change it here once the chat has started."
-              : "What a question needs from here goes to the AI model that answers."}
+              ? say(
+                  "PM asks when a question needs something. You can change it here once the chat has started.",
+                )
+              : say("What a question needs from here goes to the AI model that answers.")}
           </p>
         </div>
         {states.map(({ area, allowed, rule }) => (
@@ -87,7 +90,7 @@ export function ChatAccessButton({
             description={
               rule === "never" ? (
                 <span className="text-xs text-ink3">
-                  Off for every chat, in Settings, under Assistant.
+                  {say("Off for every chat, in Settings, under Assistant.")}
                 </span>
               ) : undefined
             }

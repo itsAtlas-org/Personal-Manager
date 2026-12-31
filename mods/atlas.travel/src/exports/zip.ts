@@ -6,10 +6,12 @@
 //
 // The format is PKWARE's APPNOTE 6.3.10; the section each number is from stands beside it.
 
+import { say } from "../../../../src/kit/lib/words";
+
 /** Something about the file, in words for the person. */
 export class ExportError extends Error {}
 
-const BROKEN = "That zip file is damaged or wasn't downloaded completely. Download it again.";
+const BROKEN = say("That zip file is damaged or wasn't downloaded completely. Download it again.");
 
 export interface ZipEntry {
   name: string;

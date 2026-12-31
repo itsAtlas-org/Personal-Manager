@@ -22,6 +22,7 @@
 // left behind when a person goes.
 
 import type { ModHost } from "./host";
+import { say } from "./lib/plainWords";
 
 /** The two permissions these calls need. Only a first-party mod may ask for either, and one that asks
  *  for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside it and nothing else. */
@@ -204,7 +205,7 @@ export interface MapHost {
  *  people would carry a name or an address into a log. */
 export class MapAnswerError extends Error {
   constructor(what: string) {
-    super(`PM's answer to ${what} was not what the map expects.`);
+    super(say("PM's answer to {what} was not what the map expects.", { what }));
     this.name = "MapAnswerError";
   }
 }

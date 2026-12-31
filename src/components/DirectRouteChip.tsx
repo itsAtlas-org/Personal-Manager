@@ -19,6 +19,7 @@ import type { LocalLlmStatus, Settings } from "../lib/types";
 import { useDirectProviders } from "../lib/useDirectProviders";
 import { useRoutes } from "../lib/useRoutes";
 import { tintedBadge } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * "OpenAI direct" in the chat composer, beside the local-endpoint chip: the one place chat says,
@@ -60,7 +61,10 @@ function DownChip({ text }: { text: string }) {
     <span
       className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium"
       style={tintedBadge("--st-due")}
-      title={`${text}. PM tries the next row when the first one can't answer. Change the order in Settings > AI & Models.`}
+      title={say(
+        "{text}. PM tries the next row when the first one can't answer. Change the order in Settings > AI & Models.",
+        { text },
+      )}
     >
       {text}
     </span>
@@ -103,27 +107,41 @@ function Chip({
   const broken = noKey || unreadable || noCredit || paused || limited;
   const free = !broken && terms === "free";
   const label = unreadable
-    ? `${info.name}: key unreadable`
+    ? say("{name}: key unreadable", { name: info.name })
     : noKey
-      ? `${info.name}: no key`
+      ? say("{name}: no key", { name: info.name })
       : limited
         ? view.limit.unreadable
-          ? `${info.name}: Paused`
-          : `${info.name}: Paused for today`
+          ? say("{name}: Paused", { name: info.name })
+          : say("{name}: Paused for today", { name: info.name })
         : noCredit
-          ? `${info.name}: no credit`
+          ? say("{name}: no credit", { name: info.name })
           : routeLabel(info, terms, view.shares_data);
   const title = unreadable
-    ? `Chat is set to ${info.name}, but PM can't read your key right now. Chat can't answer until it can. Check Settings > AI & Models.`
+    ? say(
+        "Chat is set to {name}, but PM can't read your key right now. Chat can't answer until it can. Check Settings > AI & Models.",
+        { name: info.name },
+      )
     : noKey
-      ? `Chat is set to ${info.name}, but there's no key to use. Chat can't answer until you fix this. Change it in Settings > AI & Models.`
+      ? say(
+          "Chat is set to {name}, but there's no key to use. Chat can't answer until you fix this. Change it in Settings > AI & Models.",
+          { name: info.name },
+        )
       : limited
-        ? `${pausedLine(view.limit, info.name)} Change it in Settings > AI & Models.`
+        ? say("{limit} Change it in Settings > AI & Models.", {
+            limit: pausedLine(view.limit, info.name),
+          })
         : noCredit
-          ? `Your ${info.name} account is out of credit or at a spend limit, so chat won't answer until you add credit or raise the limit. Then press Check again in Settings > AI & Models.`
+          ? say(
+              "Your {name} account is out of credit or at a spend limit, so chat won't answer until you add credit or raise the limit. Then press Check again in Settings > AI & Models.",
+              { name: info.name },
+            )
           : tiered
             ? routeTitle(info, "chat", terms, view.blocked)
-            : `Chat goes straight to ${info.name} with your own key. It isn't zero data retention. Change it in Settings > AI & Models.`;
+            : say(
+                "Chat goes straight to {name} with your own key. It isn't zero data retention. Change it in Settings > AI & Models.",
+                { name: info.name },
+              );
   // The due tint is for a route to look at: a key that can't answer, or one on free terms.
   const token = broken || free ? "--st-due" : "--ink3";
   return (

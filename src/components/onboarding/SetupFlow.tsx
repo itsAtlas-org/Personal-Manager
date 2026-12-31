@@ -51,19 +51,21 @@ import { useMcpOffered } from "../../lib/mcpOffered";
 import { SettingsPendingProvider, useSettingsPending } from "../../lib/settingsPending";
 import { useMeetingsOn, useVoiceInputOn } from "../../lib/dictation/on";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import { LOOK_NAMES, accentName, useTheme } from "../../theme";
+import { LOOK_NAMES, MODE_WORDS, accentName, useTheme } from "../../theme";
 import { IcsFeedSubscription } from "../IcsFeedSubscription";
 import { ExampleFocus } from "../look/ExampleFocus";
 import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
 import type { SettingsTab } from "../settings/registry";
 import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
+import { appLanguage } from "../../kit/lib/words";
 import { AddStep } from "./AddStep";
 import { foundProjects } from "./foundProjects";
 import { HowMuchStep } from "./HowMuchStep";
 import { ProjectsStep } from "./ProjectsStep";
 import { SettingsStep } from "./SettingsStep";
 import { SetupProgress } from "./SetupProgress";
+import { suggestedSearch } from "./suggestedSearch";
 import {
   chaptersOf,
   LEVEL_NAMES,
@@ -76,10 +78,11 @@ import {
   type OwnStep,
 } from "./setupScreens";
 import { SignInGuide } from "./SignInGuide";
-import { SERVICES, SINGLES, type Service } from "./signInSteps";
+import { isWhole, linkedName, SERVICES, SINGLES, type Service } from "./signInSteps";
 import { ThinkStep, type Thinker } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 export interface SetupFlowProps {
   /** Leave setup: PM opens on Focus (first run), or goes back to what was behind it (`again`). */
@@ -89,7 +92,12 @@ export interface SetupFlowProps {
   again?: boolean;
 }
 
-const MODE_NAMES = { light: "Light", dark: "Dark", system: "Computer", auto: "Sunrise" } as const;
+const MODE_NAMES = {
+  light: say("Light"),
+  dark: say("Dark"),
+  system: say("Computer"),
+  auto: say("Sunrise"),
+} as const;
 
 export function SetupFlow(props: SetupFlowProps) {
   return (
@@ -176,7 +184,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       try {
         const lo = await languageOptions();
         setLangOpts(lo);
-        setEmbedderId(lo.selected);
+        setEmbedderId(suggestedSearch(lo, appLanguage()));
       } catch {
         /* the question simply isn't shown */
       }
@@ -373,8 +381,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const ready = again || choice === "none" || (choice === "cloud" ? cloudReady : localReady);
   const waitingFor =
     choice === "cloud"
-      ? "To continue, add a key that covers chat and background work, or choose another option."
-      : "Connect a server and pick a model to continue, or choose another option.";
+      ? say(
+          "To continue, add a key that covers chat and background work, or choose another option.",
+        )
+      : say("Connect a server and pick a model to continue, or choose another option.");
 
   /** The key, and who answers. Asked again it writes only what changed. */
   async function writeThinking(who = choice) {
@@ -444,20 +454,24 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   }
 
   const title: Record<OwnStep, string> = {
-    much: again ? "How much do you want to go through?" : "How much do you want to set up?",
-    look: "How should PM look?",
+    much: again
+      ? say("How much do you want to go through?")
+      : say("How much do you want to set up?"),
+    look: say("How should PM look?"),
     add:
       linking === null
-        ? "What should PM look after?"
+        ? say("What should PM look after?")
         : linking === "link"
-          ? "Add a calendar link"
+          ? say("Add a calendar link")
           : signIns.state.linked[linking].length > 0
-            ? `${SERVICES[linking].name.replace("Everything from ", "")} is linked`
-            : `Link ${SERVICES[linking].name.replace(/^Everything/, "everything")}`,
-    projects: found > 0 ? "What PM has found" : "Your projects",
-    think: "Who should do the thinking?",
-    vault: joinedVault ? "What is yours alone here?" : "How should PM keep your files?",
-    done: again ? "That's everything" : "You're set",
+            ? say("{service} is linked", { service: linkedName(linking) })
+            : isWhole(linking)
+              ? say("Link everything from {company}", { company: linkedName(linking) })
+              : say("Link {service}", { service: linkedName(linking) }),
+    projects: found > 0 ? say("What PM has found") : say("Your projects"),
+    think: say("Who should do the thinking?"),
+    vault: joinedVault ? say("What is yours alone here?") : say("How should PM keep your files?"),
+    done: again ? say("That's everything") : say("You're set"),
   };
 
   const linkedNames = SINGLES.filter((s) => signIns.state.linked[s].length > 0).map(
@@ -478,78 +492,89 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       : null;
 
   const vaultWords = joinedVault
-    ? "The shared vault"
-    : [
-        filesEncrypted === null
-          ? null
-          : encryptFiles
-            ? "Files encrypted"
-            : "Files not encrypted by PM",
-        langOpts && `${langOpts.options.find((o) => o.id === embedderId)?.label ?? ""} search`,
-      ]
-        .filter(Boolean)
-        .join(", ") || "Database encrypted";
-  const say =
+    ? say("The shared vault")
+    : sayCommas(
+        [
+          filesEncrypted === null
+            ? null
+            : encryptFiles
+              ? say("Files encrypted")
+              : say("Files not encrypted by PM"),
+          langOpts &&
+            say("{x} search", {
+              x: langOpts.options.find((o) => o.id === embedderId)?.label ?? "",
+            }),
+        ].filter(Boolean),
+      ) || say("Database encrypted");
+  const saying =
     step === "much"
       ? again
-        ? "Your vault and your saved settings stay as they are until you change one."
-        : "PM is a private assistant: your documents, notes and chats are kept on this device. Everything can be changed later in Settings."
+        ? say("Your vault and your saved settings stay as they are until you change one.")
+        : say(
+            "PM is a private assistant: your documents, notes and chats are kept on this device. Everything can be changed later in Settings.",
+          )
       : step === "look"
-        ? "A choice here applies at once."
+        ? say("A choice here applies at once.")
         : screen?.say;
 
   const recap: { step: OwnStep; name: string; value: string }[] = [
-    { step: "much", name: "Setup", value: `${LEVEL_NAMES[level]}, ${steps.length} steps` },
+    {
+      step: "much",
+      name: say("Setup"),
+      value: say("{level}, {n} steps", { level: LEVEL_NAMES[level], n: steps.length }),
+    },
     {
       step: "look",
-      name: "Look",
-      value: `${LOOK_NAMES[system].name}, ${accentName(accent)}, ${MODE_NAMES[modePref]}`,
+      name: say("Look"),
+      value: sayCommas([LOOK_NAMES[system].name, accentName(accent), MODE_NAMES[modePref]]),
     },
     {
       step: "add",
-      name: "Your things",
+      name: say("Your things"),
       value:
-        [
-          ...linkedNames,
-          pending.length + folders.length > 0 &&
-            `${pending.length + folders.length} ${pending.length + folders.length === 1 ? "folder" : "folders"}`,
-          feeds.length > 0 && `${feeds.length} calendar ${feeds.length === 1 ? "link" : "links"}`,
-        ]
-          .filter(Boolean)
-          .join(", ") || "Nothing yet. Settings → Connectors, any time.",
+        sayCommas(
+          [
+            ...linkedNames,
+            pending.length + folders.length > 0 &&
+              sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
+            feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
+          ].filter(Boolean),
+        ) || say("Nothing yet. Settings → Connectors, any time."),
     },
     ...(steps.includes("projects")
       ? [
           {
             step: "projects" as const,
-            name: "Projects",
-            value: found > 0 ? `${found} found` : "None yet",
+            name: say("Projects"),
+            value: found > 0 ? say("{found} found", { found }) : say("None yet"),
           },
         ]
       : []),
     {
       step: "think",
-      name: "Thinking",
+      name: say("Thinking"),
       value: again
-        ? [
-            // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
-            keyAlreadySet ? "OpenRouter key saved" : status?.has_cloud_key && "a cloud model",
-            status?.local_configured && "a model on this computer",
-          ]
-            .filter(Boolean)
-            .join(", ") || "Unchanged"
+        ? sayCommas(
+            [
+              // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+              keyAlreadySet
+                ? say("OpenRouter key saved")
+                : status?.has_cloud_key && say("a cloud model"),
+              status?.local_configured && say("a model on this computer"),
+            ].filter(Boolean),
+          ) || say("Unchanged")
         : choice === "none"
-          ? "Nobody yet. Settings → AI & Models, any time."
+          ? say("Nobody yet. Settings → AI & Models, any time.")
           : choice === "local"
-            ? "A model on this computer"
-            : "A cloud model",
+            ? say("A model on this computer")
+            : say("A cloud model"),
     },
     ...(again
       ? []
       : [
           {
             step: "vault" as const,
-            name: "Your vault",
+            name: say("Your vault"),
             value: vaultWords,
           },
         ]),
@@ -569,24 +594,26 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-head text-sm font-semibold text-ink">
-                {again ? "Run setup again" : "Welcome to PM"}
+                {again ? say("Run setup again") : say("Welcome to PM")}
               </span>
               <span
-                title="PM is in alpha — under active development; expect rough edges and changes between updates."
+                title={say(
+                  "PM is in alpha — under active development; expect rough edges and changes between updates.",
+                )}
                 className="pm-badge rounded-[var(--radius-sm)] border border-ink4 px-1.5 text-xs text-ink3"
               >
-                Alpha
+                {say("Alpha")}
               </span>
             </div>
             <div className="flex items-center gap-3">
               {at >= 0 && (
                 <span className="font-num text-xs text-ink3">
-                  Step {at + 1} of {steps.length}
+                  {say("Step {x} of {n}", { x: at + 1, n: steps.length })}
                 </span>
               )}
               {again && (
                 <Button variant="tertiary" size="sm" onClick={() => void leave(onDone)}>
-                  Close setup
+                  {say("Close setup")}
                 </Button>
               )}
             </div>
@@ -607,7 +634,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
           <div ref={heading} tabIndex={-1}>
             <h1 className="pm-h1">{screen ? screen.title : title[step as OwnStep]}</h1>
           </div>
-          {say && <p className="mt-2 text-sm text-ink3">{say}</p>}
+          {saying && <p className="mt-2 text-sm text-ink3">{saying}</p>}
 
           <div className={words ? "mt-5 max-w-3xl" : "mt-5"}>
             {step === "much" && (
@@ -639,7 +666,11 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 </div>
                 <figure className="min-w-0">
                   <ExampleFocus
-                    label={`An example Focus page in ${LOOK_NAMES[system].name}, ${accentName(accent)}, ${mode}`}
+                    label={say("An example Focus page in {name}, {accent}, {mode}", {
+                      name: LOOK_NAMES[system].name,
+                      accent: accentName(accent),
+                      mode: MODE_WORDS[mode],
+                    })}
                   />
                   <figcaption className="mt-3 flex flex-wrap items-baseline gap-x-2 px-1">
                     <span className="font-head font-semibold text-ink">
@@ -701,8 +732,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
             )}
             {step === "vault" && vaultWritten && !joinedVault && (
               <p className="text-sm text-ink2">
-                {vaultWords}. It is set, and PM has begun to read. To change it, open Settings →
-                Data &amp; Security, or Settings → Search for the language, after setup.
+                {say(
+                  "{vaultWords}. It is set, and PM has begun to read. To change it, open Settings → Data & Security, or Settings → Search for the language, after setup.",
+                  { vaultWords },
+                )}
               </p>
             )}
             {step === "vault" && (!vaultWritten || joinedVault) && (
@@ -726,11 +759,15 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                       <Button
                         variant="tertiary"
                         size="sm"
-                        aria-label={`${r.step === "projects" ? "See" : "Change"} ${r.name.toLowerCase()}`}
+                        aria-label={
+                          r.step === "projects"
+                            ? say("See {name}", { name: r.name.toLowerCase() })
+                            : say("Change {name}", { name: r.name.toLowerCase() })
+                        }
                         onClick={() => move(r.step)}
                         disabled={saving}
                       >
-                        {r.step === "projects" ? "See" : "Change"}
+                        {r.step === "projects" ? say("See") : say("Change")}
                       </Button>
                     </dd>
                   </div>
@@ -758,7 +795,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               }
               onClick={() => openLinking(null)}
             >
-              Back to the list
+              {say("Back to the list")}
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
@@ -768,7 +805,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                   onClick={() => move(steps[at - 1] ?? "much")}
                   disabled={saving}
                 >
-                  Back
+                  {say("Back")}
                 </Button>
               )}
               {step === "done" ? (
@@ -778,7 +815,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                   onClick={() => void finish()}
                   disabled={saving || !ready}
                 >
-                  {saving ? "Saving…" : again ? "Done" : "Open PM"}
+                  {saving ? say("Saving…") : again ? say("Done") : say("Open PM")}
                 </Button>
               ) : (
                 <Button
@@ -787,17 +824,17 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                   onClick={() => move(steps[at + 1])}
                   disabled={saving || (step === "think" && !ready)}
                 >
-                  {saving ? "Saving…" : "Continue"}
+                  {saving ? say("Saving…") : say("Continue")}
                 </Button>
               )}
               {step === "add" && !again && nothingAdded && (
                 <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
-                  Skip for now
+                  {say("Skip for now")}
                 </Button>
               )}
               {screen && written && (
                 <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
-                  Skip the rest
+                  {say("Skip the rest")}
                 </Button>
               )}
               {step === "think" && !again && (
@@ -808,7 +845,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                     void leave(() => go(steps[at + 1]), "none");
                   }}
                 >
-                  Set up AI later
+                  {say("Set up AI later")}
                 </Button>
               )}
               {(step === "think" || step === "done") && !ready && (

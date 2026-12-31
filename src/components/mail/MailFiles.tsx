@@ -9,6 +9,7 @@ import { formatBytes } from "../../lib/format";
 import { saveMailFile } from "../../lib/ipc";
 import type { MailFile } from "../../lib/types";
 import { Button, Callout } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function MailFiles({ mail, files }: { mail: number; files: readonly MailFile[] }) {
   const [saving, setSaving] = useState<number | null>(null);
@@ -30,11 +31,11 @@ export function MailFiles({ mail, files }: { mail: number; files: readonly MailF
 
   return (
     <section
-      aria-label="Attached files"
+      aria-label={say("Attached files")}
       className="flex flex-col items-start gap-1.5"
       data-help="mail-files"
     >
-      <h3 className="text-xs font-semibold text-ink3">Attached files</h3>
+      <h3 className="text-xs font-semibold text-ink3">{say("Attached files")}</h3>
       {problem !== null && <Callout as="p">{problem}</Callout>}
       <ul className="m-0 flex max-w-full list-none flex-col gap-1 p-0 text-sm text-ink2">
         {files.map((f, i) => (
@@ -44,14 +45,18 @@ export function MailFiles({ mail, files }: { mail: number; files: readonly MailF
             </span>
             <Button
               size="xs"
-              aria-label={`Save ${f.name}`}
+              aria-label={say("Save {name}", { name: f.name })}
               disabled={saving !== null}
               onClick={() => void save(i)}
             >
-              {saving === i ? "Saving\u2026" : "Save"}
+              {saving === i ? say("Saving…") : say("Save")}
             </Button>
             <span aria-live="polite" className="break-all text-xs text-ink3">
-              {saved[i] !== undefined && (saved[i] === f.name ? "Saved" : `Saved as ${saved[i]}`)}
+              {saved[i] !== undefined
+                ? saved[i] === f.name
+                  ? say("Saved")
+                  : say("Saved as {i}", { i: saved[i] })
+                : ""}
             </span>
           </li>
         ))}

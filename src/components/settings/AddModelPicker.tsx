@@ -23,6 +23,7 @@ import type {
 } from "../../lib/types";
 import { ModelPicker } from "../ModelPicker";
 import { Button, Dialog } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /**
  * "Add a model": a real dialog, with focus held inside it and handed back to the button that opened
@@ -83,9 +84,9 @@ export function AddModelPicker({
       open={open}
       onClose={onClose}
       chrome="bar"
-      title={`Add a model to ${roleName(role)}`}
-      subtitle="It goes at the end of the list. You can move it afterwards."
-      closeLabel="Cancel"
+      title={say("Add a model to {role}", { role: roleName(role) })}
+      subtitle={say("It goes at the end of the list. You can move it afterwards.")}
+      closeLabel={say("Cancel")}
       widthClassName="max-w-2xl"
     >
       <div className="space-y-5">
@@ -102,8 +103,8 @@ export function AddModelPicker({
               s.provider === "openrouter" ? (
                 <ModelPicker
                   value=""
-                  triggerLabel="Choose an OpenRouter model…"
-                  ariaLabel="Choose an OpenRouter model"
+                  triggerLabel={say("Choose an OpenRouter model…")}
+                  ariaLabel={say("Choose an OpenRouter model")}
                   disabledIds={entries
                     .filter((e) => e.provider === "openrouter")
                     .map((e) => e.model)}
@@ -207,12 +208,16 @@ function DirectChoices({
                       selectable: the key's list may be out of date, and a retiring model still
                       answers until its day. */}
                   {m.unlisted && (
-                    <span className="block text-xs text-ink3">Not in your key&apos;s list</span>
+                    <span className="block text-xs text-ink3">{say("Not in your key's list")}</span>
                   )}
                   {m.retires && (
-                    <span className="block text-xs text-st-due">Retires {m.retires}</span>
+                    <span className="block text-xs text-st-due">
+                      {say("Retires {retires}", { retires: m.retires })}
+                    </span>
                   )}
-                  {taken && <span className="block text-xs text-ink3">Already in your list</span>}
+                  {taken && (
+                    <span className="block text-xs text-ink3">{say("Already in your list")}</span>
+                  )}
                 </span>
               </Button>
             </li>
@@ -253,14 +258,14 @@ function LocalChoice({
               : model
             : elsewhere
               ? LOCAL_ELSEWHERE_NAME
-              : "This computer"}
+              : say("This computer")}
         </span>
         <span className="block text-xs text-ink3">
           {inOllamaCloud(model)
-            ? `Through Local AI. ${CLOUD_READS}`
-            : "Your own model, through Local AI."}
+            ? say("Through Local AI. {cloudreads}", { cloudreads: CLOUD_READS })
+            : say("Your own model, through Local AI.")}
         </span>
-        {already && <span className="block text-xs text-ink3">Already in your list</span>}
+        {already && <span className="block text-xs text-ink3">{say("Already in your list")}</span>}
       </span>
     </Button>
   );

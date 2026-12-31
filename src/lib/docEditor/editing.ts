@@ -69,6 +69,7 @@ import {
   shiftTabInTable,
   tabInTable,
 } from "./tables";
+import { say } from "../../kit/lib/words";
 
 export type FormatKey =
   | "undo"
@@ -939,7 +940,7 @@ const placeholder = new Plugin({
       return DecorationSet.create(doc, [
         Decoration.node(0, only.nodeSize, {
           class: "pm-doc-empty",
-          "data-placeholder": "Start writing…",
+          "data-placeholder": say("Start writing…"),
         }),
       ]);
     },

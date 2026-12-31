@@ -32,6 +32,7 @@ import {
   tidyProjectName,
   type TaskPage,
 } from "../lib/pm";
+import { say } from "../../../../src/kit/lib/words";
 
 type Listed = Awaited<ReturnType<TaskData["list"]>>;
 
@@ -66,7 +67,7 @@ async function listAll(project: string | null): Promise<Listed> {
     if (got.next === after) break;
     after = got.next;
   }
-  throw new Error("PM's task list never ended.");
+  throw new Error(say("PM's task list never ended."));
 }
 
 /** The task data a frame gives its lists. One object per page, built once: a new one would make every

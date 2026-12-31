@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from "react";
 import { onSettingSaved } from "../../lib/settingsSaved";
+import { say, sayCommas } from "../../kit/lib/words";
 
 /** How long the acknowledgement stays up. Long enough to notice out of the corner of an eye after
  *  looking away from the footer to the control you just changed, short enough that it is clearly
@@ -43,8 +44,8 @@ export function SavedTick({ pendingLabels }: Props) {
   if (pendingLabels.length > 0) {
     return (
       <p className="min-w-0 text-xs text-ink3">
-        Saves when you leave the field:{" "}
-        <span className="text-ink2">{pendingLabels.join(", ")}</span>
+        {say("Saves when you leave the field:")}{" "}
+        <span className="text-ink2">{sayCommas(pendingLabels)}</span>
       </p>
     );
   }
@@ -55,9 +56,9 @@ export function SavedTick({ pendingLabels }: Props) {
   return (
     <p className="min-w-0 text-xs text-ink4" role="status" aria-live="polite">
       {flashedAt !== null ? (
-        <span className="text-accent-text">Changes saved ✓</span>
+        <span className="text-accent-text">{say("Changes saved ✓")}</span>
       ) : (
-        "Changes are saved as you make them."
+        say("Changes are saved as you make them.")
       )}
     </p>
   );

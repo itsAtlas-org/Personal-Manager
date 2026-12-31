@@ -2,7 +2,7 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places and booking references, on PM's Calendar, and where you have been each year, also from your Google Photos and Timeline.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "apiVersion": {
     "min": "1.6",
     "target": "1.6"

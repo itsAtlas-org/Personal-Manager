@@ -24,6 +24,27 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.386.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail: a mail made of broken HTML can no longer keep PM busy for minutes.",
+    ],
+  },
+  {
+    version: "3.385.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The day plan, the briefing and chat titles are written in the language you use PM in.",
+    ],
+  },
+  {
+    version: "3.384.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM speaks German, Hindi and Simplified Chinese: choose it in the setup or in Settings, General.",
+    ],
+  },
+  {
     version: "3.383.0-alpha",
     date: "2026-12-31",
     highlights: [

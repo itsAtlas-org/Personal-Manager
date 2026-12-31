@@ -28,6 +28,7 @@ import {
   type MapStatus,
   type PlaceKey,
 } from "./pm";
+import { say } from "../../../../src/kit/lib/words";
 
 /** How long the map must rest before its place is stored. */
 export const VIEW_SAVE_MS = 800;
@@ -149,7 +150,7 @@ const isSameView = (a: View, b: View): boolean =>
   a.lng === b.lng && a.lat === b.lat && a.zoom === b.zoom && a.bearing === b.bearing;
 
 const pmError = (error: unknown): PmError =>
-  error instanceof PmError ? error : new PmError("PM didn't answer.");
+  error instanceof PmError ? error : new PmError(say("PM didn't answer."));
 
 export class MapStore {
   readonly desk: TileDesk;

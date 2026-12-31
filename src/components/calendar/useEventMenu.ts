@@ -47,6 +47,7 @@ import type {
 import type { PopoverEditing } from "./parts/CalendarEventPopover";
 import { sourceLabel } from "./parts/sourceLabel";
 import { statusItems } from "../../kit/tasks/taskMenu";
+import { say } from "../../kit/lib/words";
 
 /** What the menu reads from the Calendar, so it asks for nothing the view doesn't already hold. */
 export interface EventMenuDeps {
@@ -89,8 +90,8 @@ export function eventMenu(
   // keeps to that one way back. The keyboard has no mousedown to close the box first.
   if (deps.quickOpen) {
     return {
-      label: `Event ${ev.summary}`,
-      items: [{ label: "Open details", onSelect: () => deps.openDetails(ev, anchor()) }],
+      label: say("Event {summary}", { summary: ev.summary }),
+      items: [{ label: say("Open details"), onSelect: () => deps.openDetails(ev, anchor()) }],
     };
   }
   if (isMilestoneEvent(ev)) {
@@ -99,8 +100,13 @@ export function eventMenu(
     if (!m || !deps.onOpenProject) return null;
     const open = deps.onOpenProject;
     return {
-      label: `Milestone ${ev.summary}`,
-      items: [{ label: `Open project ${m.project_name}`, onSelect: () => open(m.project_name) }],
+      label: say("Milestone {summary}", { summary: ev.summary }),
+      items: [
+        {
+          label: say("Open project {projectName}", { projectName: m.project_name }),
+          onSelect: () => open(m.project_name),
+        },
+      ],
     };
   }
   if (isModEvent(ev)) {
@@ -109,8 +115,10 @@ export function eventMenu(
     if (!to || !open) return null;
     return {
       // Another mod's entry ends with its mod's name already.
-      label: isPinboardEvent(ev) ? `${to.label} entry ${ev.summary}` : `Entry ${ev.summary}`,
-      items: [{ label: `Open in ${to.tab}`, onSelect: () => open(to.view) }],
+      label: isPinboardEvent(ev)
+        ? say("{label} entry {summary}", { label: to.label, summary: ev.summary })
+        : say("Entry {summary}", { summary: ev.summary }),
+      items: [{ label: say("Open in {tab}", { tab: to.tab }), onSelect: () => open(to.view) }],
     };
   }
   if (isTaskEvent(ev)) {
@@ -120,14 +128,14 @@ export function eventMenu(
     const project = t.project_name;
     const open = deps.onOpenProject;
     return {
-      label: `Task ${t.title}`,
+      label: say("Task {title}", { title: t.title }),
       items: [
-        { label: "Edit task…", onSelect: () => deps.editTask(t) },
+        { label: say("Edit task…"), onSelect: () => deps.editTask(t) },
         ...statusItems(t.status, (next) => deps.setTaskStatus(t, next)),
         ...(project && open
           ? [
               { kind: "separator" as const },
-              { label: `Open project ${project}`, onSelect: () => open(project) },
+              { label: say("Open project {project}", { project }), onSelect: () => open(project) },
             ]
           : []),
       ],
@@ -147,47 +155,60 @@ export function eventMenu(
   const link = ev.html_link;
   const call = ev.conference_url;
   return {
-    label: `Event ${drawnTitle(ev)}`,
+    label: say("Event {ev}", { ev: drawnTitle(ev) }),
     // Joined by `tidy`: a group the event doesn't offer leaves no empty gap between separators.
     items: tidy([
-      { label: "Open details", onSelect: () => deps.openDetails(ev, anchor()) },
-      ...(ed.canEdit ? [{ label: "Edit…", onSelect: ed.onEdit }] : []),
-      ...(ed.canDuplicate ? [{ label: "Duplicate", onSelect: ed.onDuplicate }] : []),
+      { label: say("Open details"), onSelect: () => deps.openDetails(ev, anchor()) },
+      ...(ed.canEdit ? [{ label: say("Edit…"), onSelect: ed.onEdit }] : []),
+      ...(ed.canDuplicate ? [{ label: say("Duplicate"), onSelect: ed.onDuplicate }] : []),
       ...(logMeeting && eventIsPast(ev, new Date())
-        ? [{ label: "Log who you met", onSelect: () => logMeeting(ev) }]
+        ? [{ label: say("Log who you met"), onSelect: () => logMeeting(ev) }]
         : []),
       // Without an iCal ID an event can't be linked, and its details say so.
       ...(pickProject && ev.uid?.trim()
-        ? [{ label: "Project…", onSelect: () => pickProject(ev, anchor()) }]
+        ? [{ label: say("Project…"), onSelect: () => pickProject(ev, anchor()) }]
         : []),
       ...(mark && mark.tab !== null && openMod
-        ? [{ label: `Open in ${mark.tab}`, onSelect: () => openMod(mark.source as ModView) }]
+        ? [
+            {
+              label: say("Open in {tab}", { tab: mark.tab }),
+              onSelect: () => openMod(mark.source as ModView),
+            },
+          ]
         : []),
       ...takersOf(ev, deps.addToMod, mark?.source).map(({ id, name }) => ({
-        label: `Add to ${name}`,
+        label: say("Add to {name}", { name }),
         onSelect: () => deps.addToMod?.add(id, ev),
       })),
       { kind: "separator" },
       ...(link
         ? [
             { label: sourceLabel(provider), onSelect: () => openLink(link) },
-            { label: "Copy event link", onSelect: () => copyViaHost(link, "Link copied") },
+            {
+              label: say("Copy event link"),
+              onSelect: () => copyViaHost(link, say("Link copied")),
+            },
           ]
         : []),
       ...(call
         ? [
-            { label: "Join the call", onSelect: () => openLink(call) },
-            { label: "Copy call link", onSelect: () => copyViaHost(call, "Link copied") },
+            { label: say("Join the call"), onSelect: () => openLink(call) },
+            { label: say("Copy call link"), onSelect: () => copyViaHost(call, say("Link copied")) },
           ]
         : []),
       ...(project && openProject
-        ? [{ label: `Open project ${project}`, onSelect: () => openProject(project) }]
+        ? [
+            {
+              label: say("Open project {project}", { project }),
+              onSelect: () => openProject(project),
+            },
+          ]
         : []),
       { kind: "separator" },
       ...(ed.canDelete
         ? [
             {
-              label: ed.removes ? "Remove…" : "Delete…",
+              label: ed.removes ? say("Remove…") : say("Delete…"),
               danger: true,
               onSelect: ed.onDelete,
             },

@@ -16,8 +16,9 @@ import { journeyName } from "../trips/calendar";
 import type { FoundTrip, JourneyDraft, TravelStore } from "../trips/types";
 import { Choice } from "./Choice";
 import { countText, dayText, daysText, endText } from "./words";
+import { say, sayWith } from "../../../../src/kit/lib/words";
 
-const FAILED = "That file couldn't be read. Choose it again.";
+const FAILED = say("That file couldn't be read. Choose it again.");
 
 interface Result {
   photos: number;
@@ -106,11 +107,11 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
     <Dialog
       open
       onClose={onClose}
-      title="Bring in your places from Google"
+      title={say("Bring in your places from Google")}
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           {stage.is === "found" ? (
             <Button
@@ -118,7 +119,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
               disabled={stage.result.seen.size === 0 && stage.result.found.flights.length === 0}
               onClick={() => keep(stage.result)}
             >
-              Keep them
+              {say("Keep them")}
             </Button>
           ) : (
             <Button
@@ -126,7 +127,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
               disabled={stage.is === "reading"}
               onClick={() => input.current?.click()}
             >
-              {stage.is === "reading" ? "Reading…" : "Choose the files"}
+              {stage.is === "reading" ? say("Reading…") : say("Choose the files")}
             </Button>
           )}
         </>
@@ -137,7 +138,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
         type="file"
         multiple
         accept=".zip,.json,.tgz"
-        aria-label="Files from Google"
+        aria-label={say("Files from Google")}
         className="hidden"
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
@@ -161,8 +162,11 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
         {stage.is === "reading" && (
           <p role="status">
             {stage.all === 0
-              ? "Opening the files…"
-              : `Read ${formatNumber(stage.done)} of ${formatNumber(stage.all)}. The pictures themselves aren't opened.`}
+              ? say("Opening the files…")
+              : say("Read {done} of {all}. The pictures themselves aren't opened.", {
+                  done: formatNumber(stage.done),
+                  all: formatNumber(stage.all),
+                })}
           </p>
         )}
         {stage.is === "found" && <Findings result={stage.result} without={without} onTick={tick} />}
@@ -175,19 +179,22 @@ function HowTo() {
   return (
     <>
       <p>
-        Travel reads when and where your photos were taken, and finds your trips in it. The files
-        are read on this computer, and nothing is sent anywhere.
+        {say(
+          "Travel reads when and where your photos were taken, and finds your trips in it. The files are read on this computer, and nothing is sent anywhere.",
+        )}
       </p>
       <ul className="list-disc space-y-2 pl-5">
         <li>
-          <strong className="font-semibold text-ink">Google Photos:</strong> at takeout.google.com,
-          choose only Google Photos, and .zip as the file type. Choose all the zip files here
-          together. They can stay zipped.
+          {sayWith(
+            "<b>Google Photos:</b> at takeout.google.com, choose only Google Photos, and .zip as the file type. Choose all the zip files here together. They can stay zipped.",
+            { b: (c) => <strong className="font-semibold text-ink">{c}</strong> },
+          )}
         </li>
         <li>
-          <strong className="font-semibold text-ink">Timeline:</strong> on an Android phone, open
-          Settings, Location, Location services, Timeline, and choose Export Timeline data. Copy
-          that file to this computer.
+          {sayWith(
+            "<b>Timeline:</b> on an Android phone, open Settings, Location, Location services, Timeline, and choose Export Timeline data. Copy that file to this computer.",
+            { b: (c) => <strong className="font-semibold text-ink">{c}</strong> },
+          )}
         </li>
       </ul>
     </>
@@ -197,16 +204,16 @@ function HowTo() {
 function Exactness({ exact, onChange }: { exact: boolean; onChange: (exact: boolean) => void }) {
   const name = useId();
   const options: [boolean, string, string][] = [
-    [false, "Only the town", "Lisbon, on 3 March."],
+    [false, say("Only the town"), say("Lisbon, on 3 March.")],
     [
       true,
-      "The exact spot",
-      "The place on the map as well, which can be your home, a doctor or a friend's address.",
+      say("The exact spot"),
+      say("The place on the map as well, which can be your home, a doctor or a friend's address."),
     ],
   ];
   return (
     <fieldset className="space-y-2">
-      <legend className="mb-1 text-xs font-medium text-ink2">What to remember</legend>
+      <legend className="mb-1 text-xs font-medium text-ink2">{say("What to remember")}</legend>
       {options.map(([value, label, about]) => (
         <Choice
           key={label}
@@ -234,20 +241,42 @@ function Findings({
   const towns = new Set([...seen.values()].flat().map((s) => `${s.country}:${s.town}`));
   if (seen.size === 0 && found.flights.length === 0) {
     return (
-      <p role="status">{`None of the ${countText(photos, "photo")} says where it was taken.`}</p>
+      <p role="status">
+        {say("None of the {photos} says where it was taken.", {
+          photos: countText(photos, "photo"),
+        })}
+      </p>
     );
   }
   return (
     <>
       <p role="status">
-        {`Found ${countText(seen.size, "day")} in ${countText(towns.size, "town")}${
-          photos > 0 ? `, from ${countText(photos, "photo")}` : ""
-        }.`}{" "}
-        {found.trips.length + found.flights.length === 0
-          ? "There is no trip in them that isn't in Travel already."
-          : "Untick what isn't right."}
+        {photos > 0
+          ? found.trips.length + found.flights.length === 0
+            ? say(
+                "Found {size} in {size2}, from {photos}. There is no trip in them that isn't in Travel already.",
+                {
+                  size: countText(seen.size, "day"),
+                  size2: countText(towns.size, "town"),
+                  photos: countText(photos, "photo"),
+                },
+              )
+            : say("Found {size} in {size2}, from {photos}. Untick what isn't right.", {
+                size: countText(seen.size, "day"),
+                size2: countText(towns.size, "town"),
+                photos: countText(photos, "photo"),
+              })
+          : found.trips.length + found.flights.length === 0
+            ? say(
+                "Found {size} in {size2}. There is no trip in them that isn't in Travel already.",
+                { size: countText(seen.size, "day"), size2: countText(towns.size, "town") },
+              )
+            : say("Found {size} in {size2}. Untick what isn't right.", {
+                size: countText(seen.size, "day"),
+                size2: countText(towns.size, "town"),
+              })}
       </p>
-      <Ticks title="Trips" of={found.trips} without={without} onTick={onTick}>
+      <Ticks title={say("Trips")} of={found.trips} without={without} onTick={onTick}>
         {(trip) => [
           named(trip),
           [
@@ -258,10 +287,19 @@ function Findings({
             .join(" · "),
         ]}
       </Ticks>
-      <Ticks title="Flights on their own" of={found.flights} without={without} onTick={onTick}>
+      <Ticks
+        title={say("Flights on their own")}
+        of={found.flights}
+        without={without}
+        onTick={onTick}
+      >
         {(flight) => [
           journeyName(flight),
-          `${dayText(flight.day)} · ${endText(flight.from)} to ${endText(flight.to)}`,
+          say("{day} · {from} to {to}", {
+            day: dayText(flight.day),
+            from: endText(flight.from),
+            to: endText(flight.to),
+          }),
         ]}
       </Ticks>
     </>

@@ -19,6 +19,7 @@ import { useState } from "react";
 import { deleteDocument, deleteUnreachableDocuments } from "../lib/ipc";
 import type { Document } from "../lib/types";
 import { Callout, ConfirmDialog } from "./ui";
+import { say, sayCount } from "../kit/lib/words";
 
 /** Which deletion this document gets.
  *
@@ -38,16 +39,24 @@ function kindOf(doc: Document): "chat" | "pointer" | "photo" | "vault" {
 function consequence(doc: Document): string {
   switch (kindOf(doc)) {
     case "chat":
-      return "This is a saved chat, so deleting it removes the conversation and its messages too — not just the transcript PM searches.";
+      return say(
+        "This is a saved chat, so deleting it removes the conversation and its messages too — not just the transcript PM searches.",
+      );
     case "pointer":
-      return "This file is indexed from a connected account or a watched folder, so only PM’s copy of the index is removed. The file itself is not touched, and PM may add it again as a new, unsorted file the next time it syncs that account or folder.";
+      return say(
+        "This file is indexed from a connected account or a watched folder, so only PM’s copy of the index is removed. The file itself is not touched, and PM may add it again as a new, unsorted file the next time it syncs that account or folder.",
+      );
     case "photo":
       // Two things live in the vault for a photo — the text PM read out of the image, and the image
       // itself when "keep a copy" was ticked. `Document` doesn't say which, so the wording covers
       // both without claiming either.
-      return "Everything PM keeps for this image goes: the text it read out of it, and the copy of the picture itself if you chose to keep one. The picture you imported from is left alone.";
+      return say(
+        "Everything PM keeps for this image goes: the text it read out of it, and the copy of the picture itself if you chose to keep one. The picture you imported from is left alone.",
+      );
     default:
-      return "PM’s copy in your vault is removed, and the file is gone from search. The file you imported from is left alone.";
+      return say(
+        "PM’s copy in your vault is removed, and the file is gone from search. The file you imported from is left alone.",
+      );
   }
 }
 
@@ -83,20 +92,23 @@ export function DeleteDocumentDialog({
       open
       danger
       busy={busy}
-      title={kindOf(doc) === "chat" ? "Delete this chat?" : "Delete this file?"}
-      confirmLabel="Delete"
+      title={kindOf(doc) === "chat" ? say("Delete this chat?") : say("Delete this file?")}
+      confirmLabel={say("Delete")}
       onConfirm={() => void run()}
       onClose={onClose}
     >
       <p className="truncate font-medium text-ink2" title={doc.title}>
         {doc.title}
       </p>
-      <p className="mt-2">{consequence(doc)} This can&rsquo;t be undone from inside PM.</p>
+      <p className="mt-2">
+        {say("{doc} This can’t be undone from inside PM.", { doc: consequence(doc) })}
+      </p>
       {/* Citations are a snapshot written when an answer is written, so past answers keep listing a
           deleted file. Saying so here means the reader's later message isn't a surprise. */}
       <p className="mt-2 text-xs text-ink3">
-        Answers that already cited it will keep listing it, and say it has been deleted when you
-        click through.
+        {say(
+          "Answers that already cited it will keep listing it, and say it has been deleted when you click through.",
+        )}
       </p>
       {error && (
         <Callout as="p" size="md" className="mt-3">
@@ -129,7 +141,7 @@ export function deadSources(docs: Document[]): {
   };
 }
 
-const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+const files = (n: number) => sayCount(n, "{n} file", "{n} files");
 
 /** Confirm deleting every unreachable / source-deleted document at once. The backend re-checks each
  *  id, so one a sync brought back while this was open is kept — which is why the done count can come
@@ -168,27 +180,38 @@ export function DeleteUnreachableDialog({
       open
       danger
       busy={busy}
-      title={`Delete ${files(dead.ids.length)} PM can’t reach?`}
-      confirmLabel="Delete all"
+      title={say("Delete {n} PM can’t reach?", { n: files(dead.ids.length) })}
+      confirmLabel={say("Delete all")}
       onConfirm={() => void run()}
       onClose={onClose}
     >
       <ul className="list-disc pl-5 text-ink2">
         {dead.unreachable > 0 && (
           <li>
-            {files(dead.unreachable)} whose folder or account can&rsquo;t be reached right now
+            {say("{unreachable} whose folder or account can’t be reached right now", {
+              unreachable: files(dead.unreachable),
+            })}
           </li>
         )}
-        {dead.missing > 0 && <li>{files(dead.missing)} deleted at the source</li>}
+        {dead.missing > 0 && (
+          <li>{say("{missing} deleted at the source", { missing: files(dead.missing) })}</li>
+        )}
       </ul>
       <p className="mt-2">
-        Only PM&rsquo;s index of them is removed — the files at the source aren&rsquo;t touched.
-        {dead.vaultCopies > 0 &&
-          ` PM’s own vault copy goes too for ${dead.vaultCopies === 1 ? "the one" : `the ${dead.vaultCopies}`} it keeps.`}{" "}
-        Their project, importance and tags are lost, and this can&rsquo;t be undone from inside PM.
+        {dead.vaultCopies > 0
+          ? sayCount(
+              dead.vaultCopies,
+              "Only PM’s index of them is removed — the files at the source aren’t touched. PM’s own vault copy goes too for the one it keeps. Their project, importance and tags are lost, and this can’t be undone from inside PM.",
+              "Only PM’s index of them is removed — the files at the source aren’t touched. PM’s own vault copy goes too for the {n} it keeps. Their project, importance and tags are lost, and this can’t be undone from inside PM.",
+            )
+          : say(
+              "Only PM’s index of them is removed — the files at the source aren’t touched. Their project, importance and tags are lost, and this can’t be undone from inside PM.",
+            )}
       </p>
       <p className="mt-2 text-xs text-ink3">
-        If a folder or account comes back later, its files are indexed again as new, unsorted files.
+        {say(
+          "If a folder or account comes back later, its files are indexed again as new, unsorted files.",
+        )}
       </p>
       {error && (
         <Callout as="p" size="md" className="mt-3">
@@ -212,11 +235,11 @@ export function DeleteDocumentButton({ onClick }: { onClick: () => void }) {
         onClick();
       }}
       data-help="documents-row-delete"
-      title="Delete this document"
-      aria-label="Delete this document"
+      title={say("Delete this document")}
+      aria-label={say("Delete this document")}
       className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-transparent transition-colors focus-visible:text-ink4 group-hover:text-ink4 hover:text-st-due"
     >
-      Delete
+      {say("Delete")}
     </button>
   );
 }

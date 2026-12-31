@@ -35,6 +35,20 @@ it("each code the page acts on is the Rust code of the same name", () => {
 
 it("knows a person's no by the sentence PM gives it", () => {
   expect(errorRs).toContain(`Self::new(Code::Declined, "${SAID_NO}")`);
+  // PM's page translates it before the mod hears it, and the mod compares it with its own translation.
+  const pms = import.meta.glob<Record<string, string>>("../../../../src/locales/*/errors.json", {
+    import: "default",
+    eager: true,
+  });
+  const own = import.meta.glob<Record<string, string>>("../locales/*.json", {
+    import: "default",
+    eager: true,
+  });
+  expect(Object.keys(own)).toHaveLength(Object.keys(pms).length);
+  for (const [file, words] of Object.entries(own)) {
+    const language = /([^/]+)\.json$/.exec(file)?.[1];
+    expect(words[SAID_NO]).toBe(pms[`../../../../src/locales/${language}/errors.json`][SAID_NO]);
+  }
 });
 
 describe("storage", () => {

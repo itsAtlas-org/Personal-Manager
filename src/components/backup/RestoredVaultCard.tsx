@@ -16,6 +16,7 @@ import { beforeLosingText } from "../../lib/docEditor/shown";
 import { formatDateTime } from "../../lib/format";
 import { switchToVault } from "../../lib/ipc";
 import { Button } from "../ui";
+import { say, sayCount, sayWith } from "../../kit/lib/words";
 
 export interface RestoredVaultCardProps {
   restored: RestoreSummary | null;
@@ -31,6 +32,14 @@ function needsReading(out: SwitchOutcome): boolean {
 /** The mods a restore lists. `pending` rows (before the switch) say only that the mod comes back if
  *  its files are here: a same-machine restore brings most back, so telling the user to install each
  *  one would be wrong for most of them. Settled rows (after it) say what happened, and what to do. */
+/** A mod that isn't back and has no note of its own. */
+const STANDING_WORDS: Record<Exclude<RestoredMod["standing"], "back" | "pending">, string> = {
+  paused: say("is paused"),
+  parked: say("is parked"),
+  installing: say("is installing"),
+  waiting: say("is waiting"),
+};
+
 function ModList({ mods }: { mods: RestoredMod[] }) {
   return (
     <ul className="mt-1 flex flex-col gap-0.5 text-xs text-ink3">
@@ -38,13 +47,16 @@ function ModList({ mods }: { mods: RestoredMod[] }) {
         <li key={m.id}>
           <span className="text-ink2">{m.name}</span>
           {m.standing === "back" ? (
-            <span className="text-ink4"> is back</span>
+            <span className="text-ink4"> {say("is back")}</span>
           ) : m.standing === "pending" ? (
-            <span className="text-ink4"> — comes back if its files are on this computer</span>
+            <span className="text-ink4">
+              {" "}
+              {say("— comes back if its files are on this computer")}
+            </span>
           ) : m.note ? (
             <span className="text-ink4"> — {m.note}</span>
           ) : (
-            <span className="text-ink4"> is {m.standing}</span>
+            <span className="text-ink4"> {STANDING_WORDS[m.standing]}</span>
           )}
         </li>
       ))}
@@ -88,7 +100,7 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
     const left = outcome.mods.filter((m) => m.standing !== "back");
     return (
       <div className="mt-3 max-w-md rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
-        <p className="text-sm text-ink2">Switched to the restored vault.</p>
+        <p className="text-sm text-ink2">{say("Switched to the restored vault.")}</p>
         {outcome.warnings.length > 0 && (
           <ul className="mt-1 flex flex-col gap-1 text-xs text-st-due">
             {outcome.warnings.map((w) => (
@@ -101,7 +113,7 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
         {left.length > 0 && (
           <div className="mt-2">
             <p className="text-xs text-ink4">
-              {left.length === 1 ? "One mod isn't" : `${left.length} mods aren't`} running yet:
+              {sayCount(left.length, "One mod isn't running yet:", "{n} mods aren't running yet:")}
             </p>
             <ModList mods={left} />
           </div>
@@ -111,7 +123,7 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
             variant="primary"
             onClick={() => beforeLosingText("restart", () => window.location.reload())}
           >
-            Continue
+            {say("Continue")}
           </Button>
         </div>
       </div>
@@ -120,15 +132,17 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
 
   return (
     <div className="mt-3 max-w-md rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
-      <p className="text-sm text-ink2">Restored a vault, ready to use.</p>
+      <p className="text-sm text-ink2">{say("Restored a vault, ready to use.")}</p>
       <p className="mt-1 text-xs text-ink4">
-        From a backup made {formatDateTime(restored.created_at)}. It&rsquo;s in a new folder; your
-        current vault is still active until you switch.
+        {say(
+          "From a backup made {createdAt}. It’s in a new folder; your current vault is still active until you switch.",
+          { createdAt: formatDateTime(restored.created_at) },
+        )}
       </p>
       {restored.key_mode === "passphrase" && (
         <fieldset className="mt-2 flex flex-col gap-1" disabled={switching}>
           <legend className="text-xs text-ink4">
-            This backup was passphrase-protected for sharing. On this device:
+            {say("This backup was passphrase-protected for sharing. On this device:")}
           </legend>
           <label className="flex cursor-pointer items-start gap-2 text-xs text-ink3">
             <input
@@ -139,9 +153,10 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
               onChange={() => setRestoreAsPrivate(true)}
             />
             <span>
-              <span className="text-ink2">Make it private to this device</span> — recommended; your
-              vault opens without a passphrase, and your notes become plain files. You can encrypt
-              them again in Settings → Data &amp; Security.
+              {sayWith(
+                "<span>Make it private to this device</span> — recommended; your vault opens without a passphrase, and your notes become plain files. You can encrypt them again in Settings → Data & Security.",
+                { span: (c) => <span className="text-ink2">{c}</span> },
+              )}
             </span>
           </label>
           <label className="flex cursor-pointer items-start gap-2 text-xs text-ink3">
@@ -153,8 +168,10 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
               onChange={() => setRestoreAsPrivate(false)}
             />
             <span>
-              <span className="text-ink2">Keep it passphrase-protected</span> — notes stay encrypted
-              at rest; you can share the vault again later.
+              {sayWith(
+                "<span>Keep it passphrase-protected</span> — notes stay encrypted at rest; you can share the vault again later.",
+                { span: (c) => <span className="text-ink2">{c}</span> },
+              )}
             </span>
           </label>
         </fieldset>
@@ -162,18 +179,20 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
       {restored.mods.length > 0 && (
         <div className="mt-2">
           <p className="text-xs text-ink4">
-            {restored.mods.length === 1
-              ? "This backup held one mod:"
-              : `This backup held ${restored.mods.length} mods:`}
+            {sayCount(
+              restored.mods.length,
+              "This backup held one mod:",
+              "This backup held {n} mods:",
+            )}
           </p>
           <ModList mods={restored.mods} />
           <p className="mt-1 text-xs text-ink4">
-            After you switch, PM says how to get back any that don&rsquo;t come back.
+            {say("After you switch, PM says how to get back any that don’t come back.")}
           </p>
         </div>
       )}
       <p className="mt-2 text-xs text-ink4">
-        Developer mode comes back off, and apps you had connected need connecting again.
+        {say("Developer mode comes back off, and apps you had connected need connecting again.")}
       </p>
       <div className="mt-2">
         <Button
@@ -181,7 +200,7 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
           onClick={() => beforeLosingText("restart", () => void doSwitch())}
           disabled={switching}
         >
-          {switching ? "Switching…" : "Switch to the restored vault"}
+          {switching ? say("Switching…") : say("Switch to the restored vault")}
         </Button>
       </div>
     </div>

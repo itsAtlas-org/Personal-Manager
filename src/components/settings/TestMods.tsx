@@ -28,6 +28,7 @@ import { useTestMods } from "../../lib/useTestMods";
 import { ConsentDialog } from "../mods/ConsentDialog";
 import { modText } from "../mods/modText";
 import { Button, Callout, SectionInfo } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** The busy/error key of one loaded folder's Reload or Unload. A `:` can't be in a mod id, so it never
  *  meets a mod's own key. */
@@ -51,7 +52,7 @@ export function TestMods() {
     try {
       picked = await open({ directory: true, multiple: false });
     } catch {
-      setPickError("PM couldn't open the folder picker.");
+      setPickError(say("PM couldn't open the folder picker."));
       return;
     }
     if (typeof picked === "string") void startFolderLoad(picked);
@@ -69,7 +70,7 @@ export function TestMods() {
   function reload(id: string) {
     clearModError(testKey(id));
     remember(id, null);
-    void runModAction(testKey(id), "Reloading", "PM couldn't reload it.", () =>
+    void runModAction(testKey(id), say("Reloading"), say("PM couldn't reload it."), () =>
       reloadTestMod(id),
     ).then((r) => {
       // The reason a reload didn't take is on the list's entry, so read it again either way.
@@ -78,8 +79,8 @@ export function TestMods() {
         remember(
           id,
           r.value.changed
-            ? `Reloaded: it is now version ${modText(r.value.version)}.`
-            : "Nothing had changed, so nothing restarted.",
+            ? say("Reloaded: it is now version {version}.", { version: modText(r.value.version) })
+            : say("Nothing had changed, so nothing restarted."),
         );
       }
     });
@@ -88,7 +89,7 @@ export function TestMods() {
   function unload(id: string) {
     clearModError(testKey(id));
     remember(id, null);
-    void runModAction(testKey(id), "Unloading", "PM couldn't unload it.", () =>
+    void runModAction(testKey(id), say("Unloading"), say("PM couldn't unload it."), () =>
       unloadTestMod(id),
     ).then((r) => {
       // Its tab placement and folds on this device go with it, as they do for an uninstall.
@@ -100,21 +101,31 @@ export function TestMods() {
   return (
     <>
       <p className="text-sm text-ink2">
-        Try a mod from an unpacked folder. PM reads the folder where it is and never copies or
-        changes it. A packed <code className="font-mono">.pmmod</code> file installs from the Mods
-        tab.
+        {sayWith(
+          "Try a mod from an unpacked folder. PM reads the folder where it is and never copies or changes it. A packed <code>.pmmod</code> file installs from the Mods tab.",
+          { code: (c) => <code className="font-mono">{c}</code> },
+        )}
       </p>
       <div>
         <Button variant="secondary" onClick={() => void choose()} disabled={reading !== null}>
-          {reading ? `${reading}…` : "Choose a folder…"}
+          {reading ? (
+            <>
+              {reading}
+              {"…"}
+            </>
+          ) : (
+            say("Choose a folder…")
+          )}
         </Button>
       </div>
       {folderError && <Callout size="md">{folderError}</Callout>}
 
       {problem && !tests && <Callout size="md">{problem}</Callout>}
-      {tests && tests.length === 0 && <p className="text-xs text-ink3">No test mods are loaded.</p>}
+      {tests && tests.length === 0 && (
+        <p className="text-xs text-ink3">{say("No test mods are loaded.")}</p>
+      )}
       {tests && tests.length > 0 && (
-        <ul aria-label="Test mods" className="space-y-2">
+        <ul aria-label={say("Test mods")} className="space-y-2">
           {tests.map((t) => {
             const row = rows.find((r) => r.id === t.id);
             const working = busy.get(testKey(t.id)) ?? null;
@@ -132,7 +143,7 @@ export function TestMods() {
                       {row ? modText(row.name) : id}{" "}
                       <span className="font-mono text-xs text-ink4">{id}</span>{" "}
                       <span className="rounded-full border border-border2 px-1.5 py-px text-xs text-ink2">
-                        Test
+                        {say("Test")}
                       </span>
                     </p>
                     {row && (
@@ -141,8 +152,8 @@ export function TestMods() {
                     <p className="break-all text-xs text-ink4">{modText(t.folder)}</p>
                     <p className="text-xs text-ink3">
                       {t.watching
-                        ? "Watching the folder: saving a file reloads the mod."
-                        : "Not watching the folder: press Reload after you save a change."}
+                        ? say("Watching the folder: saving a file reloads the mod.")
+                        : say("Not watching the folder: press Reload after you save a change.")}
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-2">
@@ -150,24 +161,26 @@ export function TestMods() {
                       variant="secondary"
                       onClick={() => reload(t.id)}
                       disabled={working !== null}
-                      aria-label={`Reload ${id}`}
+                      aria-label={say("Reload {id}", { id })}
                     >
-                      {working === "Reloading" ? "Reloading…" : "Reload"}
+                      {working === "Reloading" ? say("Reloading…") : say("Reload")}
                     </Button>
                     <Button
                       variant="secondary"
                       onClick={() => unload(t.id)}
                       disabled={working !== null}
-                      aria-label={`Unload ${id}`}
+                      aria-label={say("Unload {id}", { id })}
                     >
-                      {working === "Unloading" ? "Unloading…" : "Unload"}
+                      {working === "Unloading" ? say("Unloading…") : say("Unload")}
                     </Button>
                   </div>
                 </div>
                 {t.problem && (
                   <Callout tone="warning" size="sm" live={false}>
-                    The last reload didn&apos;t take, so the old version keeps running:{" "}
-                    {modText(t.problem)}
+                    {say(
+                      "The last reload didn't take, so the old version keeps running: {problem}",
+                      { problem: modText(t.problem) },
+                    )}
                   </Callout>
                 )}
                 {error && <Callout size="sm">{error}</Callout>}
@@ -178,17 +191,16 @@ export function TestMods() {
         </ul>
       )}
 
-      <SectionInfo title="How does a test mod work?">
+      <SectionInfo title={say("How does a test mod work?")}>
         <p>
-          A test mod is read from your folder and runs like any mod nobody has checked, so you
-          choose what it may do and type its id before it loads. It lasts until PM restarts or
-          developer mode goes off, and what it stores goes then too. It is left out of backups.
+          {say(
+            "A test mod is read from your folder and runs like any mod nobody has checked, so you choose what it may do and type its id before it loads. It lasts until PM restarts or developer mode goes off, and what it stores goes then too. It is left out of backups.",
+          )}
         </p>
         <p>
-          When PM is watching the folder, saving a file reloads the mod. A change that asks for more
-          than you allowed, or a different id, maker or repository, doesn&apos;t reload: the old
-          version keeps running and the reason shows here. Load the folder again to see the new
-          screen. Unload ends it now; your folder is never touched.
+          {say(
+            "When PM is watching the folder, saving a file reloads the mod. A change that asks for more than you allowed, or a different id, maker or repository, doesn't reload: the old version keeps running and the reason shows here. Load the folder again to see the new screen. Unload ends it now; your folder is never touched.",
+          )}
         </p>
       </SectionInfo>
 

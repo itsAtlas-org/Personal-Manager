@@ -76,6 +76,7 @@ import { RichDescription } from "./RichDescription";
 import { stopLinkAuxClick, useMailLink } from "./useMailLink";
 import { sourceLabel } from "./sourceLabel";
 import { repeatsText, whenText } from "./whenText";
+import { say, sayAs } from "../../../kit/lib/words";
 
 interface Props {
   event: CalendarEvent;
@@ -167,15 +168,15 @@ const MARGIN = 8;
 function showAsLabel(v: string): string {
   switch (v) {
     case "free":
-      return "Free";
+      return sayAs("not busy", "Free");
     case "tentative":
-      return "Tentative";
+      return say("Tentative");
     case "oof":
-      return "Out of office";
+      return say("Out of office");
     case "elsewhere":
-      return "Working elsewhere";
+      return say("Working elsewhere");
     default:
-      return "Busy";
+      return say("Busy");
   }
 }
 
@@ -183,14 +184,14 @@ function showAsLabel(v: string): string {
 function restOfDescription(provider: string | undefined): string {
   switch (provider) {
     case "google":
-      return "The rest is in Google Calendar.";
+      return say("The rest is in Google Calendar.");
     case "outlook":
     case "microsoft":
-      return "The rest is in Outlook.";
+      return say("The rest is in Outlook.");
     case "icloud":
-      return "The rest is in iCloud.";
+      return say("The rest is in iCloud.");
     default:
-      return "The rest is in the calendar it comes from.";
+      return say("The rest is in the calendar it comes from.");
   }
 }
 
@@ -535,7 +536,7 @@ export function CalendarEventPopover({
   // " · <project>", and the pinboard overlay falls back to "deadline" — but that is three unconnected
   // guarantees, one of them in Rust, with nothing pinning them. A fourth source (an ICS import, a new
   // overlay) inherits the naming rule for free by landing here instead.
-  const title = event.summary.trim() || "(no title)";
+  const title = event.summary.trim() || say("(no title)");
 
   // What the strip of actions holds; with none of them it isn't drawn.
   const openInProject = openable && onOpenProject ? () => onOpenProject(openable) : null;
@@ -585,26 +586,26 @@ export function CalendarEventPopover({
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ background: color }}
             />
-            <span className="truncate">{calendar?.name ?? "Calendar"}</span>
+            <span className="truncate">{calendar?.name ?? say("Calendar")}</span>
           </div>
         </div>
-        <IconButton label="Close" onClick={dismiss} className="shrink-0">
+        <IconButton label={say("Close")} onClick={dismiss} className="shrink-0">
           ×
         </IconButton>
       </div>
 
       {/* Body */}
       <div className="flex flex-col gap-2 overflow-y-auto px-3 py-3">
-        <Field label="When">
+        <Field label={say("When")}>
           <div>{whenText(event)}</div>
           {event.recurring && <div className="mt-0.5 text-ink3">{words ?? repeatsText(event)}</div>}
         </Field>
 
-        {event.show_as && <Field label="Shows as">{showAsLabel(event.show_as)}</Field>}
+        {event.show_as && <Field label={say("Shows as")}>{showAsLabel(event.show_as)}</Field>}
         {own && (
           // The colour the event was given in Google, by name: what carries it for anyone who can't
           // tell the fill's hue (the colour-blind axis doesn't recolour it).
-          <Field label="Colour">
+          <Field label={say("Colour")}>
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden
@@ -619,12 +620,12 @@ export function CalendarEventPopover({
           // The mod's own words, and no more than the views draw.
           <Field label={mark.label}>{mark.today ?? mark.title}</Field>
         )}
-        {event.location && <Field label="Where">{event.location}</Field>}
+        {event.location && <Field label={say("Where")}>{event.location}</Field>}
 
-        {event.organizer && <Field label="Organiser">{event.organizer}</Field>}
+        {event.organizer && <Field label={say("Organiser")}>{event.organizer}</Field>}
 
         {attendees.length > 0 && (
-          <Field label="Guests">
+          <Field label={say("Guests")}>
             <ul className="flex flex-col gap-0.5">
               {attendees.map((a, i) => {
                 const resp = responseLabel(a.response);
@@ -637,15 +638,17 @@ export function CalendarEventPopover({
                         <button
                           type="button"
                           className="text-accent-text underline underline-offset-2 hover:brightness-110"
-                          aria-label={`Open ${person.display_name}`}
+                          aria-label={say("Open {displayName}", {
+                            displayName: person.display_name,
+                          })}
                           onClick={() => void openGuest(person.id)}
                         >
                           {person.display_name}
                         </button>
                       ) : (
-                        (a.name ?? a.email ?? "(unknown)")
+                        (a.name ?? a.email ?? say("(unknown)"))
                       )}
-                      {a.optional ? " (optional)" : ""}
+                      {a.optional ? ` ${say("(optional)")}` : ""}
                     </span>
                     {resp ? <span className="shrink-0 text-ink3">— {resp}</span> : null}
                   </li>
@@ -658,18 +661,21 @@ export function CalendarEventPopover({
         {owedHere && !answeredHere && (
           // Under Guests, full width: the card has its own ticks, note and buttons.
           <section
-            aria-label="Who did you meet?"
+            aria-label={say("Who did you meet?")}
             data-help="people-meet"
             className="mt-1 flex flex-col gap-2 border-t border-border pt-2"
           >
-            <h3 className="font-num text-xs text-ink3">Who did you meet?</h3>
+            <h3 className="font-num text-xs text-ink3">{say("Who did you meet?")}</h3>
             <MeetCard
               meeting={owedHere}
               bare
               hideHeader
               onOpenPerson={onOpenPerson}
               onAnswered={(_, how) => {
-                setAnswered({ id: event.id, words: how === "logged" ? "Saved." : "Skipped." });
+                setAnswered({
+                  id: event.id,
+                  words: how === "logged" ? say("Saved.") : say("Skipped."),
+                });
                 // The card, with the button that held focus, is about to go: keep focus in the
                 // dialog rather than letting it fall to the page.
                 panelRef.current?.focus();
@@ -685,19 +691,19 @@ export function CalendarEventPopover({
         )}
 
         {event.conference_url && (
-          <Field label="Call">
+          <Field label={say("Call")}>
             <span className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => joinCall(event.conference_url!)}
                 className="truncate text-left text-accent-text hover:brightness-110"
               >
-                Join the call →
+                {say("Join the call →")}
               </button>
               {/* For joining from another browser, or sending the link on. */}
               <CopyLinkButton
                 url={event.conference_url}
-                to="the call"
+                to={say("the call")}
                 size="xs"
                 className="shrink-0"
               />
@@ -726,7 +732,7 @@ export function CalendarEventPopover({
         />
 
         {flags.length > 0 && (
-          <Field label="Flags">
+          <Field label={say("Flags")}>
             <ul className="flex flex-col gap-0.5">
               {flags.map((f) => (
                 <li key={f.id} className="truncate text-ink2">
@@ -764,10 +770,12 @@ export function CalendarEventPopover({
         {/* Everything-level provenance: status, visibility, recurrence UID, timestamps. */}
         {showPower && (
           <div className="mt-1 flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink3">
-            {event.status && <div>Status: {event.status}</div>}
-            {event.visibility && <div>Visibility: {event.visibility}</div>}
-            {event.uid && <div className="break-all">UID: {event.uid}</div>}
-            {event.updated && <div>Updated: {event.updated}</div>}
+            {event.status && <div>{say("Status: {status}", { status: event.status })}</div>}
+            {event.visibility && (
+              <div>{say("Visibility: {visibility}", { visibility: event.visibility })}</div>
+            )}
+            {event.uid && <div className="break-all">{say("UID: {uid}", { uid: event.uid })}</div>}
+            {event.updated && <div>{say("Updated: {updated}", { updated: event.updated })}</div>}
           </div>
         )}
       </div>
@@ -804,22 +812,22 @@ export function CalendarEventPopover({
               <Button variant="secondary" size="sm" onClick={() => openSource(event.html_link!)}>
                 {sourceLabel(calendar?.provider)}
               </Button>
-              <CopyLinkButton url={event.html_link} to="this event" />
+              <CopyLinkButton url={event.html_link} to={say("this event")} />
             </>
           )}
           {openInProject && (
             <Button variant="tertiary" size="sm" onClick={openInProject}>
-              Open in Project
+              {say("Open in Project")}
             </Button>
           )}
           {onOpenMod && mark && (
             <Button variant="tertiary" size="sm" onClick={onOpenMod}>
-              Open in {mark.tab}
+              {say("Open in {tab}", { tab: mark.tab })}
             </Button>
           )}
           {addTo?.map(({ name, onAdd }) => (
             <Button key={name} variant="tertiary" size="sm" onClick={onAdd}>
-              Add to {name}
+              {say("Add to {name}", { name })}
             </Button>
           ))}
           {logMeeting && (
@@ -833,7 +841,7 @@ export function CalendarEventPopover({
                 logMeeting();
               }}
             >
-              Log who you met
+              {say("Log who you met")}
             </Button>
           )}
           {/* Duplicate first of the event's own actions, taking the row's push to the right from
@@ -849,7 +857,7 @@ export function CalendarEventPopover({
                 editing.onDuplicate();
               }}
             >
-              Duplicate
+              {say("Duplicate")}
             </Button>
           )}
           {editing?.canEdit && (
@@ -863,7 +871,7 @@ export function CalendarEventPopover({
                 editing.onEdit();
               }}
             >
-              Edit
+              {say("Edit")}
             </Button>
           )}
           {editing?.canDelete && (
@@ -878,7 +886,7 @@ export function CalendarEventPopover({
                 editing.onDelete();
               }}
             >
-              {editing.removes ? "Remove" : "Delete"}
+              {editing.removes ? say("Remove") : say("Delete")}
             </Button>
           )}
         </div>

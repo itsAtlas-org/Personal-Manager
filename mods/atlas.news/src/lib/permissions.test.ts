@@ -17,7 +17,7 @@ const modsTab = (file: string): string =>
 it("names each permission as PM's Mods tab does", () => {
   const words = modsTab("permissionWords.ts");
   for (const [id, text] of Object.entries(PERMISSION))
-    expect(words).toContain(`  ${id}: "${text}"`);
+    expect(words).toContain(`  ${id}: say("${text}")`);
 });
 
 it("sends the person to the place in the Mods tab where it is allowed", () => {
@@ -27,12 +27,14 @@ it("sends the person to the place in the Mods tab where it is allowed", () => {
     );
   }
   const modRow = modsTab("ModRow.tsx");
-  expect(modRow).toMatch(/\bDetails <VisuallyHidden>of \{name\}/);
-  expect(modRow).toMatch(/\bWhat it can do <VisuallyHidden>for \{name\}/);
+  expect(modRow).toMatch(/\{say\("Details"\)\} <VisuallyHidden>\{say\("of \{name\}"/);
+  expect(modRow).toMatch(
+    /\{say\("What it can do"\)\}\{" "\}\s*<VisuallyHidden>\{say\("for \{name\}"/,
+  );
   // "just below that"
-  expect(modRow.indexOf("<ModAiLimit")).toBeGreaterThan(modRow.indexOf("What it can do <"));
+  expect(modRow.indexOf("<ModAiLimit")).toBeGreaterThan(modRow.indexOf('say("What it can do")'));
   expect(AI_OFF).toContain("monthly AI limit");
-  expect(modsTab("ModAiLimit.tsx")).toContain('label="Monthly AI limit');
+  expect(modsTab("ModAiLimit.tsx")).toContain('label={say("Monthly AI limit');
 });
 
 it("goes by PM's code and not by its sentence", () => {

@@ -2,7 +2,7 @@
   "id": "atlas.quotes",
   "name": "Daily quote",
   "description": "One of your own quotes a day at the top of Focus. Add them by hand or paste a list.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": { "min": "1.5", "target": "1.5" },
   "publisher": {
     "tier": "first",

@@ -7,6 +7,7 @@
 // anything does.
 
 import type { MenuItem } from "../kit/lib/contextMenu";
+import { say } from "../kit/lib/words";
 
 export interface LabelMenuHandlers {
   newSublabel: () => void;
@@ -24,16 +25,16 @@ export interface LabelMenuState {
   canMove: boolean;
 }
 
-export const INHERIT_WORDS = "People added to a label under this one are added here too";
+export const INHERIT_WORDS = say("People added to a label under this one are added here too");
 
 export function labelMenuItems(s: LabelMenuState, h: LabelMenuHandlers): MenuItem[] {
   return [
-    { label: "New sublabel…", onSelect: h.newSublabel },
-    { label: "Rename…", onSelect: h.rename },
-    { label: "Put under…", disabled: !s.canMove, onSelect: h.putUnder },
+    { label: say("New sublabel…"), onSelect: h.newSublabel },
+    { label: say("Rename…"), onSelect: h.rename },
+    { label: say("Put under…"), disabled: !s.canMove, onSelect: h.putUnder },
     { kind: "separator" },
     { label: INHERIT_WORDS, checked: s.inherit, onSelect: () => h.setInherit(!s.inherit) },
     { kind: "separator" },
-    { label: "Delete…", danger: true, onSelect: h.askDelete },
+    { label: say("Delete…"), danger: true, onSelect: h.askDelete },
   ];
 }

@@ -22,6 +22,7 @@ import { DateField } from "../../DateField";
 import { DeleteTaskDialog } from "../../tasks/DeleteTaskDialog";
 import { Button, Callout, ConfirmDialog, Dialog, Input, Popover, cn } from "../../ui";
 import { moveChoices, newWindowId, runMoveChoice, stripWhen, type MoveChoice } from "./runwayLogic";
+import { say } from "../../../kit/lib/words";
 
 /** A column's events, read-only, at its head (R1): each opens its details (a mod's entry opens the
  *  mod's tab, when it has one to open). Nothing is drawn for a column with none. Later's says how many more the List
@@ -44,11 +45,11 @@ export function EventsStrip({
   terminal?: boolean;
 }) {
   if (!strip || (strip.events.length === 0 && strip.more === 0)) return null;
-  const moreWords = `+${strip.more} more in List`;
+  const moreWords = say("+{more} more in List", { more: strip.more });
   return (
     <div
       data-runway-events=""
-      aria-label={`Events, ${column.label}`}
+      aria-label={say("Events, {label}", { label: column.label })}
       role="group"
       className={cn(
         "flex flex-col gap-0.5",
@@ -56,7 +57,7 @@ export function EventsStrip({
       )}
     >
       <p className={cn("text-ink3", terminal ? "" : "font-num text-[0.625rem]")}>
-        {terminal ? "events" : "Events"}
+        {terminal ? say("events") : say("Events")}
       </p>
       <ul className={cn("flex flex-col", terminal ? "pl-3" : "gap-0.5")}>
         {strip.events.map((ev) => {
@@ -162,19 +163,19 @@ export function MoveMenu({
     <Popover
       escapeClipping
       align="right"
-      ariaLabel={`Move ${name}`}
+      ariaLabel={say("Move {name}", { name })}
       trigger={({ open, toggle }) => (
         <Button
           variant="tertiary"
           size="xs"
           aria-expanded={open}
           aria-haspopup="true"
-          aria-label={`Move ${name}`}
-          title="Move to another day, lane or the parked shelf"
+          aria-label={say("Move {name}", { name })}
+          title={say("Move to another day, lane or the parked shelf")}
           onClick={toggle}
           className={terminal ? "font-mono" : undefined}
         >
-          Move…
+          {say("Move…")}
         </Button>
       )}
     >
@@ -204,7 +205,7 @@ export function MoveMenu({
                 <div className="my-1 border-t border-rule" />
               </>
             )}
-            <p className="px-2 pb-1 pt-0.5 text-[0.6875rem] text-ink3">Move to</p>
+            <p className="px-2 pb-1 pt-0.5 text-[0.6875rem] text-ink3">{say("Move to")}</p>
             {choices.filter((c) => c.part === "column").map(row)}
             <div className="my-1 border-t border-rule" />
             {choices.filter((c) => c.part === "other").map(row)}
@@ -294,11 +295,11 @@ function WindowDialogBody({
   const [tried, setTried] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const problem = !label.trim()
-    ? "Give the window a name."
+    ? say("Give the window a name.")
     : !start || !end
-      ? "Pick its first and last day."
+      ? say("Pick its first and last day.")
       : end < start
-        ? "Its last day can't be before its first."
+        ? say("Its last day can't be before its first.")
         : null;
 
   function save() {
@@ -315,21 +316,23 @@ function WindowDialogBody({
       <Dialog
         open
         onClose={onClose}
-        title={w ? "Edit window" : "New window"}
-        subtitle="A stretch of days with a name of its own (a trip, a sprint), shown as its own column."
+        title={w ? say("Edit window") : say("New window")}
+        subtitle={say(
+          "A stretch of days with a name of its own (a trip, a sprint), shown as its own column.",
+        )}
         widthClassName="max-w-sm"
         footer={
           <>
             {w && (
               <Button variant="danger" onClick={() => setConfirmDelete(true)} className="mr-auto">
-                Delete window
+                {say("Delete window")}
               </Button>
             )}
             <Button variant="tertiary" onClick={onClose}>
-              Cancel
+              {say("Cancel")}
             </Button>
             <Button variant="primary" onClick={save}>
-              {w ? "Save" : "Add window"}
+              {w ? say("Save") : say("Add window")}
             </Button>
           </>
         }
@@ -337,14 +340,14 @@ function WindowDialogBody({
         <div className="mt-4 flex flex-col gap-3">
           <div>
             <label htmlFor={ids.label} className={fieldLabel}>
-              Name
+              {say("Name")}
             </label>
             <Input
               id={ids.label}
               value={label}
               maxLength={80}
               data-autofocus
-              placeholder="e.g. Lisbon trip"
+              placeholder={say("e.g. Lisbon trip")}
               onChange={(e) => setLabel(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -357,7 +360,7 @@ function WindowDialogBody({
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-0 flex-1 basis-28">
               <label htmlFor={ids.start} className={fieldLabel}>
-                First day
+                {say("First day")}
               </label>
               <DateField
                 id={ids.start}
@@ -366,20 +369,20 @@ function WindowDialogBody({
                   setStart(iso);
                   if (iso && end && end < iso) setEnd("");
                 }}
-                ariaLabel="First day"
+                ariaLabel={say("First day")}
                 className="h-8 px-2 text-xs"
               />
             </div>
             <div className="min-w-0 flex-1 basis-28">
               <label htmlFor={ids.end} className={fieldLabel}>
-                Last day
+                {say("Last day")}
               </label>
               <DateField
                 id={ids.end}
                 value={end}
                 onCommit={setEnd}
                 min={start || undefined}
-                ariaLabel="Last day"
+                ariaLabel={say("Last day")}
                 className="h-8 px-2 text-xs"
               />
             </div>
@@ -389,8 +392,8 @@ function WindowDialogBody({
       </Dialog>
       <ConfirmDialog
         open={confirmDelete}
-        title="Delete this window?"
-        confirmLabel="Delete"
+        title={say("Delete this window?")}
+        confirmLabel={say("Delete")}
         danger
         onConfirm={() => {
           setConfirmDelete(false);
@@ -399,8 +402,10 @@ function WindowDialogBody({
         }}
         onClose={() => setConfirmDelete(false)}
       >
-        “{w?.label}” goes from the Runway. Its tasks keep their days and sit in the columns those
-        days fall in.
+        {say(
+          "“{label}” goes from the Runway. Its tasks keep their days and sit in the columns those days fall in.",
+          { label: w?.label },
+        )}
       </ConfirmDialog>
     </>
   );

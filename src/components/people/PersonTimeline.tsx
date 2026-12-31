@@ -18,6 +18,7 @@ import { entryWhen, entryWith, kindNoun, kindWord } from "../../lib/timeline";
 import type { Person, TimelineEntry, TimelinePage } from "../../lib/types";
 import { Button, Collapsible } from "../ui";
 import { OwnNote } from "./StoredNotes";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   person: Person;
@@ -73,7 +74,7 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
       setNext(page.next);
     } catch (err) {
       if (generation.current === sentFor) {
-        setFailed(errorWords(err, "PM couldn't read earlier entries just now."));
+        setFailed(errorWords(err, say("PM couldn't read earlier entries just now.")));
       }
     } finally {
       setReading(false);
@@ -87,9 +88,9 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
   if (you && entries.length === 0 && !next) return null;
   const lastMet = <p className="text-sm text-ink2">{lastMetLine(person.last_met, today)}</p>;
   return (
-    <section aria-label="Timeline" data-help="people-timeline">
+    <section aria-label={say("Timeline")} data-help="people-timeline">
       <Collapsible
-        title="Timeline"
+        title={say("Timeline")}
         open={open}
         onOpenChange={setOpen}
         meta={entries.length || undefined}
@@ -99,17 +100,22 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
             {open && (you ? <span /> : lastMet)}
             {!trashed && (
               <Button variant="secondary" size="xs" onClick={onLog}>
-                + Log
+                {say("+ Log")}
               </Button>
             )}
           </div>
 
           {entries.length === 0 ? (
             <p className="text-sm text-ink3">
-              Nothing logged yet.{!trashed && " Log a meeting, a call or a message to remember it."}
+              {!trashed
+                ? say("Nothing logged yet. Log a meeting, a call or a message to remember it.")
+                : say("Nothing logged yet.")}
             </p>
           ) : (
-            <ul aria-label="Timeline entries" className="m-0 flex list-none flex-col gap-3 p-0">
+            <ul
+              aria-label={say("Timeline entries")}
+              className="m-0 flex list-none flex-col gap-3 p-0"
+            >
               {entries.map((e) => {
                 const when = entryWhen(e);
                 const who = entryWith(e);
@@ -120,7 +126,9 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
                       <span className="text-xs text-ink3">{when}</span>
                     </div>
                     {e.event_title && (
-                      <p className="break-words text-xs text-ink3">From “{e.event_title}”</p>
+                      <p className="break-words text-xs text-ink3">
+                        {say("From “{eventTitle}”", { eventTitle: e.event_title })}
+                      </p>
                     )}
                     {who !== "" && <p className="break-words text-xs text-ink3">{who}</p>}
                     {e.note.trim() !== "" && (
@@ -131,18 +139,24 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
                         <Button
                           variant="tertiary"
                           size="xs"
-                          aria-label={`Edit the ${kindNoun(e.kind)} on ${when}`}
+                          aria-label={say("Edit the {kind} on {when}", {
+                            kind: kindNoun(e.kind),
+                            when,
+                          })}
                           onClick={() => onEdit(e)}
                         >
-                          Edit
+                          {say("Edit")}
                         </Button>
                         <Button
                           variant="tertiary"
                           size="xs"
-                          aria-label={`Delete the ${kindNoun(e.kind)} on ${when}`}
+                          aria-label={say("Delete the {kind} on {when}", {
+                            kind: kindNoun(e.kind),
+                            when,
+                          })}
                           onClick={() => onDelete(e)}
                         >
-                          Delete
+                          {say("Delete")}
                         </Button>
                       </div>
                     )}
@@ -166,7 +180,7 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
                 disabled={reading}
                 onClick={() => void showMore()}
               >
-                Show earlier entries
+                {say("Show earlier entries")}
               </Button>
             </div>
           )}

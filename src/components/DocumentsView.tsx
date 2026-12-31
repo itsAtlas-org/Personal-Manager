@@ -45,6 +45,7 @@ import type {
   DevTablePage,
   DuplicateReport,
   FiledDocument,
+  Importance,
   IngestEvent,
   SidecarStatus,
 } from "../lib/types";
@@ -144,6 +145,9 @@ import { LongRows, leavesRowsOut } from "./LongRows";
 import { useReader } from "../lib/reader";
 import { useModRows } from "../lib/modRows";
 import { useRegionLocale } from "../kit/lib/region";
+import { importanceWord } from "../lib/importance";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 // Datalist backing the inline-reclassify project field (existing project names for autocomplete).
 const RECLASSIFY_PROJECTS_LIST_ID = "documents-reclassify-projects";
@@ -200,6 +204,10 @@ interface Props {
 }
 
 const nothing = () => {};
+
+/** An importance as the table shows it, "—" for none. */
+const importanceShown = ({ importance }: { importance: Importance }): string =>
+  importance ? importanceWord(importance) : "—";
 
 export function DocumentsView({
   reviewCount = 0,
@@ -592,7 +600,9 @@ export function DocumentsView({
         setDragging(false);
         if (payload.type === "drop" && payload.paths.length > 0) {
           showLinkFailure(
-            "PM didn’t add what you dropped, because something is open over the Documents tab. Close it and drop it there again.",
+            say(
+              "PM didn’t add what you dropped, because something is open over the Documents tab. Close it and drop it there again.",
+            ),
           );
         }
         return;
@@ -900,7 +910,8 @@ export function DocumentsView({
     setBusy(true);
     setError(null);
     try {
-      const body = kind === "update" ? devBody.trim() || `${sourceId} — edited` : null;
+      const body =
+        kind === "update" ? devBody.trim() || say("{sourceId} — edited", { sourceId }) : null;
       const externalRef = kind === "rename" ? `dev://renamed/${sourceId}` : null;
       await devApplyChangeEvent(kind, sourceId, null, body, externalRef);
     } catch (e) {
@@ -916,7 +927,7 @@ export function DocumentsView({
     setError(null);
     setTotal(null);
     setProcessed(0);
-    setPrep("Setting up the document engine (one-time)…");
+    setPrep(say("Setting up the document engine (one-time)…"));
     try {
       await ensureSidecar();
       setStatus(await sidecarStatus());
@@ -1051,14 +1062,14 @@ export function DocumentsView({
           referenced by each row's editor via `list=`. Position is irrelevant for a datalist. */}
       <datalist id={RECLASSIFY_PROJECTS_LIST_ID}>
         {projectNames.map((name) => (
-          <option key={name} value={name} />
+          <option key={name} value={projectName(name)} />
         ))}
       </datalist>
       <header className="pm-screen-head">
         <div className="min-w-0">
-          <h1 className="pm-h1">Documents</h1>
+          <h1 className="pm-h1">{say("Documents")}</h1>
           <p className="mt-1 text-sm text-ink3">
-            {documents.length} ingested · drag files in or use the buttons
+            {say("{n} ingested · drag files in or use the buttons", { n: documents.length })}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1070,13 +1081,13 @@ export function DocumentsView({
             disabled={busy || installingOcr}
             data-help="documents-add"
           >
-            Add files
+            {say("Add files")}
           </Button>
           <Button onClick={pickFolder} disabled={busy || installingOcr} data-help="documents-add">
-            Add folder
+            {say("Add folder")}
           </Button>
           <Button onClick={() => void newDocument(openProjectName)} data-help="documents-new">
-            New document
+            {say("New document")}
           </Button>
           {/* Faint, like Rebuild beside it: a rarely-used tool that acts on this list, not a
               primary action. The count is the whole return on checking in the background — without
@@ -1086,18 +1097,20 @@ export function DocumentsView({
             variant="tertiary"
             onClick={() => setShowDuplicates((v) => !v)}
             data-help="documents-duplicates"
-            title="Look for documents you have twice"
+            title={say("Look for documents you have twice")}
           >
-            {duplicatePairs > 0 ? `Duplicates (${duplicatePairs})` : "Duplicates"}
+            {duplicatePairs > 0
+              ? say("Duplicates ({duplicatePairs})", { duplicatePairs })
+              : say("Duplicates")}
           </Button>
           <Button
             variant="tertiary"
             onClick={() => setConfirmRebuild(true)}
             disabled={busy || installingOcr}
             data-help="documents-rebuild"
-            title="Re-read the Markdown vault and rebuild the search index"
+            title={say("Re-read the Markdown vault and rebuild the search index")}
           >
-            Rebuild
+            {say("Rebuild")}
           </Button>
           {/* Faint and last, like Rebuild: the most destructive tool on the tab (#1019). Only
               when there is something it would reset. */}
@@ -1107,9 +1120,11 @@ export function DocumentsView({
               onClick={() => setResetting(true)}
               disabled={busy || installingOcr}
               data-help="documents-reset"
-              title="Remove every file from your connected accounts and folders, with its filing, and fetch them again"
+              title={say(
+                "Remove every file from your connected accounts and folders, with its filing, and fetch them again",
+              )}
             >
-              Reset…
+              {say("Reset…")}
             </Button>
           )}
         </div>
@@ -1121,15 +1136,16 @@ export function DocumentsView({
             <Banner tone="info">
               <div className="flex items-center justify-between gap-3">
                 <span>
-                  PM's chunking improved in this update. Rebuild the search index once to get the
-                  benefit — your documents aren't changed, they're just re-indexed.
+                  {say(
+                    "PM's chunking improved in this update. Rebuild the search index once to get the benefit — your documents aren't changed, they're just re-indexed.",
+                  )}
                 </span>
                 <button
                   onClick={() => setConfirmRebuild(true)}
                   className="shrink-0 underline"
                   disabled={busy}
                 >
-                  Rebuild now
+                  {say("Rebuild now")}
                 </button>
               </div>
             </Banner>
@@ -1138,11 +1154,14 @@ export function DocumentsView({
             <Banner tone="info">
               <div className="flex items-center justify-between gap-3">
                 <span>
-                  Removed {resetCount} connector file{resetCount === 1 ? "" : "s"}. They come back
-                  as your accounts and folders sync; Settings › Connectors shows the progress.
+                  {sayCount(
+                    resetCount,
+                    "Removed {n} connector file. They come back as your accounts and folders sync; Settings › Connectors shows the progress.",
+                    "Removed {n} connector files. They come back as your accounts and folders sync; Settings › Connectors shows the progress.",
+                  )}
                 </span>
                 <button onClick={() => setResetCount(null)} className="shrink-0 underline">
-                  Dismiss
+                  {say("Dismiss")}
                 </button>
               </div>
             </Banner>
@@ -1154,15 +1173,18 @@ export function DocumentsView({
             <Banner tone="info" helpId="documents-dead-banner">
               <div className="flex items-center justify-between gap-3">
                 <span>
-                  {deadCount} file{deadCount === 1 ? "" : "s"} can&rsquo;t be reached at the source
-                  any more.
+                  {sayCount(
+                    deadCount,
+                    "{n} file can’t be reached at the source any more.",
+                    "{n} files can’t be reached at the source any more.",
+                  )}
                 </span>
                 <button
                   onClick={() => setDeletingDead(true)}
                   className="shrink-0 underline"
-                  title="Delete every file whose source is unreachable or deleted"
+                  title={say("Delete every file whose source is unreachable or deleted")}
                 >
-                  Delete them…
+                  {say("Delete them…")}
                 </button>
               </div>
             </Banner>
@@ -1172,27 +1194,31 @@ export function DocumentsView({
               <div className="flex items-center justify-between gap-3">
                 <span>
                   {status.kind === "packaging_bug"
-                    ? "The document engine couldn't start — this looks like a problem with PM itself."
-                    : "The document engine needs setup to finish."}
+                    ? say(
+                        "The document engine couldn't start — this looks like a problem with PM itself.",
+                      )
+                    : say("The document engine needs setup to finish.")}
                 </span>
                 <button
                   onClick={() => setGuideOpen(true)}
                   className="shrink-0 underline"
                   disabled={busy}
                 >
-                  {status.kind === "packaging_bug" ? "Details & report" : "Troubleshoot"}
+                  {status.kind === "packaging_bug" ? say("Details & report") : say("Troubleshoot")}
                 </button>
               </div>
             </Banner>
           )}
           {status?.state === "not_installed" && (
             <Banner tone="info">
-              The document engine isn't installed yet. It's a one-time setup (needs Python).{" "}
+              {say(
+                "The document engine isn't installed yet. It's a one-time setup (needs Python).",
+              )}{" "}
               <button onClick={doSetup} className="underline" disabled={busy}>
-                Set it up now
+                {say("Set it up now")}
               </button>{" "}
               <button onClick={() => setGuideOpen(true)} className="underline" disabled={busy}>
-                What's needed?
+                {say("What's needed?")}
               </button>
             </Banner>
           )}
@@ -1200,18 +1226,19 @@ export function DocumentsView({
 
           <div
             {...interactiveProps(() => void pickFiles())}
-            aria-label="Add documents"
+            aria-label={say("Add documents")}
             data-help="documents-dropzone"
             className={`pm-drop cursor-pointer rounded-[var(--radius)] border-2 border-dashed px-4 text-center transition-colors ${
               documents.length === 0 ? "py-10" : "py-3"
             } ${dragging ? "border-accent-text bg-surface" : "border-ink4 hover:border-ink2"}`}
           >
             <p className="text-sm font-semibold text-ink">
-              {busy || installingOcr ? "Working…" : "Drop files or a folder here"}
+              {busy || installingOcr ? say("Working…") : say("Drop files or a folder here")}
             </p>
             <p className="mt-0.5 text-xs text-ink3">
-              PDFs, Office files, photos and screenshots, HTML, CSV, JSON and text. Read and indexed
-              on this computer.
+              {say(
+                "PDFs, Office files, photos and screenshots, HTML, CSV, JSON and text. Read and indexed on this computer.",
+              )}
             </p>
           </div>
 
@@ -1220,7 +1247,7 @@ export function DocumentsView({
               mode="percent"
               processed={Math.round(ocrFrac * 100)}
               total={100}
-              label="Downloading photo text recognition"
+              label={say("Downloading photo text recognition")}
               className="mt-2"
             />
           )}
@@ -1236,16 +1263,18 @@ export function DocumentsView({
                 }}
                 className="accent-[var(--accent)]"
               />
-              Save a copy of dropped photos in the vault
+              {say("Save a copy of dropped photos in the vault")}
             </label>
-            <Explain title="Where do my dropped photos go?">
+            <Explain title={say("Where do my dropped photos go?")}>
               <p>
-                This is off unless you turn it on. When it is off, PM points to each photo where it
-                already is.
+                {say(
+                  "This is off unless you turn it on. When it is off, PM points to each photo where it already is.",
+                )}
               </p>
               <p>
-                Turn it on to keep a copy in your vault. That helps with screenshots you delete
-                later. The copy follows your vault&rsquo;s encryption.
+                {say(
+                  "Turn it on to keep a copy in your vault. That helps with screenshots you delete later. The copy follows your vault’s encryption.",
+                )}
               </p>
             </Explain>
           </div>
@@ -1259,7 +1288,7 @@ export function DocumentsView({
                 defaultOpen={false}
                 title={
                   <span className="text-xs font-semibold text-ink3">
-                    Dev — add an indexed-only item
+                    {"Dev — add an indexed-only item"}
                   </span>
                 }
               >
@@ -1267,7 +1296,7 @@ export function DocumentsView({
                   <input
                     value={devTitle}
                     onChange={(e) => setDevTitle(e.target.value)}
-                    placeholder="Title"
+                    placeholder={say("Title")}
                     className="rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 text-sm text-ink"
                   />
                   <textarea
@@ -1282,7 +1311,7 @@ export function DocumentsView({
                       onClick={devAddPointer}
                       disabled={busy || !devTitle.trim() || !devBody.trim()}
                     >
-                      Register indexed-only
+                      {"Register indexed-only"}
                     </Button>
                   </div>
                 </div>
@@ -1296,7 +1325,7 @@ export function DocumentsView({
                 defaultOpen={false}
                 title={
                   <span className="text-xs font-semibold text-ink3">
-                    Dev — simulate a source change (observe-and-react)
+                    {"Dev — simulate a source change (observe-and-react)"}
                   </span>
                 }
               >
@@ -1316,7 +1345,7 @@ export function DocumentsView({
                               disabled={busy}
                               className="rounded border border-ink4 px-1.5 py-0.5 text-ink3 hover:text-ink disabled:opacity-50"
                             >
-                              {k === "source_failure" ? "fail" : k}
+                              {k === "source_failure" ? say("fail") : k}
                             </button>
                           ))}
                         </span>
@@ -1337,7 +1366,7 @@ export function DocumentsView({
               {busy && (
                 <IngestProgress
                   className="mb-2"
-                  label="Ingesting documents"
+                  label={say("Ingesting documents")}
                   processed={processed}
                   total={total}
                   startedAt={startedAt ?? undefined}
@@ -1347,7 +1376,7 @@ export function DocumentsView({
               {items.length > 0 && (
                 <div data-help="documents-activity">
                   <Collapsible
-                    title="Activity"
+                    title={say("Activity")}
                     meta={`${items.length}`}
                     // Controlled + persisted: this view unmounts on every tab switch, so the
                     // primitive's own `useState` reseeded the fold open each time it came back.
@@ -1363,7 +1392,9 @@ export function DocumentsView({
                     <ul className="flex max-h-[26rem] flex-col gap-1 overflow-y-auto pt-1">
                       {truncated && (
                         <li className="px-1 py-0.5 text-xs text-ink3">
-                          Showing the last {items.length} files — this run was longer.
+                          {say("Showing the last {n} files — this run was longer.", {
+                            n: items.length,
+                          })}
                         </li>
                       )}
                       {items.map((item, i) => (
@@ -1388,16 +1419,27 @@ export function DocumentsView({
                    unknowable by definition. */
                 <div className="mt-2 flex items-start justify-between gap-2 border-t border-rule px-1 pt-2">
                   <p className="text-xs text-ink3">
-                    Done — {summary.ingested} ingested, {summary.skipped} skipped, {summary.failed}{" "}
-                    failed
-                    {summary.unreadable > 0 &&
-                      `, ${summary.unreadable} item${summary.unreadable === 1 ? "" : "s"} could not be read`}
-                    .
+                    {summary.unreadable > 0
+                      ? sayCount(
+                          summary.unreadable,
+                          "Done — {ingested} ingested, {skipped} skipped, {failed} failed, {n} item could not be read.",
+                          "Done — {ingested} ingested, {skipped} skipped, {failed} failed, {n} items could not be read.",
+                          {
+                            ingested: summary.ingested,
+                            skipped: summary.skipped,
+                            failed: summary.failed,
+                          },
+                        )
+                      : say("Done — {ingested} ingested, {skipped} skipped, {failed} failed.", {
+                          ingested: summary.ingested,
+                          skipped: summary.skipped,
+                          failed: summary.failed,
+                        })}
                   </p>
                   {/* Clears the rows with it — unlike the automatic acknowledge on mount, this is
                       the user saying they are done with the whole card, not just the counts. */}
                   <IconButton
-                    label="Dismiss"
+                    label={say("Dismiss")}
                     variant="subtle"
                     className="shrink-0"
                     onClick={() => {
@@ -1437,15 +1479,23 @@ export function DocumentsView({
                 {archivedCount > 0 && docView !== "review" ? (
                   <p className="text-xs text-ink3" data-help="documents-archived">
                     {showArchived
-                      ? `Showing ${archivedCount} file${archivedCount === 1 ? "" : "s"} from archived projects`
-                      : `${archivedCount} file${archivedCount === 1 ? "" : "s"} in archived projects hidden`}
+                      ? sayCount(
+                          archivedCount,
+                          "Showing {n} file from archived projects",
+                          "Showing {n} files from archived projects",
+                        )
+                      : sayCount(
+                          archivedCount,
+                          "{n} file in archived projects hidden",
+                          "{n} files in archived projects hidden",
+                        )}
                     {" · "}
                     <button
                       type="button"
                       onClick={() => setShowArchived(!showArchived)}
                       className="underline hover:text-ink2"
                     >
-                      {showArchived ? "Hide" : "Show"}
+                      {showArchived ? say("Hide") : say("Show")}
                     </button>
                   </p>
                 ) : (
@@ -1457,21 +1507,32 @@ export function DocumentsView({
                       used to inherit the layout entry. */}
                   <div data-help="documents-view">
                     <SegmentedControl
-                      ariaLabel="Show documents as"
+                      ariaLabel={say("Show documents as")}
                       value={docView}
                       onChange={setDocView}
                       options={[
-                        { value: "all", label: "All files", title: "Every document in one list" },
+                        {
+                          value: "all",
+                          label: say("All files"),
+                          title: say("Every document in one list"),
+                        },
                         {
                           value: "folders",
-                          label: "Folders",
-                          title: "In folders by where each file came from",
+                          label: say("Folders"),
+                          title: say("In folders by where each file came from"),
                         },
-                        { value: "projects", label: "Projects", title: "In a folder per project" },
+                        {
+                          value: "projects",
+                          label: say("Projects"),
+                          title: say("In a folder per project"),
+                        },
                         {
                           value: "review",
-                          label: toReview > 0 ? `To review (${toReview})` : "To review",
-                          title: "New files that wait for your yes",
+                          label:
+                            toReview > 0
+                              ? say("To review ({toReview})", { toReview })
+                              : say("To review"),
+                          title: say("New files that wait for your yes"),
                         },
                       ]}
                     />
@@ -1485,7 +1546,7 @@ export function DocumentsView({
                   <div data-help="documents-columns" hidden={docView === "review"}>
                     <Popover
                       align="right"
-                      ariaLabel="Columns"
+                      ariaLabel={say("Columns")}
                       rootClassName="flex justify-end"
                       panelClassName="w-56 p-2"
                       trigger={({ open, toggle }) => (
@@ -1494,14 +1555,14 @@ export function DocumentsView({
                           size="sm"
                           onClick={toggle}
                           aria-expanded={open}
-                          title="Choose which columns this table shows"
+                          title={say("Choose which columns this table shows")}
                         >
-                          Columns
+                          {say("Columns")}
                         </Button>
                       )}
                     >
                       <>
-                        <p className="px-1 pb-1 text-xs text-ink3">Title always shows.</p>
+                        <p className="px-1 pb-1 text-xs text-ink3">{say("Title always shows.")}</p>
                         {DOC_COLUMN_KEYS.map((key) => (
                           <label
                             key={key}
@@ -1521,9 +1582,9 @@ export function DocumentsView({
                             size="sm"
                             onClick={() => setColumns(null)}
                             disabled={columnChoice == null}
-                            title="Go back to following your display depth"
+                            title={say("Go back to following your display depth")}
                           >
-                            Reset columns
+                            {say("Reset columns")}
                           </Button>
                         </div>
                       </>
@@ -1539,7 +1600,7 @@ export function DocumentsView({
                 <div className="flex flex-wrap items-start justify-between gap-x-3">
                   <FolderCrumbs
                     trail={opened.trail}
-                    rootLabel={docView === "projects" ? "All projects" : "All sources"}
+                    rootLabel={docView === "projects" ? say("All projects") : say("All sources")}
                     onOpen={(depth) => setFolderPath(opened.path.slice(0, depth))}
                   />
                   {watching && sourceFolder && (
@@ -1555,7 +1616,7 @@ export function DocumentsView({
                         )
                       }
                     >
-                      {folderWatch ? "Stop watching…" : "Watch folder…"}
+                      {folderWatch ? say("Stop watching…") : say("Watch folder…")}
                     </Button>
                   )}
                 </div>
@@ -1574,12 +1635,12 @@ export function DocumentsView({
               />
             ) : documents.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-6 text-center">
-                <h2 className="pm-h2">No documents yet.</h2>
+                <h2 className="pm-h2">{say("No documents yet.")}</h2>
                 <p className="max-w-sm text-sm text-ink3">
-                  Add a file or a folder, then ask PM about it in a chat.
+                  {say("Add a file or a folder, then ask PM about it in a chat.")}
                 </p>
                 <Button variant="secondary" onClick={pickFiles} disabled={busy || installingOcr}>
-                  Choose files
+                  {say("Choose files")}
                 </Button>
               </div>
             ) : tableDocuments.length === 0 ? null : (
@@ -1596,7 +1657,7 @@ export function DocumentsView({
                   <thead className="text-xs font-semibold text-ink3">
                     <tr className="border-b border-border">
                       <SortHeader
-                        label="Title"
+                        label={say("Title")}
                         helpId="documents-col-title"
                         sortKey="title"
                         sort={activeSort}
@@ -1605,7 +1666,7 @@ export function DocumentsView({
                       />
                       {shows("project") && (
                         <SortHeader
-                          label="Project"
+                          label={say("Project")}
                           helpId={DOC_COLUMN_HELP_IDS.project}
                           sortKey="project"
                           sort={activeSort}
@@ -1614,7 +1675,7 @@ export function DocumentsView({
                       )}
                       {shows("importance") && (
                         <SortHeader
-                          label="Importance"
+                          label={say("Importance")}
                           helpId={DOC_COLUMN_HELP_IDS.importance}
                           sortKey="importance"
                           sort={activeSort}
@@ -1623,7 +1684,7 @@ export function DocumentsView({
                       )}
                       {shows("source") && (
                         <SortHeader
-                          label="Source"
+                          label={say("Source")}
                           helpId={DOC_COLUMN_HELP_IDS.source}
                           sortKey="source"
                           sort={activeSort}
@@ -1632,7 +1693,7 @@ export function DocumentsView({
                       )}
                       {shows("chunks") && (
                         <SortHeader
-                          label="Chunks"
+                          label={say("Chunks")}
                           helpId={DOC_COLUMN_HELP_IDS.chunks}
                           sortKey="chunks"
                           sort={activeSort}
@@ -1655,7 +1716,7 @@ export function DocumentsView({
                         ))}
                       {shows("ingested") && (
                         <SortHeader
-                          label="Ingested"
+                          label={say("Ingested")}
                           helpId={DOC_COLUMN_HELP_IDS.ingested}
                           sortKey="ingested"
                           sort={activeSort}
@@ -1665,7 +1726,7 @@ export function DocumentsView({
                       )}
                       {shows("synced") && (
                         <SortHeader
-                          label="Last synced"
+                          label={say("Last synced")}
                           helpId={DOC_COLUMN_HELP_IDS.synced}
                           sortKey="synced"
                           sort={activeSort}
@@ -1774,16 +1835,16 @@ export function DocumentsView({
                                       data-help="documents-row-edit"
                                       title={
                                         doc.reviewed
-                                          ? "Change project or importance"
-                                          : "Change the project, importance or tags first"
+                                          ? say("Change project or importance")
+                                          : say("Change the project, importance or tags first")
                                       }
                                       aria-expanded={editingId === doc.id}
                                     >
                                       {editingId === doc.id
-                                        ? "Close"
+                                        ? say("Close")
                                         : doc.reviewed
-                                          ? "Edit"
-                                          : "Change"}
+                                          ? say("Edit")
+                                          : say("Change")}
                                     </button>
                                   )}
                                   {canApprove(doc) && editingId !== doc.id && (
@@ -1791,14 +1852,14 @@ export function DocumentsView({
                                       variant="secondary"
                                       size="xs"
                                       data-help="review-approve-one"
-                                      aria-label={`Approve ${doc.title}`}
+                                      aria-label={say("Approve {title}", { title: doc.title })}
                                       title={approveTitle(review.valueOf(doc))}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         void review.approve([doc]);
                                       }}
                                     >
-                                      Approve
+                                      {say("Approve")}
                                     </Button>
                                   )}
                                 </div>
@@ -1826,9 +1887,13 @@ export function DocumentsView({
                                       }}
                                       disabled={promoting != null}
                                       className="shrink-0 text-accent-text hover:brightness-110 disabled:opacity-50"
-                                      title="Download the whole spreadsheet and index it locally"
+                                      title={say(
+                                        "Download the whole spreadsheet and index it locally",
+                                      )}
                                     >
-                                      {promoting === doc.id ? "Importing…" : "Import fully"}
+                                      {promoting === doc.id
+                                        ? say("Importing…")
+                                        : say("Import fully")}
                                     </button>
                                   )}
                               </div>
@@ -1840,12 +1905,16 @@ export function DocumentsView({
                                     <span
                                       className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                                       style={{ background: "var(--st-due)" }}
-                                      title="Waits for your yes"
+                                      title={say("Waits for your yes")}
                                     />
                                   )}
                                   <span className={`truncate ${DOC_COLUMN_CAPS.project}`}>
                                     {suggestedProject(doc) ? (
-                                      <span title="What it would be filed under. Approve it, or change it first.">
+                                      <span
+                                        title={say(
+                                          "What it would be filed under. Approve it, or change it first.",
+                                        )}
+                                      >
                                         {suggestedProject(doc)}?
                                       </span>
                                     ) : (
@@ -1857,7 +1926,7 @@ export function DocumentsView({
                             )}
                             {shows("importance") && (
                               <td className="whitespace-nowrap py-2 pr-3 capitalize text-ink3 last:pr-0">
-                                {(doc.reviewed ? doc : review.valueOf(doc)).importance ?? "—"}
+                                {importanceShown(doc.reviewed ? doc : review.valueOf(doc))}
                               </td>
                             )}
                             {/* Where this document lives, in the same words the badge beside the title
@@ -1898,7 +1967,7 @@ export function DocumentsView({
                                       void toggleChunks(doc.id);
                                     }}
                                     className="font-num text-ink3 underline decoration-dotted underline-offset-2 hover:text-ink"
-                                    title="Inspect this document's chunk breakdown"
+                                    title={say("Inspect this document's chunk breakdown")}
                                   >
                                     {doc.chunk_count}
                                   </button>
@@ -1943,13 +2012,17 @@ export function DocumentsView({
                               <td colSpan={columns.length + 1} className="pb-3">
                                 <div className="rounded-[var(--radius-sm)] border border-border bg-surface p-3">
                                   <p className="mb-2 text-xs font-semibold text-ink3">
-                                    chunks · doc_id {doc.id}
-                                    {chunkPage ? ` · ${chunkPage.total} total` : ""}
+                                    {chunkPage
+                                      ? say("chunks · doc_id {id} · {total} total", {
+                                          id: doc.id,
+                                          total: chunkPage.total,
+                                        })
+                                      : say("chunks · doc_id {id}", { id: doc.id })}
                                   </p>
                                   {chunkPage ? (
                                     <DevTableGrid page={chunkPage} />
                                   ) : (
-                                    <p className="text-xs text-ink4">Loading…</p>
+                                    <p className="text-xs text-ink4">{say("Loading…")}</p>
                                   )}
                                 </div>
                               </td>
@@ -1981,7 +2054,7 @@ export function DocumentsView({
                                     className="flex items-start gap-2 text-xs text-ink3"
                                     data-help="review-project"
                                   >
-                                    <span className="w-20 shrink-0 pt-1">Projects</span>
+                                    <span className="w-20 shrink-0 pt-1">{say("Projects")}</span>
                                     <ProjectPicker
                                       value={editDraft.projects}
                                       onChange={(projects) =>
@@ -1993,7 +2066,7 @@ export function DocumentsView({
                                     />
                                   </div>
                                   <div className="flex items-center gap-2 text-xs text-ink3">
-                                    <span className="w-20 shrink-0">Importance</span>
+                                    <span className="w-20 shrink-0">{say("Importance")}</span>
                                     <ImportancePicker
                                       value={editDraft.importance}
                                       onChange={(importance) =>
@@ -2007,7 +2080,7 @@ export function DocumentsView({
                                       size="sm"
                                       onClick={() => setEditingId(null)}
                                     >
-                                      Cancel
+                                      {say("Cancel")}
                                     </Button>
                                     <Button
                                       variant="primary"
@@ -2025,7 +2098,7 @@ export function DocumentsView({
                                           editDraft.importance === doc.importance)
                                       }
                                     >
-                                      {savingEdit ? "Saving…" : "Save"}
+                                      {savingEdit ? say("Saving…") : say("Save")}
                                     </Button>
                                   </div>
                                 </div>
@@ -2045,31 +2118,30 @@ export function DocumentsView({
 
       <ConfirmDialog
         open={confirmRebuild}
-        title="Rebuild the index?"
-        confirmLabel="Rebuild"
+        title={say("Rebuild the index?")}
+        confirmLabel={say("Rebuild")}
         onConfirm={() => {
           setConfirmRebuild(false);
           void doRebuild();
         }}
         onClose={() => setConfirmRebuild(false)}
       >
-        PM re-reads every file in your vault and rebuilds how it searches them. Your documents
-        aren&apos;t touched, search keeps working while it runs, and if it&apos;s interrupted it
-        picks up where it left off. It can take a while on a large library.
+        {say(
+          "PM re-reads every file in your vault and rebuilds how it searches them. Your documents aren't touched, search keeps working while it runs, and if it's interrupted it picks up where it left off. It can take a while on a large library.",
+        )}
       </ConfirmDialog>
 
       <ConfirmDialog
         open={photoPrompt != null}
-        title="Read text from your photos?"
-        confirmLabel="Install & continue"
-        cancelLabel="Not now"
+        title={say("Read text from your photos?")}
+        confirmLabel={say("Install & continue")}
+        cancelLabel={say("Not now")}
         onConfirm={() => void installOcrThenIngest()}
         onClose={skipOcrAndIngest}
       >
-        To make the text inside photos and screenshots searchable, PM can install on-device text
-        recognition (a one-time ~70–100 MB download). It runs fully on your device. If you skip it,
-        the photos are still added — indexed by their date and location — and you can turn text
-        recognition on any time under Settings → Storage.
+        {say(
+          "To make the text inside photos and screenshots searchable, PM can install on-device text recognition (a one-time ~70–100 MB download). It runs fully on your device. If you skip it, the photos are still added — indexed by their date and location — and you can turn text recognition on any time under Settings → Storage.",
+        )}
       </ConfirmDialog>
 
       <DocumentEngineGuide
@@ -2116,17 +2188,28 @@ export function DocumentsView({
 function filedWords(filed: readonly FiledDocument[], documents: readonly Document[]): string {
   const projects = new Set(filed.map((f) => f.after.project));
   const [project] = projects;
-  const where =
-    projects.size > 1 ? "" : realProject(project) ? ` in ${project}` : ", still in Unsorted";
-  if (filed.length > 1) return `Filed ${filed.length} files${where}.`;
-  const doc = documents.find((d) => d.id === filed[0].document_id);
-  return `Filed “${doc?.title ?? "it"}”${where}.`;
+  const n = filed.length;
+  if (n > 1) {
+    if (projects.size > 1) return say("Filed {n} files.", { n });
+    return realProject(project)
+      ? say("Filed {n} files in {project}.", { n, project })
+      : say("Filed {n} files, still in Unsorted.", { n });
+  }
+  const title = documents.find((d) => d.id === filed[0].document_id)?.title ?? say("it");
+  return realProject(project)
+    ? say("Filed “{title}” in {project}.", { title, project })
+    : say("Filed “{title}”, still in Unsorted.", { title });
 }
 
 /** What a press on a row's Approve does, in full: its tags show nowhere else on the row. */
 function approveTitle({ project, importance, tags }: ReviewEdit): string {
-  const how = [importance && `${importance} importance`, tags.length > 0 && tags.join(", ")];
-  return [`File it in ${project.trim()}`, ...how.filter(Boolean)].join(" · ");
+  const how = [
+    importance && say("{importance} importance", { importance: importanceWord(importance) }),
+    tags.length > 0 && sayCommas(tags),
+  ];
+  return [say("File it in {project}", { project: project.trim() }), ...how.filter(Boolean)].join(
+    " · ",
+  );
 }
 
 /** The panel under a row that waits. What is typed here is kept with the file, wherever it is shown. */
@@ -2146,32 +2229,32 @@ function WaitingPanel({
     <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-xs text-ink3">
       {why && (
         <p>
-          <span className="font-semibold">Why PM suggests this:</span> {why}
+          <span className="font-semibold">{say("Why PM suggests this:")}</span> {why}
         </p>
       )}
       <div className="flex items-center gap-2" data-help="review-project">
-        <span className="w-20 shrink-0">Project</span>
+        <span className="w-20 shrink-0">{say("Project")}</span>
         <Input
           list={RECLASSIFY_PROJECTS_LIST_ID}
-          aria-label={`Project for ${doc.title}`}
-          value={value.project}
+          aria-label={say("Project for {title}", { title: doc.title })}
+          value={projectName(value.project)}
           onChange={(e) => review.change(doc, { project: e.target.value })}
           className="max-w-60"
         />
       </div>
       <div className="flex items-center gap-2" data-help="review-importance">
-        <span className="w-20 shrink-0">Importance</span>
+        <span className="w-20 shrink-0">{say("Importance")}</span>
         <ImportancePicker
           value={value.importance}
           onChange={(importance) => review.change(doc, { importance })}
         />
       </div>
       <div className="flex items-center gap-2" data-help="review-tags">
-        <span className="w-20 shrink-0">Tags</span>
+        <span className="w-20 shrink-0">{say("Tags")}</span>
         <TagEditor
           tags={value.tags}
           onChange={(tags) => review.change(doc, { tags })}
-          label={`Add a tag to ${doc.title}`}
+          label={say("Add a tag to {title}", { title: doc.title })}
         />
       </div>
       <div className="flex justify-end pt-1">
@@ -2181,9 +2264,9 @@ function WaitingPanel({
           onClick={onApprove}
           disabled={awaiting || review.filing.has(doc.id)}
           data-help="review-approve-one"
-          title={awaiting ? "Waiting for this file's suggestion" : undefined}
+          title={awaiting ? say("Waiting for this file's suggestion") : undefined}
         >
-          Approve
+          {say("Approve")}
         </Button>
       </div>
     </div>
@@ -2194,7 +2277,7 @@ function WaitingPanel({
  *  the way (a photo whose text recognition did not run). Mirrors `ingest::done_detail` exactly — a
  *  row restored from the backend snapshot and one built from live events must read identically. */
 function doneDetail(chunks: number, warning: string | null): string {
-  const base = `${chunks} chunk${chunks === 1 ? "" : "s"}`;
+  const base = sayCount(chunks, "{n} chunk", "{n} chunks");
   return warning ? `${base} — ${warning}` : base;
 }
 
@@ -2222,11 +2305,11 @@ function statusLabel(item: ProgressItem): string {
     case "working":
       return "…";
     case "done":
-      return item.detail ?? "done";
+      return item.detail ?? say("done");
     case "skipped":
-      return `skipped — ${item.detail ?? ""}`;
+      return say("skipped — {x}", { x: item.detail ?? "" });
     case "failed":
-      return `failed — ${item.detail ?? ""}`;
+      return say("failed — {x}", { x: item.detail ?? "" });
   }
 }
 
@@ -2249,16 +2332,16 @@ function SourceBadge({ doc }: { doc: Document }) {
   const warn = doc.source_state !== "ok";
   const label =
     doc.source_state === "source_missing"
-      ? "Source missing"
+      ? say("Source missing")
       : doc.source_state === "unreachable"
-        ? "Source unreachable"
-        : "Indexed-only";
+        ? say("Source unreachable")
+        : say("Indexed-only");
   const title =
     doc.source_state === "source_missing"
-      ? "The source was deleted — kept findable, but its body can't be fetched"
+      ? say("The source was deleted — kept findable, but its body can't be fetched")
       : doc.source_state === "unreachable"
-        ? "The source can't be reached right now (offline, or access expired)"
-        : "Indexed by pointer — body fetched live on demand, summary readable offline";
+        ? say("The source can't be reached right now (offline, or access expired)")
+        : say("Indexed by pointer — body fetched live on demand, summary readable offline");
   return (
     <span
       data-help="documents-source-badge"
@@ -2313,7 +2396,7 @@ const WidestCells = memo(function WidestCells({
           />
         );
       case "importance":
-        return longest(docs, (d) => d.importance ?? "").importance ?? "—";
+        return importanceShown(longest(docs, (d) => importanceShown(d)));
       case "source":
         return sourceSummary(longest(docs, sourceSummary));
       case "chunks":
@@ -2337,11 +2420,13 @@ const WidestCells = memo(function WidestCells({
             <div className="flex shrink-0 items-center gap-2">
               {replaced?.newer_version && <OldVersionBadge newer={replaced.newer_version.title} />}
               {indexOnly && <SourceBadge doc={indexOnly} />}
-              <span className="px-1.5 text-xs">Delete</span>
-              {teachVisible && <span className="text-xs">{waiting ? "Change" : "Edit"}</span>}
+              <span className="px-1.5 text-xs">{say("Delete")}</span>
+              {teachVisible && (
+                <span className="text-xs">{waiting ? say("Change") : say("Edit")}</span>
+              )}
               {teachVisible && waiting && (
                 <Button size="xs" tabIndex={-1}>
-                  Approve
+                  {say("Approve")}
                 </Button>
               )}
             </div>
@@ -2395,7 +2480,7 @@ function SortHeader({
         type="button"
         onClick={() => onSort(sortKey)}
         className={`inline-flex items-center gap-1 hover:text-ink ${active ? "text-ink2" : ""}`}
-        title={`Sort by ${label.toLowerCase()}`}
+        title={say("Sort by {label}", { label: label.toLowerCase() })}
       >
         {label}
         <span aria-hidden className="text-[0.5625rem] leading-none">

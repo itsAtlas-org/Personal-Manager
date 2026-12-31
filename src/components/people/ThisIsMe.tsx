@@ -11,6 +11,7 @@ import { dismissPeopleMePrompt, peopleMePrompt } from "../../lib/ipc";
 import type { MePrompt } from "../../lib/types";
 import { Button, Dialog } from "../ui";
 import { PersonPicker } from "./PersonPicker";
+import { say } from "../../kit/lib/words";
 
 const NOBODY_LEFT_OUT: ReadonlySet<number> = new Set();
 
@@ -63,9 +64,9 @@ export function ThisIsMe({ version, onChoose, run, onGone }: Props) {
       data-help="people-me"
       className="flex flex-wrap items-center gap-x-2 border-b border-border px-4 py-2 text-xs text-ink3"
     >
-      <span>Are you in this list?</span>
+      <span>{say("Are you in this list?")}</span>
       <Button variant="tertiary" size="xs" onClick={() => setPicking(true)}>
-        Choose yourself
+        {say("Choose yourself")}
       </Button>
       <Button
         variant="tertiary"
@@ -75,18 +76,20 @@ export function ThisIsMe({ version, onChoose, run, onGone }: Props) {
           run(dismissPeopleMePrompt);
         }}
       >
-        Don’t ask again
+        {say("Don’t ask again")}
       </Button>
       {picking && (
         <Dialog
           open
           onClose={() => setPicking(false)}
-          title="Which one is you?"
-          subtitle="PM stops counting you among the people you meet. Google and Apple aren't told."
+          title={say("Which one is you?")}
+          subtitle={say(
+            "PM stops counting you among the people you meet. Google and Apple aren't told.",
+          )}
           helpId="people-me"
           footer={
             <Button variant="tertiary" onClick={() => setPicking(false)}>
-              Cancel
+              {say("Cancel")}
             </Button>
           }
         >
@@ -95,14 +98,14 @@ export function ThisIsMe({ version, onChoose, run, onGone }: Props) {
               <div className="flex items-center justify-between gap-3">
                 <span className="min-w-0 break-words text-sm text-ink">{suggested.name}</span>
                 <Button variant="secondary" size="xs" onClick={() => choose(suggested.id)}>
-                  This is me
+                  {say("This is me")}
                 </Button>
               </div>
             )}
             <PersonPicker
               exclude={NOBODY_LEFT_OUT}
               onPick={(p) => choose(p.id)}
-              label="Search for yourself"
+              label={say("Search for yourself")}
             />
           </div>
         </Dialog>

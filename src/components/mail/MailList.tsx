@@ -21,21 +21,22 @@ import type { MailAccount, MailRow } from "../../lib/types";
 import { Button, cn } from "../ui";
 import { ChevronDownIcon } from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
+import { say, sayAs, sayCommas, sayCount } from "../../kit/lib/words";
 
 /** The one the mail is with: its sender, or whom the person wrote to. */
 const other = (m: MailRow) => m.to[0] ?? m.from;
 const withWhom = (m: MailRow) =>
-  m.to.length > 0 ? `To ${m.to.map(partyName).join(", ")}` : partyName(m.from);
+  m.to.length > 0 ? say("To {join}", { join: sayCommas(m.to.map(partyName)) }) : partyName(m.from);
 
 /** What is worth knowing of a mail before it is open. */
 const marksOf = (m: MailRow, account?: MailAccount) =>
-  [
-    m.flagged ? starWord(account?.provider) : "",
-    m.answered ? "Replied" : "",
-    m.files > 0 ? `${m.files} ${m.files === 1 ? "file" : "files"}` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
+  sayCommas(
+    [
+      m.flagged ? starWord(account?.provider) : "",
+      m.answered ? say("Replied") : "",
+      m.files > 0 ? sayCount(m.files, "{n} file", "{n} files") : "",
+    ].filter(Boolean),
+  );
 
 /** A row's circle: who the mail is with, and pressed, the mail is picked. A check stands in it then, and
  *  already when it is pointed at. */
@@ -54,8 +55,8 @@ function Pick({
       type="button"
       role="checkbox"
       aria-checked={on}
-      aria-label={`Select ${subjectWords(row.subject)}`}
-      title="Select"
+      aria-label={say("Select {subject}", { subject: subjectWords(row.subject) })}
+      title={say("Select")}
       data-help="mail-select"
       style={on ? undefined : { background: personCircleBackground(whose.address || whose.name) }}
       onClick={(e) => onPick(e.shiftKey)}
@@ -134,7 +135,7 @@ export function MailList(p: Props) {
   return (
     <ul
       ref={list}
-      aria-label="Messages"
+      aria-label={say("Messages")}
       data-help="mail-list"
       onKeyDown={onKeyDown}
       className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
@@ -190,7 +191,7 @@ export function MailList(p: Props) {
                     />
                   )}
                   <span className={cn("min-w-0 flex-1 truncate text-sm", weight)}>
-                    {m.unread && <span className="sr-only">Unread, </span>}
+                    {m.unread && <span className="sr-only">{say("Unread,")} </span>}
                     {n > 1 ? talkers(line.stack) : withWhom(m)}
                   </span>
                   <span
@@ -212,26 +213,26 @@ export function MailList(p: Props) {
                     {where && (
                       // The account's colour says as much, so its address gives way first.
                       <span className="min-w-0 shrink-[99] truncate">
-                        <span className="sr-only">In </span>
+                        <span className="sr-only">{sayAs("in a folder", "In")} </span>
                         {where}
                       </span>
                     )}
                     {labels.length > 0 && (
                       <span
-                        title={labels.join(", ")}
+                        title={sayCommas(labels)}
                         className="min-w-0 truncate rounded-full border border-ink4 px-1.5 text-ink3"
                       >
-                        <span className="sr-only">Labels: </span>
-                        {labels.map(folderEnd).join(", ")}
+                        <span className="sr-only">{say("Labels:")} </span>
+                        {sayCommas(labels.map(folderEnd))}
                       </span>
                     )}
                     {tags.length > 0 && (
                       <span
-                        title={tags.map((t) => t.name).join(", ")}
+                        title={sayCommas(tags.map((t) => t.name))}
                         className="max-w-[60%] shrink-0 truncate rounded-full bg-accent-soft px-1.5 text-ink"
                       >
-                        <span className="sr-only">Tags: </span>
-                        {tags.map((t) => t.name).join(", ")}
+                        <span className="sr-only">{say("Tags:")} </span>
+                        {sayCommas(tags.map((t) => t.name))}
                       </span>
                     )}
                     <span className="ml-auto shrink-0 text-ink3">{marks}</span>
@@ -242,9 +243,14 @@ export function MailList(p: Props) {
                 <button
                   type="button"
                   aria-expanded={line.open}
-                  aria-label={`The ${line.of} mails of ${subjectWords(m.subject)}`}
+                  aria-label={say("The {of} mails of {subject}", {
+                    of: line.of,
+                    subject: subjectWords(m.subject),
+                  })}
                   title={
-                    line.open ? "Fold this conversation" : `${line.of} mails in this conversation`
+                    line.open
+                      ? say("Fold this conversation")
+                      : say("{of} mails in this conversation", { of: line.of })
                   }
                   data-help="mail-stack"
                   onClick={() => p.onUnfold(line)}
@@ -260,11 +266,16 @@ export function MailList(p: Props) {
                 <Button
                   size="xs"
                   title={folder.title}
-                  aria-label={`Move ${n > 1 ? `the ${n} mails of ` : ""}${subjectWords(m.subject)} to ${folder.name}`}
+                  aria-label={sayCount(
+                    n,
+                    "Move {subject} to {name}",
+                    "Move the {n} mails of {subject} to {name}",
+                    { subject: subjectWords(m.subject), name: folder.name },
+                  )}
                   onClick={() => p.onFile(line)}
                   className="max-w-[8rem] shrink-0 self-center truncate"
                 >
-                  To {folderEnd(folder.name)}
+                  {say("To {name}", { name: folderEnd(folder.name) })}
                 </Button>
               )}
             </div>
@@ -274,7 +285,7 @@ export function MailList(p: Props) {
       {p.more && (
         <li className="p-3 text-center">
           <Button variant="tertiary" size="sm" disabled={p.loadingMore} onClick={p.onMore}>
-            {p.loadingMore ? "Loading…" : "Show older mail"}
+            {p.loadingMore ? say("Loading…") : say("Show older mail")}
           </Button>
         </li>
       )}

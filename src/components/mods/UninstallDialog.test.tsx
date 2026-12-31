@@ -15,7 +15,7 @@ import { NAV_PLACEMENT_KEY, parsePlacement, writeNavPlacement } from "../../lib/
 import type { ModUninstalled, UninstallPreview } from "../../lib/modsTypes";
 import { ModRowsContext } from "../../lib/modRows";
 import { LRI, mod, RLO, standing } from "./modFixtures";
-import { plural, uninstallNote } from "./uninstallNote";
+import { uninstallNote } from "./uninstallNote";
 
 const uninstallPreview = vi.fn();
 const uninstallMod = vi.fn();
@@ -469,12 +469,6 @@ describe("uninstalling", () => {
 });
 
 describe("what is said afterwards", () => {
-  it("pluralises", () => {
-    expect(plural(1, "task", "tasks")).toBe("1 task");
-    expect(plural(2, "task", "tasks")).toBe("2 tasks");
-    expect(plural(0, "task", "tasks")).toBe("0 tasks");
-  });
-
   it("a plain uninstall is good news", () => {
     expect(uninstallNote("Acme", done())).toEqual({
       warning: false,

@@ -14,11 +14,12 @@ import { App } from "./App";
 import { startCspStyles } from "./cspStyles";
 import { frameTaskData } from "./taskData";
 import { frameThemeStore } from "./theme";
+import { say } from "../../../../src/kit/lib/words";
 
-export const STARTING = "Starting the Pinboard…";
+export const STARTING = say("Starting the Pinboard…");
 export const NOT_FRAMED =
   "The Pinboard runs inside PM. Open it from PM's Mods tab; it doesn't open on its own.";
-export const NO_ANSWER = "PM didn't answer. Close this tab and open the Pinboard again.";
+export const NO_ANSWER = say("PM didn't answer. Close this tab and open the Pinboard again.");
 
 export interface BootEnv {
   doc: Document;
@@ -84,19 +85,19 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   // the frame's policy refuses, so the page keeps each such element's rules in an adopted sheet.
   startCspStyles(doc);
   const mount = doc.getElementById("root") ?? doc.body;
-  const say = (text: string) => {
+  const saying = (text: string) => {
     const p = doc.createElement("p");
     p.className = "p-4 text-ink3";
     p.textContent = text;
     mount.replaceChildren(p);
   };
 
-  say(STARTING);
+  saying(STARTING);
   let host: ModHost;
   try {
     host = await env.connect();
   } catch (error) {
-    say(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
+    saying(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
     return null;
   }
   connectPm(host);

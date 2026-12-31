@@ -22,6 +22,7 @@ use super::gmail::{self, filters::Filters};
 use super::imap::MailError;
 use super::outlook::{self, rules::Rules};
 use super::store::{self, Account, Provider, Rule, RuleDraft, When};
+use crate::app_language::say;
 use crate::error::{Error, Result};
 use crate::AppState;
 
@@ -64,19 +65,19 @@ pub struct Theirs {
 
 impl Theirs {
     pub fn new(id: &str, which: Vec<String>, what: Vec<String>, on: bool) -> Theirs {
-        let line = |parts: Vec<String>, none: &str| {
+        let line = |parts: Vec<String>, none: String| {
             let line = super::text::clean_line(&parts.join(", "));
             let mut letters = line.chars();
             match letters.next() {
                 Some(first) => first.to_uppercase().chain(letters).collect(),
-                None => none.to_string(),
+                None => none,
             }
         };
         Theirs {
             id: id.to_string(),
             name: String::new(),
-            which: line(which, "All mail"),
-            what: line(what, "Nothing PM has words for"),
+            which: line(which, say("All mail")),
+            what: line(what, say("Nothing PM has words for")),
             on,
         }
     }

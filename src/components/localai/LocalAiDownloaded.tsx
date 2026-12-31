@@ -19,6 +19,7 @@ import { onDiskHow } from "./readiness";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import { Button, Callout, Collapsible, SectionInfo, SectionLabel } from "../ui";
+import { say, sayCountWith, sayList, sayWith } from "../../kit/lib/words";
 
 /** How many models the list shows before the rest fold away. */
 const FIRST = 4;
@@ -78,7 +79,9 @@ export function LocalAiDownloaded({
             // loaded. The two sets are disjoint by construction (`already_served` filters one out
             // of the other), so this is a sum and not a union. No "on this device": the endpoint
             // may not be one.
-            <span className="shrink-0 text-[0.6875rem] text-ink4">{downloaded} downloaded</span>
+            <span className="shrink-0 text-[0.6875rem] text-ink4">
+              {say("{downloaded} downloaded", { downloaded })}
+            </span>
           )
         }
       >
@@ -86,7 +89,7 @@ export function LocalAiDownloaded({
       </SectionLabel>
       {error && <Callout className="mt-2">{error}</Callout>}
       {loading ? (
-        <p className="mt-2 text-xs text-ink4">Looking for downloaded models…</p>
+        <p className="mt-2 text-xs text-ink4">{say("Looking for downloaded models…")}</p>
       ) : recs ? (
         <DownloadedModels
           recs={recs}
@@ -96,24 +99,25 @@ export function LocalAiDownloaded({
           onClearFolder={onClearFolder}
         />
       ) : (
-        <p className="mt-2 text-xs text-ink4">Couldn't check for downloaded models.</p>
+        <p className="mt-2 text-xs text-ink4">{say("Couldn't check for downloaded models.")}</p>
       )}
-      <SectionInfo title="Where PM looks, and what it reads">
+      <SectionInfo title={say("Where PM looks, and what it reads")}>
         <p>
-          PM checks the folders {SUPPORTED_RUNTIMES} keep their models in, so a model you've
-          downloaded but aren't currently running still gets sized against your machine — and it
-          asks your connected server what it holds, which on Linux is the only way to see a store
-          the server owns as its own user.
+          {say(
+            "PM checks the folders {supportedruntimes} keep their models in, so a model you've downloaded but aren't currently running still gets sized against your machine — and it asks your connected server what it holds, which on Linux is the only way to see a store the server owns as its own user.",
+            { supportedruntimes: SUPPORTED_RUNTIMES },
+          )}
         </p>
         <p>
-          A folder PM finds but isn't allowed to read is said so plainly, rather than reported as a
-          folder that isn't there. The two look identical to the operating system and they are not
-          the same thing.
+          {say(
+            "A folder PM finds but isn't allowed to read is said so plainly, rather than reported as a folder that isn't there. The two look identical to the operating system and they are not the same thing.",
+          )}
         </p>
         <p>
-          It reads <span className="text-ink2">file names and sizes only</span> — never the contents
-          of a model file — it writes nothing, and none of it leaves this device. Models it doesn't
-          recognise are listed with an honest “can't estimate this” rather than a guess.
+          {sayWith(
+            "It reads <span>file names and sizes only</span> — never the contents of a model file — it writes nothing, and none of it leaves this device. Models it doesn't recognise are listed with an honest “can't estimate this” rather than a guess.",
+            { span: (c) => <span className="text-ink2">{c}</span> },
+          )}
         </p>
       </SectionInfo>
     </div>
@@ -121,13 +125,13 @@ export function LocalAiDownloaded({
 }
 
 /** The runners PM can find models for, named in one place so the copy can't drift from the crawl. */
-const SUPPORTED_RUNTIMES = "Ollama, LM Studio and Hugging Face";
+const SUPPORTED_RUNTIMES = say("Ollama, LM Studio and Hugging Face");
 
 const DISK_SOURCE_LABEL: Record<LocalDiskSource, string> = {
   ollama: "Ollama",
-  hugging_face: "Hugging Face",
+  hugging_face: say("Hugging Face"),
   lm_studio: "LM Studio",
-  folder: "Your folder",
+  folder: say("Your folder"),
 };
 
 /** The one sentence for each state that isn't a list. Split out so the copy sits beside the ladder's
@@ -135,45 +139,49 @@ const DISK_SOURCE_LABEL: Record<LocalDiskSource, string> = {
  *  state it describes. Sections are named, never pointed at "above" or "below". */
 function emptyCopy(state: Exclude<DownloadedState, { kind: "list" }>): ReactNode {
   switch (state.kind) {
-    case "endpointHasAll": {
-      const one = state.count === 1;
-      return (
-        <>
-          Your server has {state.count} model{one ? "" : "s"} downloaded, and PM can see{" "}
-          {one ? "it" : "them all"} — you can give {one ? "it" : "them"} a job under{" "}
-          <SectionLink to="sec-localai-roles" />.
-        </>
+    case "endpointHasAll":
+      return sayCountWith(
+        state.count,
+        "Your server has {n} model downloaded, and PM can see it — you can give it a job under {section}.",
+        "Your server has {n} models downloaded, and PM can see them all — you can give them a job under {section}.",
+        { section: <SectionLink to="sec-localai-roles" /> },
       );
-    }
     case "allServed":
-      return `Found ${listJoin(
-        state.runners,
-      )} on this device, with nothing downloaded that isn't already being served.`;
+      return say(
+        "Found {runners} on this device, with nothing downloaded that isn't already being served.",
+        { runners: listJoin(state.runners) },
+      );
     case "folderEmpty":
-      return `Found ${listJoin(state.runners)} on this device, but nothing downloaded into it yet.`;
+      return say("Found {runners} on this device, but nothing downloaded into it yet.", {
+        runners: listJoin(state.runners),
+      });
     case "endpointEmpty":
-      return (
-        <>
-          Your server is running, but nothing has been downloaded into it yet —{" "}
-          <SectionLink to="sec-localai-start" /> suggests one for this computer.
-        </>
+      return sayWith(
+        "Your server is running, but nothing has been downloaded into it yet. {section} suggests a model for this computer.",
+        { section: <SectionLink to="sec-localai-start" /> },
       );
     case "blocked":
       // Never suggests changing the permissions. The store belongs to a service account, and telling
       // someone to loosen one so a settings panel can count files would be a bad trade PM has no
       // business proposing. Connecting the server gets the same answer and costs nothing.
-      return state.root.source === "folder" ? (
-        `PM isn't allowed to read the folder you pointed it at (${state.root.path}), so it can't say what's in there.`
-      ) : (
-        <>
-          {DISK_SOURCE_LABEL[state.root.source]} keeps its models at {state.root.path}, and PM isn't
-          allowed to read that folder — the packaged Linux server owns its store as its own user,
-          which is normal and nothing is wrong. Connect it under{" "}
-          <SectionLink to="sec-localai-endpoint" /> and PM will ask the server what it has instead.
-        </>
-      );
+      return state.root.source === "folder"
+        ? say(
+            "PM isn't allowed to read the folder you pointed it at ({path}), so it can't say what's in there.",
+            { path: state.root.path },
+          )
+        : sayWith(
+            "{source} keeps its models at {path}, and PM isn't allowed to read that folder — the packaged Linux server owns its store as its own user, which is normal and nothing is wrong. Connect it under {section} and PM will ask the server what it has instead.",
+            {
+              source: DISK_SOURCE_LABEL[state.root.source],
+              path: state.root.path,
+              section: <SectionLink to="sec-localai-endpoint" />,
+            },
+          );
     case "noFolder":
-      return `No model folder found for ${SUPPORTED_RUNTIMES}. If your models live somewhere else, point PM at that folder below.`;
+      return say(
+        "No model folder found for {supportedruntimes}. If your models live somewhere else, point PM at that folder below.",
+        { supportedruntimes: SUPPORTED_RUNTIMES },
+      );
   }
 }
 
@@ -221,19 +229,18 @@ export function DownloadedModels({
       ) : (
         <>
           <p className="mb-2 text-xs text-ink4">
-            {configured ? (
-              <>
-                None of these can be assigned yet — PM can only use a model your server is actually
-                serving. Each one says how to get it served; it then shows up under{" "}
-                <SectionLink to="sec-localai-roles" /> within about half a minute.
-              </>
-            ) : (
-              <>
-                This is what's on your device, not what PM can use yet. Connect your server under{" "}
-                <SectionLink to="sec-localai-endpoint" /> first; each model says how to get it
-                served, and it then appears under <SectionLink to="sec-localai-roles" />.
-              </>
-            )}
+            {configured
+              ? sayWith(
+                  "None of these can be assigned yet — PM can only use a model your server is actually serving. Each one says how to get it served; it then shows up under {section} within about half a minute.",
+                  { section: <SectionLink to="sec-localai-roles" /> },
+                )
+              : sayWith(
+                  "This is what's on your device, not what PM can use yet. Connect your server under {server} first; each model says how to get it served, and it then appears under {jobs}.",
+                  {
+                    server: <SectionLink to="sec-localai-endpoint" />,
+                    jobs: <SectionLink to="sec-localai-roles" />,
+                  },
+                )}
           </p>
           {/* The first few, then the rest folded — no inner scroller, so the wheel moves the tab. */}
           <div className="space-y-2">
@@ -248,7 +255,7 @@ export function DownloadedModels({
           </div>
           {recs.on_disk.length > FIRST && (
             <Collapsible
-              title={`Show the other ${recs.on_disk.length - FIRST}`}
+              title={say("Show the other {x}", { x: recs.on_disk.length - FIRST })}
               defaultOpen={false}
               className="mt-2"
             >
@@ -265,27 +272,30 @@ export function DownloadedModels({
             </Collapsible>
           )}
           {showMeta && found.length > 0 && (
-            <p className="mt-2 text-xs text-ink4">Found via {listJoin(found)}.</p>
+            <p className="mt-2 text-xs text-ink4">
+              {say("Found via {found}.", { found: listJoin(found) })}
+            </p>
           )}
         </>
       )}
 
       {recs.disk_truncated && (
         <p className="mt-2 text-xs text-ink4">
-          PM stopped after the first few hundred models, so this list isn't everything on your
-          device.
+          {say(
+            "PM stopped after the first few hundred models, so this list isn't everything on your device.",
+          )}
         </p>
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button variant="tertiary" size="sm" onClick={onPickFolder}>
-          {recs.scan_dir ? "Change folder…" : "Also look in a folder…"}
+          {recs.scan_dir ? say("Change folder…") : say("Also look in a folder…")}
         </Button>
         {recs.scan_dir && (
           <>
             <span className="min-w-0 break-all text-xs text-ink4">{recs.scan_dir}</span>
             <Button variant="tertiary" size="sm" onClick={onClearFolder}>
-              Stop looking there
+              {say("Stop looking there")}
             </Button>
           </>
         )}
@@ -300,11 +310,11 @@ function runsIn(fit: LocalFitResult): string {
   switch (fit.speed_basis) {
     case "gpu_published":
     case "gpu_typical":
-      return "On your graphics card";
+      return say("On your graphics card");
     case "shared":
-      return "In shared memory";
+      return say("In shared memory");
     default:
-      return "In system memory";
+      return say("In system memory");
   }
 }
 
@@ -330,9 +340,22 @@ function OnDiskCard({
         <FitBadge verdict={model.fit.verdict} />
       </div>
       <p className="mt-0.5 text-xs text-ink4">
-        {DISK_SOURCE_LABEL[model.source]} · {formatGib(model.size_gb)}
-        {showMeta && model.quant ? ` · ${model.quant}` : ""}
-        {showMeta && model.shards > 1 ? ` · ${model.shards} files` : ""}
+        {showMeta && model.shards > 1 ? (
+          say("{source} · {sizeGb}{x} · {shards} files", {
+            source: DISK_SOURCE_LABEL[model.source],
+            sizeGb: formatGib(model.size_gb),
+            x: showMeta && model.quant ? ` · ${model.quant}` : "",
+            shards: model.shards,
+          })
+        ) : (
+          <>
+            {DISK_SOURCE_LABEL[model.source]}
+            {" · "}
+            {formatGib(model.size_gb)}
+            {showMeta && model.quant ? ` · ${model.quant}` : ""}
+            {""}
+          </>
+        )}
       </p>
       <ConfigRow label={runsIn(model.fit)} fit={model.fit} />
       {model.fit.notes.map((n, i) => (
@@ -340,7 +363,7 @@ function OnDiskCard({
           {n}
         </p>
       ))}
-      <p className="mt-1 text-xs text-ink3">To use it here: {how.line}</p>
+      <p className="mt-1 text-xs text-ink3">{say("To use it here: {line}", { line: how.line })}</p>
       {how.command && <CommandLine command={how.command} />}
     </div>
   );
@@ -349,7 +372,7 @@ function OnDiskCard({
 /** "a, b and c" — the Oxford-free list join the rest of PM's copy uses. */
 function listJoin(items: string[]): string {
   if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return sayList(items);
 }
 
 // ── Small pieces ──────────────────────────────────────────────────────────────────────────────

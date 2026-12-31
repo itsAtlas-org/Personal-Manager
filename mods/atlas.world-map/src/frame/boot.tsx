@@ -13,11 +13,12 @@ import { MapStore } from "../lib/store";
 import type { StartEngine } from "../map/engine";
 import { App } from "./App";
 import { frameThemeStore } from "./theme";
+import { say } from "../../../../src/kit/lib/words";
 
-export const STARTING = "Starting World Map…";
+export const STARTING = say("Starting World Map…");
 export const NOT_FRAMED =
   "World Map runs inside PM. Open it from PM's Mods tab; it doesn't open on its own.";
-export const NO_ANSWER = "PM didn't answer. Close this tab and open World Map again.";
+export const NO_ANSWER = say("PM didn't answer. Close this tab and open World Map again.");
 
 export interface BootEnv {
   doc: Document;
@@ -35,19 +36,19 @@ export interface Running {
 /** Make the connection and draw World Map, or say why it can't be drawn (null). */
 export async function boot({ doc, win, connect, startEngine }: BootEnv): Promise<Running | null> {
   const mount = doc.getElementById("root") ?? doc.body;
-  const say = (text: string) => {
+  const saying = (text: string) => {
     const p = doc.createElement("p");
     p.className = "p-4 text-ink3";
     p.textContent = text;
     mount.replaceChildren(p);
   };
 
-  say(STARTING);
+  saying(STARTING);
   let host: ModHost;
   try {
     host = await connect();
   } catch (error) {
-    say(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
+    saying(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
     return null;
   }
   connectPm(host);

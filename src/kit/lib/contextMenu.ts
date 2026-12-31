@@ -20,6 +20,7 @@
 
 import { useSyncExternalStore } from "react";
 import { MOD } from "./setupGuide";
+import { say } from "./plainWords";
 
 export type MenuItem =
   | {
@@ -327,13 +328,13 @@ export function fallbackItems(
     target instanceof Element ? target.closest<HTMLAnchorElement>("a[href]")?.href : undefined;
   if (link && /^https?:\/\//i.test(link)) {
     const open = actions.openUrl;
-    if (open) items.push({ label: "Open link", onSelect: () => open(link) });
+    if (open) items.push({ label: say("Open link"), onSelect: () => open(link) });
     items.push(
-      { label: "Copy link", onSelect: () => actions.copy(link, "Link copied") },
+      { label: say("Copy link"), onSelect: () => actions.copy(link, say("Link copied")) },
       { kind: "separator" },
     );
   }
   if (selection.trim())
-    items.push({ label: "Copy", hint: `${MOD}C`, onSelect: () => actions.copy(selection) });
+    items.push({ label: say("Copy"), hint: `${MOD}C`, onSelect: () => actions.copy(selection) });
   return tidy(items);
 }

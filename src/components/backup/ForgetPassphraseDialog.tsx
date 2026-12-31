@@ -12,6 +12,7 @@
 // it would put a second button called "Disconnect" in that section while open.
 
 import { ConfirmDialog } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export interface ForgetPassphraseDialogProps {
   open: boolean;
@@ -31,21 +32,20 @@ export function ForgetPassphraseDialog({
   return (
     <ConfirmDialog
       open={open}
-      title="Forget the passphrase and turn off automatic backups?"
+      title={say("Forget the passphrase and turn off automatic backups?")}
       danger
-      confirmLabel="Forget passphrase"
+      confirmLabel={say("Forget passphrase")}
       onConfirm={onConfirm}
       onClose={onClose}
     >
       <p>
-        PM keeps no other copy of this passphrase and can&rsquo;t show it to you. If it isn&rsquo;t
-        written down somewhere else, every backup you&rsquo;ve already made becomes permanently
-        unreadable, wherever it is: on this computer, on a USB drive, on Proton Drive or on Google
-        Drive.
+        {say(
+          "PM keeps no other copy of this passphrase and can’t show it to you. If it isn’t written down somewhere else, every backup you’ve already made becomes permanently unreadable, wherever it is: on this computer, on a USB drive, on Proton Drive or on Google Drive.",
+        )}
       </p>
       {forgetConsequence && <p className="mt-2">{forgetConsequence}</p>}
       <p className="mt-2">
-        Your app lock is a different secret — this doesn&rsquo;t affect getting into PM.
+        {say("Your app lock is a different secret — this doesn’t affect getting into PM.")}
       </p>
     </ConfirmDialog>
   );

@@ -63,6 +63,7 @@ import {
 import { RichDescription } from "../parts/RichDescription";
 import { LinkPanel } from "./LinkPanel";
 import { useService } from "./service";
+import { say } from "../../../kit/lib/words";
 
 export interface DescriptionEditorProps {
   /** The description as the draft holds it. */
@@ -462,7 +463,7 @@ export function DescriptionEditor({
       {!plain && (
         <div
           role="toolbar"
-          aria-label="Description formatting"
+          aria-label={say("Description formatting")}
           data-help="calendar-description-format"
           className="flex flex-wrap items-center gap-0.5"
           onKeyDown={onToolbarKey}
@@ -605,7 +606,7 @@ export function DescriptionView({
       {onReplace && (
         // Secondary: the editor's Save is the one primary button on screen.
         <Button variant="secondary" size="xs" onClick={onReplace}>
-          Replace with plain text…
+          {say("Replace with plain text…")}
         </Button>
       )}
     </div>
@@ -627,21 +628,29 @@ export function ReplaceQuestion({
   onReplace: () => void;
   onKeep: () => void;
 }) {
-  const { say } = useService();
+  const { say: worded } = useService();
   return (
     <ConfirmDialog
       open={open}
-      title="Replace the description with plain text?"
-      confirmLabel="Replace"
-      cancelLabel="Keep the formatting"
+      title={say("Replace the description with plain text?")}
+      confirmLabel={say("Replace")}
+      cancelLabel={say("Keep the formatting")}
       onConfirm={onReplace}
       onClose={onKeep}
     >
-      PM keeps the words, line breaks and lists, and writes each link's address after its words.{" "}
       {copy
-        ? "The original keeps its formatting; this copy won't have it."
+        ? say(
+            "PM keeps the words, line breaks and lists, and writes each link's address after its words. The original keeps its formatting; this copy won't have it.",
+          )
         : say(
-            "The formatting goes from Google Calendar when you save; until then, Cancel or close the editor to keep it.",
+            "PM keeps the words, line breaks and lists, and writes each link's address after its words. {worded}",
+            {
+              worded: worded(
+                say(
+                  "The formatting goes from Google Calendar when you save; until then, Cancel or close the editor to keep it.",
+                ),
+              ),
+            },
           )}
     </ConfirmDialog>
   );

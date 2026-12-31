@@ -2,6 +2,11 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.1.1
+
+- In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
+  it in English, as before.
+
 ## 1.1.0
 
 - Bring in from Google: Travel reads a Google Photos export or your phone's Timeline file, on this computer,

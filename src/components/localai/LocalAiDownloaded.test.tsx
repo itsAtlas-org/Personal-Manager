@@ -414,7 +414,7 @@ describe("each model says how to get it served", () => {
       />,
     );
     expect(container.textContent).toContain(
-      `Your server is running, but nothing has been downloaded into it yet — ${sectionLabel("sec-localai-start")} suggests one for this computer.`,
+      `Your server is running, but nothing has been downloaded into it yet. ${sectionLabel("sec-localai-start")} suggests a model for this computer.`,
     );
   });
 });

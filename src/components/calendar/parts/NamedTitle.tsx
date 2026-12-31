@@ -4,6 +4,7 @@
 // An event's title with the people on it as links to their records (`titleParts`, `reminderParts`).
 
 import type { TitlePart } from "../../../lib/eventPeople";
+import { say } from "../../../kit/lib/words";
 
 export function NamedTitle({
   parts,
@@ -18,7 +19,7 @@ export function NamedTitle({
         key={i}
         type="button"
         onClick={() => onOpenPerson(person.uid)}
-        title={`Open ${person.name}`}
+        title={say("Open {name}", { name: person.name })}
         className="inline text-left text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-accent-text"
       >
         {text}

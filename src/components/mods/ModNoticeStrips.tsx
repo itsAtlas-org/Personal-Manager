@@ -24,6 +24,7 @@ import { ModName } from "./ModName";
 import { modText } from "./modText";
 import type { NoticeTone } from "./modPageHooks";
 import { TierBadge } from "./TierBadge";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** The most strips drawn at once, whatever the mods send. */
 export const MAX_SHOWN = 5;
@@ -46,13 +47,14 @@ export function ModNoticeStrips() {
         <Callout tone="info" size="md" live={false} variant="strip">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p>
-              {waiting === 1
-                ? "1 older notice from a mod is waiting."
-                : `${waiting} older notices from mods are waiting.`}{" "}
-              Dismiss one to see the next.
+              {sayCount(
+                waiting,
+                "1 older notice from a mod is waiting. Dismiss one to see the next.",
+                "{n} older notices from mods are waiting. Dismiss one to see the next.",
+              )}
             </p>
             <Button variant="tertiary" size="sm" onClick={dismissAllNotices}>
-              Dismiss all
+              {say("Dismiss all")}
             </Button>
           </div>
         </Callout>
@@ -62,7 +64,7 @@ export function ModNoticeStrips() {
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1 space-y-1">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                <span>A notice from</span>
+                <span>{say("A notice from")}</span>
                 <span className="font-medium">
                   <ModName name={from.name} />
                 </span>
@@ -74,10 +76,10 @@ export function ModNoticeStrips() {
               variant="tertiary"
               size="sm"
               className="shrink-0"
-              aria-label={`Dismiss the notice from ${modText(from.name)}`}
+              aria-label={say("Dismiss the notice from {name}", { name: modText(from.name) })}
               onClick={() => dismissNotice(id)}
             >
-              Dismiss
+              {say("Dismiss")}
             </Button>
           </div>
         </Callout>

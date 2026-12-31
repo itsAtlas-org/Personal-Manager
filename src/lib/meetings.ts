@@ -18,6 +18,7 @@ import type {
   OwedUnknownGuest,
   PersonRef,
 } from "./types";
+import { say } from "../kit/lib/words";
 
 /** More unknown guests than this fold behind "Show {n} more guests". */
 export const UNKNOWN_FOLD = 8;
@@ -106,13 +107,13 @@ export function guestLine(g: { name?: string; email: string }): string {
 export function replyWord(reply: GuestReply | null): string | null {
   switch (reply) {
     case "yes":
-      return "accepted";
+      return say("accepted");
     case "no":
-      return "declined";
+      return say("declined");
     case "maybe":
-      return "maybe";
+      return say("maybe");
     case "awaiting":
-      return "no reply";
+      return say("no reply");
     default:
       return null;
   }

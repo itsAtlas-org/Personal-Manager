@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { HELP, useHelp, type HelpEntry } from "../lib/help";
 import { Button } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * When help mode is on (Step 4b), this listens for the section the user is
@@ -38,7 +39,7 @@ export function HelpOverlay() {
       {/* Above Modal's z-50 scrim: help mode is usable *inside* a dialog too, and at z-40 its
           banner and card were painted behind one — invisible against an opaque dialog. */}
       <div className="pointer-events-none fixed left-1/2 top-3 z-[60] -translate-x-1/2 rounded-full border border-border2 bg-surface px-3 py-1 text-xs text-ink2 shadow-lg">
-        Help mode on. Hover a highlighted section; turn it off in Settings.
+        {say("Help mode on. Hover a highlighted section; turn it off in Settings.")}
       </div>
 
       {entry && (
@@ -56,7 +57,7 @@ export function HelpOverlay() {
         onClick={() => setEnabled(false)}
         className="fixed bottom-4 right-4 z-[60] shadow-lg"
       >
-        Exit help mode
+        {say("Exit help mode")}
       </Button>
     </>
   );

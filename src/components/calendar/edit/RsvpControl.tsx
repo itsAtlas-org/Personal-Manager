@@ -31,6 +31,7 @@ import { replyText, type Tone } from "../../../lib/calendarEdit/editReasons";
 import { Button, SegmentedControl, Textarea, VisuallyHidden } from "../../ui";
 import { useService } from "./service";
 import { noteReply } from "./useEventWrites";
+import { say, sayAs } from "../../../kit/lib/words";
 
 interface Props {
   /** The reply Google holds now: the row's in the popover, the fresh copy's in the editor. */
@@ -72,7 +73,7 @@ export function RsvpControl({
   disabled = false,
   onReply,
 }: Props) {
-  const { outlook, say } = useService();
+  const { outlook, say: worded } = useService();
   const labelId = useId();
   const stepId = useId();
   const noteId = useId();
@@ -147,12 +148,12 @@ export function RsvpControl({
     }
     const success = outcome.outcome === "saved" || outcome.outcome === "no_change";
     if (!mounted.current) {
-      noteReply(title, outcome, choice, scope, say);
+      noteReply(title, outcome, choice, scope, worded);
       return;
     }
     setSending(false);
     const came = replyText(outcome, choice, scope);
-    setSaid({ ...came, text: say(came.text) });
+    setSaid({ ...came, text: worded(came.text) });
     if (outcome.outcome === "needs_choice") {
       // The row became an occurrence of a repeating event: ask which ones, and send nothing yet.
       if (focused()) focusNext.current = "back";
@@ -167,7 +168,7 @@ export function RsvpControl({
       setShown({ reply: choice, over: against });
       if (text !== null) setSentNote({ text: tidyNote(text), over: noteAgainst });
     } else if (!success) {
-      noteReply(title, outcome, choice, scope, say);
+      noteReply(title, outcome, choice, scope, worded);
     }
     // Sent from the occurrence question (nothing closes it while the reply is on its way): back to
     // the reply buttons, focus on the one chosen if it was on the question.
@@ -219,7 +220,7 @@ export function RsvpControl({
 
   const tooLong = noteLength(draft) > NOTE_MAX;
   const removing = tidyNote(draft) === "" && (noteNow ?? "") !== "";
-  const label = forWhom ? `Going? Replying for ${forWhom}.` : "Going?";
+  const label = forWhom ? say("Going? Replying for {forWhom}.", { forWhom }) : say("Going?");
 
   return (
     <div ref={rootRef} className="flex flex-col gap-1.5">
@@ -231,7 +232,9 @@ export function RsvpControl({
               // across elements without the spaces between them.
               <span id={labelId}>
                 <span aria-hidden>{label}</span>
-                <VisuallyHidden>{`${label} Replying as ${replyAs}.`}</VisuallyHidden>
+                <VisuallyHidden>
+                  {say("{label} Replying as {replyAs}.", { label, replyAs })}
+                </VisuallyHidden>
               </span>
             ) : (
               <span id={labelId}>{label}</span>
@@ -240,7 +243,7 @@ export function RsvpControl({
               <span
                 aria-hidden
                 className="max-w-full truncate rounded-[var(--radius-sm)] border border-border px-1.5 py-px font-num text-[0.625rem] text-ink3"
-                title={`Your reply goes out as ${replyAs}`}
+                title={say("Your reply goes out as {replyAs}", { replyAs })}
               >
                 {replyAs}
               </span>
@@ -266,7 +269,7 @@ export function RsvpControl({
           className="flex flex-wrap items-center gap-1.5"
         >
           <span id={stepId} className="mr-auto text-xs text-ink2">
-            Reply {rsvpLabel(step.reply)} to which occurrences?
+            {say("Reply {reply} to which occurrences?", { reply: rsvpLabel(step.reply) })}
           </span>
           <Button
             size="xs"
@@ -276,7 +279,7 @@ export function RsvpControl({
             disabled={disabled}
             onClick={() => void send(step.reply, step.note, "this")}
           >
-            This event
+            {say("This event")}
           </Button>
           <Button
             size="xs"
@@ -286,7 +289,7 @@ export function RsvpControl({
             disabled={disabled}
             onClick={() => void send(step.reply, step.note, "all")}
           >
-            All events
+            {say("All events")}
           </Button>
           <Button
             ref={backRef}
@@ -298,7 +301,7 @@ export function RsvpControl({
               if (!sending) back();
             }}
           >
-            Back
+            {say("Back")}
           </Button>
         </div>
       )}
@@ -307,13 +310,13 @@ export function RsvpControl({
         role="status"
         className={`text-xs ${said && !sending ? TONE_CLASS[said.tone] : "text-ink3"}`}
       >
-        {sending ? "Sending your reply…" : (said?.text ?? "")}
+        {sending ? say("Sending your reply…") : (said?.text ?? "")}
       </p>
       {note !== null &&
         (noteOpen ? (
           <div className="flex flex-col gap-1">
             <label htmlFor={noteId} className="text-xs text-ink2">
-              Note
+              {sayAs("a remark", "Note")}
             </label>
             <Textarea
               id={noteId}
@@ -327,13 +330,13 @@ export function RsvpControl({
             <div id={hintId} className="text-xs">
               <p className="text-ink3">
                 {outlook
-                  ? "It goes to the organiser with your reply."
-                  : "Everyone invited can see it."}
+                  ? say("It goes to the organiser with your reply.")
+                  : say("Everyone invited can see it.")}
               </p>
               {tooLong ? (
-                <p className="text-st-due">A note can be up to 1,000 characters.</p>
+                <p className="text-st-due">{say("A note can be up to 1,000 characters.")}</p>
               ) : reply === null ? (
-                <p className="text-ink3">Choose Yes, No or Maybe first.</p>
+                <p className="text-ink3">{say("Choose Yes, No or Maybe first.")}</p>
               ) : null}
             </div>
             <div>
@@ -345,7 +348,7 @@ export function RsvpControl({
                 disabled={disabled || reply === null || tooLong}
                 onClick={sendNote}
               >
-                {removing ? "Remove note" : "Send note"}
+                {removing ? say("Remove note") : say("Send note")}
               </Button>
             </div>
           </div>
@@ -360,7 +363,7 @@ export function RsvpControl({
                 setNoteOpen(true);
               }}
             >
-              {noteNow ? "Change note" : "Add a note"}
+              {noteNow ? say("Change note") : say("Add a note")}
             </Button>
           </div>
         ))}

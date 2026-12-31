@@ -5,6 +5,8 @@
 // `microsoft`), and every sentence that names whose address book it is takes its words from here, so an
 // Apple or Outlook link is never described as Google's.
 
+import { say, sayList } from "../kit/lib/words";
+
 /** The short word, and who signs PM out and answers a sign-in. */
 const WORDS: Record<string, { name: string; company: string }> = {
   google: { name: "Google", company: "Google" },
@@ -17,7 +19,8 @@ const wordsOf = (provider: string) => WORDS[provider] ?? WORDS.google;
 export const providerName = (provider: string) => wordsOf(provider).name;
 
 /** The address book's name: "Google Contacts", "iCloud Contacts", "Outlook Contacts". */
-export const contactsBookName = (provider: string) => `${providerName(provider)} Contacts`;
+export const contactsBookName = (provider: string) =>
+  say("{provider} Contacts", { provider: providerName(provider) });
 
 /** Who signs PM out, and who answers a sign-in: "Google", "Apple" or "Microsoft". */
 export const providerCompany = (provider: string) => wordsOf(provider).company;
@@ -36,4 +39,4 @@ export const canSendTo = (provider: string) => provider !== "microsoft";
 
 /** "Google", "iCloud" or "Google and iCloud", for a sentence about more than one. */
 export const providerNames = (providers: readonly string[]) =>
-  [...new Set(providers)].map(providerName).join(" and ");
+  sayList([...new Set(providers)].map(providerName));

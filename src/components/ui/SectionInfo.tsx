@@ -23,6 +23,7 @@
 import type { ReactNode } from "react";
 import { Collapsible } from "./Collapsible";
 import { cn } from "./cn";
+import { say } from "../../kit/lib/words";
 
 export interface SectionInfoProps {
   /** Caret label. Phrase it as the question the reader is actually asking. */
@@ -34,7 +35,7 @@ export interface SectionInfoProps {
 }
 
 export function SectionInfo({
-  title = "What this does",
+  title = say("What this does"),
   helpId,
   children,
   className,

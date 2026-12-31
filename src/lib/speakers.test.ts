@@ -3,7 +3,20 @@
 
 import { describe, expect, it } from "vitest";
 
-import { cleanName, guessNames, quoteOf, renameSpeakers, speakersIn, turnsOf } from "./speakers";
+import de from "../locales/de/system.json";
+import hi from "../locales/hi/system.json";
+import zh from "../locales/zh-Hans/system.json";
+import {
+  cleanName,
+  guessNames,
+  OTHERS_WORDS,
+  quoteOf,
+  renameSpeakers,
+  SPEAKER_WORDS,
+  speakersIn,
+  turnsOf,
+  YOU_WORDS,
+} from "./speakers";
 import type { Attended } from "./types";
 
 const MEETING = [
@@ -130,6 +143,33 @@ describe("the speakers of a meeting", () => {
     expect(renamed(summed("Others will tell You.", "You", "Others"), { Others: "Noor" })).toBe(
       summed("Noor will tell You.", "You", "Noor"),
     );
+  });
+
+  it("are known in every language PM writes the document in", () => {
+    const all = [de, hi, zh] as Record<string, string>[];
+    expect(YOU_WORDS).toEqual(["You", ...all.map((words) => words.You)]);
+    expect(OTHERS_WORDS).toEqual(["Others", ...all.map((words) => words.Others)]);
+    expect(SPEAKER_WORDS.map((word) => `${word} {n}`)).toEqual([
+      "Speaker {n}",
+      ...all.map((words) => words["Speaker {n}"]),
+    ]);
+
+    const line =
+      "Recorded on {day}, {start} to {end}. A speech model wrote this down, so check names and figures.";
+    for (const [i, words] of all.entries()) {
+      const [you, who] = [YOU_WORDS[i + 1], `${SPEAKER_WORDS[i + 1]} 1`];
+      const first = words[line]
+        .replace("{day}", "01-07-2026")
+        .replace("{start}", "10:02")
+        .replace("{end}", "11:04");
+      const text = `${first}\n\n## ${words.Summary}\n\n${who}: ${you}.\n\n**${you}** (0:00) A\n\n**${who}** (0:02) ${who}\n`;
+      expect(renamed(text, { [you]: "Mara", [who]: "Sam Lee" })).toBe(
+        `${first}\n\n## ${words.Summary}\n\nSam Lee: ${you}.\n\n**Mara** (0:00) A\n\n**Sam Lee** (0:02) ${who}\n`,
+      );
+      expect(
+        guessNames(turnsOf(text), [person("Sam Lee"), { ...person("Mara"), you: true }]),
+      ).toEqual(new Map([[who, { name: "Sam Lee", why: { kind: "left" }, known: true }]]));
+    }
   });
 
   it("are shown with something they said", () => {

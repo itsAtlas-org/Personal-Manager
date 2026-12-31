@@ -36,6 +36,7 @@ import { openLink } from "../lib/linkFailure";
 import { canOpenLink } from "../lib/pinboard/links";
 import { LEAVE_NOTE_HINT, leaveArmedAfter } from "../lib/pinboard/leaveNote";
 import { isTabKey } from "../../../../src/kit/lib/tabKey";
+import { say } from "../../../../src/kit/lib/words";
 
 /** A transaction that brings the editor in line with `value` from outside, so it isn't echoed back. */
 const external = Annotation.define<boolean>();
@@ -68,7 +69,7 @@ class GlyphWidget extends WidgetType {
       // leaves the cursor (and focus) where they were.
       el.setAttribute("role", "checkbox");
       el.setAttribute("aria-checked", String(this.glyph === "ticked"));
-      el.setAttribute("aria-label", this.glyph === "ticked" ? "Done" : "Not done");
+      el.setAttribute("aria-label", this.glyph === "ticked" ? say("Done") : say("Not done"));
       el.addEventListener("mousedown", (e) => {
         e.preventDefault();
         const line = view.state.doc.lineAt(view.posAtDOM(el));
@@ -247,7 +248,7 @@ export const NoteEditor = memo(
         EditorView.lineWrapping,
         placeholderExt(placeholder),
         EditorView.contentAttributes.of({
-          "aria-label": "Note text",
+          "aria-label": say("Note text"),
           "aria-description": LEAVE_NOTE_HINT,
           spellcheck: "true",
         }),

@@ -16,6 +16,7 @@ import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout, Input, useFieldA11y } from "./ui";
 import { DetachConfirm, RepairAccessButton } from "./VaultRecovery";
+import { say } from "../kit/lib/words";
 
 export function VaultUnlock({
   status,
@@ -49,12 +50,16 @@ export function VaultUnlock({
       if (fault?.code === "denied") {
         setDeniedPath(fault.path ?? status?.location ?? null);
         setError(
-          "It's not the passphrase — this computer is refusing this account access to the vault folder.",
+          say(
+            "It's not the passphrase — this computer is refusing this account access to the vault folder.",
+          ),
         );
       } else if (fault?.code === "wrong-passphrase") {
         setError(
-          "That passphrase doesn't match this vault. If it was changed, check with whoever set it." +
-            paddedPassphraseHint(pass),
+          say(
+            "That passphrase doesn't match this vault. If it was changed, check with whoever set it.{pass}",
+            { pass: paddedPassphraseHint(pass) },
+          ),
         );
       } else {
         setError(String(e));
@@ -106,10 +111,11 @@ export function VaultUnlock({
       }
     >
       <div>
-        <h1 className="pm-h1">Unlock your vault</h1>
+        <h1 className="pm-h1">{say("Unlock your vault")}</h1>
         <p className="mt-1 max-w-xs text-sm text-ink3">
-          This vault is protected by a passphrase. Enter it to open your documents on this device —
-          it's cached here afterwards, so you're only asked once.
+          {say(
+            "This vault is protected by a passphrase. Enter it to open your documents on this device — it's cached here afterwards, so you're only asked once.",
+          )}
         </p>
       </div>
 
@@ -130,13 +136,13 @@ export function VaultUnlock({
         className="flex w-full max-w-xs flex-col gap-2"
       >
         <label className="sr-only" {...field.labelProps}>
-          Passphrase
+          {say("Passphrase")}
         </label>
         <Input
           type="password"
           autoComplete="current-password"
           autoFocus
-          placeholder="Passphrase"
+          placeholder={say("Passphrase")}
           value={pass}
           onChange={(e) => setPass(e.target.value)}
           disabled={busy}
@@ -150,7 +156,7 @@ export function VaultUnlock({
           </Callout>
         )}
         <Button variant="primary" type="submit" disabled={busy || pass.trim().length === 0}>
-          {busy ? "Unlocking…" : "Unlock"}
+          {busy ? say("Unlocking…") : say("Unlock")}
         </Button>
       </form>
 
@@ -165,7 +171,7 @@ export function VaultUnlock({
           disabled={busy}
           onClick={() => setConfirmDetach(true)}
         >
-          Can't unlock? Use a vault on this account instead
+          {say("Can't unlock? Use a vault on this account instead")}
         </button>
       )}
 

@@ -27,15 +27,16 @@ import { documentBreadcrumb, sourceLabel } from "../lib/sourceLabel";
 import type { DocumentLocation } from "../lib/types";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { Collapsible } from "./ui";
+import { say } from "../kit/lib/words";
 
 /** What PM can currently do at one place, in the words a person would use. `null` for a healthy one
  *  — a badge on every row that mostly says "fine" trains people to stop reading badges. */
 function reachability(state: DocumentLocation["state"]): string | null {
   switch (state) {
     case "unreachable":
-      return "can’t reach it just now";
+      return say("can’t reach it just now");
     case "source_missing":
-      return "not there any more";
+      return say("not there any more");
     default:
       return null;
   }
@@ -76,7 +77,13 @@ function PlaceRow({ place }: { place: DocumentLocation }) {
       <DocumentBreadcrumb doc={doc} className="mt-0.5" />
       {address && <p className="mt-0.5 break-words text-xs text-ink3">{address}</p>}
       <p className="mt-0.5 text-xs text-ink3">
-        {place.source_modified_at && <>Changed {formatDateTime(place.source_modified_at)}</>}
+        {place.source_modified_at && (
+          <>
+            {say("Changed {sourceModifiedAt}", {
+              sourceModifiedAt: formatDateTime(place.source_modified_at),
+            })}
+          </>
+        )}
         {place.source_modified_at && problem && " · "}
         {problem && <span className="text-[var(--st-due)]">{problem}</span>}
       </p>
@@ -111,7 +118,9 @@ export function DocumentPlaces({ docId }: { docId: number }) {
   if (places.length < 2) return null;
   return (
     <Collapsible
-      title={<span className="text-xs text-ink3">In {places.length} places</span>}
+      title={
+        <span className="text-xs text-ink3">{say("In {n} places", { n: places.length })}</span>
+      }
       defaultOpen={false}
       className="mt-2"
     >

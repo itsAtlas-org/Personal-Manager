@@ -36,8 +36,9 @@ import type { EventKept, EventPerson, EventProjectReach, PersonRow } from "../..
 import { PersonPicker } from "../../people/PersonPicker";
 import { Button, Select } from "../../ui";
 import { Field } from "./PopoverField";
+import { say } from "../../../kit/lib/words";
 
-const ONLY_PM = "Only in PM. Nobody is invited.";
+const ONLY_PM = say("Only in PM. Nobody is invited.");
 
 // --- the parts both share ---
 
@@ -62,7 +63,7 @@ export function PersonChip({
         <button
           type="button"
           onClick={onOpen}
-          title={`Open ${name}`}
+          title={say("Open {name}", { name })}
           className="truncate text-accent-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-accent-text"
         >
           {name}
@@ -73,7 +74,7 @@ export function PersonChip({
       {note && <span className="shrink-0 text-ink3">{note}</span>}
       <button
         type="button"
-        aria-label={`Take ${name} off this event`}
+        aria-label={say("Take {name} off this event", { name })}
         disabled={disabled}
         onClick={onRemove}
         className="shrink-0 px-0.5 text-ink3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent-text"
@@ -95,7 +96,7 @@ function RemindSelect({
 }) {
   return (
     <Select
-      aria-label="Remind me in PM"
+      aria-label={say("Remind me in PM")}
       compact
       disabled={disabled}
       value={days ?? ""}
@@ -130,7 +131,7 @@ function OnlyThis({
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />
-      Only this one
+      {say("Only this one")}
     </label>
   );
 }
@@ -157,7 +158,7 @@ export function KeptChips({
 }) {
   if (people.length === 0) return null;
   return (
-    <div role="group" aria-label="People on this event" className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={say("People on this event")} className="flex flex-wrap gap-1.5">
       {people.map((p) => (
         <PersonChip
           key={p.id}
@@ -184,7 +185,7 @@ export function NewEventPeople({
   return (
     <div className="flex flex-col gap-4">
       <fieldset className="flex min-w-0 flex-col items-start gap-2">
-        <legend className="mb-1 text-sm text-ink2">People</legend>
+        <legend className="mb-1 text-sm text-ink2">{say("People")}</legend>
         <KeptChips
           people={value.people}
           disabled={disabled}
@@ -195,7 +196,7 @@ export function NewEventPeople({
             <PersonPicker
               exclude={on}
               leaveOutYou
-              label="Add a person to this event"
+              label={say("Add a person to this event")}
               onPick={(p) => {
                 onChange({ ...value, people: withPerson(value.people, p) });
                 setAdding(false);
@@ -204,13 +205,13 @@ export function NewEventPeople({
           </div>
         ) : (
           <Button variant="tertiary" size="sm" disabled={disabled} onClick={() => setAdding(true)}>
-            Add a person
+            {say("Add a person")}
           </Button>
         )}
         <p className="text-xs text-ink3">{ONLY_PM}</p>
       </fieldset>
       <div className="flex flex-col items-start gap-1">
-        <span className="text-sm text-ink2">Remind me in PM</span>
+        <span className="text-sm text-ink2">{say("Remind me in PM")}</span>
         <RemindSelect
           days={value.days}
           disabled={disabled}
@@ -339,7 +340,7 @@ export function PeopleOnEvent({
 
   const people: ReactNode = !kept.linkable ? (
     <p className="text-ink3">
-      People can&apos;t be kept here, because this calendar gives the event no permanent ID.
+      {say("People can't be kept here, because this calendar gives the event no permanent ID.")}
     </p>
   ) : (
     <div className="flex flex-col items-start gap-1.5">
@@ -349,7 +350,7 @@ export function PeopleOnEvent({
             <PersonChip
               key={p.id}
               name={p.name}
-              note={kept.repeats && p.only_this ? "only this one" : undefined}
+              note={kept.repeats && p.only_this ? say("only this one") : undefined}
               onOpen={onOpenPerson && (() => onOpenPerson(p.uid))}
               onRemove={() => takeOff(p)}
               disabled={busy}
@@ -359,7 +360,7 @@ export function PeopleOnEvent({
             <PersonChip
               key={p.id}
               name={p.name}
-              note="when you save"
+              note={say("when you save")}
               onRemove={() => onDropWaiting?.(p.id)}
             />
           ))}
@@ -368,11 +369,11 @@ export function PeopleOnEvent({
       {leaving ? (
         <div
           role="group"
-          aria-label={`Take ${leaving.name} off`}
+          aria-label={say("Take {name} off", { name: leaving.name })}
           onKeyDown={escapeTo(close)}
           className="flex flex-col gap-1"
         >
-          <p>Take {leaving.name} off which?</p>
+          <p>{say("Take {name} off which?", { name: leaving.name })}</p>
           <div className="flex flex-wrap gap-1">
             {[true, false].map((only) => (
               <Button
@@ -385,17 +386,22 @@ export function PeopleOnEvent({
                   close();
                 }}
               >
-                {only ? "Only this one" : "Every time"}
+                {only ? say("Only this one") : say("Every time")}
               </Button>
             ))}
             <Button variant="tertiary" size="sm" onClick={close}>
-              Cancel
+              {say("Cancel")}
             </Button>
           </div>
         </div>
       ) : adding ? (
         <div className="flex w-full flex-col gap-1.5" onKeyDown={escapeTo(close)}>
-          <PersonPicker exclude={on} leaveOutYou label="Add a person to this event" onPick={add} />
+          <PersonPicker
+            exclude={on}
+            leaveOutYou
+            label={say("Add a person to this event")}
+            onPick={add}
+          />
           {kept.repeats && <OnlyThis checked={onlyThis} onChange={setOnlyThis} />}
           <p className="text-xs text-ink3">{ONLY_PM}</p>
         </div>
@@ -407,7 +413,7 @@ export function PeopleOnEvent({
           aria-disabled={busy || undefined}
           onClick={() => setAdding(true)}
         >
-          Add a person
+          {say("Add a person")}
         </Button>
       )}
       {/* Always there (empty, it takes no room), so a screen reader hears it. */}
@@ -441,8 +447,8 @@ export function PeopleOnEvent({
   if (!editor) {
     return (
       <>
-        <Field label="People">{people}</Field>
-        {remind && <Field label="Reminder">{remind}</Field>}
+        <Field label={say("People")}>{people}</Field>
+        {remind && <Field label={say("Reminder")}>{remind}</Field>}
       </>
     );
   }
@@ -450,15 +456,15 @@ export function PeopleOnEvent({
     <div className="flex flex-col gap-4">
       <div
         role="group"
-        aria-label="People"
+        aria-label={say("People")}
         className="flex min-w-0 flex-col gap-1 text-xs text-ink2"
       >
-        <span className="text-sm">People</span>
+        <span className="text-sm">{say("People")}</span>
         {people}
       </div>
       {remind && (
         <div className="flex flex-col items-start gap-1">
-          <span className="text-sm text-ink2">Remind me in PM</span>
+          <span className="text-sm text-ink2">{say("Remind me in PM")}</span>
           {remind}
         </div>
       )}

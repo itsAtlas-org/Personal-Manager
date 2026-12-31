@@ -24,9 +24,11 @@ import { FoundInStatements, StatementMonths } from "./Statements";
 import { SubscriptionForm } from "./SubscriptionForm";
 import { useMoney } from "./useMoney";
 import { dayText, rhythmText } from "./words";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
-const LOCKED =
-  "Finances couldn't read your subscriptions, so it has left them as they are. Open this tab again, or update Finances, to try again.";
+const LOCKED = say(
+  "Finances couldn't read your subscriptions, so it has left them as they are. Open this tab again, or update Finances, to try again.",
+);
 
 export function FinancesView({ store }: { store: MoneyStore }) {
   const { ready, subscriptions, waiting, locked, google, statements } = useMoney(store);
@@ -57,7 +59,7 @@ export function FinancesView({ store }: { store: MoneyStore }) {
   const currency = newest?.currency ?? homeCurrency(navigator.languages);
 
   const page = () => {
-    if (!ready) return <p className="text-sm text-ink3">Opening your subscriptions…</p>;
+    if (!ready) return <p className="text-sm text-ink3">{say("Opening your subscriptions…")}</p>;
     if (locked) {
       return (
         <Callout tone="warning" size="md">
@@ -68,10 +70,10 @@ export function FinancesView({ store }: { store: MoneyStore }) {
     const add = (
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={() => setEditing("new")}>
-          Add a subscription
+          {say("Add a subscription")}
         </Button>
         <Button data-help="finances-import" onClick={() => store.pick()}>
-          Bring in from a calendar
+          {say("Bring in from a calendar")}
         </Button>
         {!statements.locked && <StatementButton onOpen={setFile} onProblem={store.say} />}
       </div>
@@ -80,11 +82,13 @@ export function FinancesView({ store }: { store: MoneyStore }) {
     if (subscriptions.length === 0 && waiting.length === 0 && !papers) {
       return (
         <div data-help="finances-subscriptions" className="space-y-4">
-          <h2 className="pm-h2 font-head text-xl font-semibold text-ink">No subscriptions yet</h2>
+          <h2 className="pm-h2 font-head text-xl font-semibold text-ink">
+            {say("No subscriptions yet")}
+          </h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
-            Add what you pay for again and again, bring it in from a calendar that has it, or add a
-            bank statement and Finances looks for it there. It adds it all up and puts the next
-            charges on PM's Calendar.
+            {say(
+              "Add what you pay for again and again, bring it in from a calendar that has it, or add a bank statement and Finances looks for it there. It adds it all up and puts the next charges on PM's Calendar.",
+            )}
           </p>
           {add}
         </div>
@@ -97,7 +101,7 @@ export function FinancesView({ store }: { store: MoneyStore }) {
           {add}
         </div>
         {waiting.length > 0 && (
-          <Group title="From your calendar" help="finances-import">
+          <Group title={say("From your calendar")} help="finances-import">
             {waiting.map((w) => (
               <FromCalendar
                 key={w.id}
@@ -118,14 +122,14 @@ export function FinancesView({ store }: { store: MoneyStore }) {
           onLeaveOut={({ key }) => store.notOne(key)}
         />
         {offers.length > 0 && (
-          <Group title="Changed in Google Calendar" help="finances-google">
+          <Group title={say("Changed in Google Calendar")} help="finances-google">
             {offers.map((offer) => (
               <Changed key={offer.sub.id} offer={offer} store={store} />
             ))}
           </Group>
         )}
         {going.length > 0 && (
-          <Group title="Coming up" help="finances-subscriptions">
+          <Group title={say("Coming up")} help="finances-subscriptions">
             {going.map(({ sub, next }) => (
               <Row
                 key={sub.id}
@@ -133,17 +137,21 @@ export function FinancesView({ store }: { store: MoneyStore }) {
                 when={dayText(next, today)}
                 more={<CancelBy sub={sub} today={today} />}
               >
-                <Button size="sm" aria-label={`Edit ${sub.name}`} onClick={() => setEditing(sub)}>
-                  Edit
+                <Button
+                  size="sm"
+                  aria-label={say("Edit {name}", { name: sub.name })}
+                  onClick={() => setEditing(sub)}
+                >
+                  {say("Edit")}
                 </Button>
                 <Button
                   size="sm"
                   variant="tertiary"
-                  aria-label={`Mark ${sub.name} as stopped`}
-                  title="You have cancelled it"
+                  aria-label={say("Mark {name} as stopped", { name: sub.name })}
+                  title={say("You have cancelled it")}
                   onClick={() => store.stop(sub.id)}
                 >
-                  Mark stopped
+                  {say("Mark stopped")}
                 </Button>
               </Row>
             ))}
@@ -155,23 +163,27 @@ export function FinancesView({ store }: { store: MoneyStore }) {
           </div>
         )}
         {stopped.length > 0 && (
-          <Group title="Stopped" help="finances-subscriptions">
+          <Group title={say("Stopped")} help="finances-subscriptions">
             {stopped.map((sub) => (
-              <Row key={sub.id} sub={sub} when={`since ${formatDateOnly(sub.stopped ?? "")}`}>
+              <Row
+                key={sub.id}
+                sub={sub}
+                when={say("since {date}", { date: formatDateOnly(sub.stopped ?? "") })}
+              >
                 <Button
                   size="sm"
-                  aria-label={`Start ${sub.name} again`}
+                  aria-label={say("Start {name} again", { name: sub.name })}
                   onClick={() => setEditing(sub)}
                 >
-                  Start again
+                  {say("Start again")}
                 </Button>
                 <Button
                   size="sm"
                   variant="tertiary"
-                  aria-label={`Delete ${sub.name}`}
+                  aria-label={say("Delete {name}", { name: sub.name })}
                   onClick={() => setDeleting(sub)}
                 >
-                  Delete
+                  {say("Delete")}
                 </Button>
               </Row>
             ))}
@@ -179,8 +191,9 @@ export function FinancesView({ store }: { store: MoneyStore }) {
         )}
         {statements.locked && (
           <Callout tone="warning">
-            Finances couldn't read what came in from your statements, so it has left it as it is.
-            Open this tab again, or update Finances, to try again.
+            {say(
+              "Finances couldn't read what came in from your statements, so it has left it as it is. Open this tab again, or update Finances, to try again.",
+            )}
           </Callout>
         )}
         <StatementMonths payments={statements.payments} onForget={store.forgetAccount} />
@@ -190,7 +203,7 @@ export function FinancesView({ store }: { store: MoneyStore }) {
 
   return (
     <main
-      aria-label="Finances"
+      aria-label={say("Finances")}
       className="pm-page pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
     >
       <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">{page()}</div>
@@ -247,8 +260,8 @@ export function FinancesView({ store }: { store: MoneyStore }) {
       )}
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete ${deleting?.name ?? ""}?`}
-        confirmLabel="Delete"
+        title={say("Delete {x}?", { x: deleting?.name ?? "" })}
+        confirmLabel={say("Delete")}
         danger
         initialFocus="cancel"
         onClose={() => setDeleting(null)}
@@ -257,7 +270,7 @@ export function FinancesView({ store }: { store: MoneyStore }) {
           setDeleting(null);
         }}
       >
-        It goes for good.
+        {say("It goes for good.")}
       </ConfirmDialog>
     </main>
   );
@@ -266,19 +279,23 @@ export function FinancesView({ store }: { store: MoneyStore }) {
 function Totals({ subscriptions }: { subscriptions: readonly Subscription[] }) {
   const found = totals(subscriptions);
   if (found.length === 0)
-    return <p className="text-sm text-ink3">Nothing goes on at the moment.</p>;
+    return <p className="text-sm text-ink3">{say("Nothing goes on at the moment.")}</p>;
   return (
     <dl data-help="finances-totals" className="flex flex-wrap gap-x-10 gap-y-3">
       {found.map(({ currency, month, year }) => (
         <div key={currency}>
           <dt className="text-xs text-ink3">
-            {found.length === 1 ? "All together" : `All in ${currencyText(currency)}`}
+            {sayCount(found.length, "All together", "All in {currency}", {
+              currency: currencyText(currency),
+            })}
           </dt>
           <dd className="font-num text-2xl font-semibold text-ink">
             {moneyText(month, currency)}
-            <span className="ml-1 text-sm font-normal text-ink3">a month</span>
+            <span className="ml-1 text-sm font-normal text-ink3">{say("a month")}</span>
           </dd>
-          <dd className="font-num text-sm text-ink3">{moneyText(year, currency)} a year</dd>
+          <dd className="font-num text-sm text-ink3">
+            {say("{year} a year", { year: moneyText(year, currency) })}
+          </dd>
         </div>
       ))}
     </dl>
@@ -288,7 +305,7 @@ function Totals({ subscriptions }: { subscriptions: readonly Subscription[] }) {
 function CancelBy({ sub, today }: { sub: Subscription; today: Day }) {
   const day = nextCancelBy(sub, today);
   if (day === null) return null;
-  return <p>Last day to cancel: {dayText(day, today)}</p>;
+  return <p>{say("Last day to cancel: {day}", { day: dayText(day, today) })}</p>;
 }
 
 function Row({

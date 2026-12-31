@@ -21,15 +21,18 @@ import { useHold } from "../mapData/useHold";
 import { Button, Callout, Dialog, Input, Select } from "../ui";
 import { PICK_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
+import { say, sayCount } from "../../kit/lib/words";
 
 /** From how many events on the list can be searched. */
 const SEARCH_FROM = 10;
 
 /** "every month", "every 3 months", or that PM can't tell. */
 export function repeatWords(repeat: RepeatingEvent["repeat"]): string {
-  if (repeat === null) return "repeats, PM can't tell how often";
+  if (repeat === null) return say("repeats, PM can't tell how often");
   const { every, unit } = repeat;
-  return every === 1 ? `every ${unit}` : `every ${every} ${unit}s`;
+  if (unit === "week") return sayCount(every, "every week", "every {n} weeks");
+  if (unit === "month") return sayCount(every, "every month", "every {n} months");
+  return sayCount(every, "every year", "every {n} years");
 }
 
 /** The calendars PM keeps, by account, as the account's name and its calendars. */
@@ -129,7 +132,8 @@ export function PickEventsWindow({
         onClose();
         return;
       }
-      if (alive.current) setWrong(`${name} isn't open any more. Open its tab and ask again.`);
+      if (alive.current)
+        setWrong(say("{name} isn't open any more. Open its tab and ask again.", { name }));
     } catch (e) {
       if (alive.current) setWrong(String(e));
     }
@@ -141,8 +145,8 @@ export function PickEventsWindow({
       open
       chrome="bar"
       widthClassName="max-w-lg"
-      title="Choose repeating events"
-      closeLabel="Cancel"
+      title={say("Choose repeating events")}
+      closeLabel={say("Cancel")}
       onClose={onClose}
       footer={
         <Button
@@ -150,13 +154,15 @@ export function PickEventsWindow({
           disabled={held || handing || ticked.size === 0 || tooMany}
           onClick={() => void hand()}
         >
-          {ticked.size === 0 ? "Hand over" : `Hand over ${ticked.size}`}
+          {ticked.size === 0 ? say("Hand over") : say("Hand over {size}", { size: ticked.size })}
         </Button>
       }
     >
       <p className="text-sm text-ink2">
-        {name} asked for repeating events. It gets only the ones you tick here: their title, the day
-        of the next one and how often they repeat.
+        {say(
+          "{name} asked for repeating events. It gets only the ones you tick here: their title, the day of the next one and how often they repeat.",
+          { name },
+        )}
       </p>
       {wrong && (
         <Callout tone="danger" className="mt-3">
@@ -165,13 +171,13 @@ export function PickEventsWindow({
       )}
       {groups?.length === 0 && (
         <p className="mt-4 text-sm text-ink3">
-          PM has no calendars yet. Connect one in Settings, under Connectors.
+          {say("PM has no calendars yet. Connect one in Settings, under Connectors.")}
         </p>
       )}
       {groups !== null && groups.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <label htmlFor={calendarId} className="text-sm font-medium text-ink">
-            Calendar
+            {say("Calendar")}
           </label>
           <Select
             id={calendarId}
@@ -180,7 +186,7 @@ export function PickEventsWindow({
             onChange={(e) => choose(e.target.value)}
           >
             <option value="" disabled>
-              Choose a calendar
+              {say("Choose a calendar")}
             </option>
             {groups.map(([account, of]) => (
               <optgroup key={of[0].source_id} label={account}>
@@ -196,19 +202,19 @@ export function PickEventsWindow({
       )}
       {calendar && events === null && !wrong && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          Looking for repeating events…
+          {say("Looking for repeating events…")}
         </p>
       )}
       {events?.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          Nothing in this calendar repeats.
+          {say("Nothing in this calendar repeats.")}
         </p>
       )}
       {events !== null && events.length >= SEARCH_FROM && (
         <Input
           type="search"
-          aria-label="Search the repeating events"
-          placeholder="Search"
+          aria-label={say("Search the repeating events")}
+          placeholder={say("Search")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="mt-4 w-full px-3 py-1.5 text-sm"
@@ -216,11 +222,11 @@ export function PickEventsWindow({
       )}
       {events !== null && events.length > 0 && shown.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          No repeating event has those words.
+          {say("No repeating event has those words.")}
         </p>
       )}
       {shown.length > 0 && (
-        <ul aria-label="Repeating events" className="mt-3 divide-y divide-border">
+        <ul aria-label={say("Repeating events")} className="mt-3 divide-y divide-border">
           {shown.map((e) => (
             <li key={e.id}>
               <label className="flex cursor-pointer items-start gap-3 py-2">
@@ -232,10 +238,13 @@ export function PickEventsWindow({
                 />
                 <span className="min-w-0">
                   <span className="block break-words text-sm text-ink">
-                    {e.title || "(No title)"}
+                    {e.title || say("(No title)")}
                   </span>
                   <span className="block text-xs text-ink3">
-                    {repeatWords(e.repeat)}, next on {formatDateOnly(e.next)}
+                    {say("{repeat}, next on {next}", {
+                      repeat: repeatWords(e.repeat),
+                      next: formatDateOnly(e.next),
+                    })}
                   </span>
                 </span>
               </label>
@@ -245,7 +254,9 @@ export function PickEventsWindow({
       )}
       {tooMany && (
         <p role="status" className="mt-3 text-sm text-ink3">
-          That is more than {PICK_MAX} in one go. Untick some, and ask again for the rest.
+          {say("That is more than {pickmax} in one go. Untick some, and ask again for the rest.", {
+            pickmax: PICK_MAX,
+          })}
         </p>
       )}
     </Dialog>

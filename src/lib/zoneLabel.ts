@@ -10,6 +10,7 @@
 
 import { allTimeZones } from "../theme";
 import { ZONE_COUNTRY } from "./zoneCountry";
+import { appLanguage, say } from "../kit/lib/words";
 
 export interface ZoneOption {
   id: string;
@@ -21,13 +22,15 @@ export interface ZoneOption {
   search: string;
 }
 
-let regionNames: Intl.DisplayNames | null = null;
-function countryName(id: string): string | null {
+const regionNames = new Map<string, Intl.DisplayNames>();
+function countryName(id: string, language: string = appLanguage()): string | null {
   const cc = ZONE_COUNTRY[id];
   if (!cc) return null;
   try {
-    regionNames ??= new Intl.DisplayNames(["en"], { type: "region" });
-    const n = regionNames.of(cc);
+    const names =
+      regionNames.get(language) ?? new Intl.DisplayNames([language], { type: "region" });
+    regionNames.set(language, names);
+    const n = names.of(cc);
     return n && n !== cc ? n : null;
   } catch {
     return null;
@@ -63,17 +66,30 @@ function abbreviation(id: string, at: Date): string | null {
 function continentOf(id: string): string {
   return (id.split("/")[0] ?? id).replace(/_/g, " ");
 }
+/** The first word of a zone's id as it is shown. */
+const CONTINENTS: Readonly<Record<string, string>> = {
+  Africa: say("Africa"),
+  America: say("America"),
+  Antarctica: say("Antarctica"),
+  Arctic: say("Arctic"),
+  Asia: say("Asia"),
+  Atlantic: say("Atlantic"),
+  Australia: say("Australia"),
+  Europe: say("Europe"),
+  Indian: say("Indian"),
+  Pacific: say("Pacific"),
+};
 /** The ICU legacy spellings runtimes still list, by the modern city name people know them by. A
  *  runtime that lists Asia/Calcutta would otherwise label it "Calcutta" and make "kolkata" find
  *  nothing. A small table of its own: timezones.ts's TZ_ALIASES is a coordinates table that covers
  *  only some of these. */
 const LEGACY_CITY: Readonly<Record<string, string>> = {
-  "Asia/Calcutta": "Kolkata",
-  "Asia/Katmandu": "Kathmandu",
-  "Asia/Saigon": "Ho Chi Minh",
-  "Asia/Rangoon": "Yangon",
-  "Europe/Kiev": "Kyiv",
-  "America/Godthab": "Nuuk",
+  "Asia/Calcutta": say("Kolkata"),
+  "Asia/Katmandu": say("Kathmandu"),
+  "Asia/Saigon": say("Ho Chi Minh"),
+  "Asia/Rangoon": say("Yangon"),
+  "Europe/Kiev": say("Kyiv"),
+  "America/Godthab": say("Nuuk"),
 };
 
 /** A zone's city, as its label ends it: "New York" for America/New_York. */
@@ -106,10 +122,21 @@ function build(id: string, at: Date): ZoneOption {
   const offset = utcOffset(id, at);
   const abbrev = abbreviation(id, at);
   // Drop the country segment when it just repeats the continent (Australia, Antarctica).
-  const showCountry = country && country.toLowerCase() !== continent.toLowerCase() ? country : null;
-  const label = showCountry ? `${continent} / ${showCountry} / ${city}` : `${continent} / ${city}`;
-  // The modern city joins the haystack beside the id's own words, so both spellings find it.
-  const search = [id.replace(/[/_]/g, " "), continent, country ?? "", city, offset, abbrev ?? ""]
+  const shown = CONTINENTS[continent] ?? continent;
+  const showCountry = country && country.toLowerCase() !== shown.toLowerCase() ? country : null;
+  const label = showCountry ? `${shown} / ${showCountry} / ${city}` : `${shown} / ${city}`;
+  // The modern city joins the haystack beside the id's own words, so both spellings find it, and so do the
+  // country's names in PM's language and in English.
+  const search = [
+    id.replace(/[/_]/g, " "),
+    continent,
+    shown,
+    country ?? "",
+    countryName(id, "en") ?? "",
+    city,
+    offset,
+    abbrev ?? "",
+  ]
     .join(" ")
     .toLowerCase();
   return { id, label, code: abbrev ?? offset, search };

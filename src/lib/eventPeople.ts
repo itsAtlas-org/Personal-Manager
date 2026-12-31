@@ -6,6 +6,7 @@
 // names only; which contact a name is, PM keeps beside the event and finds again here.
 
 import type { DueEventReminder, EventPerson, PersonRow } from "./types";
+import { say, sayCount } from "../kit/lib/words";
 
 /** Someone a new event will have, before there is an event to keep them beside. */
 export interface KeptPerson {
@@ -116,15 +117,15 @@ export function titleParts(title: string, people: readonly EventPerson[]): Title
 /** A reminder's title with everybody on the event in it: "Concert" with Sam on it is "Concert with Sam",
  *  and "Dinner with Sam" with Noor on it too is "Dinner with Sam and Noor". */
 export function reminderParts(title: string, people: readonly EventPerson[]): TitlePart[] {
-  const parts = titleParts(title.trim() || "(no title)", people);
+  const parts = titleParts(title.trim() || say("(no title)"), people);
   const named = new Set(parts.flatMap((p) => (p.person ? [p.person.id] : [])));
   const rest = people.filter((p) => !named.has(p.id));
   if (rest.length === 0) return parts;
   const endsNamed = parts[parts.length - 1]?.person !== undefined;
   rest.forEach((person, i) => {
     const last = i === rest.length - 1;
-    const join = i === 0 ? (endsNamed ? (last ? " and " : ", ") : " with ") : last ? " and " : ", ";
-    parts.push({ text: join }, { text: person.name, person });
+    const before = i === 0 && !endsNamed ? say(" with ") : last ? say(" and ") : say(", ");
+    parts.push({ text: before }, { text: person.name, person });
   });
   return parts;
 }
@@ -136,10 +137,10 @@ export const REMIND_DAYS: readonly number[] = [0, 1, 3, 7, 14, 30];
 
 /** One choice of the reminder, in words. */
 export function remindLabel(days: number | null): string {
-  if (days === null) return "No reminder";
-  if (days === 0) return "On the day";
-  if (days % 7 === 0) return days === 7 ? "1 week before" : `${days / 7} weeks before`;
-  return days === 1 ? "1 day before" : `${days} days before`;
+  if (days === null) return say("No reminder");
+  if (days === 0) return say("On the day");
+  if (days % 7 === 0) return sayCount(days / 7, "{n} week before", "{n} weeks before");
+  return sayCount(days, "{n} day before", "{n} days before");
 }
 
 /** The choices, with `days` among them when it's one PM doesn't offer. */
@@ -150,9 +151,9 @@ export const remindChoices = (days: number | null): number[] =>
 
 /** How far off a due event is: "today", "tomorrow", "in 3 days", "in a week". */
 export function untilText({ days_left }: Pick<DueEventReminder, "days_left">): string {
-  if (days_left <= 0) return "today";
-  if (days_left === 1) return "tomorrow";
-  if (days_left === 7) return "in a week";
-  if (days_left % 7 === 0) return `in ${days_left / 7} weeks`;
-  return `in ${days_left} days`;
+  if (days_left <= 0) return say("today");
+  if (days_left === 1) return say("tomorrow");
+  if (days_left === 7) return say("in a week");
+  if (days_left % 7 === 0) return sayCount(days_left / 7, "in {n} week", "in {n} weeks");
+  return sayCount(days_left, "in {n} day", "in {n} days");
 }

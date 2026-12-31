@@ -11,13 +11,16 @@ import { CANCEL_MOST, NAME_MOST, NOTE_MOST } from "../money/stored";
 import type { Day, Subscription, SubscriptionDraft, Waiting } from "../money/types";
 import { Field } from "./Field";
 import { RHYTHMS, rhythmKey, rhythmText, type Rhythm } from "./words";
+import { say } from "../../../../src/kit/lib/words";
 
 const WRONG = {
-  name: "Give it a name.",
-  amount: "Type an amount, such as 9.99.",
-  rhythm: "Choose how often.",
-  from: "Type a date, such as 14-02-2027.",
-  cancel: `Type a number of days from 0 to ${CANCEL_MOST}, or leave it empty.`,
+  name: say("Give it a name."),
+  amount: say("Type an amount, such as 9.99."),
+  rhythm: say("Choose how often."),
+  from: say("Type a date, such as 14-02-2027."),
+  cancel: say("Type a number of days from 0 to {cancelmost}, or leave it empty.", {
+    cancelmost: CANCEL_MOST,
+  }),
 } as const;
 type Fault = keyof typeof WRONG;
 
@@ -71,7 +74,7 @@ export function SubscriptionForm({
     from: from === "" || dateRefused,
     cancel: days !== "" && !(/^\d{1,3}$/.test(days) && Number(days) <= CANCEL_MOST),
   };
-  const say = (fault: Fault): string | null => (tried && faults[fault] ? WRONG[fault] : null);
+  const saying = (fault: Fault): string | null => (tried && faults[fault] ? WRONG[fault] : null);
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -112,24 +115,24 @@ export function SubscriptionForm({
       onClose={onClose}
       title={
         sub === null
-          ? "Add a subscription"
+          ? say("Add a subscription")
           : sub.stopped
-            ? `Start ${sub.name} again`
-            : `Edit ${sub.name}`
+            ? say("Start {name} again", { name: sub.name })
+            : say("Edit {name}", { name: sub.name })
       }
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" type="submit" form={formId}>
-            {sub === null ? "Add" : sub.stopped ? "Start again" : "Save"}
+            {sub === null ? say("Add") : sub.stopped ? say("Start again") : say("Save")}
           </Button>
         </>
       }
     >
       <form id={formId} noValidate onSubmit={save} className="mt-4 space-y-4">
-        <Field label="Name" fault={say("name")}>
+        <Field label={say("Name")} fault={saying("name")}>
           {(field) => (
             <Input
               {...field}
@@ -141,7 +144,7 @@ export function SubscriptionForm({
           )}
         </Field>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Amount" fault={say("amount")}>
+          <Field label={say("Amount")} fault={saying("amount")}>
             {(field) => (
               <Input
                 {...field}
@@ -153,7 +156,7 @@ export function SubscriptionForm({
               />
             )}
           </Field>
-          <Field label="Currency">
+          <Field label={say("Currency")}>
             {(field) => (
               <Select
                 {...field}
@@ -162,11 +165,13 @@ export function SubscriptionForm({
                 onChange={(e) => setCurrency(e.target.value)}
               >
                 {common.map(option)}
-                {others.length > 0 && <optgroup label="Others">{others.map(option)}</optgroup>}
+                {others.length > 0 && (
+                  <optgroup label={say("Others")}>{others.map(option)}</optgroup>
+                )}
               </Select>
             )}
           </Field>
-          <Field label="How often" fault={say("rhythm")}>
+          <Field label={say("How often")} fault={saying("rhythm")}>
             {(field) => (
               <Select
                 {...field}
@@ -179,7 +184,7 @@ export function SubscriptionForm({
               >
                 {rhythm === null && (
                   <option value="" disabled>
-                    Choose
+                    {say("Choose")}
                   </option>
                 )}
                 {offered.map((r) => (
@@ -190,11 +195,11 @@ export function SubscriptionForm({
               </Select>
             )}
           </Field>
-          <Field label="Next charge" fault={say("from")}>
+          <Field label={say("Next charge")} fault={saying("from")}>
             {({ id, "aria-describedby": describedBy }) => (
               <DateField
                 id={id}
-                ariaLabel="Next charge"
+                ariaLabel={say("Next charge")}
                 value={from}
                 clearable={false}
                 refused={dateRefused || (tried && faults.from)}
@@ -208,9 +213,9 @@ export function SubscriptionForm({
           </Field>
         </div>
         <Field
-          label="Days ahead you have to cancel (optional)"
-          about="30 means the last day to cancel is 30 days before a charge."
-          fault={say("cancel")}
+          label={say("Days ahead you have to cancel (optional)")}
+          about={say("30 means the last day to cancel is 30 days before a charge.")}
+          fault={saying("cancel")}
         >
           {(field) => (
             <Input
@@ -223,7 +228,7 @@ export function SubscriptionForm({
             />
           )}
         </Field>
-        <Field label="Note (optional)">
+        <Field label={say("Note (optional)")}>
           {(field) => (
             <Input
               {...field}

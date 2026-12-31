@@ -7,6 +7,7 @@ import { keepLocalOnBattery, setLocalPowerPolicy } from "../lib/ipc";
 import { anyInCloud, consentText, powerOf, scopeOf } from "../lib/powerRoute";
 import type { LocalLlmStatus, PowerView } from "../lib/types";
 import { Button, Callout } from "./ui";
+import { say } from "../kit/lib/words";
 
 /**
  * The one-time On battery question (#432), as an app-wide strip.
@@ -85,19 +86,23 @@ export function PowerConsentAsk({
   );
   const disabled = busy !== null;
   // A model in Ollama's cloud is never called local, and the setting is named to match.
-  const keep = anyInCloud(power) ? "Don't move it" : "Keep using local";
+  const keep = anyInCloud(power) ? say("Don't move it") : say("Keep using local");
   return (
     <>
       <div className="min-w-0 flex-1 space-y-1">
         <p>{consentText(power)}</p>
         <p className="text-xs">
-          PM asks this once. If something else becomes able to move later, it asks once about that
-          too. &quot;{keep}&quot; lasts until you quit PM, and PM asks again next time.{" "}
           {inSettings
-            ? "You can change any of this below."
-            : "You can change any of this in Settings → Local AI → On battery."}
+            ? say(
+                'PM asks this once. If something else becomes able to move later, it asks once about that too. "{keep}" lasts until you quit PM, and PM asks again next time. You can change any of this below.',
+                { keep },
+              )
+            : say(
+                'PM asks this once. If something else becomes able to move later, it asks once about that too. "{keep}" lasts until you quit PM, and PM asks again next time. You can change any of this in Settings → Local AI → On battery.',
+                { keep },
+              )}
         </p>
-        {failed && <p className="text-xs text-st-due">Couldn't save that. Try again.</p>}
+        {failed && <p className="text-xs text-st-due">{say("Couldn't save that. Try again.")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -117,7 +122,7 @@ export function PowerConsentAsk({
             if (asked) answer(() => setLocalPowerPolicy({ consent: asked }));
           }}
         >
-          Use the cloud on battery
+          {say("Use the cloud on battery")}
         </Button>
         <Button
           variant="tertiary"
@@ -125,7 +130,7 @@ export function PowerConsentAsk({
           disabled={disabled}
           onClick={() => answer(() => setLocalPowerPolicy({ threshold: 0 }))}
         >
-          Never switch on battery
+          {say("Never switch on battery")}
         </Button>
       </div>
     </>

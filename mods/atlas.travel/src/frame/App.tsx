@@ -9,6 +9,7 @@ import { TravelView } from "../components/TravelView";
 import { useTravel } from "../components/useTravel";
 import type { TravelStore } from "../trips/types";
 import { useRegionLocale } from "../../../../src/kit/lib/region";
+import { say } from "../../../../src/kit/lib/words";
 
 function Notice({ store }: { store: TravelStore }) {
   const { notice } = useTravel(store);
@@ -25,7 +26,7 @@ function Notice({ store }: { store: TravelStore }) {
         className="shrink-0"
         onClick={() => store.dismissNotice()}
       >
-        Dismiss
+        {say("Dismiss")}
       </Button>
     </div>
   );

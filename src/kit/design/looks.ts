@@ -12,6 +12,7 @@
 
 import type { LCH } from "./oklab";
 import type { Mode, System } from "./profiles";
+import { say } from "../lib/plainWords";
 
 export interface SchemeRow {
   ground: LCH;
@@ -526,25 +527,25 @@ export const SCHEMES: Record<System, Record<string, Record<Mode, SchemeRow>>> = 
 };
 
 export const SCHEME_NAMES: Record<string, string> = {
-  ink: "Ink",
-  moss: "Moss",
-  plum: "Plum",
-  newsprint: "Newsprint",
-  cobalt: "Cobalt",
-  bottle: "Bottle",
-  tower: "Tower",
-  radar: "Radar",
-  lamplight: "Lamplight",
-  clear: "Clear",
-  overcast: "Overcast",
-  desert: "Desert",
-  eigengrau: "Eigengrau",
-  fog: "Fog",
-  chalk: "Chalk",
-  lido: "Lido",
-  market: "Market",
-  metro: "Metro",
-  exercise: "Exercise",
-  legal: "Legal",
-  pencil: "Pencil",
+  ink: say("Ink"),
+  moss: say("Moss"),
+  plum: say("Plum"),
+  newsprint: say("Newsprint"),
+  cobalt: say("Cobalt"),
+  bottle: say("Bottle"),
+  tower: say("Tower"),
+  radar: say("Radar"),
+  lamplight: say("Lamplight"),
+  clear: say("Clear"),
+  overcast: say("Overcast"),
+  desert: say("Desert"),
+  eigengrau: say("Eigengrau"),
+  fog: say("Fog"),
+  chalk: say("Chalk"),
+  lido: say("Lido"),
+  market: say("Market"),
+  metro: say("Metro"),
+  exercise: say("Exercise"),
+  legal: say("Legal"),
+  pencil: say("Pencil"),
 };

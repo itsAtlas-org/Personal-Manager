@@ -17,6 +17,7 @@ import type { DevKitInfo, KitEndpoint } from "../../lib/modsTypes";
 import { modText } from "../mods/modText";
 import { Button, Callout, Collapsible, HScroll, SectionInfo, SectionLabel } from "../ui";
 import { CLASSIC_SCRIPT_NOTE, LIMIT_KEYS, LIMIT_ROWS, OFF_HINT } from "./kitWords";
+import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 /** One section of the Developer tab: the rail's anchor, the help id and a heading. */
 export function DevSection({
@@ -54,30 +55,32 @@ export function DevSection({
 }
 
 function sinceWords(e: KitEndpoint): string {
-  const parts = [`since ${e.added}`];
-  if (e.deprecated) parts.push(`deprecated in ${e.deprecated}`);
-  if (e.removed) parts.push(`removed in ${e.removed}`);
-  if (e.experimental) parts.push("experimental");
-  return parts.join(", ");
+  const parts = [say("since {date}", { date: e.added })];
+  if (e.deprecated) parts.push(say("deprecated in {deprecated}", { deprecated: e.deprecated }));
+  if (e.removed) parts.push(say("removed in {removed}", { removed: e.removed }));
+  if (e.experimental) parts.push(say("experimental"));
+  return sayCommas(parts);
 }
 
 function EndpointTable({ rows, label }: { rows: readonly KitEndpoint[]; label: string }) {
   return (
-    <HScroll label={`${label}, scrollable`}>
+    <HScroll label={say("{label}, scrollable", { label })}>
       <table aria-label={label} className="w-full text-left text-xs">
         <thead className="text-ink3">
           <tr className="border-b border-border">
-            <th className="py-1 pr-3 font-medium">Name</th>
-            <th className="py-1 pr-3 font-medium">Needs</th>
-            <th className="py-1 pr-3 font-medium">Kind</th>
-            <th className="py-1 font-medium">Version</th>
+            <th className="py-1 pr-3 font-medium">{say("Name")}</th>
+            <th className="py-1 pr-3 font-medium">{say("Needs")}</th>
+            <th className="py-1 pr-3 font-medium">{say("Kind")}</th>
+            <th className="py-1 font-medium">{say("Version")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((e) => (
             <tr key={`${e.kind}:${e.name}`} className="border-b border-border align-top">
               <td className="py-1 pr-3 font-mono text-ink2">{e.name}</td>
-              <td className="py-1 pr-3 font-mono text-ink3">{e.permission ?? "any session"}</td>
+              <td className="py-1 pr-3 font-mono text-ink3">
+                {e.permission ?? say("any session")}
+              </td>
               <td className="py-1 pr-3 text-ink3">{e.class}</td>
               <td className="py-1 text-ink3">{sinceWords(e)}</td>
             </tr>
@@ -94,8 +97,10 @@ function Running({ kit }: { kit: DevKitInfo }) {
     <>
       <p className="text-sm text-ink2">
         {engine.sealed
-          ? "The web engine is sealed: a mod's frame can't reach the network on its own."
-          : "The web engine is not sealed, so a mod nobody has checked can't be allowed to read your data."}
+          ? say("The web engine is sealed: a mod's frame can't reach the network on its own.")
+          : say(
+              "The web engine is not sealed, so a mod nobody has checked can't be allowed to read your data.",
+            )}
       </p>
       {!engine.sealed && engine.unsealedReasons.length > 0 && (
         <ul className="list-disc pl-5 text-xs text-ink3">
@@ -107,20 +112,24 @@ function Running({ kit }: { kit: DevKitInfo }) {
         </ul>
       )}
       <p className="text-xs text-ink3">
-        Network connections the engine refused since PM started:{" "}
+        {say("Network connections the engine refused since PM started:")}{" "}
         <span className="font-mono">{engine.sinkholeAttempts}</span>
       </p>
       {sessions.length === 0 ? (
-        <p className="text-xs text-ink3">No mod frames are open.</p>
+        <p className="text-xs text-ink3">{say("No mod frames are open.")}</p>
       ) : (
-        <ul aria-label="Open mod frames" className="space-y-1 text-xs">
+        <ul aria-label={say("Open mod frames")} className="space-y-1 text-xs">
           {sessions.map((s, i) => (
             <li key={`${s.modId}:${i}`} className="flex flex-wrap gap-x-3 text-ink2">
               <span className="font-mono">{modText(s.modId)}</span>
               <span className="text-ink3">
-                events sent {s.sent}, acknowledged {s.acked}, dropped {s.dropped}
+                {say("events sent {sent}, acknowledged {acked}, dropped {dropped}", {
+                  sent: s.sent,
+                  acked: s.acked,
+                  dropped: s.dropped,
+                })}
               </span>
-              {s.closed && <span className="text-ink4">ended</span>}
+              {s.closed && <span className="text-ink4">{say("ended")}</span>}
             </li>
           ))}
         </ul>
@@ -137,22 +146,25 @@ export function DeveloperKit({ on }: { on: boolean }) {
     if (!on) return <p className="text-sm text-ink3">{OFF_HINT}</p>;
     if (kit) return show(kit);
     if (problem) return <Callout size="md">{problem}</Callout>;
-    return <p className="text-sm text-ink3">Reading…</p>;
+    return <p className="text-sm text-ink3">{say("Reading…")}</p>;
   }
 
   return (
     <>
-      <DevSection id="sec-dev-api" helpId="settings-developer-api" title="API version">
+      <DevSection id="sec-dev-api" helpId="settings-developer-api" title={say("API version")}>
         {body((k) => (
           <>
             <p className="text-sm text-ink2">
-              Mod API <span className="font-mono">{k.api.version}</span>
+              {sayWith("Mod API <span>{version}</span>", {
+                span: (c) => <span className="font-mono">{c}</span>,
+                version: k.api.version,
+              })}
             </p>
             <p className="text-xs text-ink3">{k.api.window}</p>
             <div className="text-xs text-ink3">
-              <p>Experimental, so they may change in any minor version:</p>
+              <p>{say("Experimental, so they may change in any minor version:")}</p>
               {k.api.experimental.length === 0 ? (
-                <p className="text-ink4">None.</p>
+                <p className="text-ink4">{say("None.")}</p>
               ) : (
                 <ul className="mt-1 flex flex-wrap gap-1.5">
                   {k.api.experimental.map((name) => (
@@ -168,7 +180,7 @@ export function DeveloperKit({ on }: { on: boolean }) {
             </div>
           </>
         ))}
-        <SectionInfo title="Building a mod’s page">
+        <SectionInfo title={say("Building a mod’s page")}>
           <p>{CLASSIC_SCRIPT_NOTE}</p>
         </SectionInfo>
       </DevSection>
@@ -176,7 +188,7 @@ export function DeveloperKit({ on }: { on: boolean }) {
       <DevSection
         id="sec-dev-endpoints"
         helpId="settings-developer-endpoints"
-        title="Endpoints"
+        title={say("Endpoints")}
         off={!on}
       >
         {body((k) => {
@@ -185,17 +197,24 @@ export function DeveloperKit({ on }: { on: boolean }) {
           return (
             <>
               <p className="text-xs text-ink3">
-                Straight from PM&apos;s dispatch table: what a mod may ask for, what PM tells it,
-                and the permission each needs.
+                {say(
+                  "Straight from PM's dispatch table: what a mod may ask for, what PM tells it, and the permission each needs.",
+                )}
               </p>
-              <Collapsible defaultOpen={false} title={`Calls a mod makes (${calls.length})`}>
+              <Collapsible
+                defaultOpen={false}
+                title={say("Calls a mod makes ({n})", { n: calls.length })}
+              >
                 <div className="mt-2">
-                  <EndpointTable rows={calls} label="Calls a mod makes" />
+                  <EndpointTable rows={calls} label={say("Calls a mod makes")} />
                 </div>
               </Collapsible>
-              <Collapsible defaultOpen={false} title={`Events PM sends (${events.length})`}>
+              <Collapsible
+                defaultOpen={false}
+                title={say("Events PM sends ({n})", { n: events.length })}
+              >
                 <div className="mt-2">
-                  <EndpointTable rows={events} label="Events PM sends" />
+                  <EndpointTable rows={events} label={say("Events PM sends")} />
                 </div>
               </Collapsible>
             </>
@@ -203,7 +222,12 @@ export function DeveloperKit({ on }: { on: boolean }) {
         })}
       </DevSection>
 
-      <DevSection id="sec-dev-limits" helpId="settings-developer-limits" title="Limits" off={!on}>
+      <DevSection
+        id="sec-dev-limits"
+        helpId="settings-developer-limits"
+        title={say("Limits")}
+        off={!on}
+      >
         {body((k) => (
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
             {LIMIT_KEYS.map((key) => (
@@ -221,12 +245,12 @@ export function DeveloperKit({ on }: { on: boolean }) {
       <DevSection
         id="sec-dev-running"
         helpId="settings-developer-running"
-        title="Running now"
+        title={say("Running now")}
         off={!on}
         action={
           on ? (
             <Button variant="tertiary" size="sm" onClick={() => void refresh()}>
-              Refresh
+              {say("Refresh")}
             </Button>
           ) : undefined
         }

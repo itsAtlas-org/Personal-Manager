@@ -3,6 +3,7 @@
 
 import type { RunnerGuide } from "../../lib/workbenchGuide";
 import { withCode } from "../withCode";
+import { say, sayWith } from "../../kit/lib/words";
 
 /**
  * One local server, described the way someone choosing between them needs it: what it is, who it
@@ -29,20 +30,26 @@ export function RunnerGuideCard({
     <div className="rounded-[var(--radius-sm)] border border-border p-2.5">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span className="text-sm text-ink2">{g.name}</span>
-        <span className="font-mono text-[0.625rem] text-ink4">port {g.port}</span>
+        <span className="font-mono text-[0.625rem] text-ink4">
+          {say("port {port}", { port: g.port })}
+        </span>
       </div>
       <p className="mt-0.5">{g.summary}</p>
       <p className="mt-1.5 text-ink3">{g.bestFor}</p>
       <p className="mt-1">
-        <span className="text-ink3">Models:</span> {withCode(g.models)}
+        <span className="text-ink3">{say("Models:")}</span> {withCode(g.models)}
       </p>
       {/* Unfolded, never a caret: a hardware exclusion and "does this stay running?" are
           gating facts, and the settings doctrine folds prose but not those. Lifecycle sits
           immediately before the steps because it is what decides whether the steps are a
           one-time setup or something you redo every session. */}
-      {g.caveat && <p className="mt-1 text-ink3">Worth knowing: {withCode(g.caveat)}</p>}
+      {g.caveat && (
+        <p className="mt-1 text-ink3">
+          {sayWith("Worth knowing: {caveat}", { caveat: withCode(g.caveat) })}
+        </p>
+      )}
       <p className="mt-1 text-ink3">
-        <span className="text-ink3">Staying running:</span> {withCode(g.lifecycle)}
+        <span className="text-ink3">{say("Staying running:")}</span> {withCode(g.lifecycle)}
       </p>
       <ol className="ml-4 mt-1.5 list-decimal space-y-1">
         {steps.map((s, i) => (

@@ -11,6 +11,7 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import type { Entry } from "../trips/calendar";
+import { say } from "../../../../src/kit/lib/words";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
 export class PmError extends Error {
@@ -27,7 +28,7 @@ export class PmError extends Error {
 /** PM answered, but not in the shape the call documents. */
 export class PmAnswerError extends PmError {
   constructor(call: string) {
-    super(`PM's answer to ${call} wasn't what Travel expected.`);
+    super(say("PM's answer to {call} wasn't what Travel expected.", { call }));
     this.name = "PmAnswerError";
   }
 }
@@ -49,12 +50,12 @@ export function connectPm(host: ModHost | null): void {
 }
 
 async function call(method: string, args: unknown): Promise<unknown> {
-  if (!current) throw new PmError("Travel isn't connected to PM.");
+  if (!current) throw new PmError(say("Travel isn't connected to PM."));
   try {
     return await current.call(method, args);
   } catch (error) {
     if (error instanceof ModCallError) throw new PmError(error.message, error.code);
-    throw new PmError(error instanceof Error ? error.message : "PM didn't answer.");
+    throw new PmError(error instanceof Error ? error.message : say("PM didn't answer."));
   }
 }
 
@@ -78,7 +79,7 @@ export async function getStored(key: string): Promise<unknown> {
 export async function setStored(key: string, value: unknown): Promise<void> {
   const expectedRevision = revisions.get(key);
   if (expectedRevision === undefined) {
-    throw new PmError("That was never read, so it won't be saved over.");
+    throw new PmError(say("That was never read, so it won't be saved over."));
   }
   const reply = await call("storage.set", { key, value, expectedRevision });
   if (!isRecord(reply) || !isWhole(reply.revision)) throw new PmAnswerError("storage.set");

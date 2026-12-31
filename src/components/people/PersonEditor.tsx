@@ -68,56 +68,57 @@ import { RelationPicker } from "./RelationPicker";
 import { NoBoxNotes } from "./StoredNotes";
 import { useContactsWrites } from "./useContactsWrites";
 import { useLinkedBoxes } from "./useLinkedBoxes";
+import { say, sayAs, sayEither } from "../../kit/lib/words";
 
 /** What each kind is called, for the row names a screen reader hears ("Email 2"). */
 const KIND_NAMES: Record<PersonDetailKind, string> = {
-  email: "Email",
-  phone: "Phone",
-  address: "Address",
-  web: "Link",
-  work: "Work",
-  school: "School",
-  nickname: "Nickname",
-  former_name: "Former name",
-  date: "Date",
-  relation: "Their relation",
-  custom: "Custom field",
-  location: "Place",
-  to_you: "Relation to you",
+  email: say("Email"),
+  phone: say("Phone"),
+  address: say("Address"),
+  web: sayAs("a web address", "Link"),
+  work: say("Work"),
+  school: say("School"),
+  nickname: say("Nickname"),
+  former_name: say("Former name"),
+  date: say("Date"),
+  relation: say("Their relation"),
+  custom: say("Custom field"),
+  location: say("Place"),
+  to_you: say("Relation to you"),
 };
 
 /** A group of rows, as its arrows name it. */
 const GROUP_WORDS: Partial<Record<PersonDetailKind, string>> = {
-  email: "emails",
-  phone: "phone numbers",
-  address: "addresses",
-  web: "links",
-  nickname: "nicknames",
-  former_name: "former names",
-  work: "work",
-  school: "schools",
+  email: say("emails"),
+  phone: say("phone numbers"),
+  address: say("addresses"),
+  web: say("links"),
+  nickname: say("nicknames"),
+  former_name: say("former names"),
+  work: say("work"),
+  school: say("schools"),
 };
 
 /** The buttons that add a row, per section. */
 const ADD: Partial<Record<SectionId, { kind: PersonDetailKind; words: string }[]>> = {
   name: [
-    { kind: "nickname", words: "Add a nickname" },
-    { kind: "former_name", words: "Add a former name" },
+    { kind: "nickname", words: say("Add a nickname") },
+    { kind: "former_name", words: say("Add a former name") },
   ],
   contact: [
-    { kind: "email", words: "Add an email" },
-    { kind: "phone", words: "Add a phone number" },
-    { kind: "address", words: "Add an address" },
-    { kind: "web", words: "Add a link" },
+    { kind: "email", words: say("Add an email") },
+    { kind: "phone", words: say("Add a phone number") },
+    { kind: "address", words: say("Add an address") },
+    { kind: "web", words: say("Add a link") },
   ],
   work: [
-    { kind: "work", words: "Add work" },
-    { kind: "school", words: "Add school" },
+    { kind: "work", words: say("Add work") },
+    { kind: "school", words: say("Add school") },
   ],
-  dates: [{ kind: "date", words: "Add a date" }],
-  now: [{ kind: "location", words: "Add a place" }],
-  relations: [{ kind: "relation", words: "Add their relation" }],
-  custom: [{ kind: "custom", words: "Add a custom field" }],
+  dates: [{ kind: "date", words: say("Add a date") }],
+  now: [{ kind: "location", words: say("Add a place") }],
+  relations: [{ kind: "relation", words: say("Add their relation") }],
+  custom: [{ kind: "custom", words: say("Add a custom field") }],
 };
 
 interface Props {
@@ -361,13 +362,16 @@ export function PersonEditor({
           onSaved(
             id,
             true,
-            `The person was added, but PM couldn't add them to ${missed.join(" or ")}. Switch it on from their record.`,
+            say(
+              "The person was added, but PM couldn't add them to {join}. Switch it on from their record.",
+              { join: sayEither(missed) },
+            ),
           );
         } else onSaved(id, true);
       }
     } catch (err) {
       if (isChangedElsewhere(err)) setMoved(true);
-      else setRefusal(errorWords(err, "PM couldn't save that. Try again."));
+      else setRefusal(errorWords(err, say("PM couldn't save that. Try again.")));
       setBusy(false);
     }
   }
@@ -385,7 +389,7 @@ export function PersonEditor({
       setMoved(false);
       setAttempted(false);
     } catch (err) {
-      setRefusal(errorWords(err, "PM couldn't read them just now. Try again."));
+      setRefusal(errorWords(err, say("PM couldn't read them just now. Try again.")));
     } finally {
       setReloading(false);
     }
@@ -400,10 +404,10 @@ export function PersonEditor({
   const rowName = (r: EditorRow) => {
     const at = model.rows.filter((x) => sameGroup(x, r)).indexOf(r) + 1;
     if (!r.social) {
-      return `${you && r.kind === "relation" ? "Your relation" : KIND_NAMES[r.kind]} ${at}`;
+      return `${you && r.kind === "relation" ? say("Your relation") : KIND_NAMES[r.kind]} ${at}`;
     }
     const site = isSocial(r.label, "") ? labelWords(r.label) : siteName(r.storedValue);
-    return site ? `Social ${at}, ${site}` : `Social ${at}`;
+    return site ? say("Social {at}, {site}", { at, site }) : say("Social {at}", { at });
   };
 
   function rowsFor(id: SectionId): ReactNode {
@@ -418,7 +422,9 @@ export function PersonEditor({
           // A lone row is its group, so its own name says enough.
           const words = (step: typeof up, way: "up" | "down") =>
             step && "group" in step && !alone
-              ? `Move all ${GROUP_WORDS[r.kind]} ${way}`
+              ? way === "up"
+                ? say("Move all {kind} up", { kind: GROUP_WORDS[r.kind] })
+                : say("Move all {kind} down", { kind: GROUP_WORDS[r.kind] })
               : undefined;
           return (
             <DetailRow
@@ -461,7 +467,7 @@ export function PersonEditor({
     <div data-adders className="flex flex-wrap gap-2">
       {(ADD[id] ?? []).map((a) => (
         <Button key={a.kind} variant="secondary" size="xs" onClick={() => addRow(a.kind)}>
-          {you && a.kind === "relation" ? "Add your relation" : a.words}
+          {you && a.kind === "relation" ? say("Add your relation") : a.words}
         </Button>
       ))}
     </div>
@@ -489,13 +495,13 @@ export function PersonEditor({
     name: (
       <>
         <div className="flex flex-wrap gap-3">
-          {text("prefix", "Prefix", "Dr.")}
-          {text("given", "Given name")}
-          {text("middle", "Middle name")}
-          {text("family", "Family name")}
-          {text("suffix", "Suffix", "Jr.")}
+          {text("prefix", say("Prefix"), "Dr.")}
+          {text("given", say("Given name"))}
+          {text("middle", say("Middle name"))}
+          {text("family", say("Family name"))}
+          {text("suffix", say("Suffix"), "Jr.")}
         </div>
-        {text("display", "Display name", "PM puts it together from the parts above")}
+        {text("display", say("Display name"), say("PM puts it together from the parts above"))}
         {rowsFor("name")}
         {adders("name")}
       </>
@@ -503,7 +509,10 @@ export function PersonEditor({
     you: (
       <div data-help="people-relation" className="flex flex-wrap items-center gap-2">
         {relations.length > 0 && (
-          <ul aria-label="Chosen relations" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+          <ul
+            aria-label={say("Chosen relations")}
+            className="m-0 flex list-none flex-wrap gap-1.5 p-0"
+          >
             {relations.map((value) => (
               <li
                 key={value}
@@ -513,7 +522,7 @@ export function PersonEditor({
                 <button
                   type="button"
                   className="text-ink3 hover:text-ink"
-                  aria-label={`Remove ${relationWord(value)}`}
+                  aria-label={say("Remove {value}", { value: relationWord(value) })}
                   onClick={(e) => {
                     // The chip goes: focus moves to its neighbour's ×, or to Choose.
                     const chip = e.currentTarget.closest("li");
@@ -533,7 +542,12 @@ export function PersonEditor({
             ))}
           </ul>
         )}
-        <RelationPicker withinDialog buttonLabel="Choose" targets={[relations]} onToggle={relate} />
+        <RelationPicker
+          withinDialog
+          buttonLabel={say("Choose")}
+          targets={[relations]}
+          onToggle={relate}
+        />
       </div>
     ),
     contact: (
@@ -549,7 +563,7 @@ export function PersonEditor({
           <Popover
             withinDialog
             escapeClipping
-            ariaLabel="Add a social"
+            ariaLabel={say("Add a social")}
             panelClassName="min-w-[12rem] p-2"
             trigger={({ open, toggle }) => (
               <Button
@@ -563,7 +577,7 @@ export function PersonEditor({
                   if (open) intoPanel(e, socialPanel.current);
                 }}
               >
-                Add a social
+                {say("Add a social")}
               </Button>
             )}
           >
@@ -573,7 +587,7 @@ export function PersonEditor({
                 className="flex flex-col gap-1"
                 onKeyDown={(e) => outOfPanel(e, socialPanel.current, socialButton.current, close)}
               >
-                {[...SOCIAL_SUGGESTIONS, "Other"].map((s) => (
+                {[...SOCIAL_SUGGESTIONS, say("Other")].map((s) => (
                   <Button
                     key={s}
                     variant="tertiary"
@@ -602,9 +616,9 @@ export function PersonEditor({
     dates: (
       <>
         <div className="flex flex-col gap-1">
-          <span className="text-sm text-ink2">Birthday</span>
+          <span className="text-sm text-ink2">{say("Birthday")}</span>
           <PartialDateFields
-            name="Birthday"
+            name={say("Birthday")}
             fields={model.born}
             error={shown.born}
             // Changing the date away from 29 February hides the question and forgets the answer.
@@ -625,7 +639,7 @@ export function PersonEditor({
     met: (
       // The heading says where you met, so the fields under it only say "Place" and "When".
       <div className="flex flex-wrap items-start gap-3">
-        <Field label="Place" error={shown.metWhere} className="min-w-48 flex-1">
+        <Field label={say("Place")} error={shown.metWhere} className="min-w-48 flex-1">
           {(c) => (
             <Input
               {...c}
@@ -636,9 +650,9 @@ export function PersonEditor({
           )}
         </Field>
         <div className="flex flex-col gap-1">
-          <span className="text-sm text-ink2">When</span>
+          <span className="text-sm text-ink2">{say("When")}</span>
           <PartialDateFields
-            name="When you met"
+            name={say("When you met")}
             fields={model.met}
             error={shown.met}
             onChange={(met) => patch({ met })}
@@ -665,7 +679,7 @@ export function PersonEditor({
       </>
     ),
     notes: (
-      <Field label="Notes" error={shown.notes}>
+      <Field label={say("Notes")} error={shown.notes}>
         {(c) => (
           <Textarea
             {...c}
@@ -697,7 +711,11 @@ export function PersonEditor({
               data-move
               variant="tertiary"
               size="xs"
-              aria-label={`Move ${sectionTitle(id, you)} ${by < 0 ? "up" : "down"}`}
+              aria-label={
+                by < 0
+                  ? say("Move {id} up", { id: sectionTitle(id, you) })
+                  : say("Move {id} down", { id: sectionTitle(id, you) })
+              }
               aria-disabled={end}
               className={ARROW_END}
               onClick={(e) => {
@@ -728,13 +746,17 @@ export function PersonEditor({
         chrome="bar"
         widthClassName="max-w-3xl"
         helpId="people-editor"
-        title={person ? `Edit ${person.display_name}` : "Add a person"}
-        closeLabel="Cancel"
+        title={
+          person
+            ? say("Edit {displayName}", { displayName: person.display_name })
+            : say("Add a person")
+        }
+        closeLabel={say("Cancel")}
         closeDisabled={busy}
         onClose={close}
         footer={
           <Button disabled={busy || reloading} onClick={() => void save()}>
-            Save
+            {say("Save")}
           </Button>
         }
       >
@@ -743,8 +765,12 @@ export function PersonEditor({
             <Callout tone="warning" size="sm" body="ink">
               <p>
                 {you
-                  ? "Your record was changed somewhere else since you opened it. What you typed is still here, and nothing has been saved over your newer details."
-                  : "This person was changed somewhere else since you opened them. What you typed is still here, and nothing has been saved over their newer details."}
+                  ? say(
+                      "Your record was changed somewhere else since you opened it. What you typed is still here, and nothing has been saved over your newer details.",
+                    )
+                  : say(
+                      "This person was changed somewhere else since you opened them. What you typed is still here, and nothing has been saved over their newer details.",
+                    )}
               </p>
               <div className="mt-2">
                 <Button
@@ -753,9 +779,9 @@ export function PersonEditor({
                   disabled={reloading}
                   onClick={() => void loadLatest()}
                 >
-                  {you ? "Load your latest details" : "Load their latest details"}
+                  {you ? say("Load your latest details") : say("Load their latest details")}
                 </Button>{" "}
-                <span className="text-xs text-ink3">This replaces what you typed.</span>
+                <span className="text-xs text-ink3">{say("This replaces what you typed.")}</span>
               </div>
             </Callout>
           )}
@@ -769,8 +795,8 @@ export function PersonEditor({
               {shown.who ??
                 shown.details ??
                 (count === 1
-                  ? "One thing needs a look before you save."
-                  : `${count} things need a look before you save.`)}
+                  ? say("One thing needs a look before you save.")
+                  : say("{count} things need a look before you save.", { count }))}
             </Callout>
           )}
           {drawn.map((id) => (
@@ -803,12 +829,14 @@ export function PersonEditor({
                   disabled={busy}
                   onChange={(e) => setTicked((t) => ({ ...t, [provider]: e.target.checked }))}
                 />
-                {`In ${contactsBookName(provider)}`}
+                {say("In {provider}", { provider: contactsBookName(provider) })}
               </label>
               {accounts.length > 1 && (
                 <Select
                   compact
-                  aria-label={`${providerName(provider)} account for this person`}
+                  aria-label={say("{provider} account for this person", {
+                    provider: providerName(provider),
+                  })}
                   value={account}
                   disabled={busy || !on}
                   onChange={(e) => setChosen((c) => ({ ...c, [provider]: e.target.value }))}
@@ -822,10 +850,17 @@ export function PersonEditor({
               )}
               <p className="text-xs text-ink3">
                 {on
-                  ? `PM adds them to ${account} at its next send. You can switch it off on their record.`
+                  ? say(
+                      "PM adds them to {account} at its next send. You can switch it off on their record.",
+                      { account },
+                    )
                   : offers.some((o) => o.on)
-                    ? `Nothing about them is sent to ${providerName(provider)}.`
-                    : `They stay in PM only: nothing about them is sent to ${providerName(provider)}.`}
+                    ? say("Nothing about them is sent to {provider}.", {
+                        provider: providerName(provider),
+                      })
+                    : say("They stay in PM only: nothing about them is sent to {provider}.", {
+                        provider: providerName(provider),
+                      })}
               </p>
             </section>
           ))}
@@ -833,9 +868,9 @@ export function PersonEditor({
       </Dialog>
       <ConfirmDialog
         open={discarding}
-        title="Throw away your changes?"
-        confirmLabel="Throw away"
-        cancelLabel="Keep editing"
+        title={say("Throw away your changes?")}
+        confirmLabel={say("Throw away")}
+        cancelLabel={say("Keep editing")}
         danger
         initialFocus="cancel"
         onConfirm={() => {
@@ -846,8 +881,8 @@ export function PersonEditor({
       >
         <p className="mt-2 text-sm text-ink2">
           {person
-            ? "What you changed here hasn't been saved."
-            : "This person hasn't been added yet."}
+            ? say("What you changed here hasn't been saved.")
+            : say("This person hasn't been added yet.")}
         </p>
       </ConfirmDialog>
     </>

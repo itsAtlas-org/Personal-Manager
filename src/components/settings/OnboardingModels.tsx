@@ -11,12 +11,13 @@ import { Collapsible } from "../ui";
 import { OnboardingDirectKey } from "./OnboardingDirectKey";
 import { RoleRoute } from "./RoleRoute";
 import { useLocalFacts } from "./useLocalFacts";
+import { say } from "../../kit/lib/words";
 
 /** The setup has no Local AI tab or switch under its lists: the "This computer" choice above them
  *  is where this computer is turned on and its model picked, so the picker says so. */
 const SETUP_LOCAL_WHERE = {
-  off: "Choose This computer above to use a model on this computer.",
-  noModel: "Pick a model under This computer above first.",
+  off: say("Choose This computer above to use a model on this computer."),
+  noModel: say("Pick a model under This computer above first."),
 };
 
 /**
@@ -85,14 +86,14 @@ export function OnboardingModels({
   const [ownKeyOpen, setOwnKeyOpen] = useState<boolean | null>(null);
   return (
     <div className="mt-5 space-y-3">
-      <Collapsible title="Choose the models" defaultOpen={false}>
+      <Collapsible title={say("Choose the models")} defaultOpen={false}>
         <div className="space-y-5 pt-3">
           {role("chat", "settings-chat-models")}
           {role("background", "settings-background-models")}
         </div>
       </Collapsible>
       <Collapsible
-        title="Use your own provider key instead"
+        title={say("Use your own provider key instead")}
         open={ownKeyOpen ?? ownKeyOn}
         onOpenChange={setOwnKeyOpen}
       >

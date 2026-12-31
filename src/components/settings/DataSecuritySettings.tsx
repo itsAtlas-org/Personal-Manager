@@ -17,6 +17,7 @@ import { ExportDataDialog } from "../ExportDataDialog";
 import { RemovePmData } from "../RemovePmData";
 import { VaultCard } from "../VaultCard";
 import { Button, Callout, Explain, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** The Data & Security Settings tab. Self-contained: the app-lock toggle and the export/reveal
  *  actions each persist/run immediately through their own IPC calls, so there's nothing to batch —
@@ -82,23 +83,26 @@ export function DataSecuritySettings() {
       <div id="sec-data-data" data-settings-section className="mt-4" data-help="settings-data">
         <SectionLabel
           explain={
-            <Explain title="What does PM keep, and where?">
+            <Explain title={say("What does PM keep, and where?")}>
               <p>
-                Your documents and chats are Markdown files in your data folder, unencrypted so any
-                tool can read them, unless your vault encrypts them.
+                {say(
+                  "Your documents and chats are Markdown files in your data folder, unencrypted so any tool can read them, unless your vault encrypts them.",
+                )}
               </p>
               <p>
-                PM&rsquo;s own database (projects, chats, the search index) sits beside them and is
-                always encrypted.
+                {say(
+                  "PM’s own database (projects, chats, the search index) sits beside them and is always encrypted.",
+                )}
               </p>
               <p>
-                To protect the files when your computer is off or signed out, turn on full-disk
-                encryption: BitLocker on Windows, FileVault on macOS, LUKS on Linux.
+                {say(
+                  "To protect the files when your computer is off or signed out, turn on full-disk encryption: BitLocker on Windows, FileVault on macOS, LUKS on Linux.",
+                )}
               </p>
             </Explain>
           }
         >
-          Your data
+          {say("Your data")}
         </SectionLabel>
 
         <VaultCard
@@ -108,19 +112,19 @@ export function DataSecuritySettings() {
               : appLock.available
                 ? appLock.enabled
                   ? "On"
-                  : "Off"
+                  : say("Off")
                 : appLock.enabled
-                  ? "On, but this device can\u2019t check it"
-                  : "Not available on this device"
+                  ? say("On, but this device can’t check it")
+                  : say("Not available on this device")
           }
           location={
             where && (
               <>
-                <dt className="text-ink3">Stored in</dt>
+                <dt className="text-ink3">{say("Stored in")}</dt>
                 <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="break-all font-mono text-xs text-ink">{where.vault_root}</span>
                   <Button variant="secondary" size="sm" onClick={revealDataFolder}>
-                    Open data folder
+                    {say("Open data folder")}
                   </Button>
                 </dd>
                 {/* Named only when it differs. A moved or shared vault genuinely has two folders, the
@@ -128,9 +132,9 @@ export function DataSecuritySettings() {
                     about the second is how someone ends up backing up the wrong one. */}
                 {where.pointed && (
                   <>
-                    <dt className="text-ink3">PM&rsquo;s own settings</dt>
+                    <dt className="text-ink3">{say("PM’s own settings")}</dt>
                     <dd className="min-w-0 text-ink">
-                      A separate folder on this account:{" "}
+                      {say("A separate folder on this account:")}{" "}
                       <span className="break-all font-mono text-xs">{where.app_data_dir}</span>
                     </dd>
                   </>
@@ -142,33 +146,36 @@ export function DataSecuritySettings() {
 
         <div className="mt-4">
           <SettingRow
-            label="Export your data"
-            description="A copy to keep: everything, or just your documents."
+            label={say("Export your data")}
+            description={say("A copy to keep: everything, or just your documents.")}
             explain={
-              <Explain title="What can I export?">
-                <p>Everything or just your documents, plain or encrypted.</p>
+              <Explain title={say("What can I export?")}>
+                <p>{say("Everything or just your documents, plain or encrypted.")}</p>
                 <p>
-                  A plain .zip holds the whole vault. PM&rsquo;s database stays encrypted inside it,
-                  and the file also carries the settings a restore needs, so it is exactly as
-                  private as your vault: from a passphrase vault it opens on any computer with that
-                  passphrase.
+                  {say(
+                    "A plain .zip holds the whole vault. PM’s database stays encrypted inside it, and the file also carries the settings a restore needs, so it is exactly as private as your vault: from a passphrase vault it opens on any computer with that passphrase.",
+                  )}
                 </p>
                 <p>
-                  Encrypted is the same file a backup writes, locked with a passphrase you choose.
+                  {say(
+                    "Encrypted is the same file a backup writes, locked with a passphrase you choose.",
+                  )}
                 </p>
               </Explain>
             }
           >
             {() => (
               <Button variant="secondary" className="shrink-0" onClick={() => setExportOpen(true)}>
-                Export&hellip;
+                {say("Export…")}
               </Button>
             )}
           </SettingRow>
 
           <SettingRow
-            label="Wipe deleted data"
-            description="PM writes over what you delete in its own store. Earlier backups and your files are not covered."
+            label={say("Wipe deleted data")}
+            description={say(
+              "PM writes over what you delete in its own store. Earlier backups and your files are not covered.",
+            )}
           >
             {(a11y) => (
               <Toggle
@@ -179,28 +186,26 @@ export function DataSecuritySettings() {
               />
             )}
           </SettingRow>
-          <SectionInfo title="What does wiping cover?">
+          <SectionInfo title={say("What does wiping cover?")}>
             <p>
-              It covers PM&rsquo;s own encrypted store: projects, chats, contacts and the search
-              index. It is not all done the moment you delete. While PM is open, it empties the
-              store&rsquo;s working file about once a minute.
+              {say(
+                "It covers PM’s own encrypted store: projects, chats, contacts and the search index. It is not all done the moment you delete. While PM is open, it empties the store’s working file about once a minute.",
+              )}
             </p>
             <p>
-              Words you deleted can stay in the search index until PM tidies it. A tidy rewrites the
-              whole index, so PM does not do one for every small delete. It keeps to about one an
-              hour, goes sooner once a tenth of the index has been deleted, and also tries as you
-              quit. If PM is busy, locked or closed, all of this waits until it next can.
+              {say(
+                "Words you deleted can stay in the search index until PM tidies it. A tidy rewrites the whole index, so PM does not do one for every small delete. It keeps to about one an hour, goes sooner once a tenth of the index has been deleted, and also tries as you quit. If PM is busy, locked or closed, all of this waits until it next can.",
+              )}
             </p>
             <p>
-              It does not reach backups or exports made before you deleted, or files outside the
-              store (such as your documents folder). Turning it back on does not go back over
-              everything deleted while it was off. An SSD, or a file system such as APFS or Btrfs,
-              may also keep old copies of the store underneath. Those stay encrypted.
+              {say(
+                "It does not reach backups or exports made before you deleted, or files outside the store (such as your documents folder). Turning it back on does not go back over everything deleted while it was off. An SSD, or a file system such as APFS or Btrfs, may also keep old copies of the store underneath. Those stay encrypted.",
+              )}
             </p>
             <p>
-              With it off, deleted data can stay in the store until PM happens to reuse the space.
-              PM also writes less to your disk: in a test on a 200 MB store, each tidy wrote about
-              150 MB.
+              {say(
+                "With it off, deleted data can stay in the store until PM happens to reuse the space. PM also writes less to your disk: in a test on a 200 MB store, each tidy wrote about 150 MB.",
+              )}
             </p>
           </SectionInfo>
         </div>
@@ -216,16 +221,17 @@ export function DataSecuritySettings() {
             page, as the row's `description` (which names them to the switch). Both are <span>s inside
             the row's one <p>: a nested <p> is invalid. */}
         <SettingRow
-          label="App lock"
+          label={say("App lock")}
           emphasis="strong"
           spacing="none"
           explain={
             appLock?.available ? (
-              <Explain title="What does app lock do?">
-                <p>Asks for Windows Hello (face, fingerprint or PIN) before PM opens.</p>
+              <Explain title={say("What does app lock do?")}>
+                <p>{say("Asks for Windows Hello (face, fingerprint or PIN) before PM opens.")}</p>
                 <p>
-                  It is a convenience lock for the window: your store is encrypted on disk either
-                  way. It takes effect the next time you open PM.
+                  {say(
+                    "It is a convenience lock for the window: your store is encrypted on disk either way. It takes effect the next time you open PM.",
+                  )}
                 </p>
               </Explain>
             ) : undefined
@@ -235,13 +241,16 @@ export function DataSecuritySettings() {
               <>
                 <span className="block">
                   {IS_LINUX
-                    ? "Not available on Linux yet. Your store is always encrypted at rest."
-                    : "Requires Windows Hello or a configured biometric. Not available on this device yet."}
+                    ? say("Not available on Linux yet. Your store is always encrypted at rest.")
+                    : say(
+                        "Requires Windows Hello or a configured biometric. Not available on this device yet.",
+                      )}
                 </span>
                 {appLock?.enabled && (
                   <span className="mt-1 block">
-                    App lock is on, but this device can&apos;t verify — PM opens without it here.
-                    The setting stays saved and re-arms on a device that can verify.
+                    {say(
+                      "App lock is on, but this device can't verify — PM opens without it here. The setting stays saved and re-arms on a device that can verify.",
+                    )}
                   </span>
                 )}
               </>
@@ -258,8 +267,8 @@ export function DataSecuritySettings() {
                 appLock?.available
                   ? undefined
                   : IS_LINUX
-                    ? "Feature not available on Linux yet"
-                    : "Not available on this device"
+                    ? say("Feature not available on Linux yet")
+                    : say("Not available on this device")
               }
             />
           )}
@@ -278,28 +287,33 @@ export function DataSecuritySettings() {
         className="mt-5 border-t border-border pt-4"
         data-help="settings-license"
       >
-        <SectionInfo title="Licence">
+        <SectionInfo title={say("Licence")}>
           <p>
-            PM is free software, licensed under the{" "}
-            <a
-              href="https://www.gnu.org/licenses/agpl-3.0.html"
-              target="_blank"
-              rel="noreferrer"
-              className="text-ink3 underline hover:text-ink"
-            >
-              GNU Affero General Public License v3
-            </a>
-            . © 2026 Bobby Yu.
+            {sayWith(
+              "PM is free software, licensed under the <link>GNU Affero General Public License v3</link>. © 2026 Bobby Yu.",
+              {
+                link: (c) => (
+                  <a
+                    href="https://www.gnu.org/licenses/agpl-3.0.html"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-ink3 underline hover:text-ink"
+                  >
+                    {c}
+                  </a>
+                ),
+              },
+            )}
           </p>
           <p>
-            Source code:{" "}
+            {say("Source code:")}{" "}
             <a
               href="https://github.com/itsAtlas-org/Personal-Manager"
               target="_blank"
               rel="noreferrer"
               className="text-ink3 underline hover:text-ink"
             >
-              github.com/itsAtlas-org/Personal-Manager
+              {say("github.com/itsAtlas-org/Personal-Manager")}
             </a>
           </p>
         </SectionInfo>

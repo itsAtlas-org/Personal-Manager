@@ -16,6 +16,7 @@ import { MAX_EXTRA_ZONES, gutterWidth, localColWidth, zoneColWidth } from "../..
 import { cityOf, gutterZoneCode, zoneOption } from "../../lib/zoneLabel";
 import { Button, Popover, VisuallyHidden, cn } from "../ui";
 import { ZoneSearchList } from "./ZoneSearchList";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   zones: string[];
@@ -46,8 +47,10 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true }:
   );
   const title =
     zones.length > 0
-      ? `${columns.map((c) => `${c.city} ${c.code}`.trim()).join(" · ")}. Add or remove time zones`
-      : "Add a time zone";
+      ? say("{join}. Add or remove time zones", {
+          join: columns.map((c) => `${c.city} ${c.code}`.trim()).join(" · "),
+        })
+      : say("Add a time zone");
 
   return (
     // At the foot of the header row, right over the hours the codes are for. The codes sit on their
@@ -59,7 +62,7 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true }:
       {allowAdd && (
         <Popover
           align="left"
-          ariaLabel="Time zones"
+          ariaLabel={say("Time zones")}
           rootClassName="w-full"
           panelClassName="min-w-[19rem] p-2"
           trigger={({ toggle, open }) => (
@@ -78,7 +81,9 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true }:
               )}
             >
               {zones.length === 0 ? (
-                <span className="self-center px-0.5 text-[0.625rem] whitespace-nowrap">+ Zone</span>
+                <span className="self-center px-0.5 text-[0.625rem] whitespace-nowrap">
+                  {say("+ Zone")}
+                </span>
               ) : (
                 <>
                   {columns.map((c, i) => {
@@ -95,7 +100,7 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true }:
                       </Fragment>
                     );
                   })}
-                  <VisuallyHidden>change time zones</VisuallyHidden>
+                  <VisuallyHidden>{say("change time zones")}</VisuallyHidden>
                 </>
               )}
             </button>
@@ -173,15 +178,16 @@ function ZoneMenu({
         {zones.map((z) => (
           <li key={z} className="flex items-center justify-between gap-2 px-2 text-xs text-ink2">
             <span className="min-w-0 truncate" title={z}>
-              {zoneOption(z, at).label}
-              {!drawn.includes(z) && " · this computer’s zone"}
+              {!drawn.includes(z)
+                ? say("{label} · this computer’s zone", { label: zoneOption(z, at).label })
+                : zoneOption(z, at).label}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span className="font-num text-[0.625rem] text-ink3">{gutterZoneCode(z, at)}</span>
               <Button
                 variant="tertiary"
                 size="xs"
-                aria-label={`Remove ${cityOf(z)}`}
+                aria-label={say("Remove {z}", { z: cityOf(z) })}
                 onClick={() => {
                   onChange(zones.filter((x) => x !== z));
                   // The Remove button unmounts with its row; closing hands focus back to the zone
@@ -189,14 +195,14 @@ function ZoneMenu({
                   close();
                 }}
               >
-                Remove
+                {say("Remove")}
               </Button>
             </span>
           </li>
         ))}
         <li className="flex items-center justify-between gap-2 px-2 text-xs text-ink3">
           <span className="min-w-0 truncate" title={local}>
-            {zoneOption(local, at).label} · this computer
+            {say("{label} · this computer", { label: zoneOption(local, at).label })}
           </span>
           <span className="shrink-0 font-num text-[0.625rem] text-ink3">
             {gutterZoneCode(local, at)}
@@ -205,7 +211,9 @@ function ZoneMenu({
       </ul>
       {atCap ? (
         <p className="px-2 text-[0.6875rem] text-ink3">
-          Up to {MAX_EXTRA_ZONES} extra time zones. Remove one to add another.
+          {say("Up to {maxextrazones} extra time zones. Remove one to add another.", {
+            maxextrazones: MAX_EXTRA_ZONES,
+          })}
         </p>
       ) : (
         <ZoneSearchList

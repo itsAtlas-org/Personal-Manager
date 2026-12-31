@@ -69,10 +69,12 @@ import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { conversationMenuItems } from "../lib/conversationMenu";
 import { projectMenuItems } from "../lib/projectMenu";
 import { useArchiveProject } from "../lib/archiveProject";
+import { say, sayCount } from "../kit/lib/words";
+import { projectName } from "../lib/projectName";
 
 /** The command-palette shortcut hint shown in the sidebar (⌘ on macOS). */
 const SHORTCUT_HINT =
-  typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "⌘K" : "Ctrl K";
+  typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "⌘K" : say("Ctrl K");
 
 /** One foldable section of the Chats tab's sidebar, with a count and its own empty state. The
  *  heading keeps the mono/uppercase/ink4 treatment the single "Conversations" label had, so the
@@ -185,7 +187,7 @@ function ConversationRow({
     if (!wantsAppMenu(e)) return;
     openContextMenu(
       e,
-      `Conversation ${c.title}`,
+      say("Conversation {title}", { title: c.title }),
       conversationMenuItems({
         open: () => onSelect(c.id),
         rename: onRename ? () => onRename(c) : undefined,
@@ -204,8 +206,8 @@ function ConversationRow({
           type="button"
           onClick={() => onMove(c)}
           data-help="sidebar-chat-move"
-          title="Move to a project"
-          aria-label={`Move conversation “${c.title}” to a project`}
+          title={say("Move to a project")}
+          aria-label={say("Move conversation “{title}” to a project", { title: c.title })}
           className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink3 opacity-0 transition hover:bg-surface hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
         >
           <FolderGlyph />
@@ -214,8 +216,8 @@ function ConversationRow({
           type="button"
           onClick={() => onDelete(c)}
           data-help="sidebar-chat-delete"
-          title="Delete chat"
-          aria-label={`Delete conversation “${c.title}”`}
+          title={say("Delete chat")}
+          aria-label={say("Delete conversation “{title}”", { title: c.title })}
           className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink3 opacity-0 transition hover:bg-surface hover:text-st-due focus-visible:opacity-100 group-hover:opacity-100"
         >
           <TrashGlyph />
@@ -475,7 +477,7 @@ export function Sidebar({
 
   return (
     <aside
-      aria-label="Sidebar"
+      aria-label={say("Sidebar")}
       // Wherever nothing of its own answers a right-click, the list of tabs does.
       onContextMenu={(e) => tabsMenu.current?.(e)}
       style={{ width }}
@@ -488,9 +490,9 @@ export function Sidebar({
         onPointerDown={onStartResize}
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize sidebar"
+        aria-label={say("Resize sidebar")}
         data-help="sidebar-resize"
-        title="Drag to resize · drag to the edge to hide"
+        title={say("Drag to resize · drag to the edge to hide")}
         className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${
           resizing ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
         }`}
@@ -507,11 +509,11 @@ export function Sidebar({
         <button
           onClick={onOpenPalette}
           data-help="sidebar-search"
-          title="Search and jump to any project, file, conversation, or calendar event"
+          title={say("Search and jump to any project, file, conversation, or calendar event")}
           // A container, so a narrow sidebar can put the hint away instead of spilling it out.
           className="pm-search @container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink3 hover:text-ink2"
         >
-          <span>Search…</span>
+          <span>{say("Search…")}</span>
           {/* Out of sight, not removed, so the button's name is the same at every width. */}
           <span className="sr-only shrink-0 font-num text-xs text-ink3 @[7.5rem]:not-sr-only">
             {SHORTCUT_HINT}
@@ -552,9 +554,9 @@ export function Sidebar({
               )}
               <ChatSection
                 id="projects"
-                title="Projects"
+                title={say("Projects")}
                 count={projectGroups.length}
-                empty="No projects yet."
+                empty={say("No projects yet.")}
                 defaultOpen={!minimal}
               >
                 {projectGroups.map((g) => (
@@ -567,7 +569,7 @@ export function Sidebar({
                       const entry = e.currentTarget;
                       openContextMenu(
                         e,
-                        `Project ${g.project}`,
+                        say("Project {project}", { project: projectName(g.project) }),
                         projectMenuItems({
                           open: () => onOpenProject(g.project),
                           archive: () => {
@@ -594,7 +596,10 @@ export function Sidebar({
                               )
                               .catch((err) =>
                                 setArchiveError(
-                                  `Couldn't archive ${g.project}: ${err instanceof Error ? err.message : String(err)}`,
+                                  say("Couldn't archive {project}: {x}", {
+                                    project: projectName(g.project),
+                                    x: err instanceof Error ? err.message : String(err),
+                                  }),
                                 ),
                               );
                           },
@@ -608,13 +613,17 @@ export function Sidebar({
                       className="mb-1"
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="truncate" title={g.project}>
-                          {g.project}
+                        <span className="truncate" title={projectName(g.project)}>
+                          {projectName(g.project)}
                         </span>
                         {g.chats.length > 0 && (
                           <span
                             className="shrink-0 font-num text-xs text-ink3"
-                            title={`${g.chats.length} chat${g.chats.length === 1 ? "" : "s"} in this project`}
+                            title={sayCount(
+                              g.chats.length,
+                              "{n} chat in this project",
+                              "{n} chats in this project",
+                            )}
                           >
                             {g.chats.length}
                           </span>
@@ -627,9 +636,9 @@ export function Sidebar({
 
               <ChatSection
                 id="global"
-                title="Global chats"
+                title={say("Global chats")}
                 count={unscoped.length}
-                empty="No global chats yet."
+                empty={say("No global chats yet.")}
                 defaultOpen
               >
                 {unscoped.map(chatRow)}
@@ -639,7 +648,7 @@ export function Sidebar({
               {fromFocus.length > 0 && (
                 <ChatSection
                   id="focus"
-                  title="From Focus"
+                  title={say("From Focus")}
                   count={fromFocus.length}
                   empty=""
                   defaultOpen={false}
@@ -656,19 +665,21 @@ export function Sidebar({
                   control; the only other route was the "this conversation has been idle — start a new
                   one?" prompt in ProjectView, which by definition isn't there when you want it. */}
               <div className="flex items-center justify-between gap-1 px-2 pb-1 pt-2">
-                <p className="min-w-0 truncate text-xs font-semibold text-ink3">Conversations</p>
+                <p className="min-w-0 truncate text-xs font-semibold text-ink3">
+                  {say("Conversations")}
+                </p>
                 <button
                   onClick={onNewProjectChat}
                   data-help="sidebar-new-project-chat"
-                  title="New conversation in this project"
-                  aria-label="New conversation in this project"
+                  title={say("New conversation in this project")}
+                  aria-label={say("New conversation in this project")}
                   className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
                 >
-                  + New
+                  {say("+ New")}
                 </button>
               </div>
               {conversations.length === 0 && (
-                <p className="px-2 py-2 text-xs text-ink3">No conversations yet.</p>
+                <p className="px-2 py-2 text-xs text-ink3">{say("No conversations yet.")}</p>
               )}
               {conversations.map((c) => (
                 <ConversationRow
@@ -687,9 +698,9 @@ export function Sidebar({
 
       <ConfirmDialog
         open={pendingDelete != null}
-        title="Delete this conversation?"
+        title={say("Delete this conversation?")}
         danger
-        confirmLabel="Delete"
+        confirmLabel={say("Delete")}
         onConfirm={() => {
           const id = pendingDelete?.id;
           setPendingDelete(null);
@@ -699,8 +710,10 @@ export function Sidebar({
       >
         {pendingDelete && (
           <p className="text-ink2">
-            “{pendingDelete.title}” and its messages will be permanently deleted, along with
-            anything it added to search. This can’t be undone.
+            {say(
+              "“{title}” and its messages will be permanently deleted, along with anything it added to search. This can’t be undone.",
+              { title: pendingDelete.title },
+            )}
           </p>
         )}
       </ConfirmDialog>
@@ -740,7 +753,7 @@ export function Sidebar({
                 Sidebar (which never unmounts) AND in localStorage, so the choice survives both a tab
                 change and a restart. */}
             <Collapsible
-              title="Calendars"
+              title={say("Calendars")}
               meta={`${calCount.shown}/${calCount.total}`}
               open={rosterOpen}
               onOpenChange={(o) => {
@@ -789,7 +802,7 @@ export function Sidebar({
           <button
             onClick={onOpenModels}
             data-help="sidebar-models"
-            title="Models in use — click to change"
+            title={say("Models in use — click to change")}
             // A container, so a row with no room for the model's name beside its label puts it below.
             className="@container mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface [@media(max-height:40rem)]:py-0.5"
           >
@@ -799,7 +812,7 @@ export function Sidebar({
                 read together with "Local connected" below, the footer stated the exact inverse of
                 what was happening. */}
             <ModelRow
-              role="Chat"
+              role={say("Chat")}
               id={chatModel}
               local={localAi?.chat_local_model ?? null}
               awaitingModel={awaitsLocalModel(localAi, "chat")}
@@ -812,7 +825,7 @@ export function Sidebar({
               viaDue={chatViaDue}
             />
             <ModelRow
-              role="Background"
+              role={say("Background")}
               id={backgroundModel}
               local={localAi?.background_local_model ?? null}
               awaitingModel={awaitsLocalModel(localAi, "background")}
@@ -834,26 +847,26 @@ export function Sidebar({
           // Settings out of sight.
           className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
         >
-          What's New
+          {say("What's New")}
         </button>
         <button
           onClick={onOpenSettings}
           data-help="sidebar-settings"
           className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
         >
-          <span className="min-w-0 flex-1 truncate">Settings</span>
+          <span className="min-w-0 flex-1 truncate">{say("Settings")}</span>
           {/* A better-fitting local model is available (#437). A quiet dot, never a count or a
               badge — it points at somewhere worth looking, it doesn't demand anything. It clears
               the moment the suggestion is dismissed. */}
           {appSuggested && <AttentionDot label={APP_SUGGESTED} />}
           {!appSuggested && betterFit && (
-            <AttentionDot label="A better-fitting local model is available" />
+            <AttentionDot label={say("A better-fitting local model is available")} />
           )}
           {!appSuggested && !betterFit && sheetsNudge && (
-            <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+            <AttentionDot label={say("A Google account needs reconnecting to index Sheets")} />
           )}
           {!appSuggested && !betterFit && !sheetsNudge && contactsNudge && (
-            <AttentionDot label="A contacts account needs reconnecting" />
+            <AttentionDot label={say("A contacts account needs reconnecting")} />
           )}
         </button>
       </div>
@@ -912,19 +925,22 @@ function ModelRow({
   // never takes.
   const doing = inCloud && activity !== "answering" ? null : activity;
   const title = awaitingModel
-    ? "Nothing answers this until you pick a model. Click to choose one."
+    ? say("Nothing answers this until you pick a model. Click to choose one.")
     : power === "on_battery"
       ? onBatteryRowTitle(id, parked)
       : local
         ? // "This computer" is this very row, not a cloud fallback beside the model it runs.
-          `${local} — ${inCloud ? `runs in ${OLLAMA_CLOUD}, through Local AI` : "running on Local AI"}${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
+          `${local} — ${inCloud ? say("runs in {ollamacloud}, through Local AI", { ollamacloud: OLLAMA_CLOUD }) : say("running on Local AI")}${id && !isThisComputerName(id) ? say("; {id} is the cloud fallback", { id }) : ""}`
         : id
           ? via
             ? viaTitle
               ? `${id}: ${viaTitle}`
-              : `${id}, straight to ${via.replace(/ direct$/, "")} with your own key`
+              : say("{id}, straight to {replace} with your own key", {
+                  id,
+                  replace: via.replace(/ direct$/, ""),
+                })
             : id
-          : "Using the default model";
+          : say("Using the default model");
   return (
     <div className={FOOTER_ROW}>
       <span className={FOOTER_LABEL}>{role}</span>
@@ -934,7 +950,7 @@ function ModelRow({
         className={`${FOOTER_VALUE} ${awaitingModel ? "text-ink3" : "text-ink3"}`}
         title={title}
       >
-        {awaitingModel ? "pick a model" : shown ? shortModel(shown) : "default"}
+        {awaitingModel ? say("pick a model") : shown ? shortModel(shown) : say("default")}
       </span>
       {/* The live half. It renders NOTHING at all when PM cannot honestly answer — a role using
           cloud, an endpoint with no `/api/ps`, or nothing observed recently enough to repeat — so a
@@ -962,12 +978,12 @@ function ModelRow({
           "answering" chip and never `--st-look`, which is the failure family's colour. */}
       {power === "on_battery" && (
         <span className="shrink-0 text-[0.625rem] text-ink3" title={powerDetail(parked)}>
-          on battery
+          {say("on battery")}
         </span>
       )}
       {power === "kept_local" && (
         <span className="shrink-0 text-[0.625rem] text-ink3" title={keptLocalTitle(local)}>
-          {inCloud ? "not moved" : "kept local"}
+          {inCloud ? say("not moved") : say("kept local")}
         </span>
       )}
       {/* Only said when the cloud model is what answers: a local model answering needs no route. */}
@@ -983,7 +999,11 @@ function ModelRow({
       {!awaitingModel && fallbacks > 0 && (
         <span
           className="shrink-0 rounded-[var(--radius-sm)] bg-accent-soft px-1 font-num text-[0.625rem] text-accent-text"
-          title={`${fallbacks} fallback${fallbacks === 1 ? "" : "s"}: PM tries the next row when this one can't answer`}
+          title={sayCount(
+            fallbacks,
+            "{n} fallback: PM tries the next row when this one can't answer",
+            "{n} fallbacks: PM tries the next row when this one can't answer",
+          )}
         >
           +{fallbacks}
         </span>
@@ -1008,11 +1028,15 @@ function LocalRow({ status }: { status: LocalLlmStatus | null }) {
   const cloud = models.length > 0 && models.every((m) => inOllamaCloud(m));
   return (
     <div className={FOOTER_ROW}>
-      <span className={FOOTER_LABEL}>{cloud ? "Ollama" : "Local"}</span>
+      <span className={FOOTER_LABEL}>{cloud ? "Ollama" : say("Local")}</span>
       <span
         className={FOOTER_VALUE}
         style={{ color: `var(${LOCAL_STATE_TOKEN[state]})` }}
-        title={`${cloud ? "Model server" : "Local model endpoint"} status — click to manage in Settings`}
+        title={
+          cloud
+            ? say("Model server status — click to manage in Settings")
+            : say("Local model endpoint status — click to manage in Settings")
+        }
       >
         {label}
       </span>
@@ -1061,35 +1085,36 @@ function MoveConversationDialog({
       open
       onClose={onClose}
       widthClassName="max-w-md"
-      title="Move conversation"
+      title={say("Move conversation")}
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button
             variant="primary"
             onClick={() => onMove(target === "" ? null : target)}
             disabled={projects == null || target === current}
           >
-            Move
+            {say("Move")}
           </Button>
         </>
       }
     >
       <p className="mt-2 text-sm leading-relaxed text-ink3">
-        Choose where “{conversation.title}” lives. A project chat searches only that project’s
-        files; a global chat searches everything. Past messages stay put — only where it’s filed
-        changes.
+        {say(
+          "Choose where “{title}” lives. A project chat searches only that project’s files; a global chat searches everything. Past messages stay put — only where it’s filed changes.",
+          { title: conversation.title },
+        )}
       </p>
       <Select
         className="mt-4 w-full"
         value={target}
         onChange={(e) => setTarget(e.target.value)}
         disabled={projects == null}
-        aria-label="Destination project"
+        aria-label={say("Destination project")}
       >
-        <option value="">No project (global)</option>
+        <option value="">{say("No project (global)")}</option>
         {options.map((p) => (
           <option key={p} value={p}>
             {p}

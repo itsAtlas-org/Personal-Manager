@@ -4,6 +4,7 @@
 import { createContext, useContext } from "react";
 
 import type { SectionId } from "./sections";
+import { say } from "../../kit/lib/words";
 
 /**
  * Where a pointer in the Local AI tab can send someone: a section; the "Settings PM's numbers
@@ -19,7 +20,7 @@ export const TUNING_ID = "localai-tuning";
 
 /** That fold's title, the one spelling every pointer to it uses — so a pointer can't go on naming a
  *  fold that has been renamed. */
-export const TUNING_TITLE = "Settings PM's numbers assume";
+export const TUNING_TITLE = say("Settings PM's numbers assume");
 
 /** The anchor of one model's card under All models: its repo, lower-cased, with every run of
  *  anything that isn't a letter or a digit as one hyphen — so `bartowski/Qwen2.5-7B-Instruct-GGUF`

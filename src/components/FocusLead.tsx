@@ -20,6 +20,7 @@ import { sourceColors, useOptionalUserTime, useTheme } from "../theme";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
 import { Button } from "./ui";
+import { say, sayAs, sayCount, sayWith } from "../kit/lib/words";
 
 const DAY = 86_400_000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -37,14 +38,14 @@ function dueWords(value: string, now: Date, zone: string): { late: boolean; when
   const days = Math.round((utc(due) - utc(wallTimeOf(now, zone).date)) / DAY);
   const when =
     days === 0
-      ? "today"
+      ? say("today")
       : days === 1
-        ? "tomorrow"
+        ? say("tomorrow")
         : days === -1
-          ? "yesterday"
+          ? say("yesterday")
           : days > 1 && days < 7
-            ? `on ${weekdayName(new Date(`${due}T12:00:00`))}`
-            : `on ${formatDateOnly(due)}`;
+            ? sayAs("a weekday", "on {day}", { day: weekdayName(new Date(`${due}T12:00:00`)) })
+            : sayAs("a day", "on {date}", { date: formatDateOnly(due) });
   return { late: days < 0, when };
 }
 
@@ -210,24 +211,38 @@ export function FocusLead({
     headline = (
       <>
         <span className="pm-lead-mark">{subject}</span>{" "}
-        {!due ? "is due soon." : due.late ? `was due ${due.when}.` : `is due ${due.when}.`}
+        {!due
+          ? say("is due soon.")
+          : due.late
+            ? say("was due {when}.", { when: due.when })
+            : say("is due {when}.", { when: due.when })}
       </>
     );
     if (hot.standing_still != null) {
       detail.push(
-        `No progress in ${hot.standing_still} day${hot.standing_still === 1 ? "" : "s"}.`,
+        sayCount(hot.standing_still, "No progress in {n} day.", "No progress in {n} days."),
       );
     }
-    if (next) detail.push(`Next up is ${next.summary} at ${formatClockIso(next.start)}.`);
+    if (next)
+      detail.push(
+        say("Next up is {summary} at {start}.", {
+          summary: next.summary,
+          start: formatClockIso(next.start),
+        }),
+      );
     action = (
       <Button variant="primary" onClick={() => onOpenProject(hot.name)}>
-        Open project
+        {say("Open project")}
       </Button>
     );
   } else if (next) {
     headline = (
       <>
-        <span className="pm-lead-mark">{next.summary}</span> is at {formatClockIso(next.start)}.
+        {sayWith("<span>{summary}</span> is at {start}.", {
+          span: (c) => <span className="pm-lead-mark">{c}</span>,
+          summary: next.summary,
+          start: formatClockIso(next.start),
+        })}
       </>
     );
     if (next.location) detail.push(next.location);
@@ -236,26 +251,26 @@ export function FocusLead({
         variant="secondary"
         onClick={(e) => setPopup({ ev: next, anchor: e.currentTarget.getBoundingClientRect() })}
       >
-        Event details
+        {say("Event details")}
       </Button>
     );
   } else if (live.length > 0) {
-    headline = "Nothing is due soon.";
-    detail.push("Pick a project, or tell PM what changed.");
+    headline = say("Nothing is due soon.");
+    detail.push(say("Pick a project, or tell PM what changed."));
   } else {
-    headline = "Nothing to focus on yet.";
-    detail.push("Add some documents, then sort them into projects there, under To review.");
+    headline = say("Nothing to focus on yet.");
+    detail.push(say("Add some documents, then sort them into projects there, under To review."));
     if (onOpenDocuments) {
       action = (
         <Button variant="primary" onClick={onOpenDocuments}>
-          Add documents
+          {say("Add documents")}
         </Button>
       );
     }
   }
 
   return (
-    <section className="pm-lead" aria-label="What needs you first">
+    <section className="pm-lead" aria-label={say("What needs you first")}>
       <p className="pm-lead-date">
         <span className="pm-lead-weekday">{weekdayName(now)}</span>{" "}
         <span className="pm-lead-day font-num">{now.getDate()}</span>{" "}
@@ -268,8 +283,14 @@ export function FocusLead({
         <p className="pm-lead-head">{headline}</p>
         {(detail.length > 0 || (kicker && system !== "front")) && (
           <p className="pm-lead-detail">
-            {kicker && system !== "front" ? `For ${kicker}. ` : ""}
-            {detail.join(" ")}
+            {kicker && system !== "front" ? (
+              say("For {kicker}. {join}", { kicker, join: detail.join(" ") })
+            ) : (
+              <>
+                {""}
+                {detail.join(" ")}
+              </>
+            )}
           </p>
         )}
         {action && <div className="pm-lead-action">{action}</div>}

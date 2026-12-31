@@ -38,6 +38,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::app_language::{self, say, AppLanguage};
 use crate::assistant::cite::{self, Cited, Numbering, Target};
 use crate::calendar::{AgendaEvent, CalendarEvent};
 use crate::clock;
@@ -150,13 +151,20 @@ pub fn stored_fingerprint(conn: &Connection) -> Result<Option<String>> {
 /// An event already over carries [`OVER_MARK`] in today's calendar lines, which appears as each meeting
 /// ends: that is the clock moving, not the facts, so it is left out of the hash (otherwise every
 /// finished meeting would buy a model call).
+///
+/// A briefing in the language PM had before is out of date too, so another language than English is part of
+/// the word.
 pub fn snapshot_fingerprint(snapshot: &str) -> String {
     let facts = snapshot
         .split_once('\n')
         .map(|(_, rest)| rest)
         .unwrap_or(snapshot)
         .replace(OVER_MARK, "");
-    crate::ingest::hex_digest(facts.as_bytes())
+    let digest = crate::ingest::hex_digest(facts.as_bytes());
+    match app_language::current() {
+        AppLanguage::English => digest,
+        other => format!("{digest}-{}", other.code()),
+    }
 }
 
 /// What a finished event of today's calendar lines ends with (see [`calendar_lines`]).
@@ -185,14 +193,14 @@ pub fn auto_refresh_due(stored: Option<&str>, current: &str, stale: bool) -> boo
 ///
 /// `tasks` is the whole task list: open ones planned further out, undated or parked are not news for
 /// today, but they turn "take a break" into a gentle pointer at the list.
-pub fn empty_text(tasks: &[Task]) -> &'static str {
+pub fn empty_text(tasks: &[Task]) -> String {
     let open_later = tasks
         .iter()
         .any(|t| t.status != tasks::STATUS_DONE && !t.project_archived);
     if open_later {
-        "Nothing is due today and your calendar is clear. Take a break, or get ahead on something from your task list."
+        say("Nothing is due today and your calendar is clear. Take a break, or get ahead on something from your task list.")
     } else {
-        "Nothing needs you today: no tasks, no deadlines and a clear calendar. Take a break."
+        say("Nothing needs you today: no tasks, no deadlines and a clear calendar. Take a break.")
     }
 }
 
@@ -1095,7 +1103,7 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
 
     let user = format!("Snapshot:\n{snapshot}");
 
-    vec![
+    crate::app_language::current().asked_for(vec![
         ChatMessage {
             role: "system".into(),
             content: system,
@@ -1106,7 +1114,7 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
              fewer when little is listed. After the name of anything that has an id, put the id, as \
              in \"Send the draft [T1]\".",
         ),
-    ]
+    ])
 }
 
 /// Strip surrounding code fences and whitespace from the model reply, so the stored
@@ -1823,9 +1831,9 @@ mod tests {
     #[test]
     fn the_empty_days_fingerprint_differs_from_every_real_one() {
         let text = empty_text(&[]);
-        let fp = empty_fingerprint(text);
+        let fp = empty_fingerprint(&text);
         assert!(is_empty_day(Some(&fp)));
-        assert!(!is_empty_day(Some(&snapshot_fingerprint(text))));
+        assert!(!is_empty_day(Some(&snapshot_fingerprint(&text))));
         assert!(!is_empty_day(None));
         assert!(auto_refresh_due(
             Some(&fp),
@@ -1834,7 +1842,7 @@ mod tests {
         ));
         assert_ne!(
             fp,
-            empty_fingerprint(empty_text(&[task(1, "Later", |_| {})]))
+            empty_fingerprint(&empty_text(&[task(1, "Later", |_| {})]))
         );
     }
 

@@ -10,6 +10,7 @@ import { useState } from "react";
 import { stopMeeting } from "../../lib/ipc";
 import { clock, meetingsTab, showMeeting, useFollowMeeting, useMeeting } from "../../lib/recording";
 import { Button, Tooltip, VisuallyHidden } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 export function RecordingSign() {
   useFollowMeeting();
@@ -21,7 +22,7 @@ export function RecordingSign() {
   const open = meetingsTab();
   return (
     <>
-      <VisuallyHidden role="status">{on ? "PM is recording a meeting" : ""}</VisuallyHidden>
+      <VisuallyHidden role="status">{on ? say("PM is recording a meeting") : ""}</VisuallyHidden>
       {on && (
         <div className="flex items-center gap-2 pl-2 text-xs text-st-due">
           <span
@@ -29,14 +30,20 @@ export function RecordingSign() {
             className="h-2.5 w-2.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse"
           />
           {open ? (
-            <Tooltip label="Open Meetings" placement="below">
+            <Tooltip label={say("Open Meetings")} placement="below">
               <button type="button" onClick={open} className="font-medium hover:underline">
-                Recording <span className="font-num">{clock(meeting.seconds)}</span>
+                {sayWith("Recording <span>{seconds}</span>", {
+                  span: (c) => <span className="font-num">{c}</span>,
+                  seconds: clock(meeting.seconds),
+                })}
               </button>
             </Tooltip>
           ) : (
             <span className="font-medium">
-              Recording <span className="font-num">{clock(meeting.seconds)}</span>
+              {sayWith("Recording <span>{seconds}</span>", {
+                span: (c) => <span className="font-num">{c}</span>,
+                seconds: clock(meeting.seconds),
+              })}
             </span>
           )}
           <Button
@@ -50,7 +57,7 @@ export function RecordingSign() {
                 .catch(() => setStopping(false));
             }}
           >
-            Stop
+            {say("Stop")}
           </Button>
         </div>
       )}

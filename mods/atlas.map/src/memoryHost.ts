@@ -18,6 +18,7 @@ import {
 import type { Handler } from "../../../src/kit/fakePm";
 import type { MapHost } from "./hostApi";
 import type { MapDoc } from "./types";
+import { say } from "../../../src/kit/lib/plainWords";
 
 export interface MemoryHostOptions {
   docs: MapDoc[];
@@ -139,7 +140,7 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
       .sort((a, b) => a - b);
 
   const growing = () => {
-    if (growth <= 0) throw refuse("MOD-3001", "Too fast.");
+    if (growth <= 0) throw refuse("MOD-3001", say("Too fast."));
     growth -= 1;
   };
 
@@ -149,17 +150,17 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
     const json = JSON.stringify(args ?? null);
     calls.push({ method, args: JSON.parse(json) });
     const code = always.get(method);
-    if (code) throw refuse(code, "Failed.");
+    if (code) throw refuse(code, say("Failed."));
     const hit = failures.find((f) => f.method === method && f.left > 0);
     if (hit) {
       hit.left -= 1;
-      if (hit.left === 0) throw refuse(hit.code, "Failed.");
+      if (hit.left === 0) throw refuse(hit.code, say("Failed."));
     }
-    if (json.length > ARGS_BYTES) throw refuse("MOD-3002", "Too large.");
+    if (json.length > ARGS_BYTES) throw refuse("MOD-3002", say("Too large."));
     const a = isRecord(args) ? args : {};
     const only = (...names: string[]) => {
       if (!isRecord(args) || Object.keys(args).some((k) => !names.includes(k))) {
-        throw refuse("MOD-1003", "Bad arguments.");
+        throw refuse("MOD-1003", say("Bad arguments."));
       }
     };
     switch (method) {
@@ -167,11 +168,11 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
         only("fields", "after", "limit");
         const fields = a.fields;
         if (!Array.isArray(fields) || fields.some((f) => !LIST_FIELDS.includes(String(f)))) {
-          throw refuse("MOD-1003", "Bad fields.");
+          throw refuse("MOD-1003", say("Bad fields."));
         }
         const after = typeof a.after === "number" ? a.after : 0;
         const limit = typeof a.limit === "number" ? a.limit : LIMIT;
-        if (limit < 1 || limit > LIMIT) throw refuse("MOD-1003", "Bad limit.");
+        if (limit < 1 || limit > LIMIT) throw refuse("MOD-1003", say("Bad limit."));
         const all = Array.from(docs.values())
           .filter((d) => d.id > after)
           .sort((x, y) => x.id - y.id);
@@ -203,7 +204,8 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
       case "ui.openDocument": {
         only("id");
         // Archived and missing documents are the same answer, as in documents.rs.
-        if (typeof a.id !== "number" || !docs.has(a.id)) throw refuse("MOD-4002", "Not found.");
+        if (typeof a.id !== "number" || !docs.has(a.id))
+          throw refuse("MOD-4002", say("Not found."));
         opened.push(a.id);
         return null;
       }
@@ -224,7 +226,7 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
         if (a.expectedRevision !== (row?.revision ?? 0)) {
           throw new ModCallError({
             code: "MOD-4001",
-            message: "Stale.",
+            message: say("Stale."),
             revision: row?.revision ?? 0,
           });
         }
@@ -236,17 +238,18 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
       case "storage.doc.set": {
         only("key", "entries");
         const key = String(a.key);
-        if (contentKeys.has(key)) throw refuse("MOD-1003", "A per-document key is cache.");
+        if (contentKeys.has(key)) throw refuse("MOD-1003", say("A per-document key is cache."));
         const entries = a.entries;
         if (!Array.isArray(entries) || entries.length === 0 || entries.length > LIMIT) {
-          throw refuse("MOD-1003", "Write 1 to 5000 entries at a time.");
+          throw refuse("MOD-1003", say("Write 1 to 5000 entries at a time."));
         }
         const seen = new Set<number>();
         for (const e of entries) {
-          if (!isRecord(e) || typeof e.documentId !== "number") throw refuse("MOD-1003", "Bad.");
-          if (seen.has(e.documentId)) throw refuse("MOD-1003", "A document is named twice.");
+          if (!isRecord(e) || typeof e.documentId !== "number")
+            throw refuse("MOD-1003", say("Bad."));
+          if (seen.has(e.documentId)) throw refuse("MOD-1003", say("A document is named twice."));
           seen.add(e.documentId);
-          if (!docs.has(e.documentId)) throw refuse("MOD-4002", "Not found.");
+          if (!docs.has(e.documentId)) throw refuse("MOD-4002", say("Not found."));
         }
         growing();
         const table = rows.get(key) ?? new Map<number, unknown>();
@@ -261,7 +264,7 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
         const table = rows.get(String(a.key)) ?? new Map<number, unknown>();
         const after = typeof a.after === "number" ? a.after : 0;
         const limit = typeof a.limit === "number" ? a.limit : LIMIT;
-        if (limit < 1 || limit > LIMIT) throw refuse("MOD-1003", "Bad limit.");
+        if (limit < 1 || limit > LIMIT) throw refuse("MOD-1003", say("Bad limit."));
         const all = Array.from(table.entries())
           .filter(([id]) => id > after && docs.has(id))
           .sort((x, y) => x[0] - y[0]);
@@ -289,7 +292,7 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
       case "embeddings.documentVectors": {
         only("ids", "cap");
         const cap = typeof a.cap === "number" ? a.cap : 1000;
-        if (cap < 1 || cap > LIMIT) throw refuse("MOD-1003", "cap is 1 to 5000.");
+        if (cap < 1 || cap > LIMIT) throw refuse("MOD-1003", say("cap is 1 to 5000."));
         const chosen = embedded().slice(0, cap);
         // The wire layout (embeddings.rs): a 16-byte header, the ids as doubles, then the vectors.
         const buffer = new ArrayBuffer(16 + 8 * chosen.length + 4 * chosen.length * dimension);
@@ -308,7 +311,7 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
         return binary;
       }
       default:
-        throw refuse("MOD-1001", "Unknown method.");
+        throw refuse("MOD-1001", say("Unknown method."));
     }
   }
 

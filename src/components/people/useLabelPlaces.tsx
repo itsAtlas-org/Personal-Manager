@@ -38,6 +38,7 @@ import type {
 import { ConfirmDialog } from "../ui";
 import { PutUnderDialog } from "./PutUnderDialog";
 import type { LabelFolds } from "./useLabelFolds";
+import { say } from "../../kit/lib/words";
 
 interface Input {
   labels: readonly PersonLabel[];
@@ -84,13 +85,18 @@ async function putBack(label: PersonLabel, was: PersonLabel | null): Promise<voi
     const because = (why: string) => notPutBackWords(label.short, parent?.name ?? null, why);
     for (const gone of [label, was]) {
       if (now && gone && !now.some((l) => l.id === gone.id))
-        throw because(`${gone === label ? label.short : gone.name} has been deleted`);
+        throw because(say("{x} has been deleted", { x: gone === label ? label.short : gone.name }));
     }
     if (now && was && labelsAbove(now, was.id).some((l) => l.id === label.id))
-      throw notPutBackWords(label.short, was.name, `${was.name} is now under ${label.short}`);
+      throw notPutBackWords(
+        label.short,
+        was.name,
+        say("{name} is now under {short}", { name: was.name, short: label.short }),
+      );
     const change = { kind: "move", parent_id: label.parent_id } as const;
     const preview = await previewLabelChange(label.id, change).catch(() => null);
-    if (preview?.clash) throw because(`there is already a label called ${preview.clash}`);
+    if (preview?.clash)
+      throw because(say("there is already a label called {clash}", { clash: preview.clash }));
     throw err;
   }
 }
@@ -135,8 +141,8 @@ export function useLabelPlaces(input: Input): LabelPlaces {
     const parent = labelOf(parentId);
     const was = labelOf(label.parent_id);
     const words = parent
-      ? `${label.short} is now under ${parent.name}.`
-      : `${label.short} is now at the top level.`;
+      ? say("{short} is now under {name}.", { short: label.short, name: parent.name })
+      : say("{short} is now at the top level.", { short: label.short });
     let moved: Done | null = { words, undo: () => putBack(label, was) };
     // A label called "Friends/Hiking" at the top becomes plain "Hiking" under Friends, and taking it out
     // again wouldn't bring its old name back.
@@ -180,8 +186,12 @@ export function useLabelPlaces(input: Input): LabelPlaces {
     if (!(await run(() => labelInherits(label.id, on)))) return;
     note(
       on
-        ? `People you add to a label under ${label.name} are now added to ${label.name} too.`
-        : `People you add to a label under ${label.name} are no longer added to ${label.name}.`,
+        ? say("People you add to a label under {name} are now added to {name} too.", {
+            name: label.name,
+          })
+        : say("People you add to a label under {name} are no longer added to {name}.", {
+            name: label.name,
+          }),
     );
     if (on) void offerPeopleBelow({ ...label, inherit: true });
   }
@@ -204,8 +214,8 @@ export function useLabelPlaces(input: Input): LabelPlaces {
     const above = namesOf(gained.filter((g) => g.label_id !== label.id));
     const words = [
       ...(moved ? [moved.words] : []),
-      `Added ${peopleCount(added)} to ${label.name}.`,
-      ...(above.length > 0 ? [`Also added to ${listed(above)}.`] : []),
+      say("Added {added} to {name}.", { added: peopleCount(added), name: label.name }),
+      ...(above.length > 0 ? [say("Also added to {above}.", { above: listed(above) })] : []),
     ];
     // The label goes back first: where it can't, they stay with it.
     offerUndo(words.join(" "), async () => {
@@ -259,12 +269,12 @@ export function useLabelPlaces(input: Input): LabelPlaces {
         open={asking !== null}
         title={
           asking === null
-            ? "Move the label?"
+            ? say("Move the label?")
             : under
-              ? `Put ${asking.label.name} under ${under.name}?`
-              : `Take ${asking.label.name} out to the top level?`
+              ? say("Put {name} under {name2}?", { name: asking.label.name, name2: under.name })
+              : say("Take {name} out to the top level?", { name: asking.label.name })
         }
-        confirmLabel={under ? "Put it there" : "Take it out"}
+        confirmLabel={under ? say("Put it there") : say("Take it out")}
         busy={busy}
         helpId="people-labels"
         onConfirm={() => void confirmDrop()}
@@ -272,20 +282,24 @@ export function useLabelPlaces(input: Input): LabelPlaces {
       >
         {alsoRenamed.length > 0
           ? alsoRenamed.join(" ")
-          : asking?.preview.name && `Its whole name will be ${asking.preview.name}.`}
+          : asking?.preview.name &&
+            say("Its whole name will be {name}.", { name: asking.preview.name })}
       </ConfirmDialog>
       <ConfirmDialog
         open={offer !== null}
-        title={offer ? addBelowQuestion(offer.people, offer.label.name) : "Add them?"}
-        confirmLabel="Add them"
-        cancelLabel="Not now"
+        title={offer ? addBelowQuestion(offer.people, offer.label.name) : say("Add them?")}
+        confirmLabel={say("Add them")}
+        cancelLabel={say("Not now")}
         busy={busy}
         helpId="people-labels"
         onConfirm={() => void addThem()}
         onClose={notNow}
       >
-        {offer &&
-          `They aren't on ${offer.label.name} itself yet. Clicking it shows them either way.`}
+        {offer
+          ? say("They aren't on {name} itself yet. Clicking it shows them either way.", {
+              name: offer.label.name,
+            })
+          : ""}
       </ConfirmDialog>
     </>
   );

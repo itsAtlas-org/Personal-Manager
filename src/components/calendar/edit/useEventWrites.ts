@@ -136,6 +136,7 @@ import { writeLastCreate } from "../../../lib/calendarPrefs";
 import { isAnyDialogOpen } from "../../../lib/useDialogLayer";
 import { deviceTimeZoneOrNull } from "../../../theme";
 import { whenText } from "../parts/whenText";
+import { say, sayQuoted } from "../../../kit/lib/words";
 
 /** What an Undo undoes: a held delete, a write that landed (a move, C16a, or an editor's save, C16d),
  *  or a milestone dragged to another day (#1362). */
@@ -304,7 +305,7 @@ function subscribe(onChange: () => void) {
   };
 }
 
-const quoted = (summary: string) => `“${summary.trim() || "(no title)"}”`;
+const quoted = (summary: string) => sayQuoted(summary.trim() || say("(no title)"));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What was said of the row or calendar `id`, naming its own service. */
 const saidOf = <T extends { text: string }>(id: string, said: T): T => ({
@@ -350,9 +351,11 @@ function showHeld(held: HeldDelete, seconds: number) {
   const notice: WriteNotice = {
     id: held.noticeId,
     tone: "ok",
-    text: `${held.removal ? "Removing" : "Deleting"} ${quoted(held.summary)}.`,
+    text: `${held.removal ? say("Removing") : say("Deleting")} ${quoted(held.summary)}.`,
     undoToken: held.token,
-    undoLabel: `Undo ${held.removal ? "removing" : "deleting"} ${quoted(held.summary)}`,
+    undoLabel: held.removal
+      ? say("Undo removing {summary}", { summary: quoted(held.summary) })
+      : say("Undo deleting {summary}", { summary: quoted(held.summary) }),
   };
   put(notice);
   // When the window closes the Undo goes; the notice stays until the delete settles.
@@ -467,7 +470,7 @@ export function watchHeldDeletes() {
           noticeId: nextNotice++,
           removal: w.removal === true,
           // A reload forgot which calendar was named, so nothing here claims it was the user's.
-          place: "its calendar",
+          place: say("its calendar"),
         };
         update({ held: [...state.held, held] });
         showHeld(held, w.seconds_left);
@@ -529,7 +532,9 @@ export async function startDelete(
           ? {
               id: nextNotice++,
               tone: "warn",
-              text: `PM is already changing ${title}. Wait a moment, then try again.`,
+              text: say("PM is already changing {title}. Wait a moment, then try again.", {
+                title,
+              }),
             }
           : { id: nextNotice++, ...saidOf(event.id, deleteText(result, event.summary, removal)) },
       );
@@ -552,7 +557,9 @@ export async function startDelete(
     put({
       id: nextNotice++,
       tone: "error",
-      text: `${title} wasn't ${removal ? "removed" : "deleted"}. ${message(e)}`,
+      text: removal
+        ? say("{title} wasn't removed. {e}", { title, e: message(e) })
+        : say("{title} wasn't deleted. {e}", { title, e: message(e) }),
     });
     return "refused";
   }
@@ -573,7 +580,7 @@ export async function undoDelete(token: string): Promise<void> {
   try {
     undone = await cancelCalendarDelete(token);
   } catch (e) {
-    put({ id: nextNotice++, tone: "error", text: `Couldn't undo. ${message(e)}` });
+    put({ id: nextNotice++, tone: "error", text: say("Couldn't undo. {e}", { e: message(e) }) });
     return;
   } finally {
     undoing.delete(token);
@@ -583,12 +590,22 @@ export async function undoDelete(token: string): Promise<void> {
   if (!held) return;
   if (undone) {
     update({ held: state.held.filter((h) => h !== held) });
-    put({ id: held.noticeId, tone: "ok", text: `Kept ${quoted(held.summary)}.` });
+    put({
+      id: held.noticeId,
+      tone: "ok",
+      text: say("Kept {summary}.", { summary: quoted(held.summary) }),
+    });
   } else {
     put({
       id: held.noticeId,
       tone: "warn",
-      text: `Too late to undo: ${quoted(held.summary)} is already being ${held.removal ? "removed" : "deleted"}.`,
+      text: held.removal
+        ? say("Too late to undo: {summary} is already being removed.", {
+            summary: quoted(held.summary),
+          })
+        : say("Too late to undo: {summary} is already being deleted.", {
+            summary: quoted(held.summary),
+          }),
     });
   }
 }
@@ -1139,10 +1156,10 @@ export function noteReply(
   outcome: WriteOutcome,
   reply: Rsvp,
   scope: RsvpScope | null,
-  say: Say = (sentence) => sentence,
+  worded: Say = (sentence) => sentence,
 ) {
   const said = replyNoticeText(outcome, reply, scope, title);
-  put({ id: nextNotice++, ...said, text: say(said.text) });
+  put({ id: nextNotice++, ...said, text: worded(said.text) });
 }
 
 /** A save's outcome. `newPartial`, on a `partial_split` only: whether its notice is new. False
@@ -1268,10 +1285,10 @@ export function noteSaved(
 ) {
   if (outcome.outcome !== "saved") return;
   const offer = outcome.undo;
-  const say = sayFor(about);
+  const worded = sayFor(about);
   const savedText = (...sent: Parameters<typeof savedNotice>) => {
     const said = savedNotice(...sent);
-    return { ...said, text: say(said.text) };
+    return { ...said, text: worded(said.text) };
   };
   // Only an editor's save, which names its row, shows an offer.
   if (!more || !offer) {
@@ -1287,7 +1304,7 @@ export function noteSaved(
     id: nextNotice++,
     ...savedText(summary, outcome, scope, from, stops, asAll, { sent: more.sent }),
     undoToken: offer.undo_token,
-    undoLabel: say(undoSaveLabel(summary, more.sent)),
+    undoLabel: worded(undoSaveLabel(summary, more.sent)),
     undoKind: "change",
     undoRow: more.rowId,
   };
@@ -1549,7 +1566,11 @@ export async function dropMilestone(drop: MilestoneDrop): Promise<void> {
   if (from === to || milestoneMoving(id)) return;
   const why = await changeMilestoneDay(id, from, to);
   if (why !== null) {
-    put({ id: nextNotice++, tone: "error", text: `${quoted(label)} wasn't moved. ${why}` });
+    put({
+      id: nextNotice++,
+      tone: "error",
+      text: say("{label} wasn't moved. {why}", { label: quoted(label), why }),
+    });
     return;
   }
   // One Undo per milestone: an earlier drop's could only be refused now.
@@ -1560,7 +1581,7 @@ export async function dropMilestone(drop: MilestoneDrop): Promise<void> {
   const notice: WriteNotice = {
     id: nextNotice++,
     tone: "ok",
-    text: `Moved ${quoted(label)} to ${formatDateOnly(to)}.`,
+    text: say("Moved {label} to {to}.", { label: quoted(label), to: formatDateOnly(to) }),
     undoToken: token,
     undoLabel: undoMoveLabel(label, null),
     undoKind: "milestone",
@@ -1590,9 +1611,16 @@ async function undoMilestoneDrop(token: string): Promise<void> {
       ? {
           id: shown.id,
           tone: "ok",
-          text: `Moved ${quoted(drop.label)} back to ${formatDateOnly(drop.from)}.`,
+          text: say("Moved {label} back to {from}.", {
+            label: quoted(drop.label),
+            from: formatDateOnly(drop.from),
+          }),
         }
-      : { id: shown.id, tone: "error", text: `Couldn't move ${quoted(drop.label)} back. ${why}` },
+      : {
+          id: shown.id,
+          tone: "error",
+          text: say("Couldn't move {label} back. {why}", { label: quoted(drop.label), why }),
+        },
   );
 }
 
