@@ -82,7 +82,8 @@ M.Menu = (L, S) => {
       ic(i, 24) + n,
     );
   const out = NOWTABS.filter((k) => !S.bar.includes(k)),
-    g4 = (x) => d("display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px", x);
+    row = (n, x) =>
+      d(`display: grid; grid-template-columns: repeat(${n}, minmax(0, 1fr)); gap: 7px`, x);
   return [
     "PM",
     scr(
@@ -99,13 +100,8 @@ M.Menu = (L, S) => {
           ) +
           ic("right", 20, 2),
       ) +
-        (out.length ? g4(out.map((k) => lk(TAB[k][1], k, TAB[k][2])).join("")) : "") +
-        g4(
-          lk("paint", "Look", "Look") +
-            lk("bar", "Bottom bar", "Bar") +
-            lk("lock", "Lock now", "!lock") +
-            lk("set", "Settings", "Settings"),
-        ),
+        (out.length ? row(4, out.map((k) => lk(TAB[k][1], k, TAB[k][2])).join("")) : "") +
+        row(2, lk("lock", "Lock now", "!lock") + lk("set", "Settings", "Settings")),
     ),
     { above: 1 },
   ];
@@ -658,7 +654,7 @@ V.Google = (L, S) => {
           d(
             `margin: 12px 0; padding: 12px 14px; ${L.fill}; font-size: 15px`,
             p("font-weight: 600", "Where to find it") +
-              `<ol style="margin: 6px 0 0; padding-left: 20px"><li>Open Google Cloud, then Clients.</li><li>Open the client of the kind “Desktop app”.</li><li>Copy the client ID. Google shows a secret only when it is made, so press “Add secret” there for a new one. The laptop keeps its own.</li></ol><p style="margin: 8px 0 0">Or choose the file you downloaded from Google back then.</p>` +
+              `<ol style="margin: 6px 0 0; padding-left: 20px"><li>Open Google Cloud, then Clients.</li><li>Open the client of the kind “Desktop app”.</li><li>Copy the client ID. Google shows a secret only when it is made, so press “Add secret” there for a new one. The laptop keeps its own.</li></ol><p style="margin: 8px 0 0"><b>Do this on a computer.</b> On a phone Google’s page leaves “Add secret” out. Then send the two to yourself, or the file you downloaded from Google back then.</p>` +
               act(
                 L,
                 "!cloud",
@@ -1014,7 +1010,6 @@ Object.assign(DO, {
     remember();
     remindAll();
     watchThem().catch(() => {});
-    app.say("PM is ready");
     return app.leave("Focus");
   },
 });

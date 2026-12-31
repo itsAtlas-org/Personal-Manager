@@ -33,7 +33,7 @@ jobs:
         run: |
           npm ci
           for t in test test:page; do
-            npm run "$t" > ../test.log 2>&1 || { grep -E "not ok|error|[+] " ../test.log | head -40 | sed 's/^/::error::/'; exit 1; }
+            npm run "$t" > ../test.log 2>&1 || { grep -E "not ok|✖|error|[+] " ../test.log | head -40 | sed 's/^/::error::/'; exit 1; }
           done
       - name: Android toolkit
         run: |
@@ -80,3 +80,7 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs accounts
+      - name: Copying mail out of sight, and an update
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs update

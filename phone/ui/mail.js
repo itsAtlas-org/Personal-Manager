@@ -43,6 +43,7 @@ import {
 import { TODAY, NOW, hm, long, wd } from "./days.js";
 import { call, why } from "./engine.js";
 import { paper } from "./mailpage.js";
+import { folderAbove, treeOf, unreadIn as unreadWithin } from "./folders.js";
 import {
   S,
   ACC,
@@ -422,8 +423,48 @@ M.Boxes = (L, S) => {
   const line = d(`height: 1px; margin: 8px 12px; background: ${t.border}`);
   const own = S.accounts
     .filter((k) => ACC[k].mail)
-    .map((k) => [k, ACC[k].mail.folders.filter((f) => f.role === "other")])
+    .map((k) => [k, treeOf(ACC[k].mail.folders.filter((f) => f.role === "other"))])
     .filter((x) => x[1].length);
+  /** A folder with all of its name, and under it, a step to the right, what is in it. */
+  const node = (k, n, deep = 0) => {
+    const box = n.folder && "f" + n.folder.id,
+      on = S.box === box,
+      key = `${k}/${n.path}`,
+      has = n.inside.length,
+      // What is open here is never out of sight.
+      holds = (x) => S.box === "f" + x.folder?.id || x.inside.some(holds),
+      open = has && (S.folds[key] ?? n.inside.some(holds)),
+      unread = open ? (n.folder?.unread ?? 0) : unreadWithin(n),
+      fold = `!fold:${esc(key)}:${open ? 0 : 1}`;
+    return (
+      d(
+        `display: flex; align-items: center; margin-left: ${deep * 20}px; border-radius: ${L.r14}; ${on ? `background: ${t.accent_soft}; font-weight: 700` : ""}`,
+        act(
+          L,
+          box ? go(box) : fold,
+          "flex: 1; min-width: 0; min-height: 46px; padding: 6px 4px 6px 12px; display: flex; align-items: center; gap: 12px",
+          sp(`flex: none; color: ${t.ink2}`, ic("folder", 20)) +
+            sp("flex: 1; min-width: 0; line-height: 1.25; overflow-wrap: anywhere", esc(n.name)) +
+            (unread ? sp(`flex: none; font-size: 13px; color: ${t.ink3}`, unread) : ""),
+          "",
+          on ? 'aria-current="true"' : "",
+        ) +
+          (has
+            ? ib(
+                L,
+                fold,
+                open ? "up" : "down",
+                `${open ? "Hide" : "Show"} what is in ${esc(n.name)}`,
+                {
+                  z: 19,
+                  s: "width: 46px; height: 46px",
+                },
+              )
+            : sp("flex: none; width: 46px", "")),
+        `data-key="${esc(key)}"`,
+      ) + (open ? n.inside.map((x) => node(k, x, deep + 1)).join("") : "")
+    );
+  };
   return [
     "Mail",
     scr(
@@ -457,7 +498,7 @@ M.Boxes = (L, S) => {
               (own.length > 1
                 ? d(`padding: 0 12px 4px; font-size: 13px; color: ${t.ink3}`, accTag(k))
                 : "") +
-              g(fs.map((f) => r("folder", esc(f.name), "f" + f.id)).join("")),
+              fs.map((n) => node(k, n)).join(""),
           )
           .join(""),
     ),
@@ -799,7 +840,13 @@ M.MoveTo = (L, S, a) => {
       `!fileto:${m.id}:${x.id}`,
       `width: calc(100% - 32px); min-height: ${big ? 58 : 50}px; margin: 0 16px ${big ? 8 : 0}px; padding: 0 16px; display: flex; align-items: center; gap: 14px; border-radius: ${L.r14}; ${big === 2 ? `${L.prim}; border-radius: ${L.r14}` : big ? `background: ${t.surface}` : ""}`,
       ic("folder", 22) +
-        sp(`flex: 1; min-width: 0; ${ELL}; font-weight: ${big ? 600 : 400}`, esc(x.name)) +
+        d(
+          "flex: 1; min-width: 0; padding: 6px 0; line-height: 1.25; overflow-wrap: anywhere",
+          d(`font-weight: ${big ? 600 : 500}`, esc(folderEnd(x.name))) +
+            (folderAbove(x.name)
+              ? d("font-size: 13px; opacity: 0.75", esc(folderAbove(x.name)))
+              : ""),
+        ) +
         (note ? sp("flex: none; font-size: 14px", note) : ""),
     );
   const said = m.to
@@ -940,6 +987,10 @@ Object.assign(DO, {
     const m = M1(id);
     if (!canFile(m)) return app.go("MoveTo", id);
     return gone(m, archiveOf(m), "Archived");
+  },
+  fold(key, open) {
+    S.folds[key] = +open;
+    remember();
   },
   bin(id) {
     const m = M1(id);

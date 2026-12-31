@@ -613,6 +613,7 @@
     ...start.android,
   });
 
+  window.kept = (key) => kept.get(key);
   const tell = (window.tell = (name, payload) => {
     for (const f of heard.get(name) ?? []) f({ event: name, payload });
   });

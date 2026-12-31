@@ -364,6 +364,13 @@ impl Runtime {
         }
     }
 
+    /// How far all first copies are together, for the phone's notification.
+    #[cfg(any(mobile, test))]
+    pub fn copying_now(&self) -> Option<(usize, usize)> {
+        let all = self.copying.lock().ok()?;
+        copying::all_together(all.values(), Instant::now())
+    }
+
     fn done_copying(&self, source_id: &str) {
         if let Ok(mut all) = self.copying.lock() {
             all.remove(source_id);
@@ -495,6 +502,10 @@ impl sync::Store for AppStore<'_> {
     fn copied(&self, now: Progress) {
         let state = self.app.state::<AppState>();
         state.mail.copied(&self.account.source_id, now);
+        #[cfg(mobile)]
+        crate::phone::copying::goes_on(self.app, |app| {
+            app.state::<AppState>().mail.copying_now()
+        });
     }
 
     fn is_asked(&self) -> bool {

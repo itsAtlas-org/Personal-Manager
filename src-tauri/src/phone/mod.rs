@@ -17,6 +17,8 @@ mod absent;
 #[cfg(mobile)]
 pub mod ask;
 #[cfg(mobile)]
+pub mod copying;
+#[cfg(mobile)]
 pub mod files;
 #[cfg(mobile)]
 pub mod open;

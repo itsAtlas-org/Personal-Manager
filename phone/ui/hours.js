@@ -45,7 +45,7 @@ export function hours(then) {
 
   for (let n = FIRST; n <= LAST; n++) {
     const day = el(
-      `<div class="day"><button type="button" class="top" data-go="!goday:${n}" aria-label="${long(n)}"></button><div class="hours"></div></div>`,
+      `<div class="day"><div class="top"><button type="button" class="name" data-go="!goday:${n}" aria-label="${long(n)}"></button></div><div class="hours"></div></div>`,
     );
     const box = day.lastElementChild;
     box.day = n;
@@ -60,6 +60,8 @@ export function hours(then) {
   let gutterWide = 42;
   let top = 0;
   let high = S.hh;
+  /** What Skylight's bar, which floats over the page, takes of the lower edge. */
+  let under = 0;
 
   // --- what a day looks like ----------------------------------------------------------------------
 
@@ -165,13 +167,18 @@ export function hours(then) {
     room();
   };
 
+  let named = "";
   function heads() {
+    // There are more than a thousand days: they are only written anew when their names change.
+    const now = [TODAY, many === 7, many > 5 && !view.wide].join();
+    if (now === named) return;
+    named = now;
     for (const box of boxes) {
       const n = box.day;
       const node = box.parentNode;
       node.classList.toggle("today", n === TODAY);
       node.style.scrollSnapAlign = many === 7 && n !== mondayOf(n) ? "none" : "";
-      box.previousSibling.innerHTML = `${wd(n).slice(0, many > 5 && !view.wide ? 1 : 3)}<b>${label(n)}</b>`;
+      box.previousSibling.firstChild.innerHTML = `${wd(n).slice(0, many > 5 && !view.wide ? 1 : 3)}<b>${label(n)}</b>`;
     }
   }
 
@@ -222,7 +229,7 @@ export function hours(then) {
     cal.style.setProperty("--gutter", `${gutterWide}px`);
   }
   function setHigh(h) {
-    const least = (cal.clientHeight - top) / 24;
+    const least = api.least();
     high = Math.min(140, Math.max(least, h));
     cal.style.setProperty("--h", `${high}px`);
   }
@@ -463,6 +470,8 @@ export function hours(then) {
       cal.style.setProperty("--tint", mix(bg, t.accent, 0.07));
       cal.style.setProperty("--round", l.r14 === "0" ? "0" : "8px");
       cal.style.setProperty("--head", `${head()}px`);
+      under = l.b === "sky" && !view.wide ? 78 : 0;
+      cal.style.setProperty("--under", `${under}px`);
       cal.style.setProperty("--fs", days === 1 ? "14px" : days > 5 ? "11.5px" : "13px");
       cal.classList.toggle("one", days === 1);
       cal.classList.toggle("week", days > 5);
@@ -525,7 +534,8 @@ export function hours(then) {
       clockNow();
       return high;
     },
-    least: () => (cal.clientHeight - top) / 24,
+    /** How low an hour is when the whole day is in sight. */
+    least: () => (cal.clientHeight - top - under) / 24,
     /** Where a new event would go, while its sheet is open. */
     ghost(m) {
       if (!m) {

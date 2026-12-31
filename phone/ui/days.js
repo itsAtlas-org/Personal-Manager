@@ -35,10 +35,6 @@ export const year = (n) => utc(n).getUTCFullYear();
 /** The first day of the month `n` is in, and of the one `by` months on. */
 export const firstOf = (n, by = 0) => Date.UTC(year(n), monthNo(n) + by, 1) / DAY;
 export const dayFrom = (y, m, d) => Date.UTC(y, m, d) / DAY;
-export const week = (n) => {
-  const thursday = mondayOf(n) + 3;
-  return Math.floor((thursday - dayFrom(year(thursday), 0, 1)) / 7) + 1;
-};
 export const long = (n) =>
   `${wd(n)} ${label(n)} ${month(n)}${year(n) === year(TODAY) ? "" : ` ${year(n)}`}`;
 export const short = (n) => `${label(n)} ${month(n).slice(0, 3)}`;

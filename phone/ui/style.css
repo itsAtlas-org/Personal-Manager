@@ -107,6 +107,35 @@ input:focus-visible {
   transform: scale(1.18);
 }
 
+/* Where a note that is carried goes away. */
+.throw {
+  position: fixed;
+  z-index: 61;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  min-width: 170px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 99px;
+  background: var(--paper);
+  color: var(--due);
+  box-shadow:
+    0 0 0 2px var(--due),
+    0 12px 30px -8px rgba(16, 18, 30, 0.5);
+  font-size: 16px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.throw.far {
+  background: var(--due);
+  color: var(--paper);
+  scale: 1.08;
+}
+
 /* Movement */
 .push {
   animation: push 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
@@ -134,9 +163,6 @@ input:focus-visible {
 }
 #base.edit nav [data-k]:nth-child(even) {
   animation-delay: -0.25s;
-}
-[data-slot="bars"] .bar {
-  transition: transform 0.12s;
 }
 @keyframes push {
   from {
@@ -219,7 +245,7 @@ input:focus-visible {
 .days {
   position: relative;
   width: max-content;
-  height: calc(var(--top) + 24 * var(--h));
+  height: calc(var(--top) + 24 * var(--h) + var(--under, 0px));
   overflow-y: clip;
 }
 .cols {
@@ -303,12 +329,19 @@ input:focus-visible {
   display: flex;
   align-items: flex-start;
   justify-content: center;
+  overflow: hidden;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   color: var(--ink3);
   font-size: 13px;
   line-height: var(--head);
   white-space: nowrap;
+}
+/* The day's name opens it. What is beside the name doesn't: a finger that rests there means nothing. */
+.cal .top .name {
+  max-width: 100%;
+  height: var(--head);
+  padding: 0 8px;
 }
 .day .top b {
   margin-left: 6px;
@@ -317,10 +350,12 @@ input:focus-visible {
   font-size: 17px;
   font-weight: 600;
 }
-.week .day .top {
+.week .day .top .name {
+  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
+  padding: 0;
   line-height: 17px;
   font-size: 11px;
 }

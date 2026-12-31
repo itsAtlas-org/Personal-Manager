@@ -373,6 +373,123 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.locator('[data-bar="Calendar"]').isChecked(), true);
   });
 
+  it("shows the first swipe's colour on the mail that is swiped", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    for (const nth of [2, 0]) {
+      const row = p.locator("[data-mail]").nth(nth);
+      const b = await row.boundingBox();
+      const y = b.y + b.height / 2;
+      await p.finger(line([150, y], [240, y], 6), { end: "" });
+      const u = await p.locator(".under").boundingBox();
+      assert.ok(Math.abs(u.y - b.y) < 2 && Math.abs(u.height - b.height) < 2, `${u.y} at ${b.y}`);
+      await p.finger([[[240, y]], [[150, y]]]);
+    }
+  });
+
+  it("shows folders inside their folder, with their own names", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    await p.press("Boxes");
+    const sheet = p.locator(".sheet");
+    await sheet.getByText("House", { exact: true }).waitFor();
+    assert.equal(await sheet.getByText("Boat yard", { exact: true }).count(), 0);
+    await sheet.locator('[aria-label*="House"][data-go^="!fold"]').tap();
+    await sheet.getByText("Boat yard", { exact: true }).tap();
+    assert.match(
+      await p.locator("#base header, #base .bar, #base").first().innerText(),
+      /Boat yard/,
+    );
+    // Filing shows where a folder is.
+    await p.press("MoveTo:1");
+    await sheet.getByText("Boat yard", { exact: true }).waitFor();
+  });
+
+  it("carries a note to another place, and into the bin", async (t) => {
+    const notes = ["One", "Two", "Three", "Four", "Five"].map((txt, i) => ({
+      id: `n${i}`,
+      k: "text",
+      c: "none",
+      txt,
+      at: Date.now() - i * 60000,
+    }));
+    const p = await open(t, { notes });
+    await p.press("Notes");
+    const order = () => p.S(() => window.pm.S.notes.map((n) => n.txt).join(" "));
+    assert.equal(await order(), "One Two Three Four Five");
+    const from = await middle(p, '[data-card][data-key="n0"]');
+    const to = await middle(p, '[data-card][data-key="n4"]');
+    await p.finger(line(from, [to[0], to[1] + 12], 14), { hold: 480, pause: 40 });
+    assert.equal(await order(), "Two Three Four Five One");
+    assert.equal(await p.S(() => window.pm.S.scr), "Notes");
+    assert.equal(await p.locator(".throw").count(), 0);
+    // Its time stays, because its words didn't change, and the place is kept.
+    const kept = await p.S(() => JSON.parse(window.kept("note.n0")));
+    assert.equal(kept.at, notes[0].at);
+    assert.ok(kept.pos < notes[4].at);
+    const two = await middle(p, '[data-card][data-key="n1"]');
+    await p.finger(line(two, [224, 880], 10), { hold: 480 });
+    assert.match(await said(p), /Note deleted/);
+    assert.equal(await order(), "Three Four Five One");
+    await p.tap("text=Undo");
+    assert.equal(await order(), "Two Three Four Five One");
+    // A tap still opens one, and a quick finger only scrolls.
+    await p.locator('[data-card][data-key="n2"]').tap();
+    assert.equal(await p.S(() => window.pm.S.scr), "Note");
+  });
+
+  it("keeps the view when white space over the days is touched, and all 24 hours in sight", async (t) => {
+    const p = await open(t, { ui: { look: "sky" } });
+    await p.press("ThreeDays");
+    const strip = await p.locator(".cal .top").first().boundingBox();
+    const name = await p.locator(".cal .top .name").first().boundingBox();
+    await p.touchscreen.tap(name.x + name.width / 2, strip.y + strip.height - 3);
+    await p.waitForTimeout(120);
+    assert.equal(await p.S(() => window.pm.S.scr), "ThreeDays");
+    await p.press("Month");
+    await p.press("!hours:0");
+    await p.waitForTimeout(300);
+    assert.equal(await p.S(() => window.pm.S.scr), "ThreeDays");
+    const [end, bar] = await p.evaluate(() => {
+      const cal = document.querySelector(".cal");
+      const px =
+        parseFloat(cal.style.getPropertyValue("--h")) * 24 +
+        parseFloat(getComputedStyle(cal).getPropertyValue("--top"));
+      return [
+        cal.getBoundingClientRect().top + px - cal.scrollTop,
+        document.querySelector("nav").getBoundingClientRect().top,
+      ];
+    });
+    assert.ok(end <= bar + 1 && end > 500, `the day ends at ${end}, the bar begins at ${bar}`);
+    assert.doesNotMatch(await p.locator("#base").innerText(), /Week \d/);
+    await p.locator(".cal .top .name").first().tap();
+    assert.equal(await p.S(() => window.pm.S.scr), "Day");
+  });
+
+  it("looks for changes in the calendar every ten seconds while it is on screen", async (t) => {
+    const p = await open(t);
+    const looks = async () => (await p.asked("check_google_calendars")).length;
+    await p.press("Main");
+    const before = await looks();
+    await p.waitForTimeout(10800);
+    assert.equal(await looks(), before);
+    await p.press("ThreeDays");
+    await p.waitForTimeout(10800);
+    assert.equal(await looks(), before + 1);
+  });
+
+  it("has only what isn't elsewhere in the menu", async (t) => {
+    const p = await open(t);
+    await p.press("Menu");
+    const words = await p.locator(".sheet").innerText();
+    assert.doesNotMatch(words, /Look|Bottom bar/);
+    assert.match(words, /Lock now[\s\S]*Settings/);
+    await p.press("Settings");
+    const all = await p.locator("#base").innerText();
+    assert.match(all, /Look/);
+    assert.match(all, /Bottom bar/);
+  });
+
   it("pulls a sheet down, and Back closes one thing at a time", async (t) => {
     const p = await open(t);
     await p.press("Main");

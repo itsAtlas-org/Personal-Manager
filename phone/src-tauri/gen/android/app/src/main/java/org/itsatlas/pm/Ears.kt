@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -31,6 +32,7 @@ class Ears(
   private var ear: SpeechRecognizer? = null
   private var wanted = true
   private var over = false
+  private var told = 0L
   /** Failures in a row, without a word between them. */
   private var failed = 0
 
@@ -157,7 +159,11 @@ class Ears(
   override fun onEndOfSpeech() {}
 
   override fun onRmsChanged(level: Float) {
-    if (!over) tell("level", null, (level * 10).toInt())
+    // Android says it far more often than a picture can follow.
+    val now = SystemClock.uptimeMillis()
+    if (over || now - told < 60) return
+    told = now
+    tell("level", null, (level * 10).toInt())
   }
 
   override fun onBufferReceived(buffer: ByteArray?) {}

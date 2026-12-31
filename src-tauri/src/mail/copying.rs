@@ -73,6 +73,22 @@ impl Copying {
     }
 }
 
+/// All first copies that go on `at` this moment, as one: mails PM has, of all there are. One that said
+/// nothing for ten minutes stands still, and doesn't count.
+#[cfg(any(mobile, test))]
+pub fn all_together<'a>(
+    copies: impl Iterator<Item = &'a Copying>,
+    at: Instant,
+) -> Option<(usize, usize)> {
+    copies
+        .filter(|c| at.duration_since(c.at) < Duration::from_secs(600))
+        .map(Copying::shown)
+        .fold(None, |sum, c| {
+            let (have, of) = sum.unwrap_or((0, 0));
+            Some((have + c.have, of + c.of))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +131,21 @@ mod tests {
         assert_eq!(grew.shown().minutes_left, None);
         let over = Copying::next(None, at(1_200, 0), start);
         assert_eq!(over.shown().have, 1_000);
+    }
+
+    #[test]
+    fn copies_are_counted_together_and_one_that_stands_still_is_not() {
+        let start = Instant::now();
+        let soon = start + Duration::from_secs(300);
+        let copies = [
+            Copying::next(None, at(100, 900), start),
+            Copying::next(None, at(250, 750), soon),
+        ];
+        assert_eq!(all_together(copies.iter(), soon), Some((350, 2_000)));
+        let later = start + Duration::from_secs(700);
+        assert_eq!(all_together(copies.iter(), later), Some((250, 1_000)));
+        let much_later = start + Duration::from_secs(7_000);
+        assert_eq!(all_together(copies.iter(), much_later), None);
+        assert_eq!(all_together([].iter(), start), None);
     }
 }

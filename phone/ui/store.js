@@ -6,6 +6,7 @@
 // the phone's own (src-tauri/src/phone/kept.rs).
 
 import { call, on, phone, why, zone } from "./engine.js";
+import { folderEnd } from "./folders.js";
 import {
   TODAY,
   dayOf,
@@ -45,6 +46,8 @@ const KEPT = {
   names: {},
   /** Calendars that are hidden on this phone. */
   hidden: {},
+  /** Folders whose inside is shown, by account and name. */
+  folds: {},
   /** Folders mail was put in lately, by account. */
   lately: {},
   /** The calendar new events went to last. */
@@ -115,13 +118,29 @@ export async function recall() {
       // A row that can't be read is left alone, never overwritten.
     }
   }
-  S.notes = notes.sort((a, b) => b.at - a.at);
+  S.notes = notes.sort(byPlace);
+}
+
+/** Where a note stands: where it was put by hand, else by when it was changed last, the newest first. */
+const place = (n) => n.pos ?? n.at;
+export const byPlace = (a, b) => place(b) - place(a);
+/** Put `n` between two others of the board, `over` and `below`; either may be missing at an end. */
+export function putBetween(n, over, below) {
+  n.pos =
+    over && below
+      ? (place(over) + place(below)) / 2
+      : over
+        ? place(over) - 1000
+        : below
+          ? Math.max(Date.now(), place(below) + 1000)
+          : n.pos;
+  S.notes.sort(byPlace);
 }
 
 const noteTimers = new Map();
-/** Keep a note. While somebody types, that is once in half a second. */
-export function keepNote(n, now = false) {
-  n.at = Date.now();
+/** Keep a note. While somebody types, that is once in half a second. `same`: its words didn't change. */
+export function keepNote(n, now = false, same = false) {
+  if (!same) n.at = Date.now();
   clearTimeout(noteTimers.get(n.id));
   const write = () => {
     noteTimers.delete(n.id);
@@ -334,11 +353,15 @@ export async function wantDays(a, z) {
   }
 }
 let again;
-/** The calendars changed: read all months again that were read before. */
-export function reloadEvents() {
+let eventsRead = 0;
+/** The calendars changed: read all months again that were read before. A first sync tells of each calendar
+ *  by itself, so `seldom` lets a moment pass between two times. */
+export function reloadEvents(seldom = false) {
   clearTimeout(again);
+  const wait = !seldom ? 120 : Math.max(120, eventsRead + 2500 - Date.now());
   again = setTimeout(async () => {
     if (!had.size) return;
+    eventsRead = Date.now();
     const all = [...had].sort((a, b) => a - b);
     const day = (k) =>
       firstOf(fromIso(`${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}-01`));
@@ -349,7 +372,7 @@ export function reloadEvents() {
     } catch (e) {
       console.warn(why(e));
     }
-  }, 120);
+  }, wait);
 }
 /** Show a change at once, before the calendar's owner has said yes to it. */
 export function pretend(id, change) {
@@ -541,7 +564,7 @@ function guess(list, then) {
   });
 }
 /** `Work/Clients` is `Clients` on a small screen. */
-export const folderEnd = (name) => name.split("/").at(-1);
+export { folderEnd };
 
 const asking = new Map();
 /** Read a list again from its start, as far as it was read before; or, with `more`, its next page. */
@@ -620,6 +643,10 @@ function dueOf(t) {
 // --- keeping up -----------------------------------------------------------------------------------
 
 /** Look for what is new, everywhere. */
+/** While the calendar is on the screen: whether anything changed there. A few words for each calendar. */
+export const lookAtCalendar = () =>
+  S.accounts.some((k) => ACC[k].cal?.provider === "google") &&
+  call("check_google_calendars").catch((e) => console.warn(why(e)));
 export const lookAgain = () =>
   Promise.allSettled([
     call("sync_mail_if_due"),
@@ -640,9 +667,19 @@ export const watchThem = () =>
   });
 
 let mailTimer;
+let mailRead = 0;
+let mailDue = 0;
+/** While old mail is being copied the engine says so many times a minute, and each time all that is on
+ *  screen is read anew. So not more often than somebody can follow, and seldom where no mail is seen. */
 export function mailChanged() {
+  const gap = ["Main", "Read", "Focus"].includes(S.scr) ? 3000 : 15000;
+  const due = Math.max(Date.now() + 350, mailRead + gap);
+  if (mailDue && mailDue <= due) return;
   clearTimeout(mailTimer);
+  mailDue = due;
   mailTimer = setTimeout(async () => {
+    mailDue = 0;
+    mailRead = Date.now();
     try {
       await Promise.all([loadAccounts(), loadLists()]);
       await loadBox(S.box);
@@ -651,8 +688,11 @@ export function mailChanged() {
     } catch (e) {
       console.warn(why(e));
     }
-  }, 350);
+  }, due - Date.now());
 }
+
+/** Mail comes on screen: what waited is read now. */
+export const mailSeen = () => mailDue && mailChanged();
 
 export async function reloadAll() {
   await loadAccounts();
@@ -676,9 +716,9 @@ export async function start(first) {
   await on("mail://changed", mailChanged);
   await on("calendar://synced", async () => {
     await loadAccounts().catch(() => {});
-    reloadEvents();
+    reloadEvents(true);
   });
-  await on("calendar://write-outcome", reloadEvents);
+  await on("calendar://write-outcome", () => reloadEvents());
   await reloadAll();
   lookAgain();
 }

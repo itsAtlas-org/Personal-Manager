@@ -5,7 +5,7 @@
 // calendar's own are in hours.js.
 import { esc, ic, inkOn } from "./look.js";
 import { view } from "./view.js";
-import { M1, S, remember } from "./store.js";
+import { M1, S, byPlace, keepNote, noteById, putBetween, remember } from "./store.js";
 import { SWIPE } from "./settings.js";
 import { buzz } from "./hours.js";
 
@@ -19,6 +19,16 @@ const TINT = {
 };
 /** How far a mail has to go before letting go of it counts. */
 const FAR = 90;
+
+let pinned = null; // the note that a finger carries
+const stops = new WeakSet();
+/** While a note is carried its board stands still. Only a board waits for this, no other list. */
+export function cards(base) {
+  const board = base.querySelector("[data-card]")?.closest(".scr");
+  if (!board || stops.has(board)) return;
+  stops.add(board);
+  board.addEventListener("touchmove", (e) => pinned && e.preventDefault(), { passive: false });
+}
 
 export function touch({ root, base, over, press, draw, hold, editing, look, zoom }) {
   let g = null;
@@ -61,10 +71,11 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
       `<div class="${c}" style="background:${bg};color:${ink}"><b>${ic(icon, 30, 2)}${esc(text)}</b></div>`;
     const u = document.createElement("div");
     u.className = "under";
+    // Before the row is measured: where it stands is counted from the nearest parent with a position.
+    q.row.parentNode.style.position = "relative";
     const { offsetTop, offsetLeft, offsetWidth, offsetHeight } = q.row;
     u.style.cssText = `top:${offsetTop}px;left:${offsetLeft}px;width:${offsetWidth}px;height:${offsetHeight}px`;
     u.innerHTML = side(what(S.sw.r), "r") + side(what(S.sw.l), "l");
-    q.row.parentNode.style.position = "relative";
     q.row.before(u);
     q.under = u;
     const bg = l.b === "sky" ? l.pp.bg : l.b === "strip" || l.b === "poster" ? "" : l.t.bg;
@@ -150,6 +161,102 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
     draw();
   }
 
+  // --- a note of the board, held and carried: to another place, or into the bin -------------------------
+
+  function pin(q, card) {
+    const z = zoom();
+    const r = card.getBoundingClientRect();
+    const l = look();
+    q.on = "card";
+    // Its place may be drawn anew in another column. The finger's own events still go to where it went down.
+    q.t.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+    q.id2 = card.dataset.key;
+    const n = noteById(q.id2);
+    q.was = n.pos;
+    pinned = q;
+    root.setPointerCapture(q.id);
+    const copy = card.cloneNode(true);
+    copy.removeAttribute("data-key");
+    copy.removeAttribute("data-card");
+    copy.setAttribute("aria-hidden", "true");
+    copy.style.cssText += `;position:fixed;z-index:60;zoom:${z};left:${r.left / z}px;top:${r.top / z}px;width:${r.width / z}px;pointer-events:none;box-shadow:0 18px 34px -10px rgba(16,18,30,0.5);font-family:${l.t.ui};font-size:15px;line-height:1.35`;
+    const bin = document.createElement("div");
+    bin.className = "throw";
+    bin.style.cssText = `zoom:${z};--due:${l.t.st_due};--paper:${l.t.bg};font-family:${l.t.ui}`;
+    bin.innerHTML = `${ic("trash", 22, 2)}Delete`;
+    root.append(bin, copy);
+    Object.assign(q, { copy, bin, held: performance.now() });
+    S.lift = q.id2;
+    draw();
+    follow(q);
+    requestAnimationFrame(() => rollOn(q));
+  }
+  function follow(q) {
+    const z = zoom();
+    q.copy.style.transform = `translate(${(q.cx - q.x) / z}px,${(q.cy - q.y) / z}px) rotate(1.5deg)`;
+    const b = q.bin.getBoundingClientRect();
+    const far = q.cy > b.top - 12 && q.cx > b.left - 24 && q.cx < b.right + 24;
+    if (far !== !!q.far) buzz();
+    q.far = far;
+    q.bin.classList.toggle("far", far);
+    q.copy.style.opacity = far ? 0.45 : 1;
+    if (!far) place(q);
+  }
+  /** Make room where the finger is. */
+  function place(q) {
+    if (performance.now() - q.held < 110) return;
+    const all = [...base.querySelectorAll("[data-card]")];
+    const at = all.map((x) => [x, x.getBoundingClientRect()]);
+    const off = ([, r]) =>
+      Math.hypot(
+        Math.max(r.left - q.cx, 0, q.cx - r.right),
+        Math.max(r.top - q.cy, 0, q.cy - r.bottom),
+      );
+    const [near, r] = at.reduce((a, b) => (off(b) < off(a) ? b : a));
+    // Over its own place nothing moves, so that two notes don't swap to and fro under a still finger.
+    if (near.dataset.key === q.id2) return;
+    const after = q.cy > r.top + r.height / 2;
+    const n = noteById(q.id2);
+    const other = noteById(near.dataset.key);
+    const list = S.notes.filter((x) => x !== n && all.some((a) => a.dataset.key === x.id));
+    const i = list.indexOf(other) + (after ? 1 : 0);
+    const before = S.notes.filter((x) => x === n || list.includes(x)).indexOf(n);
+    if (i === before) return;
+    putBetween(n, list[i - 1], list[i]);
+    q.held = performance.now();
+    q.moved = 1;
+    buzz();
+    draw();
+  }
+  /** Near an edge the board rolls on by itself. */
+  function rollOn(q) {
+    if (pinned !== q) return;
+    const board = base.querySelector("[data-card]")?.closest(".scr");
+    if (board && !q.far) {
+      const r = board.getBoundingClientRect();
+      const by = Math.max(0, q.cy - r.bottom + 90) - Math.max(0, r.top + 70 - q.cy);
+      if (by) {
+        board.scrollTop += Math.max(-12, Math.min(12, by / 6));
+        place(q);
+      }
+    }
+    requestAnimationFrame(() => rollOn(q));
+  }
+  function unpin(q, off) {
+    pinned = null;
+    q.copy.remove();
+    q.bin.remove();
+    S.lift = "";
+    const n = noteById(q.id2);
+    if (n && (off || q.far)) {
+      n.pos = q.was;
+      S.notes.sort(byPlace);
+    }
+    if (n && !off && q.far) return press(`!notedel:${q.id2}`);
+    if (n && !off && q.moved) keepNote(n, true, true);
+    draw();
+  }
+
   // --- one finger ---------------------------------------------------------------------------------------
 
   root.addEventListener("pointerdown", (e) => {
@@ -165,6 +272,7 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
       dx: 0,
       dy: 0,
       id: e.pointerId,
+      t,
       on: "",
     };
     g.row = !pulled && t.closest("[data-mail]");
@@ -179,6 +287,15 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
         buzz();
         lift(q, line);
       }, 320);
+      return;
+    }
+    const card = t.closest("[data-card]");
+    if (card) {
+      q.timer = setTimeout(() => {
+        if (g !== q || q.on) return;
+        buzz();
+        pin(q, card);
+      }, 380);
       return;
     }
     const held = t.closest("[data-hold]");
@@ -202,6 +319,7 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
     if (!g || e.pointerId !== g.id) return;
     [g.cx, g.cy] = [e.clientX, e.clientY];
     if (g.on === "lift") return carry(g);
+    if (g.on === "card") return follow(g);
     const [dx, dy] = [(e.clientX - g.x) / zoom(), (e.clientY - g.y) / zoom()];
     if (!g.on) {
       if (Math.hypot(dx, dy) < 9) return;
@@ -247,6 +365,7 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
     if (!q.on) return;
     quiet = performance.now() + 80;
     if (q.on === "lift") drop(q, off);
+    if (q.on === "card") unpin(q, off);
     if (q.on === "row") swiped(q, off);
     if (q.on === "sheet") {
       q.sheet.style.transform = "";

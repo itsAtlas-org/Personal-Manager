@@ -343,6 +343,28 @@ const PARTS = {
       "the note is there after a new start",
       (await page(`document.querySelector("#base").innerText`)).includes("buy milk"),
     );
+    // A held card is carried to another place, and the board stands still meanwhile.
+    for (const n of ["Pier 4", "Paint"]) {
+      await press("!newnote", 1500);
+      sh(`input text ${n.replace(" ", "%s")}`);
+      await wait(1500);
+      await press("back", 500);
+      await press("Notes", 700);
+    }
+    const cards = () =>
+      page(`[...document.querySelectorAll("[data-card]")].map((x) => x.dataset.key).join(" ")`);
+    const before = await cards();
+    const from = await at(`document.querySelectorAll("[data-card]")[0]`);
+    const to = await at(`document.querySelectorAll("[data-card]")[2]`);
+    sh(`input draganddrop ${from[0]} ${from[1]} ${to[0]} ${to[1] + 30} 2500`);
+    await wait(1200);
+    const after = await cards();
+    check(
+      "a held card is carried to another place",
+      before !== after && after.split(" ")[2] === before.split(" ")[0],
+      `${before} | ${after}`,
+    );
+    picture("pinboard");
     // Shared from another app.
     sh(
       `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "https://example.com/cleats" --es android.intent.extra.SUBJECT "Cleats" -n ${APP}/.MainActivity`,
@@ -453,6 +475,39 @@ const PARTS = {
     await press("Security", 1500);
     picture("security");
     sh("locksettings clear --old 1234");
+  },
+
+  /** Old mail is copied with PM out of sight, and a newer PM over this one keeps everything. */
+  async update() {
+    const had = await page(`window.pm.S.notes.map((n) => n.id).sort().join(" ")`);
+    // The service belongs to PM alone, so only this phone's root can start it from here.
+    adb("root");
+    await wait(3000);
+    adb("wait-for-device");
+    const began = sh(
+      `am start-foreground-service -n ${APP}/.CopyService --ei have 1200 --ei of 20000`,
+    );
+    sh("input keyevent HOME");
+    await wait(4000);
+    const seen = heard();
+    check(
+      "the copy is told while PM is out of sight",
+      seen.includes("Copying your mail") && seen.includes("1,200 of 20,000"),
+      began.slice(0, 200),
+    );
+    sh("cmd statusbar expand-notifications");
+    await wait(2000);
+    picture("copying");
+    sh("cmd statusbar collapse");
+    sh(`am stopservice -n ${APP}/.CopyService`);
+
+    check("a newer PM goes over this one", /Success/.test(adb("install", "-r", "/tmp/app.apk")));
+    sh(START);
+    await wait(6000);
+    await look();
+    const has = await page(`window.pm.S.notes.map((n) => n.id).sort().join(" ")`);
+    check("and the notes are there", has === had && has !== "", `${had} | ${has}`);
+    check("and PM is still set up", (await S("scr")) !== "Hello", await S("scr"));
   },
 
   /** The ways to an account, as far as they go without one. */

@@ -29,8 +29,8 @@ pub fn plugin() -> TauriPlugin<Wry> {
         .build()
 }
 
-/// What the page may ask for. Each is a method of `PhonePlugin.kt`, which has a few more (`keep`, `pick`,
-/// `front`) for the engine alone: they name files, and a path never comes from the page.
+/// What the page may ask for. Each is a method of `PhonePlugin.kt`, which has a few more for the
+/// engine alone: `copying`, and `keep`, `pick` and `front`, which name files: a path never comes from the page.
 const ASKS: [&str; 20] = [
     "bars",
     "buzz",

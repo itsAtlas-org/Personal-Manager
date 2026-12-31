@@ -24,6 +24,7 @@ import {
 import { deaf, leaveNote, listen, newNote } from "./notes.js";
 import { loadLeft, signOpen } from "./settings.js";
 import { askCode, guarded, heardOfCode, patterns } from "./lock.js";
+import { wave } from "./wave.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -34,6 +35,8 @@ import {
   loadAccounts,
   loadTasks,
   lookAgain,
+  lookAtCalendar,
+  mailSeen,
   ACC,
   remember,
   remindAll,
@@ -42,7 +45,7 @@ import {
   watchThem,
 } from "./store.js";
 import { typing } from "./typing.js";
-import { touch } from "./touch.js";
+import { cards, touch } from "./touch.js";
 
 const $ = (s) => document.querySelector(s);
 const [root, base, over, toast] = ["#phone", "#base", "#over", "#toast"].map($);
@@ -192,8 +195,10 @@ function draw(move = "") {
     } else if (what === "month") fillMonth(slot, l);
     else if (what === "mails") fillMails(slot, l);
     else if (what === "paper") fillPaper(slot);
+    else if (what === "wave" && !same) wave(slot, slot.dataset.ink, slot.dataset.round);
   }
   grow(base);
+  cards(base);
   if (!same) {
     scrollers().forEach((e, i) => {
       e.scrollTop = move === "push" ? 0 : (places.get(key + i) ?? 0);
@@ -308,6 +313,7 @@ function leave(name, arg = "") {
   S.more = 0;
   S.scr = name;
   S.arg = arg;
+  mailSeen();
   if (VIEWN.includes(name)) {
     S.view = name;
     jumpTo();
@@ -578,6 +584,10 @@ function look2() {
 }
 setInterval(minute, 20000);
 setInterval(look2, 30000);
+// The engine lets ten seconds pass between two looks, so a little more here, or every other one is lost.
+setInterval(() => {
+  if (!document.hidden && S.ready && !S.locked && VIEWN.includes(S.scr)) lookAtCalendar();
+}, 10400);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     gone = Date.now();

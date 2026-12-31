@@ -31,7 +31,8 @@ import { newEvent } from "./calendar.js";
 import { addTask } from "./focus.js";
 import { listener, sentence } from "./words.js";
 import { guess } from "./read.js";
-import { S, app, keepNote, dropNote, noteName, remindAll } from "./store.js";
+import { S, app, byPlace, keepNote, dropNote, noteName, remindAll } from "./store.js";
+import { WAVE, heardLevel } from "./wave.js";
 
 const N1 = (id) => S.notes.find((n) => n.id === id);
 const fresh = () => S.notes.filter((n) => n.fresh);
@@ -107,7 +108,7 @@ const noteCard = (L, n) => {
   return act(
     L,
     "Note:" + n.id,
-    `position: relative; display: block; width: 100%; overflow-wrap: anywhere; color: ${ink}; ${st}`,
+    `position: relative; display: block; width: 100%; overflow-wrap: anywhere; color: ${ink}; ${st}${S.lift === n.id ? "; opacity: 0.25" : ""}`,
     (b === "daybook" ? tape(t.hot) : b === "margin" ? tape(rgba("#8a8f9c", 0.55)) : "") +
       d(
         "display: flex; flex-direction: column; gap: 6px",
@@ -133,7 +134,7 @@ const noteCard = (L, n) => {
           ),
       ),
     esc(noteName(n)),
-    `data-key="${n.id}"`,
+    `data-key="${n.id}" data-card`,
   );
 };
 const board = (L, ns) => {
@@ -412,12 +413,8 @@ const removed = (gone, change) => {
   change?.();
   remindAll();
   return () => {
-    S.notes = [...gone, ...S.notes].sort((a, b) => b.at - a.at);
-    for (const n of gone) {
-      const at = n.at;
-      keepNote(n, true);
-      n.at = at;
-    }
+    S.notes = [...gone, ...S.notes].sort(byPlace);
+    for (const n of gone) keepNote(n, true, true);
     app.draw();
   };
 };
@@ -536,8 +533,8 @@ Object.assign(DO, {
       app.say(why(e), { icon: "x" });
     }
   },
-  notedel() {
-    const n = N1(S.arg);
+  notedel(id = S.arg) {
+    const n = N1(id);
     S.sheet = null;
     const mine = n.k === "folder" ? inside(n.id) : [];
     for (const x of mine) {
@@ -556,7 +553,7 @@ Object.assign(DO, {
         back();
       },
     });
-    return app.back();
+    if (S.scr === "Note" && S.arg === id) return app.back();
   },
 });
 
@@ -659,7 +656,6 @@ const ERR = {
   12: "This phone can’t turn your language into words",
   13: "The words for your language aren’t on this phone yet",
 };
-let bars = [];
 /** Listen, for `to`: `board` makes a new note, a note's id adds to it, `write` and `event` fill those in. */
 export function listen(to, quick) {
   const s = (S.speak = {
@@ -693,12 +689,7 @@ export function listen(to, quick) {
   phone("speak", { language: navigator.language || "en-GB" }, (e) => {
     if (S.speak !== s && !s.ending) return;
     if (e.kind === "level") {
-      const h = Math.max(0.25, Math.min(1.25, (e.code / 10 + 2) / 9));
-      bars.push(h);
-      bars = bars.slice(-19);
-      document.querySelectorAll("[data-slot=bars] .bar").forEach((b, i) => {
-        b.style.transform = `scaleY(${bars[bars.length - 1 - Math.abs(9 - i)] ?? 0.3})`;
-      });
+      heardLevel((e.code / 10 + 2) / 10);
       return;
     }
     if (e.kind === "ready") {
@@ -735,7 +726,6 @@ V.Speak = (L, S) => {
   const t = L.t,
     ink = t.hot_ink,
     to = S.speak?.to;
-  const B = [14, 26, 44, 30, 58, 72, 40, 64, 86, 52, 34, 70, 48, 26, 60, 38, 20, 30, 14];
   const R = { front: "0", strip: "3px", poster: "6px" }[L.b];
   const side = `width: 60px; height: 60px; border-radius: ${R ?? "99px"}; background: ${rgba(ink, 0.12)}`;
   return d(
@@ -746,7 +736,7 @@ V.Speak = (L, S) => {
         ib(L, "!spoken:no", "x", "Throw it away", { c: ink }),
     ) +
       `<div class="scr" style="flex: 1; min-height: 0; overflow-y: auto; padding: 20px 28px 0"><h1 id="sp-w" data-slot="words" aria-live="polite" style="margin: 0; font-family: ${t.head}; font-size: 36px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; text-wrap: pretty; overflow-wrap: anywhere">Say it</h1></div>` +
-      `<div aria-hidden="true" data-slot="bars" style="flex: none; height: 96px; display: flex; align-items: center; justify-content: center; gap: 6px">${B.map((b) => `<span class="bar" style="width: 7px; height: ${b}px; border-radius: ${R === "0" ? 0 : 9}px; background: ${ink}; transform: scaleY(0.3)"></span>`).join("")}</div>` +
+      `<div aria-hidden="true" style="flex: none; display: flex; justify-content: center"><canvas data-slot="wave" data-ink="${ink}" data-round="${R === "0" ? "" : 1}" style="width: ${WAVE.w}px; height: ${WAVE.h}px"></canvas></div>` +
       d(
         "flex: none; margin-top: 26px; display: flex; align-items: center; justify-content: center; gap: 34px",
         (to === "board"

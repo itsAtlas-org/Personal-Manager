@@ -189,6 +189,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  /** The engine alone: how far its first copy of the mail is, or nothing when that is done. */
+  @Command
+  fun copying(invoke: Invoke) {
+    val far = invoke.getArgs()
+    activity.runOnUiThread { CopyService.tell(activity, far.optInt("have"), far.optInt("of")) }
+    invoke.resolve()
+  }
+
   @Command
   fun remind(invoke: Invoke) {
     Reminders.keep(activity, invoke.getArgs().optJSONArray("list") ?: JSONArray())

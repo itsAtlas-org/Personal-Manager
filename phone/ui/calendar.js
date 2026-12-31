@@ -53,7 +53,6 @@ import {
   month,
   year,
   firstOf,
-  week,
   long,
   SHORT,
   hm,
@@ -118,14 +117,7 @@ const calTop = (L, S) =>
       L,
       "Dates",
       "min-width: 0; display: flex; align-items: center; gap: 5px; min-height: 46px",
-      h1(L, SHORT(nowAt(S))) +
-        ic("down", 19, 2.2) +
-        (view.w > 400 && S.scr !== "Month"
-          ? sp(
-              `flex: none; margin-left: 6px; font-size: 13px; color: ${L.t.ink3}`,
-              `Week ${week(S.day)}`,
-            )
-          : ""),
+      h1(L, SHORT(nowAt(S))) + ic("down", 19, 2.2),
       month(nowAt(S)) + ", pick a date",
     ),
     (S.day !== TODAY || S.scr === "Month"
@@ -193,6 +185,9 @@ const strip = (L, S) =>
       })
       .join(""),
   );
+// Skylight's bar floats: the hours end above it (`under` in hours.js) and only then fade.
+const FLOATS =
+  "; -webkit-mask-image: linear-gradient(#000 calc(100% - 76px), transparent calc(100% - 44px)); mask-image: linear-gradient(#000 calc(100% - 76px), transparent calc(100% - 44px))";
 const shell = (L, S, one) =>
   tabbed(
     L,
@@ -200,7 +195,7 @@ const shell = (L, S, one) =>
     "Calendar",
     calTop(L, S) +
       (one ? strip(L, S) : "") +
-      `<div data-slot="hours" style="position: relative; flex: 1; min-height: 0${FADE(L)}"></div>`,
+      `<div data-slot="hours" style="position: relative; flex: 1; min-height: 0${L.b === "sky" && !view.wide ? FLOATS : ""}"></div>`,
   );
 V.Day = (L, S) => shell(L, S, 1);
 V.ThreeDays = V.Week = (L, S) => shell(L, S, 0);
@@ -1296,11 +1291,13 @@ Object.assign(DO, {
     return app.leave(v);
   },
   hours(n) {
-    const h = grid?.high(+n) ?? +n;
-    S.hh = h || S.hh;
+    // Only hours that are on the screen can be measured. Else they are when they come up: 1 is as low as
+    // the whole day needs.
+    const here = ["Day", "ThreeDays", "Week"].includes(S.scr);
+    S.hh = here && grid ? grid.high(+n) : +n || 1;
     S.sheet = null;
     remember();
-    if (!["Day", "ThreeDays", "Week"].includes(S.scr)) return app.leave("ThreeDays");
+    if (!here) return app.leave("ThreeDays");
   },
   zone(z) {
     S.zone = z;

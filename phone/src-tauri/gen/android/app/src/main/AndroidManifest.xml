@@ -59,6 +59,15 @@
                 android:value="Holds one connection to the person's own mailbox open, so that new mail is told at once without a server of ours." />
         </service>
 
+        <service
+            android:name=".CopyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Finishes the first copy of the person's own mailboxes, which can take an hour, when they leave PM meanwhile." />
+        </service>
+
         <receiver
             android:name=".Bell"
             android:process=":mail"
