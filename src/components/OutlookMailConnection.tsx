@@ -69,8 +69,8 @@ export function OutlookMailConnection({
   const link = (reconnect: string | null) =>
     run(`link:${reconnect ?? ""}`, async () => {
       setRemoved(null);
-      await (whole && reconnect === null
-        ? linkOutlookMail(null, true, true)
+      await (reconnect === null
+        ? linkOutlookMail(null, whole, whole, true)
         : linkOutlookMail(reconnect));
       await refresh();
     });

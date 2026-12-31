@@ -60,6 +60,20 @@ function open() {
 }
 
 describe("GoogleOwnProjectConnect", () => {
+  it("doesn't offer the project of an account that is linked and works", async () => {
+    googleSavedProjects.mockResolvedValue(["ap@example.com", "new@example.com"]);
+    render(
+      <GoogleOwnProjectConnect
+        service="drive"
+        working={["AP@example.com"]}
+        onConnected={vi.fn()}
+      />,
+    );
+    open();
+    await screen.findByRole("button", { name: "Use new@example.com’s project" });
+    expect(screen.queryByRole("button", { name: "Use ap@example.com’s project" })).toBeNull();
+  });
+
   it("offers the project already saved for an account, and connects with it", async () => {
     const onConnected = vi.fn();
     render(<GoogleOwnProjectConnect service="calendar" onConnected={onConnected} />);

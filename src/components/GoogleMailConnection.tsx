@@ -93,7 +93,7 @@ export function GoogleMailConnection({
   };
   const link = (reconnect?: string) =>
     run(reconnect ?? "link", async () => {
-      await linkGoogleMail(whole && !reconnect ? ALL : { reconnect });
+      await linkGoogleMail(reconnect ? { reconnect } : { ...(whole && ALL), adding: true });
     });
   const turnOnFiling = (email: string) =>
     run(`filing:${email}`, async () => {
@@ -261,6 +261,7 @@ export function GoogleMailConnection({
             )}
             <GoogleOwnProjectConnect
               service="mail"
+              working={list.flatMap((a) => (a.needs_reconnect ? [] : a.owner))}
               connect={(clientId, clientSecret, projectOf) =>
                 linkGoogleMail({ clientId, clientSecret, projectOf, ...(whole && ALL) })
               }

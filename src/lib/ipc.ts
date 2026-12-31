@@ -2026,17 +2026,20 @@ export const setCalendarKind = (calendarId: string, kind: EventKind | null) =>
  *  {@link googleSavedProjects}); omit all three to use the shared group client.
  *
  *  `adding`, here and in the other connects: an account that is linked already is refused and stays as
- *  it is. Without it, signing in to one again asks for reading only, which turns its editing off. */
+ *  it is. Without it, signing in to one again asks for reading only, which turns its editing off.
+ *  `reconnect`: signs that linked account in again, and refuses any other. */
 export const connectGoogleCalendarAccount = (
   clientId?: string,
   clientSecret?: string,
   account?: string,
   adding?: boolean,
+  reconnect?: string,
 ) =>
   invoke<CalendarAccount>("connect_google_calendar_account", {
     clientId,
     clientSecret,
     account,
+    reconnect,
     adding,
   });
 
@@ -2617,8 +2620,8 @@ export const googleAccountsOfLabel = (labelId: number) =>
   invoke<LabelGoogleAccount[]>("google_accounts_of_label", { labelId });
 
 /** Connect an Outlook / Microsoft 365 calendar account (Graph OAuth) — opens the browser. */
-export const connectOutlookCalendar = (adding?: boolean) =>
-  invoke<CalendarAccount>("connect_outlook_calendar", { adding });
+export const connectOutlookCalendar = (adding?: boolean, reconnect?: string) =>
+  invoke<CalendarAccount>("connect_outlook_calendar", { reconnect, adding });
 
 /** Disconnect one Outlook calendar account (by email). */
 export const disconnectOutlookCalendar = (email: string) =>
@@ -2938,7 +2941,8 @@ export const connectDrive = (
   clientSecret?: string,
   account?: string,
   adding?: boolean,
-) => invoke<DriveAccount>("connect_drive", { clientId, clientSecret, account, adding });
+  reconnect?: string,
+) => invoke<DriveAccount>("connect_drive", { clientId, clientSecret, account, reconnect, adding });
 
 /** Disconnect one account: forget its token + flag its items unreachable (kept findable). Names the
  *  features that still use the account, which kept PM's access at Google alive. */
@@ -3067,8 +3071,8 @@ export const clearMicrosoftClient = () => invoke<void>("clear_microsoft_client")
 export const oneDriveStatus = () => invoke<OneDriveStatus>("onedrive_status");
 
 /** Connect a Microsoft OneDrive account — opens the browser; resolves with the connected account. */
-export const connectOneDrive = (adding?: boolean) =>
-  invoke<OneDriveAccount>("connect_onedrive", { adding });
+export const connectOneDrive = (adding?: boolean, reconnect?: string) =>
+  invoke<OneDriveAccount>("connect_onedrive", { reconnect, adding });
 
 /** Disconnect one account: forget its token + flag its items unreachable (kept findable). */
 export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_onedrive", { email });

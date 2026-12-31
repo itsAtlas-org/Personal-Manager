@@ -410,11 +410,23 @@ describe("linking a new account", () => {
     expect(screen.getByRole("button", { name: "Link a Google account" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
     await act(async () => {});
-    expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith("once", undefined);
+    expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith(
+      "once",
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
     fireEvent.click(screen.getByRole("radio", { name: /Keep in sync/ }));
     fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
     await act(async () => {});
-    expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith("live", undefined);
+    expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith(
+      "live",
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
   });
 
   // The one contacts read covers every provider; an Apple account (even at the same address) is
