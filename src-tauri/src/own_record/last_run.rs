@@ -23,6 +23,8 @@ pub(crate) struct File {
     pub off: bool,
     /// Whether PM may record what the person does in it. `None` until they were asked.
     pub actions: Option<bool>,
+    /// Whether what the person asks the assistant is logged.
+    pub asked: bool,
     pub run: Option<Run>,
 }
 

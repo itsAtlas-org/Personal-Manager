@@ -414,6 +414,36 @@
     var(--glass-rim), 0 2px 6px var(--glass-press), 0 28px 64px -8px var(--glass-shade),
     0 12px 28px var(--glass-shade);
 }
+/* The sky's colours lie so close together that 8 bits have too few steps for them: in the dark each step was
+ * a band up to 40 pixels tall, with an edge the eye finds. So they let a little of a fine, still grain
+ * through (0.8 %, two steps at most), which strews each edge over the whole band. It takes a gradient worked
+ * out more finely than 8 bits, and WebKit's is only so `in oklab`; the colours halfway keep it on the way it
+ * went before. The grain is sixteen greys on 4 x 4 pixels, laid so that like ones lie far apart (Bayer's
+ * order): two tiles of four, the small one weighing most. Not a picture, because a mod's page may load none
+ * but its own. */
+:root[data-system="sky"] {
+  --sky-a: color-mix(in srgb, var(--sky0) 99.2%, transparent);
+  --sky-b: color-mix(in srgb, var(--sky1) 99.2%, transparent);
+  --sky-c: color-mix(in srgb, var(--sky2) 99.2%, transparent);
+  --sky-down: linear-gradient(
+    180deg in oklab,
+    var(--sky-a),
+    color-mix(in srgb, var(--sky-a), var(--sky-b)) 27.5%,
+    var(--sky-b) 55%,
+    color-mix(in srgb, var(--sky-b), var(--sky-c)) 77.5%,
+    var(--sky-c)
+  );
+  --sky-grain:
+    conic-gradient(
+        rgb(170 170 170 / 0.8) 25%,
+        rgb(0 0 0 / 0.8) 0 50%,
+        rgb(255 255 255 / 0.8) 0 75%,
+        rgb(85 85 85 / 0.8) 0
+      )
+      0 0 / 2px 2px,
+    conic-gradient(rgb(170 170 170) 25%, rgb(0 0 0) 0 50%, rgb(255 255 255) 0 75%, rgb(85 85 85) 0)
+      0 0 / 4px 4px;
+}
 /* The sky is the window's own background, so it is one picture with the words and panes drawn on it. On a
  * layer of its own behind the window it made everything else a second see-through sheet as large as the
  * window, and the graphics chip blended the two for every frame: three times the work of any other look,
@@ -421,24 +451,26 @@
  * instead, so the sky isn't drawn again under it. Never `background-attachment: fixed`: with that all of it
  * is drawn again for every small change. */
 :root[data-system="sky"] .pm-shell {
+  --sky-place: 0 0 / auto;
   background:
     radial-gradient(
-      58rem 34rem at 86% -8%,
-      color-mix(in srgb, var(--sky2) 72%, transparent),
-      transparent 72%
-    ),
+        58rem 34rem at 86% -8% in oklab,
+        color-mix(in srgb, var(--sky2) 72%, transparent),
+        transparent 72%
+      )
+      var(--sky-place) no-repeat,
     radial-gradient(
-      52rem 38rem at 4% 74%,
-      color-mix(in srgb, var(--accent) 13%, transparent),
-      transparent 72%
-    ),
-    linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2));
-  background-repeat: no-repeat;
+        52rem 38rem at 4% 74% in oklab,
+        color-mix(in srgb, var(--accent) 13%, transparent),
+        transparent 72%
+      )
+      var(--sky-place) no-repeat,
+    var(--sky-down) var(--sky-place) no-repeat,
+    var(--sky-grain);
 }
 /* A dialog that fills the window below the title bar: the same sky, cut off where the dialog starts. */
 :root[data-system="sky"] .pm-dialog.pm-shell {
-  background-position: 0 -2.25rem;
-  background-size: 100% calc(100% + 2.25rem);
+  --sky-place: 0 -2.25rem / 100% calc(100% + 2.25rem);
 }
 :root[data-system="sky"] :is(.pm-titlebar, .pm-app, .pm-app main, .pm-page) {
   background: transparent;

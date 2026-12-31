@@ -571,6 +571,10 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
         }
         Provider::Icloud | Provider::Server => {
             let mut client = signed_in(store.account).await?;
+            let moves = client.moves_mail();
+            if store.account.provider == Provider::Server && store.account.sign_in.files != moves {
+                sync::Store::with(store, |c| store::can_move(c, source, moves))?;
+            }
             let report = sync::pass(store, &mut client, source, now).await?;
             client.logout().await;
             Ok(report)

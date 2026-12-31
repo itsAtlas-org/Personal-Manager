@@ -30,10 +30,12 @@ beforeEach(() => {
 });
 afterEach(() => {
   stop();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete root.dataset.motion;
   delete root.dataset.reducedMotion;
   root.style.removeProperty("--pm-ripples");
+  root.style.removeProperty("--pm-light");
 });
 
 describe("pointer feedback", () => {
@@ -136,6 +138,43 @@ describe("pointer feedback", () => {
     root.style.setProperty("--pm-ripples", "on");
     point("pointerdown", go);
     expect(marks()).toBe(1);
+  });
+
+  it("leaves the light out where it is switched off, and keeps the mark", () => {
+    const go = document.querySelector("button")!;
+    point("pointermove", go);
+    expect(lit()).toBe(true);
+    root.style.setProperty("--pm-light", "off");
+    point("pointermove", go);
+    // Off the page altogether, so that nothing of it is left to put together for a picture.
+    expect([lit(), light().hidden]).toEqual([false, true]);
+    point("pointerdown", go);
+    expect(marks()).toBe(1);
+    root.style.setProperty("--pm-light", "on");
+    point("pointermove", go);
+    expect([lit(), light().hidden]).toEqual([true, false]);
+  });
+
+  it("shifts the light in the move itself, and only what comes too soon after waits for a frame", () => {
+    // A mod's page nobody has clicked in gets few frames: here it gets none until it is told to.
+    const waiting: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => waiting.push(f));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    let now = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const p = document.querySelector("p")!;
+    const spot = () => document.querySelector<HTMLElement>(".pm-glow-spot")!.style.transform;
+    point("pointermove", p, { clientX: 1 });
+    expect(spot()).toBe("translate3d(1px, 20px, 0px)");
+    now += 2;
+    point("pointermove", p, { clientX: 2 });
+    point("pointermove", p, { clientX: 3 });
+    expect([spot(), waiting.length]).toEqual(["translate3d(1px, 20px, 0px)", 1]);
+    waiting[0](now);
+    expect(spot()).toBe("translate3d(3px, 20px, 0px)");
+    now += 16;
+    point("pointermove", p, { clientX: 4 });
+    expect([spot(), waiting.length]).toEqual(["translate3d(4px, 20px, 0px)", 1]);
   });
 
   it("is out of a screen reader's way, and leaves with its window", () => {

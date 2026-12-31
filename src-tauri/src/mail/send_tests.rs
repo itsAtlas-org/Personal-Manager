@@ -85,7 +85,9 @@ async fn a_mail_that_went_out_lies_in_sent_once() {
     };
     let mailbox = mailbox();
     let mut client = client(&mailbox).await;
-    keep(&mut client, &letter).await.unwrap();
+    keep(&mut client, "icloudmail:sam@example.org", &letter)
+        .await
+        .unwrap();
     assert_eq!(mailbox.holds("Sent Messages"), ["The room"]);
     // The person's own copy says who had a blind one.
     let now = mailbox.now();
@@ -93,6 +95,8 @@ async fn a_mail_that_went_out_lies_in_sent_once() {
     assert!(copy.headers.contains("Bcc: ann@example.org\r\n"));
     assert!(copy.text.contains("Tuesday is fine."));
     // Found there, by PM's own copy or by one the server made: no second one.
-    keep(&mut client, &letter).await.unwrap();
+    keep(&mut client, "icloudmail:sam@example.org", &letter)
+        .await
+        .unwrap();
     assert_eq!(mailbox.holds("Sent Messages").len(), 1);
 }

@@ -29,6 +29,8 @@ const ipc = vi.hoisted(() => ({
   mailPeople: vi.fn(async (): Promise<unknown[]> => []),
   peopleGuestMatches: vi.fn(async (): Promise<unknown[]> => []),
   letMailSend: vi.fn(async () => {}),
+  findSendingServer: vi.fn(async (): Promise<string | null> => "smtp.pier4.example:465"),
+  letServerSend: vi.fn(async () => {}),
   linkGoogleMail: vi.fn(async () => ""),
   linkOutlookMail: vi.fn(async () => ""),
   helpWriteMail: vi.fn(),
@@ -214,7 +216,7 @@ describe("sending", () => {
     expect(ipc.linkOutlookMail).toHaveBeenCalledWith("ann@example.org", true);
   });
 
-  it("says where PM can't send from yet, and starts a new mail from another account", async () => {
+  it("shows the server for sending before it gets the password", async () => {
     const tom = account({
       source_id: "servermail:tom@pier4.example",
       provider: "server",
@@ -224,12 +226,47 @@ describe("sending", () => {
       can_rule: false,
     });
     const mia = account({ can_send: false });
-    expect(startsFrom([tom, mia], tom.source_id)).toBe(mia);
-    expect(startsFrom([tom], null)).toBe(tom);
     show(ready, [mia, tom]);
     write("Send from", tom.source_id);
-    expect(screen.getByText(/can’t send from tom@pier4\.example yet/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Turn on sending|Check and send/ })).toBeNull();
+    await press("Turn on sending");
+    expect(ipc.findSendingServer).toHaveBeenCalledExactlyOnceWith(tom.source_id);
+    expect(ipc.letServerSend).not.toHaveBeenCalled();
+    const field = screen.getByLabelText<HTMLInputElement>("Server for sending (SMTP)");
+    expect(field.value).toBe("smtp.pier4.example:465");
+    expect(document.activeElement).toBe(field);
+    ipc.letServerSend.mockRejectedValueOnce("smtp.pier4.example didn't answer on port 465.");
+    await press("Turn on sending");
+    expect(ipc.letServerSend).toHaveBeenCalledWith(tom.source_id, "smtp.pier4.example:465");
+    expect(screen.getByText(/didn't answer on port 465/)).toBeTruthy();
+    write("Server for sending (SMTP)", " post.pier4.example ");
+    await press("Turn on sending");
+    expect(ipc.letServerSend).toHaveBeenLastCalledWith(tom.source_id, "post.pier4.example");
+    expect(ipc.letMailSend).not.toHaveBeenCalled();
+  });
+
+  it("asks for the server's name where PM found none for sending", async () => {
+    const tom = account({
+      source_id: "servermail:tom@pier4.example",
+      provider: "server",
+      can_send: false,
+    });
+    ipc.findSendingServer.mockResolvedValue(null);
+    show(ready, [tom]);
+    write("Send from", tom.source_id);
+    await press("Turn on sending");
+    expect(screen.getByText(/PM found no server for sending/)).toBeTruthy();
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Turn on sending" });
+    expect(button.disabled).toBe(true);
+    await press("Cancel");
+    expect(screen.queryByLabelText("Server for sending (SMTP)")).toBeNull();
+  });
+
+  it("starts a new mail from the inbox that is open, else from one that may send", () => {
+    const tom = account({ source_id: "servermail:tom@pier4.example", provider: "server" });
+    const mia = account({ can_send: false });
+    expect(startsFrom([mia, tom], mia.source_id)).toBe(mia);
+    expect(startsFrom([mia, tom], null)).toBe(tom);
+    expect(startsFrom([mia], null)).toBe(mia);
   });
 });
 

@@ -15,7 +15,7 @@
     "^(?:mcp_shim|retrieval|web_decide|chat_|flags|preferences|pm_public|local_bench|hardware|paths|commands_dev|sidecar_sandbox_linux|openrouter_)",
     "^backup/strip",
     "^mail/(?:imap/mod|provider_rules)",
-    "^own_record/report",
+    "^own_record/(?:report|asked)",
     "^commands/assistant_about_pm",
     "^dav/",
     "^milestones/mentions",
@@ -493,17 +493,13 @@
       "macOS isn't letting PM read this folder. In System Settings, open Privacy & Security, then Files & Folders, and allow PM. If PM isn't listed there, add it under Full Disk Access. Then sync again."
     ],
     "lock_session.rs": ["another profile", "open the shared vault"],
-    "mail/filing.rs": [
-      "iCloud renumbered this folder, so PM is reading it again. Try again in a minute."
+    "mail/imap/mod.rs": [
+      "That folder isn't in the mailbox any more, so nothing was moved to it.",
+      "The mail server didn't make the folder.",
+      "The mail server didn't move the mail.",
+      "Your mailbox is full, so the mail server didn't move the mail."
     ],
     "mail/outbox.rs": ["iCloud Mail takes 14 MB of files with one mail."],
-    "mail/smtp.rs": [
-      "iCloud Mail answered in a way PM didn't understand.",
-      "iCloud Mail didn't take this mail.",
-      "iCloud Mail doesn't let this account send at the moment.",
-      "iCloud Mail doesn't take one of the addresses, so the mail went to nobody. Check how each is written.",
-      "iCloud Mail takes no more mail from this account for now. Apple has a limit for each day."
-    ],
     "mods/disk.rs": [
       "its file names are too long for Windows here: one would be {longest} characters, and Windows allows {limit}",
       "its version {v} can't name a folder (lowercase letters, digits, dots and hyphens only)"

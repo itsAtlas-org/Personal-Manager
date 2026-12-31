@@ -685,7 +685,8 @@ It is off by default, per computer, and read-only: the person turns it on in Set
 Security > Connected apps, pairs an app (a token is shown once, and the app is given it in its own
 configuration as `PM_MCP_TOKEN`, starting `PM --mcp`), and chooses what the app may read. The five
 tools (`search`, `tasks`, `events`, `projects`, `milestones`) each need one of the permissions above
-(`documents.text`, `tasks.read`, `calendar.read`, `projects.read`), and no tool changes anything.
+(`documents.text`, `tasks.read`, `calendar.read`, `projects.read`), and none of them changes anything. More ticks, all off
+at first, let an app ask PM's assistant, leave suggestions, change tasks and milestones, or read PM's own report.
 Document search is offered but not ticked by default. The events tool returns the same event
 fields as `calendar.agenda` above. In a release build the section is offered on Linux and
 stays hidden on other operating systems until PM's maintainers have tested it there.
