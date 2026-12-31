@@ -24,9 +24,10 @@ use crate::notes::{self, Namespace};
 use crate::openrouter::ChatMessage;
 use crate::speech::dictation::Dictation;
 use crate::speech::microphone::Microphone;
-use crate::speech::recorder::{self, Desk, Ears, Kept, Recorder, Stage, View};
+use crate::speech::recorder::{self, Desk, Ears, Kept, Recorder, Stage, View, Voices};
+use crate::speech::speakers::{self, Said};
 use crate::speech::system_sound::SystemSound;
-use crate::speech::{minutes, Passage, Speech, Trouble};
+use crate::speech::{minutes, Speech, Trouble};
 use crate::{db, paths, pill, AppState};
 
 /// Sent to every window with a [`View`], a few times a second while PM records.
@@ -137,7 +138,17 @@ impl PmDesk {
                 crate::vault::hold::spawn_blocking(move || {
                     let whose = ModId::parse(MOD_ID).map_err(|e| Error::Other(e.to_string()))?;
                     let whose = Namespace::Mod(whose);
-                    notes::save(&app.state::<AppState>(), &whose, &key, &title, &body)
+                    let state = app.state::<AppState>();
+                    // PM may have stopped between saving it and noting that it had. The user may have
+                    // given its speakers their names since.
+                    let saved = {
+                        let conn = state.conn()?;
+                        notes::saved(&conn, &whose, &key)?
+                    };
+                    if let Some(saved) = saved {
+                        return Ok(saved);
+                    }
+                    notes::save(&state, &whose, &key, &title, &body)
                 })
                 .await
             })
@@ -147,8 +158,18 @@ impl PmDesk {
 }
 
 impl Desk for PmDesk {
-    fn ears(&self) -> std::result::Result<Ears, Trouble> {
-        super::voice::long_ears(&self.app)
+    fn ears(&self, speakers: bool) -> std::result::Result<Ears, Trouble> {
+        super::voice::long_ears(&self.app, speakers)
+    }
+
+    fn voices(&self) -> std::result::Result<Option<Box<dyn Voices + '_>>, String> {
+        if !self.app.state::<Speech>().has_speakers() {
+            return Ok(None);
+        }
+        let engine = &self.app.state::<AppState>().inner().sidecar;
+        // It may still be on its way after PM's first start or an update. The document waits for it as well.
+        engine.ensure_installed().map_err(|e| e.to_string())?;
+        Ok(Some(Box::new(speakers::Model::begin(engine)?)))
     }
 
     fn keep(&self, kept: Option<&Kept>) -> std::result::Result<(), String> {
@@ -163,7 +184,7 @@ impl Desk for PmDesk {
         &self,
         kept: &Kept,
         seconds: f64,
-        words: &[Passage],
+        words: &[Said],
         summary: Option<&str>,
     ) -> std::result::Result<i64, String> {
         let body = minutes::document(kept.began, self.zone, seconds, words, summary);
@@ -249,6 +270,7 @@ pub async fn start_meeting(
     name: String,
     keep_sound: bool,
     summary: bool,
+    speakers: bool,
     computer: bool,
     headphones: bool,
 ) -> Result<View> {
@@ -265,7 +287,7 @@ pub async fn start_meeting(
             true => minutes::name(began, desk.zone),
             false => name.chars().take(NAME_LENGTH).collect(),
         };
-        let kept = Kept::new(began, name, keep_sound, summary).map_err(other)?;
+        let kept = Kept::new(began, name, keep_sound, summary, speakers).map_err(other)?;
         app.state::<Dictation>().drop_any();
         let computer = computer.then_some(move || SystemSound::open(headphones));
         recorder
@@ -387,7 +409,20 @@ pub async fn delete_meeting_sound(app: AppHandle) -> Result<View> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeZone;
+
     use super::*;
+
+    /// The document's own page and its editor know a meeting by its name (`minutes::began`).
+    #[test]
+    fn a_meetings_document_is_known_by_its_name() {
+        let began = Utc.with_ymd_and_hms(2026, 7, 1, 9, 2, 3).unwrap();
+        let kept = Kept::new(began, String::new(), false, false, true).unwrap();
+        let whose = Namespace::Mod(ModId::parse(MOD_ID).unwrap());
+        assert_eq!(minutes::began(&whose.source_id(&kept.id)), Some(began));
+        assert_eq!(minutes::began("mod:atlas.meetings:soon"), None);
+        assert_eq!(minutes::began("mod:atlas.other:20260701-090203"), None);
+    }
 
     /// Two computers with one vault each have a line of their own, and neither says which computer it is.
     #[test]

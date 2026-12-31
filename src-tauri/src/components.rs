@@ -390,14 +390,14 @@ fn ocr_row(present: bool, ready: bool, size: u64) -> Component {
     }
 }
 
-/// The speech engine and its models (`runtime/voice`), once any of it is here. It is downloaded and
-/// managed in Settings → Voice, a tab that is there while its mod runs (`tab`), and can also be removed
-/// here: this is where somebody looks for room.
+/// The speech engine and its models (`runtime/voice`, and `runtime/models/speakers` for a meeting's voices),
+/// once any of it is here. It is downloaded and managed in Settings → Voice, a tab that is there while its mod
+/// runs (`tab`), and can also be removed here: this is where somebody looks for room.
 fn speech_row(size_bytes: u64, tab: bool) -> Option<Component> {
     (size_bytes > 0).then(|| Component {
         id: "voice",
-        label: "Speech engine and model".into(),
-        detail: "Turns what you say into words, on this computer.".into(),
+        label: "Speech engine and models".into(),
+        detail: "Turn what you say into words, and tell the voices of a meeting apart, on this computer.".into(),
         size_bytes,
         approximate: false,
         child: false,
@@ -672,7 +672,9 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
             map.list_unread(),
         );
         report.total_bytes += report.map.as_ref().map_or(0, |map| map.size_bytes);
-        let speech = speech_row(dir_size(&app.state::<crate::speech::Speech>().dir()), voice);
+        let speech = app.state::<crate::speech::Speech>();
+        let size = dir_size(&speech.dir()) + dir_size(&speech.speakers_dir());
+        let speech = speech_row(size, voice);
         report.total_bytes += speech.as_ref().map_or(0, |row| row.size_bytes);
         report.components.extend(speech);
         report

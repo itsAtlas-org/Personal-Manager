@@ -20,13 +20,20 @@ fn quiet(seconds: f64) -> Vec<i16> {
     vec![5; (seconds * SAMPLE_RATE as f64) as usize]
 }
 
+fn answer(text: &str) -> Answer {
+    Answer {
+        text: text.into(),
+        words: Vec::new(),
+    }
+}
+
 /// Says how long each file was, in whole seconds, and keeps them.
 fn company() -> (Send1, Arc<Mutex<Vec<Vec<u8>>>>) {
     let files = Arc::new(Mutex::new(Vec::new()));
     let kept = files.clone();
     let send: Send1 = Arc::new(move |wav, seconds| {
         kept.lock().unwrap().push(wav);
-        Box::pin(async move { Ok(format!(" {seconds:.0} seconds ")) })
+        Box::pin(async move { Ok(answer(&format!(" {seconds:.0} seconds "))) })
     });
     (send, files)
 }
@@ -89,6 +96,55 @@ fn a_long_recording_is_cut_at_a_pause() {
     assert_eq!(sent, 256 * SAMPLE_RATE);
 }
 
+/// When somebody asks who said which words, each has a time: the company's, or a guess in short pieces.
+#[test]
+fn the_words_of_a_meeting_have_times() {
+    let timed = |send| Pieces {
+        timed: true,
+        ..Pieces::with(send)
+    };
+    let (send, _files) = company();
+    let mut pieces = timed(send).in_short();
+    let mut done = Vec::new();
+    for _ in 0..3 {
+        done.extend(feed(
+            &mut pieces,
+            &[quiet(1.0), talk(18.0), quiet(1.0)].concat(),
+        ));
+    }
+    done.extend(pieces.finish().unwrap().done);
+    assert_eq!(done.len(), 3, "{done:?}");
+    let words = &done[1].words;
+    assert_eq!(done[1].text, "20 seconds");
+    assert_eq!(
+        (words[0].0.as_str(), words[1].0.as_str()),
+        ("20", " seconds")
+    );
+    assert!(
+        words[0].1 >= 21.0 && words[1].1 > words[0].1 + 2.0,
+        "{words:?}"
+    );
+
+    let send: Send1 = Arc::new(|_, _| {
+        Box::pin(async {
+            Ok(Answer {
+                text: "One two.".into(),
+                words: vec![Word("One".into(), 0.5), Word(" two.".into(), 1.5)],
+            })
+        })
+    });
+    let mut pieces = timed(send);
+    let mut done = feed(
+        &mut pieces,
+        &[quiet(1.0), talk(119.0), quiet(1.0), talk(3.0)].concat(),
+    );
+    done.extend(pieces.finish().unwrap().done);
+    assert_eq!(
+        done[1].words,
+        [Word("One".into(), 121.5), Word(" two.".into(), 122.5)]
+    );
+}
+
 #[test]
 fn somebody_who_never_pauses_is_cut_all_the_same() {
     let (send, _files) = company();
@@ -109,7 +165,7 @@ fn answers_are_told_in_the_order_of_the_words() {
         let n = *n;
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(if n == 1 { 200 } else { 1 })).await;
-            Ok(format!("piece {n}"))
+            Ok(answer(&format!("piece {n}")))
         })
     });
     let mut pieces = Pieces::with(send);
@@ -139,15 +195,15 @@ fn a_piece_that_fails_takes_no_other_with_it() {
         let mut n = count.lock().unwrap();
         *n += 1;
         let wait = wait.clone();
-        let answer = match *n {
+        let its = match *n {
             2 => Err(Trouble::Other("busy".into())),
-            n => Ok(format!("piece {n}")),
+            n => Ok(answer(&format!("piece {n}"))),
         };
         Box::pin(async move {
             while !wait.load(Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            answer
+            its
         })
     });
     let mut pieces = Pieces::with(send);

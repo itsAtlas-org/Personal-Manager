@@ -6,7 +6,7 @@
 //!
 //! It is everything the computer plays, music too, so PM takes it only for a meeting whose user left that
 //! switched on (I-48). It goes into the recording together with the microphone, as one sound, and is
-//! never kept apart from it.
+//! never kept apart from it: only how loud each of the two was is noted ([`super::speakers`]).
 //!
 //! The two have clocks of their own. The microphone's is the one that counts: for each piece of it as much
 //! is taken from the computer, out of a small cushion that evens out what comes in lumps. A computer that
@@ -92,8 +92,8 @@ impl SystemSound {
         (Self { both, _keep: keep }, kept)
     }
 
-    /// The two as one sound, as long as `mic`.
-    pub fn with(&self, mic: &[i16]) -> Vec<i16> {
+    /// The two as one sound, as long as `mic`, and the computer's part of it.
+    pub fn with(&self, mic: &[i16]) -> (Vec<i16>, Vec<i16>) {
         self.both.lock().unwrap().mix(mic)
     }
 
@@ -195,7 +195,7 @@ impl Both {
         self.held.drain(..over);
     }
 
-    fn mix(&mut self, mic: &[i16]) -> Vec<i16> {
+    fn mix(&mut self, mic: &[i16]) -> (Vec<i16>, Vec<i16>) {
         // A computer that has stopped playing may give nothing more, not even silence. Then the end of what
         // it played won't fill the cushion, and has waited long enough.
         self.flows |= self.held.len() >= CUSHION || self.alone >= CUSHION;
@@ -219,11 +219,12 @@ impl Both {
                 let aim = if self.low > 0 { LOW } else { 1.0 };
                 self.low = self.low.saturating_sub(1);
                 self.gain += (aim - self.gain).clamp(-STEP, STEP);
-                let sum = f32::from(*mic) * self.gain + f32::from(played.unwrap_or(0));
+                let played = played.unwrap_or(0);
+                let sum = f32::from(*mic) * self.gain + f32::from(played);
                 // The cast keeps it within what 16 bits hold.
-                sum.round() as i16
+                (sum.round() as i16, played)
             })
-            .collect()
+            .unzip()
     }
 }
 
@@ -252,9 +253,9 @@ mod tests {
     fn a_computer_that_plays_nothing_changes_nothing() {
         let mut both = Both::default();
         let mic = tone(3000, PIECE);
-        assert_eq!(both.mix(&mic), mic);
+        assert_eq!(both.mix(&mic).0, mic);
         both.add(&vec![0; SAMPLE_RATE / 2]);
-        assert_eq!(both.mix(&mic), mic);
+        assert_eq!(both.mix(&mic).0, mic);
         assert!(!both.heard);
     }
 
@@ -271,7 +272,7 @@ mod tests {
                 there += piece.len();
             }
             assert!(both.held.len() <= there);
-            out.extend(both.mix(&vec![0; PIECE]));
+            out.extend(both.mix(&vec![0; PIECE]).0);
         }
         assert_eq!(out[..played.len()], played);
         assert!(
@@ -281,6 +282,22 @@ mod tests {
         assert!(both.heard);
     }
 
+    /// What each side put into the sound can be told apart afterwards.
+    #[test]
+    fn the_computers_part_is_told_beside_the_whole() {
+        let mut both = Both::default();
+        both.add(&tone(5000, SAMPLE_RATE));
+        let mic = vec![100; PIECE];
+        for _ in 0..3 {
+            let (whole, played) = both.mix(&mic);
+            assert_eq!(whole.len(), played.len());
+            let own = whole.iter().zip(&played).map(|(w, p)| w - p);
+            assert!(own.into_iter().all(|s| (20..=100).contains(&s)));
+        }
+        assert!(both.mix(&mic).1.iter().all(|s| s.abs() == 5000));
+        assert_eq!(Both::default().mix(&mic), (mic, vec![0; PIECE]));
+    }
+
     /// The first word after a silence isn't torn apart by sound that is only just coming in.
     #[test]
     fn it_waits_for_the_cushion_again_after_a_silence() {
@@ -288,9 +305,9 @@ mod tests {
         both.add(&tone(5000, CUSHION));
         both.mix(&vec![0; CUSHION + 1]);
         both.add(&tone(5000, CUSHION - 1));
-        assert!(both.mix(&vec![0; PIECE]).iter().all(|s| *s == 0));
+        assert!(both.mix(&vec![0; PIECE]).0.iter().all(|s| *s == 0));
         both.add(&tone(5000, 1));
-        assert!(both.mix(&vec![0; PIECE]).iter().any(|s| *s != 0));
+        assert!(both.mix(&vec![0; PIECE]).0.iter().any(|s| *s != 0));
     }
 
     #[test]
@@ -310,12 +327,12 @@ mod tests {
         let mut both = Both::default();
         let played = tone(5000, CUSHION / 2);
         both.add(&played);
-        let out: Vec<i16> = (0..4).flat_map(|_| both.mix(&vec![0; PIECE])).collect();
+        let out: Vec<i16> = (0..4).flat_map(|_| both.mix(&vec![0; PIECE]).0).collect();
         assert_eq!(out[CUSHION..][..played.len()], played, "after the cushion");
         assert!(both.held.is_empty());
         // The microphone isn't left turned down.
         let mic = vec![10_000; PIECE];
-        let after: Vec<i16> = (0..4).flat_map(|_| both.mix(&mic)).collect();
+        let after: Vec<i16> = (0..4).flat_map(|_| both.mix(&mic).0).collect();
         assert_eq!(after[after.len() - 1], 10_000);
     }
 
@@ -327,12 +344,12 @@ mod tests {
         let mut out = Vec::new();
         for _ in 0..20 {
             both.add(&tone(5000, PIECE));
-            out.extend(both.mix(&vec![0; PIECE]));
+            out.extend(both.mix(&vec![0; PIECE]).0);
             assert_eq!(both.held.len(), late, "nothing is cut out of a word");
         }
         for _ in 0..20 {
             both.add(&vec![0; PIECE]);
-            out.extend(both.mix(&vec![0; PIECE]));
+            out.extend(both.mix(&vec![0; PIECE]).0);
         }
         assert_eq!(both.held.len(), MUCH);
         let words = out.iter().filter(|s| **s != 0).count();
@@ -348,10 +365,10 @@ mod tests {
         let mut both = Both::default();
         let mic = vec![10_000; PIECE];
         both.add(&vec![0; CUSHION]);
-        assert_eq!(both.mix(&mic), mic);
+        assert_eq!(both.mix(&mic).0, mic);
         // It came out of the loudspeaker a moment ago, though it isn't its turn in the cushion yet.
         both.add(&tone(5000, PIECE));
-        let out = both.mix(&mic);
+        let out = both.mix(&mic).0;
         assert_eq!(
             out[PIECE - 1],
             2000,
@@ -362,11 +379,11 @@ mod tests {
             assert!(pair[0].abs_diff(pair[1]) < 100, "{pair:?}");
         }
         both.add(&vec![0; PIECE * 3]);
-        let quiet: Vec<i16> = (0..8).flat_map(|_| both.mix(&mic)).collect();
+        let quiet: Vec<i16> = (0..8).flat_map(|_| both.mix(&mic).0).collect();
         assert_eq!(quiet[quiet.len() - 1], 10_000, "and up again after it");
         // Music far in the background is no reason.
         both.add(&tone(100, CUSHION));
-        assert!(both.mix(&mic)[PIECE - 1] >= 9900);
+        assert!(both.mix(&mic).0[PIECE - 1] >= 9900);
     }
 
     #[test]
@@ -375,9 +392,9 @@ mod tests {
         let mic = vec![10_000; CUSHION];
         let played = tone(5000, CUSHION);
         system.both.lock().unwrap().add(&played[1..]);
-        assert_eq!(system.with(&mic), mic, "it is on its way");
+        assert_eq!(system.with(&mic).0, mic, "it is on its way");
         system.both.lock().unwrap().add(&played[..1]);
-        let out = system.with(&mic);
+        let out = system.with(&mic).0;
         assert!(out.iter().all(|s| [5000, 15_000].contains(s)), "both whole");
     }
 
@@ -385,10 +402,10 @@ mod tests {
     fn two_loud_ones_dont_wrap_around() {
         let mut both = Both::default();
         both.add(&vec![i16::MAX; CUSHION]);
-        let out = both.mix(&vec![i16::MAX; CUSHION]);
+        let (out, _) = both.mix(&vec![i16::MAX; CUSHION]);
         assert!(out.iter().all(|s| *s == i16::MAX));
         both.add(&vec![i16::MIN; CUSHION]);
-        let out = both.mix(&vec![i16::MIN; CUSHION]);
+        let (out, _) = both.mix(&vec![i16::MIN; CUSHION]);
         assert!(out.iter().all(|s| *s == i16::MIN));
     }
 
@@ -414,7 +431,7 @@ mod tests {
         let mut out = Vec::new();
         for _ in 0..80 {
             std::thread::sleep(Duration::from_millis(100));
-            out.extend(system.with(&vec![0; PIECE]));
+            out.extend(system.with(&vec![0; PIECE]).0);
         }
         assert_eq!(system.how(), Computer::Heard);
         let sound = out.iter().filter(|s| s.unsigned_abs() > SOUND).count();

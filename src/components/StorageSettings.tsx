@@ -79,9 +79,9 @@ function confirmCopy(c: StorageComponent): { title: string; body: string; danger
   }
   if (c.id === "voice") {
     return {
-      title: "Remove the speech engine and its model?",
+      title: "Remove the speech engine and models?",
       danger: true,
-      body: "PM can't turn speech into words on this computer until you download them again, in Settings → Voice.",
+      body: "PM can't turn speech into words on this computer until you download them again, in Settings → Voice. The model that tells voices apart goes too: that one you download in Meetings.",
     };
   }
   return { title: `Remove ${c.label}?`, danger: true, body: "This component will be removed." };

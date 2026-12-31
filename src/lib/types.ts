@@ -330,18 +330,22 @@ export interface WebSearchState {
 }
 
 /** A speech model PM can download (Rust `speech::ModelView`). */
-export interface VoiceModel {
-  id: string;
-  name: string;
-  maker: string;
+export interface VoiceModel extends VoiceWeights {
   about: string;
-  /** The publisher's own page. */
-  page: string;
-  licence: { name: string; url: string; open: boolean; summary: string };
   memoryMb: number;
   /** Whether it can tell by itself which language it hears (`"auto"`). */
   detectsLanguage: boolean;
   languages: { code: string; name: string; rough: boolean }[];
+}
+
+/** A model that PM can fetch, and how much of it is here (Rust `speech::WeightsView`). */
+export interface VoiceWeights {
+  id: string;
+  name: string;
+  maker: string;
+  /** The publisher's own page. */
+  page: string;
+  licence: { name: string; url: string; open: boolean; summary: string };
   bytes: number;
   /** How many of them are on this computer. */
   here: number;
@@ -400,6 +404,8 @@ export interface VoiceStatus {
   models: VoiceModel[];
   /** The chosen one's id. */
   model: string;
+  /** The one that tells a meeting's voices apart. */
+  speakers: VoiceWeights;
   language: string;
   /** Who turns speech into words. */
   by: VoiceBy;
@@ -412,6 +418,8 @@ export interface VoiceStatus {
   job: VoiceJob | null;
   /** How the last job went wrong, until the next one begins. */
   trouble: string | null;
+  /** The id of the model that it is about, for the page that model is on. */
+  troubleWith: string | null;
   trial: VoiceTrial | null;
 }
 
@@ -449,11 +457,19 @@ export type DictationEvent =
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };
 
+/** Some words of a meeting, and who said them as far as PM can tell while it records: "You", "Others", or
+ *  null when nobody asks or nothing tells. */
+export interface MeetingLine {
+  who: string | null;
+  text: string;
+}
+
 /** How a meeting's recording goes (Rust `speech::recorder::View`). */
 export interface Meeting {
-  stage: "none" | "recording" | "writing" | "summing" | "saving" | "stuck" | "done";
+  stage: "none" | "recording" | "writing" | "voices" | "summing" | "saving" | "stuck" | "done";
   title: string;
-  /** How long it is, in seconds, and how much of that has no words yet. */
+  /** How long it is, in seconds, and how much of that is still to be worked through: for its words, or for
+   *  its voices. */
   seconds: number;
   behind: number;
   /** How loud the microphone is, from 0 to 1, and how loud all that is recorded. */
@@ -463,8 +479,8 @@ export interface Meeting {
    *  can't be had. */
   computer: { is: "off" | "quiet" | "heard" } | { is: "trouble"; why: string };
   /** The last passages, and the one being said. */
-  words: string[];
-  saying: string;
+  words: MeetingLine[];
+  saying: MeetingLine[];
   /** What is in the way, or why it ended by itself. */
   why: string | null;
   /** Its document, once it is there. */
@@ -6168,6 +6184,20 @@ export interface ExpectedGuest {
   email: string;
   name: string | null;
   why: ExpectedWhy;
+}
+
+/** Somebody at a meeting PM recorded (`people::at_meeting::Attended`). */
+export interface Attended {
+  name: string;
+  /** Their first name and nicknames. */
+  called: string[];
+  you: boolean;
+}
+
+/** The calendar event a recording was of. */
+export interface AtMeeting {
+  title: string;
+  people: Attended[];
 }
 
 /** Who a card ticked: someone in People (also one in Trash, who is brought back) or a new guest. */

@@ -74,7 +74,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "meetings-after": {
     title: "After a meeting",
-    body: "What was said becomes one document, in Review like any other new one, with the summary at the top if you asked for it. It doesn't say who spoke. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+    body: "What was said becomes one document, to be reviewed like any other new one, with the summary at the top if you asked for it. It says who spoke, if you left that switch on: you and Others in a call, or Speaker 1, Speaker 2 and so on with the model that tells voices apart. Without that model a meeting in one room has no names. Where there are some, open the document and press Name them to say who they are. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+  },
+  "meeting-names": {
+    title: "Who spoke",
+    body: "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nobody's voice: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
   },
   "nav-calendar": {
     title: "Calendar",

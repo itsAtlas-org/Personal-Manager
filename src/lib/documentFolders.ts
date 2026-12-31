@@ -87,6 +87,10 @@ export function isPinboardNote(doc: Pick<Document, "source_id">): boolean {
   return !!id?.startsWith(PINBOARD_NOTE) && !id.startsWith(CHAT_NOTE);
 }
 
+/** A meeting PM recorded and wrote down (`speech/minutes.rs`). */
+export const isMeeting = (doc: Pick<Document, "source_id">): boolean =>
+  !!doc.source_id?.startsWith("mod:atlas.meetings:");
+
 /** A document made in PM's own editor, `doc:<uuid>` (`ingest::edit::WRITTEN_PREFIX`). */
 const WRITTEN_HERE = "doc:";
 

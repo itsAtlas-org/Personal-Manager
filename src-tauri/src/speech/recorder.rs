@@ -6,7 +6,8 @@
 //!
 //! Two threads, with the [`Tape`] between them. One has the microphone and does nothing but write down the
 //! sound, so nothing that goes wrong with the words costs any of it. The other turns the tape into words at
-//! its own pace, then has the document made. A computer that is too slow for the model only finishes later.
+//! its own pace, has the voices told apart when the user wants to know who spoke ([`speakers`]), then has the
+//! document made. A computer that is too slow for the model only finishes later.
 //!
 //! **The sound goes when the document is there**, unless the user said to keep it. Until then a line in the
 //! database ([`Kept`]) has the tape's key, so a meeting that PM's end cut short can still be written down.
@@ -27,9 +28,10 @@ use serde::{Deserialize, Serialize};
 use super::dictation::{loudness, Listener};
 use super::microphone::{Deaf, Microphone, Sound, ALLOW};
 use super::pauses::Pauses;
+use super::speakers::{self, Chances, Said, Sides, Who};
 use super::system_sound::{Computer, SystemSound};
-use super::tape::{Key, Tape};
-use super::{minutes, Heard, Passage, Trouble, SAMPLE_RATE};
+use super::tape::{Key, Tape, PIECE};
+use super::{minutes, Heard, Passage, Trouble, Word, SAMPLE_RATE};
 
 /// How long a thread waits before it looks again at what there is to do.
 const LOOK: Duration = Duration::from_millis(80);
@@ -60,9 +62,19 @@ pub struct Ears {
     pub paid: bool,
 }
 
+/// What tells the voices of a recording apart. It is given all of it, from the beginning, and answers with
+/// what it knows so far, or with `None` once it has lost it all: then it has to begin again.
+pub trait Voices {
+    fn hear(&mut self, sound: &[i16]) -> Result<Option<Vec<Chances>>, String>;
+    fn finish(&mut self) -> Result<Option<Vec<Chances>>, String>;
+}
+
 /// Everything a recording needs from the rest of PM.
 pub trait Desk: Send + Sync {
-    fn ears(&self) -> Result<Ears, Trouble>;
+    /// `speakers` is whether anybody asks who said which words, so that the words need times.
+    fn ears(&self, speakers: bool) -> Result<Ears, Trouble>;
+    /// `None` where this computer doesn't have the model for it.
+    fn voices(&self) -> Result<Option<Box<dyn Voices + '_>>, String>;
     /// Remember this recording, or, with `None`, that there is none any more.
     fn keep(&self, kept: Option<&Kept>) -> Result<(), String>;
     fn summary(&self, words: &str) -> Result<String, String>;
@@ -71,7 +83,7 @@ pub trait Desk: Send + Sync {
         &self,
         kept: &Kept,
         seconds: f64,
-        words: &[Passage],
+        words: &[Said],
         summary: Option<&str>,
     ) -> Result<i64, String>;
     /// Whether the vault this began in is still the one that is open.
@@ -91,6 +103,12 @@ pub struct Kept {
     pub began: DateTime<Utc>,
     pub keep_sound: bool,
     pub summary: bool,
+    /// Whether the document says who spoke.
+    #[serde(default)]
+    pub speakers: bool,
+    /// Whether the tape says how loud the two sides were ([`Tape::open`]).
+    #[serde(default)]
+    sides: bool,
     /// The document, once it is there. Then only the sound waits for the user.
     #[serde(default)]
     pub document: Option<i64>,
@@ -118,16 +136,19 @@ impl Kept {
         title: String,
         keep_sound: bool,
         summary: bool,
+        speakers: bool,
     ) -> Result<Self, String> {
         let mut key: Key = [0; 32];
         getrandom::fill(&mut key).map_err(|e| format!("PM couldn't make a key: {e}"))?;
         Ok(Self {
-            id: began.format("%Y%m%d-%H%M%S").to_string(),
+            id: began.format(minutes::BEGAN).to_string(),
             key: hex::encode(key),
             title,
             began,
             keep_sound,
             summary,
+            speakers,
+            sides: true,
             document: None,
         })
     }
@@ -146,6 +167,8 @@ pub enum Stage {
     Recording,
     /// The microphone is closed, and the last words are being worked out.
     Writing,
+    /// The words are there, and the voices are told apart.
+    Voices,
     Summing,
     Saving,
     /// It can't go on without the user: `why` says what is in the way.
@@ -154,13 +177,21 @@ pub enum Stage {
     Done,
 }
 
+/// Some words for the page, and who said them as far as PM can tell by now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Line {
+    pub who: Option<Who>,
+    pub text: String,
+}
+
 /// What the page is shown.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     pub stage: Stage,
     pub title: String,
-    /// How long it is, in seconds, and how much of that has no words yet.
+    /// How long it is, in seconds, and how much of that is still to be worked through: for its words, or
+    /// for its voices.
     pub seconds: f64,
     pub behind: f64,
     /// How loud the microphone is, from 0 to 1, and how loud all that is recorded.
@@ -169,8 +200,8 @@ pub struct View {
     /// How it goes with what the computer plays, while PM records.
     pub computer: Computer,
     /// The last passages, and the one being said.
-    pub words: Vec<String>,
-    pub saying: String,
+    pub words: Vec<Line>,
+    pub saying: Vec<Line>,
     /// What the user should know: what is in the way, or why it ended by itself.
     pub why: Option<String>,
     pub document: Option<i64>,
@@ -189,7 +220,7 @@ impl View {
             heard: 0.0,
             computer: Computer::Off,
             words: Vec::new(),
-            saying: String::new(),
+            saying: Vec::new(),
             why: None,
             document: None,
             sound: false,
@@ -211,9 +242,11 @@ struct State {
     heard: f32,
     computer: Computer,
     words: Vec<Passage>,
-    saying: String,
+    saying: Passage,
     /// The words are all there.
     whole: bool,
+    /// How many samples the voices were told apart of.
+    apart: usize,
     /// How many samples were listened to.
     here: usize,
     /// How many those were when words last came. `None` while there were none, and always for a company:
@@ -323,7 +356,8 @@ impl Recorder {
         if now.is_some() {
             return Ok(true);
         }
-        let tape = match kept.key().map(|key| Tape::open(dir, &kept.id, key)) {
+        let open = |key| Tape::open(dir, &kept.id, key, kept.sides);
+        let tape = match kept.key().map(open) {
             Some(Ok(tape)) if tape.len() > 0 => tape,
             // A disk that doesn't answer now may do so later, and it is still somebody's meeting.
             Some(Err(e)) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {
@@ -511,8 +545,9 @@ impl Meeting {
                 heard: 0.0,
                 computer: Computer::Off,
                 words: Vec::new(),
-                saying: String::new(),
+                saying: Passage::default(),
                 whole: false,
+                apart: 0,
                 here: 0,
                 spoke: None,
                 deaf: false,
@@ -538,21 +573,43 @@ impl Meeting {
         let state = self.state.lock().unwrap();
         let samples = self.tape.len();
         let seconds = |n: usize| n as f64 / SAMPLE_RATE as f64;
-        let from = state.words.len().saturating_sub(SHOWN);
+        let shown = &state.words[state.words.len().saturating_sub(SHOWN)..];
+        let sides = if kept.speakers {
+            let first = shown.first().unwrap_or(&state.saying);
+            // The engine's own beginning of a passage can be a little after its first word.
+            let word = first.words.first().map_or(first.start, |w| w.1);
+            self.tape.sides(word.min(first.start))
+        } else {
+            Sides::default()
+        };
+        let lines = |passages: &[Passage]| -> Vec<Line> {
+            let said = speakers::by_side(passages, &sides).into_iter();
+            said.map(|s| Line {
+                who: s.who,
+                text: s.text,
+            })
+            .collect()
+        };
+        let mut words = lines(shown);
+        words.drain(..words.len().saturating_sub(SHOWN));
         View {
             stage: state.stage,
             title: kept.title.clone(),
             seconds: seconds(samples),
-            behind: if state.whole {
-                0.0
-            } else {
-                seconds(samples.saturating_sub(state.here))
+            behind: match (state.stage, state.whole) {
+                (Stage::Voices, _) => seconds(samples.saturating_sub(state.apart)),
+                (_, true) => 0.0,
+                _ => seconds(samples.saturating_sub(state.here)),
             },
             level: state.level,
             heard: state.heard,
             computer: state.computer.clone(),
-            words: state.words[from..].iter().map(|p| p.text.clone()).collect(),
-            saying: state.saying.clone(),
+            words,
+            saying: if state.saying.text.is_empty() {
+                Vec::new()
+            } else {
+                lines(std::slice::from_ref(&state.saying))
+            },
             why: if state.deaf {
                 Some(format!("Nothing comes from the microphone. {ALLOW}"))
             } else {
@@ -616,10 +673,11 @@ impl Meeting {
         open: &impl Fn() -> Result<Microphone, Deaf>,
         computer: Option<&SystemSound>,
     ) -> Option<String> {
-        // The microphone has the clock: as much of the other goes in as there is of it.
+        // The microphone has the clock: as much of the other goes in as there is of it. The computer's part
+        // is told beside the whole.
         let whole = |mic: Vec<i16>| match computer {
             Some(computer) => computer.with(&mic),
-            None => mic,
+            None => (mic, Vec::new()),
         };
         let mut silence = Silence::default();
         let mut nothing = Some(0);
@@ -657,8 +715,8 @@ impl Meeting {
             // The page shows with it that the microphone hears something, which the others mustn't hide.
             let level = loudness(&sound);
             silence.own.take(&sound);
-            let sound = whole(sound);
-            if let Err(e) = self.tape.add(&sound) {
+            let (sound, played) = whole(sound);
+            if let Err(e) = self.tape.add(&sound, &played) {
                 return Some(format!(
                     "PM stopped recording, because it couldn't write to the disk: {e}"
                 ));
@@ -690,7 +748,8 @@ impl Meeting {
         // What was said before the user pressed Stop, and hasn't been taken yet.
         for sound in mic.sound.try_iter() {
             if let Sound::Piece(piece) = sound {
-                let _ = self.tape.add(&whole(piece));
+                let (sound, played) = whole(piece);
+                let _ = self.tape.add(&sound, &played);
             }
         }
         None
@@ -758,7 +817,7 @@ impl Meeting {
     fn trouble(&self, trouble: &Trouble) {
         {
             let mut state = self.state.lock().unwrap();
-            state.saying.clear();
+            state.saying = Passage::default();
             state.why = Some(format!("The words have to wait: {trouble}"));
         }
         self.tell();
@@ -772,7 +831,8 @@ impl Meeting {
             let end = state.words.last().map_or(0.0, |p| p.end);
             (end * SAMPLE_RATE as f64).ceil() as usize
         };
-        let mut ears = self.desk.ears().map_err(|trouble| Failed::By {
+        let speakers = self.kept.lock().unwrap().speakers;
+        let mut ears = self.desk.ears(speakers).map_err(|trouble| Failed::By {
             trouble,
             paid: false,
         })?;
@@ -809,6 +869,10 @@ impl Meeting {
 
     fn heard(&self, heard: Heard, from: usize, here: usize, paid: bool) {
         let from = from as f64 / SAMPLE_RATE as f64;
+        let words = |mut words: Vec<Word>| {
+            words.iter_mut().for_each(|w| w.1 += from);
+            words
+        };
         let mut state = self.state.lock().unwrap();
         if !heard.done.is_empty() || !heard.text.is_empty() {
             // They come again.
@@ -819,9 +883,83 @@ impl Meeting {
             text: p.text,
             start: p.start + from,
             end: p.end + from,
+            words: words(p.words),
+            guessed: p.guessed,
         }));
-        state.saying = heard.text;
+        let now = here as f64 / SAMPLE_RATE as f64;
+        let saying = words(heard.words);
+        state.saying = Passage {
+            text: heard.text,
+            start: saying.first().map_or(now, |w| w.1),
+            end: now,
+            words: saying,
+            guessed: false,
+        };
         state.here = here;
+    }
+
+    // ---- The voices -------------------------------------------------------------------------------
+
+    /// Who said which words. What goes wrong with the voices costs only that: the document says why, and has
+    /// the two sides of a call all the same.
+    fn told_apart(&self, words: &[Passage]) -> Result<(Vec<Said>, Option<String>), Halt> {
+        if !self.kept.lock().unwrap().speakers {
+            return Ok((speakers::by_side(words, &Sides::default()), None));
+        }
+        let voices = match self.voices() {
+            Ok(voices) => Ok(voices),
+            Err(Failed::Asked) => return Err(Halt::Asked),
+            Err(Failed::By { trouble, .. }) => Err(trouble.to_string()),
+        };
+        // Read once more to the end by now, so the sides are all there.
+        let sides = self.tape.sides(0.0);
+        Ok(match voices {
+            Ok(Some(voices)) => (speakers::by_voice(words, &sides, &voices), None),
+            Ok(None) => (speakers::by_side(words, &sides), None),
+            Err(why) => (speakers::by_side(words, &sides), Some(why)),
+        })
+    }
+
+    /// How likely each voice speaks when, or `None` where nothing on this computer can tell.
+    fn voices(&self) -> Result<Option<Vec<Chances>>, Failed> {
+        let by = |why: String| Failed::By {
+            trouble: Trouble::Other(why),
+            paid: false,
+        };
+        for _ in 0..TRIES {
+            let Some(mut voices) = self.desk.voices().map_err(by)? else {
+                return Ok(None);
+            };
+            self.state.lock().unwrap().apart = 0;
+            self.stage(Stage::Voices).map_err(|_| Failed::Asked)?;
+            let mut all = Vec::new();
+            let mut here = 0;
+            loop {
+                if self.asked() >= LEAVE {
+                    return Err(Failed::Asked);
+                }
+                let sound = self.tape.read(here, PIECE);
+                let sound =
+                    sound.map_err(|e| by(format!("PM couldn't read the recording: {e}")))?;
+                here += sound.len();
+                let heard = if sound.is_empty() {
+                    voices.finish()
+                } else {
+                    voices.hear(&sound)
+                };
+                // The engine began anew, as after a crash, and so does this.
+                let Some(heard) = heard.map_err(by)? else {
+                    break;
+                };
+                all.extend(heard);
+                self.state.lock().unwrap().apart = here;
+                self.tell_sometimes();
+                if sound.is_empty() {
+                    return Ok(Some(all));
+                }
+            }
+        }
+        Err(by("PM's document engine closed by itself.".into()))
     }
 
     // ---- The document -----------------------------------------------------------------------------
@@ -858,13 +996,15 @@ impl Meeting {
             state.stage = Stage::Done;
             return Ok(());
         }
-        let mut no_summary = None;
+        let (words, not_apart) = self.told_apart(&words)?;
+        let mut trouble: Vec<String> = Vec::new();
+        trouble.extend(not_apart.map(|why| format!("PM couldn't tell the voices apart: {why}")));
         let mut summary = None;
         if kept.summary {
             self.stage(Stage::Summing)?;
             match self.desk.summary(&minutes::plain(&words)) {
                 Ok(text) => summary = Some(text),
-                Err(why) => no_summary = Some(format!("There is no summary: {why}")),
+                Err(why) => trouble.push(format!("There is no summary: {why}")),
             }
         }
         self.stage(Stage::Saving)?;
@@ -891,7 +1031,7 @@ impl Meeting {
         }
         let mut state = self.state.lock().unwrap();
         state.sound = kept.keep_sound;
-        state.why = no_summary;
+        state.why = (!trouble.is_empty()).then(|| trouble.join(" "));
         state.stage = Stage::Done;
         Ok(())
     }

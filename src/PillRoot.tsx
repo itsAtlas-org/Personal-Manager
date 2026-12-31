@@ -12,6 +12,7 @@
 
 import { useState } from "react";
 
+import { MeetingLines } from "./components/meetings/MeetingLines";
 import { Button, ErrorBoundary, IconButton, VisuallyHidden } from "./components/ui";
 import { WordsIcon } from "./components/ui/ActionIcons";
 import { GripIcon } from "./kit/ui/GripIcon";
@@ -140,17 +141,12 @@ function Wave({ loud }: { loud: number }) {
 }
 
 /** The last words, the newest at the bottom, where the eye is. */
-function Words({ meeting: { words, saying } }: { meeting: Meeting }) {
-  const none = words.length === 0 && !saying;
+function Words({ meeting }: { meeting: Meeting }) {
+  const none = meeting.words.length === 0 && meeting.saying.length === 0;
   return (
     <div className="pm-pill-words flex min-h-0 flex-1 flex-col justify-end gap-[6px] overflow-hidden px-[16px] pb-[14px] [overflow-wrap:anywhere]">
       {none && <p className="mb-auto text-ink3">The words appear here as they are said.</p>}
-      {words.map((passage, i) => (
-        <p key={i} className="shrink-0">
-          {passage}
-        </p>
-      ))}
-      {saying && <p className="shrink-0 text-ink3">{saying}</p>}
+      <MeetingLines meeting={meeting} className="shrink-0" />
     </div>
   );
 }
