@@ -2,6 +2,14 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.7.0
+
+- The places you saved in Google Maps, on the map: the starred ones and your lists. Google gives them out only
+  as a file, so you bring in an export from takeout.google.com. The new button Saved places says how.
+- One list of them or all, a search that goes to a place, and a card for each.
+- A full dot is exactly there, and a ring is about there, as Google's lists say only roughly where a place is.
+- A new export takes the place of the lists that are in it.
+
 ## 1.6.0
 
 - Plane routes: a line for every way you have flown, thicker the more often. They are the flights in the

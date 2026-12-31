@@ -7,8 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { photoMoment, timeline } from "./moments";
 import { readExport } from "./read";
-import { makeZip, type ZipOptions } from "./testZip";
-import { zipEntries, zipText } from "./zip";
+import { makeZip, type ZipOptions } from "../../../../src/kit/lib/testZip";
+import { zipEntries, zipText } from "../../../../src/kit/lib/zip";
 
 /** 03-03-2026, 12:00 UTC. */
 const NOON = 1772539200;

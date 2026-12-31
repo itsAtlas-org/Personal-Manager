@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { asDraft, at, flight, trip } from "../testing";
-import { cells, flightLog } from "./flightLog";
+import { cells } from "../../../../src/kit/lib/csv";
+import { flightLog } from "./flightLog";
 import { tripsOfLog } from "./logTrips";
 
 const OPENFLIGHTS =

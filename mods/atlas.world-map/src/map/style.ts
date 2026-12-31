@@ -16,6 +16,7 @@
 // builds a layer, a filter or an expression from one. Of the people nothing reaches it at all but where a
 // pin stands, its shape, and a number (pins.ts).
 
+import type { FeatureCollection, Point } from "geojson";
 import type {
   ExpressionSpecification,
   FilterSpecification,
@@ -48,6 +49,7 @@ import {
 } from "./parts";
 import { pinImage } from "./pinImage";
 import type { Pin } from "./pins";
+import { savedDots, savedNames } from "./saved";
 import { travelLayers, travelNames, type Travels } from "./travels";
 
 /** The scheme PM's squares of data are asked for under. */
@@ -66,6 +68,8 @@ export interface Scene {
   areas: readonly Area[];
   /** Where the person was and flew; null while that isn't shown. */
   travels: Travels | null;
+  /** The places they saved; null while those aren't shown. */
+  saved: FeatureCollection<Point> | null;
   /** The people's pins, as they are grouped at this distance. */
   pins: readonly Pin[];
   /** The number of the place whose card is open. */
@@ -160,20 +164,22 @@ function areaShapes(areas: readonly Area[]): Shapes {
   };
 }
 
+const named = (shapes: FeatureCollection<Point>): Shapes => ({
+  type: "geojson",
+  data: {
+    ...shapes,
+    features: shapes.features.map((one) => ({
+      ...one,
+      properties: { ...one.properties, name: areaLabel(String(one.properties?.name)) },
+    })),
+  },
+});
+
 const travelShapes = ({ routes, spots, warmth, names }: Travels): Record<string, Shapes> => ({
   "travel-routes": { type: "geojson", data: routes },
   "travel-spots": { type: "geojson", data: spots },
   "travel-warmth": { type: "geojson", data: warmth },
-  "travel-names": {
-    type: "geojson",
-    data: {
-      ...names,
-      features: names.features.map((one) => ({
-        ...one,
-        properties: { ...one.properties, name: areaLabel(String(one.properties?.name)) },
-      })),
-    },
-  },
+  "travel-names": named(names),
 });
 
 // --- layers ---------------------------------------------------------------------------------------
@@ -605,7 +611,7 @@ function pinLayers(c: Palette, textScale: number): LayerSpecification[] {
 
 /** The whole map for a scene. */
 export function buildStyle(
-  { colors, streets, textScale, hasData, areas, travels, pins, chosen }: Scene,
+  { colors, streets, textScale, hasData, areas, travels, saved, pins, chosen }: Scene,
   round = 0,
 ): StyleSpecification {
   return {
@@ -618,6 +624,7 @@ export function buildStyle(
       areas: areaShapes(areas),
       pins: pinShapes(pins, chosen),
       ...(travels ? travelShapes(travels) : {}),
+      ...(saved ? { saved: named(saved) } : {}),
       ...(hasData ? { [DATA]: dataSource(round) } : {}),
     },
     layers: [
@@ -638,9 +645,11 @@ export function buildStyle(
       ...(hasData ? groundLayers(colors, streets) : []),
       ...areaLayers(colors, textScale).slice(0, 1),
       ...(travels ? travelLayers(colors) : []),
+      ...(saved ? [savedDots(colors)] : []),
       ...(hasData ? nameLayers(colors, streets, textScale) : []),
       ...areaLayers(colors, textScale).slice(1),
       ...(travels ? [travelNames(colors, textScale)] : []),
+      ...(saved ? [savedNames(colors, textScale)] : []),
       ...pinLayers(colors, textScale),
     ],
   };

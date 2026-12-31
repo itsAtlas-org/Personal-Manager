@@ -12,6 +12,7 @@
 //
 // The columns are found by their names, so a table somebody made themselves works as well.
 
+import { cells } from "../../../../src/kit/lib/csv";
 import { airport, endOf, findTowns, fold } from "../places/airports";
 import { isDay, isTime } from "../trips/days";
 import type { End, JourneyDraft } from "../trips/types";
@@ -23,41 +24,6 @@ export interface FlightLog {
   /** Lines with an airport the mod doesn't know, and which ones those are. */
   unplaced: number;
   unknown: ReadonlySet<string>;
-}
-
-/** The cells of a table, line by line. A cell in quotes can hold the separator, a line break, and a quote as
- *  two. A quote that never ends takes only its own line with it. */
-export function cells(text: string, separator: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let at = 0;
-  while (at < text.length) {
-    let cell = "";
-    let end = at;
-    if (text[at] === '"') {
-      let close = at + 1;
-      for (;;) {
-        close = text.indexOf('"', close);
-        if (close < 0 || text[close + 1] !== '"') break;
-        close += 2;
-      }
-      if (close >= 0) {
-        cell = text.slice(at + 1, close).replace(/""/g, '"');
-        end = close + 1;
-      }
-    }
-    // What follows the quotes, or all of a cell without them.
-    let stop = end;
-    while (stop < text.length && text[stop] !== separator && text[stop] !== "\n") stop += 1;
-    row.push((cell + text.slice(end, stop)).trim());
-    at = stop + 1;
-    if (stop >= text.length || text[stop] === "\n") {
-      rows.push(row);
-      row = [];
-    }
-  }
-  if (row.length > 0) rows.push([...row, ""]);
-  return rows.filter((r) => r.some((c) => c !== ""));
 }
 
 /** Which column is which, by the first line, or null when it isn't a table of flights. */

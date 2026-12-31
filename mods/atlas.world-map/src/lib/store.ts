@@ -18,7 +18,9 @@ import { TileDesk, type Clock } from "../map/tiles";
 import { FIRST_VIEW, clipBounds, readView, squaresIn, townView, type View } from "../map/view";
 import { Keeper } from "./keep";
 import { findSpot, KINDS, Numbering, readPlaces, type Kind, type Spot } from "./people";
+import { PLACES_MOST, fromStored, toStored, withFound, type SavedPlace } from "./saved";
 import {
+  getStored,
   mapLayers,
   mapStatus,
   mapTile,
@@ -26,6 +28,7 @@ import {
   openMapData,
   openPerson,
   PmError,
+  replaceStored,
   readShowPlace,
   TOWN_ZOOM,
   type Bounds,
@@ -68,6 +71,8 @@ export interface Shown {
   showRoutes: boolean;
   /** Where they were, the warmer the more often. */
   showSpots: boolean;
+  /** The places they saved in Google Maps. */
+  showSaved: boolean;
   /** The kinds of place that are left out while people are shown. */
   hidden: readonly Kind[];
 }
@@ -84,20 +89,20 @@ const isPrivate = (shown: Private): boolean => shown.showPeople || showsTravels(
 /** All that is private is off the first time, and stays so until the person turns it on. */
 export const FIRST_SHOWN: Shown = {
   look: "plain",
-  ...{ showAreas: true, showPeople: false, showRoutes: false, showSpots: false, hidden: [] },
+  ...{ showAreas: true, showPeople: false, showRoutes: false, showSpots: false },
+  ...{ showSaved: false, hidden: [] },
 };
 
 function readShown(raw: unknown): Shown {
-  const { look, showAreas, showPeople, showRoutes, showSpots, hidden } = (raw ?? {}) as Record<
-    string,
-    unknown
-  >;
+  const { look, showAreas, showPeople, showRoutes, showSpots, showSaved, hidden } = (raw ??
+    {}) as Record<string, unknown>;
   return {
     look: look === "streets" ? "streets" : "plain",
     showAreas: showAreas !== false,
     showPeople: showPeople === true,
     showRoutes: showRoutes === true,
     showSpots: showSpots === true,
+    showSaved: showSaved === true,
     hidden: Array.isArray(hidden) ? KINDS.filter((kind) => hidden.includes(kind)) : [],
   };
 }
@@ -137,6 +142,10 @@ export interface MapState extends Shown {
   travelsProblem: PmError | null;
   /** The one year of them that is shown, or null for all. */
   year: number | null;
+  /** The places they saved in Google Maps, as they were last brought in. */
+  saved: readonly SavedPlace[];
+  /** The one list of them that is shown, or null for all. */
+  savedList: string | null;
   /** The place the person asked PM to show here, until it is in front of them, has turned out to be gone, or
    *  they went on to something else. */
   asked: Asked | null;
@@ -204,6 +213,8 @@ export class MapStore {
     travels: null,
     travelsProblem: null,
     year: null,
+    saved: [],
+    savedList: null,
     asked: null,
     round: 0,
   };
@@ -250,10 +261,12 @@ export class MapStore {
   /** Hear PM's events, read what was stored, and ask what there is to draw from. */
   async start(): Promise<void> {
     this.host.onEvent((event) => this.hear(event));
-    const [view, settings] = await Promise.all([
+    const [view, settings, saved] = await Promise.all([
       this.viewKeeper.read(),
       this.settingsKeeper.read(),
+      getStored("saved").catch(() => null),
     ]);
+    this.set({ saved: fromStored(saved) });
     this.set({ isReady: true, view: readView(view) ?? FIRST_VIEW, ...readShown(settings) });
     // Pressed before this tab was open: PM said so as soon as the page could hear it.
     if (this.state.asked && !this.state.showPeople) this.choose({ showPeople: true });
@@ -492,13 +505,14 @@ export class MapStore {
 
   private choose(change: Partial<Shown>): void {
     this.set(change);
-    const { look, showAreas, showPeople, showRoutes, showSpots, hidden } = this.state;
+    const { look, showAreas, showPeople, showRoutes, showSpots, showSaved, hidden } = this.state;
     const shown: Shown = {
       look,
       showAreas,
       showPeople,
       showRoutes,
       showSpots,
+      showSaved,
       hidden: [...hidden],
     };
     this.settingsKeeper.put(shown);
@@ -590,6 +604,33 @@ export class MapStore {
   /** Show one year of their travels, or all of them. */
   setYear(year: number | null): void {
     this.set({ year });
+  }
+
+  setShowSaved(showSaved: boolean): void {
+    this.choose({ showSaved });
+  }
+
+  /** Show one list of the saved places, or all of them. */
+  setSavedList(savedList: string | null): void {
+    this.set({ savedList });
+  }
+
+  /** Keep the places that were found in an export, and show them: how many were too many. It throws when PM
+   *  doesn't keep them. */
+  async addSaved(found: readonly SavedPlace[]): Promise<number> {
+    const all = withFound(this.state.saved, found);
+    const saved = all.slice(0, PLACES_MOST);
+    await replaceStored("saved", toStored(saved));
+    this.set({ saved, savedList: null });
+    this.setShowSaved(true);
+    return all.length - saved.length;
+  }
+
+  /** Forget all of them. It throws as above. */
+  async removeSaved(): Promise<void> {
+    await replaceStored("saved", null);
+    this.set({ saved: [], savedList: null });
+    this.setShowSaved(false);
   }
 
   setKindShown(kind: Kind, isShown: boolean): void {

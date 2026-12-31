@@ -43,7 +43,7 @@ const RAW = import.meta.glob("./**/*.{ts,tsx}", {
 }) as Record<string, string>;
 
 /** Only tests import these. */
-const STAND_INS = ["./testing.ts", "./exports/testZip.ts"];
+const STAND_INS = ["./testing.ts"];
 
 /** The page's own sources without their comment lines: prose that names a call is not a use of it. */
 const CODE = Object.entries(RAW)
