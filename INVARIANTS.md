@@ -973,7 +973,7 @@ name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` f
 half. No model is involved.
 
 **A line in the Focus box can ask for one new event or for one event at another time (#1447), and the fence
-stays shut.** The model says which event of PM's own list, which day and which time (`assistant/events.rs`), and that is
+stays shut.** The model says which event of PM's own list, which day, which time and in which time zone (`assistant/events.rs`), and that is
 all that comes out of `commands/assistant_orders.rs`. The box shows the event, the time it has and the time it
 would get. After the person's yes there, the Calendar tab does what a drop does (`useMoveDrops`), from its own
 row and with its own rights, questions about a series and about guests, and Undo; it moves nothing where the event
