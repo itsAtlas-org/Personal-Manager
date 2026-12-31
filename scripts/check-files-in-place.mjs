@@ -121,6 +121,7 @@ const ALLOWED_ROOT = new Set([
   "mod-template", // the starter folder a mod author copies (Mods spec 1.15, PR C3)
   "package-lock.json",
   "package.json",
+  "phone", // PM on Android, the trial app (branch phone-app); see its README
   "ruff.toml",
   "SECURITY.md",
   "scripts",

@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.itsatlas.pm.trial
+
+import android.os.Bundle
+import android.view.View
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    // Keep the page clear of the clock, the camera, the home bar and the keyboard.
+    val content = findViewById<View>(android.R.id.content)
+    content.setBackgroundColor(getColor(R.color.ground))
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+      val room =
+        insets.getInsets(
+          WindowInsetsCompat.Type.systemBars() or
+            WindowInsetsCompat.Type.displayCutout() or
+            WindowInsetsCompat.Type.ime()
+        )
+      view.setPadding(room.left, room.top, room.right, room.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+  }
+}

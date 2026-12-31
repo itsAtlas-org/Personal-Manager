@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "What the trial app's page may do",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

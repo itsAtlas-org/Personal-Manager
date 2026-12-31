@@ -1,0 +1,5 @@
+# Built output
+src-tauri/target
+src-tauri/gen/schemas
+*.apk
+*.keystore

@@ -1,0 +1,565 @@
+/* SPDX-FileCopyrightText: 2026 Bobby Yu
+   SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* PM's Daybook look, in its Ink colours. */
+:root {
+  color-scheme: light dark;
+  --bg: #fcfaf3;
+  --panel: #f5f0e4;
+  --surface: #f0ebdd;
+  --ink: #1a2541;
+  --ink2: #3e475d;
+  --ink3: #555c6f;
+  --border: #dadad8;
+  --rule: #e3e3df;
+  --accent: #26499b;
+  --accent-ink: #fff;
+  --accent-soft: #dfe3ea;
+  --due: #990f0a;
+  --quick: #265a1a;
+  --hot: #f9de55;
+  --hot-ink: #101624;
+  --c0: #dbe4f7;
+  --c1: #f8e3b8;
+  --c2: #d8ecd2;
+  --c3: #f6d9e6;
+  --bar: 60px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #2b251e;
+    --panel: #201b15;
+    --surface: #352f28;
+    --ink: #eee7d8;
+    --ink2: #cfc8ba;
+    --ink3: #b4ada0;
+    --border: #48423a;
+    --rule: #403a32;
+    --accent: #a0bef5;
+    --accent-ink: #2b251e;
+    --accent-soft: #3e3d41;
+    --due: #ffb7ac;
+    --quick: #9fdd91;
+    --hot: #f0cf4c;
+    --hot-ink: #14131a;
+    --c0: #38476a;
+    --c1: #5d4a1c;
+    --c2: #35502d;
+    --c3: #5c3549;
+  }
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    15px/1.4 Figtree,
+    system-ui,
+    sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+#tabs {
+  position: absolute;
+  inset: 0 0 var(--bar);
+}
+.tab {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 2px 12px 2px 16px;
+}
+.head h1 {
+  flex: 1;
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.chip {
+  min-height: 48px;
+  padding: 0 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--bar);
+  display: flex;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+#bar button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+}
+#bar button[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Calendar: one scroller both ways, so that Android moves it by itself. */
+.cal {
+  --gutter: 38px;
+  --top: 46px;
+  --h: 40px;
+  --day: 120px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: var(--gutter);
+  touch-action: pan-x pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  scrollbar-width: none;
+}
+.cal.upright {
+  scroll-snap-type: none;
+}
+.cal::-webkit-scrollbar {
+  display: none;
+}
+.days {
+  display: flex;
+  width: max-content;
+}
+.gutter {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  flex: none;
+  width: var(--gutter);
+  background: var(--bg);
+}
+.gutter .corner,
+.day h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--top);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.hours {
+  position: relative;
+  height: calc(24 * var(--h));
+}
+.gutter span {
+  position: absolute;
+  right: 5px;
+  transform: translateY(-50%);
+  color: var(--ink3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.day {
+  flex: none;
+  width: var(--day);
+  scroll-snap-align: start;
+  content-visibility: auto;
+  contain-intrinsic-size: var(--day) calc(var(--top) + 24 * var(--h));
+  border-left: 1px solid var(--rule);
+}
+.day h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink3);
+}
+.day h2 b {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.day.today h2 b {
+  min-width: 28px;
+  padding: 0 5px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  line-height: 28px;
+  text-align: center;
+}
+.day .hours {
+  background: repeating-linear-gradient(to bottom, var(--rule) 0 1px, transparent 1px var(--h));
+}
+.ev {
+  position: absolute;
+  left: 1px;
+  right: 2px;
+  top: calc(var(--at) * var(--h) + 1px);
+  height: max(12px, calc(var(--long) * var(--h) - 2px));
+  overflow: hidden;
+  padding: 1px 4px 0;
+  border-radius: 5px;
+  background: var(--c);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ev small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+}
+.ev.half {
+  right: 50%;
+}
+.ev.half2 {
+  left: 50%;
+}
+.ev.moving,
+.ev.new {
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 25%);
+}
+.now {
+  z-index: 1;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--at) * var(--h));
+  height: 2px;
+  background: var(--due);
+  pointer-events: none;
+}
+
+/* Mail */
+.piece {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3600px;
+}
+.row {
+  position: relative;
+  height: 72px;
+  overflow: hidden;
+  touch-action: pan-y;
+  border-bottom: 1px solid var(--rule);
+  transition: height 0.18s;
+}
+.row.gone {
+  height: 0;
+  border: 0;
+}
+.row .under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  color: #fff;
+  background: #2c6a3b;
+}
+.row .under.left {
+  justify-content: flex-end;
+  background: #7a4a00;
+}
+.row .face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 100%;
+  grid-template: "who when" 20px "what what" 20px "text text" 18px / 1fr auto;
+  align-content: center;
+  padding: 0 16px 0 24px;
+  background: var(--bg);
+  text-align: left;
+}
+.row .face > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row .who {
+  grid-area: who;
+}
+.row .when {
+  grid-area: when;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.row .what {
+  grid-area: what;
+  font-size: 14px;
+}
+.row .text {
+  grid-area: text;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.row.new .who,
+.row.new .what {
+  font-weight: 700;
+}
+.row.new .face::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 18px;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+/* Layers */
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+.layer.page {
+  background: var(--bg);
+  transform: translateX(100%);
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.layer.page.on {
+  transform: none;
+}
+.layer .shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: rgb(0 0 0 / 0%);
+  transition: background 0.24s;
+}
+.layer.on .shade {
+  background: rgb(0 0 0 / 32%);
+}
+.sheet .box {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 18px 16px 16px;
+  border-radius: 18px 18px 0 0;
+  background: var(--bg);
+  transform: translateY(100%);
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sheet.on .box {
+  transform: none;
+}
+.read {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.read .body {
+  padding: 4px 16px 24px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.read h2 {
+  margin: 4px 0 6px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+}
+
+/* Forms, notes and the trial */
+.pad {
+  padding: 4px 16px 24px;
+}
+.pad > section {
+  padding: 14px 0 18px;
+  border-top: 1px solid var(--border);
+}
+.pad > section:first-child {
+  border-top: 0;
+}
+.pad h2 {
+  margin-bottom: 4px;
+  font-size: 17px;
+}
+.dim {
+  color: var(--ink3);
+  font-size: 14px;
+}
+.field {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ink3);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 16px;
+}
+textarea.field {
+  resize: none;
+}
+.press {
+  min-height: 48px;
+  margin-top: 10px;
+  padding: 0 18px;
+  border: 1px solid var(--ink3);
+  border-radius: 12px;
+  font-weight: 600;
+}
+.press.main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  margin: 8px 0 0;
+}
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ask {
+  padding: 8px 0;
+}
+.choice {
+  display: flex;
+  margin-top: 4px;
+  border: 1px solid var(--ink3);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.choice button {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.choice button + button {
+  border-left: 1px solid var(--border);
+}
+.choice button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.hear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 10px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.hear.on {
+  background: var(--due);
+  color: var(--bg);
+}
+.card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#toast {
+  position: absolute;
+  inset: auto 12px calc(var(--bar) + 10px);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 6px 0 16px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--bg);
+  opacity: 0;
+  transform: translateY(12px);
+  transition: 0.18s;
+  pointer-events: none;
+}
+#toast.on {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+#toast span {
+  flex: 1;
+  padding: 8px 0;
+}
+#toast button {
+  min-height: 48px;
+  padding: 0 12px;
+  font-weight: 700;
+}

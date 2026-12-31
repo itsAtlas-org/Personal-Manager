@@ -1,0 +1,36 @@
+[package]
+name = "pm-phone"
+version = "0.1.0"
+description = "PM on Android: the one-week trial app"
+authors = ["Bobby Yu"]
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+# A workspace of its own: the desktop app's build never reads this folder.
+[workspace]
+
+[lib]
+name = "pm_phone_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", default-features = false, features = ["wry"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The open mail connection, with the same parts as PM's own mail client (src-tauri/src/mail/imap).
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "net", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+mail-parser = { version = "1.1", features = ["full_encoding"] }
+zeroize = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
