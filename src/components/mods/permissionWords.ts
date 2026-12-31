@@ -90,6 +90,7 @@ const WORDS: Record<string, string> = {
   "people.relations": say(
     "Read the names and labels in your address book, and who is related to whom",
   ),
+  "pictures.save": say("Save pictures it draws, where you say"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -124,6 +125,9 @@ const NOTES: Record<string, string> = {
   ),
   "people.relations": say(
     "It can't read phone numbers, emails, addresses or notes, and it has no internet access: PM refuses that to any mod that asks for this.",
+  ),
+  "pictures.save": say(
+    "Your system asks you each time where the picture goes, and nothing is saved if you close its window. The mod learns only whether it was saved.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

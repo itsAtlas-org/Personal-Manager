@@ -106,6 +106,15 @@ export async function openDocument(key: string): Promise<void> {
   await call("ui.openPickedDocument", { key });
 }
 
+/** Have the person say where this picture goes, in their system's own window. False when they closed it. */
+export async function savePicture(name: string, png: string): Promise<boolean> {
+  const reply = await call("ui.savePicture", { name, png });
+  if (!isRecord(reply) || typeof reply.saved !== "boolean") {
+    throw new PmAnswerError("ui.savePicture");
+  }
+  return reply.saved;
+}
+
 /** Put these dates on PM's Calendar, in place of the ones sent before. */
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });

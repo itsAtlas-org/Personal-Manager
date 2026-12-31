@@ -557,7 +557,7 @@ pub fn add_files(conn: &Connection, id: i64, new: &[Along], own: bool) -> Result
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 id,
-                super::files::plain_name(&file.name),
+                crate::pathguard::plain_file_name(&file.name),
                 file.bytes.len() as i64,
                 own,
                 sum(&file.bytes),

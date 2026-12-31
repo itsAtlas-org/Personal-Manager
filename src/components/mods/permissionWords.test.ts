@@ -76,6 +76,7 @@ describe("permissionWords", () => {
       "bookings.pick",
       "documents.pick",
       "people.relations",
+      "pictures.save",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });

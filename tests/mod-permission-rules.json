@@ -9,7 +9,8 @@
     "map.layers",
     "bookings.pick",
     "documents.pick",
-    "people.relations"
+    "people.relations",
+    "pictures.save"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "besidePeopleRelations": ["storage", "ui.tab"],
@@ -84,6 +85,16 @@
       "permissions": ["people.relations"],
       "contributions": ["focus.panel"],
       "says": "a mod that asks for \"people.relations\" may not have a focus.panel"
+    },
+    {
+      "tier": "second",
+      "permissions": ["storage", "pictures.save"],
+      "says": "only an Atlas mod may ask for \"pictures.save\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.places", "pictures.save"],
+      "says": "a mod that asks for \"people.places\" may not ask for \"pictures.save\" too"
     },
     {
       "tier": "second",

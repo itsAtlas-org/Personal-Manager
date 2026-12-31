@@ -188,6 +188,15 @@ export function readDocumentsWanted(args: unknown): DocumentsWanted {
   return { sure: words(a.sure), words: words(a.words) };
 }
 
+/** The backend's `ui.savePicture` arguments, read as untrusted: a file's name, and the picture as base64. */
+export function readPicture(args: unknown): { name: string; png: string } {
+  const { name, png } = (args ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || typeof png !== "string") {
+    throw new Error("ui.savePicture: not a picture");
+  }
+  return { name, png };
+}
+
 /** The backend's `ui.openTaskEditor` arguments, read as untrusted. */
 export function readTaskEditorRequest(args: unknown): TaskEditorRequest {
   const a = (args ?? {}) as Record<string, unknown>;

@@ -174,29 +174,6 @@ fn a_file_is_what_it_was_before_it_was_a_mail() {
 }
 
 #[test]
-fn a_name_from_a_stranger_is_only_a_name() {
-    for (name, is) in [
-        ("Pier 4 caf\u{e9}.pdf", "Pier 4 caf\u{e9}.pdf"),
-        ("../../.ssh/config", "_.._.ssh_config"),
-        ("C:\\Windows\\a.exe", "C__Windows_a.exe"),
-        ("file.txt:hidden", "file.txt_hidden"),
-        (".bashrc", "bashrc"),
-        ("..", "File"),
-        ("", "File"),
-        ("a\nb.txt", "a_b.txt"),
-        ("report.pdf. . ", "report.pdf"),
-        ("con", "_con"),
-        ("COM1.txt", "_COM1.txt"),
-        ("aux.tar.gz", "_aux.tar.gz"),
-        ("command.txt", "command.txt"),
-    ] {
-        assert_eq!(plain_name(name), is, "{name}");
-    }
-    let long = plain_name(&format!("{}.pdf", "\u{6771}".repeat(300)));
-    assert!(long.len() <= 200 && long.ends_with(".pdf"));
-}
-
-#[test]
 fn a_saved_file_is_the_whole_file() {
     let dir = tempfile::tempdir().unwrap();
     let to = dir.path().join("plan.pdf");

@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AMERICAN, BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
 import { connectPm } from "../lib/pm";
-import { at, flight, memoryPm, stay, trip } from "../testing";
+import { at, flight, memoryPm, refuse, stay, trip } from "../testing";
 import { createTravelStore } from "../trips/store";
 import type { TravelStore, Trip } from "../trips/types";
 import { TravelView } from "./TravelView";
@@ -233,4 +233,61 @@ it("puts a document with a trip, opens it and takes it off again", async () => {
   expect(pm.of("ui.openPickedDocument").map((c) => c.args)).toEqual([{ key: "0f".repeat(16) }]);
   press("Remove Boarding pass from the trip");
   expect(screen.queryByRole("list", { name: "Documents of Lisbon" })).toBeNull();
+});
+
+describe("the share of the world and the picture of the year", () => {
+  const { getContext, toDataURL } = HTMLCanvasElement.prototype;
+  const drawn: string[] = [];
+
+  beforeEach(() => {
+    drawn.length = 0;
+    vi.stubGlobal("Path2D", class {});
+    const pen = new Proxy({} as Record<string, unknown>, {
+      get: (on, name: string) => {
+        if (name === "measureText") return (text: string) => ({ width: text.length * 10 });
+        if (name === "fillText") return (text: string) => void drawn.push(text);
+        return on[name] ?? (() => undefined);
+      },
+    });
+    HTMLCanvasElement.prototype.getContext = (() => pen) as never;
+    HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.assign(HTMLCanvasElement.prototype, { getContext, toDataURL });
+  });
+
+  it("says how much of the world it was, and the countries by continent", async () => {
+    await show([past]);
+    expect(number("Of the world")).toBe("1%");
+    expect(number("Europe, 1 of 44")).toBe("Portugal");
+  });
+
+  it("draws the chosen year and saves it where the person says", async () => {
+    const pm = await show([past]);
+    press("Make a picture");
+    const picture = screen.getByRole("img", { name: /^Where I've been in 2026: / });
+    expect(picture.getAttribute("aria-label")).toContain("Countries 1");
+    expect(drawn).toEqual(
+      expect.arrayContaining(["Where I've been in 2026", "Of the world", "1%", "Portugal"]),
+    );
+    await act(async () => press("Save the picture"));
+    expect(pm.of("ui.savePicture").map((c) => c.args)).toEqual([
+      { name: "Where I've been in 2026", png: "AAAA" },
+    ]);
+    expect(screen.getByRole("status").textContent).toBe("The picture is saved.");
+  });
+
+  it("says nothing was saved when the person closed the window, and why when it couldn't be", async () => {
+    const pm = await show([past]);
+    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "all" } });
+    press("Make a picture");
+    expect(screen.getByRole("img", { name: /^Where I've been: / })).toBeTruthy();
+    pm.answer("ui.savePicture", { saved: false });
+    await act(async () => press("Save the picture"));
+    expect(screen.queryByRole("status")).toBeNull();
+    pm.answer("ui.savePicture", refuse("MOD-9001", "PM couldn't write the file there."));
+    await act(async () => press("Save the picture"));
+    expect(screen.getByText("PM couldn't write the file there.")).toBeTruthy();
+  });
 });
