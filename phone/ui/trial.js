@@ -106,7 +106,13 @@ export function trial(tab) {
       return;
     }
     const known = Boolean(now.account);
-    $("[data-state]", tab).textContent = known ? `${now.account}: ${now.state}` : "No account yet.";
+    $("[data-state]", tab).textContent = known
+      ? `${now.account}: ${now.state}`
+      : now.mode === "battery"
+        ? "No account yet. Battery only is running."
+        : now.state === "off"
+          ? "No account yet."
+          : `No account yet. ${now.state}`;
     $("[data-account]", tab).hidden = known;
     $("[data-forget]", tab).hidden = !known;
     $("[data-battery]", tab).hidden = now.unlimited;
