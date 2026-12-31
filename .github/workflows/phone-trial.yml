@@ -40,5 +40,9 @@ jobs:
         run: |
           npm ci
           npx tauri android build --apk --target x86_64 --ci > ../build.log 2>&1 || { grep -E "error|FAILED|wrong|> " ../build.log | head -20 | sed 's/^/::error::/'; exit 1; }
-      - name: Try it on a phone
+      - name: Start a phone
+        timeout-minutes: 10
+        run: bash phone/try/on-a-phone.sh start
+      - name: Go through the app
+        timeout-minutes: 15
         run: bash phone/try/on-a-phone.sh

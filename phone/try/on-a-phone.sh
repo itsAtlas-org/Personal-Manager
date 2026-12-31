@@ -13,23 +13,32 @@ tell() { echo "::notice title=$1::$(head -c 60000 | sed 's/%/%25/g' | awk '{prin
 fail() { echo "::error title=$1::$2"; bad=1; }
 bad=0
 
+if [ "${1:-}" = start ]; then
 keytool -genkeypair -keystore /tmp/k -alias k -keyalg EC -validity 2 -dname CN=k -storepass throwaway >/dev/null 2>&1
 apk=$(find phone/src-tauri/gen/android/app/build/outputs/apk -name '*unsigned.apk')
 "$tools/zipalign" -f -P 16 4 "$apk" /tmp/a.apk && "$tools/apksigner" sign --ks /tmp/k --ks-pass pass:throwaway --out /tmp/app.apk /tmp/a.apk
 
 echo no | avdmanager create avd -n pm -k "system-images;android-36;google_apis;x86_64" --force >/dev/null
 printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> ~/.android/avd/pm.avd/config.ini
-emulator -avd pm -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-metrics > emu.log 2>&1 &
-timeout 600 adb wait-for-device
-for _ in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+ls -l /dev/kvm
+adb start-server
+setsid nohup emulator -avd pm -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-metrics > emu.log 2>&1 < /dev/null &
+timeout 200 adb wait-for-device || { tail -15 emu.log | tell "phone didn't start"; exit 1; }
+for _ in $(seq 1 120); do [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
 sleep 15
-adb install -r /tmp/app.apk | tail -1
+adb shell getprop sys.boot_completed | tell "started"
+timeout 200 adb install -r /tmp/app.apk | tail -1 | tell "install"
+exit 0
+fi
+
+# Nothing here may wait for ever.
+adb() { timeout 40 "$ANDROID_HOME/platform-tools/adb" "$@" < /dev/null; }
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 adb shell pm grant $app android.permission.RECORD_AUDIO
 adb logcat -c
 
 words() { # what is on the screen, from Android's own reading of it
-  for _ in 1 2 3 4 5; do
+  for _ in 1 2 3; do
     adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1 && break
     sleep 2
   done
@@ -112,4 +121,5 @@ words; grep -oE ' (text|content-desc)="[^"]+"' w.xml | cut -d'"' -f2 | tell "tri
 adb logcat -d | grep -E "FATAL|AndroidRuntime: |Fatal signal|ANR in $app|UnsatisfiedLink|chromium: .*(Uncaught|CONSOLE)|Tauri" | tail -30 | tell "log"
 adb logcat -d | grep -qE "FATAL EXCEPTION|Fatal signal|ANR in $app" && fail "log" "something stopped; see the note"
 adb shell pidof $app >/dev/null || fail "app" "the app isn't running at the end"
+adb emu kill
 exit $bad
