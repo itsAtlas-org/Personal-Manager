@@ -12,6 +12,7 @@ const NOW: i64 = 1_800_000_000;
 const PLAIN: report::With = report::With {
     full: false,
     actions: false,
+    asked: false,
 };
 const FULL: report::With = report::With {
     full: true,
@@ -296,4 +297,88 @@ fn what_a_person_does_needs_their_yes() {
     note(Kind::Did, "test_after_the_yes", "", "", "", 0);
     ACTIONS.store(false, Ordering::Relaxed);
     assert!(there("test_after_the_yes"));
+}
+
+/// The assistant's log: a line and what came of it, for the installation it was typed on.
+#[test]
+fn a_line_to_the_assistant_keeps_what_came_of_it() {
+    use super::asked::{self, Step};
+    let (_dir, conn) = open();
+    let line = "move the dentist to  Friday 3pm";
+    asked::begin(&conn, HERE, line, "3.0.0", NOW).unwrap();
+    asked::begin(&conn, "another", line, "3.0.0", NOW).unwrap();
+    let add = |line: &str, what, said: &str| {
+        asked::add(&conn, HERE, line, what, said, NOW + 5).unwrap();
+    };
+    add(line, Step::Reply, "{\"time\":\"03:00\"}");
+    // As the assistant's list keeps a line: its spaces folded.
+    add("move the dentist to Friday 3pm", Step::No, "");
+    add("a line nobody typed", Step::Yes, "");
+
+    let lines = asked::lines(&conn, HERE, 0, 10).unwrap();
+    assert_eq!(lines.len(), 1);
+    let steps: Vec<_> = lines[0].steps.iter().map(|s| (s.label, &*s.said)).collect();
+    assert_eq!(
+        steps,
+        [
+            ("The model wrote", "{\"time\":\"03:00\"}"),
+            ("You said no", "")
+        ]
+    );
+    assert!(lines[0].text.contains("You typed: move the dentist"));
+
+    // The same line again is another entry, and what comes next is its own.
+    asked::begin(&conn, HERE, line, "3.0.0", NOW + 60).unwrap();
+    add(line, Step::Yes, "");
+    let lines = asked::lines(&conn, HERE, 0, 10).unwrap();
+    assert_eq!((lines[0].steps.len(), lines[1].steps.len()), (1, 2));
+
+    asked::forget(&conn, HERE, Some(lines[0].id)).unwrap();
+    assert_eq!(asked::count(&conn, HERE).unwrap(), 1);
+    asked::forget(&conn, HERE, None).unwrap();
+    assert_eq!(asked::count(&conn, HERE).unwrap(), 0);
+    assert_eq!(asked::count(&conn, "another").unwrap(), 1);
+    assert_eq!(count(&conn, "record_asked_steps"), 0);
+}
+
+#[test]
+fn the_assistants_log_lets_old_lines_go() {
+    use super::asked;
+    let (_dir, conn) = open();
+    asked::begin(&conn, HERE, "old", "3.0.0", NOW - 91 * DAY).unwrap();
+    asked::begin(&conn, HERE, "new", "3.0.0", NOW).unwrap();
+    asked::tidy(&conn, NOW).unwrap();
+    let lines = asked::lines(&conn, HERE, 0, 10).unwrap();
+    assert_eq!(lines.iter().map(|l| &*l.line).collect::<Vec<_>>(), ["new"]);
+}
+
+/// What was typed to the assistant is in a report only when the person ticks that.
+#[test]
+fn a_report_has_the_assistants_log_only_when_asked_to() {
+    use super::asked::{self, Step};
+    let (_dir, conn) = open();
+    put(&conn, &run(NOW - 100), &[]);
+    asked::begin(&conn, HERE, "call Ada", "3.0.0", NOW - 50).unwrap();
+    asked::add(&conn, HERE, "call Ada", Step::Suggested, "a task", NOW - 40).unwrap();
+    let text = |with| report::text(&conn, HERE, 7, with, NOW).unwrap();
+    for with in [PLAIN, FULL] {
+        assert!(!text(with).contains("Ada"));
+    }
+    let text = text(report::With {
+        asked: true,
+        ..PLAIN
+    });
+    assert!(text.contains("WHAT YOU ASKED THE ASSISTANT (the newest first): 1"));
+    assert!(text.contains("You typed: call Ada"));
+    assert!(text.contains("PM suggested: a task"));
+}
+
+/// The page tells only of presses. What PM and the model said is Rust's to write down.
+#[test]
+fn the_page_can_only_log_what_the_person_pressed() {
+    use super::asked::Step;
+    assert_eq!(Step::from_page("no"), Some(Step::No));
+    for word in ["reply", "answered", "suggested", "saved", "anything"] {
+        assert_eq!(Step::from_page(word), None, "{word}");
+    }
 }

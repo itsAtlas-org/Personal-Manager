@@ -405,7 +405,7 @@ mod tests {
         // The live table's experimental surfaces, in its order: PR B's four calls and `ai.kept`, PR C3's two calls,
         // the map's three and its people's three, the pick from the calendar, the four of a list kept in one,
         // the three of spoken words, then PR C3's event, the map's, the people's two, the panel on Focus,
-        // what was picked, the list's and the two of spoken words.
+        // what was picked, the list's, the two of spoken words and the relations' one.
         assert_eq!(
             info.api.experimental,
             [
@@ -436,6 +436,8 @@ mod tests {
                 "ui.pickBookings",
                 "ui.pickDocuments",
                 "ui.openPickedDocument",
+                "people.relations",
+                "ui.openContact",
                 "ui.savePicture",
                 "calendar.synced",
                 "map.changed",
@@ -447,7 +449,8 @@ mod tests {
                 "voice.heard",
                 "voice.changed",
                 "bookings.picked",
-                "documents.picked"
+                "documents.picked",
+                "people.relationsChanged"
             ]
         );
         let l = &info.limits;

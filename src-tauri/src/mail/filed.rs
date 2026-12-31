@@ -34,14 +34,15 @@ const LOOKED_THROUGH: usize = 2000;
 /// with what was sent.
 const CAN_HOLD: &str = "('other', 'archive')";
 
-/// Whether PM can file mail of this account: where [`filing`](super::filing) knows how to move it, and
-/// for Gmail only once the person turned that on. The one place that says so. Elsewhere PM expects no
+/// Whether PM can file mail of this account: where [`filing`](super::filing) knows how to move it, for
+/// Gmail only once the person turned that on, and at a server they named only where that can move a mail in
+/// one step. The one place that says so. Elsewhere PM expects no
 /// folder and refuses a press.
 pub fn can_file(account: &Account) -> bool {
     match account.provider {
         Provider::Icloud => true,
-        Provider::Gmail => account.sign_in.files,
-        Provider::Outlook | Provider::Server => false,
+        Provider::Gmail | Provider::Server => account.sign_in.files,
+        Provider::Outlook => false,
     }
 }
 
@@ -424,6 +425,15 @@ pub fn settle(
         let uid = new_uid.get(&item.uid).copied();
         match item.undoes {
             Some(filing) => {
+                // Back where an earlier press had put it, it has a new number, which undoing that one needs.
+                tx.execute(
+                    "UPDATE mail_filings SET uid = ?2 \
+                      WHERE undone = 0 AND remote_id IS NULL AND EXISTS ( \
+                            SELECT 1 FROM mail_filings f WHERE f.id = ?1 AND f.id <> mail_filings.id \
+                               AND f.from_folder_id = mail_filings.folder_id \
+                               AND f.from_uid = mail_filings.uid)",
+                    params![filing, uid],
+                )?;
                 // Kept, so a sync that began before can't bring the mail back there, and never learned from.
                 tx.execute(
                     "UPDATE mail_filings SET undone = 1, from_folder_id = ?2, from_uid = ?3 WHERE id = ?1",

@@ -24,6 +24,9 @@
     "Scaron",
     "address article aside blockquote br caption dd details div dl dt fieldset figcaption figur"
   ],
+  "mods/atlas.people-map/src/frame/boot.tsx": [
+    "People Map runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
   "mods/atlas.pinboard/src/components/PinboardView.tsx": ["{}deleted"],
   "mods/atlas.pinboard/src/frame/boot.tsx": [
     "The Pinboard runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
@@ -125,6 +128,7 @@
     "resize takes a number of pixels",
     "resize takes a finite number of pixels"
   ],
+  "src/kit/relationData.ts": ["PM's answer to people.relations wasn't in the shape it promises"],
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
   ],

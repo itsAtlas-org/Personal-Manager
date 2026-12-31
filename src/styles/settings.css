@@ -92,6 +92,31 @@
   color: var(--ink);
 }
 
+/* Daybook's rounded page corner (looks.css), drawn over the pane instead of cut from it. The pane scrolls, and
+ * everything in it with a layer of its own (the look cards) was cut to the round corner again for every
+ * frame. */
+:root[data-system="daybook"] .pm-set {
+  border-top-left-radius: 0;
+}
+:root[data-system="daybook"] .pm-set-pane {
+  position: relative;
+}
+:root[data-system="daybook"] .pm-set-pane::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: var(--radius-page);
+  height: var(--radius-page);
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--radius-page) - 0.5px),
+    var(--panel) calc(var(--radius-page) + 0.5px)
+  );
+  pointer-events: none;
+}
+
 /* One row of the list. */
 .pm-set-item {
   display: flex;

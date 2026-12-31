@@ -4,7 +4,7 @@
 //! The report a person makes from PM's own record, to read and then hand to whoever fixes PM. Plain text, so
 //! that what they read is what they hand over. Without `full` it is made of fixed texts, places in PM's code,
 //! times and counts alone, and an error's own words are not even read into it. What the person did is in it only
-//! with `actions`.
+//! with `actions`, and what they asked the assistant only with `asked`.
 
 use std::fmt::Write;
 
@@ -12,7 +12,7 @@ use chrono::{Local, TimeZone};
 use rusqlite::Connection;
 
 use super::store::{self, Group};
-use super::Kind;
+use super::{asked, Kind};
 use crate::error::Result;
 
 /// The most lines of each part, and how much of each run that was cut off.
@@ -20,8 +20,9 @@ const LINES_MOST: usize = 60;
 const RUNS_MOST: usize = 30;
 const BEFORE_A_STOP: i64 = 15;
 const STOPS_MOST: usize = 5;
+const ASKED_MOST: usize = 200;
 
-fn day(at: i64) -> String {
+pub(super) fn day(at: i64) -> String {
     stamp(at, "%d-%m-%Y")
 }
 
@@ -29,7 +30,7 @@ fn time(at: i64) -> String {
     stamp(at, "%d-%m %H:%M")
 }
 
-fn stamp(at: i64, how: &str) -> String {
+pub(super) fn stamp(at: i64, how: &str) -> String {
     Local
         .timestamp_opt(at, 0)
         .single()
@@ -50,7 +51,7 @@ fn spent(ms: i64) -> String {
 }
 
 /// On one line, whatever the error said.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -61,6 +62,8 @@ pub(crate) struct With {
     pub full: bool,
     /// What the person did in PM.
     pub actions: bool,
+    /// What the person asked the assistant, in their words, and all that came of it.
+    pub asked: bool,
 }
 
 /// The days up to `now`, as text.
@@ -68,7 +71,11 @@ pub(crate) fn text(
     conn: &Connection,
     install: &str,
     days: i64,
-    With { full, actions }: With,
+    With {
+        full,
+        actions,
+        asked,
+    }: With,
     now: i64,
 ) -> Result<String> {
     let from = now - days * 86_400;
@@ -94,6 +101,13 @@ pub(crate) fn text(
             "It leaves out the text of errors, since that can name your files, projects and accounts."
         }
     );
+
+    if asked {
+        let _ = writeln!(
+            o,
+            "WITH what you typed to the assistant and what it said, in full.\n"
+        );
+    }
 
     let cut = runs.iter().filter(|r| r.ending == "cut").count();
     let _ = writeln!(
@@ -177,6 +191,20 @@ pub(crate) fn text(
         for (kind, group) in &last {
             let _ = writeln!(o, "  {kind}: {}", said(kind, group, full));
         }
+    }
+
+    if asked {
+        let mut lines = asked::lines(conn, install, from, i64::MAX)?;
+        let there = lines.len();
+        lines.truncate(ASKED_MOST);
+        let _ = writeln!(
+            o,
+            "\nWHAT YOU ASKED THE ASSISTANT (the newest first): {there}"
+        );
+        for line in &lines {
+            let _ = writeln!(o, "\n{}", line.text);
+        }
+        more(o, there, ASKED_MOST);
     }
     Ok(out)
 }

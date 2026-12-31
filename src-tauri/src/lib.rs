@@ -278,6 +278,8 @@ mod versions;
 mod web_decide;
 mod web_picture;
 mod websearch;
+#[cfg(target_os = "linux")]
+mod window_ground;
 mod windows_zones;
 mod wipe;
 mod wire_mark;
@@ -3078,6 +3080,8 @@ pub fn run() {
             commands::find_mail_server,
             commands::link_server_mail,
             commands::unlink_server_mail,
+            commands::find_sending_server,
+            commands::let_server_send,
             commands::list_mail,
             commands::open_mail,
             commands::mail_page,
@@ -3478,6 +3482,10 @@ pub fn run() {
             commands::set_own_record,
             commands::set_own_record_actions,
             commands::own_record_report,
+            commands::asked_log,
+            commands::set_asked_log,
+            commands::forget_asked,
+            commands::note_asked,
             commands::save_own_record_report,
             commands::delete_own_record,
             commands::decide_assistant_changes,

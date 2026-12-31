@@ -24,6 +24,75 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.408.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The World Map shows the places you saved in Google Maps, from an export you bring in. Update it in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.407.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel says how much of the world you have seen, and draws a picture of your year to keep or send. Update it in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.406.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Travel brings in your past flights from OpenFlights or myFlightradar24. Update it in the Mods tab.",
+    ],
+  },
+  {
+    version: "3.405.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "People Map, a new mod: who knows whom in your contacts, with people as dots, relations as lines and labels as colours.",
+    ],
+  },
+  {
+    version: "3.404.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Skylight's sky no longer shows bands in dark mode."],
+  },
+  {
+    version: "3.403.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "On Linux PM does much less work for each frame, so moving about is smoother, most of all in Settings.",
+      "The soft light that follows the pointer can be switched off: Settings › Look, Corners and motion, Pointer light.",
+    ],
+  },
+  {
+    version: "3.402.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Connected apps such as Claude Code can read PM's own report, if you tick it: Settings, Connected apps, PM's report.",
+    ],
+  },
+  {
+    version: "3.401.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Mail at other providers: move mail to folders and send from those mailboxes too. Turn on sending where you write the mail.",
+    ],
+  },
+  {
+    version: "3.400.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Developer tab: a log of what you ask the assistant, off until you turn it on, and the debugging log's switches beside it.",
+    ],
+  },
+  {
+    version: "3.399.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "An event asked for in Focus keeps the end you typed, and a time zone you name, like Buenos Aires time, counts.",
+    ],
+  },
+  {
     version: "3.398.0-alpha",
     date: "2026-12-31",
     highlights: [

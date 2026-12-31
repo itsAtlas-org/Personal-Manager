@@ -45,10 +45,13 @@ const m = vi.hoisted(() => ({
   decide: vi.fn(),
   endLookup: vi.fn(),
   again: vi.fn(),
+  /** What the assistant's log hears of the person's presses. */
+  note: vi.fn(),
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,
   resolveFlag: m.resolveFlag,
+  noteAsked: m.note,
   addPreference: vi.fn(async () => {}),
   getPref: async () => null,
   setPref: async () => {},
@@ -329,7 +332,13 @@ describe("the Focus box", () => {
         end: "2031-01-02T16:00:00",
         all_day: false,
       }) as CalendarEvent;
-    const at = { day: "2031-01-03", start: "10:00", end: null };
+    const at = {
+      day: "2031-01-03",
+      start: "10:00",
+      end: null,
+      zone: null,
+      zone_unread: false,
+    };
     const move = (...events: CalendarEvent[]): FocusOrdered => ({
       result: "move_event",
       events,
@@ -365,6 +374,7 @@ describe("the Focus box", () => {
       await act(async () => void fireEvent.click(screen.getByRole("button", { name: "No" })));
       expect(screen.queryByText("Garden meeting")).toBeNull();
       expect(onCalendar).not.toHaveBeenCalled();
+      expect(m.note).toHaveBeenLastCalledWith("move the meeting", "no", undefined);
     });
 
     it("opens a new event in the Calendar, and saves nothing itself", async () => {
@@ -379,6 +389,30 @@ describe("the Focus box", () => {
         at,
         said: "add an event lunch",
       });
+      expect(m.note).toHaveBeenLastCalledWith(
+        "add an event lunch",
+        "yes",
+        `"Lunch" ${JSON.stringify(at)}`,
+      );
+    });
+
+    it("shows a time on another clock with its place, and when that is here", async () => {
+      // Kathmandu is a quarter of an hour off every other clock.
+      const there = { ...at, end: "10:30", zone: "Asia/Kathmandu" };
+      m.ordered = { result: "new_event", title: "Call", at: there };
+      show();
+      await type("add an event call", change("add an event call"));
+      await screen.findByRole("button", { name: "Open in Calendar" });
+      const said = screen.getByText(/^New event/).textContent;
+      expect(said).toMatch(/03-01-2031 .*10:00.10:30 in Kathmandu\. For you that is .*:[14]5/);
+      expect(said).not.toMatch(/can't tell/);
+    });
+
+    it("says so when it can't tell which time zone was meant", async () => {
+      m.ordered = { result: "new_event", title: "Call", at: { ...at, zone_unread: true } };
+      show();
+      await type("add an event call", change("add an event call"));
+      expect(await screen.findByText(/can't tell which time zone you mean/)).toBeTruthy();
     });
 
     it("sends the small window's person to PM's own", async () => {

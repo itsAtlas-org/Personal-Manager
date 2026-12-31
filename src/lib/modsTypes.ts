@@ -939,7 +939,9 @@ export type McpScope =
   | "assistant.ask"
   | "assistant.suggest"
   | "tasks.write"
-  | "milestones.write";
+  | "milestones.write"
+  | "record.read"
+  | "record.words";
 
 /** One connected app as `mcpState` lists it. `paired` is false for a row this device holds no
  *  pairing for (made on another computer sharing the vault, or whose pairing was lost): it cannot

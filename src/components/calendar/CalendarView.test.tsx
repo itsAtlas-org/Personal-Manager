@@ -4545,7 +4545,7 @@ describe("Add an event, asked for from the palette", () => {
 });
 
 describe("An event the Focus box asks for (#1447)", () => {
-  const at = { day: today, start: "10:00", end: null };
+  const at = { day: today, start: "10:00", end: null, zone: null, zone_unread: false };
   const said = "move standup to ten";
   const movable = row({ can_retime: true });
   const asks = (ask: EventAsk) => ({ asked: { ask, nonce: 1 } });
@@ -4635,6 +4635,16 @@ describe("An event the Focus box asks for (#1447)", () => {
     expect(within(editor).getByLabelText<HTMLSelectElement>("Start time").value).toBe("10:00");
     expect(within(editor).getByLabelText<HTMLSelectElement>("End time").value).toBe("11:30");
     expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("opens it at the times that were typed, in the time zone the line names", async () => {
+    const zone = "America/Argentina/Buenos_Aires";
+    const there = { ...at, day: "2031-01-03", start: "14:30", end: "15:00", zone };
+    await mount({ add: { title: "Call", at: there, nonce: 1 } });
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByLabelText<HTMLSelectElement>("Start time").value).toBe("14:30");
+    expect(within(editor).getByLabelText<HTMLSelectElement>("End time").value).toBe("15:00");
+    expect(within(editor).getByText(`Times in ${zone}`)).toBeTruthy();
   });
 });
 

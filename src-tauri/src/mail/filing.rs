@@ -37,6 +37,9 @@ const STILL_THERE: Duration = Duration::from_secs(5);
 /// The longest name a folder can be given here.
 const LONGEST_NAME: usize = 80;
 
+const NOT_A_NAME_HERE: MailError =
+    MailError::Failed("PM can't put mail in a folder with this name. Choose another one.");
+
 type Step<T> = std::result::Result<T, MailError>;
 
 /// A signed-in connection between two presses.
@@ -80,7 +83,7 @@ pub(super) async fn move_group<S: Store, W: Wire>(
     // In another life of the folder the numbers are other mails'.
     if Some(client.select(&group.from.path).await?) != group.from.validity {
         return Err(MailError::Failed(
-            "iCloud renumbered this folder, so PM is reading it again. Try again in a minute.",
+            "The mail server renumbered this folder, so PM is reading it again. Try again in a minute.",
         ));
     }
     for items in group.items.chunks(MOVE_AT_ONCE) {
@@ -223,17 +226,22 @@ pub(super) async fn make<S: Store, W: Wire>(
     source_id: &str,
     name: &str,
 ) -> Step<i64> {
-    let path = parse::folder_path(name);
+    let elsewhere = source_id.starts_with(store::SERVER_ID_PREFIX);
+    let path = match elsewhere {
+        true => store::path_for(&client.folders().await?, name).ok_or(NOT_A_NAME_HERE)?,
+        false => parse::folder_path(name),
+    };
     client.make_folder(&path).await?;
+    if elsewhere {
+        client.show_folder(&path).await?;
+    }
     let listed = client.folders().await?;
     store
         .with(|c| {
             store::put_folders(c, source_id, &listed)?;
             filed::folder_at(c, source_id, &path)
         })?
-        .ok_or(MailError::Failed(
-            "PM can't put mail in a folder with this name. Choose another one.",
-        ))
+        .ok_or(NOT_A_NAME_HERE)
 }
 
 // --- in the app -----------------------------------------------------------------------------------------

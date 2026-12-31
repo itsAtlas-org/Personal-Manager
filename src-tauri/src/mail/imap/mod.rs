@@ -4,8 +4,9 @@
 //! PM's own IMAP client: just enough of the protocol to read a mailbox and to move a mail to another of
 //! its folders.
 //!
-//! **What it can change.** Everything PM can say is a [`Command`]. Four of them change a mailbox.
-//! [`Command::Move`], [`Command::MarkSeen`] and [`Command::MakeFolder`] are `mail/filing.rs`'s, and
+//! **What it can change.** Everything PM can say is a [`Command`]. Five of them change a mailbox.
+//! [`Command::Move`], [`Command::MarkSeen`], [`Command::MakeFolder`] and [`Command::ShowFolder`], which has
+//! other mail programs show a folder PM made, are `mail/filing.rs`'s, and
 //! [`Command::Keep`], which puts a copy of a mail that went out in Sent, is `mail/send.rs`'s, each on the
 //! person's press. None deletes, empties, copies or renames, so no mail can be lost by one that goes
 //! wrong; sending is `mail/smtp.rs`'s. Reading opens a folder with `EXAMINE`, which the server itself holds
@@ -86,7 +87,7 @@ pub const TOO_LARGE: MailError =
 
 /// The folder a mail was to go to went away.
 pub const NO_FOLDER: MailError =
-    MailError::Failed("That folder isn't in iCloud any more, so nothing was moved to it.");
+    MailError::Failed("That folder isn't in the mailbox any more, so nothing was moved to it.");
 
 impl MailError {
     pub fn words(self) -> Cow<'static, str> {
@@ -173,6 +174,10 @@ pub enum Command<'a> {
     MakeFolder {
         folder: &'a str,
     },
+    /// Put a folder on the list other mail programs show. Many show no other.
+    ShowFolder {
+        folder: &'a str,
+    },
     /// Who, what and when, and what a message is made of: never its text.
     Heads {
         uids: &'a [u32],
@@ -249,6 +254,7 @@ impl Command<'_> {
                 if *seen { '+' } else { '-' }
             ),
             Command::MakeFolder { folder } => format!("CREATE {}", quoted(folder)?.as_str()),
+            Command::ShowFolder { folder } => format!("SUBSCRIBE {}", quoted(folder)?.as_str()),
             Command::Heads { uids } => format!(
                 "UID FETCH {} (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE \
                  BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID LIST-UNSUBSCRIBE \
@@ -447,23 +453,23 @@ pub(super) async fn reach(
     host: &str,
     port: u16,
 ) -> std::result::Result<TlsStream<TcpStream>, Unreached> {
+    with_tls(dial(host, port).await?, host).await
+}
+
+/// A line to a server as it comes, for whoever puts TLS on it next.
+pub(super) async fn dial(host: &str, port: u16) -> std::result::Result<TcpStream, Unreached> {
     let open = async {
         let found = tokio::net::lookup_host((host, port)).await;
         let places: Vec<_> = found.map_err(|_| Unreached::NoName)?.collect();
         let tcp = TcpStream::connect(places.as_slice()).await;
         tcp.map_err(|_| Unreached::NoAnswer)
     };
-    let tcp = tokio::time::timeout(CONNECT_WAIT, open)
+    tokio::time::timeout(CONNECT_WAIT, open)
         .await
-        .map_err(|_| Unreached::NoAnswer)??;
-    with_tls(tcp, host).await
+        .map_err(|_| Unreached::NoAnswer)?
 }
 
 /// `line` with TLS on it, once the other end has shown that it is `host`.
-pub(super) async fn secured<S: Wire>(line: S, host: &str) -> Answer<TlsStream<S>> {
-    Ok(with_tls(line, host).await?)
-}
-
 pub(super) async fn with_tls<S: Wire>(
     line: S,
     host: &str,
@@ -536,6 +542,11 @@ impl<S: Wire> Client<S> {
 
     fn can(&self, word: &str) -> bool {
         self.can.iter().any(|w| w == word)
+    }
+
+    /// Whether it can move a mail in one step. It was asked what it can do.
+    pub fn moves_mail(&self) -> bool {
+        self.can("MOVE") || self.can("IMAP4REV2")
     }
 
     /// Whether the server lets anybody in with a name and a password. It was asked what it can do.
@@ -696,9 +707,9 @@ impl<S: Wire> Client<S> {
                         NO_FOLDER
                     }
                     Refusal::Said(_, Some(code)) if code == "OVERQUOTA" => MailError::Failed(
-                        "Your iCloud storage is full, so iCloud didn't move the mail.",
+                        "Your mailbox is full, so the mail server didn't move the mail.",
                     ),
-                    Refusal::Said(..) => MailError::Failed("iCloud Mail didn't move the mail."),
+                    Refusal::Said(..) => MailError::Failed("The mail server didn't move the mail."),
                     other => other.into(),
                 })?;
         Ok(answers.iter().find_map(|a| match a {
@@ -717,8 +728,18 @@ impl<S: Wire> Client<S> {
             Ok(_) => Ok(()),
             // Made on a phone a moment ago: it is there, which is what was asked for.
             Err(Refusal::Said(_, Some(code))) if code == "ALREADYEXISTS" => Ok(()),
-            Err(Refusal::Said(..)) => Err(MailError::Failed("iCloud Mail didn't make the folder.")),
+            Err(Refusal::Said(..)) => {
+                Err(MailError::Failed("The mail server didn't make the folder."))
+            }
             Err(other) => Err(other.into()),
+        }
+    }
+
+    /// Have other mail programs show a folder PM made. One that isn't shown is there all the same.
+    pub async fn show_folder(&mut self, folder: &str) -> Answer<()> {
+        match self.run(&Command::ShowFolder { folder }).await {
+            Err(Refusal::Failed(e)) => Err(e),
+            _ => Ok(()),
         }
     }
 
@@ -1058,6 +1079,7 @@ mod tests {
                 | Command::Move { .. }
                 | Command::MarkSeen { .. }
                 | Command::MakeFolder { .. }
+                | Command::ShowFolder { .. }
                 | Command::Keep { .. } => panic!("not a command that reads"),
             }
             c.line().map(|l| l.to_string()).unwrap()
@@ -1065,10 +1087,10 @@ mod tests {
         .collect()
     }
 
-    /// The commands that change a mailbox, word for word: a move, the read mark, a new folder, and a copy of
-    /// what the person sent. Nothing PM can say deletes, empties, copies or renames.
+    /// The commands that change a mailbox, word for word: a move, the read mark, a new folder and that it is
+    /// shown, and a copy of what the person sent. Nothing PM can say deletes, empties, copies or renames.
     #[test]
-    fn four_commands_change_a_mailbox_and_none_can_lose_a_mail() {
+    fn five_commands_change_a_mailbox_and_none_can_lose_a_mail() {
         let uids = [9, 4, 5];
         let line = |c: Command<'_>| c.line().unwrap().to_string();
         assert_eq!(
@@ -1086,6 +1108,10 @@ mod tests {
         assert_eq!(
             line(Command::MakeFolder { folder: "Trips" }),
             "CREATE \"Trips\""
+        );
+        assert_eq!(
+            line(Command::ShowFolder { folder: "Trips" }),
+            "SUBSCRIBE \"Trips\""
         );
         let folder = "Sent Messages";
         assert_eq!(
@@ -1106,7 +1132,14 @@ mod tests {
     #[test]
     fn only_filing_says_what_changes_a_mailbox() {
         for (name, source) in crate::mail::sources() {
-            for call in [".select(", ".move_to(", ".mark_seen(", ".make_folder("] {
+            let calls = [
+                ".select(",
+                ".move_to(",
+                ".mark_seen(",
+                ".make_folder(",
+                ".show_folder(",
+            ];
+            for call in calls {
                 assert!(
                     !source.contains(call) || name == "filing.rs",
                     "{name} calls {call}"
@@ -1230,8 +1263,14 @@ mod tests {
         }
         for (name, source) in crate::mail::sources() {
             let opens = source.matches("TcpStream::connect(").count();
-            let may = ["imap/mod.rs", "smtp.rs"].contains(&name);
-            assert_eq!(opens, usize::from(may), "{name}");
+            assert_eq!(opens, usize::from(name == "imap/mod.rs"), "{name}");
+            // Its definition and `reach`; and sending, which puts TLS on it before a name or a password.
+            let dials = match name {
+                "imap/mod.rs" => 2,
+                "smtp.rs" => 1,
+                _ => 0,
+            };
+            assert_eq!(source.matches("dial(").count(), dials, "{name}");
             for other in ["reqwest", "UdpSocket", "dangerous()"] {
                 assert!(!source.contains(other), "{name} names {other}");
             }
