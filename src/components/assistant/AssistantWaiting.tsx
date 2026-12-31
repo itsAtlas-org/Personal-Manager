@@ -11,14 +11,15 @@ import { Button, Callout, SectionLabel } from "../ui";
 import { canEdit, ChangeEditor } from "./ChangeEditor";
 import { ChangeText, MovedOn } from "./ChangeText";
 import { origin } from "./changeWords";
+import { say, sayWith } from "../../kit/lib/words";
 
 const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
   {
-    title: "Tasks",
+    title: say("Tasks"),
     has: ({ change }) => change.kind.endsWith("_task") || change.kind === "task_status",
   },
-  { title: "Milestones", has: ({ change }) => /^(add_)?milestone/.test(change.kind) },
-  { title: "Reminders", has: ({ change }) => /^(quiet_|resolve_)/.test(change.kind) },
+  { title: say("Milestones"), has: ({ change }) => /^(add_)?milestone/.test(change.kind) },
+  { title: say("Reminders"), has: ({ change }) => /^(quiet_|resolve_)/.test(change.kind) },
 ];
 
 export function AssistantWaiting() {
@@ -74,20 +75,23 @@ export function AssistantWaiting() {
           entries.length > 1 && (
             <div className="flex gap-2">
               <Button variant="primary" disabled={busy} onClick={() => void decide(entries, true)}>
-                Yes to all
+                {say("Yes to all")}
               </Button>
               <Button
                 variant="tertiary"
                 disabled={busy}
                 onClick={() => void decide(entries, false)}
               >
-                No to all
+                {say("No to all")}
               </Button>
             </div>
           )
         }
       >
-        Waiting for your yes <span className="font-num text-ink3">{entries.length}</span>
+        {sayWith("Waiting for your yes <span>{n}</span>", {
+          span: (c) => <span className="font-num text-ink3">{c}</span>,
+          n: entries.length,
+        })}
       </SectionLabel>
       {error && <Callout className="mt-3">{error}</Callout>}
       <div className="mt-3 divide-y divide-rule">
@@ -114,7 +118,7 @@ export function AssistantWaiting() {
                             disabled={busy}
                             onClick={() => void decide([entry], true)}
                           >
-                            Yes
+                            {say("Yes")}
                           </Button>
                           {canEdit(entry) && (
                             <Button
@@ -123,7 +127,7 @@ export function AssistantWaiting() {
                               disabled={busy}
                               onClick={() => setEditing(entry.id)}
                             >
-                              Edit
+                              {say("Edit")}
                             </Button>
                           )}
                           <Button
@@ -132,7 +136,7 @@ export function AssistantWaiting() {
                             disabled={busy}
                             onClick={() => void decide([entry], false)}
                           >
-                            No
+                            {say("No")}
                           </Button>
                         </div>
                       )}
@@ -140,7 +144,7 @@ export function AssistantWaiting() {
                     {entry.since.length > 0 && (
                       <MovedOn
                         since={entry.since}
-                        goAhead="Do it anyway"
+                        goAhead={say("Do it anyway")}
                         leave="No"
                         busy={busy}
                         onGoAhead={() => void decide([entry], true, true)}

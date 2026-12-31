@@ -1819,7 +1819,7 @@ describe("asking for edit access", () => {
       }),
     );
     expect(email).toHaveLength(1);
-    const named = email[0].match(/const PERMISSION: &str = "([^"]+)";/)?.[1];
+    const named = email[0].match(/let permission = say\("([^"]+)"\);/)?.[1];
     expect(named).toBe("Make changes and see event details");
     expect(askText({ outcome: "opened", owner: "o@x.org" }, "T")).toContain(`“${named}”`);
     expect(askConnectedText("o@x.org", null)).toContain(`“${named}”`);

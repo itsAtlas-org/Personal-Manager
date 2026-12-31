@@ -6,6 +6,7 @@
 
 import { useMeetingPill } from "../../lib/meetingPill";
 import { Callout, SettingRow, Toggle } from "../ui";
+import { say } from "../../kit/lib/words";
 
 export function PillSwitches() {
   const { pill, choose, error } = useMeetingPill();
@@ -13,19 +14,25 @@ export function PillSwitches() {
   return (
     <>
       <SettingRow
-        label="Show a floating pill while recording"
+        label={say("Show a floating pill while recording")}
         description={
           pill.stays
-            ? "A small strip above your other windows, also in a call. It moves when PM hears something."
-            : "A small strip that moves when PM hears something. Your desktop doesn’t let apps keep a window above the others. In GNOME you can: press Alt and Space in the pill, then choose “Always on Top”."
+            ? say(
+                "A small strip above your other windows, also in a call. It moves when PM hears something.",
+              )
+            : say(
+                "A small strip that moves when PM hears something. Your desktop doesn’t let apps keep a window above the others. In GNOME you can: press Alt and Space in the pill, then choose “Always on Top”.",
+              )
         }
       >
         {(a11y) => <Toggle {...a11y} checked={pill.on} onChange={(on) => choose({ on })} />}
       </SettingRow>
       {pill.on && (
         <SettingRow
-          label="Show the words in it"
-          description="As they are said. When you share your whole screen, the others see them too."
+          label={say("Show the words in it")}
+          description={say(
+            "As they are said. When you share your whole screen, the others see them too.",
+          )}
         >
           {(a11y) => (
             <Toggle {...a11y} checked={pill.words} onChange={(words) => choose({ words })} />

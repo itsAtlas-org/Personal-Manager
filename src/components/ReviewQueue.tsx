@@ -21,6 +21,8 @@ import { EntriesToFile } from "./EntriesToFile";
 import { LongRows } from "./LongRows";
 import { TagEditor } from "./TagEditor";
 import { Button, cn, Explain, Input, Select } from "./ui";
+import { projectName } from "../lib/projectName";
+import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** About how tall a line is, until the first ones have been measured. */
 const ROW_PX = 58;
@@ -56,8 +58,8 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
   if (waiting.length === 0 && !watched) {
     return (
       <div className="flex flex-col items-center gap-2 py-10 text-center">
-        <h2 className="pm-h2">Every document is sorted.</h2>
-        <p className="text-sm text-ink3">New files wait here once PM has read them.</p>
+        <h2 className="pm-h2">{say("Every document is sorted.")}</h2>
+        <p className="text-sm text-ink3">{say("New files wait here once PM has read them.")}</p>
       </div>
     );
   }
@@ -124,26 +126,37 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
   return (
     <div className="@container">
       {waiting.length > 0 && (
-        <section aria-label="Files to review">
+        <section aria-label={say("Files to review")}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex items-center gap-1.5">
               <p className="text-sm text-ink2">
-                {waiting.length === 1 ? "1 file waits" : `${waiting.length} files wait`} for your
-                yes{busy ? " · PM is suggesting…" : ""}
+                {busy
+                  ? sayCount(
+                      waiting.length,
+                      "1 file waits for your yes · PM is suggesting…",
+                      "{n} files wait for your yes · PM is suggesting…",
+                    )
+                  : sayCount(
+                      waiting.length,
+                      "1 file waits for your yes",
+                      "{n} files wait for your yes",
+                    )}
               </p>
-              <Explain title="What waits here?">
+              <Explain title={say("What waits here?")}>
                 <p>
-                  New files wait here until you say which project they belong to, how much they
-                  matter and what to tag them.
+                  {say(
+                    "New files wait here until you say which project they belong to, how much they matter and what to tag them.",
+                  )}
                 </p>
                 <p>
-                  Approve files one at a time, or all of them at once. In All files, Folders and
-                  Projects, a file with a dot before its project is waiting too, and you can approve
-                  it there.
+                  {say(
+                    "Approve files one at a time, or all of them at once. In All files, Folders and Projects, a file with a dot before its project is waiting too, and you can approve it there.",
+                  )}
                 </p>
                 <p>
-                  When you change a suggestion, PM learns from it. You can also teach it in the
-                  Teach tab.
+                  {say(
+                    "When you change a suggestion, PM learns from it. You can also teach it in the Teach tab.",
+                  )}
                 </p>
               </Explain>
             </div>
@@ -155,9 +168,9 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
                   onClick={() => void queue.suggestAgain()}
                   disabled={busy || filing.size > 0}
                   data-help="review-repropose"
-                  title="Ask the AI again for every file here"
+                  title={say("Ask the AI again for every file here")}
                 >
-                  Suggest again
+                  {say("Suggest again")}
                 </Button>
               )}
               {/* Never dead for the length of a long sync: it files what is ready and says how many. */}
@@ -170,18 +183,16 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
                   heldBack === 0
                     ? undefined
                     : approvable.length === 0
-                      ? "Waiting for AI suggestions…"
-                      : `${heldBack} still waiting on a suggestion`
+                      ? say("Waiting for AI suggestions…")
+                      : say("{heldBack} still waiting on a suggestion", { heldBack })
                 }
                 data-help="review-approve-all"
               >
                 {filingAll
-                  ? "Saving…"
+                  ? say("Saving…")
                   : heldBack > 0
-                    ? `Approve ${approvable.length} ready`
-                    : waiting.length > 1
-                      ? `Approve all ${waiting.length}`
-                      : "Approve all"}
+                    ? say("Approve {n} ready", { n: approvable.length })
+                    : sayCount(waiting.length, "Approve all", "Approve all {n}")}
               </Button>
             </div>
           </div>
@@ -190,30 +201,34 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
             <div className="mb-2 flex flex-wrap items-center justify-between gap-3 border-y border-rule py-2">
               <div className="flex min-w-0 flex-1 basis-60 items-center gap-1">
                 <p className="min-w-0 text-sm text-ink2">
-                  PM can suggest a project, tags and importance for each file. A cloud model is sent
-                  the file’s text and may charge for it.
+                  {say(
+                    "PM can suggest a project, tags and importance for each file. A cloud model is sent the file’s text and may charge for it.",
+                  )}
                 </p>
-                <Explain title="What do AI suggestions do?">
+                <Explain title={say("What do AI suggestions do?")}>
                   <p>
-                    They save time when you bring in a lot of files. You can always set the fields
-                    yourself and approve.
+                    {say(
+                      "They save time when you bring in a lot of files. You can always set the fields yourself and approve.",
+                    )}
                   </p>
-                  <p>They use your background AI model, chosen in Settings → AI &amp; Models.</p>
+                  <p>
+                    {say("They use your background AI model, chosen in Settings → AI & Models.")}
+                  </p>
                 </Explain>
               </div>
               <Button variant="secondary" size="sm" onClick={queue.enableAi}>
-                Turn on AI
+                {say("Turn on AI")}
               </Button>
             </div>
           )}
           {aiEnabled && aiError && (
             <div className="mb-2 flex flex-wrap items-center justify-between gap-3 border-y border-rule py-2 text-sm text-ink2">
               <p className="min-w-0 flex-1 basis-60">
-                No AI available right now. You can still file by hand.{" "}
-                <span className="text-ink3">(The reason: {aiError}.)</span>
+                {say("No AI available right now. You can still file by hand.")}{" "}
+                <span className="text-ink3">{say("(The reason: {aiError}.)", { aiError })}</span>
               </p>
               <Button variant="tertiary" size="sm" onClick={onOpenSettings}>
-                Open Settings
+                {say("Open Settings")}
               </Button>
             </div>
           )}
@@ -226,10 +241,10 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
                 COLUMNS,
               )}
             >
-              <span>Title</span>
-              <span>Project</span>
-              <span>Importance</span>
-              <span>Tags</span>
+              <span>{say("Title")}</span>
+              <span>{say("Project")}</span>
+              <span>{say("Importance")}</span>
+              <span>{say("Tags")}</span>
             </div>
             <ul>
               <LongRows items={main} rowKey={keyOf} rowPx={ROW_PX} gap={gap}>
@@ -245,7 +260,11 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
                   data-help="review-autofiled"
                   className="w-full border-b border-rule px-1 py-2 text-left text-sm font-semibold text-ink3 hover:text-ink"
                 >
-                  <span aria-hidden>{showLow ? "▾" : "▸"}</span> Low importance ({low.length})
+                  {sayWith("<span>{x}</span> Low importance ({n})", {
+                    span: (c) => <span aria-hidden>{c}</span>,
+                    x: showLow ? "▾" : "▸",
+                    n: low.length,
+                  })}
                 </button>
                 {showLow && (
                   <ul>
@@ -311,7 +330,7 @@ function Row({
     if (!wantsAppMenu(e)) return;
     openContextMenu(
       e,
-      `Review ${doc.title}`,
+      say("Review {title}", { title: doc.title }),
       reviewRowMenuItems(doc.title, {
         open: () => openReader(doc),
         approve: disabled ? undefined : onApprove,
@@ -338,7 +357,7 @@ function Row({
             type="button"
             onClick={() => openReader(doc)}
             className="min-w-0 truncate text-left text-ink hover:text-accent-text"
-            title={`Open “${doc.title}”`}
+            title={say("Open “{title}”", { title: doc.title })}
           >
             {doc.title}
           </button>
@@ -347,7 +366,9 @@ function Row({
         <div className="mt-0.5 flex min-w-0 items-center gap-3 text-xs text-ink3">
           <DocumentBreadcrumb doc={doc} className="min-w-0" />
           {showPower && (
-            <span className="shrink-0 font-num">Ingested {formatDate(doc.ingested_at)}</span>
+            <span className="shrink-0 font-num">
+              {say("Ingested {ingestedAt}", { ingestedAt: formatDate(doc.ingested_at) })}
+            </span>
           )}
           {why ? (
             <button
@@ -356,15 +377,15 @@ function Row({
               aria-expanded={showWhy}
               aria-controls={whyId}
               data-help="review-why"
-              title="Why PM suggests this"
+              title={say("Why PM suggests this")}
               className="shrink-0 underline-offset-2 hover:text-ink hover:underline"
             >
-              {showWhy ? "Hide why" : "Why?"}
+              {showWhy ? say("Hide why") : say("Why?")}
             </button>
           ) : awaiting ? (
-            <span className="shrink-0">Awaiting a suggestion…</span>
+            <span className="shrink-0">{say("Awaiting a suggestion…")}</span>
           ) : (
-            suggesting && <span className="shrink-0">No suggestion</span>
+            suggesting && <span className="shrink-0">{say("No suggestion")}</span>
           )}
         </div>
         {why && showWhy && (
@@ -380,22 +401,25 @@ function Row({
             data-help="review-apply-folder"
             className="mt-1.5 max-w-full text-left text-xs text-accent-text hover:brightness-110 disabled:opacity-50"
           >
-            Approve this and {others} more from {doc.source_parent_folder_name ?? "this folder"} for{" "}
-            {value.project.trim()}…
+            {say("Approve this and {others} more from {x} for {project}…", {
+              others,
+              x: doc.source_parent_folder_name ?? say("this folder"),
+              project: projectName(value.project.trim()),
+            })}
           </button>
         )}
       </div>
       <div className="w-40 @min-[52rem]:w-auto" data-help="review-project">
         <Input
           list={projectList}
-          aria-label={`Project for ${doc.title}`}
-          value={value.project}
+          aria-label={say("Project for {title}", { title: doc.title })}
+          value={projectName(value.project)}
           onChange={(e) => onChange({ project: e.target.value })}
         />
       </div>
       <div data-help="review-importance">
         <ImportanceSelect
-          label={`Importance of ${doc.title}`}
+          label={say("Importance of {title}", { title: doc.title })}
           value={value.importance}
           onChange={(importance) => onChange({ importance })}
         />
@@ -407,7 +431,7 @@ function Row({
         <TagEditor
           tags={value.tags}
           onChange={(tags) => onChange({ tags })}
-          label={`Add a tag to ${doc.title}`}
+          label={say("Add a tag to {title}", { title: doc.title })}
         />
       </div>
       <Button
@@ -417,14 +441,14 @@ function Row({
         disabled={disabled}
         className="mt-1.5 shrink-0"
         data-help="review-approve-one"
-        aria-label={`Approve ${doc.title}`}
+        aria-label={say("Approve {title}", { title: doc.title })}
         title={
           awaiting
-            ? "Waiting for this file's suggestion"
-            : "File just this document with the values shown"
+            ? say("Waiting for this file's suggestion")
+            : say("File just this document with the values shown")
         }
       >
-        {filing ? "Saving…" : "Approve"}
+        {filing ? say("Saving…") : say("Approve")}
       </Button>
     </li>
   );
@@ -447,7 +471,7 @@ function ImportanceSelect({
       onChange={(e) => onChange(e.target.value as Importance)}
       className={cn("w-28 @min-[52rem]:w-full", FIELD)}
     >
-      {value === null && <option value="">Not set</option>}
+      {value === null && <option value="">{say("Not set")}</option>}
       {IMPORTANCE_LEVELS.map((level) => (
         <option key={level} value={level}>
           {level[0].toUpperCase() + level.slice(1)}
@@ -485,8 +509,10 @@ function FolderQuestion({
       data-help="review-folder-panel"
     >
       <p className="text-sm text-ink2">
-        File this one and the ticked files from{" "}
-        <span className="font-medium">{doc.source_parent_folder_name ?? "this folder"}</span> in{" "}
+        {sayWith("File this one and the ticked files from <span>{x}</span> in", {
+          span: (c) => <span className="font-medium">{c}</span>,
+          x: doc.source_parent_folder_name ?? say("this folder"),
+        })}{" "}
         <span className="font-medium text-accent-text">{project}</span>:
       </p>
       <ul className="mt-2 flex max-h-48 flex-col gap-1 overflow-y-auto">
@@ -506,10 +532,10 @@ function FolderQuestion({
       </ul>
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="tertiary" size="sm" onClick={onCancel}>
-          Cancel
+          {say("Cancel")}
         </Button>
         <Button variant="primary" size="sm" onClick={onApprove} disabled={busy || count === 0}>
-          Approve {count + 1} files
+          {say("Approve {x} files", { x: count + 1 })}
         </Button>
       </div>
     </li>

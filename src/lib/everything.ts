@@ -11,6 +11,7 @@ import { listed } from "./labelChangeWords";
 import { gmailApiOff } from "./mail";
 import { GOOGLE_PAGES } from "./providerPages";
 import type { AccountLeft, AccountService, LinkedEverything } from "./types";
+import { say } from "../kit/lib/words";
 
 export type SignInCompany = "Google" | "Microsoft";
 
@@ -24,18 +25,28 @@ export const ACCOUNT_SERVICES: readonly AccountService[] = [
 
 /** What each company calls them. */
 export const SERVICE_NAMES: Record<SignInCompany, Record<AccountService, string>> = {
-  Google: { calendar: "Calendar", contacts: "Contacts", files: "Drive", mail: "Gmail" },
-  Microsoft: { calendar: "Calendar", contacts: "Contacts", files: "OneDrive", mail: "Mail" },
+  Google: {
+    calendar: say("Calendar"),
+    contacts: say("Contacts"),
+    files: say("Drive"),
+    mail: "Gmail",
+  },
+  Microsoft: {
+    calendar: say("Calendar"),
+    contacts: say("Contacts"),
+    files: "OneDrive",
+    mail: say("Mail"),
+  },
 };
 
 /** The Google APIs each one works through, turned on in the person's own project. */
 export const GOOGLE_APIS: Record<AccountService, readonly { name: string; url: string }[]> = {
   calendar: [{ name: "Google Calendar API", url: GOOGLE_PAGES.calendarApi }],
-  contacts: [{ name: "Google People API", url: GOOGLE_PAGES.peopleApi }],
+  contacts: [{ name: say("Google People API"), url: GOOGLE_PAGES.peopleApi }],
   files: [
     { name: "Google Drive API", url: GOOGLE_PAGES.driveApi },
-    { name: "Google Sheets API", url: GOOGLE_PAGES.sheetsApi },
-    { name: "Google Docs API", url: GOOGLE_PAGES.docsApi },
+    { name: say("Google Sheets API"), url: GOOGLE_PAGES.sheetsApi },
+    { name: say("Google Docs API"), url: GOOGLE_PAGES.docsApi },
   ],
   mail: [{ name: "Gmail API", url: GOOGLE_PAGES.gmailApi }],
 };
@@ -56,9 +67,10 @@ export function leftWords(company: SignInCompany, left: AccountLeft["left"]): st
     left.filter((l) => l.linked === linked).map((l) => SERVICE_NAMES[company][l.service]);
   const missing = names(false);
   const read = names(true);
-  return [missing.length > 0 && listed(missing), read.length > 0 && `changes in ${listed(read)}`]
-    .filter(Boolean)
-    .join(", and ");
+  if (read.length === 0) return listed(missing);
+  return missing.length === 0
+    ? say("changes in {read}", { read: listed(read) })
+    : say("{missing}, and changes in {read}", { missing: listed(missing), read: listed(read) });
 }
 
 /** What came of it, a sentence for each thing that isn't simply on. */
@@ -76,10 +88,19 @@ export function outcomeWords(
         service,
         text:
           came === "reads"
-            ? `${name(service)} is linked, and PM only reads it: ${company}’s box for changes was left empty.`
+            ? say(
+                "{service} is linked, and PM only reads it: {company}’s box for changes was left empty.",
+                { service: name(service), company },
+              )
             : came === "held"
-              ? `${name(service)} is linked. Sending your changes is paused, because some from before still wait: look at them there, then turn it on.`
-              : `${name(service)} isn’t linked. ${says ?? ""}`.trim(),
+              ? say(
+                  "{service} is linked. Sending your changes is paused, because some from before still wait: look at them there, then turn it on.",
+                  { service: name(service) },
+                )
+              : say("{service} isn’t linked. {x}", {
+                  service: name(service),
+                  x: says ?? "",
+                }).trim(),
       })),
   };
 }

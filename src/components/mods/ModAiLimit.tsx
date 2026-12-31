@@ -21,6 +21,7 @@ import type { ModInfo } from "../../lib/modsTypes";
 import { Button, Field, Input } from "../ui";
 import { formatUsd, readLimitField } from "./aiCap";
 import { MONEY_PROMPT_WORDS as WORDS } from "./aiMoneyWords";
+import { say } from "../../kit/lib/words";
 
 export function ModAiLimit({
   mod,
@@ -49,14 +50,28 @@ export function ModAiLimit({
   return (
     <div className="space-y-1" data-help="mods-ai-limit">
       <Field
-        label="Monthly AI limit (US dollars)"
+        label={say("Monthly AI limit (US dollars)")}
         description={
           stored === null
-            ? `No limit is set. PM asks for one before this mod first uses an AI model that costs money.${localModelInCloud ? " A model in Ollama's cloud doesn't count towards a limit." : ""}`
-            : `Paid AI requests from this mod stop at this amount each month. A model on your own computer is free and never counts${localModelInCloud ? ", and a model in Ollama's cloud doesn't count either" : ""}.`
+            ? localModelInCloud
+              ? say(
+                  "No limit is set. PM asks for one before this mod first uses an AI model that costs money. A model in Ollama's cloud doesn't count towards a limit.",
+                )
+              : say(
+                  "No limit is set. PM asks for one before this mod first uses an AI model that costs money.",
+                )
+            : localModelInCloud
+              ? say(
+                  "Paid AI requests from this mod stop at this amount each month. A model on your own computer is free and never counts, and a model in Ollama's cloud doesn't count either.",
+                )
+              : say(
+                  "Paid AI requests from this mod stop at this amount each month. A model on your own computer is free and never counts.",
+                )
         }
         error={
-          typed === null ? "Type an amount in dollars, like 1.00, or leave this empty." : undefined
+          typed === null
+            ? say("Type an amount in dollars, like 1.00, or leave this empty.")
+            : undefined
         }
       >
         {(controlProps) => (
@@ -75,22 +90,32 @@ export function ModAiLimit({
               variant="secondary"
               size="sm"
               disabled={disabled || !changed}
-              aria-label={`Save the monthly AI limit for ${mod.name}`}
+              aria-label={say("Save the monthly AI limit for {name}", { name: mod.name })}
               onClick={() => {
                 if (typed !== null) onSave(target);
               }}
             >
-              {target === null ? "Remove limit" : "Save limit"}
+              {target === null ? say("Remove limit") : say("Save limit")}
             </Button>
           </div>
         )}
       </Field>
       {stored !== null && (
         <p className="text-xs text-ink3">
-          Used in {mod.aiMonth}: ${formatUsd(mod.aiSpentUsd)} of ${formatUsd(stored)}.
           {reached
-            ? " The limit is reached, so its paid AI requests are refused until the month rolls over or you raise it."
-            : ""}
+            ? say(
+                "Used in {aiMonth}: ${aiSpentUsd} of ${stored}. The limit is reached, so its paid AI requests are refused until the month rolls over or you raise it.",
+                {
+                  aiMonth: mod.aiMonth,
+                  aiSpentUsd: formatUsd(mod.aiSpentUsd),
+                  stored: formatUsd(stored),
+                },
+              )
+            : say("Used in {aiMonth}: ${aiSpentUsd} of ${stored}.", {
+                aiMonth: mod.aiMonth,
+                aiSpentUsd: formatUsd(mod.aiSpentUsd),
+                stored: formatUsd(stored),
+              })}
         </p>
       )}
       {mod.aiOwnKeys.map(({ provider, yes }) => (
@@ -100,10 +125,20 @@ export function ModAiLimit({
             variant="secondary"
             size="sm"
             disabled={disabled}
-            aria-label={`${yes ? "Stop" : "Ask me again"}: ${mod.name}, your ${DIRECT_PROVIDERS[provider].name} key`}
+            aria-label={
+              yes
+                ? say("Stop: {name}, your {name2} key", {
+                    name: mod.name,
+                    name2: DIRECT_PROVIDERS[provider].name,
+                  })
+                : say("Ask me again: {name}, your {name2} key", {
+                    name: mod.name,
+                    name2: DIRECT_PROVIDERS[provider].name,
+                  })
+            }
             onClick={() => onOwnKey(provider, !yes)}
           >
-            {yes ? "Stop" : "Ask me again"}
+            {yes ? say("Stop") : say("Ask me again")}
           </Button>
         </div>
       ))}

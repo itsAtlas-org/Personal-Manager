@@ -22,6 +22,7 @@ import {
 } from "../../lib/phoneNumber";
 import type { EditorRow } from "../../lib/personDraft";
 import { Button, Input, Popover, intoPanel, outOfPanel } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** How many countries the list shows at once; the filter narrows the rest. */
 const MAX_LISTED = 60;
@@ -91,7 +92,7 @@ export function PhoneField({ row, name, onChange, handle = false }: Props) {
           data-dictation="off"
           ref={numberRef}
           aria-label={name}
-          placeholder={handle ? "Username or phone number" : "Phone number"}
+          placeholder={handle ? say("Username or phone number") : say("Phone number")}
           inputMode={handle ? "text" : "tel"}
           value={text}
           onChange={(e) => {
@@ -131,7 +132,7 @@ function CountryPicker({
   const pool = onlyCode ? all.filter((o) => o.code === onlyCode) : all;
   const matches = filterCountries(pool, filter);
   const listed = matches.slice(0, MAX_LISTED);
-  const label = value && code ? `${value} +${code}` : "Country";
+  const label = value && code ? `${value} +${code}` : say("Country");
   const current = all.find((o) => o.iso === value);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -140,7 +141,7 @@ function CountryPicker({
     <Popover
       escapeClipping
       withinDialog
-      ariaLabel={`${name} country`}
+      ariaLabel={say("{name} country", { name })}
       panelClassName="w-72"
       rootClassName="flex"
       trigger={({ open, toggle }) => (
@@ -149,9 +150,17 @@ function CountryPicker({
           variant="secondary"
           size="sm"
           className="min-w-[5.5rem]"
-          aria-label={`${name} country: ${current ? `${current.name} +${current.code}` : "none chosen"}`}
+          aria-label={
+            current
+              ? say("{name} country: {name2} +{code}", {
+                  name,
+                  name2: current.name,
+                  code: current.code,
+                })
+              : say("{name} country: none chosen", { name })
+          }
           aria-expanded={open}
-          title={current ? `${current.name} +${current.code}` : "Pick the number's country"}
+          title={current ? `${current.name} +${current.code}` : say("Pick the number's country")}
           onClick={() => {
             // A search left from the last time (closed with Escape or a click outside) starts empty.
             if (!open) setFilter("");
@@ -173,15 +182,17 @@ function CountryPicker({
         >
           <Input
             autoFocus
-            aria-label={`Search ${name} countries`}
-            placeholder="Search country or code…"
+            aria-label={say("Search {name} countries", { name })}
+            placeholder={say("Search country or code…")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
           {onlyCode && (
             <p className="m-0 px-2 text-xs text-ink3">
-              This number starts with +{onlyCode}, so only countries with that code are listed.
-              Change the start of the number to change country.
+              {say(
+                "This number starts with +{onlyCode}, so only countries with that code are listed. Change the start of the number to change country.",
+                { onlyCode },
+              )}
             </p>
           )}
           <ul className="m-0 max-h-56 list-none overflow-auto p-0">
@@ -196,7 +207,7 @@ function CountryPicker({
                     close();
                   }}
                 >
-                  No country
+                  {say("No country")}
                 </button>
               </li>
             )}
@@ -217,9 +228,13 @@ function CountryPicker({
                 </button>
               </li>
             ))}
-            {listed.length === 0 && <li className="px-2 py-1 text-xs text-ink3">No match.</li>}
+            {listed.length === 0 && (
+              <li className="px-2 py-1 text-xs text-ink3">{say("No match.")}</li>
+            )}
             {matches.length > listed.length && (
-              <li className="px-2 py-1 text-xs text-ink3">Keep typing to narrow the list.</li>
+              <li className="px-2 py-1 text-xs text-ink3">
+                {say("Keep typing to narrow the list.")}
+              </li>
             )}
           </ul>
         </div>

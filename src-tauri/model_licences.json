@@ -12,6 +12,11 @@
     "When upstream's metadata moves, the stamp changes and the generator BLANKS the licence and",
     "refuses to write the catalogue until a human looks again.",
     "",
+    "`languages` is written BY HAND too: which of the languages PM speaks beside English (`de`, `hi`,",
+    "`zh`) the model's PUBLISHER names, or covers with \"over 100 languages\", on its own page. Empty means",
+    "English only, or that the page names no other. It says what a model was made for, not how well it",
+    "does: nobody has measured that here. Read 2026-12-31; Qwen3.6's page says nothing and has Qwen3.5's.",
+    "",
     "`models` is also the generator's SEED: the set of repos it fetches. One list, so a model cannot",
     "be catalogued without a licence row, and the offline gate needs no access to the generator (which",
     "imports an npm package the hygiene CI job has no node_modules for).",
@@ -61,6 +66,7 @@
   "models": {
     "bartowski/Llama-3.2-1B-Instruct-GGUF": {
       "role": "background",
+      "languages": ["de", "hi"],
       "licence": "llama3.2",
       "stamp": "f63cf7e1588463d2d906386034794f6a",
       "evidence": {
@@ -73,6 +79,7 @@
     },
     "ggml-org/gemma-3-1b-it-GGUF": {
       "role": "background",
+      "languages": [],
       "licence": "gemma",
       "stamp": "59bbc4ca6c9055ce87d2c0b2a1e8f6fd",
       "evidence": {
@@ -85,6 +92,7 @@
     },
     "bartowski/gemma-2-2b-it-GGUF": {
       "role": "background",
+      "languages": [],
       "licence": "gemma",
       "stamp": "59bbc4ca6c9055ce87d2c0b2a1e8f6fd",
       "evidence": {
@@ -97,6 +105,7 @@
     },
     "bartowski/Llama-3.2-3B-Instruct-GGUF": {
       "role": "background",
+      "languages": ["de", "hi"],
       "licence": "llama3.2",
       "stamp": "f63cf7e1588463d2d906386034794f6a",
       "evidence": {
@@ -109,6 +118,7 @@
     },
     "bartowski/Phi-3.5-mini-instruct-GGUF": {
       "role": "background",
+      "languages": ["de", "zh"],
       "licence": "mit",
       "stamp": "c1cf745fee3624c962c7d14823c65f77",
       "evidence": {
@@ -121,6 +131,7 @@
     },
     "unsloth/Qwen3.5-4B-GGUF": {
       "role": "background",
+      "languages": ["de", "hi", "zh"],
       "licence": "apache-2.0",
       "stamp": "2e1585b4748f82ca9c9d566032ae32cc",
       "evidence": {
@@ -133,6 +144,7 @@
     },
     "ggml-org/gemma-3-4b-it-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi", "zh"],
       "licence": "gemma",
       "stamp": "59bbc4ca6c9055ce87d2c0b2a1e8f6fd",
       "evidence": {
@@ -145,6 +157,7 @@
     },
     "bartowski/Qwen2.5-7B-Instruct-GGUF": {
       "role": "chat",
+      "languages": ["de", "zh"],
       "licence": "apache-2.0",
       "stamp": "be055d475e364b9ba64a7a34dae5ad1f",
       "evidence": {
@@ -157,6 +170,7 @@
     },
     "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi"],
       "licence": "llama3.1",
       "stamp": "296d2cb26670c3cf6d3a253b4b34db40",
       "evidence": {
@@ -169,6 +183,7 @@
     },
     "unsloth/Qwen3.5-9B-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi", "zh"],
       "licence": "apache-2.0",
       "stamp": "ae764fd4ae24a87901d587345bafa8ac",
       "evidence": {
@@ -181,6 +196,7 @@
     },
     "unsloth/gemma-4-12b-it-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi", "zh"],
       "licence": "apache-2.0",
       "stamp": "7f6ab4a4b6fe68b42a495f13b4ef8300",
       "evidence": {
@@ -194,6 +210,7 @@
     },
     "bartowski/Qwen2.5-14B-Instruct-GGUF": {
       "role": "chat",
+      "languages": ["de", "zh"],
       "licence": "apache-2.0",
       "stamp": "76d91277da3a2a37f6825cc1c9914bf5",
       "evidence": {
@@ -206,6 +223,7 @@
     },
     "ggml-org/gpt-oss-20b-GGUF": {
       "role": "chat",
+      "languages": [],
       "licence": "apache-2.0",
       "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
       "evidence": {
@@ -219,6 +237,7 @@
     },
     "unsloth/Qwen3.6-27B-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi", "zh"],
       "licence": "apache-2.0",
       "stamp": "c72a495840f7957c8cbace6039011ea5",
       "evidence": {
@@ -231,6 +250,7 @@
     },
     "unsloth/Qwen3.6-35B-A3B-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi", "zh"],
       "licence": "apache-2.0",
       "stamp": "82d15e31ecd4d3fa39941a7b35837119",
       "evidence": {
@@ -243,6 +263,7 @@
     },
     "unsloth/gemma-4-26B-A4B-it-GGUF": {
       "role": "chat",
+      "languages": ["de", "hi", "zh"],
       "licence": "apache-2.0",
       "stamp": "7f6ab4a4b6fe68b42a495f13b4ef8300",
       "evidence": {
@@ -256,6 +277,7 @@
     },
     "bartowski/Qwen2.5-72B-Instruct-GGUF": {
       "role": "chat",
+      "languages": ["de", "zh"],
       "licence": "qwen",
       "stamp": "2e26466512d3b6be3e155bc354981851",
       "evidence": {
@@ -269,6 +291,7 @@
     },
     "bartowski/DeepSeek-V4-Flash-GGUF": {
       "role": "chat",
+      "languages": [],
       "licence": "mit",
       "stamp": "54ede1ca7221036bf23c27527acff12e",
       "evidence": {
@@ -282,6 +305,7 @@
     },
     "ggml-org/SmolVLM-500M-Instruct-GGUF": {
       "role": "background",
+      "languages": [],
       "licence": "apache-2.0",
       "stamp": "814fd6b7875fbf571f05c7fc5735e0bc",
       "evidence": {

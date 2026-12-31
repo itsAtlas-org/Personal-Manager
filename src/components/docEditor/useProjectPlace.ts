@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 
 import { isUnsorted } from "../../lib/docEditor/session";
 import { listEntities, listProjects } from "../../lib/ipc";
+import { say } from "../../kit/lib/words";
 
 export interface ProjectPlace {
   /** The names to suggest, or null while they aren't known. */
@@ -50,9 +51,9 @@ export function useProjectPlace(typed: string, filed?: string): ProjectPlace {
   const note = isUnsorted(name)
     ? null
     : projects && aliases && !known
-      ? `PM makes a new project called “${name}”.`
+      ? say("PM makes a new project called “{name}”.", { name })
       : known && known.toLowerCase() !== name.toLowerCase()
-        ? `“${name}” is another name for “${known}”, so it goes there.`
+        ? say("“{name}” is another name for “{known}”, so it goes there.", { name, known })
         : null;
   return { projects, known, note };
 }

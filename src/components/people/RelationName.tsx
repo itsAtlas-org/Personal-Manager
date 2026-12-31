@@ -12,6 +12,7 @@ import { foldName, secondaryLine } from "../../lib/people";
 import type { EditorRow } from "../../lib/personDraft";
 import type { PersonRow } from "../../lib/types";
 import { Button, Input } from "../ui";
+import { say } from "../../kit/lib/words";
 
 const SEARCH_DELAY_MS = 200;
 const RESULTS_MAX = 6;
@@ -75,19 +76,19 @@ export function RelationName({ row, name, self, onChange }: Props) {
     return (
       <div className="flex min-w-40 flex-wrap items-center gap-2 py-1 text-sm">
         <span className="min-w-0 break-words text-ink">{row.value}</span>
-        <span className="text-xs text-ink3">in your People</span>
+        <span className="text-xs text-ink3">{say("in your People")}</span>
         <Button
           ref={unlink}
           variant="tertiary"
           size="xs"
-          aria-label={`Unlink ${name} from ${row.value}`}
+          aria-label={say("Unlink {name} from {value}", { name, value: row.value })}
           onClick={() => {
             moved.current = true;
             setTyped(false);
             onChange({ linked: null });
           }}
         >
-          Unlink
+          {say("Unlink")}
         </Button>
       </div>
     );
@@ -97,7 +98,7 @@ export function RelationName({ row, name, self, onChange }: Props) {
       <Input
         ref={box}
         aria-label={name}
-        placeholder="Their name"
+        placeholder={say("Their name")}
         autoComplete="off"
         value={row.value}
         onChange={(e) => {
@@ -109,11 +110,11 @@ export function RelationName({ row, name, self, onChange }: Props) {
         <>
           <p className="text-xs text-ink3">
             {typed
-              ? "Pick someone to link them, or just keep the name."
-              : "Is this someone in your People?"}
+              ? say("Pick someone to link them, or just keep the name.")
+              : say("Is this someone in your People?")}
           </p>
           <ul
-            aria-label={`People to link ${name} to`}
+            aria-label={say("People to link {name} to", { name })}
             className="m-0 flex list-none flex-col gap-0.5 p-0"
           >
             {found.map((r) => (

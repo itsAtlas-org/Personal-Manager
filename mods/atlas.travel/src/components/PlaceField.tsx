@@ -13,6 +13,7 @@ import { NAME_MOST } from "../trips/stored";
 import type { End } from "../trips/types";
 import { Field } from "./Field";
 import { endText, placeText } from "./words";
+import { say } from "../../../../src/kit/lib/words";
 
 const MOST = 6;
 
@@ -95,8 +96,8 @@ export function PlaceField({
     <div className="space-y-2">
       <Field
         label={label}
-        fault={tried && value.text.trim() === "" ? "Say where." : null}
-        about={flight ? "A town, or an airport's three letters." : undefined}
+        fault={tried && value.text.trim() === "" ? say("Say where.") : null}
+        about={flight ? say("A town, or an airport's three letters.") : undefined}
       >
         {(field) => (
           <div className="relative">
@@ -123,7 +124,7 @@ export function PlaceField({
             <ul
               id={list}
               role="listbox"
-              aria-label={`${label}: places`}
+              aria-label={say("{label}: places", { label })}
               hidden={offers.length === 0}
               className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-[var(--radius-sm)] border border-ink4 bg-panel py-1 text-sm text-ink shadow-lg"
             >
@@ -148,11 +149,13 @@ export function PlaceField({
       </Field>
       {unknown && (
         <Field
-          label={`Country of ${value.text.trim()}`}
+          label={say("Country of {text}", { text: value.text.trim() })}
           about={
-            flight ? "Travel doesn't know this airport, so its distance isn't counted." : undefined
+            flight
+              ? say("Travel doesn't know this airport, so its distance isn't counted.")
+              : undefined
           }
-          fault={tried && value.country === "" ? "Choose the country." : null}
+          fault={tried && value.country === "" ? say("Choose the country.") : null}
         >
           {(field) => (
             <Select
@@ -162,7 +165,7 @@ export function PlaceField({
               onChange={(e) => onChange({ ...value, country: e.target.value })}
             >
               <option value="" disabled>
-                Choose
+                {say("Choose")}
               </option>
               {countries().map(({ code, name }) => (
                 <option key={code} value={code}>

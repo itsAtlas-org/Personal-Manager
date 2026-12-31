@@ -4,13 +4,14 @@
 // The shared importance toggle (Documents + the project focus panel). Four explicit levels;
 // untriaged (`null`) renders as no active segment — it's a distinct state, not a level.
 
-import { IMPORTANCE_LEVELS } from "../lib/importance";
+import { IMPORTANCE_LEVELS, importanceWord } from "../lib/importance";
 import type { Importance } from "../lib/types";
 import { SegmentedControl, type SegOption } from "./ui";
+import { say } from "../kit/lib/words";
 
 const IMPORTANCE_OPTIONS: ReadonlyArray<SegOption<string>> = IMPORTANCE_LEVELS.map((level) => ({
   value: level,
-  label: level,
+  label: importanceWord(level),
 }));
 
 /** A segmented High / Medium / Low / Archive picker. An untriaged document (`value === null`)
@@ -24,7 +25,7 @@ export function ImportancePicker({
 }) {
   return (
     <SegmentedControl
-      ariaLabel="Importance"
+      ariaLabel={say("Importance")}
       options={IMPORTANCE_OPTIONS}
       value={value ?? ""}
       onChange={(key) => onChange(key as Importance)}

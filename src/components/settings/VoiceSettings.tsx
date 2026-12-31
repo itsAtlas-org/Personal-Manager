@@ -40,35 +40,36 @@ import {
 } from "../ui";
 import { VoiceKey, useVoiceKey } from "./VoiceKey";
 import { VoiceTidy } from "./VoiceTidy";
+import { say, sayWith } from "../../kit/lib/words";
 
 /** How often the page asks how far a job is. A try shows words as they come, so sooner. */
 const ASK_AGAIN = { install: 500, remove: 500, try: 200 } as const;
 
 const PHASES: Record<VoiceJob["phase"], string> = {
-  engine: "Setting up the speech engine",
-  model: "Downloading the model",
-  loading: "Loading the model",
-  listening: "Listening to the recording",
+  engine: say("Setting up the speech engine"),
+  model: say("Downloading the model"),
+  loading: say("Loading the model"),
+  listening: say("Listening to the recording"),
 };
 
 type Company = Exclude<VoiceBy, "here">;
 
 const CHOICES: { value: VoiceBy; label: string; detail: string }[] = [
-  { value: "here", label: "This computer", detail: "What you say stays here." },
+  { value: "here", label: say("This computer"), detail: say("What you say stays here.") },
   {
     value: "openrouter",
     label: "OpenRouter",
-    detail: "Your voice leaves this computer. The words come when you stop.",
+    detail: say("Your voice leaves this computer. The words come when you stop."),
   },
   {
     value: "openai",
     label: "OpenAI",
-    detail: "Your voice leaves this computer. The words come as you speak.",
+    detail: say("Your voice leaves this computer. The words come as you speak."),
   },
   {
     value: "elevenlabs",
     label: "ElevenLabs",
-    detail: "Your voice leaves this computer. The words come as you speak.",
+    detail: say("Your voice leaves this computer. The words come as you speak."),
   },
 ];
 
@@ -76,24 +77,32 @@ const CHOICES: { value: VoiceBy; label: string; detail: string }[] = [
 const COMPANIES: Record<Company, { name: string; asks: string }> = {
   openrouter: {
     name: "OpenRouter",
-    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenRouter and a company behind it, and are charged to your key. You can change this at any time.",
+    asks: say(
+      "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenRouter and a company behind it, and are charged to your key. You can change this at any time.",
+    ),
   },
   openai: {
     name: "OpenAI",
-    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenAI while you speak, and are charged to your key, at most about $1 for an hour. You can change this at any time.",
+    asks: say(
+      "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenAI while you speak, and are charged to your key, at most about $1 for an hour. You can change this at any time.",
+    ),
   },
   elevenlabs: {
     name: "ElevenLabs",
-    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to ElevenLabs while you speak, and are charged to your key, about $0.22 for an hour. ElevenLabs may train its models on them, unless you turn that off under Data use in your account there. You can change this at any time.",
+    asks: say(
+      "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to ElevenLabs while you speak, and are charged to your key, about $0.22 for an hour. ElevenLabs may train its models on them, unless you turn that off under Data use in your account there. You can change this at any time.",
+    ),
   },
 };
 
 /** What a try came to, in a sentence. */
 const VERDICTS: Record<VoiceTrial["verdict"], string> = {
-  keeps_up: "This computer keeps up. Words come as they are said.",
-  barely: "This computer only just keeps up. Words may come late while other programs are busy.",
-  too_slow: "This computer is too slow for this model. Words would come later and later.",
-  wrong_words: "The words came out wrong, so this model doesn't work well on this computer.",
+  keeps_up: say("This computer keeps up. Words come as they are said."),
+  barely: say(
+    "This computer only just keeps up. Words may come late while other programs are busy.",
+  ),
+  too_slow: say("This computer is too slow for this model. Words would come later and later."),
+  wrong_words: say("The words came out wrong, so this model doesn't work well on this computer."),
 };
 
 /** Settings → Voice (#1268): who turns speech into words, the speech model on this computer, and whether the
@@ -157,6 +166,13 @@ export function VoiceSettings() {
   if (!status) return error ? <Callout tone="danger">{error}</Callout> : null;
   const { job, models } = status;
   const chosen = models.find((m) => m.id === status.model) ?? models[0]!;
+  const isGoodAt = (m: VoiceModel) =>
+    m.languages.some((l) => l.code === status.language && !l.rough);
+  /** One that knows the chosen language well where the chosen model doesn't. */
+  const better =
+    status.by === "here" && status.language !== "auto" && !isGoodAt(chosen)
+      ? models.find(isGoodAt)
+      : undefined;
   // The model that tells voices apart is Meetings' matter.
   const others = (id: string | null | undefined) => id === status.speakers.id;
   const trouble = error ?? (others(status.troubleWith) ? null : status.trouble);
@@ -182,8 +198,8 @@ export function VoiceSettings() {
         className="pm-set-section pm-set-rows"
         data-help="settings-voice-by"
       >
-        <SectionLabel>Who writes down what you say</SectionLabel>
-        <div role="radiogroup" aria-label="Who writes down what you say">
+        <SectionLabel>{say("Who writes down what you say")}</SectionLabel>
+        <div role="radiogroup" aria-label={say("Who writes down what you say")}>
           {CHOICES.map(({ value, label, detail }) => (
             <RadioChoice
               key={value}
@@ -196,7 +212,14 @@ export function VoiceSettings() {
               detail={detail}
               note={
                 value === "elevenlabs" && keyWanted && !hasKey && status.by !== "elevenlabs"
-                  ? `Save a key below to use it. Until then, ${status.by === "here" ? "this computer" : COMPANIES[status.by].name} writes down what you say.`
+                  ? status.by === "here"
+                    ? say(
+                        "Save a key below to use it. Until then, this computer writes down what you say.",
+                      )
+                    : say(
+                        "Save a key below to use it. Until then, {name} writes down what you say.",
+                        { name: COMPANIES[status.by].name },
+                      )
                   : undefined
               }
               disabled={choosing !== null}
@@ -230,16 +253,19 @@ export function VoiceSettings() {
           />
         )}
         <SettingRow
-          label="Language"
+          label={say("Language")}
           explain={
-            <Explain title="Which language should I choose?">
+            <Explain title={say("Which language should I choose?")}>
               <p>
-                Leave it on automatic if you speak more than one. If your language is mistaken for
-                another, name it here.
+                {say(
+                  "Leave it on automatic if you speak more than one. If your language is mistaken for another, name it here.",
+                )}
               </p>
               <p>
-                {chosen.maker} lists the languages under &ldquo;Less accurate&rdquo; as working less
-                well than the others.
+                {say(
+                  "{maker} lists the languages under “Less accurate” as working less well than the others.",
+                  { maker: chosen.maker },
+                )}
               </p>
             </Explain>
           }
@@ -254,38 +280,54 @@ export function VoiceSettings() {
                 run(() => setVoiceLanguage(language));
               }}
             >
-              {chosen.detectsLanguage && <option value="auto">Automatic</option>}
-              <Languages of={chosen} rough={false} label="Accurate" />
-              <Languages of={chosen} rough label="Less accurate" />
+              {chosen.detectsLanguage && <option value="auto">{say("Automatic")}</option>}
+              <Languages of={chosen} rough={false} label={say("Accurate")} />
+              <Languages of={chosen} rough label={say("Less accurate")} />
             </Select>
           )}
         </SettingRow>
-        <SectionInfo title="Where does my voice go?" helpId="settings-voice-by">
+        {better && (
+          <p className="mt-1 text-xs text-ink3">
+            {say(
+              "{name} writes this language down more accurately. It is in the list of speech models below.",
+              { name: better.name },
+            )}
+          </p>
+        )}
+        <SectionInfo title={say("Where does my voice go?")} helpId="settings-voice-by">
           <p>
-            <b>This computer:</b> nowhere. The model below does the work.
+            {sayWith("<b>This computer:</b> nowhere. The model below does the work.", {
+              b: (c) => <b>{c}</b>,
+            })}
           </p>
           <p>
-            <b>OpenRouter:</b> what you say goes out as a recording when you stop. Of a meeting, and
-            of anything else longer than about two minutes, pieces go out while you speak. PM asks
-            for zero data retention every time, as in chat, and lists only models that offer it.
+            {sayWith(
+              "<b>OpenRouter:</b> what you say goes out as a recording when you stop. Of a meeting, and of anything else longer than about two minutes, pieces go out while you speak. PM asks for zero data retention every time, as in chat, and lists only models that offer it.",
+              { b: (c) => <b>{c}</b> },
+            )}
           </p>
           <p>
-            <b>OpenAI:</b> what you say goes out while you speak, with your own key. OpenAI says it
-            doesn&rsquo;t train on it, and may keep it for up to 30 days to look for misuse.
+            {sayWith(
+              "<b>OpenAI:</b> what you say goes out while you speak, with your own key. OpenAI says it doesn’t train on it, and may keep it for up to 30 days to look for misuse.",
+              { b: (c) => <b>{c}</b> },
+            )}
           </p>
           <p>
-            <b>ElevenLabs:</b> what you say goes out while you speak, with your own key. ElevenLabs
-            keeps it as your account there says, and may train its models on it unless you turn that
-            off: look for Data use under Terms and Privacy. Only its enterprise accounts can have
-            nothing kept.
+            {sayWith(
+              "<b>ElevenLabs:</b> what you say goes out while you speak, with your own key. ElevenLabs keeps it as your account there says, and may train its models on it unless you turn that off: look for Data use under Terms and Privacy. Only its enterprise accounts can have nothing kept.",
+              { b: (c) => <b>{c}</b> },
+            )}
           </p>
           <p>
-            PM opens the microphone only when you press it in a text box or record a meeting, and
-            shows &ldquo;Listening&rdquo; or &ldquo;Recording&rdquo; for as long as it is open. It
-            never saves the sound of what you say into a text box. A meeting&rsquo;s is deleted once
-            it is written down, unless you keep it.
+            {say(
+              "PM opens the microphone only when you press it in a text box or record a meeting, and shows “Listening” or “Recording” for as long as it is open. It never saves the sound of what you say into a text box. A meeting’s is deleted once it is written down, unless you keep it.",
+            )}
           </p>
-          <p>What a company charges is in Usage, and your daily limit for it counts here too.</p>
+          <p>
+            {say(
+              "What a company charges is in Usage, and your daily limit for it counts here too.",
+            )}
+          </p>
         </SectionInfo>
       </div>
 
@@ -297,10 +339,12 @@ export function VoiceSettings() {
         className="pm-set-section pm-set-rows"
         data-help="settings-voice-model"
       >
-        <SectionLabel>Speech model on this computer</SectionLabel>
+        <SectionLabel>{say("Speech model on this computer")}</SectionLabel>
         {others(job?.model) && (
           <p role="status" className="text-xs text-ink3">
-            PM is busy with the model that tells voices apart in Meetings. This waits for it.
+            {say(
+              "PM is busy with the model that tells voices apart in Meetings. This waits for it.",
+            )}
           </p>
         )}
         {models.map((m) => (
@@ -318,11 +362,11 @@ export function VoiceSettings() {
             onRemove={() => setRemoving(m)}
           />
         ))}
-        <SectionInfo title="What does Download fetch?" helpId="settings-voice-model">
+        <SectionInfo title={say("What does Download fetch?")} helpId="settings-voice-model">
           <p>
-            The speech engine from PyPI and the model from Hugging Face, once, when you press it. PM
-            tells them nothing about you. The model then runs in a process of its own that PM keeps
-            off the internet.
+            {say(
+              "The speech engine from PyPI and the model from Hugging Face, once, when you press it. PM tells them nothing about you. The model then runs in a process of its own that PM keeps off the internet.",
+            )}
           </p>
         </SectionInfo>
       </div>
@@ -333,21 +377,21 @@ export function VoiceSettings() {
         className="pm-set-section pm-set-rows"
         data-help="settings-voice-try"
       >
-        <SectionLabel>Try it on this computer</SectionLabel>
+        <SectionLabel>{say("Try it on this computer")}</SectionLabel>
         <Try status={status} onTry={() => run(tryVoice)} onStop={() => run(stopVoice)} />
-        <SectionInfo title="What does it measure?" helpId="settings-voice-try">
+        <SectionInfo title={say("What does it measure?")} helpId="settings-voice-try">
           <p>
-            PM gives the model a short recording of its own at the speed somebody speaks, twice. It
-            measures how soon the words come, how far behind they fall, and how many are wrong. Your
-            microphone stays off, and you won&rsquo;t hear anything.
+            {say(
+              "PM gives the model a short recording of its own at the speed somebody speaks, twice. It measures how soon the words come, how far behind they fall, and how many are wrong. Your microphone stays off, and you won’t hear anything.",
+            )}
           </p>
         </SectionInfo>
       </div>
 
       <ConfirmDialog
         open={asking !== null}
-        title={`Send your voice to ${asking ? COMPANIES[asking].name : ""}?`}
-        confirmLabel="Send it there"
+        title={say("Send your voice to {x}?", { x: asking ? COMPANIES[asking].name : "" })}
+        confirmLabel={say("Send it there")}
         onConfirm={() => {
           const by = asking!;
           answered();
@@ -360,8 +404,8 @@ export function VoiceSettings() {
 
       <ConfirmDialog
         open={removing !== null}
-        title={`Remove ${removing?.name ?? ""}?`}
-        confirmLabel="Remove"
+        title={say("Remove {x}?", { x: removing?.name ?? "" })}
+        confirmLabel={say("Remove")}
         danger
         onConfirm={() => {
           const { id } = removing!;
@@ -370,7 +414,9 @@ export function VoiceSettings() {
         }}
         onClose={() => setRemoving(null)}
       >
-        It frees {formatBytes(removing?.here ?? 0)}. You can download it again at any time.
+        {say("It frees {formatBytes}. You can download it again at any time.", {
+          formatBytes: formatBytes(removing?.here ?? 0),
+        })}
       </ConfirmDialog>
     </>
   );
@@ -397,12 +443,13 @@ function CloudModel({
   return (
     <>
       <SettingRow
-        label="OpenRouter's model"
+        label={say("OpenRouter's model")}
         explain={
-          <Explain title="Which models are listed?">
+          <Explain title={say("Which models are listed?")}>
             <p>
-              Those OpenRouter offers for speech with zero data retention. They differ in price and
-              in the languages they know: OpenRouter&rsquo;s own pages say how.
+              {say(
+                "Those OpenRouter offers for speech with zero data retention. They differ in price and in the languages they know: OpenRouter’s own pages say how.",
+              )}
             </p>
           </Explain>
         }
@@ -417,7 +464,7 @@ function CloudModel({
           >
             {!known && (
               <option value={chosen ?? ""}>
-                {chosen ?? (models || failed ? "None yet" : "Loading…")}
+                {chosen ?? (models || failed ? say("None yet") : say("Loading…"))}
               </option>
             )}
             {models?.map((m) => (
@@ -432,13 +479,13 @@ function CloudModel({
         <Callout tone="warning" size="sm" role="alert">
           {failed}{" "}
           <Button variant="tertiary" size="xs" onClick={load}>
-            Try again
+            {say("Try again")}
           </Button>
         </Callout>
       )}
       {models?.length === 0 && (
         <p className="text-xs text-ink3">
-          OpenRouter offers no speech model with zero data retention right now.
+          {say("OpenRouter offers no speech model with zero data retention right now.")}
         </p>
       )}
     </>
@@ -475,67 +522,85 @@ function ModelRow({
         <div className="min-w-0">
           <span className="flex items-center gap-1 text-sm font-medium text-ink">
             {m.name}
-            <Explain title={`What is ${m.name}?`}>
+            <Explain title={say("What is {name}?", { name: m.name })}>
               <p>
-                A speech model by {m.maker}. {m.about} It uses about{" "}
-                {formatBytes(m.memoryMb * 1024 * 1024)} of memory while it listens, and gives it
-                back a few minutes after you stop.
+                {say(
+                  "A speech model by {maker}. {about} It uses about {formatBytes} of memory while it listens, and gives it back a few minutes after you stop.",
+                  {
+                    maker: m.maker,
+                    about: m.about,
+                    formatBytes: formatBytes(m.memoryMb * 1024 * 1024),
+                  },
+                )}
               </p>
               <p>
                 <Link href={m.licence.url}>{m.licence.name}</Link>: {m.licence.summary}
               </p>
               <p>
-                <Link href={m.page}>{m.maker}&rsquo;s own page about it</Link>
+                <Link href={m.page}>{say("{maker}’s own page about it", { maker: m.maker })}</Link>
               </p>
             </Explain>
           </span>
           <p className="mt-0.5 text-xs text-ink3">
             {ready ? (
               <>
-                On this computer, <span className="font-num">{formatBytes(m.bytes)}</span>
+                {sayWith("On this computer, <span>{bytes}</span>", {
+                  span: (c) => <span className="font-num">{c}</span>,
+                  bytes: formatBytes(m.bytes),
+                })}
               </>
             ) : begun ? (
               <>
                 <span className="font-num">
-                  {formatBytes(m.here)} of {formatBytes(m.bytes)}
+                  {say("{here} of {bytes}", {
+                    here: formatBytes(m.here),
+                    bytes: formatBytes(m.bytes),
+                  })}
                 </span>{" "}
-                has come
+                {say("has come")}
               </>
             ) : (
               <>
-                By {m.maker}, <span className="font-num">{formatBytes(m.bytes)}</span> to download
+                {sayWith("By {maker}, <span>{bytes}</span> to download", {
+                  maker: m.maker,
+                  span: (c) => <span className="font-num">{c}</span>,
+                  bytes: formatBytes(m.bytes),
+                })}
               </>
             )}
             {showMeta && (
               <>
                 {" · "}
                 <Link href={m.licence.url}>{m.licence.name}</Link>
-                {!m.licence.open && " · its own terms"}
+                {!m.licence.open ? ` ${say("· its own terms")}` : ""}
               </>
             )}
           </p>
+          {choice !== null && <p className="mt-0.5 max-w-prose text-xs text-ink3">{m.about}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           {choice === false && ready && (
             <Button variant="tertiary" size="sm" disabled={busy} onClick={onChoose}>
-              Use this one
+              {say("Use this one")}
             </Button>
           )}
-          {choice === true && <span className="self-center text-xs text-ink3">In use</span>}
+          {choice === true && (
+            <span className="self-center text-xs text-ink3">{say("In use")}</span>
+          )}
           {job?.kind === "install" ? (
             <Button variant="secondary" size="sm" disabled={job.stopping} onClick={onStop}>
-              {job.stopping ? "Stopping…" : "Stop"}
+              {job.stopping ? say("Stopping…") : say("Stop")}
             </Button>
           ) : (
             <>
               {!ready && (
                 <Button variant="secondary" size="sm" disabled={busy} onClick={onDownload}>
-                  {begun ? "Go on" : "Download"}
+                  {begun ? say("Go on") : say("Download")}
                 </Button>
               )}
               {m.here > 0 && (
                 <Button variant="tertiary" size="sm" disabled={busy} onClick={onRemove}>
-                  {job?.kind === "remove" ? "Removing…" : "Remove"}
+                  {job?.kind === "remove" ? say("Removing…") : say("Remove")}
                 </Button>
               )}
             </>
@@ -564,16 +629,16 @@ function Try({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <p role="status" className="min-w-0 max-w-prose text-sm text-ink2">
           {job
-            ? "PM is letting the model listen to a recording."
+            ? say("PM is letting the model listen to a recording.")
             : !ready
-              ? "Download the model first."
+              ? say("Download the model first.")
               : trial
                 ? VERDICTS[trial.verdict]
-                : "See whether this computer keeps up. It takes about half a minute."}
+                : say("See whether this computer keeps up. It takes about half a minute.")}
         </p>
         {job ? (
           <Button variant="secondary" size="sm" disabled={job.stopping} onClick={onStop}>
-            {job.stopping ? "Stopping…" : "Stop"}
+            {job.stopping ? say("Stopping…") : say("Stop")}
           </Button>
         ) : (
           <Button
@@ -582,7 +647,7 @@ function Try({
             disabled={!ready || status.job !== null}
             onClick={onTry}
           >
-            {trial && ready ? "Try again" : "Try it"}
+            {trial && ready ? say("Try again") : say("Try it")}
           </Button>
         )}
       </div>
@@ -650,11 +715,13 @@ export function figures(t: VoiceTrial): string {
   const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   return [
     formatDateOnly(t.day),
-    t.firstWordMs !== null && `first word after ${seconds(t.firstWordMs)}`,
-    `at most ${seconds(t.longestDelayMs)} behind`,
-    `${(t.coresTenths / 10).toFixed(1)} processor cores`,
-    t.memoryBytes !== null && `${formatBytes(t.memoryBytes)} of memory`,
-    `${t.wordsWrong} of ${t.words} words wrong`,
+    t.firstWordMs !== null &&
+      say("first word after {firstWordMs}", { firstWordMs: seconds(t.firstWordMs) }),
+    say("at most {longestDelayMs} behind", { longestDelayMs: seconds(t.longestDelayMs) }),
+    say("{x} processor cores", { x: (t.coresTenths / 10).toFixed(1) }),
+    t.memoryBytes !== null &&
+      say("{memoryBytes} of memory", { memoryBytes: formatBytes(t.memoryBytes) }),
+    say("{wordsWrong} of {words} words wrong", { wordsWrong: t.wordsWrong, words: t.words }),
   ]
     .filter(Boolean)
     .join(" · ");

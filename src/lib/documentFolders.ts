@@ -21,6 +21,8 @@
 
 import { madeByName, tierWord } from "../kit/lib/madeBy";
 import type { Document, MadeBy } from "./types";
+import { say } from "../kit/lib/words";
+import { projectName, UNSORTED } from "./projectName";
 
 export type DocView = "all" | "folders" | "projects" | "review";
 /** The views that sort the list into folders. */
@@ -56,10 +58,10 @@ function placements(
 ): Segment[][] {
   if (view === "projects") {
     const names = [
-      doc.project || "Unsorted",
+      doc.project || UNSORTED,
       ...doc.linked_projects.filter((p) => p !== doc.project),
     ];
-    return [...new Set(names)].map((name) => [{ key: `p:${name}`, name }]);
+    return [...new Set(names)].map((name) => [{ key: `p:${name}`, name: projectName(name) }]);
   }
   return [sourcePlacement(doc, mods)];
 }
@@ -104,13 +106,18 @@ function modPlacement(id: string, mods: ReadonlyMap<string, MadeBy> | null): Seg
   // The mods' rows have not been read (yet): nothing is known of who made these, and a mod that is
   // merely not listed yet is not "removed", so the group says only what is true.
   if (mods === null) {
-    return [{ key: `mod:${id}`, name: "A mod", detail: "Mods not read yet", rank: 7 }];
+    return [{ key: `mod:${id}`, name: say("A mod"), detail: say("Mods not read yet"), rank: 7 }];
   }
   const made = mods.get(id);
   return [
     made
       ? { key: `mod:${id}`, name: madeByName(made), detail: tierWord(made), rank: 7 }
-      : { key: `mod:${id}`, name: "a removed mod", detail: "No longer installed", rank: 7 },
+      : {
+          key: `mod:${id}`,
+          name: say("a removed mod"),
+          detail: say("No longer installed"),
+          rank: 7,
+        },
   ];
 }
 
@@ -120,14 +127,14 @@ function sourcePlacement(doc: Document, mods: ReadonlyMap<string, MadeBy> | null
     const rest = id.slice("gdrive:".length);
     if (rest.startsWith("swm:")) {
       return [
-        { key: "gdrive:swm", name: "Shared with you", detail: "Google Drive", rank: 2 },
+        { key: "gdrive:swm", name: say("Shared with you"), detail: "Google Drive", rank: 2 },
         ...folderSegments(trailOf(doc)),
       ];
     }
     // A shared drive's trail starts at the drive's own folder, so its name is the first crumb.
     if (rest.startsWith("sd:")) {
       return [
-        { key: "gdrive:sd", name: "Shared drives", detail: "Google Drive", rank: 1 },
+        { key: "gdrive:sd", name: say("Shared drives"), detail: "Google Drive", rank: 1 },
         ...folderSegments(trailOf(doc)),
       ];
     }
@@ -149,8 +156,8 @@ function sourcePlacement(doc: Document, mods: ReadonlyMap<string, MadeBy> | null
     return [
       {
         key: `local:${folderKey}`,
-        name: localRootName(doc) ?? "Folder",
-        detail: "On this device",
+        name: localRootName(doc) ?? say("Folder"),
+        detail: say("On this device"),
         rank: 4,
       },
       ...folderSegments(trailOf(doc)),
@@ -161,20 +168,39 @@ function sourcePlacement(doc: Document, mods: ReadonlyMap<string, MadeBy> | null
     if (modId) return modPlacement(modId, mods);
   }
   if (id?.startsWith(WRITTEN_HERE)) {
-    return [{ key: "written", name: "Written in PM", detail: "Documents you wrote here", rank: 5 }];
-  }
-  if (isPinboardNote(doc)) {
-    return [{ key: "notes", name: "Pinboard", detail: "First party · notes you saved", rank: 7 }];
-  }
-  if (doc.source_type === "chat" || id?.startsWith(CHAT_NOTE))
-    return [{ key: "chats", name: "Chats", rank: 8 }];
-  if (doc.source_type === "photo") return [{ key: "photos", name: "Photos", rank: 6 }];
-  if (id == null) {
     return [
-      { key: "added", name: "Added to PM", detail: "Files you dropped in or imported", rank: 5 },
+      {
+        key: "written",
+        name: say("Written in PM"),
+        detail: say("Documents you wrote here"),
+        rank: 5,
+      },
     ];
   }
-  return [{ key: "other", name: "Other", rank: 9 }];
+  if (isPinboardNote(doc)) {
+    return [
+      {
+        key: "notes",
+        name: say("Pinboard"),
+        detail: say("First party · notes you saved"),
+        rank: 7,
+      },
+    ];
+  }
+  if (doc.source_type === "chat" || id?.startsWith(CHAT_NOTE))
+    return [{ key: "chats", name: say("Chats"), rank: 8 }];
+  if (doc.source_type === "photo") return [{ key: "photos", name: say("Photos"), rank: 6 }];
+  if (id == null) {
+    return [
+      {
+        key: "added",
+        name: say("Added to PM"),
+        detail: say("Files you dropped in or imported"),
+        rank: 5,
+      },
+    ];
+  }
+  return [{ key: "other", name: say("Other"), rank: 9 }];
 }
 
 /** A tracked folder's own name — the trail under it is relative to it, so it is the directory that

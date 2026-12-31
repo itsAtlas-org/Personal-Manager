@@ -12,6 +12,7 @@ import { Button, IconButton } from "../ui";
 import { ArchiveIcon, ReadIcon, UnreadIcon } from "../ui/ActionIcons";
 import { FolderPick, type PickedFolder } from "./FolderPick";
 import { TagPick } from "./TagPick";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   mails: readonly MailRow[];
@@ -51,9 +52,9 @@ export function MailPicked(p: Props) {
   const role = new Set(mails.map(p.roleOf));
   const away = (["junk", "trash", "drafts"] as const).some((r) => role.has(r));
   const cant = !theirs.every((a) => a.can_file)
-    ? "PM can’t move mail in every account of these"
+    ? say("PM can’t move mail in every account of these")
     : !mails.every(p.movable)
-      ? "Some of these lie where PM doesn’t move mail from"
+      ? say("Some of these lie where PM doesn’t move mail from")
       : null;
   const archives = role.size === 1 && role.has("inbox") && theirs.every(archiveOf);
   const inbox = role.has("inbox") ? undefined : account?.folders.find((f) => f.role === "inbox");
@@ -63,30 +64,30 @@ export function MailPicked(p: Props) {
   return (
     <div
       role="group"
-      aria-label="Selected mail"
+      aria-label={say("Selected mail")}
       data-help="mail-select"
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5"
     >
-      <IconButton label="Select none (Esc)" onClick={p.onNone}>
+      <IconButton label={say("Select none (Esc)")} onClick={p.onNone}>
         ×
       </IconButton>
       <span role="status" className="whitespace-nowrap text-xs font-semibold text-ink">
-        {mails.length} selected
+        {say("{n} selected", { n: mails.length })}
       </span>
       {p.onAll && (
         <Button
           size="xs"
           variant="tertiary"
-          title="Select every mail the list has loaded, up to 500"
+          title={say("Select every mail the list has loaded, up to 500")}
           onClick={p.onAll}
         >
-          All
+          {say("All")}
         </Button>
       )}
       <span className="ml-auto flex items-center gap-1">
         <IconButton
-          label="Archive"
-          title={cant ?? (archives ? "Archive" : "Only mail in an inbox can be archived")}
+          label={say("Archive")}
+          title={cant ?? (archives ? say("Archive") : say("Only mail in an inbox can be archived"))}
           disabled={cant !== null || !archives}
           onClick={p.onArchive}
         >
@@ -94,13 +95,13 @@ export function MailPicked(p: Props) {
         </IconButton>
         <span
           title={
-            cant ?? (account ? undefined : "Select mail of one account to move it to a folder")
+            cant ?? (account ? undefined : say("Select mail of one account to move it to a folder"))
           }
         >
           <FolderPick
             size="xs"
-            label="Move"
-            ariaLabel="Move to a folder"
+            label={say("Move")}
+            ariaLabel={say("Move to a folder")}
             disabled={cant !== null || !account}
             folders={[...(inbox ? [inbox] : []), ...filingFolders(account)].filter(
               (f) => !mails.every((m) => m.folder === f.name),
@@ -114,7 +115,10 @@ export function MailPicked(p: Props) {
           <TagPick tags={p.tags} on={sharedTags(mails)} onPut={p.onTag} onMake={p.onMakeTag} />
         )}
         {(unread || canUnread) && (
-          <IconButton label={unread ? "Mark read" : "Mark unread"} onClick={() => p.onRead(unread)}>
+          <IconButton
+            label={unread ? say("Mark read") : say("Mark unread")}
+            onClick={() => p.onRead(unread)}
+          >
             {unread ? <ReadIcon /> : <UnreadIcon />}
           </IconButton>
         )}

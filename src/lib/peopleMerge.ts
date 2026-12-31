@@ -18,20 +18,21 @@ import type {
   MergeDiffers,
   PeopleMergePreview,
 } from "./types";
+import { say, sayAs, sayCount, sayList } from "../kit/lib/words";
 
 /** The reason, as the pair shows it ("Same email"). */
 export const REASON_WORDS: Record<DupeReason, string> = {
-  Email: "Same email",
-  Phone: "Same phone number",
-  Name: "Same name",
-  Similar: "Similar name",
+  Email: say("Same email"),
+  Phone: say("Same phone number"),
+  Name: say("Same name"),
+  Similar: say("Similar name"),
 };
 
 const REASON_SENTENCE: Record<DupeReason, string> = {
-  Email: "They have the same email address.",
-  Phone: "They have the same phone number.",
-  Name: "They have the same name.",
-  Similar: "Their names are alike, like Sam and Samuel.",
+  Email: say("They have the same email address."),
+  Phone: say("They have the same phone number."),
+  Name: say("They have the same name."),
+  Similar: say("Their names are alike, like Sam and Samuel."),
 };
 
 /** Why a pair was flagged, as sentences, strongest first. A reason is never a score. */
@@ -50,9 +51,9 @@ export function reasonLabels(reasons: readonly DupeReason[]): string {
 export function duplicatesButtonLabel(report: DupesReport | null): string | null {
   if (report === null) return null;
   const n = report.pairs.length;
-  if (n > 0) return `Possible duplicates (${n})`;
+  if (n > 0) return say("Possible duplicates ({n})", { n });
   const incomplete = report.skipped.length > 0 || report.cut_short;
-  return incomplete || report.hidden > 0 ? "Possible duplicates" : null;
+  return incomplete || report.hidden > 0 ? say("Possible duplicates") : null;
 }
 
 /** The report as the panel shows it: pairs that merge with nothing lost, and the rest. A pair whose
@@ -76,8 +77,12 @@ export function nothingDiffersLine(
   googleLinks = 0,
   icloudLinks = 0,
 ): string {
-  const lost = `${identical === 1 ? "1 pair merges" : `${identical} pairs merge`} with nothing lost.`;
-  const left = rest === 1 ? "1 is left for you." : `${rest} are left for you.`;
+  const lost = sayCount(
+    identical,
+    "1 pair merges with nothing lost.",
+    "{n} pairs merge with nothing lost.",
+  );
+  const left = rest === 1 ? say("1 is left for you.") : say("{rest} are left for you.", { rest });
   return googleLinks + icloudLinks > 0
     ? `${lost} ${left} ${updatedWords(googleLinks, icloudLinks)}`
     : `${lost} ${left}`;
@@ -85,7 +90,7 @@ export function nothingDiffersLine(
 
 /** "1 Google contact" / "3 iCloud contacts". */
 const contactsOfWords = (n: number, place: string) =>
-  `${n} ${place} ${n === 1 ? "contact" : "contacts"}`;
+  sayCount(n, "{n} {place} contact", "{n} {place} contacts", { place });
 
 /** "3 Google contacts will be updated to match." / "1 Google contact and 2 iCloud contacts will be
  *  updated to match." */
@@ -93,8 +98,8 @@ function updatedWords(google: number, icloud: number): string {
   const said = [
     google > 0 && contactsOfWords(google, "Google"),
     icloud > 0 && contactsOfWords(icloud, "iCloud"),
-  ].filter(Boolean);
-  return `${said.join(" and ")} will be updated to match.`;
+  ].filter((x) => typeof x === "string");
+  return say("{join} will be updated to match.", { join: sayList(said) });
 }
 
 /** What the merge dialog says about Google and iCloud, or null when sending is off or neither person
@@ -105,22 +110,22 @@ export function mergeUpdatesLine(p: PeopleMergePreview): string | null {
   const total = p.google_links + p.icloud_links;
   if (total <= 0) return null;
   if (p.google_links === 1 && p.icloud_links === 1) {
-    return "Its Google and iCloud contacts will be updated to match.";
+    return say("Its Google and iCloud contacts will be updated to match.");
   }
   if (p.google_links > 0 && p.icloud_links > 0) {
     return updatedWords(p.google_links, p.icloud_links);
   }
   const place = p.google_links > 0 ? "Google" : "iCloud";
-  if (total === 1) return `Its ${place} contact will be updated to match.`;
-  if (total === 2) return `Both ${place} contacts will be updated to match.`;
+  if (total === 1) return say("Its {place} contact will be updated to match.", { place });
+  if (total === 2) return say("Both {place} contacts will be updated to match.", { place });
   return updatedWords(p.google_links, p.icloud_links);
 }
 
 /** The hidden-pairs line: "2 pairs you said aren't the same person are hidden." */
 export function hiddenLine(n: number): string {
   return n === 1
-    ? "1 pair you said isn't the same person is hidden."
-    : `${n} pairs you said aren't the same person are hidden.`;
+    ? say("1 pair you said isn't the same person is hidden.")
+    : say("{n} pairs you said aren't the same person are hidden.", { n });
 }
 
 /** What the scan did not check, in words, or null when it checked everything. A report that skipped
@@ -130,11 +135,15 @@ export function incompleteLine(report: DupesReport): string | null {
   if (report.skipped.length > 0) {
     const n = report.skipped.length;
     parts.push(
-      `PM didn't compare ${n === 1 ? "1 very large group" : `${n} very large groups`} of people who share one email, number or name, so this list may be missing some.`,
+      sayCount(
+        n,
+        "PM didn't compare 1 very large group of people who share one email, number or name, so this list may be missing some.",
+        "PM didn't compare {n} very large groups of people who share one email, number or name, so this list may be missing some.",
+      ),
     );
   }
   if (report.cut_short) {
-    parts.push("PM stopped at the first pairs it found, so there may be more.");
+    parts.push(say("PM stopped at the first pairs it found, so there may be more."));
   }
   return parts.length > 0 ? parts.join(" ") : null;
 }
@@ -151,19 +160,19 @@ export interface CardRow {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  to_you: "Relation to you",
-  email: "Email",
-  phone: "Phone",
-  address: "Address",
-  web: "Links",
-  work: "Work",
-  school: "School",
-  nickname: "Nickname",
-  former_name: "Former name",
-  date: "Other dates",
-  relation: "Their relations",
-  custom: "Custom fields",
-  location: "Where they are now",
+  to_you: say("Relation to you"),
+  email: say("Email"),
+  phone: say("Phone"),
+  address: say("Address"),
+  web: sayAs("a web address", "Links"),
+  work: say("Work"),
+  school: say("School"),
+  nickname: say("Nickname"),
+  former_name: say("Former name"),
+  date: say("Other dates"),
+  relation: say("Their relations"),
+  custom: say("Custom fields"),
+  location: say("Where they are now"),
 };
 
 /** The kinds in the order the grid lists them. */
@@ -194,8 +203,8 @@ export function cardRows(a: DupeCard, b: DupeCard, today: Date): CardRow[] {
   };
   const note = (c: DupeCard) => (c.note.trim() ? [c.note.trim()] : []);
   const rows: CardRow[] = [
-    { key: "birthday", label: "Birthday", left: born(a), right: born(b) },
-    { key: "met", label: "Where you met", left: metText(a), right: metText(b) },
+    { key: "birthday", label: say("Birthday"), left: born(a), right: born(b) },
+    { key: "met", label: say("Where you met"), left: metText(a), right: metText(b) },
   ];
   for (const kind of KIND_ORDER) {
     const left = detailTexts(a, kind);
@@ -204,36 +213,47 @@ export function cardRows(a: DupeCard, b: DupeCard, today: Date): CardRow[] {
       rows.push({ key: kind, label: KIND_LABEL[kind], left, right });
     }
   }
-  rows.push({ key: "notes", label: "Notes", left: note(a), right: note(b) });
+  rows.push({ key: "notes", label: say("Notes"), left: note(a), right: note(b) });
   return rows;
 }
 
 // --- the merge dialog ----------------------------------------------------------------------------------
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /** The dialog's body sentence with the counts of the merged record. When nothing differs it says
  *  nothing is dropped instead of asking for choices. */
 export function mergeBody(p: PeopleMergePreview): string {
-  const moved = `Everything from both moves to one record: ${count(p.details, "detail", "details")}, ${count(p.timeline, "timeline entry", "timeline entries")}, ${count(p.labels, "label", "labels")}.`;
+  const moved = say("Everything from both moves to one record: {details}, {timeline}, {labels}.", {
+    details: sayCount(p.details, "{n} detail", "{n} details"),
+    timeline: sayCount(p.timeline, "{n} timeline entry", "{n} timeline entries"),
+    labels: sayCount(p.labels, "{n} label", "{n} labels"),
+  });
   if (p.differs.name || p.differs.birthday || p.differs.met || p.differs.notes) {
-    return `${moved} Where they differ, choose which to keep. The one you don't choose is dropped.`;
+    return say(
+      "{moved} Where they differ, choose which to keep. The one you don't choose is dropped.",
+      { moved },
+    );
   }
-  if (p.lossless) return `${moved} Nothing differs, so nothing is dropped.`;
+  if (p.lossless) return say("{moved} Nothing differs, so nothing is dropped.", { moved });
   // Nothing to choose, but a detail both have (the same one, maybe spelled or dated another way) is
   // kept once: say so rather than promise nothing is dropped.
   return p.details_dropped > 0
-    ? `${moved} Nothing needs a choice. ${count(p.details_dropped, "detail is", "details are")} the same on both and kept once.`
-    : `${moved} Nothing needs a choice.`;
+    ? sayCount(
+        p.details_dropped,
+        "{moved} Nothing needs a choice. {n} detail is the same on both and kept once.",
+        "{moved} Nothing needs a choice. {n} details are the same on both and kept once.",
+        { moved },
+      )
+    : say("{moved} Nothing needs a choice.", { moved });
 }
 
 /** The dialog's second line: the project links and the places they came from (a vCard file, a
  *  Google contact) that move too, so every link is seen to be kept. Null when there are none. */
 export function mergeExtrasLine(p: PeopleMergePreview): string | null {
   const parts: string[] = [];
-  if (p.projects > 0) parts.push(count(p.projects, "project link", "project links"));
-  if (p.sources > 0) parts.push(count(p.sources, "place they came from", "places they came from"));
-  return parts.length > 0 ? `Also ${parts.join(" and ")}, all kept.` : null;
+  if (p.projects > 0) parts.push(sayCount(p.projects, "{n} project link", "{n} project links"));
+  if (p.sources > 0)
+    parts.push(sayCount(p.sources, "{n} place they came from", "{n} places they came from"));
+  return parts.length > 0 ? say("Also {join}, all kept.", { join: sayList(parts) }) : null;
 }
 
 /** The fields that differ, in the order the dialog asks about them. */
@@ -250,9 +270,9 @@ export function differingFields(d: MergeDiffers): ("name" | "birthday" | "met" |
  *  duplicates."). */
 export function mergedNotice(done: { display_name: string; merged: number }): string {
   return done.merged === 1
-    ? `Merged into ${done.display_name}.`
-    : `Merged ${done.merged} duplicates.`;
+    ? say("Merged into {displayName}.", { displayName: done.display_name })
+    : say("Merged {merged} duplicates.", { merged: done.merged });
 }
 
 /** How many pairs a batch names: "Merge these 12". */
-export const mergeTheseLabel = (n: number) => `Merge these ${n}`;
+export const mergeTheseLabel = (n: number) => say("Merge these {n}", { n });

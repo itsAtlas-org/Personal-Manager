@@ -21,6 +21,7 @@
 //   for again when the map next wants it.
 
 import { CODE, PmAnswerError, PmError, type TileAnswer, type TileId } from "../lib/pm";
+import { say } from "../../../../src/kit/lib/words";
 
 /** Calls out at once: under PM's own limit of 12, with room for the page's other calls. */
 export const MOST_OUT = 8;
@@ -62,7 +63,7 @@ interface Job {
 const keyOf = ({ z, x, y }: TileId): string => `${z}/${x}/${y}`;
 
 /** What a request the map took back is refused with; the drawing library knows it by its name. */
-const dropped = (): Error => new DOMException("The map no longer wants this.", "AbortError");
+const dropped = (): Error => new DOMException(say("The map no longer wants this."), "AbortError");
 
 /** An error that would only happen again. */
 const isFinal = (error: PmError): boolean =>

@@ -6,6 +6,7 @@
  *  view calls these, the tests read them directly. */
 
 import type { Widget } from "./types";
+import { say } from "../../../../../src/kit/lib/words";
 
 /** What "Make this a task list" does on the board once its tasks are in:
  *  - `reuse` — a top-level card with the same filter is already there, so that card is shown (scrolled
@@ -43,12 +44,17 @@ export function placeConvertedTaskList(
  *  deleted (`null`) has no project page left to point at — its tasks lost their project with it. */
 export function taskListDeleteCost(project: string | null | undefined): string {
   if (typeof project === "string") {
-    return `Only the card goes. Your tasks stay, on ${project}'s project page and the calendar's Runway.`;
+    return say(
+      "Only the card goes. Your tasks stay, on {project}'s project page and the calendar's Runway.",
+      { project },
+    );
   }
   if (project === null) {
-    return "Only the card goes. Its project was deleted, so those tasks have no project now, but they stay on the calendar's Runway.";
+    return say(
+      "Only the card goes. Its project was deleted, so those tasks have no project now, but they stay on the calendar's Runway.",
+    );
   }
-  return "Only the card goes. Your tasks stay, on the calendar's Runway.";
+  return say("Only the card goes. Your tasks stay, on the calendar's Runway.");
 }
 
 /** Input types that hold typed text, and so have a native undo of their own. A checkbox, a button or a

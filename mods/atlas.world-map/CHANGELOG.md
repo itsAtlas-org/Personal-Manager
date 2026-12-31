@@ -13,6 +13,11 @@ World Map's own history. Its version is the one in `manifest.json`, separate fro
   you live.
 - It needs a PM that passes them on (mod API 1.12).
 
+## 1.5.2
+
+- In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
+  it in English, as before.
+
 ## 1.5.1
 
 - PM's colours and Street map are two buttons on the map now. They were one small list that only showed the

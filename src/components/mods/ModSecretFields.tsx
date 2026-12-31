@@ -26,6 +26,7 @@ import { clearModError, runModAction, useModActions } from "../../lib/modActions
 import { modsErrorOf, type ModSecretSlot } from "../../lib/modsTypes";
 import { Button, Field, Input } from "../ui";
 import { modText } from "./modText";
+import { say } from "../../kit/lib/words";
 
 /** The busy/error key of one slot. A `:` can't be in a mod id, so it never meets a mod's own key. */
 const slotKey = (modId: string, name: string) => `secret:${modId}:${name}`;
@@ -115,7 +116,7 @@ function SlotField({
     const value = typed;
     setTyped("");
     clearModError(key);
-    void runModAction(key, "Saving", "PM couldn't save that key.", () =>
+    void runModAction(key, say("Saving"), say("PM couldn't save that key."), () =>
       pmWordsOnly(() => modSecretSave(modId, slot.name, value)),
     ).then((r) => {
       if (r.ok) onDone(r.value);
@@ -125,7 +126,7 @@ function SlotField({
   function remove() {
     setTyped("");
     clearModError(key);
-    void runModAction(key, "Removing", "PM couldn't remove that key.", () =>
+    void runModAction(key, say("Removing"), say("PM couldn't remove that key."), () =>
       pmWordsOnly(() => modSecretClear(modId, slot.name)),
     ).then((r) => {
       // A remove answers nothing; the slot reads as empty until the rows are read again.
@@ -136,8 +137,11 @@ function SlotField({
   return (
     <div className="space-y-1">
       <Field
-        label={`Key: ${name}`}
-        description={`PM sends it only to ${host}, in the ${header} header. The mod never sees it.`}
+        label={say("Key: {name}", { name })}
+        description={say(
+          "PM sends it only to {host}, in the {header} header. The mod never sees it.",
+          { host, header },
+        )}
       >
         {(controlProps) => (
           <div className="flex flex-wrap items-center gap-2">
@@ -149,7 +153,7 @@ function SlotField({
               autoCorrect="off"
               spellCheck={false}
               className="max-w-xs"
-              placeholder={isSet ? "Type a new key to replace it" : "Paste the key"}
+              placeholder={isSet ? say("Type a new key to replace it") : say("Paste the key")}
               value={typed}
               disabled={frozen}
               onChange={(e) => setTyped(e.target.value)}
@@ -158,27 +162,31 @@ function SlotField({
               variant="secondary"
               size="sm"
               disabled={frozen || typed.trim() === ""}
-              aria-label={`${isSet ? "Replace" : "Save"} the key ${name}`}
+              aria-label={
+                isSet
+                  ? say("Replace the key {name}", { name })
+                  : say("Save the key {name}", { name })
+              }
               onClick={save}
             >
-              {working === "Saving" ? "Saving…" : isSet ? "Replace key" : "Save key"}
+              {working === "Saving" ? say("Saving…") : isSet ? say("Replace key") : say("Save key")}
             </Button>
             {isSet && (
               <Button
                 variant="secondary"
                 size="sm"
                 disabled={frozen}
-                aria-label={`Remove the key ${name}`}
+                aria-label={say("Remove the key {name}", { name })}
                 onClick={remove}
               >
-                {working === "Removing" ? "Removing…" : "Remove key"}
+                {working === "Removing" ? say("Removing…") : say("Remove key")}
               </Button>
             )}
           </div>
         )}
       </Field>
       <p className="text-xs text-ink3" role="status">
-        {isSet ? "A key is saved." : "No key is saved."}
+        {isSet ? say("A key is saved.") : say("No key is saved.")}
       </p>
       {error && (
         <p role="alert" className="break-words text-xs text-st-due">

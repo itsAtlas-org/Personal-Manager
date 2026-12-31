@@ -10,6 +10,7 @@
 // What PM refuses comes out as a `PmError` whose text is PM's own sentence, ready to be shown.
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
+import { say } from "../../../../src/kit/lib/words";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
 export class PmError extends Error {
@@ -26,7 +27,7 @@ export class PmError extends Error {
 /** PM answered, but not in the shape the call documents. */
 export class PmAnswerError extends PmError {
   constructor(call: string) {
-    super(`PM's answer to ${call} wasn't what News expected.`);
+    super(say("PM's answer to {call} wasn't what News expected.", { call }));
     this.name = "PmAnswerError";
   }
 }
@@ -42,7 +43,7 @@ export const CODE = {
 
 /** PM's sentence for a "no" to its question about one call. `declined` is also its answer when the
  *  question had run out, and then the person may have said yes. */
-export const SAID_NO = "The person chose not to allow that.";
+export const SAID_NO = say("The person chose not to allow that.");
 
 let current: ModHost | null = null;
 
@@ -53,12 +54,12 @@ export function connectPm(host: ModHost | null): void {
 }
 
 async function call(method: string, args: unknown): Promise<unknown> {
-  if (!current) throw new PmError("News isn't connected to PM.");
+  if (!current) throw new PmError(say("News isn't connected to PM."));
   try {
     return await current.call(method, args);
   } catch (error) {
     if (error instanceof ModCallError) throw new PmError(error.message, error.code);
-    throw new PmError(error instanceof Error ? error.message : "PM didn't answer.");
+    throw new PmError(error instanceof Error ? error.message : say("PM didn't answer."));
   }
 }
 
@@ -88,7 +89,7 @@ export async function getStored(key: string): Promise<unknown> {
 export async function setStored(key: string, value: unknown): Promise<void> {
   const expectedRevision = revisions.get(key);
   if (expectedRevision === undefined) {
-    throw new PmError("That was never read, so it won't be saved over.");
+    throw new PmError(say("That was never read, so it won't be saved over."));
   }
   const reply = await call("storage.set", { key, value, expectedRevision });
   if (!isRecord(reply) || !isWhole(reply.revision)) throw new PmAnswerError("storage.set");

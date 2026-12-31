@@ -9,6 +9,7 @@ import { Button, Input, Select } from "../../../../src/kit";
 import { currencies, currencyText, readAmount } from "../money/amount";
 import type { Day, SubscriptionDraft, Waiting } from "../money/types";
 import { dayText, rhythmText } from "./words";
+import { say } from "../../../../src/kit/lib/words";
 
 export function FromCalendar({
   waiting,
@@ -51,13 +52,19 @@ export function FromCalendar({
       <div className="min-w-0 flex-1 basis-56 space-y-0.5 text-xs text-ink3">
         <h3 className="break-words font-head text-base font-semibold text-ink">{name}</h3>
         <p>
-          {repeat === null ? "PM can't tell how often" : rhythmText(repeat)}
-          {" · "}
-          {dayText(next, today)}
+          {repeat === null ? (
+            say("PM can't tell how often · {next}", { next: dayText(next, today) })
+          ) : (
+            <>
+              {rhythmText(repeat)}
+              {" · "}
+              {dayText(next, today)}
+            </>
+          )}
         </p>
         {wrong && (
           <p id={faultId} className="text-st-due">
-            Type an amount, such as 9.99.
+            {say("Type an amount, such as 9.99.")}
           </p>
         )}
       </div>
@@ -65,41 +72,51 @@ export function FromCalendar({
         {repeat !== null && (
           <>
             <Input
-              aria-label={`What ${name} costs`}
+              aria-label={say("What {name} costs", { name })}
               aria-invalid={wrong || undefined}
               aria-describedby={wrong ? faultId : undefined}
               className="max-w-24 font-num"
               inputMode="decimal"
               autoComplete="off"
-              placeholder="Amount"
+              placeholder={say("Amount")}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />
             <Select
-              aria-label={`The currency of ${name}`}
+              aria-label={say("The currency of {name}", { name })}
               className="max-w-32"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
             >
               {common.map(option)}
-              {others.length > 0 && <optgroup label="Others">{others.map(option)}</optgroup>}
+              {others.length > 0 && <optgroup label={say("Others")}>{others.map(option)}</optgroup>}
             </Select>
-            <Button size="sm" variant="primary" type="submit" aria-label={`Add ${name}`}>
-              Add
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
+              aria-label={say("Add {name}", { name })}
+            >
+              {say("Add")}
             </Button>
           </>
         )}
-        <Button size="sm" type="button" aria-label={`Fill in more of ${name}`} onClick={onEdit}>
-          {repeat === null ? "Fill in" : "More"}
+        <Button
+          size="sm"
+          type="button"
+          aria-label={say("Fill in more of {name}", { name })}
+          onClick={onEdit}
+        >
+          {repeat === null ? say("Fill in") : say("More")}
         </Button>
         <Button
           size="sm"
           type="button"
           variant="tertiary"
-          aria-label={`Leave out ${name}`}
+          aria-label={say("Leave out {name}", { name })}
           onClick={onLeaveOut}
         >
-          Leave out
+          {say("Leave out")}
         </Button>
       </form>
     </li>

@@ -22,7 +22,7 @@
 // hand meanwhile keeps the words as they are.
 
 import type { DictationBegun, DictationEvent } from "../../lib/types";
-import { fieldOf, toSelectionEnd, Writer, type Field } from "./field";
+import { fieldOf, joined, toSelectionEnd, Writer, type Field } from "./field";
 
 /** How Rust is asked. */
 export interface Voice {
@@ -263,7 +263,7 @@ class Session {
     board.running = null;
     const unsent = again === null ? null : { id: again, why: why ?? "", field: this.field };
     // Beside whatever still waits to be copied from an earlier one.
-    const words = [board.state.words, this.kept.join(" ")].filter(Boolean).join("\n");
+    const words = [board.state.words, joined(this.kept)].filter(Boolean).join("\n");
     const tidied = this.tidied ? this.writer : null;
     board.set({ now: null, trouble: unsent ? null : why, words: words || null, unsent, tidied });
     // A box that saves when it is left was left before these words came, so it is left once more.

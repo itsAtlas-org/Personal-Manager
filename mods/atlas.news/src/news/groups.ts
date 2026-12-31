@@ -17,15 +17,9 @@ const SHARED_LEAST = 3;
  *  government press offices: "Prime Minister meets President" from two countries is two meetings.
  *  A plural of one of these is left out too, so only the singular is listed. */
 const STOP_WORDS = new Set(
-  (
-    "a about after all also an and any are as at be been before being but by can could did do does " +
-    "down during for from had has have he her here his how i if in into is it its just may might " +
-    "more most must my new no not now of off on one or our out over own per say she " +
-    "should so some such than that the their them then there these they this those to too under up " +
-    "us was we were what when where which while who whom whose why will with would you your " +
-    "department government meet meeting minister ministry pm press president prime release secretary " +
-    "speech statement visit"
-  ).split(" "),
+  "a about after all also an and any are as at be been before being but by can could did do does down during for from had has have he her here his how i if in into is it its just may might more most must my new no not now of off on one or our out over own per say she should so some such than that the their them then there these they this those to too under up us was we were what when where which while who whom whose why will with would you your department government meet meeting minister ministry pm press president prime release secretary speech statement visit".split(
+    " ",
+  ),
 );
 
 /** What a title is matched by. A word holds at least one letter; the numbers stand apart, because

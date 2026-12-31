@@ -7,6 +7,7 @@
 // prunes to keep-last-N.)
 
 import { Button, Explain, SectionLabel } from "../ui";
+import { say, sayWith } from "../../kit/lib/words";
 
 export interface SaveBackupNowSectionProps {
   backupValid: boolean;
@@ -38,48 +39,52 @@ export function SaveBackupNowSection({
     <div className="mt-6">
       <SectionLabel
         explain={
-          <Explain title="What gets saved?">
+          <Explain title={say("What gets saved?")}>
             <p>
-              Your whole vault, compressed into one encrypted{" "}
-              <span className="font-mono">.pmbackup</span> file and locked with the passphrase
-              above.
+              {sayWith(
+                "Your whole vault, compressed into one encrypted <span>.pmbackup</span> file and locked with the passphrase above.",
+                { span: (c) => <span className="font-mono">{c}</span> },
+              )}
             </p>
-            <p>That file is your data, not your passphrase. You need both to restore.</p>
+            <p>{say("That file is your data, not your passphrase. You need both to restore.")}</p>
           </Explain>
         }
       >
-        Save a backup now
+        {say("Save a backup now")}
       </SectionLabel>
       <div className="mt-2 flex max-w-md flex-col gap-2">
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" onClick={onSaveLocal} disabled={!backupValid}>
-            Save to this computer…
+            {say("Save to this computer…")}
           </Button>
           {protonConnected && (
             <Button variant="secondary" onClick={onSaveProton} disabled={!backupValid || busy}>
-              Save to Proton Drive…
+              {say("Save to Proton Drive…")}
             </Button>
           )}
           {gdriveGranted && (
             <Button variant="secondary" onClick={onSaveGdrive} disabled={!backupValid || busy}>
-              Save to Google Drive…
+              {say("Save to Google Drive…")}
             </Button>
           )}
           {folderHere && (
             <Button variant="secondary" onClick={onSaveFolder} disabled={!backupValid || busy}>
-              Save to your backup folder…
+              {say("Save to your backup folder…")}
             </Button>
           )}
         </div>
         {!backupValid && !running && (
           <p className="text-xs text-ink4">
-            Enter a matching, strong passphrase (10+ characters) above to enable these buttons.
+            {say(
+              "Enter a matching, strong passphrase (10+ characters) above to enable these buttons.",
+            )}
           </p>
         )}
         {backupValid && !protonConnected && !gdriveGranted && !folderHere && (
           <p className="text-xs text-ink4">
-            Connect Proton Drive or Google Drive below, or choose a folder on a USB drive, to also
-            keep backups away from this computer.
+            {say(
+              "Connect Proton Drive or Google Drive below, or choose a folder on a USB drive, to also keep backups away from this computer.",
+            )}
           </p>
         )}
       </div>

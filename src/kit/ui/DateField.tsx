@@ -21,6 +21,7 @@ import { MonthPicker } from "./MonthPicker";
 import { dateToIso, isoToDate, isoToDisplay, parseDisplay, todayIso } from "../lib/dateField";
 import { Popover } from "./Popover";
 import { cn } from "./cn";
+import { say } from "../lib/words";
 
 interface Props {
   /** Stored value: `YYYY-MM-DD`, or "" for no date. */
@@ -67,8 +68,8 @@ export function DateField({
   disabled,
   className,
   wrapperClassName,
-  placeholder = "dd-mm-yyyy",
-  ariaLabel = "Date",
+  placeholder = say("dd-mm-yyyy"),
+  ariaLabel = say("Date"),
   title,
   id,
   clearable = true,
@@ -138,7 +139,7 @@ export function DateField({
       // The field lives inside `overflow-hidden` pinboard cards and `overflow-auto` scrollers, which
       // clipped an absolutely-positioned panel out of existence. See Popover's `escapeClipping`.
       escapeClipping
-      ariaLabel="Pick a date"
+      ariaLabel={say("Pick a date")}
       panelClassName="w-auto min-w-0"
       rootClassName={cn("flex min-w-0 items-center", disabled && "opacity-60", wrapperClassName)}
       trigger={({ open, toggle }) => (
@@ -156,7 +157,7 @@ export function DateField({
           aria-label={ariaLabel}
           aria-invalid={invalid || refused || undefined}
           aria-describedby={describedBy}
-          title={title ?? "Type a date as dd-mm-yyyy, or click to pick one"}
+          title={title ?? say("Type a date as dd-mm-yyyy, or click to pick one")}
           onChange={(e) => {
             setDraft(e.currentTarget.value);
             typed.current = true;
@@ -212,7 +213,7 @@ export function DateField({
                 }}
                 className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-accent-text hover:bg-surface"
               >
-                Today
+                {say("Today")}
               </button>
               {clearable && (
                 <button
@@ -223,7 +224,7 @@ export function DateField({
                   }}
                   className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 hover:bg-surface hover:text-ink"
                 >
-                  Clear
+                  {say("Clear")}
                 </button>
               )}
             </div>

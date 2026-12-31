@@ -12,6 +12,7 @@
 
 import { useSyncExternalStore } from "react";
 import { openUrl } from "./pm";
+import { say } from "../../../../src/kit/lib/words";
 
 let current: string | null = null;
 const listeners = new Set<() => void>();
@@ -35,7 +36,7 @@ export function dismissLinkFailure(): void {
 export function openLink(href: string): void {
   dismissLinkFailure();
   void openUrl(href).catch((err: unknown) =>
-    showLinkFailure(err instanceof Error ? err.message : "PM couldn't open the link."),
+    showLinkFailure(err instanceof Error ? err.message : say("PM couldn't open the link.")),
   );
 }
 

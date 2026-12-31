@@ -10,6 +10,7 @@ import { sourcesOf, TOPICS } from "../news/sources";
 import type { NewsStore, TopicId } from "../news/types";
 import { SwitchRow } from "./SwitchRow";
 import { ABOUT_BRIEFINGS, listOf } from "./words";
+import { say } from "../../../../src/kit/lib/words";
 
 export function Welcome({
   onBegin,
@@ -22,7 +23,7 @@ export function Welcome({
     <div className="space-y-6">
       <section aria-labelledby="welcome">
         <h2 id="welcome" className="font-head text-xl font-semibold text-ink">
-          Choose what you want to follow
+          {say("Choose what you want to follow")}
         </h2>
         <ul className="mt-2 divide-y divide-rule">
           {TOPICS.map(({ id, label }) => (
@@ -44,7 +45,7 @@ export function Welcome({
       </section>
       <div className="border-t border-rule">
         <SwitchRow
-          label="AI briefings"
+          label={say("AI briefings")}
           about={ABOUT_BRIEFINGS}
           checked={briefings}
           onChange={setBriefings}
@@ -57,11 +58,12 @@ export function Welcome({
           disabled={topics.length === 0}
           onClick={() => onBegin({ topics, briefings })}
         >
-          Start reading
+          {say("Start reading")}
         </Button>
         <p className="text-sm leading-relaxed text-ink3">
-          Nothing is fetched until you press Start reading. You can change all of this later under
-          Sources.
+          {say(
+            "Nothing is fetched until you press Start reading. You can change all of this later under Sources.",
+          )}
         </p>
       </div>
     </div>

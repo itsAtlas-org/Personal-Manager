@@ -36,6 +36,7 @@ import {
   refreshDailyBriefing,
   syncDailyBriefing,
 } from "./ipc";
+import { say } from "../kit/lib/words";
 
 interface BriefingState {
   /** The current briefing, or null before the first load (and if the load failed). */
@@ -59,7 +60,7 @@ interface BriefingState {
  *  `Error` from the bridge, or something we have no words for. */
 function failureText(e: unknown): string {
   const text = typeof e === "string" ? e : e instanceof Error ? e.message : "";
-  return text.trim() || "something went wrong.";
+  return text.trim() || say("Something went wrong.");
 }
 
 const BriefingContext = createContext<BriefingState | null>(null);

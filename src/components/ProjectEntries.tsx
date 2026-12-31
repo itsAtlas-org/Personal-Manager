@@ -12,6 +12,7 @@ import { WORK_PARTS } from "../lib/entryFiling";
 import { useReader } from "../lib/reader";
 import { EntryLink } from "./EntriesToFile";
 import { Button, Callout, Select } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 /** How many entries show before "Show all". */
 const FIRST = 4;
@@ -43,7 +44,7 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
       {entries.length > 0 && (
         <>
           <h2 className="pm-h3 font-head text-sm font-semibold text-ink">
-            From documents you watch
+            {say("From documents you watch")}
           </h2>
           {error && <Callout className="mt-2">{error}</Callout>}
           <ul className="mt-2 flex flex-col gap-3">
@@ -63,12 +64,14 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
                   ) : (
                     e.place
                   )}
-                  {e.found_at && ` · found ${formatDate(e.found_at)}`}
-                  {!e.by_person && " · filed by PM"} <EntryLink link={e.link} />
+                  {e.found_at
+                    ? ` ${say("· found {foundAt}", { foundAt: formatDate(e.found_at) })}`
+                    : ""}
+                  {!e.by_person ? ` ${say("· filed by PM")}` : ""} <EntryLink link={e.link} />
                 </p>
                 <Select
                   compact
-                  aria-label={`Project of ${e.title}`}
+                  aria-label={say("Project of {title}", { title: e.title })}
                   value={project}
                   disabled={busy}
                   onChange={(ev) => void move(e.id, ev.target.value)}
@@ -79,14 +82,14 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
                       {p}
                     </option>
                   ))}
-                  <option value="">No project</option>
+                  <option value="">{say("No project")}</option>
                 </Select>
               </li>
             ))}
           </ul>
           {shown.length < entries.length && (
             <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>
-              Show all {entries.length}
+              {say("Show all {n}", { n: entries.length })}
             </Button>
           )}
         </>
@@ -94,7 +97,7 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
       {work && (
         <div className={entries.length > 0 ? "mt-4" : undefined}>
           <h2 className="pm-h3 font-head text-sm font-semibold text-ink">
-            Work in {work.app ?? "other AI apps"}
+            {say("Work in {x}", { x: work.app ?? say("other AI apps") })}
           </h2>
           {WORK_PARTS.map(({ part, label }) => {
             const lines = work.lines.filter((l) => l.part === part);
@@ -109,7 +112,10 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
                         {l.since && (
                           <span className="text-xs text-ink3">
                             {" "}
-                            since <span className="font-num">{formatDate(l.since)}</span>
+                            {sayWith("since <span>{since}</span>", {
+                              span: (c) => <span className="font-num">{c}</span>,
+                              since: formatDate(l.since),
+                            })}
                           </span>
                         )}
                       </li>

@@ -11,6 +11,7 @@ import { Button } from "../ui";
 import { FolderName } from "./FolderName";
 import { FolderPick, type PickedFolder } from "./FolderPick";
 import { AccountDot } from "./MailBoxes";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   mails: readonly MailReady[];
@@ -64,12 +65,12 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
     <div className="flex flex-col gap-4 p-6" data-help="mail-sort">
       <div>
         <h2 className="pm-person-name font-head text-xl font-semibold text-ink">
-          Sort what you&rsquo;ve read
+          {say("Sort what you’ve read")}
         </h2>
         <p className="mt-1 text-sm text-ink3">
           {groups.length > 0
-            ? "The folders PM expects, from where mail like it went before."
-            : "Nothing left to sort."}
+            ? say("The folders PM expects, from where mail like it went before.")
+            : say("Nothing left to sort.")}
         </p>
       </div>
       <div className="flex gap-2">
@@ -79,11 +80,11 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
             disabled={ticked.length === 0}
             onClick={() => onMove(ticked, onlyFolder)}
           >
-            Move {ticked.length}
+            {say("Move {n}", { n: ticked.length })}
           </Button>
         )}
         <Button variant="tertiary" onClick={onClose}>
-          {groups.length > 0 ? "Not now" : "Close"}
+          {groups.length > 0 ? say("Not now") : say("Close")}
         </Button>
       </div>
       {groups.map((g) => {
@@ -95,7 +96,7 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
               <input
                 type="checkbox"
                 className="pm-check h-4 w-4 shrink-0"
-                aria-label={`Move all to ${g.name}`}
+                aria-label={say("Move all to {name}", { name: g.name })}
                 checked={on > 0}
                 ref={(box) => {
                   if (box) box.indeterminate = on > 0 && on < ids.length;
@@ -118,7 +119,7 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
                 <li key={m.id} className="flex items-center gap-3 border-b border-border py-2">
                   <input
                     type="checkbox"
-                    aria-label={`Move ${subjectWords(m.subject)}`}
+                    aria-label={say("Move {subject}", { subject: subjectWords(m.subject) })}
                     className="pm-check h-4 w-4 shrink-0"
                     checked={!off.has(m.id)}
                     onChange={() => tick([m.id], off.has(m.id))}
@@ -131,8 +132,10 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
                   </span>
                   <FolderPick
                     size="xs"
-                    label="Change"
-                    ariaLabel={`Change the folder of ${subjectWords(m.subject)}`}
+                    label={say("Change")}
+                    ariaLabel={say("Change the folder of {subject}", {
+                      subject: subjectWords(m.subject),
+                    })}
                     folders={filingFolders(g.account)}
                     onPick={(folder) => setTo((was) => ({ ...was, [m.id]: folder }))}
                     onMake={(name) => onMake(m.source_id, name)}

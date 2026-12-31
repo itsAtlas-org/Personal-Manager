@@ -1,9 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/core";
+import { emit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
+import { said, saidIn } from "./said";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import {
+  callBegins,
+  callDid,
+  callFailed,
+  callTook,
+  sendNotesWith,
+  type PageNote,
+} from "./ownRecord";
 import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
@@ -69,6 +78,7 @@ import type {
   Meeting,
   MeetingPill,
   OpenedMail,
+  OwnRecord,
 } from "./types";
 import type {
   Catalogue,
@@ -105,6 +115,7 @@ import type {
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
+import type { AppLanguage } from "../kit/lib/words";
 import type { PlaceKeys } from "./showPlace";
 import type { DirectProviderId } from "./directProviders";
 import type {
@@ -423,6 +434,7 @@ const NEEDS_NO_VAULT = new Set([
   "quit_during_change",
   "set_unsaved_text",
   "answer_quit",
+  "record_from_page",
 ]);
 
 /** Questions Local AI asks on a timer, every second at the quickest, and never with arguments. While the
@@ -438,7 +450,7 @@ const ASKED_ON_A_TIMER = new Set([
 const askedAlready = new Map<string, Promise<unknown>>();
 
 /** The one invoke used by every wrapper below: passes results and string rejections
- *  through untouched, and normalizes the single structured rejection shape into a
+ *  through (what Rust says in them in PM's language: lib/said.ts), and normalizes the single structured rejection shape into a
  *  `VaultError` — so no caller can ever see `[object Object]`, and no vault-path command
  *  can be missed by a per-wrapper list.
  *
@@ -465,13 +477,35 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return send<T>(cmd, args);
 }
 
+/** Events and a call's progress carry Rust's words too. */
+const listen = <T>(name: string, handler: (event: Event<T>) => void): Promise<UnlistenFn> =>
+  tauriListen<T>(name, (event) => handler({ ...event, payload: saidIn(name, event.payload) }));
+
+function channelTo<T>(cmd: string, onMessage: (message: T) => void): TauriChannel<T> {
+  const channel = new TauriChannel<T>();
+  channel.onmessage = (message) => onMessage(saidIn(cmd, message));
+  return channel;
+}
+
+/** Also where PM's own record learns of a call that failed or took long (`ownRecord.ts`), whatever the
+ *  caller does about it. */
 async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const began = performance.now();
+  const pressed = callBegins(cmd);
   try {
     const out = await tauriInvoke<T>(cmd, args);
+    const streams = Object.values(args ?? {}).some((a) => a instanceof TauriChannel);
+    callTook(cmd, performance.now() - began, streams);
     if (isSettingWrite(cmd)) announceSettingSaved();
-    return out;
+    // A mod's call answers with what the mod asked for, which is nobody's to change; ModFrame says its errors.
+    return cmd === "mod_call" ? out : saidIn(cmd, out);
   } catch (e) {
-    throw isVaultFaultShaped(e) ? new VaultError(e) : e;
+    // Not about the record itself, or one failure would never end. The record keeps PM's English.
+    if (cmd !== "record_from_page") callFailed(cmd, isVaultFaultShaped(e) ? e.message : e);
+    if (isVaultFaultShaped(e)) throw new VaultError({ ...e, message: said(e.message) });
+    throw typeof e === "string" ? said(e) : e;
+  } finally {
+    if (pressed) callDid(cmd, performance.now() - began);
   }
 }
 
@@ -865,7 +899,7 @@ export const scorePassphrase = (passphrase: string) =>
  *  a silently-downgraded encryption policy that PM forced back on, or a failed integrity check. Also when
  *  another account asks for a shared vault with a PM that is too old to open it. */
 export const onVaultMetaWarning = (handler: (message: string) => void): Promise<UnlistenFn> =>
-  listen<string>("vault://meta-warning", (e) => handler(e.payload));
+  listen<string>("vault://meta-warning", (e) => handler(said(e.payload)));
 
 /** Forget this profile's cached passphrase key, so it's asked for again next launch.
  *  Does not lock the current session. */
@@ -1079,8 +1113,7 @@ export function sendMessage(
    *  Brave; with "auto", PM decides. The backend checks the key and the settings again. */
   webSearch: WebChoice = "off",
 ): Promise<void> {
-  const channel = new Channel<ChatEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<ChatEvent>("send_message", onEvent);
   return invoke<void>("send_message", {
     conversationId,
     content,
@@ -1205,8 +1238,7 @@ export function ingestPaths(
   onEvent: (event: IngestEvent) => void,
   copyPhotosToVault = false,
 ): Promise<void> {
-  const channel = new Channel<IngestEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<IngestEvent>("ingest_paths", onEvent);
   return invoke<void>("ingest_paths", { paths, copyPhotosToVault, onEvent: channel });
 }
 
@@ -1328,8 +1360,7 @@ export function proposeMetadata(
   onEvent: (event: ReviewEvent) => void,
   documentIds?: number[],
 ): Promise<void> {
-  const channel = new Channel<ReviewEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<ReviewEvent>("propose_metadata", onEvent);
   return invoke<void>("propose_metadata", { documentIds: documentIds ?? null, onEvent: channel });
 }
 
@@ -1524,8 +1555,7 @@ export function proposeProjectMetadata(
   onEvent: (event: ProjectProposalEvent) => void,
   names?: string[],
 ): Promise<void> {
-  const channel = new Channel<ProjectProposalEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<ProjectProposalEvent>("propose_project_metadata", onEvent);
   return invoke<void>("propose_project_metadata", { names: names ?? null, onEvent: channel });
 }
 
@@ -2265,8 +2295,8 @@ export const leaveMailPile = (sourceId: string, who: string, left: boolean) =>
 /** The person says yes to a pile: PM moves it from now on, in parts, also after it was closed. */
 export const moveMailPile = (yes: MailPileYes) => invoke<void>("move_mail_pile", { yes });
 
-export const sayToMailMove = (id: number, say: "stop" | "go_on" | "take_back" | "close") =>
-  invoke<void>("say_to_mail_move", { id, say });
+export const sayToMailMove = (id: number, saying: "stop" | "go_on" | "take_back" | "close") =>
+  invoke<void>("say_to_mail_move", { id, say: saying });
 
 /** Read a rule out of the person's words. A model sees the words, and no mail. */
 export const mailRuleFromWords = (words: string) =>
@@ -3194,14 +3224,12 @@ export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("voice://changed", () => handler());
 /** Opens the microphone. `onEvent` ends with `over`. */
 export const startDictation = (onEvent: (event: DictationEvent) => void) => {
-  const channel = new Channel<DictationEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<DictationEvent>("start_dictation", onEvent);
   return invoke<DictationBegun>("start_dictation", { onEvent: channel });
 };
 /** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
 export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
-  const channel = new Channel<DictationEvent>();
-  channel.onmessage = onEvent;
+  const channel = channelTo<DictationEvent>("retry_dictation", onEvent);
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
@@ -3212,8 +3240,7 @@ export const startModDictation = (
   again: number | null,
   onLeft: (event: DictationEvent) => void,
 ) => {
-  const channel = new Channel<DictationEvent>();
-  channel.onmessage = onLeft;
+  const channel = channelTo<DictationEvent>("start_mod_dictation", onLeft);
   return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
 };
 /** Closes the microphone. The last words still come. */
@@ -3411,6 +3438,19 @@ export const openCalendarWindow = () => invoke<void>("open_calendar_window");
 /** Destroy the pop-out Calendar, for "Remove PM data" (a second JS context on the same store). */
 export const destroyCalendarWindow = () => invoke<void>("destroy_calendar_window");
 
+/** The language this window starts in. `system` is the computer's languages, the preferred one first: a PM
+ *  that nobody has used yet starts in the first of them it has. */
+export const appLanguageAtStart = (system: readonly string[]) =>
+  invoke<AppLanguage>("app_language", { system });
+
+/** Show PM in `language`. Every window loads its page again, so ask about unsaved text first. */
+export const setAppLanguage = (language: AppLanguage) =>
+  invoke<void>("set_app_language", { language });
+
+/** The language was changed, in this window or another. */
+export const onAppLanguageChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("language://changed", handler);
+
 /** Opening PM from anywhere (#1310): what was chosen, and how its key is doing. */
 export const getOpenAnywhere = () => invoke<OpenAnywhereStatus>("get_open_anywhere");
 
@@ -3570,8 +3610,7 @@ export function askInFocus(
   text: string,
   onWords: (words: string) => void,
 ): Promise<FocusExchange | null> {
-  const channel = new Channel<string>();
-  channel.onmessage = onWords;
+  const channel = channelTo<string>("ask_in_focus", onWords);
   return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
 }
 
@@ -4032,8 +4071,7 @@ export function pullLocalModel(
   model: string,
   onProgress: (event: PullProgress) => void,
 ): Promise<void> {
-  const channel = new Channel<PullProgress>();
-  channel.onmessage = onProgress;
+  const channel = channelTo<PullProgress>("pull_local_model", onProgress);
   return invoke<void>("pull_local_model", { model, onEvent: channel });
 }
 
@@ -4077,7 +4115,7 @@ export interface ModEventMessage {
  *  session's events come back on `onEvent` until the session ends; the backend keeps the channel with
  *  the session and drops it with it. */
 export const modFrameOpen = (modId: string, onEvent: (message: ModEventMessage) => void) => {
-  const events = new Channel<ModEventMessage>();
+  const events = new TauriChannel<ModEventMessage>();
   events.onmessage = onEvent;
   return invoke<ModFrameOpened>("mod_frame_open", { modId, events });
 };
@@ -4585,3 +4623,27 @@ export const onModsChanged = (handler: (e: ModsChanged) => void): Promise<Unlist
  *  `modsSafetyStatus` too. */
 export const onModsNotice = (handler: (n: ModNotice) => void): Promise<UnlistenFn> =>
   listen<ModNotice>("mods://notice", (e) => handler(e.payload));
+
+// PM's own record (Settings › Data & Security › What PM records, `own_record.rs`).
+
+sendNotesWith((notes: PageNote[]) => invoke<void>("record_from_page", { notes }));
+
+/** The main window has its page: how long PM took to start. */
+export const recordWindowReady = () => invoke<void>("record_window_ready");
+
+export const ownRecordState = () => invoke<OwnRecord>("own_record_state");
+
+export const setOwnRecord = (on: boolean) => invoke<void>("set_own_record", { on });
+
+/** The person's yes or no to recording what they do in PM. */
+export const setOwnRecordActions = (on: boolean) => invoke<void>("set_own_record_actions", { on });
+
+/** A report on the last 1, 7, 30 or 90 days, as text to read. `full` puts in what errors said, and `actions`
+ *  what the person did. */
+export const ownRecordReport = (days: number, full: boolean, actions: boolean) =>
+  invoke<string>("own_record_report", { days, full, actions });
+
+/** Save the report made last where the person says. `false` when they changed their mind. */
+export const saveOwnRecordReport = () => invoke<boolean>("save_own_record_report");
+
+export const deleteOwnRecord = () => invoke<void>("delete_own_record");

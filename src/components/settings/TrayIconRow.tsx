@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { getTrayEnabled, setTrayEnabled } from "../../lib/ipc";
 import { SettingRow, Toggle } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /**
  * The tray / menu-bar icon toggle, rendered in TWO places: General, where it has always lived, and
@@ -53,7 +54,7 @@ export function TrayIconRow({ helpId }: { helpId: string }) {
   }
 
   return (
-    <SettingRow label="Tray / menu bar icon" helpId={helpId}>
+    <SettingRow label={say("Tray / menu bar icon")} helpId={helpId}>
       {(a11y) => <Toggle {...a11y} checked={on} onChange={change} />}
     </SettingRow>
   );

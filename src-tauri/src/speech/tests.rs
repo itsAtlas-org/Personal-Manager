@@ -259,7 +259,8 @@ fn only_a_try_of_the_chosen_model_is_shown() {
 
 /// The real engine on this computer, from the install to the sandbox. `#[ignore]` because it installs the
 /// speech engine's packages. With `PM_SPEECH_SMOKE_MODEL=1` it also downloads the model (680 MB) unless the
-/// folder has it, and tries it, as the button in Settings does:
+/// folder has it, and tries it, as the button in Settings does. `PM_SPEECH_SMOKE_ID` names another model of
+/// the list than the first:
 ///   PM_SPEECH_SMOKE_DATA=/some/empty/folder cargo test --manifest-path src-tauri/Cargo.toml --lib \
 ///     the_real_engine -- --ignored --nocapture
 #[test]
@@ -299,8 +300,11 @@ fn the_real_engine_installs_runs_confined_and_keeps_to_itself() {
         }
         speech.status().trouble
     };
+    if let Ok(id) = std::env::var("PM_SPEECH_SMOKE_ID") {
+        speech.choose_model(&id).unwrap();
+    }
     let install = || {
-        speech.install(&catalogue::first().id).unwrap();
+        speech.install(&speech.model().id).unwrap();
         watch("install")
     };
     let mut trouble = install();

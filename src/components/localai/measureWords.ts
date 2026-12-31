@@ -7,6 +7,8 @@
 // The six sentences the button is greyed out with are the ones Rust refuses in, and a Rust test
 // (local_measure/tests.rs) holds the two equal.
 
+import type { ReactNode } from "react";
+
 import { formatDate } from "../../lib/format";
 import type {
   LocalMeasure,
@@ -16,25 +18,30 @@ import type {
   LocalSpeedResidency,
   LocalSpeedStanding,
 } from "../../lib/types";
+import { say, sayWith } from "../../kit/lib/words";
 
-export const NO_SERVER = "Connect a model server first.";
-export const ELSEWHERE =
-  "Your model server is on another computer, so its speed says nothing about this one.";
-export const NO_LIST =
-  "Waiting for your server's list of models. If this stays, check that the server is running.";
-export const NO_CHAT_MODEL = "Your server has no chat model to measure yet.";
-export const ONLY_CLOUD =
-  "Your server's chat models all run in Ollama's cloud, so there is none on this computer to measure.";
-export const ON_BATTERY =
-  "This computer is on battery, which can slow it down. Plug in to measure.";
-export const TESTING = "A model test is running. Measure when it has finished.";
-export const DOWNLOADING = "A model is downloading. Measure when it has finished.";
+export const NO_SERVER = say("Connect a model server first.");
+export const ELSEWHERE = say(
+  "Your model server is on another computer, so its speed says nothing about this one.",
+);
+export const NO_LIST = say(
+  "Waiting for your server's list of models. If this stays, check that the server is running.",
+);
+export const NO_CHAT_MODEL = say("Your server has no chat model to measure yet.");
+export const ONLY_CLOUD = say(
+  "Your server's chat models all run in Ollama's cloud, so there is none on this computer to measure.",
+);
+export const ON_BATTERY = say(
+  "This computer is on battery, which can slow it down. Plug in to measure.",
+);
+export const TESTING = say("A model test is running. Measure when it has finished.");
+export const DOWNLOADING = say("A model is downloading. Measure when it has finished.");
 /** Why a model test can't be started while a measurement runs. */
-export const MEASURING = "A speed measurement is running. Wait for it, or cancel it first.";
+export const MEASURING = say("A speed measurement is running. Wait for it, or cancel it first.");
 /** How a model Ollama hands on to its cloud is named, wherever it could pass for one that runs here. */
-export const inCloudName = (model: string) => `${model} (runs in Ollama's cloud)`;
+export const inCloudName = (model: string) => say("{model} (runs in Ollama's cloud)", { model });
 /** Said under a role that has one chosen. */
-export const CLOUD_READS = "Ollama sends what this model reads to its own cloud.";
+export const CLOUD_READS = say("Ollama sends what this model reads to its own cloud.");
 
 /** What the button is greyed out on. All of it is the tab's to know: the section only shows it. */
 export interface MeasureGate {
@@ -85,22 +92,25 @@ export function defaultModel(
 }
 
 /** What it costs, said before Start and again while it runs. */
-const COST =
-  "It takes about 3 minutes, longer on a slow computer. PM's background work and mods that use a model on this computer wait until it finishes. A chat that uses one stops it.";
-export const INTRO = `PM asks this model for three chat-sized answers and times them. ${COST}`;
-export const runningLine = (name: string) => `Measuring ${name}. ${COST}`;
-export const MAY_RELOAD = "Your chat model may need to load again afterwards.";
+const COST = say(
+  "It takes about 3 minutes, longer on a slow computer. PM's background work and mods that use a model on this computer wait until it finishes. A chat that uses one stops it.",
+);
+export const INTRO = say("PM asks this model for three chat-sized answers and times them. {cost}", {
+  cost: COST,
+});
+export const runningLine = (name: string) => say("Measuring {name}. {cost}", { name, cost: COST });
+export const MAY_RELOAD = say("Your chat model may need to load again afterwards.");
 
 export function phaseLine({ phase, run, runs }: LocalMeasure): string {
   switch (phase) {
     case "waiting":
-      return "Waiting for PM to finish other work…";
+      return say("Waiting for PM to finish other work…");
     case "loading":
-      return "Loading the model…";
+      return say("Loading the model…");
     case "resting":
-      return `Letting the computer rest before run ${run} of ${runs}…`;
+      return say("Letting the computer rest before run {run} of {runs}…", { run, runs });
     case "running":
-      return `Run ${run} of ${runs}…`;
+      return say("Run {run} of {runs}…", { run, runs });
   }
 }
 
@@ -118,47 +128,53 @@ export function progressOf({ phase, run, runs }: LocalMeasure): {
 /** `done` says nothing of its own: the stored result says it. */
 const ENDINGS: Record<LocalMeasureEnding, string | null> = {
   done: null,
-  chat: "Stopped: you started a chat.",
-  unplugged: "Stopped: this computer was unplugged.",
-  cancelled: "Cancelled.",
-  server_changed: "Stopped: the model server changed.",
-  switched_off: "Stopped: Local AI was switched off.",
-  released: "Stopped: you asked for the graphics card back.",
-  wait_timeout: "PM's other work didn't finish within 5 minutes. Try again later.",
-  server_failed: "PM couldn't get what it needed from your server, so there's no result.",
-  too_short:
+  chat: say("Stopped: you started a chat."),
+  unplugged: say("Stopped: this computer was unplugged."),
+  cancelled: say("Cancelled."),
+  server_changed: say("Stopped: the model server changed."),
+  switched_off: say("Stopped: Local AI was switched off."),
+  released: say("Stopped: you asked for the graphics card back."),
+  wait_timeout: say("PM's other work didn't finish within 5 minutes. Try again later."),
+  server_failed: say("PM couldn't get what it needed from your server, so there's no result."),
+  too_short: say(
     "PM couldn't time the answers: they were too short, or came too fast or too slowly. There's no result.",
-  not_saved: "PM couldn't save a result here, so nothing was kept.",
+  ),
+  not_saved: say("PM couldn't save a result here, so nothing was kept."),
 };
 
 /** How a finished measurement with no result ended, or null. */
 export function endingLine({ ending, detail }: LocalMeasure): string | null {
   if (ending === null) return null;
   // Rust sends a reason only when the model never loaded, which is not stopping partway.
-  if (ending === "server_failed" && detail) return `Your server couldn't run this model: ${detail}`;
+  if (ending === "server_failed" && detail)
+    return say("Your server couldn't run this model: {detail}", { detail });
   return ENDINGS[ending];
 }
 
-/** A result's first line, in three parts so the figure can stand out. */
-export function headline(row: LocalSpeedMeasurement) {
-  const where = row.this_computer ? "this computer" : "another computer";
-  return {
-    lead: `Measured on ${where} on ${formatDate(row.measured_at)}: `,
-    figure: `${row.tps.toFixed(0)} tok/s`,
-    tail: ` for ${row.name}.`,
+/** A result's first line. `figure` makes the speed stand out in it. */
+export function headline(row: LocalSpeedMeasurement, figure: (speed: ReactNode) => ReactNode) {
+  const parts = {
+    b: figure,
+    date: formatDate(row.measured_at),
+    tps: row.tps.toFixed(0),
+    name: row.name,
   };
+  return row.this_computer
+    ? sayWith("Measured on this computer on {date}: <b>{tps} tok/s</b> for {name}.", parts)
+    : sayWith("Measured on another computer on {date}: <b>{tps} tok/s</b> for {name}.", parts);
 }
 
-export const NO_ESTIMATE =
-  "PM has no estimate for this build, so there is nothing to compare against.";
+export const NO_ESTIMATE = say(
+  "PM has no estimate for this build, so there is nothing to compare against.",
+);
 
 /** PM's estimate for where the model ran, worded for it. Null where there is nothing to set beside
  *  the figure: a model on none of its shared graphics, or in a place PM couldn't see. */
 const ESTIMATES: Record<LocalSpeedResidency, ((n: string) => string) | null> = {
-  resident: (n) => `PM's estimate was ${n}.`,
-  spilled: (n) => `PM's estimate, all on the graphics card, was ${n}.`,
-  card_unused: (n) => `PM's estimate for system memory was ${n}.`,
-  system: (n) => `PM's estimate for system memory was ${n}.`,
+  resident: (n) => say("PM's estimate was {n}.", { n }),
+  spilled: (n) => say("PM's estimate, all on the graphics card, was {n}.", { n }),
+  card_unused: (n) => say("PM's estimate for system memory was {n}.", { n }),
+  system: (n) => say("PM's estimate for system memory was {n}.", { n }),
   graphics_unused: null,
   unknown: null,
 };
@@ -169,7 +185,10 @@ export function estimateLine(row: LocalSpeedMeasurement): string | null {
   // for one wholly on the graphics: the figure is about that and nothing else.
   if (row.shared_memory)
     return row.residency === "resident" && row.build_known && row.estimate_tps !== null
-      ? `PM's own figure, which it doesn't show by itself for shared memory, was ${row.estimate_tps.toFixed(0)}.`
+      ? say(
+          "PM's own figure, which it doesn't show by itself for shared memory, was {estimateTps}.",
+          { estimateTps: row.estimate_tps.toFixed(0) },
+        )
       : null;
   if (worded === null) return null;
   if (!row.build_known) return NO_ESTIMATE;
@@ -186,8 +205,8 @@ export function exactEstimate(row: LocalSpeedMeasurement): string | null {
 export function verdictLine(row: LocalSpeedMeasurement, floorTps: number): string | null {
   if (row.quick_enough === null) return null;
   return row.quick_enough
-    ? "Quick enough for chat."
-    : `Slower than the ${floorTps.toFixed(0)} tok/s chat needs.`;
+    ? say("Quick enough for chat.")
+    : say("Slower than the {floorTps} tok/s chat needs.", { floorTps: floorTps.toFixed(0) });
 }
 
 /** What where it ran says about the figure. The two that send the person to their server are only
@@ -198,16 +217,20 @@ const RAN: Record<LocalSpeedResidency, ((row: LocalSpeedMeasurement) => string |
   spilled: (row) =>
     row.off_card_pct === null
       ? null
-      : `About ${row.off_card_pct}% of it ran from system memory, which slows it down.`,
+      : say("About {offCardPct}% of it ran from system memory, which slows it down.", {
+          offCardPct: row.off_card_pct,
+        }),
   card_unused: (row) =>
     row.this_computer
-      ? "Your server isn't using your graphics card, so this ran on the processor. Check that it can see the card."
+      ? say(
+          "Your server isn't using your graphics card, so this ran on the processor. Check that it can see the card.",
+        )
       : null,
   graphics_unused: (row) =>
     row.this_computer
-      ? "Your model server isn't using this computer's graphics, so this ran on the processor."
+      ? say("Your model server isn't using this computer's graphics, so this ran on the processor.")
       : null,
-  unknown: () => "PM can't see how your server loaded this model.",
+  unknown: () => say("PM can't see how your server loaded this model."),
 };
 
 /** The reasons `standingLine` gives that where it ran would give again. */
@@ -224,72 +247,126 @@ export function caveats(row: LocalSpeedMeasurement): string[] {
   const { standing } = row;
   return [
     row.varied && standing !== "varied"
-      ? `The runs varied by ${row.spread_pct}%, so try again when the computer is idle.`
+      ? say("The runs varied by {spreadPct}%, so try again when the computer is idle.", {
+          spreadPct: row.spread_pct,
+        })
       : null,
     SAID_OF_WHERE.includes(standing) ? null : (RAN[row.residency]?.(row) ?? null),
-    standing === "card_unused" ? "Check that your server can see the graphics card." : null,
+    standing === "card_unused" ? say("Check that your server can see the graphics card.") : null,
     row.thinking
-      ? "The model was thinking while PM timed it, so these are the speeds of its thoughts too."
+      ? say(
+          "The model was thinking while PM timed it, so these are the speeds of its thoughts too.",
+        )
       : null,
     row.power_unknown && standing !== "not_on_mains"
-      ? "PM couldn't tell whether the computer was plugged in."
+      ? say("PM couldn't tell whether the computer was plugged in.")
       : null,
   ].filter((line): line is string => line !== null);
 }
 
 /** Which of PM's figures a result is about: those for models that run where this one did. */
 function place(row: LocalSpeedMeasurement): string {
-  if (row.residency === "system") return "from system memory";
-  return row.shared_memory ? "in this computer's shared memory" : "on this graphics card";
+  if (row.residency === "system") return say("from system memory");
+  return row.shared_memory ? say("in this computer's shared memory") : say("on this graphics card");
 }
 
-const NOT_USED = "PM's figures don't use this:";
+const NOT_USED = say("PM's figures don't use this:");
 
 const STANDINGS: Record<LocalSpeedStanding, (row: LocalSpeedMeasurement) => string> = {
   corrects: (row) => {
     const figure = (row.applied_tps ?? row.tps).toFixed(0);
-    const now = `its figure for this build ${place(row)} is now ${figure} tok/s`;
+    const now = say("its figure for this build {row} is now {figure} tok/s", {
+      row: place(row),
+      figure,
+    });
     // Another figure than the one measured looks like a mistake until it is said where it comes from.
     const pooled =
-      figure === row.tps.toFixed(0) ? "" : " together with your other measurements of this build";
+      figure === row.tps.toFixed(0)
+        ? ""
+        : ` ${say("together with your other measurements of this build")}`;
     return row.moe
-      ? `PM uses this${pooled && `${pooled},`} for this model only: ${now}. This kind of model, a mixture of experts, says little about how fast others run.`
-      : `PM uses this${pooled}: ${now}, and it helps correct the figures there for models you haven't measured.`;
+      ? say(
+          "PM uses this{x} for this model only: {now}. This kind of model, a mixture of experts, says little about how fast others run.",
+          { x: pooled && `${pooled},`, now },
+        )
+      : say(
+          "PM uses this{pooled}: {now}, and it helps correct the figures there for models you haven't measured.",
+          { pooled, now },
+        );
   },
   agrees: (row) =>
-    `PM's figure for this build stays at ${(row.applied_tps ?? row.tps).toFixed(0)} tok/s: this isn't different enough from your earlier measurements to move it.`,
-  replaced: () => "PM's figures don't use this any more: newer measurements of this build do.",
-  other_computer: () => "PM's figures for this computer don't use it.",
+    say(
+      "PM's figure for this build stays at {x} tok/s: this isn't different enough from your earlier measurements to move it.",
+      { x: (row.applied_tps ?? row.tps).toFixed(0) },
+    ),
+  replaced: () => say("PM's figures don't use this any more: newer measurements of this build do."),
+  other_computer: () => say("PM's figures for this computer don't use it."),
   other_card: (row) =>
     row.gpu_name
-      ? `${NOT_USED} it was measured on a graphics card PM doesn't see in this computer now (${row.gpu_name}).`
-      : `${NOT_USED} it was measured when PM saw no graphics card in this computer.`,
+      ? say(
+          "{notused} it was measured on a graphics card PM doesn't see in this computer now ({gpuName}).",
+          { notused: NOT_USED, gpuName: row.gpu_name },
+        )
+      : say("{notused} it was measured when PM saw no graphics card in this computer.", {
+          notused: NOT_USED,
+        }),
   spilled: (row) =>
-    `${NOT_USED} ${row.off_card_pct === null ? "part" : `about ${row.off_card_pct}%`} of it ran from system memory, which slows it down.`,
+    row.off_card_pct === null
+      ? say("{notused} part of it ran from system memory, which slows it down.", {
+          notused: NOT_USED,
+        })
+      : say("{notused} about {offCardPct}% of it ran from system memory, which slows it down.", {
+          notused: NOT_USED,
+          offCardPct: row.off_card_pct,
+        }),
   card_unused: () =>
-    `${NOT_USED} your server wasn't using your graphics card, so this ran on the processor.`,
+    say("{notused} your server wasn't using your graphics card, so this ran on the processor.", {
+      notused: NOT_USED,
+    }),
   graphics_unused: () =>
-    `${NOT_USED} your model server wasn't using this computer's graphics, so this ran on the processor.`,
-  place_unknown: () => `${NOT_USED} PM can't see how your server loaded this model.`,
-  not_on_mains: () => `${NOT_USED} PM couldn't be sure the computer was plugged in the whole time.`,
+    say(
+      "{notused} your model server wasn't using this computer's graphics, so this ran on the processor.",
+      { notused: NOT_USED },
+    ),
+  place_unknown: () =>
+    say("{notused} PM can't see how your server loaded this model.", { notused: NOT_USED }),
+  not_on_mains: () =>
+    say("{notused} PM couldn't be sure the computer was plugged in the whole time.", {
+      notused: NOT_USED,
+    }),
   varied: (row) =>
-    `${NOT_USED} the runs varied by ${row.spread_pct}%. Try again when the computer is idle.`,
+    say("{notused} the runs varied by {spreadPct}%. Try again when the computer is idle.", {
+      notused: NOT_USED,
+      spreadPct: row.spread_pct,
+    }),
   miscounted: () =>
-    `${NOT_USED} the amount of text your server reported doesn't match what PM received, so PM can't be sure of the speed.`,
-  build_unknown: () => `${NOT_USED} PM can't match it to a build in its own list.`,
+    say(
+      "{notused} the amount of text your server reported doesn't match what PM received, so PM can't be sure of the speed.",
+      { notused: NOT_USED },
+    ),
+  build_unknown: () =>
+    say("{notused} PM can't match it to a build in its own list.", { notused: NOT_USED }),
   size_differs: () =>
-    `${NOT_USED} its file doesn't match the size of the one in PM's list, so PM can't be sure it's the same model.`,
+    say(
+      "{notused} its file doesn't match the size of the one in PM's list, so PM can't be sure it's the same model.",
+      { notused: NOT_USED },
+    ),
   no_estimate: () =>
-    `${NOT_USED} PM couldn't read how much memory your graphics has, so it has no figure to correct.`,
+    say(
+      "{notused} PM couldn't read how much memory your graphics has, so it has no figure to correct.",
+      { notused: NOT_USED },
+    ),
   far_off: () =>
-    `${NOT_USED} it's so far from PM's estimate that something else may have sped it up or slowed it down.`,
+    say(
+      "{notused} it's so far from PM's estimate that something else may have sped it up or slowed it down.",
+      { notused: NOT_USED },
+    ),
 };
 
 /** "Different" and not "older": a driver can be put back to an earlier one. */
 const CHANGED = {
-  driver:
-    " It was measured with a different version of your graphics driver. Measure again to refresh it.",
-  server: " It was measured with a different version of Ollama. Measure again to refresh it.",
+  driver: ` ${say("It was measured with a different version of your graphics driver. Measure again to refresh it.")}`,
+  server: ` ${say("It was measured with a different version of Ollama. Measure again to refresh it.")}`,
 };
 
 /** What a result does to PM's figures now, or the one reason it does nothing. Every result says one,

@@ -11,7 +11,9 @@
 // A tiny store, like the link notice's: `lib/vaultChangeWatch` fills it. Nobody watching (a test, a page
 // outside PM) means nothing ever waits.
 
+import { inEnglish, said } from "./said";
 import { useSyncExternalStore } from "react";
+import { say } from "../kit/lib/words";
 
 /** `closing`: changing, and PM was asked to close, which it does when that is over. `failed`: one stopped
  *  half-way. PM works, but the next launch puts the vault back as it was before the change, so whatever is
@@ -63,7 +65,9 @@ const REFUSED_UNTIL_RESTART = "A change to your vault didn't finish.";
  *  the person the same thing twice: what it says before the refusal, if anything. */
 export function useErrorUnderStrip(error: string | null): string | null {
   const failed = useVaultChange() === "failed";
-  const at = failed && error ? error.indexOf(REFUSED_UNTIL_RESTART) : -1;
+  const at = failed && error ? inEnglish(error).indexOf(REFUSED_UNTIL_RESTART) : -1;
   if (at < 0) return error;
-  return error!.slice(0, at).trim() || "PM can't do that until it has restarted.";
+  return (
+    said(inEnglish(error!).slice(0, at).trim()) || say("PM can't do that until it has restarted.")
+  );
 }

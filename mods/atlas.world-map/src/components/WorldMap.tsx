@@ -24,6 +24,7 @@ import { GroupCard, PlaceCard } from "./PlaceCard";
 import { useCard, type Card } from "./useCard";
 import { useIsWide } from "./useIsWide";
 import { useMapEngine, useMapState } from "./useMapEngine";
+import { say } from "../../../../src/kit/lib/words";
 
 function NoticeLine({
   notice,
@@ -81,9 +82,11 @@ function Credit({
       {map !== null && <bdi>{map}</bdi>}
       {map !== null && " · "}
       {places !== null && <bdi>{places}</bdi>}
-      {places !== null && " · "}
-      {hasTowns && "Hotspots' towns: GeoNames, CC BY 4.0 · "}
-      Outline: Natural Earth
+      {hasTowns
+        ? say("{x}Hotspots' towns: GeoNames, CC BY 4.0 · Outline: Natural Earth", {
+            x: places !== null && " · ",
+          })
+        : say("{x}Outline: Natural Earth", { x: places !== null && " · " })}
     </p>
   );
 }
@@ -104,16 +107,20 @@ function NoPicture({
       className="wm-panel pm-scrollbars pointer-events-auto max-h-full w-full max-w-md overflow-y-auto rounded-[var(--radius)] border border-border2 bg-panel p-4"
     >
       <h2 className="pm-h2 font-head text-lg text-ink">
-        {wasLost ? "The map lost its picture" : "The map can't be drawn"}
+        {wasLost ? say("The map lost its picture") : say("The map can't be drawn")}
       </h2>
       <p className="mb-3 mt-1 text-sm leading-relaxed text-ink2">
         {/* New each time, so that a screen reader reads it out each time. */}
-        {!wasLost && failures > 0 && <span key={failures}>That didn't work. </span>}
+        {!wasLost && failures > 0 && <span key={failures}>{say("That didn't work.")} </span>}
         {wasLost
-          ? "Your computer took back the graphics the map is drawn with. That can happen after it sleeps."
-          : "The map needs your computer's graphics (WebGL 2), and PM can't use them right now. Closing other heavy apps or starting PM again can help."}
+          ? say(
+              "Your computer took back the graphics the map is drawn with. That can happen after it sleeps.",
+            )
+          : say(
+              "The map needs your computer's graphics (WebGL 2), and PM can't use them right now. Closing other heavy apps or starting PM again can help.",
+            )}
       </p>
-      <Button onClick={onRetry}>{wasLost ? "Draw it again" : "Try again"}</Button>
+      <Button onClick={onRetry}>{wasLost ? say("Draw it again") : say("Try again")}</Button>
     </section>
   );
 }
@@ -318,7 +325,7 @@ export function WorldMap({
 
   return (
     <main
-      aria-label="World Map"
+      aria-label={say("World Map")}
       className="flex h-full overflow-hidden bg-bg"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;

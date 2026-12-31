@@ -28,15 +28,16 @@ import type {
   Person,
 } from "../../lib/types";
 import { Button, Callout, Dialog, RadioChoice } from "../ui";
+import { say } from "../../kit/lib/words";
 
 type Field = "name" | "birthday" | "met" | "notes";
 type Pick = MergeSide | "Both";
 
 const LEGEND: Record<Field, string> = {
-  name: "Name",
-  birthday: "Birthday",
-  met: "Where and when you met",
-  notes: "Notes",
+  name: say("Name"),
+  birthday: say("Birthday"),
+  met: say("Where and when you met"),
+  notes: say("Notes"),
 };
 
 /** A person's name as the choice shows it: the display name, with the parts when they say more. */
@@ -49,12 +50,12 @@ function nameText(p: Person): string {
 
 function metText(p: Person): string {
   const when = p.met_on ? formatPartial(p.met_on) : "";
-  return [p.met_where, when].filter(Boolean).join(", ") || "nothing";
+  return [p.met_where, when].filter(Boolean).join(", ") || say("nothing");
 }
 
 function noteText(p: Person): string {
   const t = p.notes.trim();
-  return t.length > 80 ? `${t.slice(0, 80)}…` : t || "nothing";
+  return t.length > 80 ? `${t.slice(0, 80)}…` : t || say("nothing");
 }
 
 function valueOf(field: Field, p: Person, today: Date): string {
@@ -62,7 +63,7 @@ function valueOf(field: Field, p: Person, today: Date): string {
     case "name":
       return nameText(p);
     case "birthday":
-      return describeBirthdayChoice(p.birthday, today, p.leap_day) ?? p.birthday ?? "nothing";
+      return describeBirthdayChoice(p.birthday, today, p.leap_day) ?? p.birthday ?? say("nothing");
     case "met":
       return metText(p);
     case "notes":
@@ -98,7 +99,7 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
         setPreview(p);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setProblem(errorWords(err, "PM couldn't read these two people."));
+        if (!cancelled) setProblem(errorWords(err, say("PM couldn't read these two people.")));
       });
     return () => {
       cancelled = true;
@@ -126,8 +127,11 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
   }
 
   const title = people
-    ? `Merge ${people[0].display_name} and ${people[1].display_name}`
-    : "Merge two people";
+    ? say("Merge {displayName} and {displayName2}", {
+        displayName: people[0].display_name,
+        displayName2: people[1].display_name,
+      })
+    : say("Merge two people");
 
   return (
     <Dialog
@@ -141,10 +145,10 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
       footer={
         <>
           <Button variant="tertiary" onClick={onClose} disabled={busy}>
-            Cancel
+            {say("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => void merge()} disabled={!preview || busy}>
-            {busy ? "Merging…" : "Merge"}
+            {busy ? say("Merging…") : say("Merge")}
           </Button>
         </>
       }
@@ -172,7 +176,7 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
                   current={current}
                   onSelect={set}
                   label={first}
-                  detail={`“${second}” is dropped.`}
+                  detail={say("“{second}” is dropped.", { second })}
                   disabled={busy}
                 />
                 <RadioChoice
@@ -181,7 +185,7 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
                   current={current}
                   onSelect={set}
                   label={second}
-                  detail={`“${first}” is dropped.`}
+                  detail={say("“{first}” is dropped.", { first })}
                   disabled={busy}
                 />
                 {f === "notes" && (
@@ -190,8 +194,8 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
                     value="Both"
                     current={current}
                     onSelect={set}
-                    label="Keep both"
-                    detail="Nothing is dropped: the two notes are joined with a blank line."
+                    label={say("Keep both")}
+                    detail={say("Nothing is dropped: the two notes are joined with a blank line.")}
                     disabled={busy}
                   />
                 )}
@@ -199,12 +203,14 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
             );
           })}
           <p className="mt-4 text-xs text-ink3">
-            {people[0].display_name} stays and {people[1].display_name} is folded in. You can undo
-            this for 30 seconds afterwards.
+            {say(
+              "{displayName} stays and {displayName2} is folded in. You can undo this for 30 seconds afterwards.",
+              { displayName: people[0].display_name, displayName2: people[1].display_name },
+            )}
           </p>
         </>
       ) : (
-        !problem && <p className="mt-2 text-sm text-ink3">Reading both people…</p>
+        !problem && <p className="mt-2 text-sm text-ink3">{say("Reading both people…")}</p>
       )}
       {problem && (
         <Callout tone="danger" size="sm" className="mt-3">

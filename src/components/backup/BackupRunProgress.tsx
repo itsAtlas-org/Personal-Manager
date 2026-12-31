@@ -21,19 +21,20 @@ import { isOpaquePhase } from "../../lib/backup";
 import { stopBackup } from "../../lib/ipc";
 import { Button } from "../ui";
 import { IngestProgress } from "../IngestProgress";
+import { say } from "../../kit/lib/words";
 
 const PHASE_LABEL: Record<BackupPhase, string> = {
   // The words PM turns a change of the vault away with meanwhile, so that it shows when that is over.
-  snapshot: "Copying your vault",
+  snapshot: say("Copying your vault"),
   // The keys typed into mods, the apps that are connected, test mods. Not "deleted data": with wiping off
   // deleted words can stay in the search index, and a backup does hold the vault's own key.
-  strip: "Leaving out what stays on this computer",
-  pack: "Compressing & encrypting",
+  strip: say("Leaving out what stays on this computer"),
+  pack: say("Compressing & encrypting"),
   // To every place there is, a folder too, which nothing is uploaded to.
-  upload: "Saving your backup",
-  download: "Downloading",
-  restore: "Decrypting & unpacking",
-  validate: "Verifying",
+  upload: say("Saving your backup"),
+  download: say("Downloading"),
+  restore: say("Decrypting & unpacking"),
+  validate: say("Verifying"),
 };
 
 export interface BackupRunProgressProps {
@@ -50,8 +51,8 @@ export interface BackupRunProgressProps {
 }
 
 function label(phase: BackupPhase | null, kind: BackupKind | null): string {
-  if (!phase) return "Working";
-  return kind === "export" && phase === "pack" ? "Compressing" : PHASE_LABEL[phase];
+  if (!phase) return say("Working");
+  return kind === "export" && phase === "pack" ? say("Compressing") : PHASE_LABEL[phase];
 }
 
 export function BackupRunProgress({
@@ -81,7 +82,7 @@ export function BackupRunProgress({
       />
       {running && showStop && (
         <Button size="sm" variant="tertiary" disabled={stopping} onClick={() => void stopBackup()}>
-          {stopping ? "Stopping…" : "Stop"}
+          {stopping ? say("Stopping…") : say("Stop")}
         </Button>
       )}
     </div>

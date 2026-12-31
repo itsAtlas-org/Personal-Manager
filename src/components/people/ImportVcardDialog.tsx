@@ -48,6 +48,7 @@ import {
 import type { PeopleImportPreview, PeopleImportResult, PersonLabel } from "../../lib/types";
 import { Button, Callout, Dialog, Input, Select } from "../ui";
 import { useContactsWrites } from "./useContactsWrites";
+import { say, sayCount, sayEither, sayList } from "../../kit/lib/words";
 
 /** The "A new label…" choice in the label picker. */
 const NEW_LABEL = "new";
@@ -105,9 +106,9 @@ export function ImportVcardDialog({
     if (account === null) return [];
     return [{ provider, accounts, account, on: ticked[provider] === account }];
   });
-  const labelBooks = CONTACT_PROVIDERS.filter((p) => labelProviders.includes(p))
-    .map(contactsBookName)
-    .join(" and ");
+  const labelBooks = sayList(
+    CONTACT_PROVIDERS.filter((p) => labelProviders.includes(p)).map(contactsBookName),
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [labelling, setLabelling] = useState(false);
@@ -156,7 +157,7 @@ export function ImportVcardDialog({
       setStep({ kind: "preview", preview });
     } catch (err) {
       if (gone.current) return;
-      setStep({ kind: "failed", words: errorWords(err, "PM couldn't read that file.") });
+      setStep({ kind: "failed", words: errorWords(err, say("PM couldn't read that file.")) });
     }
   }
 
@@ -217,7 +218,7 @@ export function ImportVcardDialog({
         // Nothing was written: the file has to be read again, which is a new picker.
         setStep({ kind: "failed", words: errorWords(err) });
       } else {
-        setProblem(errorWords(err, "PM couldn't import that file. Nothing was changed."));
+        setProblem(errorWords(err, say("PM couldn't import that file. Nothing was changed.")));
       }
     } finally {
       setBusy(false);
@@ -226,27 +227,27 @@ export function ImportVcardDialog({
 
   const locked = busy;
 
-  let title = "Import people";
+  let title = say("Import people");
   if (step.kind === "preview") title = previewHeading(step.preview);
-  if (step.kind === "done") title = "Import finished";
+  if (step.kind === "done") title = say("Import finished");
 
   let footer = (
     <Button variant="tertiary" onClick={close} disabled={locked}>
-      Cancel
+      {say("Cancel")}
     </Button>
   );
   if (step.kind === "preview") {
     footer = (
       <>
         <Button variant="tertiary" onClick={close} disabled={busy}>
-          Cancel
+          {say("Cancel")}
         </Button>
         <Button
           variant="primary"
           onClick={() => void commit(step.preview)}
           disabled={busy || step.preview.people === 0 || labelMissing}
         >
-          {busy ? "Importing…" : "Import"}
+          {busy ? say("Importing…") : say("Import")}
         </Button>
       </>
     );
@@ -254,10 +255,10 @@ export function ImportVcardDialog({
     footer = (
       <>
         <Button variant="tertiary" onClick={close}>
-          Cancel
+          {say("Cancel")}
         </Button>
         <Button variant="primary" onClick={() => void pick()}>
-          Pick the file again
+          {say("Pick the file again")}
         </Button>
       </>
     );
@@ -272,11 +273,11 @@ export function ImportVcardDialog({
               close();
             }}
           >
-            Review possible duplicates
+            {say("Review possible duplicates")}
           </Button>
         )}
         <Button variant="primary" onClick={close}>
-          Done
+          {say("Done")}
         </Button>
       </>
     );
@@ -295,7 +296,7 @@ export function ImportVcardDialog({
     >
       {step.kind === "picking" && (
         <p role="status" className="mt-2 text-sm text-ink3">
-          Choose a contacts file in the window that opened…
+          {say("Choose a contacts file in the window that opened…")}
         </p>
       )}
 
@@ -328,14 +329,14 @@ export function ImportVcardDialog({
                 disabled={busy}
                 onChange={(e) => setLabelling(e.target.checked)}
               />
-              Label everyone imported:
+              {say("Label everyone imported:")}
             </label>
             {labelling && (
               <>
                 {labels.length > 0 && (
                   <Select
                     compact
-                    aria-label="Label for everyone imported"
+                    aria-label={say("Label for everyone imported")}
                     value={choice}
                     disabled={busy}
                     onChange={(e) => setChoice(e.target.value)}
@@ -345,13 +346,13 @@ export function ImportVcardDialog({
                         {l.name}
                       </option>
                     ))}
-                    <option value={NEW_LABEL}>A new label…</option>
+                    <option value={NEW_LABEL}>{say("A new label…")}</option>
                   </Select>
                 )}
                 {(labels.length === 0 || choice === NEW_LABEL) && (
                   <Input
-                    aria-label="Name of the new label"
-                    placeholder="Label name"
+                    aria-label={say("Name of the new label")}
+                    placeholder={say("Label name")}
                     value={typed}
                     maxLength={80}
                     disabled={busy}
@@ -364,20 +365,22 @@ export function ImportVcardDialog({
           {labelling && choice === NEW_LABEL && typed.trim() !== "" && (
             <p className="mt-1 text-xs text-ink3">
               {labels.some((l) => foldName(l.name) === typedWhole)
-                ? "You already have a label with that name, so PM uses it."
+                ? say("You already have a label with that name, so PM uses it.")
                 : named
-                  ? `PM makes this label under ${named.parent.name}.`
-                  : "PM makes this label."}
+                  ? say("PM makes this label under {name}.", { name: named.parent.name })
+                  : say("PM makes this label.")}
             </p>
           )}
           {labelsToo.length > 0 && (
-            <p className="mt-1 text-xs text-ink3">They are also added to {listed(labelsToo)}.</p>
+            <p className="mt-1 text-xs text-ink3">
+              {say("They are also added to {labelsToo}.", { labelsToo: listed(labelsToo) })}
+            </p>
           )}
           {/* Said with the label option itself, not a tick: a label also reaches people who are
               already synced, whether or not anyone in this file is offered to be added. */}
           {labelling && labelBooks !== "" && (
             <p className="mt-1 text-xs text-ink3">
-              A label on synced people also appears in {labelBooks}.
+              {say("A label on synced people also appears in {labelBooks}.", { labelBooks })}
             </p>
           )}
           {offers.length > 0 && offerCount(step.preview) > 0 && (
@@ -403,7 +406,9 @@ export function ImportVcardDialog({
                   {accounts.length > 1 && (
                     <Select
                       compact
-                      aria-label={`${providerName(provider)} account for these people`}
+                      aria-label={say("{provider} account for these people", {
+                        provider: providerName(provider),
+                      })}
                       value={account}
                       disabled={busy || !on}
                       onChange={(e) => {
@@ -423,18 +428,22 @@ export function ImportVcardDialog({
                 </div>
               ))}
               <p className="text-xs text-ink3">
-                That is the most PM adds. Anyone who turns out to match someone you have, by email,
-                phone or name, is held back, and the result says how many.
+                {say(
+                  "That is the most PM adds. Anyone who turns out to match someone you have, by email, phone or name, is held back, and the result says how many.",
+                )}
               </p>
               {step.preview.look_alike > 0 && (
                 <p className="text-xs text-ink3">
-                  {offerReviewWords(
-                    step.preview.look_alike,
-                    offers.map((o) => o.provider),
+                  {say(
+                    "{lookAlike}. People who look like someone you have are not added: merge them or mark them as different people first, then switch on their {join} row.",
+                    {
+                      lookAlike: offerReviewWords(
+                        step.preview.look_alike,
+                        offers.map((o) => o.provider),
+                      ),
+                      join: sayEither(offers.map((o) => providerName(o.provider))),
+                    },
                   )}
-                  . People who look like someone you have are not added: merge them or mark them as
-                  different people first, then switch on their{" "}
-                  {offers.map((o) => providerName(o.provider)).join(" or ")} row.
                 </p>
               )}
             </div>
@@ -471,7 +480,10 @@ function ImportResultView({
       {outcomes.map(({ provider, account, added }) => (
         <p key={provider}>
           {added === null
-            ? `PM couldn't add them to ${contactsBookName(provider)} (${account}). Nothing was changed there: switch it on from each person's record.`
+            ? say(
+                "PM couldn't add them to {provider} ({account}). Nothing was changed there: switch it on from each person's record.",
+                { provider: contactsBookName(provider), account },
+              )
             : offerAddedWords(added, account, provider)}
         </p>
       ))}
@@ -485,22 +497,26 @@ function ImportResultView({
       )}
       {kept.length > 0 && (
         <div>
-          <p>Kept PM's details where they differed:</p>
+          <p>{say("Kept PM's details where they differed:")}</p>
           <ul className="mt-1 list-disc pl-5">
             {kept.slice(0, KEPT_SHOWN).map((k, i) => (
               <li key={`${i}-${k.name}`}>{keptLine(k)}</li>
             ))}
           </ul>
           {kept.length > KEPT_SHOWN && (
-            <p className="mt-1 text-xs text-ink3">and {kept.length - KEPT_SHOWN} more.</p>
+            <p className="mt-1 text-xs text-ink3">
+              {say("and {x} more.", { x: kept.length - KEPT_SHOWN })}
+            </p>
           )}
         </div>
       )}
       {result.review > 0 && (
         <p className="text-xs text-ink3">
-          {result.review === 1
-            ? "1 of the people you imported may be someone you already have."
-            : `${result.review} of the people you imported may be people you already have.`}
+          {sayCount(
+            result.review,
+            "1 of the people you imported may be someone you already have.",
+            "{n} of the people you imported may be people you already have.",
+          )}
         </p>
       )}
     </div>

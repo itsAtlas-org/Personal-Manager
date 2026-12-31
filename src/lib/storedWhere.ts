@@ -19,6 +19,7 @@ import type {
   StoredThing,
   StoredWhere,
 } from "./types";
+import { say, sayQuoted, sayCommas, sayCount, sayEither, sayList } from "../kit/lib/words";
 
 /** What a read came back with, or null when it isn't an answer. */
 export function asStoredWhere(value: unknown): StoredWhere | null {
@@ -28,9 +29,7 @@ export function asStoredWhere(value: unknown): StoredWhere | null {
 }
 
 const list = (names: readonly string[], word: "and" | "or" = "and") =>
-  names.length < 2
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`;
+  word === "and" ? sayList(names) : sayEither(names);
 
 const inPmAnd = (names: readonly string[]) => list(["PM", ...names]);
 
@@ -44,10 +43,10 @@ export function placeName(
 }
 
 const LACKS: Record<StoredAt["lacks"][number], string> = {
-  dates: "its dates",
-  date: "one of its dates",
-  label: "its label",
-  parts: "some of its parts",
+  dates: say("its dates"),
+  date: say("one of its dates"),
+  label: say("its label"),
+  parts: say("some of its parts"),
 };
 
 /** Where one thing is, or null when it is in every linked place: "Only in PM", "In PM and Google, not
@@ -70,23 +69,35 @@ export function thingWords(stored: StoredWhere, thing: StoredThing): string | nu
     // "Only in PM" is for when no other copy can have it: not one PM can't vouch for either.
     const only =
       there.length === 0 && !stored.elsewhere && names("unheard", "asked", "apart").length === 0;
-    said.push(only ? "Only in PM" : `In ${inPmAnd(there)}, not ${list(not, "or")}`);
+    said.push(
+      only
+        ? say("Only in PM")
+        : say("In {there}, not {not}", { there: inPmAnd(there), not: list(not, "or") }),
+    );
   } else if (there.length > 0 && waiting.length + unheard.length + asked.length > 0) {
-    said.push(`In ${inPmAnd(there)}`);
+    said.push(say("In {there}", { there: inPmAnd(there) }));
   }
-  if (waiting.length > 0) said.push(`Waiting to go to ${list(waiting)}`);
-  if (unheard.length > 0) said.push(`Sent to ${list(unheard)}, no answer yet`);
+  if (waiting.length > 0) said.push(say("Waiting to go to {waiting}", { waiting: list(waiting) }));
+  if (unheard.length > 0)
+    said.push(say("Sent to {unheard}, no answer yet", { unheard: list(unheard) }));
   if (asked.length > 0)
-    said.push(`Waiting for your answer about ${list(asked)} in Changes to check`);
+    said.push(
+      say("Waiting for your answer about {asked} in Changes to check", { asked: list(asked) }),
+    );
   for (const a of at) {
     if (a.state === "partly") {
-      said.push(`${a.name} has it without ${list(a.lacks.map((l) => LACKS[l]))}`);
+      said.push(
+        say("{name} has it without {list}", {
+          name: a.name,
+          list: list(a.lacks.map((l) => LACKS[l])),
+        }),
+      );
     }
     if (a.state === "not_there" && a.other) {
       said.push(
         thing.field === "label"
-          ? `${a.name} has it under its old name`
-          : `${a.name} has a different one`,
+          ? say("{name} has it under its old name", { name: a.name })
+          : say("{name} has a different one", { name: a.name }),
       );
     }
   }
@@ -110,7 +121,7 @@ const onlyInPm = (stored: StoredWhere) => stored.places.length === 0 && !stored.
 /** The note on what is PM's own (where you met, the timeline, projects). None when no account is linked,
  *  and none for someone only PM has: the closing line says it all for them. */
 export const ownNote = (stored: StoredWhere | null): string | null =>
-  stored && stored.accounts.length > 0 && !onlyInPm(stored) ? "Only in PM" : null;
+  stored && stored.accounts.length > 0 && !onlyInPm(stored) ? say("Only in PM") : null;
 
 /** Whether the person has anything under PM's own headings, which each say so for themselves. Where you
  *  met has no heading on your own record. */
@@ -126,23 +137,27 @@ export function labelsApartWords(stored: StoredWhere | null, person: Person): st
   if (!stored || person.labels.length === 0) return null;
   const apart = stored.places.filter((p) => !p.labels);
   if (apart.length === 0) return null;
-  return `Labels aren't kept in step with ${list(
-    apart.map((p) => placeName(stored.accounts, p)),
-    "or",
-  )}`;
+  return say("Labels aren't kept in step with {list}", {
+    list: list(
+      apart.map((p) => placeName(stored.accounts, p)),
+      "or",
+    ),
+  });
 }
 
 /** The line near Sources that says the rest: "Everything else here is in PM, Google and iCloud." Null
  *  when no account is linked, or when all PM knows of is a copy it can't vouch for. */
 export function closingWords(stored: StoredWhere | null, person: Person): string | null {
   if (!stored || stored.accounts.length === 0) return null;
-  if (onlyInPm(stored)) return "Everything here is only in PM.";
+  if (onlyInPm(stored)) return say("Everything here is only in PM.");
   if (stored.places.length === 0) return null;
   const noted =
     stored.things.length > 0 || hasOwnThings(person) || labelsApartWords(stored, person) !== null;
   const names = stored.places.map((p) => placeName(stored.accounts, p));
-  const asOf = stored.places.every((p) => p.current) ? "" : ", as PM last read it";
-  return `Everything ${noted ? "else " : ""}here is in ${inPmAnd(names)}${asOf}.`;
+  const asOf = stored.places.every((p) => p.current) ? "" : say(", as PM last read it");
+  return noted
+    ? say("Everything else here is in {names}{asOf}.", { names: inPmAnd(names), asOf })
+    : say("Everything here is in {names}{asOf}.", { names: inPmAnd(names), asOf });
 }
 
 // --- the header ----------------------------------------------------------------------------------------
@@ -151,13 +166,18 @@ export function closingWords(stored: StoredWhere | null, person: Person): string
 const afterColon = (note: string) =>
   /^(In|Only|Waiting|Sent) /.test(note) ? note[0].toLowerCase() + note.slice(1) : note;
 
+/** Before a label's name, until {@link together} says what it is. */
 const LABEL = "label ";
 
-/** Several labels are named as one thing: "labels “Tea” and “Work”". */
+/** Several labels are named as one thing: "labels “Tea” and “Work”". They stand last. */
 function together(whats: readonly string[]): string[] {
   const labels = whats.filter((w) => w.startsWith(LABEL)).map((w) => w.slice(LABEL.length));
-  if (labels.length < 2) return [...whats];
-  return [...whats.filter((w) => !w.startsWith(LABEL)), `labels ${list(labels)}`];
+  if (labels.length === 0) return [...whats];
+  const named =
+    labels.length === 1
+      ? say("label {name}", { name: labels[0] })
+      : say("labels {names}", { names: list(labels) });
+  return [...whats.filter((w) => !w.startsWith(LABEL)), named];
 }
 
 /** The notes on what the header shows (the name, other names, the star, the labels), one line for all
@@ -167,21 +187,23 @@ export function headerNotes(stored: StoredWhere | null, person: Person): string[
   const details = (kind: PersonDetailKind, word: string) =>
     person.details
       .filter((d) => d.kind === kind)
-      .map((d) => [`${word} “${d.value}”`, noteOn(stored, "detail", d.id)] as const);
+      .map((d) => [`${word} ${sayQuoted(d.value)}`, noteOn(stored, "detail", d.id)] as const);
   const all = [
-    ["name", noteOn(stored, "name")] as const,
-    ["the name shown", noteOn(stored, "shown_name")] as const,
-    ...details("nickname", "nickname"),
-    ...details("former_name", "former name"),
-    ["star", noteOn(stored, "star")] as const,
-    ...person.labels.map((l) => [`${LABEL}“${l.name}”`, noteOn(stored, "label", l.id)] as const),
+    [say("name"), noteOn(stored, "name")] as const,
+    [say("the name shown"), noteOn(stored, "shown_name")] as const,
+    ...details("nickname", say("nickname")),
+    ...details("former_name", say("former name")),
+    [say("star"), noteOn(stored, "star")] as const,
+    ...person.labels.map(
+      (l) => [LABEL + sayQuoted(l.name), noteOn(stored, "label", l.id)] as const,
+    ),
   ];
   const alike = new Map<string, string[]>();
   for (const [what, note] of all) {
     if (note !== null) alike.set(note, [...(alike.get(note) ?? []), what]);
   }
   const lines = [...alike].map(([note, whats]) => {
-    const what = together(whats).join(", ");
+    const what = sayCommas(together(whats));
     return `${what[0].toUpperCase()}${what.slice(1)}: ${afterColon(note)}`;
   });
   const apart = labelsApartWords(stored, person);
@@ -192,13 +214,13 @@ export function headerNotes(stored: StoredWhere | null, person: Person): string[
 
 /** What an account may have no box for, in the words of "has no place for …". */
 const BOXES = {
-  school: "schools",
-  former_name: "former names",
-  custom: "custom fields",
-  location: "“Where they are now”",
-  to_you: "“Relation to you”",
-  met: "where and when you met",
-  work_dates: "the dates of a job",
+  school: say("schools"),
+  former_name: say("former names"),
+  custom: say("custom fields"),
+  location: say("“Where they are now”"),
+  to_you: say("“Relation to you”"),
+  met: say("where and when you met"),
+  work_dates: say("the dates of a job"),
 } as const;
 export type Box = keyof typeof BOXES;
 
@@ -230,7 +252,11 @@ export function noBoxWords(
   if (without.length === 0) return null;
   const names = (accounts: StoredAccount[]) => accounts.map((a) => placeName(linked, a));
   const stays = theirs.filter((a) => a.sends && !without.includes(a));
-  const has = without.length > 1 ? "have" : "has";
-  const what = isMe && box === "location" ? "“Where you are now”" : BOXES[box];
-  return `${list(names(without))} ${has} no place for ${what}; this stays in ${inPmAnd(names(stays))}.`;
+  const what = isMe && box === "location" ? say("“Where you are now”") : BOXES[box];
+  return sayCount(
+    without.length,
+    "{accounts} has no place for {what}; this stays in {places}.",
+    "{accounts} have no place for {what}; this stays in {places}.",
+    { accounts: list(names(without)), what, places: inPmAnd(names(stays)) },
+  );
 }

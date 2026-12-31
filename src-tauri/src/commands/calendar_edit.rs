@@ -24766,7 +24766,7 @@ mod tests {
         let line = &rest[..rest.find(";\n").unwrap_or(rest.len())];
         let text = read_only_message(ReadOnlyReason::UnsupportedFormatting);
         assert!(
-            line.contains(&format!("return \"{text}\"")),
+            line.contains(&format!("\"{text}\"")),
             "the webview's words differ from the backend's"
         );
     }

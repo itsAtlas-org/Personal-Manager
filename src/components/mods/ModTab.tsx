@@ -51,6 +51,7 @@ import { ModFrame } from "./ModFrame";
 import { ModName } from "./ModName";
 import { ModsDisclaimerGate } from "./ModsDisclaimerGate";
 import { makerCredit, modText } from "./modText";
+import { say } from "../../kit/lib/words";
 
 interface ModTabProps {
   /** The mod's id (the part of the view after `mod:`). */
@@ -92,10 +93,11 @@ export function ModTab({
 
   if (storeLost) {
     return (
-      <Panel title={mod ? modText(mod.name) || "Mod" : "Mod"}>
+      <Panel title={mod ? modText(mod.name) || say("Mod") : say("Mod")}>
         <p className="text-sm text-ink2">
-          PM can&apos;t reach your vault right now, so this mod was stopped. It comes back when PM
-          can reach the vault again.
+          {say(
+            "PM can't reach your vault right now, so this mod was stopped. It comes back when PM can reach the vault again.",
+          )}
         </p>
       </Panel>
     );
@@ -103,18 +105,20 @@ export function ModTab({
 
   if (!loaded) {
     return (
-      <Panel title="Mod">
+      <Panel title={say("Mod")}>
         {problem ? (
           <>
-            <Callout size="md">PM couldn&apos;t read the list of mods: {problem}</Callout>
+            <Callout size="md">
+              {say("PM couldn't read the list of mods: {problem}", { problem })}
+            </Callout>
             <Actions>
               <Button variant="secondary" onClick={() => void refresh()}>
-                Try again
+                {say("Try again")}
               </Button>
             </Actions>
           </>
         ) : (
-          <p className="text-sm text-ink3">Loading…</p>
+          <p className="text-sm text-ink3">{say("Loading…")}</p>
         )}
       </Panel>
     );
@@ -122,13 +126,13 @@ export function ModTab({
 
   if (!mod) {
     return (
-      <Panel title="This mod isn't installed">
+      <Panel title={say("This mod isn't installed")}>
         <p className="text-sm text-ink2">
-          It was removed, or PM can&apos;t find it. Its tab goes away by itself.
+          {say("It was removed, or PM can't find it. Its tab goes away by itself.")}
         </p>
         <Actions>
           <Button variant="secondary" onClick={onOpenMods}>
-            Open the Mods tab
+            {say("Open the Mods tab")}
           </Button>
         </Actions>
       </Panel>
@@ -210,11 +214,11 @@ function RunningMod({
                 setOpening((n) => n + 1);
               }}
             >
-              Open it again
+              {say("Open it again")}
             </Button>
           )}
           <Button variant="secondary" onClick={onOpenMods}>
-            Open the Mods tab
+            {say("Open the Mods tab")}
           </Button>
         </Actions>
       </Panel>
@@ -240,9 +244,9 @@ function RunningMod({
 }
 
 const ENDED: Record<string, string> = {
-  paused: "This mod was paused.",
-  uninstalled: "This mod was removed.",
-  other: "This mod's session ended.",
+  paused: say("This mod was paused."),
+  uninstalled: say("This mod was removed."),
+  other: say("This mod's session ended."),
 };
 
 // --- a mod that can't run ------------------------------------------------------------------------
@@ -279,19 +283,19 @@ function StatusPanel({
   const [tried, setTried] = useState<string | null>(null);
   function tryNow() {
     setTried(null);
-    void runModAction(mod.id, "Trying", "PM couldn't try just now.", () => retryAutoInstall()).then(
-      (res) => {
-        if (res.ok) setTried(res.value.problem);
-        return refresh();
-      },
-    );
+    void runModAction(mod.id, say("Trying"), say("PM couldn't try just now."), () =>
+      retryAutoInstall(),
+    ).then((res) => {
+      if (res.ok) setTried(res.value.problem);
+      return refresh();
+    });
   }
   return (
     <Panel
       title={
         installing ? (
           <>
-            Installing <ModName name={name} />
+            {say("Installing")} <ModName name={name} />
           </>
         ) : (
           name
@@ -301,7 +305,9 @@ function StatusPanel({
     >
       <p className="break-words text-sm text-ink2">
         {text ||
-          (installing ? "Installing. This tab stays here until it is ready." : "It isn't running.")}
+          (installing
+            ? say("Installing. This tab stays here until it is ready.")
+            : say("It isn't running."))}
       </p>
       {working && (
         <p className="text-xs text-ink3" role="status">
@@ -310,7 +316,7 @@ function StatusPanel({
       )}
       {kind === "paused-dev-mode" && (
         <p className="text-sm text-ink3">
-          You can switch developer mode on in Settings, under Developer.
+          {say("You can switch developer mode on in Settings, under Developer.")}
         </p>
       )}
       {error && <Callout size="md">{error}</Callout>}
@@ -318,16 +324,18 @@ function StatusPanel({
       <Actions>
         {mod.pending && (
           <Button variant="primary" disabled={busy} onClick={tryNow}>
-            Try now
+            {say("Try now")}
           </Button>
         )}
         {fix === "resume" && (
           <Button
             variant="primary"
             disabled={busy}
-            onClick={() => run("Resuming", () => resumeMod(mod.id), "PM couldn't resume this mod.")}
+            onClick={() =>
+              run(say("Resuming"), () => resumeMod(mod.id), say("PM couldn't resume this mod."))
+            }
           >
-            Resume
+            {say("Resume")}
           </Button>
         )}
         {fix === "repair" && (
@@ -335,15 +343,15 @@ function StatusPanel({
             variant="primary"
             disabled={busy}
             onClick={() =>
-              run("Repairing", () => repairMod(mod.id), "PM couldn't repair this mod.")
+              run(say("Repairing"), () => repairMod(mod.id), say("PM couldn't repair this mod."))
             }
           >
-            Repair
+            {say("Repair")}
           </Button>
         )}
         {kind === "paused-dev-mode" && (
           <Button variant="primary" onClick={() => onOpenSettings("developer")}>
-            Open Settings
+            {say("Open Settings")}
           </Button>
         )}
         {!installing && (
@@ -355,7 +363,7 @@ function StatusPanel({
             }
             onClick={onOpenMods}
           >
-            Open the Mods tab
+            {say("Open the Mods tab")}
           </Button>
         )}
       </Actions>

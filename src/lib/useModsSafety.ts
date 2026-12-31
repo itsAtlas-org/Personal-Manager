@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { modsSafetyStatus, onModsChanged, onModsNotice } from "./ipc";
 import { failureText, type ModsSafetyStatus } from "./modsTypes";
 import { subscribeUntilCleanup } from "./subscribe";
+import { say } from "../kit/lib/words";
 
 export interface SafetyRead {
   status: ModsSafetyStatus | null;
@@ -42,7 +43,7 @@ export function useModsSafety(): SafetyRead {
       }
     } catch (e) {
       if (alive.current && mine === asked.current) {
-        setProblem(failureText(e, "PM couldn't read the safety list's notices."));
+        setProblem(failureText(e, say("PM couldn't read the safety list's notices.")));
       }
     }
   }, []);

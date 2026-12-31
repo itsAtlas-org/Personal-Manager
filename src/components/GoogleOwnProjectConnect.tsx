@@ -9,6 +9,7 @@ import {
   linkGoogleMail,
 } from "../lib/ipc";
 import { Button, Callout, Input } from "./ui";
+import { say, sayWith } from "../kit/lib/words";
 
 type Service = "drive" | "calendar" | "mail";
 /** With a pasted project, or through the one saved for `projectOf`. */
@@ -110,21 +111,26 @@ export function GoogleOwnProjectConnect({
         onClick={() => setOpen((o) => !o)}
         className="text-xs text-accent-text hover:brightness-110"
       >
-        {open ? "Hide own-project sign-in" : "Advanced Protection account? Use its own project →"}
+        {open
+          ? say("Hide own-project sign-in")
+          : say("Advanced Protection account? Use its own project →")}
       </button>
       {open && (
         <div className="mt-2 space-y-2 rounded-[var(--radius)] border border-border p-3">
           <p className="text-xs text-ink4">
-            An account with <span className="text-ink2">Advanced Protection</span> must sign in with
-            a Cloud project it owns, and two such accounts can’t share one. The same goes for a
-            project you made as <span className="text-ink2">Personal</span>. Paste that project’s{" "}
-            <span className="text-ink2">Desktop app</span> Client ID + secret; PM remembers it for
-            this account only.
+            {sayWith(
+              "An account with <span>Advanced Protection</span> must sign in with a Cloud project it owns, and two such accounts can’t share one. The same goes for a project you made as <span2>Personal</span2>. Paste that project’s <span3>Desktop app</span3> Client ID + secret; PM remembers it for this account only.",
+              {
+                span: (c) => <span className="text-ink2">{c}</span>,
+                span2: (c) => <span className="text-ink2">{c}</span>,
+                span3: (c) => <span className="text-ink2">{c}</span>,
+              },
+            )}
           </p>
           {saved.length > 0 && (
             <div className="space-y-1">
               <p className="text-xs text-ink3">
-                Already saved a project for one of these accounts?
+                {say("Already saved a project for one of these accounts?")}
               </p>
               <div className="flex flex-wrap gap-2">
                 {saved.map((email) => (
@@ -134,11 +140,15 @@ export function GoogleOwnProjectConnect({
                     onClick={() => void connectSaved(email)}
                     disabled={disabled || busy}
                   >
-                    {busyFor === email ? "Waiting for Google…" : <>Use {email}&rsquo;s project</>}
+                    {busyFor === email ? (
+                      say("Waiting for Google…")
+                    ) : (
+                      <>{say("Use {email}’s project", { email })}</>
+                    )}
                   </Button>
                 ))}
               </div>
-              <p className="text-xs text-ink4">Or paste another account&rsquo;s project:</p>
+              <p className="text-xs text-ink4">{say("Or paste another account’s project:")}</p>
             </div>
           )}
           <Input
@@ -147,20 +157,20 @@ export function GoogleOwnProjectConnect({
             autoComplete="off"
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
-            placeholder="Client ID (…apps.googleusercontent.com)"
+            placeholder={say("Client ID (…apps.googleusercontent.com)")}
           />
           <Input
             type="password"
             autoComplete="off"
             value={clientSecret}
             onChange={(e) => setClientSecret(e.target.value)}
-            placeholder="Client secret"
+            placeholder={say("Client secret")}
           />
           <Button
             onClick={submit}
             disabled={disabled || busy || !clientId.trim() || !clientSecret.trim()}
           >
-            {busyFor === "paste" ? "Waiting for Google…" : "Connect with this project"}
+            {busyFor === "paste" ? say("Waiting for Google…") : say("Connect with this project")}
           </Button>
           {error && <Callout as="p">{error}</Callout>}
         </div>

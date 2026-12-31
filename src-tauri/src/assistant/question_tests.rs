@@ -212,3 +212,81 @@ fn what_is_still_to_be_done_is_not_what_is_done() {
     assert!(read("what meetings did I have this week?").past);
     assert!(!read("whats on this week").past);
 }
+
+#[test]
+fn a_question_in_german_hindi_or_chinese_is_read_as_well() {
+    for (message, from, to, kind) in [
+        (
+            "Was steht heute an?",
+            "2026-12-29",
+            "2026-12-29",
+            Kind::Calendar,
+        ),
+        (
+            "Welche Termine habe ich nächste Woche?",
+            "2027-01-04",
+            "2027-01-10",
+            Kind::Calendar,
+        ),
+        (
+            "Was ist bis Freitag fällig?",
+            "2027-01-01",
+            "2027-01-01",
+            Kind::Tasks,
+        ),
+        (
+            "कल मेरी कौन सी मीटिंग हैं?",
+            "2026-12-30",
+            "2026-12-30",
+            Kind::Calendar,
+        ),
+        (
+            "आज मुझे क्या काम करने हैं?",
+            "2026-12-29",
+            "2026-12-29",
+            Kind::Tasks,
+        ),
+        (
+            "我明天有什么会议？",
+            "2026-12-30",
+            "2026-12-30",
+            Kind::Calendar,
+        ),
+        (
+            "这周有哪些任务到期？",
+            "2026-12-28",
+            "2027-01-03",
+            Kind::Tasks,
+        ),
+    ] {
+        let q = read(message);
+        let span = q.span.unwrap_or_else(|| panic!("no day in {message}"));
+        assert_eq!((span.from, span.to), (day(from), day(to)), "{message}");
+        assert!(q.own.contains(&kind), "{message}: {:?}", q.own);
+    }
+    for (message, kind) in [
+        ("Wie ist die Nummer von Jonas?", Kind::People),
+        ("Gibt es neue Mails?", Kind::Mail),
+        ("क्या कोई नया ईमेल है?", Kind::Mail),
+        ("小明的电话是多少？", Kind::People),
+        ("有新邮件吗？", Kind::Mail),
+    ] {
+        assert!(
+            read(message).about.contains(&kind),
+            "{message}: {:?}",
+            read(message).about
+        );
+    }
+    // The world's, not the person's.
+    for message in [
+        "Was ist die Hauptstadt von Peru?",
+        "पेरू की राजधानी क्या है?",
+        "秘鲁的首都是哪里？",
+    ] {
+        assert!(
+            read(message).own.is_empty(),
+            "{message}: {:?}",
+            read(message).own
+        );
+    }
+}

@@ -15,6 +15,7 @@ import type { Ticket, Trip } from "../trips/types";
 import { Choice } from "./Choice";
 import { JourneyForm, StayForm } from "./forms";
 import { dayText, daysText, endText, placeText } from "./words";
+import { say, sayCount } from "../../../../src/kit/lib/words";
 
 interface Item {
   id: number;
@@ -37,10 +38,12 @@ function wordsOf(ticket: Ticket): [string, string] {
   return [
     journeyName(journey),
     [
-      time === "" ? dayText(day) : `${dayText(day)} at ${formatHM(time)}`,
-      `${endText(from)} to ${endText(to)}`,
+      time === ""
+        ? dayText(day)
+        : say("{day} at {time}", { day: dayText(day), time: formatHM(time) }),
+      say("{from} to {to}", { from: endText(from), to: endText(to) }),
       number,
-      lacksAirport(journey) ? "Edit it to say which airport" : "",
+      lacksAirport(journey) ? say("Edit it to say which airport") : "",
     ]
       .filter((part) => part !== "")
       .join(" · "),
@@ -49,10 +52,12 @@ function wordsOf(ticket: Ticket): [string, string] {
 
 /** What the person has to say about one that has a place missing. */
 function missingIn(found: Found): string {
-  if (found.is === "stay") return `${daysText(found)} · Which town was it in?`;
+  if (found.is === "stay")
+    return say("{found} · Which town was it in?", { found: daysText(found) });
   const { day, from, to } = found;
   const [start, end] = [from.end === null, to.end === null];
-  const asked = start && end ? "From where to where?" : start ? "From where?" : "Where to?";
+  const asked =
+    start && end ? say("From where to where?") : start ? say("From where?") : say("Where to?");
   return `${dayText(day)} · ${asked}`;
 }
 
@@ -128,15 +133,17 @@ export function TicketsDialog({
     <Dialog
       open
       onClose={() => onDone([])}
-      title="Bring in from your calendar"
+      title={say("Bring in from your calendar")}
       footer={
         <>
           <Button variant="tertiary" onClick={() => onDone([])}>
-            {fresh.length === 0 ? "Close" : "Cancel"}
+            {fresh.length === 0 ? say("Close") : say("Cancel")}
           </Button>
           {fresh.length > 0 && (
             <Button variant="primary" disabled={wanted.length === 0} onClick={() => onDone(wanted)}>
-              {wanted.length === 0 ? "Keep them" : `Keep ${formatNumber(wanted.length)}`}
+              {wanted.length === 0
+                ? say("Keep them")
+                : say("Keep {n}", { n: formatNumber(wanted.length) })}
             </Button>
           )}
         </>
@@ -144,22 +151,29 @@ export function TicketsDialog({
     >
       <div className="mt-4 space-y-4 text-sm leading-relaxed text-ink2">
         <p role="status">
-          {here > 0 &&
-            (fresh.length === 0
-              ? "All of them are in Travel already."
-              : `${formatNumber(here)} of the ${formatNumber(all.length)} ${here === 1 ? "is" : "are"} in Travel already. `)}
-          {fresh.length > 0 &&
-            "This is how Travel understood them. Each goes in the trip it belongs to, or begins one."}
+          {here > 0
+            ? fresh.length === 0
+              ? say("All of them are in Travel already.")
+              : `${sayCount(here, "{here} of the {n2} is in Travel already.", "{here} of the {n2} are in Travel already.", { here: formatNumber(here), n2: formatNumber(all.length) })} `
+            : ""}
+          {fresh.length > 0
+            ? say(
+                "This is how Travel understood them. Each goes in the trip it belongs to, or begins one.",
+              )
+            : ""}
         </p>
         {missing.length > 0 && (
           <Callout tone="info" size="md">
-            {missing.length === 1
-              ? "One doesn't say where it goes. It is left out unless you fill that in."
-              : `${formatNumber(missing.length)} don't say where they go. They are left out unless you fill that in.`}
+            {sayCount(
+              missing.length,
+              "One doesn't say where it goes. It is left out unless you fill that in.",
+              "{n2} don't say where they go. They are left out unless you fill that in.",
+              { n2: formatNumber(missing.length) },
+            )}
           </Callout>
         )}
         {missing.length > 0 && (
-          <List title="Something is missing">
+          <List title={say("Something is missing")}>
             {missing.map((item) => (
               <li key={item.id} className="flex items-start justify-between gap-3">
                 <span className="min-w-0">
@@ -169,14 +183,14 @@ export function TicketsDialog({
                   </span>
                 </span>
                 <Button size="sm" onClick={() => setEditing(item)}>
-                  Fill in
+                  {say("Fill in")}
                 </Button>
               </li>
             ))}
           </List>
         )}
         {ready.length > 0 && (
-          <List title="Untick what you don't want">
+          <List title={say("Untick what you don't want")}>
             {ready.map((item) => {
               const [title, about] = wordsOf(item.ticket);
               return (
@@ -193,10 +207,10 @@ export function TicketsDialog({
                   <Button
                     size="sm"
                     variant="tertiary"
-                    aria-label={`Edit ${title}, ${about}`}
+                    aria-label={say("Edit {title}, {about}", { title, about })}
                     onClick={() => setEditing(item)}
                   >
-                    Edit
+                    {say("Edit")}
                   </Button>
                 </li>
               );

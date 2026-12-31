@@ -49,6 +49,7 @@ import {
 import { Button, IconButton, Select, Tooltip } from "../../ui";
 import { TimeField } from "../../TimeField";
 import { useService } from "./service";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   value: RemindersDraft;
@@ -68,7 +69,7 @@ interface Props {
   onInvalid: (invalid: boolean) => void;
 }
 
-const FULL = "Google allows up to 5 notifications.";
+const FULL = say("Google allows up to 5 notifications.");
 
 /** The number box, as small as the lists beside it (Select's compact size). */
 const COUNT =
@@ -129,15 +130,15 @@ export function ReminderList({
   const defaultsOffered = !icloud && (!outlook || isNew);
   // What an event on the defaults gets, where they aren't the calendar's own list. iCloud keeps none.
   const usual = outlook
-    ? "Outlook adds its usual notification."
+    ? say("Outlook adds its usual notification.")
     : icloud
-      ? "No notifications."
+      ? say("No notifications.")
       : null;
   // Where focus goes once the change it follows has rendered.
   const focusNext = useRef<string | null>(null);
   // Outlook holds one notification, shown and never emailed; its own default goes on new events only.
   const full = rows.length >= (outlook ? 1 : MAX_REMINDERS);
-  const fullText = outlook ? "Outlook keeps one notification on an event." : FULL;
+  const fullText = outlook ? say("Outlook keeps one notification on an event.") : FULL;
 
   useEffect(() => {
     const target = focusNext.current;
@@ -186,12 +187,12 @@ export function ReminderList({
 
   return (
     <fieldset ref={box} className="flex min-w-0 flex-col gap-2" disabled={disabled}>
-      <legend className="text-sm text-ink2">Notifications</legend>
+      <legend className="text-sm text-ink2">{say("Notifications")}</legend>
       {unreadable ? null : value.use_default && allDay ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
           <span>{usual ?? allDayDefaultsText(name)}</span>
           <Button variant="tertiary" size="xs" data-change="" disabled={disabled} onClick={add}>
-            Change
+            {say("Change")}
           </Button>
         </div>
       ) : (
@@ -202,10 +203,10 @@ export function ReminderList({
             </p>
           )}
           {!value.use_default && rows.length === 0 && (
-            <p className="text-xs text-ink3">No notifications.</p>
+            <p className="text-xs text-ink3">{say("No notifications.")}</p>
           )}
           {rows.length > 0 && (
-            <ul aria-label="Notifications" className="flex flex-col gap-1.5">
+            <ul aria-label={say("Notifications")} className="flex flex-col gap-1.5">
               {rows.map((r, i) => {
                 const key = keys.current[i];
                 const others = rows.filter((_, j) => j !== i);
@@ -225,7 +226,7 @@ export function ReminderList({
                   <li key={key} className="flex min-w-0 items-center gap-2 text-xs text-ink2">
                     <span>{reminderText(r, allDay)}</span>
                     <IconButton
-                      label={`Remove notification: ${reminderText(r, allDay)}`}
+                      label={say("Remove notification: {r}", { r: reminderText(r, allDay) })}
                       variant="subtle"
                       disabled={disabled}
                       data-remove={key}
@@ -241,7 +242,13 @@ export function ReminderList({
           <div className="flex flex-wrap items-center gap-2">
             {/* Always in a tooltip, so reaching five doesn't remount the button under focus. */}
             <Tooltip
-              label={full ? fullText : outlook ? "Add notification" : "Add notification · up to 5"}
+              label={
+                full
+                  ? fullText
+                  : outlook
+                    ? say("Add notification")
+                    : say("Add notification · up to 5")
+              }
             >
               <Button
                 variant="tertiary"
@@ -253,7 +260,7 @@ export function ReminderList({
                 disabled={disabled}
                 onClick={add}
               >
-                Add notification
+                {say("Add notification")}
               </Button>
             </Tooltip>
             {!value.use_default && defaultsOffered && (
@@ -273,10 +280,10 @@ export function ReminderList({
       {/* A consequence, not an explanation: never folded away. */}
       <p className="text-xs text-ink3">
         {outlook
-          ? "Outlook shows this, not PM."
+          ? say("Outlook shows this, not PM.")
           : icloud
-            ? "Your Apple devices show these, not PM."
-            : "Google Calendar sends these, not PM."}
+            ? say("Your Apple devices show these, not PM.")
+            : say("Google Calendar sends these, not PM.")}
       </p>
     </fieldset>
   );
@@ -308,7 +315,7 @@ function ReminderRow({
 }: RowProps) {
   const id = useId();
   const problemId = `${id}-problem`;
-  const { outlook, icloud, say } = useService();
+  const { outlook, icloud, say: worded } = useService();
   const [edit, setEdit] = useState<(Form & { problem: string | null }) | null>(null);
   const shown = edit ?? formOf(value, allDay);
   const words = reminderText(value, allDay);
@@ -345,7 +352,7 @@ function ReminderRow({
     <li className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-ink3">
       <Select
         compact
-        aria-label={`How: ${words}`}
+        aria-label={say("How: {words}", { words })}
         value={shown.method}
         disabled={disabled}
         onChange={(e) => attempt({ ...shown, method: e.target.value })}
@@ -360,7 +367,7 @@ function ReminderRow({
         data-dictation="off"
         className={COUNT}
         inputMode="numeric"
-        aria-label={`How many: ${words}`}
+        aria-label={say("How many: {words}", { words })}
         aria-invalid={edit?.problem ? true : undefined}
         aria-describedby={edit?.problem ? problemId : undefined}
         data-count={rowKey}
@@ -381,7 +388,7 @@ function ReminderRow({
       />
       <Select
         compact
-        aria-label={`Unit: ${words}`}
+        aria-label={say("Unit: {words}", { words })}
         value={shown.unit}
         disabled={disabled}
         onChange={(e) => attempt({ ...shown, unit: e.target.value })}
@@ -394,10 +401,10 @@ function ReminderRow({
       </Select>
       {allDay ? (
         <>
-          <span>before at</span>
+          <span>{say("before at")}</span>
           <TimeField
             compact
-            ariaLabel={`At: ${words}`}
+            ariaLabel={say("At: {words}", { words })}
             value={shown.at}
             held={formOf(value, true).at}
             disabled={disabled}
@@ -405,10 +412,10 @@ function ReminderRow({
           />
         </>
       ) : (
-        <span>before</span>
+        <span>{say("before")}</span>
       )}
       <IconButton
-        label={`Remove notification: ${words}`}
+        label={say("Remove notification: {words}", { words })}
         variant="subtle"
         disabled={disabled}
         data-remove={rowKey}
@@ -418,7 +425,7 @@ function ReminderRow({
       </IconButton>
       {edit?.problem && (
         <p id={problemId} className="w-full text-xs text-st-due">
-          {say(edit.problem)}
+          {worded(edit.problem)}
         </p>
       )}
     </li>

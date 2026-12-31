@@ -26,7 +26,7 @@ import { Button, Callout, ConfirmDialog, SectionInfo } from "./ui";
 import { modText } from "./mods/modText";
 import { removeAllMods, removeAllNote, REMOVE_ALL_KEY } from "./mods/uninstallActions";
 import { UninstallDialog } from "./mods/UninstallDialog";
-import { plural } from "./mods/uninstallNote";
+import { say, sayCount } from "../kit/lib/words";
 
 export function StorageMods({
   mods,
@@ -65,7 +65,7 @@ export function StorageMods({
           <p className="break-words">{note.text}</p>
           <div className="pt-1">
             <Button variant="tertiary" size="sm" onClick={() => setNote(null)}>
-              Dismiss
+              {say("Dismiss")}
             </Button>
           </div>
         </Callout>
@@ -78,7 +78,7 @@ export function StorageMods({
 
       {mods.length === 0 ? (
         <p className="border-y border-border py-6 text-center text-sm text-ink3">
-          No mods are installed.
+          {say("No mods are installed.")}
         </p>
       ) : (
         <>
@@ -105,11 +105,27 @@ export function StorageMods({
                     </div>
                     <p className="mt-0.5 text-xs text-ink3">
                       {row?.installedFrom === "folder"
-                        ? "A test mod, read from your own folder. "
-                        : `Its files ${formatBytes(m.folder_bytes)}. `}
-                      What it saved{m.data_bytes > 0 ? " about " : " "}
-                      {formatBytes(m.data_bytes)}
-                      {m.data_bytes > 0 ? " (an estimate)" : ""}.
+                        ? m.data_bytes > 0
+                          ? say(
+                              "A test mod, read from your own folder. What it saved about {dataBytes} (an estimate).",
+                              { dataBytes: formatBytes(m.data_bytes) },
+                            )
+                          : say(
+                              "A test mod, read from your own folder. What it saved {dataBytes}.",
+                              { dataBytes: formatBytes(m.data_bytes) },
+                            )
+                        : m.data_bytes > 0
+                          ? say(
+                              "Its files {folderBytes}. What it saved about {dataBytes} (an estimate).",
+                              {
+                                folderBytes: formatBytes(m.folder_bytes),
+                                dataBytes: formatBytes(m.data_bytes),
+                              },
+                            )
+                          : say("Its files {folderBytes}. What it saved {dataBytes}.", {
+                              folderBytes: formatBytes(m.folder_bytes),
+                              dataBytes: formatBytes(m.data_bytes),
+                            })}
                     </p>
                   </div>
                   <Button
@@ -117,17 +133,18 @@ export function StorageMods({
                     className="shrink-0"
                     onClick={() => setUninstallId(m.id)}
                     disabled={removingAll || busy.has(m.id)}
-                    aria-label={`Uninstall ${name}`}
+                    aria-label={say("Uninstall {name}", { name })}
                   >
-                    {busy.has(m.id) ? "Uninstalling…" : "Uninstall…"}
+                    {busy.has(m.id) ? say("Uninstalling…") : say("Uninstall…")}
                   </Button>
                 </li>
               );
             })}
           </ul>
           <p className="mt-2 text-xs text-ink3">
-            Uninstalling a mod also removes what it saved, and that can&apos;t be brought back. What
-            it made in your tasks, milestones and notes stays unless you choose otherwise.
+            {say(
+              "Uninstalling a mod also removes what it saved, and that can't be brought back. What it made in your tasks, milestones and notes stays unless you choose otherwise.",
+            )}
           </p>
           <div className="mt-3">
             <Button
@@ -138,22 +155,22 @@ export function StorageMods({
               }}
               disabled={removingAll}
             >
-              {removingAll ? "Removing all mods…" : "Remove all mods…"}
+              {removingAll ? say("Removing all mods…") : say("Remove all mods…")}
             </Button>
           </div>
         </>
       )}
 
-      <SectionInfo title="Can I get a mod back?">
+      <SectionInfo title={say("Can I get a mod back?")}>
         <p>
-          A mod from the catalogue can be installed again from the Mods tab. A mod you installed
-          from a file, or a test mod from a folder, can&apos;t be downloaded again: you need the
-          file or the folder. Either way, what the mod saved is gone with it.
+          {say(
+            "A mod from the catalogue can be installed again from the Mods tab. A mod you installed from a file, or a test mod from a folder, can't be downloaded again: you need the file or the folder. Either way, what the mod saved is gone with it.",
+          )}
         </p>
         <p>
-          The files figure is the mod&apos;s own folder. What it saved is an estimate: the size of
-          the values it stored in PM&apos;s database, which the database may hold in more room than
-          that.
+          {say(
+            "The files figure is the mod's own folder. What it saved is an estimate: the size of the values it stored in PM's database, which the database may hold in more room than that.",
+          )}
         </p>
       </SectionInfo>
 
@@ -168,9 +185,9 @@ export function StorageMods({
 
       <ConfirmDialog
         open={confirmAll}
-        title="Remove all mods?"
+        title={say("Remove all mods?")}
         helpId="settings-storage-mods-remove-all"
-        confirmLabel="Remove all mods"
+        confirmLabel={say("Remove all mods")}
         danger
         initialFocus="cancel"
         busy={removingAll}
@@ -179,7 +196,10 @@ export function StorageMods({
       >
         <div className="space-y-2 text-sm text-ink2">
           <p>
-            This uninstalls {plural(mods.length, "mod", "mods")} ({modsTotal(mods)}):
+            {say("This uninstalls {n} ({mods}):", {
+              n: sayCount(mods.length, "{n} mod", "{n} mods"),
+              mods: modsTotal(mods),
+            })}
           </p>
           <ul className="max-h-40 list-disc overflow-y-auto pl-5">
             {mods.map((m) => (
@@ -189,18 +209,33 @@ export function StorageMods({
             ))}
           </ul>
           <p>
-            Everything they saved goes with them and can&apos;t be brought back. The tasks,
-            milestones and notes they made stay in PM. Mods from the catalogue can be installed
-            again; a mod from a file or a folder needs its file or folder again.
+            {say(
+              "Everything they saved goes with them and can't be brought back. The tasks, milestones and notes they made stay in PM. Mods from the catalogue can be installed again; a mod from a file or a folder needs its file or folder again.",
+            )}
           </p>
           {map !== null && (map.size_bytes > 0 || map.areas > 0 || map.streaming) && (
             <p>
-              PM also stops streaming the map and deletes what it kept of it
-              {map.list_bytes > 0 &&
-                `${map.areas > 0 ? "," : " and"} the lists of postcodes and towns`}
-              {map.areas > 0 &&
-                ` and ${plural(map.areas, "area", "areas")} you downloaded, wherever you keep ${map.areas === 1 ? "it" : "them"}`}
-              , for every vault on this computer.
+              {map.list_bytes > 0
+                ? map.areas > 0
+                  ? sayCount(
+                      map.areas,
+                      "PM also stops streaming the map and deletes what it kept of it, the lists of postcodes and towns and {areas} you downloaded, wherever you keep it, for every vault on this computer.",
+                      "PM also stops streaming the map and deletes what it kept of it, the lists of postcodes and towns and {areas} you downloaded, wherever you keep them, for every vault on this computer.",
+                      { areas: sayCount(map.areas, "{n} area", "{n} areas") },
+                    )
+                  : say(
+                      "PM also stops streaming the map and deletes what it kept of it and the lists of postcodes and towns, for every vault on this computer.",
+                    )
+                : map.areas > 0
+                  ? sayCount(
+                      map.areas,
+                      "PM also stops streaming the map and deletes what it kept of it and {areas} you downloaded, wherever you keep it, for every vault on this computer.",
+                      "PM also stops streaming the map and deletes what it kept of it and {areas} you downloaded, wherever you keep them, for every vault on this computer.",
+                      { areas: sayCount(map.areas, "{n} area", "{n} areas") },
+                    )
+                  : say(
+                      "PM also stops streaming the map and deletes what it kept of it, for every vault on this computer.",
+                    )}
             </p>
           )}
           {removeAllError && <Callout size="md">{removeAllError}</Callout>}

@@ -27,6 +27,7 @@ use super::focus;
 use super::question::{fold, Question, Span};
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
+use crate::lang;
 use crate::openrouter::ChatMessage;
 use crate::retrieval::sanitize_source_field;
 use crate::{clock, db, tasks};
@@ -179,8 +180,7 @@ fn with_weekday(day: NaiveDate) -> String {
 
 /// The question is about what is due, and work that is only planned then is no answer to it.
 fn is_of_due(question: &str) -> bool {
-    fold(question)
-        .split(|c: char| !c.is_alphanumeric())
+    lang::words(&lang::in_english(&fold(question)))
         .any(|w| matches!(w, "due" | "deadline" | "deadlines" | "overdue"))
 }
 

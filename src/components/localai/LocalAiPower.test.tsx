@@ -191,7 +191,7 @@ describe("when the section can't act", () => {
     // The pointer to the start card is a section name (a link inside the tab, plain text here), so
     // the sentence spans an element: read it as the reader does, whole.
     expect(container.textContent).toContain(
-      `This moves work from a local model to your cloud model while a laptop's battery is low. Nothing runs on a local model yet, so there's nothing to move — ${sectionLabel("sec-localai-start")} walks you through setting one up.`,
+      `This moves work from a local model to your cloud model while a laptop's battery is low. Nothing runs on a local model yet, so there's nothing to move. ${sectionLabel("sec-localai-start")} walks you through setting one up.`,
     );
     // Not "you're using OpenRouter for everything": a keyless user uses nothing at all.
     expect(screen.queryByText(/OpenRouter for everything/)).toBeNull();

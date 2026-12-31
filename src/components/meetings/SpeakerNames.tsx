@@ -15,6 +15,7 @@ import {
   cleanName,
   guessNames,
   isNameless,
+  isYou,
   quoteOf,
   renameSpeakers,
   speakersIn,
@@ -23,6 +24,7 @@ import {
 } from "../../lib/speakers";
 import type { AtMeeting } from "../../lib/types";
 import { Button, Callout, Field, Input } from "../ui";
+import { say, sayQuoted, sayCommas, sayList, sayWith } from "../../kit/lib/words";
 
 /** The most people offered for one speaker. */
 const OFFERED = 6;
@@ -40,14 +42,16 @@ function because(guess: Guess, event: string | undefined): string {
   switch (why.kind) {
     case "said":
       return guess.known
-        ? `They said so at ${clock(why.at)}.`
-        : `They may have said their name at ${clock(why.at)}.`;
+        ? say("They said so at {at}.", { at: clock(why.at) })
+        : say("They may have said their name at {at}.", { at: clock(why.at) });
     case "thanked":
-      return `Somebody thanked them by this name at ${clock(why.at)}.`;
+      return say("Somebody thanked them by this name at {at}.", { at: clock(why.at) });
     case "called":
-      return `They spoke after this name was called, at ${clock(why.at)}.`;
+      return say("They spoke after this name was called, at {at}.", { at: clock(why.at) });
     case "left":
-      return event ? `Nobody else is left on “${event}”.` : "Nobody else is left on the event.";
+      return event
+        ? say("Nobody else is left on “{event}”.", { event })
+        : say("Nobody else is left on the event.");
   }
 }
 
@@ -89,7 +93,7 @@ export function SpeakerNames({ docId, body }: { docId: number; body: string | nu
           return close();
         }
         if (done.because !== "stale") throw new Error(done.message);
-        if (tries > 0) throw new Error("Something else is changing this document. Try again.");
+        if (tries > 0) throw new Error(say("Something else is changing this document. Try again."));
       }
     } catch (e) {
       setError(failed(e));
@@ -109,7 +113,7 @@ export function SpeakerNames({ docId, body }: { docId: number; body: string | nu
         announceWritten(done.document);
       } else if (done.because === "stale") {
         setBefore(null);
-        setError("The document was changed since, so PM can't take the names back.");
+        setError(say("The document was changed since, so PM can't take the names back."));
       } else {
         // It may work in a moment.
         setError(done.message);
@@ -125,17 +129,20 @@ export function SpeakerNames({ docId, body }: { docId: number; body: string | nu
   if (speakers.length === 0) return null;
   return (
     <section
-      aria-label="Who spoke"
+      aria-label={say("Who spoke")}
       data-help="meeting-names"
       className="shrink-0 border-b border-rule px-4 py-2"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="min-w-0 flex-1 truncate text-xs text-ink3" title={speakers.join(", ")}>
-          Speakers: <span className="text-ink2">{speakers.join(", ")}</span>
+        <p className="min-w-0 flex-1 truncate text-xs text-ink3" title={sayCommas(speakers)}>
+          {sayWith("Speakers: <span>{join}</span>", {
+            span: (c) => <span className="text-ink2">{c}</span>,
+            join: sayCommas(speakers),
+          })}
         </p>
         {before && !open && (
           <Button size="xs" variant="tertiary" disabled={busy} onClick={() => void undo(before)}>
-            {busy ? "Undoing…" : "Undo"}
+            {busy ? say("Undoing…") : say("Undo")}
           </Button>
         )}
         <Button
@@ -151,7 +158,7 @@ export function SpeakerNames({ docId, body }: { docId: number; body: string | nu
             else setOpen(true);
           }}
         >
-          {speakers.some(isNameless) ? "Name them" : "Change names"}
+          {speakers.some(isNameless) ? say("Name them") : say("Change names")}
         </Button>
       </div>
       {open && (
@@ -166,8 +173,10 @@ export function SpeakerNames({ docId, body }: { docId: number; body: string | nu
       )}
       {left.length > 0 && !open && (
         <p role="status" className="mt-1 text-xs text-ink3">
-          The summary still says {left.map((name) => `“${name}”`).join(" and ")}: PM can’t tell a
-          name like that from an ordinary word. Use Edit to change it there.
+          {say(
+            "The summary still says {names}: PM can’t tell a name like that from an ordinary word. Use Edit to change it there.",
+            { names: sayList(left.map(sayQuoted)) },
+          )}
         </p>
       )}
       {error && <Callout className="mt-2">{error}</Callout>}
@@ -211,7 +220,7 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
   );
   const shown = (who: string): string => {
     const guess = guesses.get(who);
-    return typed[who] ?? (guess?.known ? guess.name : who === YOU || isNameless(who) ? "" : who);
+    return typed[who] ?? (guess?.known ? guess.name : isYou(who) || isNameless(who) ? "" : who);
   };
   /** An empty field leaves a speaker as they are. */
   const willBe = new Map(speakers.map((who) => [who, cleanName(shown(who)) || who]));
@@ -221,12 +230,12 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
 
   const offered = (who: string): string[] => {
     const people = event?.people ?? [];
-    if (who === YOU) return people.filter((p) => p.you).map((p) => p.name);
-    const inCall = speakers.includes(YOU);
+    if (isYou(who)) return people.filter((p) => p.you).map((p) => p.name);
+    const inCall = speakers.some(isYou);
     const guess = guesses.get(who);
     const free = people.filter((p) => !(p.you && inCall) && !all.includes(p.name));
     // Around one microphone the user is one of the voices.
-    const user = !inCall && !people.some((p) => p.you) && !all.includes(YOU);
+    const user = !inCall && !people.some((p) => p.you) && !all.some(isYou);
     return [
       ...(guess && !guess.known ? [guess.name] : []),
       ...(user ? [YOU] : []),
@@ -253,12 +262,17 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
     >
       <p className="text-xs text-ink3">
         {event === undefined
-          ? "Looking in your calendar…"
+          ? say("Looking in your calendar…")
           : event
-            ? `The names PM offers are from “${event.title}” in your calendar. Check them before you save.`
+            ? say(
+                "The names PM offers are from “{title}” in your calendar. Check them before you save.",
+                { title: event.title },
+              )
             : unread
-              ? "PM couldn't look in your calendar, so type the names."
-              : "Your calendar has no event with other people at that time, so type the names."}
+              ? say("PM couldn't look in your calendar, so type the names.")
+              : say(
+                  "Your calendar has no event with other people at that time, so type the names.",
+                )}
       </p>
       {speakers.map((who, i) => {
         const guess = typed[who] === undefined ? guesses.get(who) : undefined;
@@ -279,7 +293,9 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
                   {...a11y}
                   autoFocus={i === 0}
                   value={shown(who)}
-                  placeholder={who === YOU ? "Your name, if others will read this" : "Name"}
+                  placeholder={
+                    isYou(who) ? say("Your name, if others will read this") : say("Name")
+                  }
                   disabled={busy}
                   onChange={(e) => setTyped({ ...typed, [who]: e.target.value })}
                 />
@@ -289,7 +305,7 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
               <div
                 className="mt-1 flex flex-wrap gap-1"
                 role="group"
-                aria-label={`Names for ${who}`}
+                aria-label={say("Names for {who}", { who })}
               >
                 {free.map((name) => (
                   <Button
@@ -310,16 +326,18 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
       })}
       {twice.length > 0 && (
         <Callout tone="warning" live>
-          {twice.join(" and ")} is there twice. Saving makes them one speaker, and PM can't tell
-          them apart again later.
+          {say(
+            "{names} is there twice. Saving makes them one speaker, and PM can't tell them apart again later.",
+            { names: sayList(twice) },
+          )}
         </Callout>
       )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" variant="primary" disabled={busy || !changed}>
-          {busy ? "Saving…" : "Save names"}
+          {busy ? say("Saving…") : say("Save names")}
         </Button>
         <Button type="button" size="sm" variant="tertiary" disabled={busy} onClick={onClose}>
-          Cancel
+          {say("Cancel")}
         </Button>
       </div>
     </form>

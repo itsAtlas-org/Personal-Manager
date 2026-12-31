@@ -8,17 +8,18 @@ import type { MailFolder } from "../../lib/types";
 import { Button, type ButtonSize } from "../ui";
 import { FolderName } from "./FolderName";
 import { NamePick, type Named } from "./NamePick";
+import { say } from "../../kit/lib/words";
 
 export type PickedFolder = Named;
 
 const WORDS = {
-  panel: "Pick a folder",
-  field: "Find or name a folder",
-  list: "Folders",
-  none: "No folders yet. Type a name to make one.",
+  panel: say("Pick a folder"),
+  field: say("Find or name a folder"),
+  list: say("Folders"),
+  none: say("No folders yet. Type a name to make one."),
 };
 /** Where PM can't make one. */
-const ONLY_THERE = { ...WORDS, field: "Find a folder", none: "No folder has this name." };
+const ONLY_THERE = { ...WORDS, field: say("Find a folder"), none: say("No folder has this name.") };
 
 interface Props {
   /** What the button says. */
@@ -38,7 +39,7 @@ interface Props {
 export const FolderPick = (p: Props) => (
   <NamePick
     words={p.onMake ? WORDS : ONLY_THERE}
-    fresh={(name) => `New folder ${name}`}
+    fresh={(name) => say("New folder {name}", { name })}
     all={p.folders}
     find={(typed) => foldersFor(p.folders, typed, p.likely)}
     draw={(name) => <FolderName name={name} />}

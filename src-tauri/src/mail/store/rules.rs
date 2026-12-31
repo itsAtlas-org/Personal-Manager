@@ -115,7 +115,7 @@ impl Rule {
 
 /// The words of a line, in small letters.
 fn words(line: &str) -> Vec<String> {
-    line.split(|c: char| !c.is_alphanumeric())
+    line.split(|c: char| !crate::lang::is_word_char(c))
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect()

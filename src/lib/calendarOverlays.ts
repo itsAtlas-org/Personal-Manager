@@ -20,6 +20,7 @@ import { modTabLabel, PINBOARD_VIEW, type ModView } from "./nav";
 import { keepSame } from "./keepSame";
 import { subscribeUntilCleanup } from "./subscribe";
 import type { CalendarEvent, CalendarOverlay } from "./types";
+import { say, sayCommas } from "../kit/lib/words";
 
 // Last-good, in module scope, so returning to the tab doesn't draw it without them first.
 let cached: CalendarOverlay[] = [];
@@ -161,8 +162,8 @@ export function modOverlayEvents(
       .filter(({ n }) => n > 0);
     if (left.length === 0) continue;
     const total = left.reduce((sum, { n }) => sum + n, 0);
-    const whose = left.map(({ label, n }) => `${label} (${n})`).join(", ");
-    const summary = `${total} more from mods: ${whose}`;
+    const whose = sayCommas(left.map(({ label, n }) => `${label} (${n})`));
+    const summary = say("{total} more from mods: {whose}", { total, whose });
     add(`${MODS_MORE_CALENDAR_ID}:${day}`, MODS_MORE_CALENDAR_ID, summary, day, true);
   }
   return out;

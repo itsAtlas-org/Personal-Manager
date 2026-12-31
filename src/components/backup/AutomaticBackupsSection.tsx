@@ -13,6 +13,7 @@ import { formatDateTime } from "../../lib/format";
 import { noDestinationWarning, type ScheduledDestination } from "../../lib/backup";
 import { Button, SectionInfo, SectionLabel, Select } from "../ui";
 import type { UseBackupSchedule } from "./useBackupSchedule";
+import { say } from "../../kit/lib/words";
 
 export interface AutomaticBackupsSectionProps {
   state: UseBackupSchedule;
@@ -48,16 +49,16 @@ export function AutomaticBackupsSection({
 
   return (
     <div className="mt-6 border-t border-border pt-4">
-      <SectionLabel>Automatic backups</SectionLabel>
+      <SectionLabel>{say("Automatic backups")}</SectionLabel>
       {scheduleError ? (
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-xs text-st-due">Couldn&rsquo;t load the schedule.</span>
+          <span className="text-xs text-st-due">{say("Couldn’t load the schedule.")}</span>
           <Button variant="tertiary" onClick={() => void refreshSchedule()} disabled={busy}>
-            Retry
+            {say("Retry")}
           </Button>
         </div>
       ) : schedule === null ? (
-        <p className="mt-2 text-xs text-ink4">Loading&hellip;</p>
+        <p className="mt-2 text-xs text-ink4">{say("Loading…")}</p>
       ) : (
         <div className="mt-2 flex max-w-md flex-col gap-3">
           <div className="flex flex-col gap-2">
@@ -68,8 +69,10 @@ export function AutomaticBackupsSection({
                 onChange={(e) => void doToggleDestination("proton", e.currentTarget.checked)}
                 disabled={savingSchedule || busy}
               />
-              <span>Back up to Proton Drive</span>
-              {!protonConnected && <span className="text-ink4">(connect above to use)</span>}
+              <span>{say("Back up to Proton Drive")}</span>
+              {!protonConnected && (
+                <span className="text-ink4">{say("(connect above to use)")}</span>
+              )}
             </label>
             <label className="flex items-center gap-2 text-xs text-ink3">
               {/* Without the grant the box can't be ticked, but one that arrives ticked can be
@@ -81,8 +84,10 @@ export function AutomaticBackupsSection({
                 onChange={(e) => void doToggleDestination("gdrive", e.currentTarget.checked)}
                 disabled={savingSchedule || busy || (!gdriveGranted && !schedule.gdrive_enabled)}
               />
-              <span>Back up to Google Drive</span>
-              {!gdriveGranted && <span className="text-ink4">(grant access above to use)</span>}
+              <span>{say("Back up to Google Drive")}</span>
+              {!gdriveGranted && (
+                <span className="text-ink4">{say("(grant access above to use)")}</span>
+              )}
             </label>
             <label className="flex items-center gap-2 text-xs text-ink3">
               {/* A drive that isn't connected now can be ticked all the same: PM catches up. */}
@@ -92,13 +97,15 @@ export function AutomaticBackupsSection({
                 onChange={(e) => void doToggleDestination("folder", e.currentTarget.checked)}
                 disabled={savingSchedule || busy || !schedule.folder}
               />
-              <span>Back up to your backup folder</span>
-              {!schedule.folder && <span className="text-ink4">(choose one above to use)</span>}
+              <span>{say("Back up to your backup folder")}</span>
+              {!schedule.folder && (
+                <span className="text-ink4">{say("(choose one above to use)")}</span>
+              )}
             </label>
           </div>
 
           <label className="flex items-center justify-between gap-2 text-xs text-ink3">
-            <span>Frequency</span>
+            <span>{say("Frequency")}</span>
             {/* Saved as it's chosen. Without a remembered passphrase only Off can be: the backend
                 refuses a schedule it couldn't run, and the line below says what's missing. */}
             <Select
@@ -109,22 +116,22 @@ export function AutomaticBackupsSection({
               }
               disabled={savingSchedule || busy}
             >
-              <option value="off">Off</option>
+              <option value="off">{say("Off")}</option>
               <option value="daily" disabled={!passphraseStored}>
-                Daily
+                {say("Daily")}
               </option>
               <option value="weekly" disabled={!passphraseStored}>
-                Weekly
+                {say("Weekly")}
               </option>
               <option value="monthly" disabled={!passphraseStored}>
-                Monthly
+                {say("Monthly")}
               </option>
             </Select>
           </label>
 
           {freqDraft !== "off" && (
             <label className="flex items-center justify-between gap-2 text-xs text-ink3">
-              <span>Keep last</span>
+              <span>{say("Keep last")}</span>
               <input
                 type="number"
                 min={1}
@@ -143,8 +150,9 @@ export function AutomaticBackupsSection({
 
           {!passphraseStored && (
             <p className="text-xs text-st-due">
-              Remember your backup passphrase above (under &ldquo;Backup passphrase&rdquo;) to turn
-              on automatic backups.
+              {say(
+                "Remember your backup passphrase above (under “Backup passphrase”) to turn on automatic backups.",
+              )}
             </p>
           )}
 
@@ -152,7 +160,7 @@ export function AutomaticBackupsSection({
             <p className="text-xs text-st-due">{warning}</p>
           )}
 
-          {savingSchedule && <p className="text-xs text-ink4">Saving&hellip;</p>}
+          {savingSchedule && <p className="text-xs text-ink4">{say("Saving…")}</p>}
 
           {scheduleSaveError && (
             <p className="break-words text-xs text-st-due">{scheduleSaveError}</p>
@@ -161,19 +169,23 @@ export function AutomaticBackupsSection({
           {/* One by hand counts as well: the schedule goes on from it. */}
           {schedule.last_backup_at && (
             <p className="text-xs text-ink4">
-              Last backup: {formatDateTime(schedule.last_backup_at)}
+              {say("Last backup: {lastBackupAt}", {
+                lastBackupAt: formatDateTime(schedule.last_backup_at),
+              })}
             </p>
           )}
         </div>
       )}
-      <SectionInfo title="How automatic backups work">
+      <SectionInfo title={say("How automatic backups work")}>
         <p>
-          PM backs up your current vault on a schedule, using the passphrase you remembered above,
-          to whichever destinations you turn on here.
+          {say(
+            "PM backs up your current vault on a schedule, using the passphrase you remembered above, to whichever destinations you turn on here.",
+          )}
         </p>
         <p>
-          If your backup folder is on a drive that isn&rsquo;t connected then, PM backs up to it
-          once the drive is back.
+          {say(
+            "If your backup folder is on a drive that isn’t connected then, PM backs up to it once the drive is back.",
+          )}
         </p>
       </SectionInfo>
     </div>

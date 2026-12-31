@@ -21,6 +21,7 @@ import { Markdown } from "../../lib/markdown";
 import { isKeyForADialog } from "../../lib/useDialogLayer";
 import { Button } from "../ui";
 import { modBody, modText } from "./modText";
+import { say } from "../../kit/lib/words";
 
 export interface ModAboutProps {
   /** The mod's own description (the manifest's), as a plain line. */
@@ -36,7 +37,7 @@ export function ModAbout({ description, help, credit, onClose }: ModAboutProps) 
   const about = modText(description);
   // An entry with no body has nothing to say; one with no title still reads, under a plain heading.
   const entries = help
-    .map((h) => ({ title: modText(h.title) || "Help", body: modBody(h.body) }))
+    .map((h) => ({ title: modText(h.title) || say("Help"), body: modBody(h.body) }))
     .filter((h) => h.body !== "");
 
   useEffect(() => {
@@ -57,18 +58,22 @@ export function ModAbout({ description, help, credit, onClose }: ModAboutProps) 
     <div className="min-h-0 flex-1 overflow-y-auto" data-help="mod-about">
       <div className="mx-auto max-w-xl space-y-4 px-6 py-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="pm-h2 font-head text-lg font-semibold text-ink">About this mod</h2>
+          <h2 className="pm-h2 font-head text-lg font-semibold text-ink">
+            {say("About this mod")}
+          </h2>
           <Button ref={closeRef} variant="secondary" size="sm" onClick={onClose}>
-            Close
+            {say("Close")}
           </Button>
         </div>
         <p className="text-xs text-ink3">
-          Written by the mod&apos;s maker, not by PM. PM shows it as plain text.
+          {say("Written by the mod's maker, not by PM. PM shows it as plain text.")}
         </p>
-        {credit && <p className="break-words text-xs text-ink3">Made by {credit}</p>}
+        {credit && (
+          <p className="break-words text-xs text-ink3">{say("Made by {credit}", { credit })}</p>
+        )}
         {about && <p className="break-words text-sm text-ink2">{about}</p>}
         {entries.length === 0 && (
-          <p className="text-sm text-ink3">This mod&apos;s maker hasn&apos;t written any help.</p>
+          <p className="text-sm text-ink3">{say("This mod's maker hasn't written any help.")}</p>
         )}
         {entries.map((h, i) => (
           <section key={i} className="space-y-1">

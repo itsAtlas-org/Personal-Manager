@@ -24,6 +24,7 @@ import { DATA } from "./parts";
 import { PIN_LAYERS, SCHEME, buildStyle, dataAddress } from "./style";
 import type { TileDesk } from "./tiles";
 import { CLOSEST_ZOOM, roundView, type View } from "./view";
+import { say } from "../../../../src/kit/lib/words";
 
 /** How long the computer has to give its graphics back before the page says that they are gone. After a
  *  sleep it takes a moment. */
@@ -98,7 +99,7 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
       attributionControl: false,
       reduceMotion: calm,
       fadeDuration: calm ? 0 : 200,
-      locale: { "Map.Title": "World map" },
+      locale: { "Map.Title": say("World map") },
     });
   } catch (error) {
     removeProtocol(SCHEME);

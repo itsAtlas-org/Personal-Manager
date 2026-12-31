@@ -6,8 +6,9 @@
 
 import { useEffect, useState } from "react";
 import { assistantWaiting, onAssistantChanged } from "./ipc";
+import { say } from "../kit/lib/words";
 
-export const APP_SUGGESTED = "An app's suggestion is waiting for your yes";
+export const APP_SUGGESTED = say("An app's suggestion is waiting for your yes");
 
 export function useAppSuggested(): boolean {
   const [waits, setWaits] = useState(false);

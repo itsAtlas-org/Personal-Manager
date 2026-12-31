@@ -22,6 +22,7 @@ import { eventColour } from "../../../theme/eventPalette";
 import { IconButton } from "../../ui";
 import { EventChip } from "./EventChip";
 import { longDay } from "./useMonthGrid";
+import { say } from "../../../kit/lib/words";
 
 const MARGIN = 8;
 /** The narrowest it gets, and how much wider and taller than its day's cell it is. */
@@ -152,8 +153,8 @@ export function DayListPanel({
           {onSelectDay ? (
             <button
               type="button"
-              aria-label={`Open ${name} in Day`}
-              title={`Open ${name} in Day`}
+              aria-label={say("Open {name} in Day", { name })}
+              title={say("Open {name} in Day", { name })}
               onClick={() => {
                 onClose();
                 onSelectDay(day);
@@ -166,7 +167,7 @@ export function DayListPanel({
             name
           )}
         </h2>
-        <IconButton label="Close" onClick={onDismiss} className="shrink-0">
+        <IconButton label={say("Close")} onClick={onDismiss} className="shrink-0">
           ×
         </IconButton>
       </div>

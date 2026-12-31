@@ -47,6 +47,7 @@ import { cn } from "../../ui";
 import { MiniMonth, type MiniSpan } from "../parts/MiniMonth";
 import { SnapMarkers } from "../parts/SnapMarkers";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
+import { say } from "../../../kit/lib/words";
 
 interface Props {
   cursor: Date;
@@ -355,7 +356,7 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate, text = fals
                   </span>
                   {isCurrent && (
                     <span className={cn(!text && "font-num", "text-[0.625rem] text-accent-text")}>
-                      {text ? "❮ now" : "this month"}
+                      {text ? say("❮ now") : say("this month")}
                     </span>
                   )}
                 </div>

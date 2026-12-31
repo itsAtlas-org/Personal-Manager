@@ -19,14 +19,15 @@ import { useHold } from "../mapData/useHold";
 import { Button, Callout, Dialog, Input } from "../ui";
 import { BOOKINGS_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
+import { say } from "../../kit/lib/words";
 
 /** From how many on the list can be searched. */
 const SEARCH_FROM = 10;
 
 const KINDS: Record<ModBooking["kind"], string> = {
-  flight: "Flight",
-  train: "Train",
-  stay: "Stay",
+  flight: say("Flight"),
+  train: say("Train"),
+  stay: say("Stay"),
 };
 
 /** "Flight, 11-09-2026 at 09:00, London LHR", and whose word it is. */
@@ -34,12 +35,17 @@ function about({ kind, from, to, place, gmail, calendar }: ModBooking): string {
   const day = formatDateOnly(from.day);
   const when =
     kind === "stay"
-      ? `${day} to ${formatDateOnly(to.day)}`
+      ? say("{day} to {day2}", { day, day2: formatDateOnly(to.day) })
       : from.time === null
         ? day
-        : `${day} at ${formatHM(from.time)}`;
+        : say("{day} at {time}", { day, time: formatHM(from.time) });
   const where = place === null ? [] : [place];
-  return [KINDS[kind], when, ...where, gmail ? `${calendar}, from Gmail` : calendar].join(" · ");
+  return [
+    KINDS[kind],
+    when,
+    ...where,
+    gmail ? say("{calendar}, from Gmail", { calendar }) : calendar,
+  ].join(" · ");
 }
 
 export function PickBookingsWindow({
@@ -84,8 +90,8 @@ export function PickBookingsWindow({
   const today = todayIso();
   // The next one first, and of what is over the last.
   const groups: [string, ModBooking[]][] = [
-    ["Coming up", shown.filter((b) => b.to.day >= today).reverse()],
-    ["Earlier", shown.filter((b) => b.to.day < today)],
+    [say("Coming up"), shown.filter((b) => b.to.day >= today).reverse()],
+    [say("Earlier"), shown.filter((b) => b.to.day < today)],
   ];
 
   const put = (ids: readonly string[], on: boolean) =>
@@ -110,7 +116,8 @@ export function PickBookingsWindow({
         onClose();
         return;
       }
-      if (alive.current) setWrong(`${name} isn't open any more. Open its tab and ask again.`);
+      if (alive.current)
+        setWrong(say("{name} isn't open any more. Open its tab and ask again.", { name }));
     } catch (e) {
       if (alive.current) setWrong(String(e));
     }
@@ -122,8 +129,8 @@ export function PickBookingsWindow({
       open
       chrome="bar"
       widthClassName="max-w-lg"
-      title="Choose flights, trains and stays"
-      closeLabel="Cancel"
+      title={say("Choose flights, trains and stays")}
+      closeLabel={say("Cancel")}
       onClose={onClose}
       footer={
         <Button
@@ -131,13 +138,17 @@ export function PickBookingsWindow({
           disabled={held || handing || ticked.size === 0 || tooMany}
           onClick={() => void hand()}
         >
-          {ticked.size === 0 ? "Hand over" : `Hand over ${formatNumber(ticked.size)}`}
+          {ticked.size === 0
+            ? say("Hand over")
+            : say("Hand over {size}", { size: formatNumber(ticked.size) })}
         </Button>
       }
     >
       <p className="text-sm text-ink2">
-        PM looked for them in your calendars. {name} gets only the ones you tick here: what the
-        event is called, its place, and its days and times.
+        {say(
+          "PM looked for them in your calendars. {name} gets only the ones you tick here: what the event is called, its place, and its days and times.",
+          { name },
+        )}
       </p>
       {wrong && (
         <Callout tone="danger" className="mt-3">
@@ -146,20 +157,21 @@ export function PickBookingsWindow({
       )}
       {found === null && !wrong && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          Looking through your calendars…
+          {say("Looking through your calendars…")}
         </p>
       )}
       {found?.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          PM found none. It looks in the calendars you connected in Settings, under Connectors, for
-          events that Gmail made from a booking, and for titles such as “Flight to Rome”.
+          {say(
+            "PM found none. It looks in the calendars you connected in Settings, under Connectors, for events that Gmail made from a booking, and for titles such as “Flight to Rome”.",
+          )}
         </p>
       )}
       {found !== null && found.length >= SEARCH_FROM && (
         <Input
           type="search"
-          aria-label="Search by title, place or year"
-          placeholder="Search by title, place or year"
+          aria-label={say("Search by title, place or year")}
+          placeholder={say("Search by title, place or year")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="mt-4 w-full px-3 py-1.5 text-sm"
@@ -167,7 +179,7 @@ export function PickBookingsWindow({
       )}
       {found !== null && found.length > 0 && shown.length === 0 && (
         <p role="status" className="mt-4 text-sm text-ink3">
-          None of them has those words.
+          {say("None of them has those words.")}
         </p>
       )}
       {shown.length > 1 && (
@@ -182,7 +194,9 @@ export function PickBookingsWindow({
             )
           }
         >
-          {allTicked ? "Untick all of these" : `Tick all ${formatNumber(shown.length)}`}
+          {allTicked
+            ? say("Untick all of these")
+            : say("Tick all {n}", { n: formatNumber(shown.length) })}
         </Button>
       )}
       {groups.map(
@@ -213,7 +227,10 @@ export function PickBookingsWindow({
       )}
       {tooMany && (
         <p role="status" className="mt-3 text-sm text-ink3">
-          That is more than {BOOKINGS_MAX} in one go. Untick some, and ask again for the rest.
+          {say(
+            "That is more than {bookingsmax} in one go. Untick some, and ask again for the rest.",
+            { bookingsmax: BOOKINGS_MAX },
+          )}
         </p>
       )}
     </Dialog>

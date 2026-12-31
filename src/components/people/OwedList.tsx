@@ -9,6 +9,7 @@
 import { formatEventWhen } from "../../lib/format";
 import type { OwedMeeting } from "../../lib/types";
 import { Button } from "../ui";
+import { say, sayCount } from "../../kit/lib/words";
 
 interface Props {
   meetings: readonly OwedMeeting[];
@@ -19,25 +20,27 @@ export function OwedList({ meetings, onReview }: Props) {
   if (meetings.length === 0) return null;
   return (
     <section
-      aria-label="Meetings waiting for an answer"
+      aria-label={say("Meetings waiting for an answer")}
       data-help="people-meet"
       className="flex flex-col gap-1.5 border-b border-border px-4 py-3"
     >
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-ink2">
-          {meetings.length === 1
-            ? "A meeting is waiting: who did you meet?"
-            : `${meetings.length} meetings are waiting: who did you meet?`}
+          {sayCount(
+            meetings.length,
+            "A meeting is waiting: who did you meet?",
+            "{n} meetings are waiting: who did you meet?",
+          )}
         </h3>
         {meetings.length > 1 && (
           <Button variant="secondary" size="xs" onClick={() => onReview([...meetings])}>
-            Review all
+            {say("Review all")}
           </Button>
         )}
       </div>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {meetings.map((m) => {
-          const title = m.title.trim() || "(no title)";
+          const title = m.title.trim() || say("(no title)");
           return (
             <li key={`${m.uid}\n${m.start}`} className="flex items-center justify-between gap-2">
               <span className="min-w-0 text-sm text-ink2">
@@ -47,10 +50,10 @@ export function OwedList({ meetings, onReview }: Props) {
               <Button
                 variant="tertiary"
                 size="xs"
-                aria-label={`Review ${title}`}
+                aria-label={say("Review {title}", { title })}
                 onClick={() => onReview([m])}
               >
-                Review
+                {say("Review")}
               </Button>
             </li>
           );

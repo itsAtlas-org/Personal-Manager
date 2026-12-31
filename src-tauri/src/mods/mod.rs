@@ -642,6 +642,7 @@ pub async fn mod_frame_open(
     tauri::async_runtime::spawn_blocking(move || {
         let (state, runtime) = (app.state::<crate::AppState>(), app.state::<ModRuntime>());
         api::people_mark::open_frame(&state, &runtime, &id, events)
+            .map(|opened| opened.in_language(crate::app_language::current()))
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))?

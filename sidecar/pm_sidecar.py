@@ -1291,6 +1291,92 @@ def get_ocr_engine():
     return _ocr_engine
 
 
+# The model that reads Hindi (and the other languages written in Devanagari) in a picture. The one
+# that comes with rapidocr reads some fifty languages, German and Chinese among them, and not this
+# one: of a page in Hindi it makes signs that mean nothing. PaddleOCR's own, Apache-2.0, 8 MB, from
+# the publisher's repository at a pinned commit, each file with its size and SHA-256. Fetched the
+# first time a picture needs it.
+HINDI_OCR_REPO = "PaddlePaddle/devanagari_PP-OCRv5_mobile_rec_onnx"
+HINDI_OCR_REVISION = "251aec19e36739540d35e2cc943f6aa7503b98e5"
+HINDI_OCR_FILES = {
+    "inference.onnx": (7912311, "cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986"),
+    "inference.yml": (5027, "9bd172dd26440c8ce94d1cde5d5baea6aefdc7cf3c5c8492e0beedef656d4e54"),
+}
+# The characters the model knows, one a line, as rapidocr wants them: taken out of `inference.yml`.
+HINDI_OCR_KEYS = "keys.txt"
+
+_hindi_ocr = None
+
+
+def _hindi_ocr_dir():
+    root = _rapidocr_model_dir()
+    return os.path.join(root, "devanagari") if root else None
+
+
+def _hindi_ocr_is_here():
+    folder = _hindi_ocr_dir()
+    if folder is None:
+        return False
+    model = os.path.join(folder, "inference.onnx")
+    try:
+        whole = os.path.getsize(model) == HINDI_OCR_FILES["inference.onnx"][0]
+    except OSError:
+        return False
+    return whole and os.path.isfile(os.path.join(folder, HINDI_OCR_KEYS))
+
+
+def fetch_hindi_ocr():
+    """Download the model, with the network allowed (`fetch_main`). Nothing of a file that isn't the
+    pinned one stays."""
+    folder = _hindi_ocr_dir()
+    if folder is None:
+        raise ValueError("no folder for models")
+    if _hindi_ocr_is_here():
+        return
+    import hashlib
+    import shutil
+    import tempfile
+
+    import yaml
+    from huggingface_hub import hf_hub_download
+
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".part-", dir=folder) as part:
+        for name, (size, sha256) in HINDI_OCR_FILES.items():
+            path = hf_hub_download(
+                HINDI_OCR_REPO, name, revision=HINDI_OCR_REVISION, local_dir=part
+            )
+            with open(path, "rb") as f:
+                data = f.read(size + 1)
+            if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+                raise ValueError(f"{name} is not the file PM knows")
+        with open(os.path.join(part, "inference.yml"), encoding="utf-8") as f:
+            keys = yaml.safe_load(f)["PostProcess"]["character_dict"]
+        written = os.path.join(part, HINDI_OCR_KEYS)
+        with open(written, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(str(k) for k in keys) + "\n")
+        # The model comes last: with it, everything is here.
+        for name in (HINDI_OCR_KEYS, "inference.onnx"):
+            shutil.move(os.path.join(part, name), os.path.join(folder, name))
+
+
+def get_hindi_ocr():
+    """The engine that reads single lines of Devanagari, or None while its model isn't here."""
+    global _hindi_ocr
+    if _hindi_ocr is None and _hindi_ocr_is_here():
+        from rapidocr import RapidOCR
+
+        folder = _hindi_ocr_dir()
+        _hindi_ocr = RapidOCR(
+            params={
+                "Global.model_root_dir": _rapidocr_model_dir(),
+                "Rec.model_path": os.path.join(folder, "inference.onnx"),
+                "Rec.rec_keys_path": os.path.join(folder, HINDI_OCR_KEYS),
+            }
+        )
+    return _hindi_ocr
+
+
 # The photo extensions (PHOTO_EXTS in ingest.rs routes exactly these to `analyze_image`), each with
 # the Pillow format it names, and together the only formats a photo is ever decoded as. Left to
 # itself, `Image.open` picks the decoder from the file's CONTENT out of every format Pillow knows,
@@ -1426,32 +1512,58 @@ def _decode_pixels(img):
     return np.array(img.convert("RGB"))
 
 
+# What rapidocr itself leaves out as unreadable.
+_OCR_SURE = 0.5
+# Below this a line may be in letters the engine doesn't know: it read German and Chinese at 0.97
+# and more, and Hindi, wrongly, at 0.31 to 0.91.
+_OCR_DOUBTFUL = 0.92
+# And the engine for Hindi reads its own at 0.9 and more.
+_HINDI_SURE = 0.85
+
+
+def _is_devanagari(text):
+    letters = [c for c in text if c.isalpha() or "\u0900" <= c <= "\u097f"]
+    ours = [c for c in letters if "\u0900" <= c <= "\u097f"]
+    return len(ours) >= 2 and len(ours) * 2 > len(letters)
+
+
 def _run_ocr(engine, pixels):
-    """Recognise text in pixels PM decoded itself (`_decode_pixels`). Never a path: given one,
-    rapidocr opens the file itself with a bare `Image.open`, which is every decoder Pillow has — the
-    route `_PHOTO_FORMATS` exists to close.
+    """Recognise text in pixels PM decoded itself (`_decode_pixels`): its lines, and whether the
+    model for Hindi is missing that might read more of them. Never a path: given one, rapidocr opens
+    the file itself with a bare `Image.open`, which is every decoder Pillow has — the route
+    `_PHOTO_FORMATS` exists to close.
 
     rapidocr prints init/inference chatter, which would corrupt the reply channel. `main()` now
     redirects stdout around EVERY handler, so this call — and the engine construction — no longer
     carry a guard of their own.
     """
-    return _ocr_lines(engine(pixels))
-
-
-def _ocr_lines(result):
-    """rapidocr's result as the joined lines: newest rapidocr returns an object with a `.txts`
-    tuple; tolerate the older list-of-[box,text,score] shape too."""
-    txts = getattr(result, "txts", None)
-    if txts:
-        return "\n".join(t for t in txts if t)
-    # Older shape: ([[box, text, score], ...], elapse) or [[box, text, score], ...].
-    rows = result
-    if isinstance(result, tuple) and result and isinstance(result[0], (list, tuple)):
-        rows = result[0]
-    if isinstance(rows, (list, tuple)):
-        out = [str(r[1]) for r in rows if isinstance(r, (list, tuple)) and len(r) >= 2]
-        return "\n".join(out)
-    return ""
+    # Its own steps and not the call around them, which drops a line it read nothing in: the lines
+    # of Hindi beside English ones are of that kind.
+    image, record = engine.preprocess_img(engine.load_img(pixels))
+    _, _, read, lines = engine.run_ocr_steps(image, record)
+    texts = [t.strip() for t in (read.txts or ())]
+    scores = [float(s) for s in (read.scores or ())]
+    if not texts or len(scores) != len(texts) or len(lines) != len(texts):
+        return "\n".join(t for t in texts if t), False
+    doubtful = [i for i, text in enumerate(texts) if not text or scores[i] < _OCR_DOUBTFUL]
+    hindi = get_hindi_ocr() if doubtful else None
+    if hindi is not None:
+        for i in doubtful:
+            # Not turned by the engine's own idea of what is upside down: it takes long lines of
+            # Hindi, which hang from a bar, for that.
+            again = hindi(lines[i], use_det=False, use_cls=False, use_rec=True)
+            text = "".join(getattr(again, "txts", None) or ()).strip()
+            score = float(min(getattr(again, "scores", None) or (0.0,)))
+            if (
+                score >= _HINDI_SURE
+                and _is_devanagari(text)
+                and (not texts[i] or score > scores[i])
+            ):
+                texts[i], scores[i] = text, score
+    kept = [t for t, score in zip(texts, scores) if t and score >= _OCR_SURE]
+    # One line that is hard to read is a smudge. Several, or most of them, may be in Hindi.
+    missing = hindi is None and (len(doubtful) > 2 or len(doubtful) * 2 > len(texts))
+    return "\n".join(kept), missing
 
 
 def do_analyze_image(params):
@@ -1479,6 +1591,7 @@ def do_analyze_image(params):
 
     ocr_text = ""
     ocr_ran = False
+    hindi_missing = False
     pixels = None
     # Only an image PM itself opened goes to OCR. There used to be a fallback that handed rapidocr
     # the path when PM's own open failed, and rapidocr opens a path with no format restriction.
@@ -1500,7 +1613,7 @@ def do_analyze_image(params):
         img.close()
     if pixels is not None:
         try:
-            ocr_text = _run_ocr(get_ocr_engine(), pixels)
+            ocr_text, hindi_missing = _run_ocr(get_ocr_engine(), pixels)
             ocr_ran = True
         except ModelNotCached:
             # NOT a broken component: the offline worker just needs the fetcher to download
@@ -1520,6 +1633,7 @@ def do_analyze_image(params):
     return {
         "ocr_text": clean_text(ocr_text),
         "ocr_ran": ocr_ran,
+        "hindi_missing": hindi_missing,
         "capture_date": capture_date,
         "lat": lat,
         "lon": lon,
@@ -2262,6 +2376,8 @@ def _ensure_model(method, params):
         # image: Rust hands this helper no params for it, so no path, and this only builds the
         # engine.
         get_ocr_engine()
+    elif method == "read_hindi":
+        fetch_hindi_ocr()
     else:
         raise ValueError(f"nothing to fetch for method {method!r}")
 

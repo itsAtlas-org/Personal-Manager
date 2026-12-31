@@ -18,6 +18,7 @@ import { rosterCount } from "../../lib/calendarPrefs";
 import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
 import { Button, Popover } from "../ui";
 import { CalendarSourceList } from "./CalendarSourceList";
+import { say } from "../../kit/lib/words";
 
 interface Props {
   accounts: CalendarAccount[];
@@ -44,7 +45,7 @@ export function CalendarsPopover({
     <Popover
       align="right"
       escapeClipping
-      ariaLabel="Calendars to show"
+      ariaLabel={say("Calendars to show")}
       // A long list scrolls inside the panel rather than past the window's edge.
       panelClassName="max-h-[min(24rem,70vh)] overflow-y-auto"
       trigger={({ open, toggle }) => (
@@ -56,7 +57,7 @@ export function CalendarsPopover({
           // The sidebar's help entry: it is the same list.
           data-help="calendar-filter"
         >
-          {`Calendars ${shown}/${total}`}
+          {say("Calendars {shown}/{total}", { shown, total })}
         </Button>
       )}
     >

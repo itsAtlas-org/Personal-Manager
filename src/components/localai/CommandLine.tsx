@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Button } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /**
  * One command to run, with a way to copy it. Shown whole, wrapping rather than truncated: the end of
@@ -21,7 +22,7 @@ export function CommandLine({ command }: { command: string }) {
         size="sm"
         onClick={() => void navigator.clipboard?.writeText(command)}
       >
-        Copy
+        {say("Copy")}
       </Button>
     </div>
   );

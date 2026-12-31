@@ -25,6 +25,7 @@ import { declinedName, isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { useDepth } from "../../../theme";
 import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
+import { say, sayCommas } from "../../../kit/lib/words";
 
 interface Props {
   /** Already filtered to visible (non-hidden) calendars. */
@@ -47,10 +48,12 @@ interface Props {
  *  across days says when it ends on its last one ("→ 02:00", as the table of text does), and is
  *  all-day on those between. */
 function eventTime(ev: CalendarEvent, day: Date): string {
-  if (ev.all_day) return "all-day";
+  if (ev.all_day) return say("all-day");
   const span = eventDaySpan(ev);
   if (!span || dayKey(day) === dayKey(span.startDay)) return formatClockIso(ev.start);
-  return ev.end && dayKey(day) === dayKey(span.endDay) ? `→ ${formatClockIso(ev.end)}` : "all-day";
+  return ev.end && dayKey(day) === dayKey(span.endDay)
+    ? `→ ${formatClockIso(ev.end)}`
+    : say("all-day");
 }
 
 export function AgendaView({
@@ -73,7 +76,7 @@ export function AgendaView({
   if (groups.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <p className="text-sm text-ink3">{emptyText ?? "No events in view."}</p>
+        <p className="text-sm text-ink3">{emptyText ?? say("No events in view.")}</p>
       </div>
     );
   }
@@ -103,7 +106,7 @@ export function AgendaView({
                 {formatDateLocal(g.day)}
               </div>
               {isToday && showMeta && (
-                <div className="font-num text-[0.625rem] text-accent-text">today</div>
+                <div className="font-num text-[0.625rem] text-accent-text">{say("today")}</div>
               )}
             </div>
             <ul className="flex flex-1 flex-col gap-1">
@@ -135,9 +138,11 @@ export function AgendaView({
                         ? declinedName(
                             spokenName(
                               ghost,
-                              [time, drawnTitle(ev), run, showPower && ev.location]
-                                .filter(Boolean)
-                                .join(", "),
+                              sayCommas(
+                                [time, drawnTitle(ev), run, showPower && ev.location].filter(
+                                  Boolean,
+                                ),
+                              ),
                             ),
                             declined,
                           )

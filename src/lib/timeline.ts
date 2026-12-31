@@ -6,13 +6,14 @@
 
 import { formatClock, formatDateOnly } from "./format";
 import type { InteractionDraft, InteractionKind, TimelineEntry } from "./types";
+import { say, sayAs, sayCommas } from "../kit/lib/words";
 
 /** What each kind is called, in the timeline and in the picker. */
 export const KIND_WORDS: Record<InteractionKind, string> = {
-  met: "Met",
-  call: "Call",
-  message: "Message",
-  note: "Note",
+  met: say("Met"),
+  call: say("Call"),
+  message: sayAs("with a person", "Message"),
+  note: sayAs("a remark", "Note"),
 };
 
 /** The kind's word, or the stored text itself for a kind this build doesn't know (a newer store). */
@@ -20,10 +21,10 @@ export const kindWord = (kind: string): string => KIND_WORDS[kind as Interaction
 
 /** What each kind is called in a sentence ("Edit the call on 12-11-2025"): "Met" is not a noun. */
 const KIND_NOUNS: Record<InteractionKind, string> = {
-  met: "meeting",
-  call: "call",
-  message: "message",
-  note: "note",
+  met: say("meeting"),
+  call: say("call"),
+  message: say("message"),
+  note: say("note"),
 };
 
 /** The kind as a noun, or the stored text itself for a kind this build doesn't know. */
@@ -41,8 +42,11 @@ export function entryWhen(e: Pick<TimelineEntry, "on_date" | "at">): string {
 export function entryWith(e: Pick<TimelineEntry, "others">): string {
   const names = e.others.map((o) => o.display_name);
   if (names.length === 0) return "";
-  if (names.length === 1) return `With ${names[0]}`;
-  return `With ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  if (names.length === 1) return say("With {x}", { x: names[0] });
+  return say("With {join} and {x}", {
+    join: sayCommas(names.slice(0, -1)),
+    x: names[names.length - 1],
+  });
 }
 
 /** The entry a new "Log" sends: it names these people and no event. */

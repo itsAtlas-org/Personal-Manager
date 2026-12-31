@@ -290,6 +290,7 @@ fn visible(page: &str) -> (String, Vec<Link>) {
     let mut hidden: Option<(String, usize)> = None;
     // An open link: where it goes, and where its words start in `out`.
     let mut link: Option<(String, usize)> = None;
+    let mut tags = Tags::default();
     let mut rest = page;
     while let Some(at) = rest.find('<') {
         if hidden.is_none() {
@@ -301,7 +302,7 @@ fn visible(page: &str) -> (String, Vec<Link>) {
             rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
             continue;
         }
-        let Some(tag) = Tag::read(rest) else {
+        let Some(tag) = tags.read(rest) else {
             if hidden.is_none() {
                 out.push_str("&lt;");
             }
@@ -372,6 +373,21 @@ pub(super) fn web_address(raw: &str) -> Option<String> {
     (web && url.len() <= MAX_URL && !url.chars().any(|c| c.is_control() || hides(c))).then_some(url)
 }
 
+/// The tags of one page, read from its start to its end.
+///
+/// It remembers what it looked for in vain. Without that, a page of nothing but broken tags is looked
+/// through to its end once for each of them, which takes minutes for a page that is still a small mail.
+#[derive(Default)]
+pub(super) struct Tags {
+    /// No `>` comes any more.
+    no_more: bool,
+    /// How many tags had a quote that never ended.
+    unended: usize,
+}
+
+/// After this many tags with a quote that never ends, a quote says nothing about where a tag does.
+const MAX_UNENDED: usize = 16;
+
 pub(super) struct Tag {
     pub name: String,
     pub closes: bool,
@@ -379,9 +395,13 @@ pub(super) struct Tag {
     pub length: usize,
 }
 
-impl Tag {
+impl Tags {
     /// The tag at the start of `text`, whose first character is `<`. `None` when it isn't one.
-    pub fn read(text: &str) -> Option<Tag> {
+    /// `text` is the rest of the page, and shorter each time.
+    pub fn read(&mut self, text: &str) -> Option<Tag> {
+        if self.no_more {
+            return None;
+        }
         let bytes = text.as_bytes();
         let closes = bytes.get(1) == Some(&b'/');
         let start = if closes { 2 } else { 1 };
@@ -395,22 +415,7 @@ impl Tag {
             .iter()
             .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b':')))
             .map_or(bytes.len(), |n| start + n);
-        // To the `>`, past any in quotes.
-        let mut quote = None;
-        let end = bytes[name_end..].iter().position(|b| match (quote, b) {
-            (Some(q), b) if q == *b => {
-                quote = None;
-                false
-            }
-            (None, b'"' | b'\'') => {
-                quote = Some(*b);
-                false
-            }
-            (None, b'>') => true,
-            _ => false,
-        });
-        // A quote that never ends would swallow the page: then the tag ends at the first `>`.
-        let end = name_end + end.or_else(|| bytes[name_end..].iter().position(|b| *b == b'>'))?;
+        let end = name_end + self.end(&bytes[name_end..])?;
         Some(Tag {
             name: text[start..name_end].to_ascii_lowercase(),
             closes,
@@ -419,6 +424,36 @@ impl Tag {
         })
     }
 
+    /// Where the `>` is that ends the tag whose attributes these are.
+    fn end(&mut self, attributes: &[u8]) -> Option<usize> {
+        if self.unended < MAX_UNENDED {
+            // Past any in quotes.
+            let mut quote = None;
+            let end = attributes.iter().position(|b| match (quote, b) {
+                (Some(q), b) if q == *b => {
+                    quote = None;
+                    false
+                }
+                (None, b'"' | b'\'') => {
+                    quote = Some(*b);
+                    false
+                }
+                (None, b'>') => true,
+                _ => false,
+            });
+            if end.is_some() {
+                return end;
+            }
+            // A quote that never ends would swallow the page: then the tag ends at the first `>`.
+            self.unended += 1;
+        }
+        let end = attributes.iter().position(|b| *b == b'>');
+        self.no_more = end.is_none();
+        end
+    }
+}
+
+impl Tag {
     /// An attribute's value as written.
     pub fn attribute(&self, name: &str) -> Option<String> {
         let mut rest = self.attributes.as_str();
@@ -630,6 +665,37 @@ mod tests {
         ] {
             let _ = page(odd);
         }
+    }
+
+    #[test]
+    fn a_page_of_nothing_but_broken_tags_is_read_at_once() {
+        for (first, again) in [
+            ("", "<a"),
+            ("", "</a"),
+            ("", "<!"),
+            ("", "<a \""),
+            ("", "<a \">\""),
+            ("", "<a '>'"),
+            ("<div hidden>", "<a \">\""),
+            ("<style>", "</styl"),
+        ] {
+            let html = format!("{first}{}", again.repeat(512 * 1024 / again.len()));
+            let began = std::time::Instant::now();
+            let _ = page(&html);
+            // It takes a fraction of a second. Looking through the rest for each tag took minutes.
+            let took = began.elapsed().as_secs();
+            assert!(took < 20, "{first}{again} took {took} s");
+        }
+    }
+
+    #[test]
+    fn a_quote_that_never_ends_hides_nothing_after_its_tag() {
+        let one = "<p title=\"a > b\">x</p><p title=\"5\" wide\">y</p><p>Hello</p>";
+        assert_eq!(page(one).text, "x\ny\nHello");
+        // Many of them: each ends at its first `>`, and what comes after is still there.
+        let many = "<b \">\"".repeat(3 * MAX_UNENDED);
+        let t = page(&format!("{many}\" <p>Hello</p>"));
+        assert!(t.text.ends_with("Hello"), "{}", t.text);
     }
 
     #[test]

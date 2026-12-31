@@ -79,7 +79,10 @@ pub fn section(
         said = format!("{said} \n {}", fold(&before.typed));
         question = question.after(before);
     }
-    let of_news = NEWS.iter().any(|phrase| is_named(phrase, &said));
+    let of_news = {
+        let said = crate::lang::in_english(&said);
+        NEWS.iter().any(|phrase| is_named(phrase, &said))
+    };
     let meant = Meant::read(&entries, &question, &said);
     let lines: Vec<String> = entries.iter().map(|e| line(e, zone)).collect();
     let mut picked = Picked::default();

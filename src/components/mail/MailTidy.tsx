@@ -28,6 +28,7 @@ import {
 import type { MailAccount, MailGlimpse, MailMove, MailPile, MailPiles } from "../../lib/types";
 import { Button, Callout, Dialog, Progress, Select, Skeleton } from "../ui";
 import { FolderPick } from "./FolderPick";
+import { say } from "../../kit/lib/words";
 
 /** The mails of an open pile that are read at once, as many as Rust gives. */
 const PAGE = 100;
@@ -114,7 +115,7 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
     <Dialog
       open
       chrome="bar"
-      title="Tidy up"
+      title={say("Tidy up")}
       widthClassName="max-w-3xl"
       helpId="mail-tidy"
       onClose={onClose}
@@ -123,7 +124,7 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
         <div className="flex flex-wrap items-center gap-3">
           {accounts.length > 1 && (
             <Select
-              aria-label="Inbox"
+              aria-label={say("Inbox")}
               className="w-auto"
               value={sourceId}
               onChange={(e) => {
@@ -139,7 +140,7 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
             </Select>
           )}
           <Select
-            aria-label="Which mail"
+            aria-label={say("Which mail")}
             className="w-auto"
             value={days}
             onChange={(e) => setDays(Number(e.target.value))}
@@ -153,7 +154,7 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
         </div>
         {(error ?? lookError) !== null && <Callout>{error ?? lookError}</Callout>}
         {moves.length > 0 && (
-          <ul aria-label="On the way" className="m-0 flex list-none flex-col p-0">
+          <ul aria-label={say("On the way")} className="m-0 flex list-none flex-col p-0">
             {[...moves.filter((m) => m.state !== "done"), ...shownDone].map((move) => {
               const folder = folderOf(move.folder);
               const rule = folder && ruleFrom(move, { id: folder.id, name: folder.name });
@@ -162,7 +163,7 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
                   key={move.id}
                   move={move}
                   folder={folderWords(folder?.name)}
-                  onSay={(say) => void act(sayToMailMove(move.id, say))}
+                  onSay={(saying) => void act(sayToMailMove(move.id, saying))}
                   onRule={rule && folder.role === "other" ? () => onRule(rule) : undefined}
                 />
               );
@@ -176,7 +177,7 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
             className="self-start"
             onClick={() => setShowDone(true)}
           >
-            Show all {done.length} that were moved
+            {say("Show all {n} that were moved", { n: done.length })}
           </Button>
         )}
         {look === null ? (
@@ -184,15 +185,17 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
         ) : (
           <>
             {piles.length === 0 ? (
-              <p className="text-sm text-ink3">Nothing here to tidy.</p>
+              <p className="text-sm text-ink3">{say("Nothing here to tidy.")}</p>
             ) : (
-              <ul aria-label="Groups of mail" className="m-0 flex list-none flex-col p-0">
+              <ul aria-label={say("Groups of mail")} className="m-0 flex list-none flex-col p-0">
                 {piles.map(row)}
               </ul>
             )}
             {look.rest > 0 && (
               <p className="text-xs text-ink3">
-                {mailsWords(look.rest)} in no group. They stay in the inbox.
+                {say("{rest} in no group. They stay in the inbox.", {
+                  rest: mailsWords(look.rest),
+                })}
               </p>
             )}
             {left.length > 0 && (
@@ -203,10 +206,15 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
                   aria-expanded={showLeft}
                   onClick={() => setShowLeft((on) => !on)}
                 >
-                  {showLeft ? "Hide" : "Show"} the {left.length} you left
+                  {showLeft
+                    ? say("Hide the {n} you left", { n: left.length })
+                    : say("Show the {n} you left", { n: left.length })}
                 </Button>
                 {showLeft && (
-                  <ul aria-label="Left alone" className="m-0 flex w-full list-none flex-col p-0">
+                  <ul
+                    aria-label={say("Left alone")}
+                    className="m-0 flex w-full list-none flex-col p-0"
+                  >
                     {left.map(row)}
                   </ul>
                 )}
@@ -219,12 +227,12 @@ export function MailTidy({ accounts, moves, onMake, onChanged, onRule, onClose }
   );
 }
 
-const folderWords = (name: string | undefined) => (name ? folderEnd(name) : "its folder");
+const folderWords = (name: string | undefined) => (name ? folderEnd(name) : say("its folder"));
 
 function Move(p: {
   move: MailMove;
   folder: string;
-  onSay: (say: "stop" | "go_on" | "take_back" | "close") => void;
+  onSay: (saying: "stop" | "go_on" | "take_back" | "close") => void;
   onRule?: () => void;
 }) {
   const { move } = p;
@@ -246,18 +254,22 @@ function Move(p: {
           {words}
         </p>
         {goes && (
-          <Progress value={movePart(move)} label={`Moving ${move.name}`} valueText={words} />
+          <Progress
+            value={movePart(move)}
+            label={say("Moving {name}", { name: move.name })}
+            valueText={words}
+          />
         )}
         {move.trouble && <p className="break-words text-xs text-ink2">{move.trouble}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        {move.state === "moving" && button("Stop", () => p.onSay("stop"))}
-        {move.state.endsWith("stopped") && button("Go on", () => p.onSay("go_on"))}
-        {move.state === "done" && p.onRule && button("Do this with new mail too", p.onRule)}
+        {move.state === "moving" && button(say("Stop"), () => p.onSay("stop"))}
+        {move.state.endsWith("stopped") && button(say("Go on"), () => p.onSay("go_on"))}
+        {move.state === "done" && p.onRule && button(say("Do this with new mail too"), p.onRule)}
         {(move.state === "done" || move.state === "stopped") &&
           move.moved > 0 &&
-          button("Undo", () => p.onSay("take_back"))}
-        {!goes && button("Close", () => p.onSay("close"))}
+          button(say("Undo"), () => p.onSay("take_back"))}
+        {!goes && button(say("Close"), () => p.onSay("close"))}
       </div>
     </li>
   );
@@ -317,8 +329,17 @@ function Pile(p: {
         </button>
         <div className="flex max-w-full flex-wrap items-center gap-1.5">
           <FolderPick
-            label={to ? folderWords(to.name) : fresh ? `New folder ${fresh}` : "Pick a folder"}
-            ariaLabel={`Folder for ${name}: ${to?.name ?? (fresh ? `new, ${fresh}` : "none yet")}`}
+            label={
+              to
+                ? folderWords(to.name)
+                : fresh
+                  ? say("New folder {fresh}", { fresh })
+                  : say("Pick a folder")
+            }
+            ariaLabel={say("Folder for {name}: {x}", {
+              name,
+              x: to?.name ?? (fresh ? say("new, {name}", { name: fresh }) : say("none yet")),
+            })}
             folders={folders}
             likely={pile.folder === null ? [] : [pile.folder]}
             onPick={setPicked}
@@ -331,7 +352,7 @@ function Pile(p: {
             disabled={busy || mails.length === 0 || (to === null && fresh === null)}
             onClick={() => void move()}
           >
-            Move {formatNumber(mails.length)}
+            {say("Move {n}", { n: formatNumber(mails.length) })}
           </Button>
           <Button
             size="sm"
@@ -339,7 +360,7 @@ function Pile(p: {
             aria-describedby={id}
             onClick={() => p.onLeave(!pile.left)}
           >
-            {pile.left ? "Show again" : "Leave"}
+            {pile.left ? say("Show again") : say("Leave")}
           </Button>
         </div>
       </div>
@@ -408,7 +429,7 @@ function Mails(p: {
       </ul>
       {p.ids.length > shown && (
         <Button size="xs" variant="tertiary" onClick={() => setShown((n) => n + PAGE)}>
-          Show more
+          {say("Show more")}
         </Button>
       )}
     </div>

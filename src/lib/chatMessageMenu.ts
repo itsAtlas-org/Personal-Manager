@@ -11,6 +11,7 @@
 
 import { copyViaHost, type MenuItem } from "../kit/lib/contextMenu";
 import type { AnswerRating } from "./types";
+import { say } from "../kit/lib/words";
 
 export interface ChatMessageMenuHandlers {
   /** Save the answer as a note. Absent while a save is running or has finished. */
@@ -22,18 +23,18 @@ export interface ChatMessageMenuHandlers {
 export function chatMessageMenuItems(content: string, h: ChatMessageMenuHandlers): MenuItem[] {
   const rate = h.rate;
   return [
-    { label: "Copy answer", onSelect: () => copyViaHost(content, "Answer copied") },
-    ...(h.save ? [{ label: "Save as note", onSelect: h.save } satisfies MenuItem] : []),
+    { label: say("Copy answer"), onSelect: () => copyViaHost(content, say("Answer copied")) },
+    ...(h.save ? [{ label: say("Save as note"), onSelect: h.save } satisfies MenuItem] : []),
     ...(rate
       ? ([
           { kind: "separator" },
           {
-            label: "This answer was helpful",
+            label: say("This answer was helpful"),
             checked: rate.current === "up",
             onSelect: () => rate.choose("up"),
           },
           {
-            label: "This answer missed",
+            label: say("This answer missed"),
             checked: rate.current === "down",
             onSelect: () => rate.choose("down"),
           },

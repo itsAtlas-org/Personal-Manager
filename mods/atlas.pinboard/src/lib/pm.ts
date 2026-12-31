@@ -15,6 +15,7 @@
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import { tidyLabel, tidyLine } from "./pinboard/calendarEntries";
 import type { Milestone, MilestoneStatus, PinboardEntry } from "./types";
+import { say } from "../../../../src/kit/lib/words";
 
 /** PM refused or failed a call. Its text is PM's own sentence (never the call's arguments), and
  *  `String(error)` is exactly that, as core's string errors were. */
@@ -38,7 +39,7 @@ export class PmError extends Error {
 /** PM answered, but not in the shape the call documents. */
 export class PmAnswerError extends PmError {
   constructor(call: string) {
-    super(`PM's answer to ${call} wasn't what the Pinboard expected.`);
+    super(say("PM's answer to {call} wasn't what the Pinboard expected.", { call }));
     this.name = "PmAnswerError";
   }
 }
@@ -61,7 +62,7 @@ export function connectPm(host: ModHost | null): void {
 
 /** The connected host; a call before the page connected is a bug, and says so. */
 export function pmHost(): ModHost {
-  if (!current) throw new PmError("The Pinboard isn't connected to PM.");
+  if (!current) throw new PmError(say("The Pinboard isn't connected to PM."));
   return current;
 }
 
@@ -73,7 +74,7 @@ async function call(method: string, args?: unknown): Promise<unknown> {
       throw new PmError(error.message, error.code, error.revision ?? null);
     }
     if (error instanceof PmError) throw error;
-    throw new PmError(error instanceof Error ? error.message : "PM didn't answer.");
+    throw new PmError(error instanceof Error ? error.message : say("PM didn't answer."));
   }
 }
 
@@ -103,7 +104,7 @@ export async function getPref(key: string): Promise<string | null> {
 export async function setPref(key: string, json: string): Promise<void> {
   const expectedRevision = revisions.get(key);
   if (expectedRevision === undefined)
-    throw new PmError("That was never read, so it won't be saved over.");
+    throw new PmError(say("That was never read, so it won't be saved over."));
   const reply = await call("storage.set", {
     key,
     value: JSON.parse(json) as unknown,
@@ -189,15 +190,26 @@ const LINE_MAX = 200;
 
 /** A milestone's label as PM takes it: one plain line of the person's words (a control or hidden
  *  character, a tab or a line break would be refused, and an emoji with its joiner is fine), at most
- *  200 characters. A label that comes to nothing is "deadline", as the page always called it. */
+ *  200 characters. A label that comes to nothing is "deadline" in every language, which is what PM
+ *  finds a project's own deadline by; `shownMilestone` is that word in the person's. */
 export function milestoneLabel(label: string): string {
-  return tidyLine(label, LINE_MAX) || "deadline";
+  const line = tidyLine(label, LINE_MAX);
+  return line === "" || line === say("deadline") ? "deadline" : line;
 }
+
+/** A milestone's label as the person reads it. */
+export const shownMilestone = (label: string): string =>
+  label === "deadline" ? say("deadline") : label;
+
+/** A project as the person reads it: PM's inbox is "Unsorted" in every language. */
+export const shownProject = (project: string): string =>
+  project === "Unsorted" ? say("Unsorted") : project;
 
 /** A project name as PM takes a new one: one plain line of the person's words, at most 200
  *  characters. A card is bound to this string, so it and PM's project are the same name. */
 export function tidyProjectName(name: string): string {
-  return tidyLine(name, LINE_MAX);
+  const line = tidyLine(name, LINE_MAX);
+  return line === say("Unsorted") ? "Unsorted" : line;
 }
 
 /** Add a milestone to a project (a name PM does not know asks the person first: PM's own question).
@@ -336,7 +348,7 @@ export function deriveTitle(body: string): string {
       .split("\n")
       .map((l) => tidyLabel(l))
       .find((l) => l !== "") ?? "";
-  if (line === "") return "Untitled note";
+  if (line === "") return say("Untitled note");
   const chars = Array.from(line);
   return chars.length > 80 ? `${chars.slice(0, 80).join("")}…` : line;
 }
@@ -356,7 +368,7 @@ export async function ingestNote(widgetId: string, title: string, text: string):
     tidyLine(tidyLine(t, NOTE_TITLE_MAX).replace(/-{3,}/g, "-"), NOTE_TITLE_MAX);
   const reply = await call("documents.saveNote", {
     key: widgetId,
-    title: plain(title) || plain(deriveTitle(body)) || "Untitled note",
+    title: plain(title) || plain(deriveTitle(body)) || say("Untitled note"),
     body,
   });
   if (!isRecord(reply) || reply.saved !== true) throw new PmAnswerError("documents.saveNote");

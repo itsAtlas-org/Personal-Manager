@@ -8,6 +8,7 @@ import { dayInWords, formatClock, formatNumber } from "../../lib/format";
 import { chooseRegionFormat, onRegionFormat, regionFormat } from "../../lib/regionFormat";
 import { useRegionLocale } from "../../kit/lib/region";
 import { Explain, SectionLabel, SegmentedControl, SettingRow } from "../ui";
+import { say } from "../../kit/lib/words";
 
 /** An afternoon, so the two clocks differ. */
 const EXAMPLE = new Date(2026, 11, 31, 15, 30);
@@ -24,23 +25,29 @@ export function RegionFormatSettings() {
     >
       <SectionLabel
         explain={
-          <Explain title="What does the region format change?">
+          <Explain title={say("What does the region format change?")}>
             <p>
-              The clock (15:30 or 3:30 PM), and how numbers, money, and the names of months and
-              weekdays are written, in PM and in its mods.
+              {say(
+                "The clock (15:30 or 3:30 PM), and how numbers, money, and the names of months and weekdays are written, in PM and in its mods.",
+              )}
             </p>
             <p>
-              “Same as this computer” uses the format set in your computer’s own settings, or the
-              British one when it doesn’t say.
+              {say(
+                "“Same as this computer” uses the format set in your computer’s own settings, or the British one when it doesn’t say.",
+              )}
             </p>
-            <p>Dates in numbers are always day, month, year, and PM’s own words stay British.</p>
+            <p>
+              {say(
+                "Dates in numbers are always day, month, year, and PM’s own words stay British.",
+              )}
+            </p>
           </Explain>
         }
       >
-        Region format
+        {say("Region format")}
       </SectionLabel>
       <SettingRow
-        label="Times, numbers and money"
+        label={say("Times, numbers and money")}
         description={
           <span data-testid="region-example">
             {`${formatClock(EXAMPLE)} · ${dayInWords(EXAMPLE)} · ${formatNumber(1234.5)}`}
@@ -53,9 +60,9 @@ export function RegionFormatSettings() {
             value={choice}
             onChange={chooseRegionFormat}
             options={[
-              { value: "computer", label: "Same as this computer" },
-              { value: "british", label: "British" },
-              { value: "american", label: "American" },
+              { value: "computer", label: say("Same as this computer") },
+              { value: "british", label: say("British") },
+              { value: "american", label: say("American") },
             ]}
           />
         )}

@@ -48,7 +48,9 @@ nothing about you; the site and its network provider, Cloudflare, see your inter
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
 no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
 `download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
-addresses up in them on your computer and sends none), the speech model you press Download for in
+addresses up in them on your computer and sends none), the model that reads Hindi in
+pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
+photo stays on your computer), the speech model you press Download for in
 Settings → Voice, and the one that tells voices apart in Meetings (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
 you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
 you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
@@ -62,7 +64,9 @@ own cloud (one to a folder or a USB drive goes over the network only if you choo
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
-telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in
+telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself.
+It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
 sends Microsoft its required diagnostic data (no app can turn that off) and optional data when
