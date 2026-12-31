@@ -203,12 +203,16 @@ const PARTS = {
     const before = await spot();
     check("calendar is there", before[0] > 0, before.join(" "));
     picture("calendar");
-    await swipe(900, 1500, 300, 1500, 200);
-    const side = await spot();
+    const went = [];
+    for (const ms of [200, 120, 350]) {
+      await swipe(900, 1500, 300, 1500, ms);
+      went.push(await spot());
+    }
+    const side = went.at(-1);
     check(
       "a swipe sideways moves the days only",
-      side[0] > before[0] && side[1] === before[1],
-      side.slice(0, 2).join(" "),
+      went.every((x, k) => x[0] > (went[k - 1] ?? before)[0] && x[1] === before[1]),
+      went.map((x) => x.slice(0, 2).join(" ")).join(", "),
     );
     await swipe(600, 1000, 600, 1600, 300);
     const up = await spot();
@@ -334,6 +338,15 @@ const PARTS = {
     );
     picture("share");
     await press("back");
+    // Thrown out by Android and opened again: what was shared doesn't come a second time.
+    sh("input keyevent HOME");
+    await wait(1500);
+    sh(`am kill ${APP}`);
+    await wait(1000);
+    sh(START);
+    await wait(4500);
+    await look();
+    check("and only once", (await S("sheet")) === null, JSON.stringify(await S("sheet")));
   },
 
   /** A reminder rings with PM closed, and opens it. */
