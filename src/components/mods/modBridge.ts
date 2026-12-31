@@ -114,6 +114,7 @@ export const PAGE_ACTIONS = [
   "ui.openCalendarSync",
   "voice.start",
   "voice.stop",
+  "ui.pickBookings",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -140,6 +141,7 @@ export const MOD_EVENTS = [
   "voice.heard",
   "voice.changed",
   "lifecycle.suspend",
+  "bookings.picked",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];

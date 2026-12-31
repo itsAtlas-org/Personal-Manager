@@ -272,6 +272,21 @@ export interface RepeatingEvent {
   repeat: { every: number; unit: "week" | "month" | "year" } | null;
 }
 
+/** A flight, a train or a stay that PM found in the person's calendars, for a mod's pick. */
+export interface ModBooking {
+  id: string;
+  kind: "flight" | "train" | "stay";
+  title: string;
+  /** The event's own place: where a flight that Gmail made leaves from. */
+  place: string | null;
+  /** Each by the clock of the place it is at. `time` (`HH:MM`) is null for whole days. */
+  from: { day: string; time: string | null };
+  to: { day: string; time: string | null };
+  /** Gmail made the event out of a booking. */
+  gmail: boolean;
+  calendar: string;
+}
+
 /** One event as PM will write it in Google Calendar for a mod (#1405). */
 export interface ModCalendarSyncItem {
   key: string;

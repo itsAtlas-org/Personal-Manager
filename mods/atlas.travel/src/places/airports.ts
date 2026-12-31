@@ -32,12 +32,21 @@ export const fold = (text: string): string =>
 
 let all: readonly Airport[] | null = null;
 let byCode: ReadonlyMap<string, Airport> = new Map();
+/** By the town's name, and by each name that is whole, folded, the largest first: "london", "lisboa". */
+const byTown = new Map<string, Airport[]>();
+const byName = new Map<string, Airport[]>();
+const largest = (a: Airport, b: Airport): number => b.size - a.size;
 
 function airports(): readonly Airport[] {
   if (all === null) {
+    const into = (map: Map<string, Airport[]>, name: string, one: Airport) => {
+      const list = map.get(name);
+      if (list) list.push(one);
+      else map.set(name, [one]);
+    };
     all = AIRPORTS.split("\n").map((line) => {
       const [code, name, town, country, north, east, size, also = ""] = line.split("|");
-      return {
+      const one = {
         code,
         name: name || town,
         town,
@@ -46,7 +55,11 @@ function airports(): readonly Airport[] {
         size: Number(size),
         words: ` ${fold(`${town} ${name} ${also}`)}`,
       };
+      into(byTown, fold(town), one);
+      for (const whole of [name, ...also.split(",")]) if (whole) into(byName, fold(whole), one);
+      return one;
     });
+    for (const list of [...byTown.values(), ...byName.values()]) list.sort(largest);
     byCode = new Map(all.map((a) => [a.code, a]));
   }
   return all;
@@ -80,6 +93,27 @@ export function findAirports(typed: string, most: number): Airport[] {
     .sort((a, b) => a.rank - b.rank || a.how - b.how || (a.airport.code < b.airport.code ? -1 : 1))
     .slice(0, most)
     .map((f) => f.airport);
+}
+
+/** Shorter words are found in too many names. */
+const WORDS_LEAST = 5;
+
+/** The airports of the town that is called so, the largest first; or of no town, the ones with these words in
+ *  their names. `words` are folded. */
+export function airportsNamed(words: string): readonly Airport[] {
+  const every = airports();
+  return (
+    byTown.get(words) ??
+    (words.length < WORDS_LEAST
+      ? []
+      : every.filter((a) => `${a.words} `.includes(` ${words} `)).sort(largest))
+  );
+}
+
+/** The towns of the airports that are called so in whole: "lisboa" is Lisbon's. `words` are folded. */
+export function townsOfAirports(words: string): readonly Airport[] {
+  airports();
+  return byName.get(words) ?? [];
 }
 
 /** How far from an airport's middle somebody who flew can have been. */

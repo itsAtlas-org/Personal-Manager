@@ -83,6 +83,7 @@ const WORDS: Record<string, string> = {
   "voice.words": "Take the words you speak into its text boxes",
   "map.share": "Give the World Map the places and flights it keeps",
   "map.layers": "Read the places and flights your other mods give it",
+  "bookings.pick": "Ask you to pick flights, trains and stays that PM finds",
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -103,6 +104,8 @@ const NOTES: Record<string, string> = {
     "Only while the Voice mod is on, and only after you press its microphone or the shortcut. PM listens, and the mod gets the words, never the sound.",
   "map.share":
     "Only a map that Atlas made can read them, and only if you allow that map to. PM keeps them on this computer and leaves them out of backups.",
+  "bookings.pick":
+    "PM lists the ones in your calendars. The mod gets only what you tick there: what the event is called, its place, and its days and times.",
   "map.layers":
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",
 };

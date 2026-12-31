@@ -137,8 +137,9 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
 /// 1.4 one event more, 1.5 `focus.panel.set`, 1.6 a call and an event for a pick from the calendar and
-/// five rows for a list kept in one, 1.9 three calls and two events for spoken words, 1.10 `ai.kept`, and 1.12
-/// three calls for what one mod puts on the map of another, all experimental.
+/// five rows for a list kept in one, 1.9 three calls and two events for spoken words, 1.10 `ai.kept`, 1.12
+/// three calls for what one mod puts on the map of another, and 1.13 a call and an event for a pick of bookings,
+/// all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -354,6 +355,16 @@ pub const ROWS: &[Row] = &[
         (1, 12),
         experimental_call("map.layersDone", "map.layers", Class::Read, Family::General),
     ),
+    // PM shows its own list of the flights, trains and stays it finds, and the mod is told of the ticked ones only.
+    since(
+        (1, 13),
+        experimental_call(
+            "ui.pickBookings",
+            "bookings.pick",
+            Class::Read,
+            Family::General,
+        ),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -417,6 +428,11 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 9),
         experimental_event("voice.changed", Some("voice.words"), Class::Local),
+    ),
+    // The flights, trains and stays the person ticked, to the frame that asked for the list.
+    since(
+        (1, 13),
+        experimental_event("bookings.picked", Some("bookings.pick"), Class::Read),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -663,7 +679,7 @@ mod tests {
     /// The only experimental rows the live table may ever carry are PR B's four calls and `ai.kept`, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
-    /// list kept in one, the three calls and two events of spoken words, and the three calls of a map's layers, each under the family its limits are written for; every other row is
+    /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, and the call and the event of a pick of bookings, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -696,14 +712,15 @@ mod tests {
                     | "ui.openCalendarSync" => (Family::General, Kind::Call),
                     "voice.status" | "voice.start" | "voice.stop" => (Family::General, Kind::Call),
                     "voice.heard" | "voice.changed" => (Family::General, Kind::Event),
-                    "map.layer.set" | "map.layers" | "map.layersDone" => {
+                    "map.layer.set" | "map.layers" | "map.layersDone" | "ui.pickBookings" => {
                         (Family::General, Kind::Call)
                     }
-                    other => panic!("{other} is experimental but isn't one of the thirty-three"),
+                    "bookings.picked" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the thirty-five"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
-                // `ai.kept` with 1.10 and a map's layers with 1.12; the others were there from the first.
+                // `ai.kept` with 1.10, a map's layers with 1.12 and a pick of bookings with 1.13; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
@@ -713,6 +730,7 @@ mod tests {
                     (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
                     (_, Some("voice.words")) => (1, 9),
                     (_, Some("map.share" | "map.layers")) => (1, 12),
+                    (_, Some("bookings.pick")) => (1, 13),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -727,7 +745,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these thirty-three, in table order (the Developer tab lists them so).
+        // Exactly these thirty-five, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -755,6 +773,7 @@ mod tests {
                 "map.layer.set",
                 "map.layers",
                 "map.layersDone",
+                "ui.pickBookings",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -763,7 +782,8 @@ mod tests {
                 "calendar.picked",
                 "calendar.syncChanged",
                 "voice.heard",
-                "voice.changed"
+                "voice.changed",
+                "bookings.picked"
             ]
         );
     }

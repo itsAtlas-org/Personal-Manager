@@ -105,9 +105,10 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
 | `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
 | `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
+| `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `map.share`, `map.layers` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `map.share`, `map.layers`, `bookings.pick` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
@@ -190,7 +191,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.12.
+This PM serves mod API 1.13.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -222,6 +223,8 @@ This PM serves mod API 1.12.
   `voice.heard`), for PM's own mods. A mod that doesn't send `tidy` gets the words as they were said.
 - **1.12** added where the person was and flew on the map (`map.layer.set`, `map.layers` and `map.layersDone`,
   [below](#the-map)), for PM's own mods.
+- **1.13** added the person's own pick of the flights, trains and stays in their calendars (`ui.pickBookings` and
+  `bookings.picked`, [below](#picking-flights-trains-and-stays)), for PM's own mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -386,6 +389,8 @@ lasting on them yet:
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
+| `ui.pickBookings` | `bookings.pick` | Open PM's own list of the flights, trains and stays in the calendars, for the person to tick some. |
+| `bookings.picked` (event) | `bookings.pick` | The ones the person ticked there. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -472,6 +477,27 @@ opens your tab and hands it that one. So listen for it from the start, not only 
 - You are told nothing of the calendar's name, of the events that weren't ticked, or that the person closed
   the list. A page that is gone by then is told nothing either, and PM tells the person so.
 - Titles are cut at 200 characters and are untrusted, as above.
+
+### Picking flights, trains and stays
+
+`ui.pickBookings()` opens PM's own list of what it takes for a flight, a train or a stay in the calendars it
+shows, past ones too: what Gmail made out of a booking, and titles such as "Flight to Rome". It answers and is
+refused as `ui.pickCalendarEvents` is, and you are told as little of what wasn't ticked.
+
+What they ticked comes to the page that asked as `bookings.picked`, in one or more events, the latest booking
+first:
+
+```
+{ bookings: [{ uid, kind, title, place, from: { day, time }, to: { day, time } }], last }
+```
+
+- `last` is `true` on the last of the events of one press, so that a page can show them together.
+- `kind` is `flight`, `train` or `stay`. It is what the title's words say, so it can be wrong: show the person
+  what you made of it before you keep it.
+- `day` is `YYYY-MM-DD` and `time` is `HH:MM` by the clock of the place it is at, where the event says which,
+  and else by the person's own. `time` is `null` for an event of whole days.
+- `place` is the event's place, or `null`. For a flight that Gmail made that is where it leaves from.
+- `uid` is as in `calendar.picked`. Titles and places are cut at 200 characters and are untrusted, as above.
 
 ### A list in Google Calendar
 

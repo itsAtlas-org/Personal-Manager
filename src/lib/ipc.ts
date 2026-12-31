@@ -100,6 +100,7 @@ import type {
   ModCalendarSyncView,
   Reloaded,
   Repaired,
+  ModBooking,
   RepeatingEvent,
   TestModStatus,
   UninstallPreview,
@@ -4107,6 +4108,15 @@ export const modRepeatingEvents = (calendarId: string) =>
  *  False when the frame wasn't told: it is gone, or its mod is off by now. */
 export const modHandEvents = (session: string, calendarId: string, ids: string[]) =>
   invoke<boolean>("mod_hand_events", { session, calendarId, ids });
+
+/** The flights, trains and stays in the person's calendars, for PM's own list to tick from
+ *  (PickBookingsWindow.tsx), the latest first. */
+export const modBookings = () => invoke<ModBooking[]>("mod_bookings");
+
+/** Hand the ones of that list by those ids to `session`'s frame, which asked for it (`bookings.picked`). False
+ *  when the frame wasn't told, as `modHandEvents`. */
+export const modHandBookings = (session: string, ids: string[]) =>
+  invoke<boolean>("mod_hand_bookings", { session, ids });
 
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */

@@ -73,6 +73,7 @@ describe("permissionWords", () => {
       "voice.words",
       "map.share",
       "map.layers",
+      "bookings.pick",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });

@@ -8,9 +8,11 @@ import { Button, Dialog, Input, Select } from "../../../../src/kit";
 import { formatHM } from "../../../../src/kit/lib/format";
 import { meansName } from "../trips/calendar";
 import { later, readTime } from "../trips/days";
+import { endFrom, NOTHING, type Typed } from "../places/typed";
 import { NAME_MOST, NOTE_MOST, NUMBER_MOST, REFERENCE_MOST } from "../trips/stored";
 import type {
   Day,
+  End,
   Journey,
   JourneyDraft,
   Means,
@@ -22,7 +24,7 @@ import type {
 } from "../trips/types";
 import { DayField } from "./DayField";
 import { Field } from "./Field";
-import { endFrom, NOTHING, PlaceField, typedOf } from "./PlaceField";
+import { PlaceField, typedOf } from "./PlaceField";
 
 function FormDialog({
   title,
@@ -185,29 +187,39 @@ export function TripForm({
   );
 }
 
+/** What a place's field begins with: the known place in Travel's own words, or else the words there are. */
+const startOf = (found: Typed | undefined, kept: End | undefined): Typed => {
+  const end = found?.end ?? kept;
+  return end ? typedOf(end) : (found ?? NOTHING);
+};
+
 const ALL_MEANS: readonly Means[] = ["flight", "train", "coach", "ferry", "car"];
 
 export function JourneyForm({
   journey,
+  found,
   start,
   onSave,
   onDelete,
   onClose,
 }: {
   journey: Journey | null;
+  /** What is known of a new one already. */
+  found?: Omit<JourneyDraft, "from" | "to"> & { from: Typed; to: Typed };
   /** The day a new one starts with. */
   start: Day | "";
   onSave: (draft: JourneyDraft) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
-  const [by, setBy] = useState<Means>(journey?.by ?? "flight");
-  const [from, setFrom] = useState(journey ? typedOf(journey.from) : NOTHING);
-  const [to, setTo] = useState(journey ? typedOf(journey.to) : NOTHING);
-  const [day, setDay] = useState<Day | "">(journey?.day ?? start);
-  const [time, setTime] = useState(journey && journey.time !== "" ? formatHM(journey.time) : "");
-  const [number, setNumber] = useState(journey?.number ?? "");
-  const [reference, setReference] = useState(journey?.reference ?? "");
+  const known = found ?? journey;
+  const [by, setBy] = useState<Means>(known?.by ?? "flight");
+  const [from, setFrom] = useState(startOf(found?.from, journey?.from));
+  const [to, setTo] = useState(startOf(found?.to, journey?.to));
+  const [day, setDay] = useState<Day | "">(known?.day ?? start);
+  const [time, setTime] = useState(known && known.time !== "" ? formatHM(known.time) : "");
+  const [number, setNumber] = useState(known?.number ?? "");
+  const [reference, setReference] = useState(known?.reference ?? "");
   const [tried, setTried] = useState(false);
 
   const leaves = readTime(time);
@@ -220,8 +232,8 @@ export function JourneyForm({
   const flight = by === "flight";
   return (
     <FormDialog
-      title={journey === null ? "Add a flight or journey" : "Edit this journey"}
-      action={journey === null ? "Add" : "Save"}
+      title={known === null ? "Add a flight or journey" : "Edit this journey"}
+      action={known === null ? "Add" : "Save"}
       onSubmit={save}
       onDelete={onDelete}
       onClose={onClose}
@@ -283,23 +295,29 @@ export function JourneyForm({
 
 export function StayForm({
   stay,
+  found,
   trip,
   onSave,
   onDelete,
   onClose,
 }: {
   stay: Stay | null;
+  /** What is known of a new one already. */
+  found?: Omit<StayDraft, "town" | "country"> & { place: Typed };
   /** The days a new one starts with are its trip's. */
-  trip: Trip;
+  trip: { from: Day; to: Day };
   onSave: (draft: StayDraft) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
-  const [place, setPlace] = useState(stay ? typedOf({ airport: null, ...stay }) : NOTHING);
-  const [from, setFrom] = useState<Day | "">(stay?.from ?? trip.from);
-  const [to, setTo] = useState<Day | "">(stay?.to ?? trip.to);
-  const [where, setWhere] = useState(stay?.where ?? "");
-  const [reference, setReference] = useState(stay?.reference ?? "");
+  const known = found ?? stay;
+  const [place, setPlace] = useState(
+    startOf(found?.place, stay ? { airport: null, ...stay } : undefined),
+  );
+  const [from, setFrom] = useState<Day | "">(known?.from ?? trip.from);
+  const [to, setTo] = useState<Day | "">(known?.to ?? trip.to);
+  const [where, setWhere] = useState(known?.where ?? "");
+  const [reference, setReference] = useState(known?.reference ?? "");
   const [tried, setTried] = useState(false);
 
   const save = () => {
@@ -310,8 +328,8 @@ export function StayForm({
   };
   return (
     <FormDialog
-      title={stay === null ? "Add a place" : "Edit this place"}
-      action={stay === null ? "Add" : "Save"}
+      title={known === null ? "Add a place" : "Edit this place"}
+      action={known === null ? "Add" : "Save"}
       onSubmit={save}
       onDelete={onDelete}
       onClose={onClose}

@@ -53,6 +53,9 @@ export interface Notice {
  *  equal by a test). */
 export const PICK_MAX = 200;
 
+/** The same of the flights, trains and stays (the backend's `BOOKINGS_MAX`). */
+export const BOOKINGS_MAX = 300;
+
 /** What `ui.openTaskEditor` opens: an existing task by id, or a new one starting from text the mod
  *  prefilled (title, project, date) that the editor shows as the value of its own fields. */
 export type TaskEditorRequest =
@@ -78,6 +81,8 @@ export interface ModPageHooks {
    *  person ticks there goes from PM's backend to that frame. Returns false while another of PM's dialogs is
    *  open, or the list is open for another frame. */
   pickCalendarEvents?: (from: ModSource, session: string) => boolean;
+  /** Open PM's own list of the flights, trains and stays it finds, for the same and by the same rules. */
+  pickBookings?: (from: ModSource, session: string) => boolean;
   /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
    *  off. Returns false while another of PM's dialogs is open. */
   openCalendarSync?: (from: ModSource) => boolean;

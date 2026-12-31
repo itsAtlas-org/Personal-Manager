@@ -370,9 +370,11 @@ release remain the open post-v1 work.
     `embeddings.documentVectors` (the Document Map's input) reads. `calendar.pick` lets a mod ask for
     repeating calendar events without reading the calendar: PM lists them itself
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
-    the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
+    the ticked ones again and tells the one frame that asked. `bookings.pick` does the same for flights,
+    trains and stays (`calendar_bookings.rs`, `PickBookingsWindow.tsx`, `api/booking_calls.rs`), for Travel.
+    `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `map.share`, `map.layers` and `voice.words` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `map.share`, `map.layers`, `bookings.pick` and `voice.words` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model

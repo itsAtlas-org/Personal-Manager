@@ -87,6 +87,12 @@ export async function setStored(key: string, value: unknown): Promise<void> {
   revisions.set(key, reply.revision);
 }
 
+/** Ask the person, in PM's own list, which flights, trains and stays of their calendars to bring in. What they
+ *  pick comes as `bookings.picked`; nothing comes when they close it. */
+export async function askForBookings(): Promise<void> {
+  await call("ui.pickBookings", {});
+}
+
 /** Put these dates on PM's Calendar, in place of the ones sent before. */
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });

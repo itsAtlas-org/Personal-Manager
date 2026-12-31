@@ -64,8 +64,8 @@ pub const SIGNATURE: &str = "pmmod/signature.minisig";
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
-/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, and 1.12's `map.share` and `map.layers`
-/// (first party's too).
+/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
+/// `map.layers`, and 1.13's `bookings.pick` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -91,6 +91,7 @@ pub const PERMISSIONS: &[&str] = &[
     "voice.words",
     "map.share",
     "map.layers",
+    "bookings.pick",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -116,6 +117,7 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "voice.words",
     "map.share",
     "map.layers",
+    "bookings.pick",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.

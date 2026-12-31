@@ -5,7 +5,7 @@
 // and which trip a new journey belongs to.
 
 import { addDays, daysBetween, earlier, later } from "./days";
-import type { Day, Journey, JourneyDraft, Place, Stay, Trip } from "./types";
+import type { Day, Journey, JourneyDraft, Place, Stay, StayDraft, Trip } from "./types";
 
 const order = (a: Journey, b: Journey): number =>
   a.day < b.day ? -1 : a.day > b.day ? 1 : a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
@@ -115,11 +115,25 @@ export function tripOf(trips: readonly Trip[], { day, from }: JourneyDraft): Tri
     if (journeys.length === 0) return false;
     const last = journeys[journeys.length - 1];
     return (
-      t.to < day &&
-      daysBetween(t.to, day) <= AWAY_MOST &&
-      samePlace(last.to, from) &&
-      !samePlace(last.to, journeys[0].from)
+      t.to < day && daysBetween(t.to, day) <= AWAY_MOST && samePlace(last.to, from) && isAway(t)
     );
   });
   return open.reduce<Trip | null>((best, t) => (best === null || t.to > best.to ? t : best), null);
+}
+
+/** Its last journey ended somewhere else than its first began. */
+function isAway(trip: Trip): boolean {
+  const journeys = inOrder(trip.journeys);
+  return journeys.length > 0 && !samePlace(journeys[journeys.length - 1].to, journeys[0].from);
+}
+
+/** The trip a new stay belongs to: the one it shares a night with; or one that hadn't come home when the stay
+ *  began, on its last day or the day after; or one that sets out from it. Null when it is a trip of its own. */
+export function tripOfStay(trips: readonly Trip[], { from, to }: StayDraft): Trip | null {
+  return (
+    trips.find((t) => t.from < to && from < t.to) ??
+    trips.find((t) => t.to <= from && from <= addDays(t.to, 1) && isAway(t)) ??
+    trips.find((t) => to <= t.from && t.from <= addDays(to, 1)) ??
+    null
+  );
 }

@@ -772,12 +772,19 @@ mod tests {
             "voice.words",
             "map.share",
             "map.layers",
+            "bookings.pick",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
         // `people.places` stands beside a short list only, so no one mod may hold all of them.
         let map_asks = ["storage", "map.tiles", "people.places", "map.layers"];
-        let list_asks = ["storage", "calendar.sync", "voice.words", "map.share"];
+        let list_asks = [
+            "storage",
+            "calendar.sync",
+            "voice.words",
+            "map.share",
+            "bookings.pick",
+        ];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.world-map", "first", &map_asks),

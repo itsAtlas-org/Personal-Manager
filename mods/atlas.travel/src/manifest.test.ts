@@ -63,7 +63,8 @@ const namedEvents = named(eventRows.keys());
 
 // ---- what the page does ---------------------------------------------------------------------------
 
-/** Every call of a run through the page: it opens on a trip, and the person says where they live. */
+/** Every call of a run through the page: it opens on a trip, and the person says where they live, changes the
+ *  trip and asks for PM's list of tickets. */
 let run: MemoryPm;
 
 beforeAll(async () => {
@@ -83,6 +84,7 @@ beforeAll(async () => {
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in from your calendar" }));
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -98,15 +100,16 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these five", () => {
+  it("the calls the source names are the calls a run makes, and these six", () => {
     expect(namedCalls).toEqual([
       ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
+      "ui.pickBookings",
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
 
-  it("the events the source names are PM's word before it takes the page down, and a new theme", () => {
-    expect(namedEvents).toEqual(["lifecycle.suspend", "theme.changed"]);
+  it("the events the source names are what was ticked, PM's word before it goes, and a new theme", () => {
+    expect(namedEvents).toEqual(["bookings.picked", "lifecycle.suspend", "theme.changed"]);
     // PM waits for the last save only when the manifest says that the page answers.
     expect(manifest.answersSuspend).toBe(true);
   });

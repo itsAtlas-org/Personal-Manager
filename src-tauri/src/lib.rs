@@ -23,6 +23,7 @@ mod blocking;
 mod briefing;
 mod calendar;
 mod calendar_ask;
+mod calendar_bookings;
 mod calendar_editing;
 mod calendar_flights;
 mod calendar_fresh;
@@ -3298,6 +3299,8 @@ pub fn run() {
             mods::mod_show_place,
             mods::mod_repeating_events,
             mods::mod_hand_events,
+            mods::mod_bookings,
+            mods::mod_hand_bookings,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

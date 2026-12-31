@@ -2,6 +2,12 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.0
+
+- Bring in from your calendar: PM lists the flights, trains and stays it finds in your calendars, you tick
+  the ones for Travel, and Travel puts each in the trip it belongs to. You see how it understood them first.
+- It needs a PM that has that list (mod API 1.13).
+
 ## 1.2.0
 
 - World Map can show your flights as lines and the places you've been as hotspots. Turn on Plane routes or

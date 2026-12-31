@@ -63,6 +63,9 @@ pub(crate) mod ai;
 mod ai_prompt_tests;
 #[cfg(test)]
 mod ai_tests;
+mod booking_calls;
+#[cfg(test)]
+mod booking_tests;
 pub(crate) mod calendar_calls;
 #[cfg(test)]
 mod calendar_tests;
@@ -152,6 +155,7 @@ use serde_json::Value;
 use tauri::ipc::InvokeResponseBody;
 use tauri::{AppHandle, Manager};
 
+pub use booking_calls::hand_bookings;
 pub use error::{Code, ModError};
 pub use limits::Calls;
 pub use pick_calls::hand_events;
@@ -418,6 +422,10 @@ pub enum PageAction {
     /// (`ui.pickCalendarEvents`). The page answers at once; what was ticked comes as `calendar.picked`.
     #[serde(rename = "ui.pickCalendarEvents")]
     UiPickCalendarEvents,
+    /// PM's own list of the flights, trains and stays it finds (`ui.pickBookings`), as the one above; what was
+    /// ticked comes as `bookings.picked`.
+    #[serde(rename = "ui.pickBookings")]
+    UiPickBookings,
     /// PM's own window where the person turns the sync with Google Calendar on or off
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
@@ -433,7 +441,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 11] = [
+    pub const ALL: [PageAction; 12] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -442,6 +450,7 @@ impl PageAction {
         Self::UiOpenMapData,
         Self::UiOpenPerson,
         Self::UiPickCalendarEvents,
+        Self::UiPickBookings,
         Self::UiOpenCalendarSync,
         Self::VoiceStart,
         Self::VoiceStop,
@@ -458,6 +467,7 @@ impl PageAction {
             Self::UiOpenMapData => "ui.openMapData",
             Self::UiOpenPerson => "ui.openPerson",
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
+            Self::UiPickBookings => "ui.pickBookings",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",
