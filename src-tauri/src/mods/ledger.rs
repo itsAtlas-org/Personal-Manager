@@ -81,7 +81,7 @@ pub use blacklist::{
     clear_waiting, dismiss_resumed, read_resumed, read_waiting, set_waiting, ApplyReport, Resumed,
     Waiting, WaitingKind,
 };
-pub use dev_switch::{set_dev_mode_for_this_device, DevSwitch};
+pub use dev_switch::{on_here as developer_mode_is_on, set_dev_mode_for_this_device, DevSwitch};
 pub use folder::{
     list_test_mods, reload_test_mod, unload_test_mod, FolderLoad, Reloaded, TestModStatus,
     ALLOW_ATLAS_FOLDERS,

@@ -8,7 +8,8 @@ import type { OwnRecord } from "../../lib/types";
 
 const state = vi.fn<() => Promise<OwnRecord>>();
 const turn = vi.fn<(on: boolean) => Promise<void>>();
-const report = vi.fn<(days: number, full: boolean, actions: boolean) => Promise<string>>();
+const report =
+  vi.fn<(days: number, full: boolean, actions: boolean, asked: boolean) => Promise<string>>();
 const save = vi.fn<() => Promise<boolean>>();
 const actionsOn = vi.fn<(on: boolean) => Promise<void>>();
 const forget = vi.fn<() => Promise<void>>();
@@ -18,7 +19,8 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   ownRecordState: () => state(),
   setOwnRecord: (on: boolean) => turn(on),
   setOwnRecordActions: (on: boolean) => actionsOn(on),
-  ownRecordReport: (days: number, full: boolean, actions: boolean) => report(days, full, actions),
+  ownRecordReport: (days: number, full: boolean, actions: boolean, asked: boolean) =>
+    report(days, full, actions, asked),
   saveOwnRecordReport: () => save(),
   deleteOwnRecord: () => forget(),
 }));
@@ -40,6 +42,7 @@ const SOME: OwnRecord = {
   froze: 0,
   did: 0,
   minutes: 0,
+  asked: 0,
 };
 const NONE: OwnRecord = { ...SOME, since: null, runs: 0, cut: 0, failures: 0, slow: 0 };
 
@@ -108,10 +111,27 @@ describe("What PM records", () => {
     await open();
     expect(screen.getByText(/3 things you did, 1 minute of use/)).toBeTruthy();
     await press("Make a report…");
-    expect(report).toHaveBeenLastCalledWith(7, false, true);
+    expect(report).toHaveBeenLastCalledWith(7, false, true, false);
     fireEvent.click(screen.getByRole("checkbox", { name: "With what you did" }));
     await act(async () => {});
-    expect(report).toHaveBeenLastCalledWith(7, false, false);
+    expect(report).toHaveBeenLastCalledWith(7, false, false, false);
+  });
+
+  it("leaves what was asked of the assistant out of a report until that is ticked", async () => {
+    await open();
+    await press("Make a report…");
+    expect(
+      screen.queryByRole("checkbox", { name: "With what you asked the assistant" }),
+    ).toBeNull();
+    cleanup();
+    state.mockResolvedValue({ ...SOME, asked: 2 });
+    await open();
+    await press("Make a report…");
+    expect(report).toHaveBeenLastCalledWith(7, false, false, false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "With what you asked the assistant" }));
+    await act(async () => {});
+    expect(report).toHaveBeenLastCalledWith(7, false, false, true);
+    expect(screen.getByText(/is in it word for word/)).toBeTruthy();
   });
 
   it("asks before it deletes", async () => {

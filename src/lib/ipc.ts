@@ -17,6 +17,8 @@ import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AskedLog,
+  AskedStep,
   AccountLeft,
   AccountService,
   LinkedEverything,
@@ -4703,11 +4705,23 @@ export const setOwnRecord = (on: boolean) => invoke<void>("set_own_record", { on
 export const setOwnRecordActions = (on: boolean) => invoke<void>("set_own_record_actions", { on });
 
 /** A report on the last 1, 7, 30 or 90 days, as text to read. `full` puts in what errors said, and `actions`
- *  what the person did. */
-export const ownRecordReport = (days: number, full: boolean, actions: boolean) =>
-  invoke<string>("own_record_report", { days, full, actions });
+ *  what the person did, `asked` what they asked the assistant. */
+export const ownRecordReport = (days: number, full: boolean, actions: boolean, asked: boolean) =>
+  invoke<string>("own_record_report", { days, full, actions, asked });
 
 /** Save the report made last where the person says. `false` when they changed their mind. */
 export const saveOwnRecordReport = () => invoke<boolean>("save_own_record_report");
 
 export const deleteOwnRecord = () => invoke<void>("delete_own_record");
+
+/** The assistant's log, for the Developer tab: what was typed in the Focus box, and all that came of it. */
+export const askedLog = () => invoke<AskedLog>("asked_log");
+
+export const setAskedLog = (on: boolean) => invoke<void>("set_asked_log", { on });
+
+/** Forget the line `id`, or with null all of them. */
+export const forgetAsked = (id: number | null) => invoke<void>("forget_asked", { id });
+
+/** A press in the Focus box, for the assistant's log. Whatever comes of it, the press goes on. */
+export const noteAsked = (line: string, what: AskedStep, said = "") =>
+  void invoke<void>("note_asked", { line, what, said }).catch(() => {});

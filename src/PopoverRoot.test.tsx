@@ -29,6 +29,7 @@ vi.mock("./lib/ipc", () => ({
   showMainWindow: vi.fn(async () => undefined),
   showInMainWindow: vi.fn(async () => undefined),
   routeFocusInput: vi.fn(),
+  noteAsked: vi.fn(),
   resolveFlag: vi.fn(async () => undefined),
   addPreference: vi.fn(async () => undefined),
   getBriefingPanel: vi.fn(async () => asked.panel),

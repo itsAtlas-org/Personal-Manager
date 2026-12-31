@@ -973,7 +973,7 @@ name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` f
 half. No model is involved.
 
 **A line in the Focus box can ask for one new event or for one event at another time (#1447), and the fence
-stays shut.** The model says which event of PM's own list, which day and which time (`assistant/events.rs`), and that is
+stays shut.** The model says which event of PM's own list, which day, which time and in which time zone (`assistant/events.rs`), and that is
 all that comes out of `commands/assistant_orders.rs`. The box shows the event, the time it has and the time it
 would get. After the person's yes there, the Calendar tab does what a drop does (`useMoveDrops`), from its own
 row and with its own rights, questions about a series and about guests, and Undo; it moves nothing where the event
@@ -2520,11 +2520,17 @@ look at it, and can hand a report to whoever fixes PM.
   start, and Settings has it as a switch. Until then, `note` drops every `Kind::is_action`. An entry is the name of
   the command a press led to, or a tab and how long it was in use: never a button's words, a typed key or a number
   that points to something of theirs. A report has a tick of its own for them, and the page shows it with them in.
+- **The assistant's log is the one part with the person's own words** (Atlas, 31-12-2026; `own_record/asked.rs`,
+  `record_asked` and `record_asked_steps`): a line typed in the Focus box, the model's reply, what PM suggested or
+  answered, and the yes, no or change that followed. So it is off until it is turned on in the Developer tab, takes no
+  line while developer mode is off, and is in a report only with its own tick, which starts empty. The words never go
+  to stderr or into `record_events`. Kept 90 days and at most 2,000 lines, for this installation, in no backup or
+  export.
 
 **Why.** An installed PM has no window that shows stderr, so until now a fault was gone the moment it happened. A
 record of faults is only worth having if nobody has to wonder where it goes.
 
-**Co-signers.** `own_record/`, `commands/own_record.rs`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
+**Co-signers.** `own_record/`, `commands/own_record.rs`, `src/components/dev/LogPanels.tsx`, `src/lib/ownRecord.ts`, `src/lib/ipc.ts` (every call goes
 through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which half it is. The rules on what an
 error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model,
 mod or connected app gets the record; the first that does changes this entry in the same pull request.
