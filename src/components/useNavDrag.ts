@@ -72,10 +72,10 @@ export interface NavDragInput {
 }
 
 export interface NavDrag {
-  /** The tab being held, and its group mates, from the hint until it is picked up or let go. */
-  pressing: readonly string[];
-  /** The tab picked up, and its group mates. */
-  dragging: readonly string[];
+  /** The tab being held, from the hint until it is picked up or let go. */
+  pressing: string | null;
+  /** The tab picked up. */
+  dragging: string | null;
   /** Where the drop line goes, in px from the top of the list; null with no drop to show. */
   line: number | null;
   /** Where the line between the pinned tabs and the rest goes while a tab is picked up, in px from
@@ -110,26 +110,15 @@ function geometry(
   const byId = new Map(rows.map((r) => [r.id, r]));
   const rowOf = (e: NavEntryDef) => byId.get(e.id);
   if ([...frame.pinned, ...frame.rest].some((e) => !rowOf(e))) return null;
-  const mids: number[] = [];
-  for (const list of [frame.pinned, frame.rest]) {
-    let i = 0;
-    while (i < list.length) {
-      // Group mates side by side (Review and Teach) are one block to drop around, never between:
-      // every mark of the run sits at the run's middle, so a drop goes to whichever end of the pair
-      // is nearer (lib/nav's `clampSlot` keeps the same rule for every other way in).
-      let j = i + 1;
-      while (j < list.length && list[i].group !== undefined && list[j].group === list[i].group) j++;
-      const mid = ((rowOf(list[i])?.top ?? 0) + (rowOf(list[j - 1])?.bottom ?? 0)) / 2;
-      for (let k = i; k < j; k++) mids.push(mid);
-      i = j;
-    }
-  }
+  const mids = [...frame.pinned, ...frame.rest].map((e) => {
+    const row = rowOf(e);
+    return row ? (row.top + row.bottom) / 2 : 0;
+  });
   if (!frame.pinGroup) return { marks: mids, boundary: null };
   // Between the last row of the pinned group and the first of the rest as drawn now: the tab being
   // moved sits in its own group until it is dropped.
-  const unit = new Set<string>(frame.unit.map((e) => e.id));
   const isPinnedRow = (r: Row) =>
-    unit.has(r.id) ? frame.from.pinned : frame.pinned.some((e) => e.id === r.id);
+    r.id === frame.tab.id ? frame.from.pinned : frame.pinned.some((e) => e.id === r.id);
   const pinnedRows = rows.filter(isPinnedRow);
   const restRows = rows.filter((r) => !isPinnedRow(r));
   const lastPinned = pinnedRows[pinnedRows.length - 1];
@@ -198,8 +187,8 @@ export function swallowNextClick(): void {
 const NO_MARKS = { line: null, boundary: null };
 
 export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDragInput): NavDrag {
-  const [pressing, setPressing] = useState<readonly string[]>([]);
-  const [dragging, setDragging] = useState<readonly string[]>([]);
+  const [pressing, setPressing] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [marks, setMarks] = useState<{ line: number | null; boundary: number | null }>(NO_MARKS);
   const [said, setSaid] = useState("");
   const inputRef = useRef(input);
@@ -234,7 +223,6 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
       let moved = false;
       let slot: NavSlot | null = null;
       let name = "";
-      let unitIds: string[] = [];
       let frame = 0;
       // The held tab's name once the hold has shown (the hint), else "".
       let hinted = "";
@@ -287,8 +275,8 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
       };
 
       const clearView = () => {
-        setPressing([]);
-        setDragging([]);
+        setPressing(null);
+        setDragging(null);
         setMarks(NO_MARKS);
       };
       const end = () => {
@@ -320,10 +308,9 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         phase = "dragging";
         pickedAt = last;
         name = f.name;
-        unitIds = f.unit.map((u) => u.id);
         window.getSelection?.()?.removeAllRanges();
-        setPressing([]);
-        setDragging(f.unit.map((u) => u.id));
+        setPressing(null);
+        setDragging(id);
         setSaid(`${name} picked up. Move to place it, release to drop, Escape to cancel.`);
         // The line between the groups shows from the pick-up; the drop line waits for a move,
         // since a release before one is a click.
@@ -333,7 +320,7 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         const f = current();
         if (!f || !inputRef.current.ready) return;
         hinted = f.name;
-        setPressing(f.unit.map((u) => u.id));
+        setPressing(id);
       }, NAV_HOLD_HINT_MS);
       const hold = setTimeout(pickUp, NAV_HOLD_MS);
 
@@ -378,7 +365,7 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
         // Where it went, so a drop is heard as well as seen: its place in the list, and a pin or
         // an unpin when it crossed the line between the groups.
         const { shown } = resolveNav(entries, next, ctx);
-        const place = shown.findIndex((e) => e.id === unitIds[0]);
+        const place = shown.findIndex((e) => e.id === id);
         const wasPinned = placement.pinned.includes(id);
         const now = next.pinned.includes(id);
         const how = wasPinned === now ? "" : now ? ", pinned" : ", unpinned";

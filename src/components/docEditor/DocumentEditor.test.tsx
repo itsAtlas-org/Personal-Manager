@@ -700,7 +700,9 @@ describe("Save as", () => {
     // Suggestions are off, as they are to begin with.
     fireEvent.change(project, { target: { value: "" } });
     expect(
-      within(box()).getByText("Empty means Unsorted: it waits in Review for you to file it."),
+      within(box()).getByText(
+        "Empty means Unsorted: it waits under To review in Documents for you to file it.",
+      ),
     ).toBeTruthy();
     localStorage.setItem(REVIEW_AI_KEY, "true");
     fireEvent.change(project, { target: { value: " " } });

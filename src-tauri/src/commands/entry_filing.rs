@@ -151,7 +151,7 @@ pub(crate) async fn sort_new_entries_if_due(app: &AppHandle) {
     }
 }
 
-/// What waits in Review out of the watched documents and the work log.
+/// What waits to be reviewed out of the watched documents and the work log.
 #[tauri::command]
 pub async fn entries_waiting(window: Window) -> Result<Waiting> {
     require_main_window(&window)?;

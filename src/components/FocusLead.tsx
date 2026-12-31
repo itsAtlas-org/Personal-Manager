@@ -246,7 +246,7 @@ export function FocusLead({
     detail.push("Pick a project, or tell PM what changed.");
   } else {
     headline = "Nothing to focus on yet.";
-    detail.push("Add some documents, then sort them into projects in Review.");
+    detail.push("Add some documents, then sort them into projects there, under To review.");
     if (onOpenDocuments) {
       action = (
         <Button variant="primary" onClick={onOpenDocuments}>

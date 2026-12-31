@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The new entries of watched documents, filed in projects like the Archivist files documents (#1513): what
-// waits in Review, and what a project's page has. The project is suggested and kept by PM
+// waits under To review in Documents, and what a project's page has. The project is suggested and kept by PM
 // (`assistant/entry_filing.rs`); here it is read, and read again when it changes.
 
 import { useEffect, useRef, useState } from "react";
@@ -15,12 +15,14 @@ export const SORTINGS: { value: WatchSorting; label: string; detail: string }[] 
   {
     value: "ask",
     label: "Suggest a project and ask me",
-    detail: "Each new entry waits in Review with a suggestion until you say yes.",
+    detail:
+      "Each new entry waits in Documents, under To review, with a suggestion until you say yes.",
   },
   {
     value: "itself",
     label: "File them by itself",
-    detail: "Only an entry that fits no project waits in Review. You can move the others later.",
+    detail:
+      "Only an entry that fits no project waits under To review in Documents. You can move the others later.",
   },
   {
     value: "off",
@@ -75,7 +77,7 @@ function useRead<T>(read: () => Promise<T>, key: string): T | null {
   return found?.key === key ? found.now : null;
 }
 
-/** What waits in Review, or null when nothing does. */
+/** What waits to be reviewed, or null when nothing does. */
 export function useEntriesWaiting(): EntriesWaiting | null {
   const now = useRead(entriesWaiting, "");
   return now?.entries?.length || now?.names?.length ? now : null;

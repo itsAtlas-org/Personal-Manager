@@ -72,7 +72,7 @@ async function view() {
     <ThemeProvider>
       <CapabilityProvider>
         <ReaderProvider view="documents" onOpenProject={() => {}}>
-          <DocumentsView onReviewClick={() => {}} />
+          <DocumentsView />
         </ReaderProvider>
       </CapabilityProvider>
     </ThemeProvider>,

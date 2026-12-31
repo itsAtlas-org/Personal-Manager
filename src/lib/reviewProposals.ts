@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Shared state for AI filing suggestions, lifted out of ReviewView so several things can drive them:
-// the Review tab (an explicit user action), a document LANDING (the live path — see
+// Shared state for AI filing suggestions, so several things can drive them: Documents'
+// To review view (an explicit user action, `useReviewQueue`), a document LANDING (the live path — see
 // `proposeOnArrival`), and a connector sync finishing (the backstop sweep).
 //
 // Three pieces live here because both callers need all three:
-//   * `proposalCache` — module-level, so leaving and returning to the Review tab never re-bills.
-//   * a single-run guard — so a sync-triggered run and a Review-tab run can't overlap and pay twice
+//   * `proposalCache` — module-level, so leaving and returning to that view never re-bills.
+//   * a single-run guard — so a sync-triggered run and that view's run can't overlap and pay twice
 //     for the same documents.
 //   * a subscription — so proposals produced in the background paint live in an already-open
-//     Review tab instead of only after a reload.
+//     Documents tab instead of only after a reload.
 //
 // The DB is still the durable copy (`document_proposals`, #486); this cache is the in-session
 // mirror that avoids a round-trip.
@@ -20,10 +20,10 @@ import { aiProviderStatus, cachedProposals, proposeMetadata, reviewQueue } from 
 import { readReviewAiEnabled } from "./reviewPrefs";
 import type { Document, Importance, MetadataProposal } from "./types";
 
-/** Proposals by document id, for the life of the session. Survives unmounting the Review tab. */
+/** Proposals by document id, for the life of the session. Survives unmounting that view. */
 export const proposalCache = new Map<number, MetadataProposal>();
 
-/** The three fields a Review row lets you change. Structural, so the view can keep its own alias. */
+/** The three fields a file that waits lets you change. Structural, so the view can keep its own alias. */
 export interface ReviewEdit {
   project: string;
   tags: string[];
@@ -38,7 +38,7 @@ export interface ReviewEditSeed {
 }
 
 /**
- * What a Review row's Project / Importance / Tags controls should show, in precedence order:
+ * What a file that waits's Project / Importance / Tags controls should show, in precedence order:
  *
  *   1. the user's own hand-edit, if they made one this session;
  *   2. the AI's proposal — freshly streamed, or restored from `document_proposals` after a restart;
@@ -46,7 +46,7 @@ export interface ReviewEditSeed {
  *
  * Step 2 is the one that was missing (#486 shipped the DB round-trip but this seeding kept reading
  * only the hand-edit cache), and it caused two separately-reported bugs: a proposal produced while
- * the Review tab was closed — the post-sync background run — painted its reasoning over blank
+ * that view was closed — the post-sync background run — painted its reasoning over blank
  * fields, and a restart did the same to every restored proposal. Blank fields are not cosmetic
  * here: `decisionFor` commits what these controls hold while reporting the proposal as
  * `proposed_*`, so approving a blanked row files it to Unsorted and logs a fabricated correction
@@ -73,7 +73,7 @@ export function seedReviewEdit(
 type ProposalListener = (documentId: number, proposal: MetadataProposal) => void;
 const listeners = new Set<ProposalListener>();
 
-/** Watch for proposals arriving from ANY run — the Review tab's own, or a background one after a
+/** Watch for proposals arriving from ANY run — that view's own, or a background one after a
  *  sync. Returns an unsubscribe function. */
 export function subscribeToProposals(fn: ProposalListener): () => void {
   listeners.add(fn);
@@ -83,7 +83,7 @@ export function subscribeToProposals(fn: ProposalListener): () => void {
 }
 
 /** Record a proposal once, centrally: cache it, then tell whoever is listening. Every run funnels
- *  through here so the cache and an open Review tab can never disagree. */
+ *  through here so the cache and an open Documents tab can never disagree. */
 export function publishProposal(documentId: number, proposal: MetadataProposal): void {
   proposalCache.set(documentId, proposal);
   for (const fn of listeners) fn(documentId, proposal);
@@ -104,7 +104,7 @@ export function currentProposalRun(): Promise<void> {
 }
 
 /** Start a proposal run — or QUEUE behind the one already in flight rather than starting a second.
- *  Not billing twice for the same documents is the whole point: the Review tab opening while a
+ *  Not billing twice for the same documents is the whole point: that view opening while a
  *  post-sync background run is still going must join, not duplicate. Both callers see results
  *  through {@link subscribeToProposals}.
  *
@@ -160,15 +160,15 @@ let draining = false;
 const runListeners = new Set<(pending: boolean) => void>();
 
 /**
- * True while ANY suggestion work is outstanding: a run in flight (the Review tab's own or a
+ * True while ANY suggestion work is outstanding: a run in flight (that view's own or a
  * background one), a drain mid-loop, or arrivals still waiting out the flush debounce.
  *
- * The Review tab gates Approve on this. Filing a row before its suggestion lands commits the
+ * That view gates Approve on this. Filing a row before its suggestion lands commits the
  * document's blank pre-review values and drops it out of the queue for good — and the view's own
  * `proposing` flag can't see that, because a background run is not its run.
  *
  * All three terms are needed. `current` alone misses the 1.5 s debounce before a batch even starts;
- * `draining` alone misses the Review tab's own run; and `draining` is what holds this true across
+ * `draining` alone misses that view's own run; and `draining` is what holds this true across
  * the per-batch gaps in the drain loop, where `current` momentarily flips back to null.
  *
  * FAIL-OPEN is the load-bearing property: `drainArrivals` and `runProposalsAfterSync` swallow their
@@ -210,7 +210,7 @@ function scheduleArrivalFlush(): void {
  * OneDrive / local-folder sync, the live filesystem watcher, and a drag-and-drop import — not just
  * the paths that end in a sync-finished event. Suggestions used to hang off that event alone, which
  * meant a file the watcher picked up, or one dropped in by hand, waited for the next sync to
- * complete (or for the Review tab to be opened) before it got one. Nothing about how a file reached
+ * complete (or for that view to be opened) before it got one. Nothing about how a file reached
  * PM should change whether PM offers to file it.
  *
  * Gated on the same AI-suggestions switch as every other paid call, re-read on each arrival — so
@@ -236,7 +236,7 @@ export function proposeOnArrival(documents: Document[]): void {
     scheduleArrivalFlush();
   }
   // Suggestions are owed from HERE, not from when the first batch goes — the debounce is up to
-  // 1.5 s, and a Review tab that let Approve through during it would file the blank row.
+  // 1.5 s, and a view that let Approve through during it would file the blank row.
   notifyRun();
 }
 
@@ -252,7 +252,7 @@ async function drainArrivals(): Promise<void> {
     const status = await aiProviderStatus();
     if (!backgroundAiReady(status)) {
       // No model linked, so stay quiet — and drop the queue rather than let it grow for the length
-      // of a long sync. Nothing is stranded: both the post-sync sweep and the Review tab re-derive
+      // of a long sync. Nothing is stranded: both the post-sync sweep and that view re-derive
       // what still needs proposing from the store once a model is linked.
       arrivalQueue = [];
       return;
@@ -260,7 +260,7 @@ async function drainArrivals(): Promise<void> {
     while (arrivalQueue.length > 0) {
       const batch = arrivalQueue
         .splice(0, ARRIVAL_BATCH_SIZE)
-        // An earlier batch, the post-sync sweep, or the Review tab's own run may have covered these
+        // An earlier batch, the post-sync sweep, or that view's own run may have covered these
         // while this one waited its turn in `withProposalRun`.
         .filter((id) => !proposalCache.has(id));
       if (batch.length === 0) continue;
@@ -274,7 +274,7 @@ async function drainArrivals(): Promise<void> {
         // Give up on the whole drain at the first failure instead of replaying it batch after batch
         // against a model that is down — with a 200-file sync in flight that would be forty failed
         // round-trips. Clearing the queue is what stops the `finally` below turning this into a
-        // retry loop; the post-sync sweep and the Review tab are the backstops that re-derive what
+        // retry loop; the post-sync sweep and that view are the backstops that re-derive what
         // is still unproposed.
         arrivalQueue = [];
         break;
@@ -285,7 +285,7 @@ async function drainArrivals(): Promise<void> {
     // closed under us by the writer-baton curtain, say. Drop the queue for the same reason the batch
     // failure above does — the `finally` re-arms the flush timer, so leaving the queue populated
     // turns a failure that isn't going away into a permanent 1.5 s retry loop, each pass costing an
-    // IPC round-trip and a key-store probe. The post-sync sweep and the Review tab re-derive.
+    // IPC round-trip and a key-store probe. The post-sync sweep and that view re-derive.
     arrivalQueue = [];
   } finally {
     draining = false;
@@ -325,7 +325,7 @@ export function resetArrivalProposals(): void {
  * proposed is filtered out before the call, and it returns early on an empty set).
  *
  * Silent and best-effort by design: the user didn't ask for this at this moment, so a missing
- * model, no credits, or an unreachable endpoint produce no visible error at all. (The Review tab's
+ * model, no credits, or an unreachable endpoint produce no visible error at all. (That view's
  * own run does surface a calm reason, because there the user pressed something.)
  *
  * Gated on the same AI-suggestions switch as everything else, so it can never spend tokens the
@@ -356,6 +356,6 @@ export async function runProposalsAfterSync(): Promise<void> {
       }, missing);
     });
   } catch {
-    // Background convenience: never surface. The Review tab will propose on demand as before.
+    // Background convenience: never surface. That view will propose on demand as before.
   }
 }
