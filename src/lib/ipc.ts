@@ -5,7 +5,14 @@ import { invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/
 import { emit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
 import { said, saidIn } from "./said";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
-import { callFailed, callTook, sendNotesWith, type PageNote } from "./ownRecord";
+import {
+  callBegins,
+  callDid,
+  callFailed,
+  callTook,
+  sendNotesWith,
+  type PageNote,
+} from "./ownRecord";
 import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
@@ -483,6 +490,7 @@ function channelTo<T>(cmd: string, onMessage: (message: T) => void): TauriChanne
  *  caller does about it. */
 async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const began = performance.now();
+  const pressed = callBegins(cmd);
   try {
     const out = await tauriInvoke<T>(cmd, args);
     const streams = Object.values(args ?? {}).some((a) => a instanceof TauriChannel);
@@ -495,6 +503,8 @@ async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     if (cmd !== "record_from_page") callFailed(cmd, isVaultFaultShaped(e) ? e.message : e);
     if (isVaultFaultShaped(e)) throw new VaultError({ ...e, message: said(e.message) });
     throw typeof e === "string" ? said(e) : e;
+  } finally {
+    if (pressed) callDid(cmd, performance.now() - began);
   }
 }
 
@@ -4615,9 +4625,13 @@ export const ownRecordState = () => invoke<OwnRecord>("own_record_state");
 
 export const setOwnRecord = (on: boolean) => invoke<void>("set_own_record", { on });
 
-/** A report on the last 1, 7, 30 or 90 days, as text to read. `full` puts in what errors said. */
-export const ownRecordReport = (days: number, full: boolean) =>
-  invoke<string>("own_record_report", { days, full });
+/** The person's yes or no to recording what they do in PM. */
+export const setOwnRecordActions = (on: boolean) => invoke<void>("set_own_record_actions", { on });
+
+/** A report on the last 1, 7, 30 or 90 days, as text to read. `full` puts in what errors said, and `actions`
+ *  what the person did. */
+export const ownRecordReport = (days: number, full: boolean, actions: boolean) =>
+  invoke<string>("own_record_report", { days, full, actions });
 
 /** Save the report made last where the person says. `false` when they changed their mind. */
 export const saveOwnRecordReport = () => invoke<boolean>("save_own_record_report");

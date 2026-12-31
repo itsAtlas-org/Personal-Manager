@@ -3465,6 +3465,7 @@ pub fn run() {
             commands::record_window_ready,
             commands::own_record_state,
             commands::set_own_record,
+            commands::set_own_record_actions,
             commands::own_record_report,
             commands::save_own_record_report,
             commands::delete_own_record,

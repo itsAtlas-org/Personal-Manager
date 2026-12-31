@@ -6,6 +6,7 @@
 //!
 //! What comes in: every line PM writes to stderr (the crate's own `eprintln!`, `lib.rs`), every panic, and from
 //! the page each call that failed or took long, each error nobody caught, and each time a window stood still.
+//! What the person does in PM comes in too, but only once they said yes to that ([`records_actions`]).
 //!
 //! An entry has two halves. `what`, `place` and `screen` come from fixed lists: a command's name, a format text
 //! as it stands in the code, a file and a line, a tab. `words` is the rest, an error as it was said, which can
@@ -59,6 +60,10 @@ pub(crate) enum Kind {
     Panic,
     /// A line PM wrote to stderr.
     Line,
+    /// Something the person had PM do. Only once they said yes.
+    Did,
+    /// How long a tab was in use. Only once they said yes.
+    Time,
 }
 
 impl Kind {
@@ -70,7 +75,14 @@ impl Kind {
             Kind::Page => "page",
             Kind::Panic => "panic",
             Kind::Line => "line",
+            Kind::Did => "did",
+            Kind::Time => "time",
         }
+    }
+
+    /// Whether it tells what the person did, and so needs their yes.
+    pub(crate) const fn is_action(self) -> bool {
+        matches!(self, Kind::Did | Kind::Time)
     }
 }
 
@@ -117,6 +129,8 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue(VecDeque::new()));
 /// Off until [`begin`] has read whether the person wants a record, except that what comes before is kept: the
 /// flag says "dropped", not "recorded".
 static OFF: AtomicBool = AtomicBool::new(false);
+/// Whether the person said yes to recording what they do in PM. `false` until [`begin`] has read that.
+static ACTIONS: AtomicBool = AtomicBool::new(false);
 static RUN: OnceLock<Run> = OnceLock::new();
 /// Holds [`last_run`]'s file for one change at a time.
 static FILE: Mutex<()> = Mutex::new(());
@@ -143,7 +157,7 @@ fn cut(text: &str, most: usize) -> String {
 
 /// Take one entry. Never fails and never waits for the store.
 pub(crate) fn note(kind: Kind, what: &str, place: &str, screen: &str, words: &str, ms: i64) {
-    if OFF.load(Ordering::Relaxed) {
+    if OFF.load(Ordering::Relaxed) || (kind.is_action() && !records_actions()) {
         return;
     }
     let entry = Entry {
@@ -225,6 +239,7 @@ fn change_file(change: impl FnOnce(&mut last_run::File)) {
 pub(crate) fn begin(data_dir: &Path, version: &str) {
     let mut file = last_run::read(data_dir).unwrap_or_else(last_run::File::first);
     OFF.store(file.off, Ordering::Relaxed);
+    ACTIONS.store(file.actions == Some(true), Ordering::Relaxed);
     if file.off {
         *queue() = Queue::default();
     }
@@ -337,21 +352,42 @@ pub(crate) fn is_on() -> bool {
     !OFF.load(Ordering::Relaxed)
 }
 
-/// Turn recording on or off, on this computer. What is there stays until it is deleted.
-pub(crate) fn turn(on: bool) -> Result<()> {
+pub(crate) fn records_actions() -> bool {
+    is_on() && ACTIONS.load(Ordering::Relaxed)
+}
+
+/// What the person said when PM asked whether it may record what they do. `None`: not asked yet.
+pub(crate) fn actions_answer() -> Option<bool> {
+    last_run::read(DATA_DIR.get()?)?.actions
+}
+
+/// Change what the person chose, in the small file, before anything goes by it.
+fn choose(change: impl FnOnce(&mut last_run::File, &Run)) -> Result<()> {
     let Some((dir, run)) = DATA_DIR.get().zip(RUN.get()) else {
         return Ok(());
     };
-    {
-        let _one = FILE.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut file = last_run::read(dir).unwrap_or_else(|| last_run::File {
-            install: run.install.clone(),
-            ..last_run::File::first()
-        });
+    let _one = FILE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut file = last_run::read(dir).unwrap_or_else(|| last_run::File {
+        install: run.install.clone(),
+        ..last_run::File::first()
+    });
+    change(&mut file, run);
+    last_run::save(dir, &file)
+}
+
+/// The person's answer on recording what they do in PM, on this computer.
+pub(crate) fn turn_actions(on: bool) -> Result<()> {
+    choose(|file, _| file.actions = Some(on))?;
+    ACTIONS.store(on, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Turn recording on or off, on this computer. What is there stays until it is deleted.
+pub(crate) fn turn(on: bool) -> Result<()> {
+    choose(|file, run| {
         file.off = !on;
         file.run = on.then(|| run.run.clone());
-        last_run::save(dir, &file)?;
-    }
+    })?;
     OFF.store(!on, Ordering::Relaxed);
     if !on {
         *queue() = Queue::default();

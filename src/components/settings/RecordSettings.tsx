@@ -5,7 +5,8 @@
 // switch, the report made from it, and the button that deletes it.
 
 import { useCallback, useEffect, useState } from "react";
-import { deleteOwnRecord, ownRecordState, setOwnRecord } from "../../lib/ipc";
+import { deleteOwnRecord, ownRecordState, setOwnRecord, setOwnRecordActions } from "../../lib/ipc";
+import { recordActions } from "../../lib/ownRecord";
 import { formatDateLocal } from "../../lib/format";
 import type { OwnRecord } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, Explain, SettingRow, Toggle } from "../ui";
@@ -25,6 +26,12 @@ function recordLine(r: OwnRecord): string {
       "{n} starts that ended without closing",
     ),
   ];
+  if (r.did > 0 || r.minutes > 0) {
+    parts.push(
+      sayCount(r.did, "{n} thing you did", "{n} things you did"),
+      sayCount(r.minutes, "{n} minute of use", "{n} minutes of use"),
+    );
+  }
   return say("Since {day}: {what}.", {
     day: formatDateLocal(new Date(r.since * 1000)),
     what: sayCommas(parts),
@@ -46,6 +53,15 @@ export function RecordSettings() {
     [],
   );
   useEffect(() => void read(), [read]);
+
+  async function turn(on: boolean) {
+    await setOwnRecord(on);
+    recordActions(on && record?.actions === true);
+  }
+  async function turnActions(on: boolean) {
+    await setOwnRecordActions(on);
+    recordActions(on);
+  }
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -78,6 +94,11 @@ export function RecordSettings() {
             </p>
             <p>
               {say(
+                "What you do in PM is only recorded with the second switch on: which tabs you use and for how long, and what you have PM do, by its name in PM’s code.",
+              )}
+            </p>
+            <p>
+              {say(
                 "Not the words of your mails, documents or chats. An error’s own text can name a file, a project or an account, so a report leaves it out unless you tick it.",
               )}
             </p>
@@ -94,7 +115,22 @@ export function RecordSettings() {
             {...a11y}
             checked={record?.on ?? true}
             disabled={record === null || busy}
-            onChange={(on) => void run(() => setOwnRecord(on))}
+            onChange={(on) => void run(() => turn(on))}
+          />
+        )}
+      </SettingRow>
+      <SettingRow
+        label={say("Record what I do in PM")}
+        description={say(
+          "Which tabs you use, what you have PM do, and when. Not your words or names.",
+        )}
+      >
+        {(a11y) => (
+          <Toggle
+            {...a11y}
+            checked={record?.actions === true && record.on}
+            disabled={record === null || busy || !record.on}
+            onChange={(on) => void run(() => turnActions(on))}
           />
         )}
       </SettingRow>
@@ -108,7 +144,12 @@ export function RecordSettings() {
           {say("Delete the record…")}
         </Button>
       </div>
-      {report && <RecordReport onClose={() => setReport(false)} />}
+      {report && (
+        <RecordReport
+          hasActions={(record?.did ?? 0) > 0 || (record?.minutes ?? 0) > 0}
+          onClose={() => setReport(false)}
+        />
+      )}
       <ConfirmDialog
         open={asking}
         title={say("Delete what PM recorded?")}

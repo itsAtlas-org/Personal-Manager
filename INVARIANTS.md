@@ -2478,8 +2478,11 @@ look at it, and can hand a report to whoever fixes PM.
   or export has it (`backup::strip`). `own-record.json` beside it is there without a store and isn't encrypted, so
   it holds times, PM's version and places in the code, and never what an error said.
 - **It is never in the way.** `note` fills a short queue in memory and can't fail; a thread writes it down. Failures
-  and slow moments are recorded unless the person turns it off (Atlas, 31-12-2026). What a person does in PM is not
-  recorded, and may only be once they said yes to that.
+  and slow moments are recorded unless the person turns it off (Atlas, 31-12-2026).
+- **What a person does needs their yes** (Atlas, 31-12-2026). `RecordAsk` asks once, no earlier than PM's second
+  start, and Settings has it as a switch. Until then, `note` drops every `Kind::is_action`. An entry is the name of
+  the command a press led to, or a tab and how long it was in use: never a button's words, a typed key or a number
+  that points to something of theirs. A report has a tick of its own for them, and the page shows it with them in.
 
 **Why.** An installed PM has no window that shows stderr, so until now a fault was gone the moment it happened. A
 record of faults is only worth having if nobody has to wonder where it goes.

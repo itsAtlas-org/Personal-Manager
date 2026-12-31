@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.388.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "PM can also record what you do in it, only on your computer and only if you say yes. It asks once.",
+    ],
+  },
+  {
     version: "3.387.0-alpha",
     date: "2026-12-31",
     highlights: [

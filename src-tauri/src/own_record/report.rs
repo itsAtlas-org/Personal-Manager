@@ -3,7 +3,8 @@
 
 //! The report a person makes from PM's own record, to read and then hand to whoever fixes PM. Plain text, so
 //! that what they read is what they hand over. Without `full` it is made of fixed texts, places in PM's code,
-//! times and counts alone, and an error's own words are not even read into it.
+//! times and counts alone, and an error's own words are not even read into it. What the person did is in it only
+//! with `actions`.
 
 use std::fmt::Write;
 
@@ -39,9 +40,27 @@ fn seconds(ms: i64) -> String {
     format!("{}.{} s", ms / 1000, ms % 1000 / 100)
 }
 
+/// `2 h 5 min`, for time that was spent and not waited.
+fn spent(ms: i64) -> String {
+    match ms / 60_000 {
+        0 => "under a minute".into(),
+        min if min < 60 => format!("{min} min"),
+        min => format!("{} h {} min", min / 60, min % 60),
+    }
+}
+
 /// On one line, whatever the error said.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What the person ticked for a report.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct With {
+    /// What errors said, which can name files, projects and accounts.
+    pub full: bool,
+    /// What the person did in PM.
+    pub actions: bool,
 }
 
 /// The days up to `now`, as text.
@@ -49,7 +68,7 @@ pub(crate) fn text(
     conn: &Connection,
     install: &str,
     days: i64,
-    full: bool,
+    With { full, actions }: With,
     now: i64,
 ) -> Result<String> {
     let from = now - days * 86_400;
@@ -59,7 +78,12 @@ pub(crate) fn text(
     let _ = writeln!(o, "PM's own record, {} to {}", day(from), day(now));
     let _ = writeln!(
         o,
-        "It shows when PM was open, what failed in it and what was slow."
+        "It shows when PM was open, what failed in it and what was slow{}.",
+        if actions {
+            ", and what you did in it and when"
+        } else {
+            ""
+        }
     );
     let _ = writeln!(
         o,
@@ -98,7 +122,20 @@ pub(crate) fn text(
     }
     more(o, runs.len(), RUNS_MOST);
 
+    if actions {
+        let mut tabs = store::groups(conn, install, Kind::Time, from)?;
+        tabs.sort_by_key(|g| std::cmp::Reverse(g.total_ms));
+        if !tabs.is_empty() {
+            let all = tabs.iter().map(|g| g.total_ms).sum();
+            let _ = writeln!(o, "\nTIME IN EACH TAB: {}", spent(all));
+            for tab in &tabs {
+                let _ = writeln!(o, "  {}  {}", one_line(&tab.what), spent(tab.total_ms));
+            }
+        }
+    }
+
     for (title, kind) in [
+        ("WHAT YOU DID", Kind::Did),
         ("CODE THAT GAVE UP (panics)", Kind::Panic),
         ("ERRORS IN THE WINDOW", Kind::Page),
         ("WHAT FAILED", Kind::Failed),
@@ -109,6 +146,9 @@ pub(crate) fn text(
         ),
         ("LINES FROM PM'S LOG", Kind::Line),
     ] {
+        if kind.is_action() && !actions {
+            continue;
+        }
         let groups = store::groups(conn, install, kind, from)?;
         if groups.is_empty() {
             continue;
@@ -125,7 +165,7 @@ pub(crate) fn text(
     }
 
     for run in runs.iter().filter(|r| r.ending == "cut").take(STOPS_MOST) {
-        let last = store::last_of(conn, run.id, BEFORE_A_STOP)?;
+        let last = store::last_of(conn, run.id, BEFORE_A_STOP, actions)?;
         if last.is_empty() {
             continue;
         }
@@ -152,11 +192,13 @@ fn said(kind: &str, g: &Group, full: bool) -> String {
     if !g.screen.is_empty() {
         let _ = write!(line, "  on {}", g.screen);
     }
-    if kind == Kind::Slow.as_str() || kind == Kind::Froze.as_str() {
+    let waited = [Kind::Slow, Kind::Froze].iter().any(|k| k.as_str() == kind);
+    // What the person did is mostly done at once, and then its time says nothing.
+    if waited || (kind == Kind::Did.as_str() && g.worst_ms >= 100) {
         let _ = write!(
             line,
             "  average {}, worst {}",
-            seconds(g.average_ms),
+            seconds(g.total_ms / g.times.max(1)),
             seconds(g.worst_ms)
         );
     }

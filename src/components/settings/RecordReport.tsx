@@ -17,9 +17,17 @@ const DAYS = [
 ] as const;
 type Days = (typeof DAYS)[number]["value"];
 
-export function RecordReport({ onClose }: { onClose: () => void }) {
+export function RecordReport({
+  hasActions,
+  onClose,
+}: {
+  /** Whether anything the person did is recorded, so that there is something to leave out. */
+  hasActions: boolean;
+  onClose: () => void;
+}) {
   const [days, setDays] = useState<Days>("7");
   const [full, setFull] = useState(false);
+  const [actions, setActions] = useState(hasActions);
   const [text, setText] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,13 +37,13 @@ export function RecordReport({ onClose }: { onClose: () => void }) {
     setText(null);
     setNote(null);
     setError(null);
-    ownRecordReport(Number(days), full)
+    ownRecordReport(Number(days), full, actions)
       .then((t) => !gone && setText(t))
       .catch((e) => !gone && setError(String(e)));
     return () => {
       gone = true;
     };
-  }, [days, full]);
+  }, [days, full, actions]);
 
   async function save() {
     setNote(null);
@@ -97,13 +105,23 @@ export function RecordReport({ onClose }: { onClose: () => void }) {
           <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
           {say("With the text of errors")}
         </label>
+        {hasActions && (
+          <label className="flex items-center gap-2 text-sm text-ink2">
+            <input
+              type="checkbox"
+              checked={actions}
+              onChange={(e) => setActions(e.target.checked)}
+            />
+            {say("With what you did")}
+          </label>
+        )}
       </div>
       <p className="mt-2 text-xs text-ink3">
         {full
           ? say(
               "That text can name your files, projects and accounts. Look through it before you share it.",
             )
-          : say("Without it, the report holds only times, counts and names from PM’s code.")}
+          : say("Without that text, the report holds only times, counts and names from PM’s code.")}
       </p>
       {error && <Callout className="mt-3">{error}</Callout>}
       <pre

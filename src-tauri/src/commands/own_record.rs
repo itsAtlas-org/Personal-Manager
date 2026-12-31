@@ -71,6 +71,8 @@ fn take(note: &PageNote) -> bool {
         "slow" => Kind::Slow,
         "froze" => Kind::Froze,
         "page" => Kind::Page,
+        "did" => Kind::Did,
+        "time" => Kind::Time,
         _ => return false,
     };
     if note.what.is_empty()
@@ -112,6 +114,8 @@ pub fn record_window_ready(window: tauri::Window) {
 #[derive(Serialize)]
 pub struct OwnRecord {
     on: bool,
+    /// Whether what the person does is recorded too. `null` until they were asked.
+    actions: Option<bool>,
     #[serde(flatten)]
     sums: store::Sums,
 }
@@ -136,6 +140,7 @@ pub async fn own_record_state(window: tauri::Window) -> Result<OwnRecord> {
     let sums = on_store(window, |conn| store::sums(conn, own_record::install())).await?;
     Ok(OwnRecord {
         on: own_record::is_on(),
+        actions: own_record::actions_answer(),
         sums,
     })
 }
@@ -144,6 +149,16 @@ pub async fn own_record_state(window: tauri::Window) -> Result<OwnRecord> {
 pub async fn set_own_record(window: tauri::Window, on: bool) -> Result<()> {
     require_main_window(&window)?;
     spawn_blocking_result("switching PM's own record", move || own_record::turn(on)).await
+}
+
+/// The person's yes or no to recording what they do in PM.
+#[tauri::command]
+pub async fn set_own_record_actions(window: tauri::Window, on: bool) -> Result<()> {
+    require_main_window(&window)?;
+    spawn_blocking_result("switching PM's own record", move || {
+        own_record::turn_actions(on)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -161,15 +176,26 @@ fn made() -> std::sync::MutexGuard<'static, Option<String>> {
 }
 
 /// A report on the last `days`, for the person to read. `full` puts in what errors said, which can name files,
-/// projects and accounts.
+/// projects and accounts, and `actions` what the person did.
 #[tauri::command]
-pub async fn own_record_report(window: tauri::Window, days: i64, full: bool) -> Result<String> {
+pub async fn own_record_report(
+    window: tauri::Window,
+    days: i64,
+    full: bool,
+    actions: bool,
+) -> Result<String> {
     if !DAYS.contains(&days) {
         return Err(Error::Other("A report can't go back that far.".into()));
     }
     let text = on_store(window, move |conn| {
         let now = chrono::Utc::now().timestamp();
-        report::text(conn, own_record::install(), days, full, now)
+        report::text(
+            conn,
+            own_record::install(),
+            days,
+            report::With { full, actions },
+            now,
+        )
     })
     .await?;
     *made() = Some(text.clone());
