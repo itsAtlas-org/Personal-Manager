@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.362.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Events you move or add from Focus are in the assistant's list of changes now, and you can undo them there.",
+    ],
+  },
+  {
     version: "3.361.1-alpha",
     date: "2026-12-30",
     release: true,

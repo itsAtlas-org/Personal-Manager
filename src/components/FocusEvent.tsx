@@ -23,11 +23,14 @@ function newWhen(to: Timing): string {
 
 export function FocusEvent({
   asked,
+  said,
   onGo,
   onNo,
   compact,
 }: {
   asked: AskedOfCalendar;
+  /** The line. */
+  said: string;
   onGo: (ask: CalendarAsk) => void;
   onNo: () => void;
   compact: boolean;
@@ -50,7 +53,7 @@ export function FocusEvent({
         }
         yes={{ label: "Open in Calendar" }}
         no={{ label: "No" }}
-        onYes={() => onGo({ kind: "add", title: asked.title, at: asked.at })}
+        onYes={() => onGo({ kind: "add", title: asked.title, at: asked.at, said })}
         onNo={onNo}
         compact={compact}
       />
@@ -107,7 +110,7 @@ export function FocusEvent({
       }
       yes={{ label: "Move it" }}
       no={{ label: "No" }}
-      onYes={() => onGo({ kind: "move", event, at: asked.at })}
+      onYes={() => onGo({ kind: "move", event, at: asked.at, said })}
       onNo={onNo}
       compact={compact}
     />

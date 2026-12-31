@@ -1881,6 +1881,18 @@ pub fn event_by_id(conn: &Connection, id: &str) -> Result<Option<CalendarEvent>>
         .next())
 }
 
+/// The first event with this iCal UID on a mirrored calendar, or `None`.
+pub fn first_with_uid(
+    conn: &Connection,
+    calendar_id: &str,
+    uid: &str,
+) -> Result<Option<CalendarEvent>> {
+    let sql = "WHERE uid = ?1 AND calendar_id = ?2 ORDER BY start, id LIMIT 1";
+    Ok(list_events_where(conn, sql, params![uid, calendar_id])?
+        .into_iter()
+        .next())
+}
+
 /// The Google series a calendar's mirrored occurrences belong to (their masters' ids), each once:
 /// how editing tells that a series has another part split off it (#884).
 pub fn series_ids(conn: &Connection, calendar_id: &str) -> Result<Vec<String>> {
