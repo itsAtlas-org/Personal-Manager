@@ -122,6 +122,9 @@ export interface ThemeState {
   /** A click leaves a small mark. Drawn only while `motion` is "full", whatever this says. */
   ripples: boolean;
   setRipples: (v: boolean) => void;
+  /** A soft light follows the pointer. Like the mark, only while `motion` is "full". */
+  glow: boolean;
+  setGlow: (v: boolean) => void;
   /** `motion` is "off". The Accessibility page's switch is this one; turning it off means "full". */
   reduceMotion: boolean;
   setReduceMotion: (v: boolean) => void;
@@ -237,6 +240,7 @@ const KEY = {
   // these two say, so an older PM on the same data folder reads them as it always did.
   motion: "pm:theme:motion",
   ripples: "pm:theme:ripples",
+  glow: "pm:theme:glow",
   font: "pm:theme:font",
   corners: "pm:theme:corners",
   dots: "pm:theme:dots",
@@ -333,6 +337,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     motionOf(read(KEY.motion), read(KEY.reduceMotion) === "true"),
   );
   const [ripples, setRipples] = useState<boolean>(() => read(KEY.ripples) !== "false");
+  const [glow, setGlow] = useState<boolean>(() => read(KEY.glow) !== "false");
   const [font, setFont] = useState<FontChoice>(() =>
     fontOf(read(KEY.font), read(KEY.legibleFont) === "true"),
   );
@@ -399,6 +404,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     );
     setMotion(motionOf(textOf(b.motion), b.reduceMotion === true));
     setRipples(b.ripples !== false);
+    setGlow(b.glow !== false);
     setFont(fontOf(textOf(b.font), b.legibleFont === true));
     setCorners(oneOf(textOf(b.corners), CORNERS, "theme"));
     setDots(oneOf(textOf(b.dots), DOT_SIZES, DEFAULT_DOTS));
@@ -535,6 +541,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     (font === "theme" || legibleFont) &&
     motion !== "calm" &&
     ripples &&
+    glow &&
     accent === defaultAccentFor(DEFAULT_SYSTEM) &&
     autoLocation === "" &&
     modelsPref === DEFAULT_MODELS;
@@ -577,6 +584,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     if (!legibleFont) setFont("theme");
     if (!reduceMotion) setMotion("full");
     setRipples(true);
+    setGlow(true);
   }
 
   // Apply + persist whenever an axis (or the resolved Mode) changes (also runs on mount → themed
@@ -587,6 +595,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
       fontScale: FONT_SCALE_VALUES[fontScale],
       motion,
       ripples,
+      glow,
       font,
       corners,
       dots,
@@ -612,6 +621,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     write(KEY.legibleFont, String(legibleFont));
     write(KEY.motion, motion);
     write(KEY.ripples, String(ripples));
+    write(KEY.glow, String(glow));
     write(KEY.font, font);
     write(KEY.corners, corners);
     write(KEY.dots, dots);
@@ -632,6 +642,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
         legibleFont,
         motion,
         ripples,
+        glow,
         font,
         corners,
         dots,
@@ -655,6 +666,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     fontScale,
     motion,
     ripples,
+    glow,
     reduceMotion,
     font,
     legibleFont,
@@ -695,7 +707,9 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     motion,
     setMotion,
     ripples,
+    glow,
     setRipples,
+    setGlow,
     reduceMotion,
     setReduceMotion: (v) => setMotion(v ? "off" : "full"),
     font,

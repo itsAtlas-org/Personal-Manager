@@ -546,6 +546,9 @@ fn build_window_with(
     .build()
     .map_err(|e| Error::Other(e.to_string()))?;
     seal_webview(app, &window, state, role, environment);
+    // Only how the window is painted, so nothing depends on whether it took.
+    #[cfg(target_os = "linux")]
+    let _ = window.with_webview(|webview| crate::window_ground::spare(&webview.inner()));
     Ok(window)
 }
 

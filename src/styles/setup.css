@@ -95,6 +95,13 @@
 :root[data-system="daybook"] .look-example .pm-side {
   padding-right: 0;
 }
+/* A picture's rows never lift, so they need no layers of their own (focus.css): each one is a sheet more to
+ * lay over the others for every frame. */
+.look-example .pm-projects .pm-proj-li > * {
+  transition: none !important;
+  will-change: auto !important;
+  transform: none !important;
+}
 
 /* Steps 2 and 3: a panel for each kind of thing. */
 .setup-panel {
