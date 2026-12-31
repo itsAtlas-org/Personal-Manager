@@ -42,6 +42,8 @@ fn sign_in(address: &str) -> SignIn {
         sends: false,
         rules: false,
         name: String::new(),
+        assistant: None,
+        server: None,
     }
 }
 

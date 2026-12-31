@@ -23,6 +23,7 @@ import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { ICloudDriveConnection } from "./ICloudDriveConnection";
 import { OutlookContactsConnection } from "./OutlookContactsConnection";
 import { OutlookMailConnection } from "./OutlookMailConnection";
+import { ServerMailConnection } from "./ServerMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import { AccountBoard, type BoardService } from "./connectors/AccountBoard";
@@ -153,6 +154,7 @@ function ByCompany({ said }: { said: Said }) {
           parts: ["apple-accounts", "apple-links", "apple-drive"],
           draw: (state) => <AppleProvider state={state} />,
         },
+        { key: "mail", parts: ["server-mail"], draw: (state) => <OtherEmail state={state} /> },
         { key: "device", parts: ["folders"], draw: (state) => <ThisDevice state={state} /> },
         {
           key: "links",
@@ -343,13 +345,13 @@ function ByKind({ said }: { said: Said }) {
           },
           {
             key: "mail",
-            parts: ["google-mail", "microsoft-mail", "apple-mail"],
+            parts: ["google-mail", "microsoft-mail", "apple-mail", "server-mail"],
             draw: (state) => (
               <ConnectorRow
                 title="Email"
                 foldName="Kind: email"
                 id={CONNECTOR_ANCHORS.mail}
-                brings="Gmail, Outlook and iCloud Mail"
+                brings="Gmail, Outlook, iCloud Mail and others"
                 icon={<MailGlyph />}
                 state={state}
               >
@@ -388,6 +390,13 @@ function ByKind({ said }: { said: Said }) {
                       helpId: "settings-apple-mail",
                       anchor: CONNECTOR_ANCHORS.appleMail,
                       block: <AppleAccountConnection only="mail" />,
+                    },
+                    {
+                      company: "Other",
+                      name: "Another provider",
+                      helpId: "settings-server-mail",
+                      anchor: CONNECTOR_ANCHORS.otherMail,
+                      block: <ServerMailConnection />,
                     },
                   ]}
                 />
@@ -732,6 +741,22 @@ function AppleProvider({ state }: { state: RowState }) {
       <IcsFeedSubscription provider="apple" />
       <Divider />
       <ICloudDriveConnection />
+    </ConnectorRow>
+  );
+}
+
+/** Mail at any other provider, by its server and a password. */
+function OtherEmail({ state }: { state: RowState }) {
+  return (
+    <ConnectorRow
+      title="Other email"
+      id={CONNECTOR_ANCHORS.otherMail}
+      namesAreEnough
+      brings="Yahoo, Fastmail, work, school or your own domain"
+      icon={<MailGlyph />}
+      state={state}
+    >
+      <ServerMailConnection />
     </ConnectorRow>
   );
 }

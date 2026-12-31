@@ -30,6 +30,8 @@ import { WebSource } from "./WebSource";
 
 /** In the small window the box stays in reach, however long the words are. */
 const SMALL = "max-h-[min(13rem,35vh)]";
+/** All the room there is, where the box is the only thing in its window. */
+const FILL = "min-h-0 flex-1";
 
 type Asking = "chat" | "clear" | null;
 
@@ -39,10 +41,12 @@ export function FocusAnswer({
   talk,
   compact,
   texting,
+  fill = false,
 }: {
   talk: TalkState;
   compact: boolean;
   texting: boolean;
+  fill?: boolean;
 }) {
   const { exchanges, running, lookups, words } = talk;
   const [earlier, setEarlier] = useState(false);
@@ -74,11 +78,11 @@ export function FocusAnswer({
   return (
     // One listener for every link in it, each a real link, so Enter works too.
     <div
-      className={`pm-focus-answer text-sm text-ink2 ${texting ? "mb-2" : "mt-3"}`}
+      className={`pm-focus-answer text-sm text-ink2 ${texting ? "mb-2" : "mt-3"} ${fill ? "flex min-h-0 flex-col" : ""}`}
       onClick={onTargetClick}
     >
       {texting ? (
-        <Messages talk={talk} written={written} compact={compact} />
+        <Messages talk={talk} written={written} compact={compact} fill={fill} />
       ) : (
         (running !== null || shown) && (
           <section
@@ -87,7 +91,7 @@ export function FocusAnswer({
             aria-busy={running !== null}
             // A scroller the keyboard can reach.
             tabIndex={compact ? 0 : undefined}
-            className={compact ? `overflow-y-auto ${SMALL}` : undefined}
+            className={compact ? `overflow-y-auto ${fill ? FILL : SMALL}` : undefined}
           >
             <p className="text-ink3 [overflow-wrap:anywhere]">{running ?? shown?.question}</p>
             {running !== null && !written ? (
@@ -256,10 +260,12 @@ function Messages({
   talk: { exchanges, running, words },
   written,
   compact,
+  fill,
 }: {
   talk: TalkState;
   written: string;
   compact: boolean;
+  fill: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // The newest stays in view, but not while somebody is reading further up.
@@ -281,7 +287,7 @@ function Messages({
         const el = e.currentTarget;
         atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
-      className={`pm-slip flex flex-col gap-2 overflow-y-auto ${compact ? SMALL : "max-h-96"}`}
+      className={`pm-slip flex flex-col gap-2 overflow-y-auto ${fill ? FILL : compact ? SMALL : "max-h-96"}`}
     >
       {inOrder.map((e, i) => {
         const since =

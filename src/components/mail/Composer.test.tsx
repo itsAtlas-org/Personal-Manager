@@ -7,7 +7,14 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MailAccount, MailDraft, MailDraftEdit, MailLookOver } from "../../lib/types";
+import { startsFrom } from "../../lib/mailDraft";
+import type {
+  MailAccount,
+  MailDraft,
+  MailDraftEdit,
+  MailLookOver,
+  MailWritten,
+} from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   saveMailDraft: vi.fn(),
@@ -24,6 +31,9 @@ const ipc = vi.hoisted(() => ({
   letMailSend: vi.fn(async () => {}),
   linkGoogleMail: vi.fn(async () => ""),
   linkOutlookMail: vi.fn(async () => ""),
+  helpWriteMail: vi.fn(),
+  stopMailWriting: vi.fn(async () => {}),
+  letAssistantReadMail: vi.fn(async () => {}),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 
@@ -40,6 +50,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   can_file: true,
   can_send: true,
   can_rule: false,
+  assistant: null,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
@@ -201,6 +212,24 @@ describe("sending", () => {
     write("Send from", outlook.source_id);
     await press("Turn on sending");
     expect(ipc.linkOutlookMail).toHaveBeenCalledWith("ann@example.org", true);
+  });
+
+  it("says where PM can't send from yet, and starts a new mail from another account", async () => {
+    const tom = account({
+      source_id: "servermail:tom@pier4.example",
+      provider: "server",
+      owner: "tom@pier4.example",
+      address: "tom@pier4.example",
+      can_send: false,
+      can_rule: false,
+    });
+    const mia = account({ can_send: false });
+    expect(startsFrom([tom, mia], tom.source_id)).toBe(mia);
+    expect(startsFrom([tom], null)).toBe(tom);
+    show(ready, [mia, tom]);
+    write("Send from", tom.source_id);
+    expect(screen.getByText(/can’t send from tom@pier4\.example yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Turn on sending|Check and send/ })).toBeNull();
   });
 });
 
@@ -366,5 +395,174 @@ describe("the people", () => {
     await act(async () => {});
     expect(saved().to).toHaveLength(3);
     expect(ipc.lookAtMailDraft).toHaveBeenCalled();
+  });
+});
+
+describe("help from the assistant", () => {
+  const written = (over: Partial<MailWritten> = {}): MailWritten => ({
+    text: "Hi Tom,\n\nThursday at 15:00 works.\n\nMia",
+    subject: "Thursday",
+    told: [
+      { what: "mails", count: 2, used: true },
+      {
+        what: "day",
+        day: "2026-12-31",
+        events: [{ id: "e1", title: "Dentist", when: "15:30–16:00" }],
+        given: false,
+        used: false,
+      },
+      {
+        what: "person",
+        uid: "u1",
+        name: "Tom Reed",
+        details: ["the mail goes to them", "the user's landlord"],
+        used: false,
+      },
+    ],
+    unsaid: [],
+    missing: null,
+    ...over,
+  });
+  const reads = account({ assistant: true });
+  const reply = draft({ kind: "reply", about: 1, to: [TOM], subject: "Re: The room" });
+  const help = (d = reply, over: { ask?: string; accounts?: MailAccount[]; in?: string } = {}) => (
+    <Composer
+      draft={d}
+      accounts={over.accounts ?? [reads]}
+      helps
+      ask={over.ask}
+      answersIn={over.in}
+      onClose={onClose}
+      onChanged={onChanged}
+    />
+  );
+  const box = () => screen.getByLabelText("Tell the assistant what to write") as HTMLInputElement;
+  const text = () => screen.getByLabelText("Your text") as HTMLTextAreaElement;
+  const tell = async (words: string) => {
+    write("Tell the assistant what to write", words);
+    await act(async () => void fireEvent.keyDown(box(), { key: "Enter" }));
+  };
+
+  beforeEach(() => {
+    ipc.helpWriteMail.mockResolvedValue(written());
+  });
+
+  it("puts its words in the text, says what it looked at, and takes them back", async () => {
+    render(help());
+    write("Your text", "Dear Tom");
+    await tell("tell him Thursday works");
+    // The assistant reads the draft as PM has it, so it is kept first.
+    expect(saved().text).toBe("Dear Tom");
+    expect(ipc.helpWriteMail).toHaveBeenCalledWith(5, "tell him Thursday works");
+    expect(text().value).toContain("Thursday at 15:00 works.");
+    const looked = within(screen.getByRole("list", { name: "What PM looked at" }));
+    expect(looked.getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+      "The 2 mails before it (used)",
+      // The year stands there in another year only.
+      expect.stringMatching(/^Thursday 31-12(-2026)?: 15:30–16:00 Dentist \(only you see this\)$/),
+      "Tom Reed: your landlord (the assistant saw this)",
+    ]);
+    // Never sent, and never to anybody else.
+    expect(ipc.sendMailDraft).not.toHaveBeenCalled();
+    await later(1_000);
+    expect(saved()).toMatchObject({ to: [TOM], text: written().text });
+    await press("Undo");
+    expect(text().value).toBe("Dear Tom");
+    expect(screen.queryByRole("list", { name: "What PM looked at" })).toBeNull();
+  });
+
+  it("changes what is there when asked again", async () => {
+    render(help());
+    await tell("Thursday works");
+    ipc.helpWriteMail.mockResolvedValue(written({ text: "Jeudi me va.", told: [] }));
+    await tell("in French, shorter");
+    expect(saved().text).toBe(written().text);
+    expect(text().value).toBe("Jeudi me va.");
+  });
+
+  it("points at what nobody gave until it is gone from the text", async () => {
+    ipc.helpWriteMail.mockResolvedValue(
+      written({ unsaid: ["at 15:00 works."], missing: "Say which room you mean." }),
+    );
+    render(help());
+    await tell("Thursday works");
+    expect(screen.getByText(/Nobody told the assistant this/)).toBeTruthy();
+    expect(screen.getByText("at 15:00 works.")).toBeTruthy();
+    expect(screen.getByText(/Say which room you mean/)).toBeTruthy();
+    write("Your text", "Thursday works.");
+    expect(screen.queryByText(/Nobody told the assistant this/)).toBeNull();
+    // What the person wrote since would be lost by it.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("holds the text and the way out while it writes, and can be stopped", async () => {
+    let answer: (written: MailWritten | null) => void = () => {};
+    ipc.helpWriteMail.mockReturnValue(new Promise((done) => (answer = done)));
+    render(help());
+    await tell("Thursday works");
+    expect(text().readOnly).toBe(true);
+    const out = screen.getByRole("button", { name: "Check and send" }) as HTMLButtonElement;
+    expect(out.disabled).toBe(true);
+    fireEvent.keyDown(text(), { key: "Enter", ctrlKey: true });
+    await press("Stop");
+    expect(ipc.stopMailWriting).toHaveBeenCalled();
+    await act(async () => answer(null));
+    expect(text().readOnly).toBe(false);
+    expect(text().value).toBe("");
+    expect(box().value).toBe("Thursday works");
+    expect(screen.getByText("Stopped.")).toBeTruthy();
+    expect(ipc.lookAtMailDraft).not.toHaveBeenCalled();
+  });
+
+  it("stops when the mail is closed, and says why it couldn't", async () => {
+    ipc.helpWriteMail.mockRejectedValueOnce("No model is set up.");
+    const view = render(help());
+    await tell("Thursday works");
+    expect(screen.getByText("No model is set up.")).toBeTruthy();
+    ipc.helpWriteMail.mockReturnValue(new Promise(() => {}));
+    await tell("Thursday works");
+    view.unmount();
+    expect(ipc.stopMailWriting).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills in a subject only where there is none", async () => {
+    render(help(draft({ to: [TOM] })));
+    await tell("Thursday works");
+    expect((screen.getByLabelText("Subject") as HTMLInputElement).value).toBe("Thursday");
+  });
+
+  it("asks for each account it would read, and then writes what the Focus box was asked", async () => {
+    const other = account({ source_id: "gmail:b", address: "b@example.org", assistant: null });
+    const view = render(
+      help(reply, { ask: "tell Tom yes", accounts: [account(), other], in: "gmail:b" }),
+    );
+    await later(10);
+    expect(screen.getByText(/read the mail of mia@example.org/)).toBeTruthy();
+    expect(screen.queryByLabelText("Tell the assistant what to write")).toBeNull();
+    await press("Allow");
+    expect(ipc.letAssistantReadMail).toHaveBeenCalledWith("gmail:mia@example.org", true);
+    view.rerender(help(reply, { ask: "tell Tom yes", accounts: [reads, other], in: "gmail:b" }));
+    await later(10);
+    expect(screen.getByText(/read the mail of b@example.org/)).toBeTruthy();
+    expect(ipc.helpWriteMail).not.toHaveBeenCalled();
+    view.rerender(
+      help(reply, {
+        ask: "tell Tom yes",
+        accounts: [reads, { ...other, assistant: true }],
+        in: "gmail:b",
+      }),
+    );
+    await later(10);
+    expect(ipc.helpWriteMail).toHaveBeenCalledTimes(1);
+    expect(ipc.helpWriteMail).toHaveBeenCalledWith(5, "tell Tom yes");
+  });
+
+  it("isn't there after a no, nor with the assistant off", () => {
+    const view = render(help(reply, { accounts: [account({ assistant: false })] }));
+    expect(screen.queryByText(/May the assistant/)).toBeNull();
+    expect(screen.queryByLabelText("Tell the assistant what to write")).toBeNull();
+    view.unmount();
+    show(reply, [reads]);
+    expect(screen.queryByLabelText("Tell the assistant what to write")).toBeNull();
   });
 });

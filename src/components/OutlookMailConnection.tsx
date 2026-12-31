@@ -24,6 +24,7 @@ import {
   type AccountPart,
 } from "./connectors/ServiceParts";
 import { Button, Callout, ConfirmDialog } from "./ui";
+import { AssistantReads } from "./mail/AssistantLeave";
 import { StopSending } from "./mail/StopSending";
 
 const LINK = "text-accent-text underline hover:brightness-110";
@@ -123,6 +124,7 @@ export function OutlookMailConnection({
               )}
               <MailSync account={a} disabled={busy !== null} />
               <StopSending account={a} />
+              <AssistantReads account={a} />
               <Button
                 variant="tertiary"
                 size="sm"

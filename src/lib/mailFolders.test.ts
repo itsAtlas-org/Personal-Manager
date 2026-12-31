@@ -22,6 +22,7 @@ const account = (
   can_file: true,
   can_send: false,
   can_rule: false,
+  assistant: null,
   live: { reading: false, more: false, offline: false, error: null },
 });
 const drawn = (a: MailAccount, hidden: string[] = []) => {

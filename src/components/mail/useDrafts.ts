@@ -4,15 +4,18 @@
 // The mails being written: which there are, which one is open, and starting another.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { mailDrafts, onMailChanged, startMailDraft } from "../../lib/ipc";
+import { mailDrafts, onMailChanged, saveMailDraft, startMailDraft } from "../../lib/ipc";
+import { editOf } from "../../lib/mailDraft";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
-import type { MailDraft, MailDraftKind } from "../../lib/types";
+import type { MailDraft, MailDraftKind, MailParty } from "../../lib/types";
 
 export function useDrafts() {
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   const [open, setOpen] = useState<MailDraft | null>(null);
   const [starting, setStarting] = useState<MailDraftKind | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the assistant is to write in one that was just begun. */
+  const [toWrite, setToWrite] = useState<{ id: number; words: string } | null>(null);
   const asked = useRef(0);
 
   const reload = useCallback(async () => {
@@ -33,21 +36,38 @@ export function useDrafts() {
     open,
     starting,
     error,
+    toWrite,
     reload,
     show: (d: MailDraft | null) => {
       asked.current++;
       setStarting(null);
       setError(null);
+      setToWrite(null);
       setOpen(d);
     },
-    start: async (o: { kind: MailDraftKind; sourceId?: string; about?: number }) => {
+    /** `words`: what the assistant is to write in it. */
+    start: async ({
+      to,
+      words,
+      ...o
+    }: {
+      kind: MailDraftKind;
+      sourceId?: string;
+      about?: number;
+      to?: MailParty[];
+      words?: string;
+    }) => {
       const n = ++asked.current;
       setStarting(o.kind);
       setError(null);
       try {
-        const draft = await startMailDraft(o);
+        let draft = await startMailDraft(o);
+        if (to?.length) draft = await saveMailDraft(draft.id, { ...editOf(draft), to });
         // Another mail was opened meanwhile: this one waits in the list.
-        if (n === asked.current) setOpen(draft);
+        if (n === asked.current) {
+          setToWrite(words === undefined ? null : { id: draft.id, words });
+          setOpen(draft);
+        }
         void reload();
       } catch (e) {
         if (n === asked.current) setError(String(e));

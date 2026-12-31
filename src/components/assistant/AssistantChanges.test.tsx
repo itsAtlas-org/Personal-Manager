@@ -13,6 +13,7 @@ import type {
   AssistantLog as Log,
   AssistantOutcome,
   AssistantSwitches,
+  CalendarEvent,
 } from "../../lib/types";
 
 const waiting = vi.fn<() => Promise<AssistantEntry[]>>();
@@ -285,6 +286,52 @@ describe("AssistantLog", () => {
     expect(screen.getByText(/From the app “Example App”/)).toBeTruthy();
     press(/^Undo:/);
     expect(await screen.findByText(/Tasks that belong to it/)).toBeTruthy();
+  });
+
+  it("lists an event, and hands its undo to the Calendar instead of doing it", async () => {
+    const event = { id: "c:e1", summary: "Dentist" } as CalendarEvent;
+    const was = { start: "2030-12-31T15:30:00", end: "2030-12-31T16:30:00", all_day: false };
+    const to = { start: "2031-01-01T11:00:00", end: "2031-01-01T12:00:00", all_day: false };
+    const focus = {
+      state: "applied" as const,
+      origin: { from: "focus" as const, conversation: null, message: null },
+      fields: [],
+    };
+    const moved = entry(8, {
+      ...focus,
+      change: { kind: "move_event", event: "c:e1", from: was, to, scope: "following" },
+      about: "Dentist",
+      said: "move the dentist to friday at 11",
+    });
+    const day = { start: "2027-01-02", end: "2027-01-03", all_day: true };
+    const added = entry(9, {
+      ...focus,
+      change: { kind: "add_event", uid: "u2", calendar: "c", at: day },
+      about: "Lunch",
+    });
+    log.mockResolvedValue({ entries: [added, moved], standing: 2 });
+    const onCalendar = vi.fn();
+    render(<AssistantLog onCalendar={onCalendar} />);
+    const row = (await screen.findByText("Moved the event")).closest("li")!;
+    expect(row.textContent).toMatch(/When: 31-12-2030 .*3:30.* → 01-01-2031 .*11:00/);
+    expect(row.textContent).toMatch(/Which: this one and those after it/);
+    expect(row.textContent).toMatch(/You asked: “move the dentist to friday at 11”/);
+    expect(screen.getByText("Added the event")).toBeTruthy();
+    // It goes back alone, so it can't be ticked with others.
+    for (const box of screen.getAllByRole("checkbox", { hidden: true })) {
+      expect(box.hasAttribute("disabled")).toBe(true);
+    }
+
+    undo.mockResolvedValueOnce([{ result: "in_calendar", id: 8, event, back: was }]);
+    press("Undo in the Calendar: Moved the event Dentist");
+    await waitFor(() =>
+      expect(onCalendar).toHaveBeenLastCalledWith({ kind: "back", event, to: was, log: 8 }),
+    );
+    undoLast.mockResolvedValueOnce([{ result: "in_calendar", id: 9, event, back: null }]);
+    press("Undo last");
+    await waitFor(() =>
+      expect(onCalendar).toHaveBeenLastCalledWith({ kind: "remove", event, log: 9 }),
+    );
   });
 
   it("undoes the ticked ones, and not one that was undone already", async () => {

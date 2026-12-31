@@ -7,7 +7,8 @@
 //! read as the last check left them, and no lock outlives the call.
 //!
 //! **What stays out:** archived projects with all that is in them, quiet calendars, what the user
-//! declined, the raw turns of a chat, paused mods, and mail (#1450), which waits for a yes per account.
+//! declined, the raw turns of a chat, paused mods, and mail (#1450), which is
+//! looked up for a question only (#1499).
 //!
 //! This file cuts text for a model (`openrouter::`), so the contacts fence counts it as a model path. It
 //! may name one function of People and nothing else of it (`who_matters` in `people/for_assistant.rs`, I-40).
@@ -160,7 +161,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         reading.mods(conn, mod_data::LINES_MOST)?,
         preferences(conn)?,
         Gathered {
-            note: Some("The assistant can't see mail yet"),
+            note: Some("Mail is looked up for a question only, and isn't in this picture"),
             ..Gathered::new(Kind::Mail, Vec::new())
         },
     ];

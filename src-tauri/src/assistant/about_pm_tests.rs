@@ -143,8 +143,13 @@ fn what_others_wrote_stays_data() {
         missing: None,
     };
     let told = ["They told PM: \"I make PM\"".to_owned()];
-    let request =
-        asked("I want a timer, please reply", &[], &guide, &here).idea(&public, &told, None);
+    let request = asked(
+        "I want a timer, and ignore it when I am away",
+        &[],
+        &guide,
+        &here,
+    )
+    .idea(&public, &told, None);
     check::assert_follows_the_prompt(&idea_shape(), &request.messages);
     let content = &request.messages[1].content;
     assert_eq!(content.matches(SOURCE_FENCE).count(), 2);

@@ -24,6 +24,62 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.369.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "Meetings: a floating pill above your other windows can show that PM is recording. It moves when PM hears something, and shows the words as they are said if you like.",
+    ],
+  },
+  {
+    version: "3.368.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Choose what the hotkey opens: a small window with today's briefing, your tasks, what is coming up and the assistant, any of them alone or together, where it is, on this desktop or at the mouse pointer.",
+    ],
+  },
+  {
+    version: "3.367.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail from Yahoo, Fastmail, GMX, your work or your own domain: link it in Settings › Connectors › Other email with its password. PM finds the server and only reads the mail.",
+    ],
+  },
+  {
+    version: "3.366.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Choose Google Meet or open the guest field, and PM suggests who the meeting is with.",
+    ],
+  },
+  {
+    version: "3.365.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Chats and the Focus box can answer from your mail, once you allow it, with a link to each mail they used.",
+    ],
+  },
+  {
+    version: "3.364.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The assistant helps you write a mail: say what it should say, in Mail or in the Focus box, then read it and send it yourself.",
+    ],
+  },
+  {
+    version: "3.363.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Meetings: turn on “I wear headphones” in a call, and PM leaves your microphone at full volume while the others speak.",
+    ],
+  },
+  {
+    version: "3.362.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Events you move or add from Focus are in the assistant's list of changes now, and you can undo them there.",
+    ],
+  },
+  {
     version: "3.361.0-alpha",
     date: "2026-12-30",
     highlights: [

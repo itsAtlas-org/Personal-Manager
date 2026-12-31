@@ -13,6 +13,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { EventAsk } from "../../lib/calendarAsk";
 import type {
   Calendar,
   CalendarAccount,
@@ -66,6 +67,8 @@ const ipc = vi.hoisted(() => ({
   settleSeriesSplit: vi.fn(),
   updateCalendarEvent: vi.fn(),
   rescheduleCalendarEvent: vi.fn(),
+  noteEventChange: vi.fn(),
+  setEventUndone: vi.fn(),
   respondToCalendarEvent: vi.fn(),
   getSeriesSummary: vi.fn(),
   eventFlags: vi.fn(),
@@ -81,6 +84,7 @@ const ipc = vi.hoisted(() => ({
   answerMeeting: vi.fn(),
   searchPeople: vi.fn(),
   peopleGuestMatches: vi.fn(),
+  expectedGuests: vi.fn(),
   getPerson: vi.fn(),
   openUrl: vi.fn(),
   requestCalendarAccess: vi.fn(),
@@ -370,6 +374,7 @@ beforeEach(() => {
   ipc.onEventProjectsChanged.mockResolvedValue(() => {});
   ipc.owedMeetings.mockResolvedValue([]);
   ipc.peopleGuestMatches.mockResolvedValue([]);
+  ipc.expectedGuests.mockResolvedValue([]);
   // The Repeat row in quick create and the full editor: no ready-made rules, so just its own rows.
   ipc.recurrencePresets.mockResolvedValue([]);
   tasks = [];
@@ -4493,9 +4498,13 @@ describe("Add an event, asked for from the palette", () => {
 
 describe("An event the Focus box asks for (#1447)", () => {
   const at = { day: today, start: "10:00", end: null };
+  const said = "move standup to ten";
   const movable = row({ can_retime: true });
+  const asks = (ask: EventAsk) => ({ asked: { ask, nonce: 1 } });
   beforeEach(() => {
     rows = [movable];
+    ipc.noteEventChange.mockReset().mockResolvedValue(5);
+    ipc.setEventUndone.mockReset().mockResolvedValue(undefined);
   });
   const mount = async (props: object) => {
     const { CalendarView } = await import("./CalendarView");
@@ -4507,7 +4516,7 @@ describe("An event the Focus box asks for (#1447)", () => {
   it("moves it as a drop would, once, from the row the Calendar holds", async () => {
     ipc.rescheduleCalendarEvent.mockResolvedValue(saved);
     const taken = vi.fn();
-    await mount({ move: { event: movable, at, nonce: 1 }, onMoveTaken: taken });
+    await mount({ ...asks({ kind: "move", event: movable, at, said }), onAskedTaken: taken });
     await waitFor(() => expect(ipc.rescheduleCalendarEvent).toHaveBeenCalledTimes(1));
     expect(ipc.rescheduleCalendarEvent.mock.calls[0][0]).toMatchObject({
       event_id: "e1",
@@ -4515,22 +4524,54 @@ describe("An event the Focus box asks for (#1447)", () => {
       to: { kind: "timed", start_date: today, start_time: "10:00", end_time: "10:30" },
     });
     expect(taken).toHaveBeenCalledTimes(1);
+    // And the assistant's list hears of it, with the line that asked.
+    expect(ipc.noteEventChange).toHaveBeenCalledTimes(1);
+    expect(ipc.noteEventChange.mock.calls[0]).toMatchObject([
+      said,
+      movable.summary,
+      { kind: "move_event", event: "e1", from: { start: movable.start }, scope: null },
+    ]);
+  });
+
+  it("puts it back where the assistant's list says it was, and tells the list", async () => {
+    ipc.rescheduleCalendarEvent.mockResolvedValue(saved);
+    const to = { start: `${today}T08:00:00`, end: `${today}T08:45:00`, all_day: false };
+    await mount(asks({ kind: "back", event: movable, to, log: 5 }));
+    await waitFor(() => expect(ipc.setEventUndone).toHaveBeenCalledWith(5, true));
+    expect(ipc.rescheduleCalendarEvent.mock.calls[0][0]).toMatchObject({
+      to: { kind: "timed", start_date: today, start_time: "08:00", end_time: "08:45" },
+    });
+    expect(ipc.noteEventChange).not.toHaveBeenCalled();
+  });
+
+  it("asks before it deletes a new one from the list, and deletes none it may not", async () => {
+    await mount(asks({ kind: "remove", event: movable, log: 5 }));
+    await screen.findByRole("dialog");
+    expect(ipc.deleteCalendarEvent).not.toHaveBeenCalled();
+    cleanup();
+    rows = [row({ edit_block: "not_google" })];
+    await mount(asks({ kind: "remove", event: rows[0], log: 5 }));
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ipc.setEventUndone).not.toHaveBeenCalled();
   });
 
   it("asks which ones first when the event repeats", async () => {
     rows = [row({ can_retime: true, recurring: true, series_id: "s1" })];
     ipc.seriesChoices.mockReturnValue(new Promise(() => {}));
-    await mount({ move: { event: rows[0], at, nonce: 1 } });
+    await mount({ ...asks({ kind: "move", event: rows[0], at, said }) });
     await screen.findByRole("dialog");
     expect(ipc.rescheduleCalendarEvent).not.toHaveBeenCalled();
   });
 
   it("moves nothing where the event has another time by now, or may not be moved", async () => {
-    await mount({ move: { event: { ...movable, start: `${today}T06:00:00` }, at, nonce: 1 } });
+    await mount({
+      ...asks({ kind: "move", event: { ...movable, start: `${today}T06:00:00` }, at, said }),
+    });
     expect(await screen.findByText(/has another time by now/)).toBeTruthy();
     cleanup();
     rows = [row({ can_retime: false, edit_block: "not_google" })];
-    await mount({ move: { event: rows[0], at, nonce: 2 } });
+    await mount({ ...asks({ kind: "move", event: rows[0], at, said }) });
     await act(async () => {});
     expect(ipc.rescheduleCalendarEvent).not.toHaveBeenCalled();
   });

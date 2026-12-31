@@ -39,6 +39,7 @@ pub mod address_format;
 pub mod card;
 pub mod deletes;
 pub mod dupes;
+pub mod expected;
 pub mod export;
 pub mod fold;
 pub mod for_assistant;
@@ -67,6 +68,8 @@ pub mod zone_hint;
 
 #[cfg(test)]
 mod address_format_tests;
+#[cfg(test)]
+mod expected_tests;
 #[cfg(test)]
 mod guest_matches_tests;
 #[cfg(test)]

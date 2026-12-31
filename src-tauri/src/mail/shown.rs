@@ -120,7 +120,7 @@ pub async fn shown(app: &AppHandle, at: &AtServer) -> Answer<Option<Arc<Shown>>>
         (Provider::Gmail, Some(id)) => of_gmail(&mut super::gmail_client(&account), id).await?,
         (Provider::Outlook, Some(id)) => of_outlook(&super::outlook_client(&account), id).await?,
         (Provider::Gmail | Provider::Outlook, None) => return Err(MailError::Gone),
-        (Provider::Icloud, _) => {
+        (Provider::Icloud | Provider::Server, _) => {
             let mut client = super::signed_in(&account).await?;
             let got = of_icloud(&mut client, at).await?;
             client.logout().await;

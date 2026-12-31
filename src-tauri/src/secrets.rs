@@ -1018,6 +1018,11 @@ pub const MICROSOFT_TOKEN_MAIL_PREFIX: &str = "microsoft_oauth_token_mail::";
 // delete the password at Apple.
 pub const ICLOUD_APP_PASSWORD_PREFIX: &str = "icloud_app_password::";
 
+/// The password of a mailbox on a server the person named (`<prefix><address, lowercased>`):
+/// `{"v":1,"server":{…},"password":"…"}`. The server's name is in it because the password may go to that
+/// one alone (INVARIANTS.md I-49). As one-way a door as the others.
+pub const MAIL_SERVER_PASSWORD_PREFIX: &str = "mail_server_password::";
+
 /// The per-account keychain token key (`<prefix><email>`) for a token-bearing
 /// `connector_sources` (provider, service) pair — the single owner of the mapping, which the
 /// connectors' `account_token_key` helpers and the wipe's key reconstruction all delegate to so
@@ -1036,6 +1041,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("microsoft", "contacts") => MICROSOFT_TOKEN_CONTACTS_PREFIX,
         ("microsoft", "mail") => MICROSOFT_TOKEN_MAIL_PREFIX,
         ("icloud", "calendar" | "contacts" | "mail") => ICLOUD_APP_PASSWORD_PREFIX,
+        ("mail_server", "mail") => MAIL_SERVER_PASSWORD_PREFIX,
         _ => return None,
     };
     Some(format!("{prefix}{email}"))
@@ -1053,6 +1059,20 @@ pub fn set_icloud_secret_for(key: &str, value: &str) -> Result<()> {
 
 /// Forget an Apple app-specific password (unlink). Absent is success, so unlinking is idempotent.
 pub fn clear_icloud_secret_for(key: &str) -> Result<()> {
+    delete(key)
+}
+
+/// Read the blob with a named mail server's password by its keychain key.
+pub fn get_mail_server_secret_for(key: &str) -> Result<Option<Secret>> {
+    Ok(get(key)?.map(Secret::from))
+}
+
+pub fn set_mail_server_secret_for(key: &str, value: &str) -> Result<()> {
+    set(key, value)
+}
+
+/// Forget it (the account is taken out of PM). Absent is success.
+pub fn clear_mail_server_secret_for(key: &str) -> Result<()> {
     delete(key)
 }
 
@@ -1451,6 +1471,10 @@ mod tests {
         assert_eq!(
             token_key_for("microsoft", "mail", "mia@example.org").unwrap(),
             "microsoft_oauth_token_mail::mia@example.org"
+        );
+        assert_eq!(
+            token_key_for("mail_server", "mail", "mia@example.org").unwrap(),
+            "mail_server_password::mia@example.org"
         );
     }
 

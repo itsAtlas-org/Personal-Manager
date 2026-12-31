@@ -54,6 +54,8 @@ interface Opts {
   me?: string | null;
   organizer?: string | null;
   fromPeople?: (query: string) => Promise<GuestSuggestion[]>;
+  expected?: GuestSuggestion[];
+  onAsk?: () => void;
 }
 
 function setUp({
@@ -64,6 +66,8 @@ function setUp({
   me = "me@x.org",
   organizer = "me@x.org",
   fromPeople,
+  expected,
+  onAsk,
 }: Opts = {}) {
   const onChange = vi.fn<(g: GuestDraft[]) => void>();
   const onPerms = vi.fn<(p: GuestPerms) => void>();
@@ -83,6 +87,8 @@ function setUp({
         perms={p}
         suggestions={SUGGESTED}
         fromPeople={fromPeople}
+        expected={expected}
+        onAsk={onAsk}
         me={me}
         organizer={organizer}
         disabled={disabled}
@@ -706,5 +712,51 @@ describe("GuestField, the list", () => {
     type("an");
     expect(options()).toHaveLength(0);
     expect(screen.queryByText(/didn't send this event's whole guest list/)).toBeNull();
+  });
+});
+
+describe("GuestField, before anything is typed", () => {
+  const EXPECTED: GuestSuggestion[] = [
+    { email: "sam@example.org", name: "Sam Okafor", count: 0, detail: "At “Design review” before" },
+    { email: "noor@example.org", name: null, count: 0, detail: "You meet often" },
+  ];
+
+  it("offers the people expected as the box is opened, with why, and highlights nobody", () => {
+    const onAsk = vi.fn();
+    const { box, onChange } = setUp({ expected: EXPECTED, onAsk });
+    expect(options()).toHaveLength(0);
+    act(() => box.focus());
+    expect(onAsk).toHaveBeenCalled();
+    expect(options().map((o) => o.textContent)).toEqual([
+      "Sam Okaforsam@example.org · At “Design review” before",
+      "noor@example.orgYou meet often",
+    ]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onChange, "Enter picks nobody by itself").not.toHaveBeenCalled();
+    act(() => box.blur());
+    expect(onChange, "nor does leaving").not.toHaveBeenCalled();
+    expect(options()).toHaveLength(0);
+  });
+
+  it("adds one by the arrow keys or a press, and stays open for the next", () => {
+    const { box, emails } = setUp({ guests: [ME], expected: EXPECTED });
+    act(() => box.focus());
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(emails()).toEqual(["me@x.org", "sam@example.org"]);
+    expect(options().length).toBeGreaterThan(0);
+    fireEvent.mouseDown(options()[1]);
+    expect(emails()).toEqual(["me@x.org", "sam@example.org", "noor@example.org"]);
+  });
+
+  it("Escape closes them, a press opens them again, and typing finds others", () => {
+    const { box, type } = setUp({ expected: EXPECTED });
+    act(() => box.focus());
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(options()).toHaveLength(0);
+    fireEvent.click(box);
+    expect(options()).toHaveLength(2);
+    type("andy");
+    expect(options().map((o) => o.textContent)).toEqual(["Andyandy@x.org"]);
   });
 });

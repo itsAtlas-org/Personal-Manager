@@ -94,12 +94,12 @@ describe("a chat that needs something of PM", () => {
     // One bubble of it, not two.
     expect(hook.result.current.messages).toHaveLength(1);
     await act(async () => {
-      sends[1].event({ type: "looked_in", parts: ["Calendar"] });
+      sends[1].event({ type: "looked_in", parts: ["Calendar"], mails: [] });
       sends[1].event(done);
       sends[1].end();
     });
     expect(ended()).toBe(true);
-    expect(hook.result.current.lookedIn[42]).toEqual(["Calendar"]);
+    expect(hook.result.current.lookedIn[42]).toEqual({ parts: ["Calendar"], mails: [] });
   });
 
   it("keeps an answer for every chat as the rule, and what was left out of a yes here", async () => {

@@ -214,6 +214,17 @@ describe("FocusUpcoming: tasks, milestones and mods' dates", () => {
     expect(onOpenMod).toHaveBeenCalledTimes(2);
   });
 
+  it("hands an event and a task on where they open somewhere else", () => {
+    const onOpenElsewhere = vi.fn();
+    const listEvents: AgendaEvent[] = [{ ...row({}), ended: false, declined: false }];
+    const props = { listEvents, calendars: CALENDARS, overlays, onOpenElsewhere };
+    render(<FocusUpcoming {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Call the plumber/ }));
+    expect(onOpenElsewhere.mock.calls).toEqual([[{ event: "e1" }], [{ task: 1 }]]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("shows ten rows, and the rest when asked", () => {
     const many = Array.from({ length: 13 }, (_, i) =>
       task(i + 1, `Job ${i + 1}`, { do_start: inDays(i) }),
