@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.385.0-alpha",
+    date: "2026-12-31",
+    highlights: [
+      "The day plan, the briefing and chat titles are written in the language you use PM in.",
+    ],
+  },
+  {
     version: "3.384.0-alpha",
     date: "2026-12-31",
     highlights: [

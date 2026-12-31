@@ -556,18 +556,23 @@ fn build_messages(
         ));
     }
 
-    vec![
+    let language = crate::app_language::current();
+    language.asked_for(vec![
         ChatMessage {
             role: "system".into(),
             content: system,
         },
         openrouter::background_user_message(
             &user,
-            "Reply with only the JSON object {\"proposals\": [{\"index\": number, \"project\": \
-             string, \"tags\": string[], \"importance\": \"high\"|\"medium\"|\"low\"|null, \
-             \"reasoning\": string}]}, one entry per document.",
+            &language.reason_within(
+                "Reply with only the JSON object {\"proposals\": [{\"index\": number, \
+                 \"project\": string, \"tags\": string[], \"importance\": \
+                 \"high\"|\"medium\"|\"low\"|null, \"reasoning\": string}]}, one entry per \
+                 document.",
+                "reasoning",
+            ),
         ),
-    ]
+    ])
 }
 
 /// The reply [`build_messages`] asks for. The index is any whole number: which ones count is

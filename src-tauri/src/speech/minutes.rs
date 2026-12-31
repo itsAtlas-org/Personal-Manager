@@ -208,7 +208,8 @@ pub fn ask_for_summary(text: &str) -> Vec<ChatMessage> {
         &format!("The meeting:\n\n{text}"),
         "Reply in Markdown: two to four sentences on what it was about, then a list under \"**Decided**\" and \
          a list of tasks under \"**To do**\", with who and by when if it was said. Leave out a list that would \
-         be empty. Write no headings and nothing else.",
+         be empty. Write no headings and nothing else. The two names of the lists are in the language of the \
+         meeting too.",
     )
 }
 

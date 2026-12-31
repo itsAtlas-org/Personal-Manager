@@ -25,6 +25,7 @@ use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::mod_data;
 use super::work_log;
+use crate::app_language::{self, AppLanguage};
 use crate::briefing::{self, SnapshotFacts};
 use crate::calendar::{self, CalendarEvent};
 use crate::clock;
@@ -103,7 +104,7 @@ pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
     Ok(read(conn, ask)?.parts(ask.mode, ask.room))
 }
 
-/// A short word for the facts as they stand and for the `models` that would read them: the same word, and
+/// A short word for the facts as they stand, for the `models` that would read them and for PM's language: the same word, and
 /// there is nothing new to say. The facts are read as of the start of the day and with nothing marked as
 /// new, so that neither the hour nor the last look makes a difference.
 pub fn fingerprint(conn: &Connection, ask: &Ask, models: &[String]) -> Result<String> {
@@ -120,6 +121,11 @@ pub fn fingerprint(conn: &Connection, ask: &Ask, models: &[String]) -> Result<St
     for model in models {
         hash.update(model);
         hash.update([0]);
+    }
+    // A plan written in the language PM had before is no plan for the one it has now.
+    match app_language::current() {
+        AppLanguage::English => {}
+        other => hash.update(other.code()),
     }
     for section in read(conn, &standing)?.sections {
         for item in section.items {

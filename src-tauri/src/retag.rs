@@ -190,8 +190,11 @@ pub fn vocabulary_messages(titles: &[&str], max: usize) -> Vec<ChatMessage> {
         },
         background_user_message(
             &user,
-            "Reply with only the JSON object {\"tags\": string[]}: short lowercase tags that each \
-             fit several of these titles.",
+            &format!(
+                "Reply with only the JSON object {{\"tags\": string[]}}: short lowercase \
+                 tags{} that each fit several of these titles.",
+                crate::app_language::current().in_it(),
+            ),
         ),
     ]
 }
