@@ -108,6 +108,10 @@
 [data-mod-icon="atlas.quotes"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M6.250 3.500C3.500 4.250 2 6 2 9v3.500h4.500V8.250H2M13.750 3.500C11 4.250 9.500 6 9.500 9v3.500H14V8.250H9.500'/%3E%3C/svg%3E");
 }
+.pm-side [data-nav-id="mod:atlas.travel"],
+[data-mod-icon="atlas.travel"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2 5h12v8.500H2zM5.500 5V2.500h5V5M5 5v8.500M11 5v8.500'/%3E%3C/svg%3E");
+}
 [data-mod-icon="atlas.voice"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.750a2 2 0 0 1 2 2V7.500a2 2 0 0 1-4 0V3.750a2 2 0 0 1 2-2zM3.250 7.500a4.750 4.750 0 0 0 9.500 0M8 12.250v2.250'/%3E%3C/svg%3E");
 }

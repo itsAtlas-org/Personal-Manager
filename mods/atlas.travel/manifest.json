@@ -1,0 +1,47 @@
+{
+  "id": "atlas.travel",
+  "name": "Travel",
+  "description": "Your trips with their flights, places and booking references, on PM's Calendar, and where you have been each year.",
+  "version": "1.0.0",
+  "apiVersion": { "min": "1.6", "target": "1.6" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    {
+      "id": "storage",
+      "why": "Keeps your trips in your vault, and puts their dates on PM's Calendar."
+    },
+    { "id": "ui.tab", "why": "Shows your trips in a tab of their own." }
+  ],
+  "contributions": {
+    "nav.tab": { "label": "Travel" },
+    "calendar.overlay": { "label": "Travel" },
+    "help": [
+      {
+        "id": "travel-trips",
+        "title": "Your trips",
+        "body": "A trip has its days, the places you stay in, and its flights, trains, coaches, ferries and drives, each with a booking reference if you like. Type them in, for a trip to come or one from years ago.\nAdd a flight or journey, at the top, finds the trip it belongs to by its day. If there is none, it begins one, and the flight back joins it.\nAirports are found by town, name or three letters. They come with the mod, so nothing is looked up on the internet. A place Travel doesn't know is fine too: say which country it is in.\nThe journeys and the first and last day of each trip are on PM's Calendar. To hide them, untick Travel in the Calendar's list.\nYour trips stay in your vault and travel with a backup. PM's assistant can read them."
+      },
+      {
+        "id": "travel-been",
+        "title": "Where you've been",
+        "body": "Choose a year, or all of them. Only what has begun counts, so a trip you have booked isn't in it yet.\nCountries leaves out the one you live in, which you can change under the map. Places with a country code of their own, such as Hong Kong or Puerto Rico, count by themselves. The places you wrote down for a trip say where you were; without any, Travel takes where your journeys ended, but not where you only changed.\nA night away belongs to the day it begins on. Flown is the shortest way between the airports, so the real flights were a little longer.\nThe map comes with the mod and shows no more than the list under it. The countries are from Natural Earth (https://www.naturalearthdata.com) and the airports from OurAirports (https://ourairports.com), both in the public domain."
+      }
+    ]
+  },
+  "data": {
+    "keys": [
+      { "key": "trips", "class": "content" },
+      { "key": "settings", "class": "content" }
+    ]
+  },
+  "entry": { "page": "app/index.html" },
+  "answersSuspend": true,
+  "engines": { "frame": true }
+}
