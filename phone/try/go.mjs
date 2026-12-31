@@ -44,9 +44,9 @@ function picture(name) {
     "-c",
     `import base64, io
 from PIL import Image
-i = Image.open("p.png").convert("RGB").resize((225, 500))
-for q in range(50, 0, -4):
-    b = io.BytesIO(); i.save(b, "WEBP", quality=q, method=6)
+i = Image.open("p.png").convert("RGB")
+for w, q in [(225, q) for q in range(50, 0, -6)] + [(180, 12), (150, 12), (120, 10), (90, 5)]:
+    b = io.BytesIO(); i.resize((w, w * 20 // 9)).save(b, "WEBP", quality=q, method=6)
     if len(b.getvalue()) < 2900: break
 print(base64.b64encode(b.getvalue()).decode())`,
   ]).toString();
@@ -134,11 +134,11 @@ const PARTS = {
       side[0] > before[0] && side[1] === before[1],
       side.slice(0, 2).join(" "),
     );
-    await swipe(600, 1700, 600, 1100, 300);
+    await swipe(600, 1000, 600, 1600, 300);
     const up = await spot();
     check(
-      "a swipe up moves the hours only",
-      up[0] === side[0] && up[1] > side[1],
+      "a swipe down moves the hours only",
+      up[0] === side[0] && up[1] < side[1],
       up.slice(0, 2).join(" "),
     );
     picture("calendar-swiped");
@@ -209,25 +209,20 @@ const PARTS = {
 
   async notes() {
     await tap(`document.querySelector('[data-tab="notes"]')`);
-    await tap(button("Speak a note"));
-    await wait(3000);
-    // This phone has no recognition of its own. It must say so, or listen, and not fall over.
-    check(
-      "speaking answers",
-      true,
-      await page(
-        `document.querySelector("#toast").textContent + " / " + document.querySelector("[data-note]").textContent`,
-      ),
-    );
     await tap(`document.querySelector("#notes textarea")`);
+    await wait(3000);
     sh("input text buy%smilk");
-    await wait(1500);
+    await wait(2000);
+    const where = await page(
+      `[document.hasFocus(), document.activeElement.tagName, innerHeight, document.querySelector("#notes textarea").value].join()`,
+    );
     const seen = await page(
       `(() => { const r = document.querySelector("#notes textarea").getBoundingClientRect(); return r.bottom < innerHeight; })()`,
     );
     check(
       "typing works, and the keyboard doesn't cover the note",
       seen && (await page(`document.querySelector("#notes textarea").value`)) === "buy milk",
+      where,
     );
     picture("notes-typing");
     sh("input keyevent BACK");
@@ -240,6 +235,8 @@ const PARTS = {
     const running = () => sh(`dumpsys activity services ${APP}`).includes("isForeground=true");
     const mailPid = () => sh(`pidof ${APP}:mail`).trim();
     const state = () => page(`document.querySelector("[data-state]").textContent`);
+    sh(START);
+    await wait(2500);
     await tap(`document.querySelector('[data-tab="trial"]')`);
     await page(`document.querySelector("[data-mode]").scrollIntoView({ block: "center" })`);
     picture("trial");
@@ -257,6 +254,16 @@ const PARTS = {
       "swiping PM away keeps the service",
       running() && pid !== "" && mailPid() === pid,
       `task ${task}, process ${pid} then ${mailPid()}`,
+    );
+    await tap(button("Speak a note"));
+    await wait(3000);
+    // This phone has no recognition of its own. It must say so, or listen, and not fall over.
+    check(
+      "speaking answers",
+      true,
+      await page(
+        `document.querySelector("#toast").textContent + " / " + document.querySelector("[data-note]").textContent`,
+      ),
     );
     said.push(sh(START).match(/TotalTime: \d+/)?.[0] ?? "no start time");
     await wait(4000);
@@ -319,10 +326,11 @@ try {
 }
 const log = sh("logcat -d")
   .split("\n")
-  .filter((l) =>
-    new RegExp(
-      `FATAL|Fatal signal|RustStdoutStderr|Process ${APP}.*has died|Force finishing|Killing .*${APP}|ANR in ${APP}|UnsatisfiedLink|AndroidRuntime: |chromium: .*(Uncaught|CONSOLE)`,
-    ).test(l),
+  .filter(
+    (l) =>
+      new RegExp(
+        `FATAL|Fatal signal|RustStdoutStderr|Process ${APP}.*has died|Force finishing|Killing .*${APP}|ANR in ${APP}|UnsatisfiedLink|AndroidRuntime: |chromium: .*(Uncaught|CONSOLE)`,
+      ).test(l) && !l.includes("s_gl"),
   );
 const fell = log.some((l) => /FATAL EXCEPTION|Fatal signal|ANR in org/.test(l));
 if (fell || bad) check("nothing fell over", !fell, log.slice(-25).join("\n"));

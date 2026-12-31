@@ -20,6 +20,7 @@ const WRONG = {
   7: "PM heard you, but couldn't make out words.",
   8: "The phone's recognition is busy. Try again in a moment.",
   9: "PM may not use the microphone.",
+  11: "The phone's recognition stopped by itself. Try once more.",
   12: "The phone doesn't know this language.",
   13: "The phone still has to fetch this language. Try again in a few minutes, on Wi-Fi.",
 };
