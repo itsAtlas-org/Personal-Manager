@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.404.0-alpha",
+    date: "2026-12-31",
+    highlights: ["Skylight's sky no longer shows bands in dark mode."],
+  },
+  {
     version: "3.403.0-alpha",
     date: "2026-12-31",
     highlights: [
