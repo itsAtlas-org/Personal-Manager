@@ -6,7 +6,8 @@
 //!
 //! What comes in: every line PM writes to stderr (the crate's own `eprintln!`, `lib.rs`), every panic, and from
 //! the page each call that failed or took long, each error nobody caught, and each time a window stood still.
-//! What the person does in PM comes in too, but only once they said yes to that ([`records_actions`]).
+//! What the person does in PM comes in too, but only once they said yes to that ([`records_actions`]). What they
+//! ask the assistant is a log of its own, with its own switch ([`asked`]).
 //!
 //! An entry has two halves. `what`, `place` and `screen` come from fixed lists: a command's name, a format text
 //! as it stands in the code, a file and a line, a tab. `words` is the rest, an error as it was said, which can
@@ -30,6 +31,7 @@ use tauri::{AppHandle, Manager};
 use crate::error::Result;
 use crate::AppState;
 
+pub(crate) mod asked;
 pub(crate) mod last_run;
 pub(crate) mod report;
 pub(crate) mod store;
@@ -131,6 +133,8 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue(VecDeque::new()));
 static OFF: AtomicBool = AtomicBool::new(false);
 /// Whether the person said yes to recording what they do in PM. `false` until [`begin`] has read that.
 static ACTIONS: AtomicBool = AtomicBool::new(false);
+/// Whether what the person asks the assistant is logged ([`asked`]). `false` until [`begin`] has read that.
+static ASKED: AtomicBool = AtomicBool::new(false);
 static RUN: OnceLock<Run> = OnceLock::new();
 /// Holds [`last_run`]'s file for one change at a time.
 static FILE: Mutex<()> = Mutex::new(());
@@ -240,6 +244,7 @@ pub(crate) fn begin(data_dir: &Path, version: &str) {
     let mut file = last_run::read(data_dir).unwrap_or_else(last_run::File::first);
     OFF.store(file.off, Ordering::Relaxed);
     ACTIONS.store(file.actions == Some(true), Ordering::Relaxed);
+    ASKED.store(file.asked, Ordering::Relaxed);
     if file.off {
         *queue() = Queue::default();
     }
@@ -323,7 +328,9 @@ pub(crate) fn spawn_writer(app: AppHandle) {
                 }
                 if tidied.is_none_or(|at| at.elapsed() > Duration::from_secs(6 * 3600)) {
                     if let Ok(conn) = state.conn() {
-                        match store::tidy(&conn, now()) {
+                        let done =
+                            store::tidy(&conn, now()).and_then(|()| asked::tidy(&conn, now()));
+                        match done {
                             Ok(()) => tidied = Some(Instant::now()),
                             Err(e) => std::eprintln!("own record: not tidied this time ({e})"),
                         }
@@ -382,6 +389,18 @@ pub(crate) fn turn_actions(on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether the switch of the assistant's log is on. It has nothing to do with the other two.
+pub(crate) fn keeps_asked() -> bool {
+    ASKED.load(Ordering::Relaxed)
+}
+
+/// Turn the assistant's log on or off, on this computer. What is in it stays until it is deleted.
+pub(crate) fn turn_asked(on: bool) -> Result<()> {
+    choose(|file, _| file.asked = on)?;
+    ASKED.store(on, Ordering::Relaxed);
+    Ok(())
+}
+
 /// Turn recording on or off, on this computer. What is there stays until it is deleted.
 pub(crate) fn turn(on: bool) -> Result<()> {
     choose(|file, run| {
@@ -400,7 +419,7 @@ pub(crate) fn install() -> &'static str {
     RUN.get().map_or("", |run| &run.install)
 }
 
-/// Everything PM has recorded on this computer.
+/// Everything PM has recorded on this computer, but for the assistant's log, which has a button of its own.
 pub(crate) fn delete(conn: &rusqlite::Connection) -> Result<()> {
     *queue() = Queue::default();
     if let Some(run) = RUN.get() {

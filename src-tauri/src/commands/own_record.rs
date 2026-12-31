@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! PM's own record (`own_record`) for the page: what the page noticed itself, and Settings › Data & Security ›
-//! What PM records, where the person looks at it, makes a report, turns it off or deletes it.
+//! What PM records, where the person looks at it, makes a report, turns it off or deletes it. The assistant's log
+//! ([`own_record::asked`]) is switched and read in the Developer tab.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -11,9 +12,11 @@ use tauri::{AppHandle, Manager};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::own_record::asked::{self, Step};
 use crate::own_record::{self, report, store, Kind};
 use crate::AppState;
 
+use super::assistant_changes::require_changes_window;
 use super::shared::main_window_ok;
 
 fn require_main_window(window: &tauri::Window) -> Result<()> {
@@ -116,6 +119,8 @@ pub struct OwnRecord {
     on: bool,
     /// Whether what the person does is recorded too. `null` until they were asked.
     actions: Option<bool>,
+    /// How many lines the assistant's log holds.
+    asked: i64,
     #[serde(flatten)]
     sums: store::Sums,
 }
@@ -137,10 +142,15 @@ async fn on_store<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn own_record_state(window: tauri::Window) -> Result<OwnRecord> {
-    let sums = on_store(window, |conn| store::sums(conn, own_record::install())).await?;
+    let (sums, asked) = on_store(window, |conn| {
+        let install = own_record::install();
+        Ok((store::sums(conn, install)?, asked::count(conn, install)?))
+    })
+    .await?;
     Ok(OwnRecord {
         on: own_record::is_on(),
         actions: own_record::actions_answer(),
+        asked,
         sums,
     })
 }
@@ -168,6 +178,77 @@ pub async fn delete_own_record(window: tauri::Window) -> Result<()> {
     Ok(())
 }
 
+/// The most lines of the assistant's log one read gives.
+const LINES_MOST: i64 = 200;
+
+#[derive(Serialize)]
+pub struct AskedLog {
+    on: bool,
+    /// All there are. The page gets the newest [`LINES_MOST`].
+    count: i64,
+    lines: Vec<asked::Line>,
+}
+
+/// The assistant's log, for the Developer tab.
+#[tauri::command]
+pub async fn asked_log(window: tauri::Window) -> Result<AskedLog> {
+    let (count, lines) = on_store(window, |conn| {
+        let install = own_record::install();
+        Ok((
+            asked::count(conn, install)?,
+            asked::lines(conn, install, 0, LINES_MOST)?,
+        ))
+    })
+    .await?;
+    Ok(AskedLog {
+        on: own_record::keeps_asked(),
+        count,
+        lines,
+    })
+}
+
+#[tauri::command]
+pub async fn set_asked_log(window: tauri::Window, on: bool) -> Result<()> {
+    require_main_window(&window)?;
+    spawn_blocking_result("switching the assistant's log", move || {
+        own_record::turn_asked(on)
+    })
+    .await
+}
+
+/// Forget the line `id`, or with none all of them.
+#[tauri::command]
+pub async fn forget_asked(window: tauri::Window, id: Option<i64>) -> Result<()> {
+    on_store(window, move |conn| {
+        asked::forget(conn, own_record::install(), id)
+    })
+    .await?;
+    // It may hold what was just forgotten.
+    *made() = None;
+    Ok(())
+}
+
+/// A press in the Focus box that leads to no command of the assistant's. Either window with that box may tell.
+/// What the log doesn't take is dropped: it is never in the way.
+#[tauri::command]
+pub async fn note_asked(
+    window: tauri::Window,
+    line: String,
+    what: String,
+    said: String,
+) -> Result<()> {
+    require_changes_window(&window)?;
+    let Some(what) = Step::from_page(&what).filter(|_| own_record::keeps_asked()) else {
+        return Ok(());
+    };
+    let app = window.app_handle().clone();
+    spawn_blocking_result("the assistant's log", move || {
+        asked::step_in(&app, &line, what, &said);
+        Ok(())
+    })
+    .await
+}
+
 /// The report the person is looking at, so that what is saved is what was read.
 static MADE: Mutex<Option<String>> = Mutex::new(None);
 
@@ -176,13 +257,14 @@ fn made() -> std::sync::MutexGuard<'static, Option<String>> {
 }
 
 /// A report on the last `days`, for the person to read. `full` puts in what errors said, which can name files,
-/// projects and accounts, and `actions` what the person did.
+/// projects and accounts, `actions` what the person did, and `asked` what they asked the assistant.
 #[tauri::command]
 pub async fn own_record_report(
     window: tauri::Window,
     days: i64,
     full: bool,
     actions: bool,
+    asked: bool,
 ) -> Result<String> {
     if !DAYS.contains(&days) {
         return Err(Error::Other("A report can't go back that far.".into()));
@@ -193,7 +275,11 @@ pub async fn own_record_report(
             conn,
             own_record::install(),
             days,
-            report::With { full, actions },
+            report::With {
+                full,
+                actions,
+                asked,
+            },
             now,
         )
     })
