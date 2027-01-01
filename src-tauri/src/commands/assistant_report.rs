@@ -236,6 +236,88 @@ pub(super) fn standing(conn: &Connection, device: &str, now: DateTime<Utc>) -> R
     })
 }
 
+// --- how far a run is ---
+
+/// Told to every window at each step of a run, with a [`Planning`], and with nothing once it is over.
+const PLANNING_EVENT: &str = "briefing://planning";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanningStep {
+    /// PM reads what there is in it.
+    Reading,
+    /// The first look goes through the projects, one request each.
+    Project,
+    /// The model writes the plan.
+    Writing,
+}
+
+/// Where a run is. A model doesn't say how far it is, so the bar goes by how long the last plan took.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Planning {
+    pub step: PlanningStep,
+    /// Which of the first look's projects, from 1, and how many there are. Both 0 where it reads none.
+    pub number: usize,
+    pub of: usize,
+    pub project: Option<String>,
+    /// When this step began.
+    pub since: String,
+    pub usual_seconds: Option<u32>,
+}
+
+fn held(state: &AppState) -> std::sync::MutexGuard<'_, Option<Planning>> {
+    state
+        .planning
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Where the run under way is, if there is one.
+pub(super) fn planning(state: &AppState) -> Option<Planning> {
+    held(state).clone()
+}
+
+/// Says where the run is. Over when it is dropped, however the run ended.
+struct Telling<'a> {
+    app: &'a AppHandle,
+    of: usize,
+    usual_seconds: Option<u32>,
+}
+
+impl<'a> Telling<'a> {
+    fn begin(app: &'a AppHandle, usual_seconds: Option<u32>) -> Self {
+        let telling = Self {
+            app,
+            of: 0,
+            usual_seconds,
+        };
+        telling.at(PlanningStep::Reading, 0, None);
+        telling
+    }
+
+    fn at(&self, step: PlanningStep, number: usize, project: Option<&str>) {
+        self.tell(Some(Planning {
+            step,
+            number,
+            of: self.of,
+            project: project.map(str::to_owned),
+            since: Utc::now().to_rfc3339(),
+            usual_seconds: self.usual_seconds,
+        }));
+    }
+
+    fn tell(&self, now: Option<Planning>) {
+        *held(&self.app.state::<AppState>()) = now.clone();
+        let _ = self.app.emit(PLANNING_EVENT, now);
+    }
+}
+
+impl Drop for Telling<'_> {
+    fn drop(&mut self) {
+        self.tell(None);
+    }
+}
+
 // --- a run ---
 
 /// What one run reads before it asks anything.
@@ -412,6 +494,8 @@ fn the_plan(app: &AppHandle) -> Result<Plan> {
 async fn run_now(app: &AppHandle) -> Result<()> {
     let state = app.state::<AppState>();
     let device = crate::location::commands::this_device(app)?;
+    let usual = daily::runs(&*state.conn()?)?.took_seconds;
+    let mut telling = Telling::begin(app, usual);
     let plan = the_plan(app)?;
     let room = room_for(app, &plan);
     let (mut p, projects) = {
@@ -442,7 +526,9 @@ async fn run_now(app: &AppHandle) -> Result<()> {
     let mut cost = Some(0.0);
     let mut add = |of: Option<f64>| cost = cost.zip(of).map(|(a, b)| a + b);
     let mut notes = Vec::new();
-    for part in &projects {
+    telling.of = projects.len();
+    for (i, part) in projects.iter().enumerate() {
+        telling.at(PlanningStep::Project, i + 1, part.project.as_deref());
         let ask = report::ask_for_a_project(&part.text);
         let answer = send(app, &plan, &ask, &report::project_shape(), &p.month).await?;
         add(answer.cost);
@@ -461,11 +547,15 @@ async fn run_now(app: &AppHandle) -> Result<()> {
         part,
     } = p.last_ask(room);
     let shape = report::day_shape(with_pick);
+    telling.at(PlanningStep::Writing, projects.len(), None);
+    let began = std::time::Instant::now();
     let answer = send(app, &plan, &messages, &shape, &p.month).await?;
+    let took = u32::try_from(began.elapsed().as_secs().max(1)).unwrap_or(u32::MAX);
     add(answer.cost);
     let text = answer.text.map_err(Error::Other)?;
     // Nothing waits from here on, so the store is held to the end.
     let conn = state.conn()?;
+    daily::note_took(&conn, took)?;
     let zone = resolve_zone(&conn);
     let date = p.now.with_timezone(&zone).date_naive();
     let (lists, drafts) = report::read(&text, &part.refs, date)?;

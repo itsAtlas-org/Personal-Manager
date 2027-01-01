@@ -874,9 +874,11 @@
  * asked for everything and the computer doesn't ask for less: "calm" drops all of this and keeps what
  * says something happened (a spinner, a fold), and "off" drops those too (index.css). */
 @media (prefers-reduced-motion: no-preference) {
+  /* A menu moves in solid. Faded in, it let what is under it show through its own words for as long as it
+   * took, and a glass one blurs only once it is there: that read as the page under it flashing. */
   @keyframes pm-menu-in {
     from {
-      opacity: 0;
+      opacity: var(--menu-fade, 1);
       transform: var(--menu-from, none);
     }
   }
@@ -959,6 +961,7 @@
   --menu-time: 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
 }
 :root[data-motion="full"][data-system="plain"] {
+  --menu-fade: 0;
   --menu-time: 0.1s linear;
 }
 :root[data-system="poster"] {

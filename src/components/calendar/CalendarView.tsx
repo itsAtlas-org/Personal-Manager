@@ -738,7 +738,7 @@ export function CalendarView({
     };
   }, [loadEvents, loadMilestones, forgetLater]);
 
-  // A sync or the ~30 s change check wrote events (a change made in Google, say): re-read, so the
+  // A sync or the change check wrote events (a change made in Google, say): re-read, so the
   // open calendar shows it without waiting for a focus change. The overview too, for "synced".
   useEffect(() => {
     let alive = true;

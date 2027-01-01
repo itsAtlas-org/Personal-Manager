@@ -166,7 +166,8 @@ release remain the open post-v1 work.
     `assistant/drafts.rs` (the changes a model wrote, made into drafts for `changes::propose`) and
     `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
     the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
-    reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
+    reply that is cut off or can't be read never replaces it. While it runs, every window is told how far it is
+    (`briefing://planning`, `Telling`). A model's words there are plain text, never
     Markdown.
     `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
     the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's

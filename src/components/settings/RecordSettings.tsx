@@ -86,7 +86,9 @@ export function RecordSettings() {
         label={say("Record failures and slow moments")}
         emphasis="strong"
         spacing="none"
-        description={say("Only on this computer. PM never sends it anywhere.")}
+        description={say(
+          "For a report you can send to whoever fixes PM. Nothing private is in that report: no names, words, files or accounts. PM never sends anything itself.",
+        )}
         explain={
           <Explain title={say("What does PM record?")}>
             <p>
@@ -96,12 +98,12 @@ export function RecordSettings() {
             </p>
             <p>
               {say(
-                "What you do in PM is only recorded with the second switch on: which tabs you use and for how long, and what you have PM do, by its name in PM’s code.",
+                "What you do in PM is only recorded with the second switch on: which tabs you use and for how long, and what you have PM do, by its name in PM’s code. The report to send never has it.",
               )}
             </p>
             <p>
               {say(
-                "Not the words of your mails, documents or chats. An error’s own text can name a file, a project or an account, so a report leaves it out unless you tick it.",
+                "Not the words of your mails, documents or chats. An error’s own text can name a file, a project or an account, so it is only ever in a report you make for yourself.",
               )}
             </p>
             <p>
@@ -124,7 +126,7 @@ export function RecordSettings() {
       <SettingRow
         label={say("Record what I do in PM")}
         description={say(
-          "Which tabs you use, what you have PM do, and when. Not your words or names.",
+          "For yourself, or if you work on PM or a mod: which tabs you use, what you have PM do, and when. Not your words or names. The report to send leaves it out.",
         )}
       >
         {(a11y) => (

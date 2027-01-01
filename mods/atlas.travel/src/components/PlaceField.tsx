@@ -6,7 +6,8 @@
 
 import { useId, useState, type KeyboardEvent } from "react";
 import { cn, Input, Select } from "../../../../src/kit";
-import { endOf, findAirports, findTowns, fold } from "../places/airports";
+import { endOf, fold } from "../places/airports";
+import { offeredAirports, offeredTowns } from "../places/countryNames";
 import { NOTHING, type Typed } from "../places/typed";
 import { countries } from "../places/world";
 import { NAME_MOST } from "../trips/stored";
@@ -25,12 +26,12 @@ interface Offer {
 
 const offersFor = (typed: string, flight: boolean): Offer[] =>
   flight
-    ? findAirports(typed, MOST).map((a) => ({
+    ? offeredAirports(typed, MOST).map((a) => ({
         key: a.code,
         label: `${a.code}, ${a.name}${fold(a.name).includes(fold(a.town)) ? "" : `, ${a.town}`}`,
         end: endOf(a),
       }))
-    : findTowns(typed, MOST).map((t) => ({
+    : offeredTowns(typed, MOST).map((t) => ({
         key: `${t.country}:${t.town}`,
         label: placeText(t),
         end: { airport: null, ...t },
@@ -119,6 +120,8 @@ export function PlaceField({
                 setOpen(true);
               }}
               onKeyDown={press}
+              // What a ticket said and no place was found for, such as a country: what there is for it.
+              onFocus={() => setOpen(value.text !== "" && value.end === null)}
               onBlur={leave}
             />
             <ul
