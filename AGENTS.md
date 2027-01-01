@@ -395,7 +395,7 @@ release remain the open post-v1 work.
     way out to the map's site, shut until the person turns streaming on or presses Download on an area
     in the "Map data" window (`src/components/mapData/`), `cache.rs` the month of squares PM keeps,
     encrypted, on this computer, `download.rs` and `areas.rs` the areas (one press is one part, within
-    the site's terms, and presses wait for each other in `line.rs`, as the lists' do; each area a plain MBTiles file, in PM's folder or one the person chose, which
+    the site's terms, and presses wait for each other in `line.rs`, as the lists' do; each area a plain MBTiles file, in PM's folder or the one the person chose for all of them (`Map::chosen_folder`), which
     `folders.rs` checks), and `api/map_calls.rs` the calls. Nothing there may print, or put in an error,
     which square or area was asked for: it is where somebody looked. `people.places` is
     `api/place_calls.rs` over `people/for_mods.rs`, one of the two reads of the address book a mod has (I-40): it
@@ -403,7 +403,7 @@ release remain the open post-v1 work.
     than a town until it says it shows nobody (`people.done`). `api/layer_calls.rs` passes where the person was and
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way. An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
-    lists of `lists.rs` (GeoNames, only the ones the person ticked). "Show on map" on a record in People is
+    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each). "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
     The other read is `people.relations`, for the map of who knows whom (`mods/atlas.people-map/`):
     `api/relation_calls.rs` over `people/relations_for_mods.rs`.

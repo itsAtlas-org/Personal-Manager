@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The "Map data" window (#1269): whether PM streams the map and how near while people are shown on it, the
-//! areas the person downloaded, the lists that place an address, and what else is kept of it on this
-//! computer. Only PM's own window turns streaming on or downloads anything; a mod can ask for the window, on
-//! an area or a country, and no more. Which countries the person knows somebody in isn't said here: that is
-//! the address book's (`commands/people.rs`), and the page puts the two beside each other. Clear takes every
+//! areas the person downloaded and the folder they go to, the lists that place an address, and what else is kept
+//! of it on this computer. Only PM's own window turns streaming on or downloads anything; a mod can ask for the
+//! window, on an area or a country, and no more. Clear takes every
 //! vault's kept squares on this computer, since the size beside it counts them all, and leaves the areas.
 //!
-//! Where an area is kept is chosen in the system's own folder window, opened here, and stays here: the
-//! page says "there", never a path.
+//! Where areas are kept is chosen in the system's own folder window, opened here: the page is shown the folder
+//! and never says one.
 
 use std::path::Path;
 
@@ -22,7 +21,7 @@ use crate::map_data::folders::{self, Fences};
 use crate::map_data::grid::{Bounds, DETAILS, MOST_SQUARES};
 use crate::map_data::lists::{ListView, Missed};
 use crate::map_data::{
-    address, cache, parts, AreaView, Deleted, Map, Part, Place, Refusal, GLANCE, PATIENT,
+    cache, parts, AreaView, Deleted, Map, Part, Place, Refusal, GLANCE, PATIENT,
 };
 use crate::mods::api::events;
 use crate::{hardware, localfolder, paths, AppState};
@@ -38,6 +37,9 @@ pub struct MapDataInfo {
     kept_days: i64,
     credit: String,
     areas: Vec<AreaView>,
+    /// The folder an area that is downloaded now goes to, and whether that is PM's own.
+    folder: String,
+    folder_is_own: bool,
     /// PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
     /// chose.
     list_unread: bool,
@@ -48,8 +50,8 @@ pub struct MapDataInfo {
     lists: Vec<ListView>,
     lists_coming: Vec<String>,
     lists_missed: Vec<Missed>,
-    /// The countries there is a list of postcodes for.
-    list_countries: &'static [&'static str],
+    /// The ones that a press on Download would get.
+    lists_to_get: Vec<&'static str>,
 }
 
 /// How big an area would be, as near as `max_zoom`.
@@ -68,6 +70,7 @@ fn info(map: &Map, areas: Vec<AreaView>) -> MapDataInfo {
     // In this order, so that one that comes or doesn't just now is in one of the three.
     let lists_coming = map.lists_on_their_way();
     let lists_missed = map.lists_missed();
+    let chosen = map.chosen_folder();
     MapDataInfo {
         streaming: map.streaming(),
         kept_bytes: map.kept_bytes(),
@@ -75,12 +78,16 @@ fn info(map: &Map, areas: Vec<AreaView>) -> MapDataInfo {
         kept_days: cache::KEEP_DAYS,
         credit: map.credit(),
         areas,
+        folder_is_own: chosen.is_none(),
+        folder: (chosen.unwrap_or_else(|| map.own_folder()))
+            .to_string_lossy()
+            .into_owned(),
         list_unread: map.list_unread(),
         town_level: !*map.streets().borrow(),
         lists: map.lists(),
         lists_coming,
         lists_missed,
-        list_countries: &address::LISTED,
+        lists_to_get: map.lists_to_get(),
     }
 }
 
@@ -151,42 +158,43 @@ pub async fn set_map_town_level(app: AppHandle, on: bool) -> Result<MapDataInfo>
     .await
 }
 
-/// Download the lists that say where the postcodes of these countries are, or the one of towns: the person
-/// ticked them and pressed the button. They come one after another, whatever becomes of the window. Answers at
-/// once.
+/// Download the lists that say where the world's postcodes and towns are, those that aren't here: the person
+/// pressed the button. They come one after another, whatever becomes of the window. Answers at once.
 #[tauri::command]
-pub async fn download_place_lists(app: AppHandle, names: Vec<String>) -> Result<MapDataInfo> {
-    let map = app.state::<Map>();
-    for list in map.want_lists(names.iter().map(String::as_str)) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if app.state::<Map>().bring_list(list).await.is_ok() {
-                // Somebody may have a place on the map now who had none.
-                events::people_changed(&app);
-            }
-        });
-    }
-    on_map(app.clone(), Map::areas_as_last_seen, |_, _| Ok(())).await
-}
-
-/// Take back a list that waits, or stop the download of the one that is on its way.
-#[tauri::command]
-pub async fn stop_place_list(app: AppHandle, name: String) -> Result<MapDataInfo> {
-    on_map(app, Map::areas_as_last_seen, move |_, map| {
-        map.stop_list(&name);
+pub async fn download_place_lists(app: AppHandle) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, |app, map| {
+        for list in map.want_lists(map.lists_to_get()) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if app.state::<Map>().bring_list(list).await.is_ok() {
+                    // Somebody may have a place on the map now who had none.
+                    events::people_changed(&app);
+                }
+            });
+        }
         Ok(())
     })
     .await
 }
 
-/// Delete one of the lists.
+/// Take back the lists that wait, and stop the download of the one that is on its way. Those that are here stay.
 #[tauri::command]
-pub async fn delete_place_list(app: AppHandle, name: String) -> Result<MapDataInfo> {
-    on_map(app, Map::areas_as_last_seen, move |app, map| {
-        let gone = map.delete_list(&name);
+pub async fn stop_place_lists(app: AppHandle) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, |_, map| {
+        map.stop_lists();
+        Ok(())
+    })
+    .await
+}
+
+/// Delete all of the lists.
+#[tauri::command]
+pub async fn delete_place_lists(app: AppHandle) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, |app, map| {
+        let gone = map.delete_lists();
         events::people_changed(app);
         gone.map_err(|_| {
-            Error::Other("PM couldn't delete that list. Try again in a moment.".into())
+            Error::Other("PM couldn't delete all of the lists. Try again in a moment.".into())
         })
     })
     .await
@@ -291,49 +299,91 @@ fn may_go_on(app: &AppHandle, area: &AreaView) -> Result<()> {
     })
 }
 
-/// Ask the person, in the system's own window, for a folder to keep an area in. Returns it to be shown, or
-/// `None` when they chose none; the download takes it from here ([`download_map_area`]).
+fn not_saved(_: std::io::Error) -> Error {
+    Error::Other(
+        "PM couldn't save that, so the folder stays as it was. Check that the disk isn't full and try again."
+            .into(),
+    )
+}
+
+/// Ask the person, in the system's own window, for the folder to keep downloaded areas in from now on. Returns
+/// how things stand after, or `None` when they chose none. The areas that are here stay where they are.
 #[tauri::command]
-pub async fn choose_map_folder(app: AppHandle) -> Result<Option<String>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(picked) = app
+pub async fn choose_map_folder(app: AppHandle) -> Result<Option<MapDataInfo>> {
+    let asking = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        asking
             .dialog()
             .file()
             .set_title(crate::app_language::say("Choose a folder for map areas"))
             .blocking_pick_folder()
-        else {
-            return Ok(None);
-        };
-        let folder = picked
-            .into_path()
-            .map_err(|_| Error::Other("PM couldn't read the folder you chose.".into()))?;
-        may_keep(&app, Some(&folder), 0)?;
-        let shown = folder.to_string_lossy().into_owned();
-        app.state::<Map>().choose_folder(folder);
-        Ok(Some(shown))
     })
     .await
-    .map_err(|_| Error::Other("PM couldn't open the folder window.".into()))?
+    .map_err(|_| Error::Other("PM couldn't open the folder window.".into()))?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    on_map(app, Map::areas_as_last_seen, move |app, map| {
+        let folder = picked.into_path().ok();
+        let folder = folder
+            .as_deref()
+            .and_then(Path::to_str)
+            .ok_or_else(|| Error::Other("PM couldn't read the folder you chose.".into()))?;
+        may_keep(app, Some(Path::new(folder)), 0)?;
+        map.choose_folder(Some(folder.to_owned()))
+            .map_err(not_saved)
+    })
+    .await
+    .map(Some)
 }
 
-/// Download the first part of an area: the person pressed the button. `elsewhere` keeps it in the folder
-/// they chose last ([`choose_map_folder`]), and PM's own folder otherwise. Answers once it has begun, or waits
-/// for the one that is going on.
+/// Keep downloaded areas in PM's own folder again, from now on.
+#[tauri::command]
+pub async fn use_own_map_folder(app: AppHandle) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, |_, map| {
+        map.choose_folder(None).map_err(not_saved)
+    })
+    .await
+}
+
+/// Show the folder downloaded areas are kept in, in the system's own file manager.
+#[tauri::command]
+pub async fn open_map_folder(app: AppHandle) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let map = app.state::<Map>();
+        let folder = match map.chosen_folder() {
+            Some(chosen) => {
+                let asked = chosen.clone();
+                let is_there = map.ask_folder(&chosen, PATIENT, move || asked.is_dir());
+                if is_there != Some(true) {
+                    return Err(no_folder(folders::Refused::NotThere));
+                }
+                chosen
+            }
+            None => {
+                map.make_own_folder()
+                    .map_err(|_| no_folder(folders::Refused::NotWritable))?;
+                map.own_folder()
+            }
+        };
+        open::that(folder)
+            .map_err(|e| Error::Other(format!("Couldn't open the file manager ({:?}).", e.kind())))
+    })
+    .await
+    .map_err(|_| Error::Other("PM couldn't open that folder.".into()))?
+}
+
+/// Download the first part of an area: the person pressed the button. It is kept in the folder they were shown
+/// beside it ([`choose_map_folder`]). Answers once it has begun, or waits for the one that is going on.
 #[tauri::command]
 pub async fn download_map_area(
     app: AppHandle,
     name: String,
     bounds: Bounds,
     max_zoom: u32,
-    elsewhere: bool,
 ) -> Result<MapDataInfo> {
     on_map(app, Map::areas, move |app, map| {
-        let folder = if elsewhere {
-            let chosen = map.chosen_folder();
-            Some(chosen.ok_or_else(|| Error::Other("Choose the folder again.".into()))?)
-        } else {
-            None
-        };
+        let folder = map.chosen_folder();
         may_keep(app, folder.as_deref(), bounds.about_bytes(max_zoom))?;
         let part = map
             .begin(&name, bounds, max_zoom, folder)

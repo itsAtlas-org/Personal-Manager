@@ -295,7 +295,6 @@ import type {
   MeetingAnswered,
   MePrompt,
   OwedMeeting,
-  PeopleCountry,
   PeopleGuestMatch,
   ExpectedGuest,
   AtMeeting,
@@ -3589,19 +3588,20 @@ export const clearMapData = () => invoke<MapDataInfo>("clear_map_data");
 export const sizeMapArea = (bounds: MapAreaBounds) =>
   invoke<MapAreaSize[]>("size_map_area", { bounds });
 
-/** Have the person choose a folder for map areas in the system's own window. Resolves the folder, to be
- *  shown, or null when they chose none; PM keeps it itself for {@link downloadMapArea}. */
-export const chooseMapFolder = () => invoke<string | null>("choose_map_folder");
+/** Have the person choose, in the system's own window, the folder that downloaded areas go to from now on.
+ *  Resolves how things stand after, or null when they chose none. */
+export const chooseMapFolder = () => invoke<MapDataInfo | null>("choose_map_folder");
 
-/** Download the first part of an area. Only ever from the person's own press on Download. `elsewhere` keeps
- *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun, or waits for the area
- *  that is being downloaded. */
-export const downloadMapArea = (
-  name: string,
-  bounds: MapAreaBounds,
-  maxZoom: MapAreaZoom,
-  elsewhere: boolean,
-) => invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom, elsewhere });
+/** Let downloaded areas go to PM's own folder again, from now on. */
+export const useOwnMapFolder = () => invoke<MapDataInfo>("use_own_map_folder");
+
+/** Show the folder downloaded areas go to in the system's file manager. */
+export const openMapFolder = () => invoke<void>("open_map_folder");
+
+/** Download the first part of an area, into the folder `getMapData` names. Only ever from the person's own
+ *  press on Download. Resolves once it has begun, or waits for the area that is being downloaded. */
+export const downloadMapArea = (name: string, bounds: MapAreaBounds, maxZoom: MapAreaZoom) =>
+  invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom });
 
 /** Download the next part of an area that isn't whole: another press, which waits its turn too. */
 export const downloadNextMapPart = (id: string) =>
@@ -3624,20 +3624,15 @@ export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
  *  turn it on means only that it couldn't be saved, so ask `getMapData` again. */
 export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_town_level", { on });
 
-/** Download these lists, one after another: a country's postcodes by its two capitals, or "towns". Only ever
- *  from the person's own press. Resolves at once; `getMapData` says how far they are. */
-export const downloadPlaceLists = (names: string[]) =>
-  invoke<MapDataInfo>("download_place_lists", { names });
+/** Download the lists of the world's postcodes and towns that aren't here, one after another. Only ever from the
+ *  person's own press. Resolves at once; `getMapData` says how far they are. */
+export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_lists");
 
-/** Take back a list that waits, or stop the download of the one that is on its way. */
-export const stopPlaceList = (name: string) => invoke<MapDataInfo>("stop_place_list", { name });
+/** Stop them, the one that comes and those that wait. The ones that are here stay. */
+export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
 
-/** Delete one of the lists. */
-export const deletePlaceList = (name: string) => invoke<MapDataInfo>("delete_place_list", { name });
-
-/** The countries whose lists would put somebody on the map, the most people first. Counted on this
- *  computer, for PM's own window. */
-export const peopleCountries = () => invoke<PeopleCountry[]>("people_countries");
+/** Delete all of the lists. */
+export const deletePlaceLists = () => invoke<MapDataInfo>("delete_place_lists");
 
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>

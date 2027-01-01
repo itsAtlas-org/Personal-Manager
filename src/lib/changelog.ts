@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.421.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "World Map starts as the street map; PM's colours is the plainer look beside it.",
+      "Downloaded map areas go to one folder, which you can change in Map data.",
+      "One press downloads the postcodes and towns of the whole world.",
+    ],
+  },
+  {
     version: "3.420.0-alpha",
     date: "2027-01-01",
     highlights: ["Health files: PM reads the exports of Strava, Whoop, Google Fit and Fitbit."],
