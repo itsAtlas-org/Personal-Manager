@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The report a person makes from PM's own record, to read and then hand to whoever fixes PM. Plain text, so
-//! that what they read is what they hand over. Without `full` it is made of fixed texts, places in PM's code,
-//! times and counts alone, and an error's own words are not even read into it. What the person did is in it only
-//! with `actions`, and what they asked the assistant only with `asked`.
+//! The report a person makes from PM's own record. Plain text, so that what they read is what they hand over.
+//!
+//! There are two (Atlas, 31-12-2026), and the first lines of each say which it is:
+//! - **The one to send** has nothing ticked in [`With`]. Anyone can send it to whoever fixes PM without a thought:
+//!   it is made of fixed texts, places in PM's code, days and counts alone. What errors said isn't even read into
+//!   it, and it has no time of day, because that would tell when somebody is at their computer.
+//! - **The one for themselves** has any of the ticks: what errors said (`full`), what the person did in PM
+//!   (`actions`), what they asked the assistant (`asked`). With them come the times.
 
 use std::fmt::Write;
 
@@ -24,10 +28,6 @@ const ASKED_MOST: usize = 200;
 
 pub(super) fn day(at: i64) -> String {
     stamp(at, "%d-%m-%Y")
-}
-
-fn time(at: i64) -> String {
-    stamp(at, "%d-%m %H:%M")
 }
 
 pub(super) fn stamp(at: i64, how: &str) -> String {
@@ -66,58 +66,92 @@ pub(crate) struct With {
     pub asked: bool,
 }
 
+impl With {
+    /// Whether the report has nothing private in it.
+    pub(crate) const fn is_to_send(self) -> bool {
+        !(self.full || self.actions || self.asked)
+    }
+
+    /// When something was: to the minute, or in a report to send the day alone.
+    fn time(self, at: i64) -> String {
+        stamp(
+            at,
+            if self.is_to_send() {
+                "%d-%m"
+            } else {
+                "%d-%m %H:%M"
+            },
+        )
+    }
+}
+
 /// The days up to `now`, as text.
 pub(crate) fn text(
     conn: &Connection,
     install: &str,
     days: i64,
-    With {
+    with: With,
+    now: i64,
+) -> Result<String> {
+    let With {
         full,
         actions,
         asked,
-    }: With,
-    now: i64,
-) -> Result<String> {
+    } = with;
     let from = now - days * 86_400;
     let runs = store::runs(conn, install, from)?;
     let mut out = String::new();
     let o = &mut out;
     let _ = writeln!(o, "PM's own record, {} to {}", day(from), day(now));
-    let _ = writeln!(
-        o,
-        "It shows when PM was open, what failed in it and what was slow{}.",
-        if actions {
-            ", and what you did in it and when"
-        } else {
-            ""
-        }
-    );
-    let _ = writeln!(
-        o,
-        "{}\n",
-        if full {
+    if with.is_to_send() {
+        let _ = writeln!(
+            o,
+            "SAFE TO SEND: nothing private is in it. No names, words, files or accounts, and no times of day.\n\
+             It says which parts of PM went wrong, how often, on which days, and where in PM's code."
+        );
+    } else {
+        let _ = writeln!(
+            o,
+            "FOR YOURSELF, not to send around. To report a fault, make the report to send."
+        );
+        let _ = writeln!(
+            o,
+            "It shows when PM was open, what failed in it and what was slow{}.",
+            if actions {
+                ", and what you did in it and when"
+            } else {
+                ""
+            }
+        );
+    }
+    if full {
+        let _ = writeln!(
+            o,
             "WITH the full text of errors, which can name your files, projects and accounts."
-        } else {
+        );
+    } else if !with.is_to_send() {
+        let _ = writeln!(
+            o,
             "It leaves out the text of errors, since that can name your files, projects and accounts."
-        }
-    );
-
+        );
+    }
     if asked {
         let _ = writeln!(
             o,
-            "WITH what you typed to the assistant and what it said, in full.\n"
+            "WITH what you typed to the assistant and what it said, in full."
         );
     }
 
     let cut = runs.iter().filter(|r| r.ending == "cut").count();
     let _ = writeln!(
         o,
-        "RUNS: {}, {cut} of them stopped without closing",
+        "\nRUNS: {}, {cut} of them stopped without closing",
         runs.len()
     );
     for run in runs.iter().take(RUNS_MOST) {
         let ending = match (run.ending.as_str(), run.ended) {
-            ("closed", Some(at)) => format!("closed {}", time(at)),
+            ("closed", _) if with.is_to_send() => "closed".into(),
+            ("closed", Some(at)) => format!("closed {}", with.time(at)),
             ("cut", _) => {
                 "stopped without closing (a crash, a forced stop, or the computer went off)".into()
             }
@@ -129,7 +163,7 @@ pub(crate) fn text(
         let _ = writeln!(
             o,
             "  {}  PM {} on {}{ready}, {ending}",
-            time(run.began),
+            with.time(run.began),
             run.version,
             run.system
         );
@@ -173,7 +207,7 @@ pub(crate) fn text(
             groups.iter().map(|g| g.times).sum::<i64>()
         );
         for group in groups.iter().take(LINES_MOST) {
-            let _ = writeln!(o, "  {}", said(kind.as_str(), group, full));
+            let _ = writeln!(o, "  {}", said(kind.as_str(), group, with));
         }
         more(o, groups.len(), LINES_MOST);
     }
@@ -186,10 +220,12 @@ pub(crate) fn text(
         let _ = writeln!(
             o,
             "\nTHE LAST THINGS BEFORE IT STOPPED (the run of {})",
-            time(run.began)
+            with.time(run.began)
         );
         for (kind, group) in &last {
-            let _ = writeln!(o, "  {kind}: {}", said(kind, group, full));
+            // In a report to send, this is all there is to tell their distance by.
+            let after = spent((group.last_at - run.began).max(0) * 1000);
+            let _ = writeln!(o, "  after {after}: {kind}: {}", said(kind, group, with));
         }
     }
 
@@ -215,7 +251,7 @@ fn more(o: &mut String, there: usize, shown: usize) {
     }
 }
 
-fn said(kind: &str, g: &Group, full: bool) -> String {
+fn said(kind: &str, g: &Group, with: With) -> String {
     let mut line = format!("{}x  {}", g.times, one_line(&g.what));
     if !g.screen.is_empty() {
         let _ = write!(line, "  on {}", g.screen);
@@ -233,13 +269,13 @@ fn said(kind: &str, g: &Group, full: bool) -> String {
     if !g.place.is_empty() {
         let _ = write!(line, "  at {}", one_line(&g.place));
     }
-    let (first, last) = (time(g.first_at), time(g.last_at));
+    let (first, last) = (with.time(g.first_at), with.time(g.last_at));
     let _ = if first == last {
         write!(line, "  {last}")
     } else {
         write!(line, "  {first} to {last}")
     };
-    if full && !g.words.is_empty() {
+    if with.full && !g.words.is_empty() {
         let _ = write!(line, "\n        said: {}", one_line(&g.words));
     }
     line

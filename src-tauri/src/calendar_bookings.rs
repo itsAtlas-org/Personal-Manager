@@ -67,7 +67,7 @@ const WAY_MOST_DAYS: i64 = 2;
 /// The longest stay in one place.
 const STAY_MOST_DAYS: i64 = 370;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Flight,

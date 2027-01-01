@@ -12,7 +12,7 @@
 import { createContext } from "react";
 
 import { isCountryCode, isMapBounds } from "../../kit/mapData";
-import type { DocumentsWanted } from "../../lib/modsTypes";
+import type { BookingHad, DocumentsWanted } from "../../lib/modsTypes";
 import type { MapAreaBounds } from "../../lib/types";
 
 /** An area of the map as a mod showed it, to fill in the "Map data" window's form with. */
@@ -86,7 +86,7 @@ export interface ModPageHooks {
    *  open, or the list is open for another frame. */
   pickCalendarEvents?: (from: ModSource, session: string) => boolean;
   /** Open PM's own list of the flights, trains and stays it finds, for the same and by the same rules. */
-  pickBookings?: (from: ModSource, session: string) => boolean;
+  pickBookings?: (from: ModSource, session: string, have: readonly BookingHad[]) => boolean;
   /** Open PM's own list of the person's documents, likewise, with the ones that go with `wanted` first. */
   pickDocuments?: (from: ModSource, session: string, wanted: DocumentsWanted) => boolean;
   /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
@@ -176,6 +176,25 @@ export function readPerson(args: unknown): string {
   return person;
 }
 
+/** The backend's `ui.pickBookings` arguments, read as untrusted: what the mod has already. */
+export function readBookingsHad(args: unknown): BookingHad[] {
+  const { have } = (args ?? {}) as { have?: unknown };
+  const isText = (v: unknown): v is string => typeof v === "string";
+  const isHad = (v: unknown): v is BookingHad => {
+    const h = (v ?? {}) as Record<string, unknown>;
+    return (
+      (h.kind === "flight" || h.kind === "train" || h.kind === "stay") &&
+      [h.from, h.to].every(isText) &&
+      [h.time, h.number].every((t) => t === null || isText(t)) &&
+      [h.start, h.end].every((words) => Array.isArray(words) && words.every(isText))
+    );
+  };
+  if (!Array.isArray(have) || !have.every(isHad)) {
+    throw new Error("ui.pickBookings: not what a mod has");
+  }
+  return have;
+}
+
 /** The backend's `ui.pickDocuments` arguments, read as untrusted: the words the documents are wanted for. */
 export function readDocumentsWanted(args: unknown): DocumentsWanted {
   const a = (args ?? {}) as Record<string, unknown>;
@@ -195,6 +214,15 @@ export function readPicture(args: unknown): { name: string; png: string } {
     throw new Error("ui.savePicture: not a picture");
   }
   return { name, png };
+}
+
+/** The backend's `ui.saveFile` arguments, read as untrusted: a file's name, and what is in it. */
+export function readFileToSave(args: unknown): { name: string; json: string } {
+  const { name, json } = (args ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || typeof json !== "string") {
+    throw new Error("ui.saveFile: not a file");
+  }
+  return { name, json };
 }
 
 /** The backend's `ui.openTaskEditor` arguments, read as untrusted. */

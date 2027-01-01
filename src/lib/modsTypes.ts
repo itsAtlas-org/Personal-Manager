@@ -321,6 +321,20 @@ export interface MailBookingsLook {
   has_mail: boolean;
 }
 
+/** A journey or a stay that a mod has already (`ui.pickBookings`), so that PM doesn't offer it again. */
+export interface BookingHad {
+  kind: ModBooking["kind"];
+  /** The first and the last day. */
+  from: string;
+  to: string;
+  time: string | null;
+  number: string | null;
+  /** What the places are called, each in several words: the town, the airport, its letters. A stay's hotel is
+   *  in `end`. */
+  start: string[];
+  end: string[];
+}
+
 /** What a mod wants documents for (`ui.pickDocuments`), so that PM can put the likely ones first. */
 export interface DocumentsWanted {
   /** Words that hardly stand anywhere else, such as a booking reference. */

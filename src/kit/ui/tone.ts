@@ -19,6 +19,12 @@
 // `color-mix` over `var(--…)` is the sanctioned technique, not a token violation: the mix is
 // computed against whatever the four runtime axes resolved the token to, so a tint follows System,
 // Mode, Accent and Depth for free. Never write a hex here.
+//
+// `danger` is the exception, asked for by the people who use PM: a real warning is the same red in every
+// look. Its box is a ground of its own (`--alert`, design/tokens.ts), not a tint of `--st-due`, which is
+// bent for each look until it reads there and is nearly white in one and nearly black in the next. So
+// `danger` is for something that failed, can't be undone, loses data or sends it off this computer, and
+// `warning` for what is only worth knowing.
 
 import type { CSSProperties } from "react";
 
@@ -86,6 +92,14 @@ export function tintedBadge(token: string): CSSProperties {
   return { color: wordsOnTint(token), background: toneMix(token, TONE_MIX.badge) };
 }
 
+/** The red box of a real warning. A mod can run in a PM from before `--alert`, which gives it none: there
+ *  the old tint stands in. */
+const ALERT = {
+  background: `var(--alert, ${toneMix(TONE_TOKEN.danger, TONE_MIX.surface)})`,
+  borderColor: `var(--alert-edge, ${toneMix(TONE_TOKEN.danger, TONE_MIX.border)})`,
+} as const;
+const ALERT_WORDS = `var(--alert-ink, ${wordsOnTint(TONE_TEXT_TOKEN.danger)})`;
+
 /**
  * The surface recipe for a tone: background, border colour, and (unless the caller is wrapping
  * neutral prose or controls) the text colour.
@@ -96,9 +110,16 @@ export function tintedBadge(token: string): CSSProperties {
  * style has no such ambiguity, and it keeps the entire recipe in one object a test can assert on.
  */
 export function toneSurface(tone: Tone, body: "tone" | "ink" = "tone"): CSSProperties {
+  if (tone === "danger") return body === "tone" ? { ...ALERT, color: ALERT_WORDS } : { ...ALERT };
   return {
     background: toneMix(TONE_TOKEN[tone], TONE_MIX.surface),
     borderColor: toneMix(TONE_TOKEN[tone], TONE_MIX.border),
     ...(body === "tone" ? { color: wordsOnTint(TONE_TEXT_TOKEN[tone]) } : {}),
   };
+}
+
+/** A tone's background for a note that floats over content, and so can't be see-through. */
+export function toneGround(tone: Tone): string {
+  if (tone === "danger") return ALERT.background;
+  return `color-mix(in oklab, var(${TONE_TOKEN[tone]}) ${TONE_MIX.surface}%, var(--bg))`;
 }

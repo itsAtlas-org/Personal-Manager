@@ -2267,8 +2267,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take
-  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail in the bin or among the
-  spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
+  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail among the spam, nor takes
+  it out, and never renames or deletes a label. If Google refuses a change, filing is off until
   the person turns it on again.
 - **A mail goes out only when the person presses Send on exactly what goes.** Each one is shown first: the
   account it leaves from, everybody who gets it one by one, blind copies too, every file and every word, with a mark on
@@ -2291,7 +2291,13 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   (I-49), each only once the line is encrypted and has shown a certificate for that name. These servers keep no
   copy, so PM puts one in the account's Sent folder (`Keep`, the one thing it ever adds to a mailbox), after it
   looked for the mail there.
-- **PM can't lose a mail.** No command deletes, empties or copies. A move is the server's own one step
+- **To delete is to move to the account's own bin, by the person's press** (Atlas, 2026-12-31; until then no
+  press led there). `commands/mail_filing.rs`'s `bin_mail` is the one way in: `filed::to_bin` finds the account's
+  bin, and `filed::groups`, which files for a press, a rule and a pile, refuses it. At Gmail it is a word of its
+  own (`change::Bin`), so no label can come to mean it. Undo takes it out again with the labels it had. PM never
+  empties a bin: the provider does, in its own time (Gmail after thirty days). The laptop shows the bin. The
+  phone shows none, so what was deleted there is in the provider's own app, or in PM on the laptop.
+- **PM can't lose a mail.** No command deletes for good, empties or copies. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
@@ -2313,7 +2319,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
-  that window, and never by itself. It asks the mailbox for the pages of the mails whose subject sounds like a
+  that window, or has ticked there that it should each time the window opens (kept in the encrypted store, `mailPrefs.ts`;
+  a mod can't tick it and isn't told). It asks the mailbox for the pages of the mails whose subject sounds like a
   booking, with nothing but reading, a few at a time, and stops when the window closes. In a page it reads only
   what the sender wrote there for machines (schema.org), with no model and no guessing from the words. What it
   finds is in memory while PM is unlocked and nowhere else. The mod isn't told that PM looked, or what it
@@ -2520,8 +2527,13 @@ look at it, and can hand a report to whoever fixes PM.
   first, with `words` and the assistant's log under a second tick.
 - **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
   it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
-  project or an account. A report reads `words` only when it is asked to, and the page's half is checked against
+  project or an account. Only a report for the person themselves reads `words`, and the page's half is checked against
   what a name in code can be made of. A mod that isn't Atlas's is only "mod".
+- **There are two reports** (Atlas, 31-12-2026; `report::With`). *To send* is what the dialog opens on: anyone can
+  send it without a fear of what is in it, so it has no `words`, nothing the person did, nothing of the assistant's
+  log, and no time of day, which would tell when somebody is at their computer. *For myself* has what is ticked, and
+  the times. The first lines of the text and the name of the file say which one it is. Whatever is added to the
+  record goes into the second only, unless it is as harmless as a name in PM's code.
 - **PM's `eprintln!` is the one in `lib.rs`.** It puts the format text and the filled-in line in the two halves, so
   every line PM writes to stderr is in the record without being told to be. That makes the first argument public:
   nothing of the person's is ever put together into a literal, which the compiler sees to.
@@ -2534,7 +2546,8 @@ look at it, and can hand a report to whoever fixes PM.
 - **What a person does needs their yes** (Atlas, 31-12-2026). `RecordAsk` asks once, no earlier than PM's second
   start, and Settings has it as a switch. Until then, `note` drops every `Kind::is_action`. An entry is the name of
   the command a press led to, or a tab and how long it was in use: never a button's words, a typed key or a number
-  that points to something of theirs. A report has a tick of its own for them, and the page shows it with them in.
+  that points to something of theirs. It is for the person, and for people who work on PM or a
+  mod: only a report for themselves has it.
 - **The assistant's log is the one part with the person's own words** (Atlas, 31-12-2026; `own_record/asked.rs`,
   `record_asked` and `record_asked_steps`): a line typed in the Focus box, the model's reply, what PM suggested or
   answered, and the yes, no or change that followed. So it is off until it is turned on in the Developer tab, takes no
