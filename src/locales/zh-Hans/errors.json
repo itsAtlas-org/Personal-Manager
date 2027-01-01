@@ -532,6 +532,7 @@
   "PM can't find a microphone on this computer.": "PM 在此电脑上找不到麦克风。",
   "PM can't find that area's file any more, so it hasn't deleted anything. The area is still on the list.": "PM 找不到该区域的文件，因此没有删除任何内容。该区域仍在列表中。",
   "PM can't find that folder. If it's on a drive, connect the drive and try again.": "PM 找不到该文件夹。如果它在驱动器上，请连接驱动器后重试。",
+  "PM can't find this account's bin, so it left the mail where it is.": "PM 找不到此账户的回收站，因此邮件保留在原处。",
   "PM can't find {0} now. If it's on a drive, connect the drive.": "PM 现在找不到 {0}。如果它在驱动器上，请连接驱动器。",
   "PM can't install anything until its safety list record is mended: {why}.": "在安全列表记录修复之前，PM 无法安装任何内容：{why}。",
   "PM can't make it repeat past {0}, where a later part of it starts. Pick an end date before then.": "PM 无法让它重复到 {0} 之后，因为其后续部分从那天开始。请选择更早的结束日期。",

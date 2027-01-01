@@ -205,7 +205,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.15.
+This PM serves mod API 1.16.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -243,6 +243,8 @@ This PM serves mod API 1.15.
 - **1.14** added who knows whom in the address book (`people.relations`, `ui.openContact` and
   `people.relationsChanged`, [below](#who-knows-whom)), for PM's own mods.
 - **1.15** added saving a picture your page drew (`ui.savePicture`, [below](#saving-a-picture)), for PM's own mods.
+- **1.16** added what your mod has already to `ui.pickBookings` (`have`, [below](#picking-flights-trains-and-stays)), so
+  that PM doesn't offer it again, for PM's own mods. A mod that doesn't send it gets the list as before.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -508,6 +510,20 @@ opens your tab and hands it that one. So listen for it from the start, not only 
 `ui.pickBookings()` opens PM's own list of what it takes for a flight, a train or a stay in the calendars it
 shows, past ones too: what Gmail made out of a booking, and titles such as "Flight to Rome". It answers and is
 refused as `ui.pickCalendarEvents` is, and you are told as little of what wasn't ticked.
+
+Say what your mod has already as `ui.pickBookings({ have })`, and PM puts those of its list that look the same under
+a fold at the end, for the person to open if they want one again. It is optional, a list of at most 5,000:
+
+```
+[{ kind, from, to, time, number, start, end }]
+```
+
+- `kind`, `from` and `to` are a must: `flight`, `train` or `stay`, and the first and the last day.
+- `time` and `number` are a journey's. Leave out what you don't know.
+- `start` and `end` are what the place is called there, each at most 12 words of at most 100 characters: the town, the
+  airport and its three letters. A stay's `end` has its town and its hotel.
+
+You aren't told which PM found, nor whether it found any.
 
 In that window the person can have PM look in their mail as well. It reads the bookings that airlines, hotels
 and booking sites write into a mail for machines ([schema.org](https://schema.org/Reservation)), and nothing

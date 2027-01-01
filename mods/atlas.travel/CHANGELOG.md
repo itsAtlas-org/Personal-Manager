@@ -2,6 +2,16 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.9.0
+
+- Bring in tickets no longer offers what is in Travel already. PM's list keeps those at its end, folded. Needs
+  mod API 1.16.
+- In a long list, tick one, hold Shift and click another: everything between them is ticked too.
+- A country's name is no airport's any more. A flight to China was put at China Bay in Sri Lanka. Now Travel asks
+  where in China it goes, and shows that country's airports.
+- Bring in past trips says that Google Takeout on the web has no Timeline data, only your phone does, and says so
+  again when a zip file has an empty Timeline in it.
+
 ## 1.8.1
 
 - The part that reads .zip and CSV files is shared with the World Map now. Nothing looks or works differently.
