@@ -13,6 +13,7 @@ struct Asked {
     guests: Vec<String>,
     titles: Vec<String>,
     projects: Vec<String>,
+    tasks: Vec<(i64, String)>,
     since: Option<&'static str>,
 }
 
@@ -21,6 +22,7 @@ fn asked() -> Asked {
         guests: Vec::new(),
         titles: Vec::new(),
         projects: Vec::new(),
+        tasks: Vec::new(),
         since: None,
     }
 }
@@ -31,6 +33,7 @@ fn who(conn: &Connection, of: &Asked) -> People {
         guests: &of.guests,
         titles: &of.titles,
         projects: &of.projects,
+        tasks: &of.tasks,
         since: of.since,
         last_mail: &|_| Ok(Default::default()),
     };
@@ -313,4 +316,43 @@ fn reading_writes_nothing() {
     let before = conn.total_changes();
     assert_eq!(who(&conn, &asked()).known.len(), 1);
     assert_eq!(conn.total_changes(), before);
+}
+
+#[test]
+fn a_persons_line_names_their_open_tasks_and_a_task_who_it_is_for() {
+    let (_d, conn) = store();
+    let (sam, noor) = (
+        person(&conn, "Sam", "Okafor"),
+        person(&conn, "Noor", "Haddad"),
+    );
+    let mut tasks = Vec::new();
+    for n in 1..=8 {
+        conn.execute("INSERT INTO tasks(title) VALUES (?1)", [format!("Job {n}")])
+            .unwrap();
+        tasks.push((conn.last_insert_rowid(), format!("Job {n}")));
+    }
+    for (task, _) in &tasks {
+        crate::task_people::change(&conn, *task, &[sam], &[]).unwrap();
+    }
+    crate::task_people::change(&conn, tasks[0].0, &[noor], &[]).unwrap();
+
+    let of = Asked {
+        tasks: tasks.clone(),
+        ..asked()
+    };
+    let people = who(&conn, &of);
+    assert_eq!(people.known.len(), 2);
+    let sams = people.known.iter().find(|k| k.name == "Sam Okafor");
+    let line = &sams.unwrap().line;
+    let says = "on an open task; open tasks for or about them: Job 1; Job 2; Job 3; Job 4; Job 5; Job 6; 2 more";
+    assert!(line.contains(says), "{line}");
+    let on = |n: usize| named_on_tasks(&conn).unwrap()[&tasks[n].0].clone();
+    assert_eq!(on(0), "Sam Okafor and Noor Haddad");
+
+    // Where the tasks may not be told of, none is, and it is no reason to speak of somebody.
+    assert!(who(&conn, &asked()).known.is_empty());
+    // Nobody in Trash is named.
+    super::super::trash_people(&conn, &[noor], &[]).unwrap();
+    assert_eq!(on(0), "Sam Okafor");
+    assert_eq!(who(&conn, &of).known.len(), 1);
 }

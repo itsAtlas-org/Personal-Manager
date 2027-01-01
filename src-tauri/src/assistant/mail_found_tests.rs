@@ -24,7 +24,7 @@ fn mailbox() -> Mailbox {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"00".repeat(32)).unwrap();
     store::link_gmail(&conn, "sam@example.org", true, true).unwrap();
-    store::link_outlook(&conn, "work@example.org", true).unwrap();
+    store::link_outlook(&conn, "work@example.org", false, true).unwrap();
     let folder = |role: Role| {
         conn.execute(
             "INSERT INTO mail_folders(source_id, path, name, role) VALUES (?1, ?2, ?2, ?2)",
@@ -277,10 +277,14 @@ fn only_the_look_up_asks_for_mail() {
                 continue;
             }
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if name.ends_with(".rs")
-                && !["for_chat.rs", "for_chat_tests.rs", "mail_found_tests.rs"]
-                    .contains(&name.as_str())
-            {
+            // The list of sources asks it how many there are, and reads none.
+            let may = [
+                "for_chat.rs",
+                "for_chat_tests.rs",
+                "mail_found_tests.rs",
+                "sources.rs",
+            ];
+            if name.ends_with(".rs") && !may.contains(&name.as_str()) {
                 let mut source = std::fs::read_to_string(&path).unwrap();
                 if name == "gather.rs" {
                     // The days of the last mails, for whom the person keeps in touch with (#1689).

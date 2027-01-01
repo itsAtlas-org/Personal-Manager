@@ -2,7 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { inTurn, linkOf, mailAddressOf, misleads, propsOf } from "./mailPage";
+import {
+  inTurn,
+  linkOf,
+  linksIn,
+  mailAddressOf,
+  misleads,
+  propsOf,
+  siteOf,
+  siteOfAddress,
+} from "./mailPage";
 
 describe("a link's words and where it goes", () => {
   it.each([
@@ -17,6 +26,47 @@ describe("a link's words and where it goes", () => {
     ["", "https://pier4.example", false],
   ])("%s to %s", (words, to, odd) => {
     expect(misleads(words, to)).toBe(odd);
+  });
+});
+
+describe("whose site it is", () => {
+  it.each([
+    ["https://www.Pier4.example:8080/x", "pier4.example"],
+    // A Cyrillic letter, as a browser writes it, and a name put before the "@" to mislead.
+    ["https://pi\u0435r4.example/", "xn--pir4-w4d.example"],
+    ["https://pier4.example@evil.example/", "evil.example"],
+    ["mailto:ann@pier4.example?subject=x", "pier4.example"],
+    ["mailto:?subject=x", null],
+    ["ftp://pier4.example", null],
+    ["https://", null],
+    [null, null],
+  ])("%s", (to, site) => {
+    expect(siteOf(to)).toBe(site);
+  });
+
+  it("is what stands after the last @ of an address", () => {
+    expect(siteOfAddress("ann@pier4.example")).toBe("pier4.example");
+    expect(siteOfAddress('"ann@pier4.example"@evil.example')).toBe("evil.example");
+    expect(siteOfAddress("")).toBeNull();
+    expect(siteOfAddress("ann@")).toBeNull();
+  });
+});
+
+describe("where the links of a page go", () => {
+  it("finds each once, however deep", () => {
+    const a = (to: string) => ({ tag: "a", attrs: [["href", to]] as [string, string][] });
+    expect(
+      linksIn([
+        "words",
+        {
+          tag: "div",
+          inside: [a("https://a.example"), { tag: "p", inside: [a("mailto:b@c.example")] }],
+        },
+        a("https://a.example"),
+        a("javascript:alert(1)"),
+        { tag: "a", inside: ["no address"] },
+      ]),
+    ).toEqual(["https://a.example", "mailto:b@c.example"]);
   });
 });
 

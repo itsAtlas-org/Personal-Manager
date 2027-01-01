@@ -2,7 +2,7 @@
   "id": "atlas.people-map",
   "name": "People Map",
   "description": "Who knows whom among your contacts: people as dots, their relations as lines, and their labels as colours. It reads what you wrote in PM's People tab and changes nothing.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": {
     "min": "1.14",
     "target": "1.14"

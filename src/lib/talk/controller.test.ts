@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TalkState } from "../focusTalk";
-import type { DictationEvent, FocusExchange, SpeakingEvent } from "../types";
+import type { DictationEvent, FocusExchange, SpeakingEvent, Tone } from "../types";
 import { Talk } from "./controller";
 import type { Engine } from "./engine";
 
@@ -22,7 +22,7 @@ interface Open<E> {
 /** The microphone and the loudspeaker. */
 class Room implements Engine {
   ears: Open<DictationEvent>[] = [];
-  mouths: (Open<SpeakingEvent> & { said: string[]; ended: boolean })[] = [];
+  mouths: (Open<SpeakingEvent> & { said: string[]; tones: (Tone | null)[]; ended: boolean })[] = [];
   /** Why the microphone or the voice can't be had. */
   deaf: string | null = null;
   dumb: string | null = null;
@@ -44,11 +44,12 @@ class Room implements Engine {
   };
   voice = async (on: (event: SpeakingEvent) => void) => {
     if (this.dumb) throw this.dumb;
-    this.mouths.push({ on, over: false, said: [], ended: false });
+    this.mouths.push({ on, over: false, said: [], tones: [], ended: false });
     return { id: this.mouths.length - 1, company: "ElevenLabs" };
   };
-  speak = async (id: number, sentence: string) => {
+  speak = async (id: number, sentence: string, tone: Tone | null) => {
     this.mouths[id].said.push(sentence);
+    this.mouths[id].tones.push(tone);
   };
   endSpeaking = async (id: number) => {
     this.mouths[id].ended = true;
@@ -150,7 +151,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   room = new Room();
   page = document.createElement("div");
-  talk = { exchanges: [], running: null, lookups: [], words: "" } as TalkState;
+  talk = { exchanges: [], running: null, lookups: [], words: "", tones: [] } as TalkState;
   send.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => {
@@ -194,6 +195,37 @@ describe("a talk", () => {
     end();
     await go(200);
     expect(room.mouth.said).toEqual(["First one.", "And second."]);
+  });
+
+  it("says each sentence in the tone the assistant gave it, and the last one too", async () => {
+    begin();
+    await go();
+    send.mockImplementationOnce(async (line) => {
+      now({ running: line, words: "", tones: [{ at: 0, tone: "cheerful" }] });
+      const words = "You're free. The bank is late [T1]. ";
+      now({ words });
+      now({ tones: [...talk.tones, { at: words.length, tone: "gentle" }] });
+      now({ words: `${words}Rest a bit` });
+      const kept = `You're free. The bank is late [Bank](#pm-open/task/1). Rest a bit`;
+      now({ running: null, words: "", tones: [], exchanges: [exchange(1, line, kept)] });
+    });
+    await room.say("Tell me");
+    expect(room.mouth.said).toEqual(["You're free.", "The bank is late.", "Rest a bit"]);
+    expect(room.mouth.tones).toEqual(["cheerful", null, "gentle"]);
+  });
+
+  it("gets the voice ready while the assistant thinks, and lets it go when it has nothing to say", async () => {
+    begin();
+    await go();
+    let end = () => {};
+    send.mockImplementationOnce(() => new Promise<void>((r) => (end = r)));
+    await room.say("Hide the quotes");
+    expect(room.mouths).toHaveLength(1);
+    expect(room.mouth).toMatchObject({ said: [], over: false });
+    end();
+    await go(200);
+    expect(room.mouth).toMatchObject({ said: [], over: true });
+    expect(room.isListening()).toBe(true);
   });
 
   it("says what PM put into an answer that the model forgot, and no link", async () => {

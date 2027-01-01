@@ -61,6 +61,7 @@ describe("OpenTargets", () => {
       ["#pm-open/chat/2", to.onOpenChat, 2],
       [`#pm-open/person/${uid}`, to.onOpenPerson, uid],
       ["#pm-open/mail/12", to.onOpenMail, 12],
+      ["#pm-open/mails/you", to.onOpenMail, "you"],
       ["#pm-open/place/tab%2Fcalendar", to.onOpenPlace, { kind: "tab", view: "calendar" }],
       [
         "#pm-open/place/settings%2Fsearch%2Fsec%2Dsearch%2Dweb",

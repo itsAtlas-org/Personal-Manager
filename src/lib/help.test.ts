@@ -405,6 +405,7 @@ describe("the sidebar and Documents help", () => {
     "sidebar-resize",
     "panel-reopen",
     "documents-add",
+    "documents-whatsapp",
     "documents-reset",
     "documents-columns",
     "documents-col-title",

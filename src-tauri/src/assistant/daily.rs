@@ -73,6 +73,8 @@ pub struct Choices {
     pub hour: u32,
     /// The most the plans may cost in a calendar month, in dollars; `None` is no limit.
     pub limit_usd: Option<f64>,
+    /// Mail shows under the plan, and the plan may name what has waited longest ([`super::mail_today`]).
+    pub mail: bool,
 }
 
 impl Default for Choices {
@@ -80,6 +82,7 @@ impl Default for Choices {
         Self {
             hour: HOUR_DEFAULT,
             limit_usd: None,
+            mail: true,
         }
     }
 }
@@ -154,6 +157,7 @@ fn sensible(c: Choices) -> Choices {
     Choices {
         hour: c.hour.min(HOUR_LATEST),
         limit_usd: c.limit_usd.filter(|l| l.is_finite() && *l > 0.0),
+        mail: c.mail,
     }
 }
 

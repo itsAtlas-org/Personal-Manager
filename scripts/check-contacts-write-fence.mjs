@@ -59,6 +59,11 @@
 //      and `commands/contacts_microsoft.rs`) names no way to change anything over the network, and all of
 //      it is as off-limits to a model path, a mod and the MCP server as Google's and Apple's (rules 4, 5
 //      and 7). Sending to Outlook, once it is built, gets a path of its own here.
+//  12. What the person ticks of somebody in PM's own list goes to a mod of Atlas's that helps them remember
+//      people (`people.pick`), and nothing else does. `people/for_remembering.rs` reads what the list shows: it
+//      holds no statement that writes, no word for an email, a phone or an address, and names nothing that
+//      reaches the network or a model. Only `commands/mod_people.rs` may name it, which is for PM's main window
+//      alone and hands on only what comes back out of `for_remembering::ticked`. No mod's Rust names either.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -222,6 +227,11 @@ const GATHER = "src-tauri/src/assistant/gather.rs";
 const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
 const LETTERS = "src-tauri/src/assistant/letters.rs";
 
+/** What PM's own list of people reads for a mod that helps the person remember them (rule 12), and the commands that
+ *  show it and hand on what was ticked. */
+const FOR_REMEMBERING = "src-tauri/src/people/for_remembering.rs";
+const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
+
 /** What each of these may take from the address book, scrubbed from the text before the rules
  *  read it, so it can't stand in for more:
  *  - the project rename moves the `updated_at` of the people linked to the project (`projects.rs`, spec
@@ -248,7 +258,7 @@ const MAY_NAME_PEOPLE = new Map([
     "src-tauri/src/commands/connectors.rs",
     /\bcontacts_microsoft::release_every_account\b|\bcrate::people::announce_changed\b/g,
   ],
-  [GATHER, /\bcrate::people::for_assistant::(who_matters|Now)\b/g],
+  [GATHER, /\bcrate::people::for_assistant::(who_matters|named_on_tasks|Now)\b/g],
   [
     FOR_CHAT,
     /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
@@ -302,6 +312,14 @@ const FOR_ASSISTANT_NEVER = [
   [/\.\s*execute\w*\(|\btransaction\b/, "a way to write"],
   [MODEL_PATH, "a model"],
   ...NO_WAY_OUT,
+];
+
+/** What the list for remembering people may not hold (rule 12): a way to write, a way out, a model, or a way to
+ *  reach somebody. `email_key` and `guest.email` find a guest of an event in the address book and are told to
+ *  nobody. */
+const FOR_REMEMBERING_NEVER = [
+  ...FOR_ASSISTANT_NEVER,
+  [/\bKIND_(PHONE|EMAIL|ADDRESS)\b|['"](phone|email|address)['"]/i, "a way to reach somebody"],
 ];
 
 /** The event that opens a map on one place (`map.showPlace`): where its name is written, who sends it, and
@@ -375,13 +393,27 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
   ],
   [
+    "src-tauri/src/commands/mod_people.rs",
+    "PM's own list of people for a mod that helps remember them: for the user's own eyes, and what they tick there goes to that mod (rule 12)",
+  ],
+  [
     "src-tauri/src/commands/task_people.rs",
     "who a task is for, by name, for its row, its editor and a person's record: the user's own eyes",
   ],
   [
+    "src-tauri/src/commands/adds_up.rs",
+    "the reminders on Focus that put facts together: who an unanswered mail is with, who a task is for and who comes to a meeting, by name, for the user's own eyes",
+  ],
+  ["src-tauri/src/commands/adds_up_tests.rs", "its tests, which save invented people"],
+  [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],
+  [
+    "src-tauri/src/commands/whatsapp.rs",
+    "the WhatsApp import: who in a chat may be a contact, and the ones the person ticked: their name in the document and an entry on their timeline",
+  ],
+  ["src-tauri/src/commands/whatsapp_tests.rs", "its tests, which make a contact up"],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
   [
     "src-tauri/src/commands/icloud.rs",
@@ -407,7 +439,9 @@ const ICLOUD_HOST = /icloud\.com/;
  *  through the mods' API and a connected app's `tasks` tool, and neither may start to carry a person. */
 const ON_A_TASK = /\btask_people\b/;
 const ON_A_TASK_COMMANDS = /\b(people_on_tasks|change_people_on_task|open_tasks_of_person)\b/;
-const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK]);
+/** The reminders that put facts together (#148): each is made of names, of mail and of who a task is for. */
+const WHAT_ADDS_UP = /\badds_up::|\bwhat_adds_up\b/;
+const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK, WHAT_ADDS_UP]);
 
 /** What a model path (or a mod, or the MCP server) must never name. */
 const FORBIDDEN_ON_MODEL_PATH = [
@@ -419,6 +453,7 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
   [ON_A_TASK, "who a task is for"],
   [ON_A_TASK_COMMANDS, "the commands for who a task is for"],
+  [WHAT_ADDS_UP, "the reminders that put facts together"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...MICROSOFT_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
@@ -915,6 +950,34 @@ export function scan(root) {
   }
   if (!holds(GATHER, /\bcrate::people::for_assistant::who_matters\b/)) {
     problems.push(`${GATHER} no longer reads people through \`for_assistant::who_matters\``);
+  }
+
+  // 12. What is ticked in PM's own list of people.
+  for (const [path, text] of rust) {
+    if (["src-tauri/src/people/mod.rs", FOR_REMEMBERING, MOD_PEOPLE].includes(path)) continue;
+    if (/_tests\.rs$/.test(path)) continue;
+    const at = where(path, codeOf(text), /(?<!\/)\bfor_remembering\b/);
+    if (at) {
+      problems.push(
+        `${at} names \`people::for_remembering\`, which only PM's own list of people reads; only ` +
+          `${MOD_PEOPLE} may`,
+      );
+    }
+  }
+  const forRemembering = new Map(rust).get(FOR_REMEMBERING);
+  if (forRemembering === undefined) {
+    problems.push(`${FOR_REMEMBERING} is missing, so nothing checks what PM's list shows a mod of`);
+  } else {
+    for (const [re, what] of FOR_REMEMBERING_NEVER) {
+      const at = where(FOR_REMEMBERING, codeOf(forRemembering), re);
+      if (at) problems.push(`${at} is what a mod may be told of somebody, and names ${what}`);
+    }
+  }
+  for (const [re, what] of [
+    [/\bfor_remembering::ticked\b/, "reads what was ticked through `for_remembering::ticked`"],
+    [/\brequire_people_main_window\b/, "is for PM's main window alone"],
+  ]) {
+    if (!holds(MOD_PEOPLE, re)) problems.push(`${MOD_PEOPLE} no longer ${what}`);
   }
 
   const ipc = sources.get(IPC_TS) ?? "";
