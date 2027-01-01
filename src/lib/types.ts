@@ -326,6 +326,7 @@ export type KeepOfFiles = "nothing" | "words" | "text";
 /** How PM reads files, and what it keeps of the connected ones (Rust `kept_text::Choices`). */
 export interface FileReadingChoices {
   scans: boolean;
+  photos: boolean;
   sheet_rows: boolean;
   keep: KeepOfFiles;
 }

@@ -134,7 +134,38 @@ export function FileChoicesSettings() {
           <Toggle {...a11y} checked={choices.scans} onChange={(scans) => void change({ scans })} />
         )}
       </SettingRow>
-      {choices.scans && !state.can_read_scans && (
+      <SettingRow
+        label={say("Read text in photos")}
+        emphasis="strong"
+        explain={
+          <Explain title={say("Which photos does PM read?")}>
+            <p>
+              {say(
+                "The ones in Google Drive, OneDrive and the folders you linked: receipts, screenshots, signs, whiteboards. PM reads the words in them on this computer. A photo takes a second or two, so the first time can take long if you have thousands.",
+              )}
+            </p>
+            <p>
+              {say(
+                "Only photos with words in them show up in PM, and PM keeps those words, unless you choose to keep only a summary. If you turn this off, photos PM has already read stay as they are. Photos you add to PM itself are always read.",
+              )}
+            </p>
+          </Explain>
+        }
+        aside={
+          choices.photos !== unset.photos && (
+            <ResetLink onReset={() => void change({ photos: unset.photos })} />
+          )
+        }
+      >
+        {(a11y) => (
+          <Toggle
+            {...a11y}
+            checked={choices.photos}
+            onChange={(photos) => void change({ photos })}
+          />
+        )}
+      </SettingRow>
+      {(choices.scans || choices.photos) && !state.can_read_scans && (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink3">
             {say("For this PM needs its text recognition, a download of about 40 MB.")}

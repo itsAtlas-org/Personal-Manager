@@ -18,7 +18,7 @@ pub struct FileChoices {
     pub unset: Choices,
     /// `[scans][sheet_rows][keep]`, in this order: `nothing`, `words`, `text`.
     pub found: [[[u8; 3]; 2]; 2],
-    /// Scans are read by the photo text recognition, which is downloaded by itself.
+    /// Scans and photos are read by the photo text recognition, which is downloaded by itself.
     pub can_read_scans: bool,
     pub connected_files: i64,
     pub reading_again: file_reading::Progress,
@@ -44,22 +44,22 @@ pub fn file_choices(state: State<'_, AppState>) -> Result<FileChoices> {
 }
 
 /// Store the choices. What is no longer to be kept goes at once; what has to be read again for them is
-/// read in the background, and where scans were switched on PM looks for them too.
+/// read in the background, and where scans or photos were switched on PM looks for them too.
 #[tauri::command]
 pub async fn set_file_choices(app: AppHandle, choices: Choices) -> Result<()> {
     let app2 = app.clone();
-    let looks_for_scans =
+    let looks_for_pictures =
         crate::blocking::spawn_blocking_result("file choices", move || -> Result<bool> {
             let state = app2.state::<AppState>();
             let conn = state.conn()?;
             let before = Choices::read(&conn)?;
             choices.write(&conn)?;
-            Ok(choices.scans && !before.scans)
+            Ok((choices.scans && !before.scans) || (choices.photos && !before.photos))
         })
         .await?;
     file_reading::try_all_again(&app.state::<AppState>());
     tauri::async_runtime::spawn(async move {
-        if looks_for_scans {
+        if looks_for_pictures {
             connector_schedule::read_files(app, true, StartedBy::Person).await;
         } else {
             file_reading::read_again(&app, StartedBy::Person).await;

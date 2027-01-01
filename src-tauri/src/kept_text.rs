@@ -12,6 +12,9 @@
 //!   beside it. The passages are cut out of it where `chunks` says they are, so nothing is there twice.
 //!   Packed and with the words it takes half of what an ordinary full-text table does.
 //!
+//! A photo's text is kept with the words: it is a few lines, and getting it again from the picture takes a
+//! second or more, which an answer from several photos can't wait for.
+//!
 //! A document has its summary in `chunks_fts` exactly when its passages aren't in `chunk_words`. Both go
 //! with the document ([`forget`]), and `chunks.content` stays the placeholder whatever was chosen (I-10).
 
@@ -20,9 +23,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::Result;
-use crate::readers;
+use crate::readers::{self, Pictures};
 
 const SCANS_KEY: &str = "read_scans";
+const PHOTOS_KEY: &str = "read_photos";
 const SHEET_ROWS_KEY: &str = "read_sheet_rows";
 const KEEP_KEY: &str = "keep_of_connected";
 
@@ -56,6 +60,8 @@ impl Keep {
 pub struct Choices {
     /// Read the pages of a PDF that are pictures of text.
     pub scans: bool,
+    /// Read the text in photos that are in a connected account or a watched folder.
+    pub photos: bool,
     /// Read the rows of a Google Sheet, and not only the names of its tabs and columns.
     pub sheet_rows: bool,
     pub keep: Keep,
@@ -65,6 +71,7 @@ impl Default for Choices {
     fn default() -> Self {
         Self {
             scans: true,
+            photos: true,
             sheet_rows: true,
             keep: Keep::Words,
         }
@@ -76,6 +83,7 @@ impl Choices {
         let unset = Self::default();
         Ok(Self {
             scans: db::get_bool(conn, SCANS_KEY, unset.scans)?,
+            photos: db::get_bool(conn, PHOTOS_KEY, unset.photos)?,
             sheet_rows: db::get_bool(conn, SHEET_ROWS_KEY, unset.sheet_rows)?,
             keep: db::get_setting(conn, KEEP_KEY)?
                 .and_then(|k| Keep::from_db(&k))
@@ -88,6 +96,7 @@ impl Choices {
     pub fn write(self, conn: &Connection) -> Result<()> {
         let tx = conn.unchecked_transaction()?;
         db::set_bool(&tx, SCANS_KEY, self.scans)?;
+        db::set_bool(&tx, PHOTOS_KEY, self.photos)?;
         db::set_bool(&tx, SHEET_ROWS_KEY, self.sheet_rows)?;
         db::set_setting(&tx, KEEP_KEY, self.keep.as_str())?;
         keep_no_more_than(&tx, self.keep)?;
@@ -141,6 +150,9 @@ pub(crate) fn forget_all(tx: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Of a row of `documents`: it was read from a photo.
+const IS_PHOTO: &str = "COALESCE(read_by LIKE 'photo %', 0)";
+
 /// Note that a connected document was indexed whole from `text`, which was the `version` of it at its
 /// source, and keep the text if that was chosen. In the transaction that writes its passages.
 pub(crate) fn note(
@@ -150,10 +162,16 @@ pub(crate) fn note(
     version: Option<&str>,
 ) -> Result<()> {
     let choices = Choices::read(tx)?;
-    let packed = match choices.keep {
-        Keep::Text => Some(zstd::bulk::compress(text.as_bytes(), PACK_LEVEL)?),
-        Keep::Nothing | Keep::Words => None,
+    let keeps_text = match choices.keep {
+        Keep::Text => true,
+        Keep::Words => tx
+            .prepare_cached(&format!("SELECT {IS_PHOTO} FROM documents WHERE id = ?1"))?
+            .query_row(params![document], |r| r.get(0))?,
+        Keep::Nothing => false,
     };
+    let packed = keeps_text
+        .then(|| zstd::bulk::compress(text.as_bytes(), PACK_LEVEL))
+        .transpose()?;
     tx.execute(
         "INSERT OR REPLACE INTO document_texts(document_id, kept, text, of_version, sheet_rows, formatted) \
          VALUES (?1, ?2, ?3, ?4, ?5, 1)",
@@ -192,9 +210,14 @@ fn keep_no_more_than(tx: &Connection, keep: Keep) -> Result<()> {
     if keep == Keep::Text {
         return Ok(());
     }
+    let of_photos = format!("document_id IN (SELECT id FROM documents WHERE {IS_PHOTO})");
     let texts = tx.execute(
-        "UPDATE document_texts SET text = NULL, kept = 'words' WHERE kept = 'text'",
-        [],
+        &format!(
+            "UPDATE document_texts SET text = CASE WHEN ?1 AND {of_photos} THEN text END, \
+                    kept = 'words' \
+              WHERE kept = 'text' OR (NOT ?1 AND text IS NOT NULL)"
+        ),
+        params![keep == Keep::Words],
     )?;
     if keep == Keep::Words {
         return Ok(());
@@ -237,8 +260,8 @@ const TO_READ_AGAIN: &str = "\
       OR (d.external_ref LIKE 'https://docs.google.com/document/%' \
           AND COALESCE(t.formatted, 0) = 0)";
 
-/// `scans`: the text in pictures can be read, and is wanted.
-pub(crate) fn to_read_again(conn: &Connection, scans: bool) -> Result<Vec<i64>> {
+/// `seen`: in which pictures the text can be read, and is wanted.
+pub(crate) fn to_read_again(conn: &Connection, seen: Pictures) -> Result<Vec<i64>> {
     let choices = Choices::read(conn)?;
     let ids = conn
         .prepare(&format!(
@@ -248,7 +271,7 @@ pub(crate) fn to_read_again(conn: &Connection, scans: bool) -> Result<Vec<i64>> 
               ORDER BY COALESCE(d.source_modified_at, '') DESC, d.id"
         ))?
         .query_map(params![choices.keep.as_str(), choices.sheet_rows], |r| {
-            Ok((r.get(0)?, is_wanted(r, scans)?))
+            Ok((r.get(0)?, is_wanted(r, seen)?))
         })?
         .filter_map(|row| match row {
             Ok((id, wanted)) => wanted.then_some(Ok(id)),
@@ -259,12 +282,16 @@ pub(crate) fn to_read_again(conn: &Connection, scans: bool) -> Result<Vec<i64>> 
 }
 
 /// Of a row with [`TO_READ_AGAIN`] and `documents.read_by` after its first column.
-fn is_wanted(row: &rusqlite::Row<'_>, scans: bool) -> rusqlite::Result<bool> {
+fn is_wanted(row: &rusqlite::Row<'_>, seen: Pictures) -> rusqlite::Result<bool> {
     let read_by: Option<String> = row.get(2)?;
-    Ok(row.get(1)? || readers::has_got_better(read_by.as_deref(), scans))
+    Ok(row.get(1)? || readers::has_got_better(read_by.as_deref(), seen))
 }
 
-pub(crate) fn is_to_be_read_again(conn: &Connection, document: i64, scans: bool) -> Result<bool> {
+pub(crate) fn is_to_be_read_again(
+    conn: &Connection,
+    document: i64,
+    seen: Pictures,
+) -> Result<bool> {
     let choices = Choices::read(conn)?;
     Ok(conn
         .prepare_cached(&format!(
@@ -274,7 +301,7 @@ pub(crate) fn is_to_be_read_again(conn: &Connection, document: i64, scans: bool)
         ))?
         .query_row(
             params![choices.keep.as_str(), choices.sheet_rows, document],
-            |r| is_wanted(r, scans),
+            |r| is_wanted(r, seen),
         )
         .optional()?
         .unwrap_or(false))
@@ -288,6 +315,10 @@ mod tests {
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const SUMMARY: &str = "A handbook for a workshop.";
+    const ALL: Pictures = Pictures {
+        scans: true,
+        photos: true,
+    };
 
     struct Fours;
     impl TokenCounter for Fours {
@@ -357,6 +388,7 @@ mod tests {
         assert_eq!(Choices::read(&conn).unwrap(), Choices::default());
         let chosen = Choices {
             scans: false,
+            photos: false,
             sheet_rows: false,
             keep: Keep::Text,
         };
@@ -414,8 +446,40 @@ mod tests {
                 .unwrap()
                 .flatten();
             assert_eq!(from_words, None, "the index of words gives no text back");
-            assert!(to_read_again(&conn, true).unwrap().is_empty());
+            assert!(to_read_again(&conn, ALL).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn a_photo_s_text_is_kept_with_its_words() {
+        let (_dir, conn) = store();
+        let receipt = "## Text\n\nThe deposit is 45 euros.";
+        let photo = document(&conn, "gdrive:a@example.com:photo");
+        let file = document(&conn, "gdrive:a@example.com:file");
+        for (doc, by) in [(photo, "photo 1, ocr 1"), (file, "convert 1, ocr 1")] {
+            conn.execute(
+                "UPDATE documents SET read_by = ?2 WHERE id = ?1",
+                params![doc, by],
+            )
+            .unwrap();
+        }
+        let kept = |doc| text_of(&conn, doc).unwrap().is_some();
+        let read_both = || {
+            read(&conn, photo, receipt);
+            read(&conn, file, &handbook());
+        };
+        keeping(&conn, Keep::Words);
+        read_both();
+        assert_eq!((kept(photo), kept(file)), (true, false));
+        assert!(to_read_again(&conn, ALL).unwrap().is_empty());
+        keeping(&conn, Keep::Text);
+        read_both();
+        assert_eq!((kept(photo), kept(file)), (true, true));
+        keeping(&conn, Keep::Words);
+        assert_eq!((kept(photo), kept(file)), (true, false));
+        // Only a summary means just that.
+        keeping(&conn, Keep::Nothing);
+        assert_eq!((kept(photo), kept(file)), (false, false));
     }
 
     #[test]
@@ -428,7 +492,7 @@ mod tests {
         keeping(&conn, Keep::Words);
         assert_eq!(text_of(&conn, doc).unwrap(), None);
         assert_eq!(holding(&conn, "chunk_words", "deposit"), 1);
-        assert!(to_read_again(&conn, true).unwrap().is_empty());
+        assert!(to_read_again(&conn, ALL).unwrap().is_empty());
 
         keeping(&conn, Keep::Nothing);
         assert_eq!(rows(&conn, "chunk_words"), 0);
@@ -437,7 +501,7 @@ mod tests {
             1,
             "found by its summary again"
         );
-        assert!(to_read_again(&conn, true).unwrap().is_empty());
+        assert!(to_read_again(&conn, ALL).unwrap().is_empty());
         // Once more changes nothing: the summary isn't there twice.
         keeping(&conn, Keep::Nothing);
         assert_eq!(rows(&conn, "chunks_fts"), 1);
@@ -451,17 +515,17 @@ mod tests {
         read(&conn, doc, &handbook());
         for keep in [Keep::Words, Keep::Text] {
             keeping(&conn, keep);
-            assert_eq!(to_read_again(&conn, true).unwrap(), [doc], "{keep:?}");
-            assert!(is_to_be_read_again(&conn, doc, true).unwrap());
+            assert_eq!(to_read_again(&conn, ALL).unwrap(), [doc], "{keep:?}");
+            assert!(is_to_be_read_again(&conn, doc, ALL).unwrap());
             read(&conn, doc, &handbook());
-            assert!(!is_to_be_read_again(&conn, doc, true).unwrap());
+            assert!(!is_to_be_read_again(&conn, doc, ALL).unwrap());
         }
         // One that is gone at its source can't be read.
         keeping(&conn, Keep::Nothing);
         keeping(&conn, Keep::Words);
         conn.execute("UPDATE documents SET source_state = 'source_missing'", [])
             .unwrap();
-        assert!(to_read_again(&conn, true).unwrap().is_empty());
+        assert!(to_read_again(&conn, ALL).unwrap().is_empty());
     }
 
     #[test]
@@ -474,13 +538,13 @@ mod tests {
         let other = document(&conn, "https://drive.google.com/file/d/2/view");
         read(&conn, sheet, &handbook());
         read(&conn, other, &handbook());
-        assert!(to_read_again(&conn, true).unwrap().is_empty());
+        assert!(to_read_again(&conn, ALL).unwrap().is_empty());
         let without = Choices {
             sheet_rows: false,
             ..Choices::default()
         };
         without.write(&conn).unwrap();
-        assert_eq!(to_read_again(&conn, true).unwrap(), [sheet]);
+        assert_eq!(to_read_again(&conn, ALL).unwrap(), [sheet]);
     }
 
     /// What an older PM indexed: a summary, and no note of how it was read.
@@ -491,12 +555,12 @@ mod tests {
         let doc = document(&conn, "https://docs.google.com/document/d/1/edit");
         let plain = document(&conn, "https://drive.google.com/file/d/2/view");
         assert_eq!(
-            to_read_again(&conn, true).unwrap(),
+            to_read_again(&conn, ALL).unwrap(),
             [doc],
             "for its headings"
         );
         keeping(&conn, Keep::Words);
-        assert_eq!(to_read_again(&conn, true).unwrap(), [doc, plain]);
+        assert_eq!(to_read_again(&conn, ALL).unwrap(), [doc, plain]);
     }
 
     #[test]

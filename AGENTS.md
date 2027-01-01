@@ -150,7 +150,7 @@ release remain the open post-v1 work.
     Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
     passages of the best few connected files, from the text PM keeps or read at their source),
     `kept_text.rs` (what PM keeps of a connected file: nothing, its words, its text; the person chooses,
-    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, rows of sheets; reading again), `readers.rs` (who made
+    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, photos, rows of sheets; reading again), `readers.rs` (who made
     a document's text, kept with it: raise a reader's number when it makes better text, and PM reads the connected files it
     took part in again),
     `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /

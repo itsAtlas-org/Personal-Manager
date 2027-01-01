@@ -20,7 +20,7 @@ vi.mock("../../lib/ipc", () => ipc);
 import type { FileChoices, FileReadingChoices, ReadingAgain } from "../../lib/types";
 import { FileChoicesSettings } from "./FileChoicesSettings";
 
-const UNSET: FileReadingChoices = { scans: true, sheet_rows: true, keep: "words" };
+const UNSET: FileReadingChoices = { scans: true, photos: true, sheet_rows: true, keep: "words" };
 // Each number is its place, so a mixed-up one shows.
 const FOUND = [
   [
@@ -107,7 +107,14 @@ describe("Settings > Search > Your files: reading and keeping", () => {
     expect(words()).toContain("about 41 of 100 questions");
   });
 
-  it("offers the text recognition only where scans are to be read without it", async () => {
+  it("reads photos or not, which changes none of the numbers", async () => {
+    await open();
+    await press("switch", "Read text in photos");
+    expect(ipc.setFileChoices).toHaveBeenLastCalledWith({ ...UNSET, photos: false });
+    expect(words()).toContain("about 41 of 100 questions");
+  });
+
+  it("offers the text recognition only where scans or photos are to be read without it", async () => {
     state = { ...state, can_read_scans: false };
     await open();
     expect(words()).toContain("about 21 of 100 questions");
@@ -120,6 +127,8 @@ describe("Settings > Search > Your files: reading and keeping", () => {
     cleanup();
     state = { ...state, can_read_scans: false, choices: { ...UNSET, scans: false } };
     await open();
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+    await press("switch", "Read text in photos");
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
   });
 
