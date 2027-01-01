@@ -5,6 +5,7 @@
 // The focus box's confirm strip for a preference that ends on a day: the day is shown before Save,
 // and saved as it came.
 
+import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,7 +45,10 @@ vi.mock("../lib/ipc", () => {
 vi.mock("../lib/briefing", () => ({
   useBriefing: () => ({ briefing: null, busy: false, refresh: vi.fn(async () => {}) }),
 }));
-vi.mock("./Briefing", () => ({ Briefing: () => null }));
+// The box is in the briefing's window.
+vi.mock("./Briefing", () => ({
+  Briefing: ({ children }: { children?: ReactNode }) => <>{children}</>,
+}));
 vi.mock("./FocusUpcoming", () => ({ FocusUpcoming: () => null }));
 
 import { FocusView } from "./FocusView";
@@ -73,7 +77,7 @@ describe("a preference typed into the focus box", () => {
       </ThemeProvider>,
     );
     await act(async () => {});
-    fireEvent.change(screen.getByPlaceholderText(/^Mark something done/), {
+    fireEvent.change(screen.getByPlaceholderText(/^Ask a question/), {
       target: { value: "until the 2nd I am in Paris" },
     });
     await act(async () => {

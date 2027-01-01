@@ -27,6 +27,15 @@ export const isDay = (value: unknown): value is Day =>
 /** `day` moved by a number of days. */
 export const addDays = (day: Day, days: number): Day => written((timeOf(day) ?? 0) + days * DAY_MS);
 
+/** The first and the last day of the month or the year that a day is in. */
+export function wholeOf(day: Day, of: "month" | "year"): { from: Day; to: Day } {
+  const [year, month] = [day.slice(0, 4), day.slice(5, 7)];
+  if (of === "year") return { from: `${year}-01-01`, to: `${year}-12-31` };
+  // Day 0 of the month after it.
+  const last = written(Date.UTC(Number(year), Number(month), 0));
+  return { from: `${year}-${month}-01`, to: last };
+}
+
 /** How many days from `a` to `b`. */
 export const daysBetween = (a: Day, b: Day): number =>
   Math.round(((timeOf(b) ?? 0) - (timeOf(a) ?? 0)) / DAY_MS);

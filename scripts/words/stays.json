@@ -120,6 +120,7 @@
     "this is it",
     "information; a limit is set beside its key"
   ],
+  "src/components/people/SnapchatDialog.tsx": ["Snapchat"],
   "src/components/settings/DeveloperKit.tsx": ["{e.class}: egress, local, money, read, write"],
   "src/kit/design/profiles.ts": ["\"Atkinson Hyperlegible\", system-ui, sans-serif"],
   "src/kit/host.ts": [

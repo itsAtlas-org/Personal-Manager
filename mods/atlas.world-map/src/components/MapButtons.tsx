@@ -20,8 +20,8 @@ import { say } from "../../../../src/kit/lib/words";
 const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const LOOKS = [
-  { value: "plain", label: say("PM's colours") },
   { value: "streets", label: say("Street map") },
+  { value: "pm", label: say("PM's colours") },
 ] as const;
 
 /** A solid ground for a button that stands on the map. */

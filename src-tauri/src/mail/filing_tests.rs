@@ -111,6 +111,35 @@ async fn undo(store: &TestStore, mailbox: &Mailbox, press: i64) -> Filed {
     done
 }
 
+#[tokio::test]
+async fn a_deleted_mail_is_moved_to_the_accounts_own_bin_and_back() {
+    let mut mailbox = mailbox(Says::NewNumbers);
+    let store = a_store();
+    read(&store, &mailbox).await.unwrap();
+    // An account whose bin PM can't find keeps its mail.
+    assert!(filed::to_bin(&store.conn, &[id_of(&store, "The room")]).is_err());
+
+    mailbox
+        .drawers
+        .push(Drawer::new("Deleted Messages", Vec::new()));
+    read(&store, &mailbox).await.unwrap();
+    let mails = [id_of(&store, "The room"), id_of(&store, "The boat")];
+    let groups = filed::to_bin(&store.conn, &mails).unwrap();
+    let (done, end) = run(&store, &mailbox, &groups, 7).await;
+    end.unwrap();
+    assert_eq!((done.moved.len(), done.missing), (2, 0));
+    assert_alike(&store, &mailbox);
+    let mut there = mailbox.holds("Deleted Messages");
+    there.sort();
+    assert_eq!(there, ["The boat", "The room"]);
+    assert_eq!(mailbox.holds("Trips"), ["The train"]);
+
+    assert_eq!(undo(&store, &mailbox, 7).await.moved.len(), 2);
+    assert_alike(&store, &mailbox);
+    assert!(mailbox.holds("Deleted Messages").is_empty());
+    assert_eq!(mailbox.holds("Trips").len(), 2);
+}
+
 fn to_folder(id: i64, folder: i64) -> Wanted {
     Wanted {
         id,

@@ -6,7 +6,7 @@
 // subscription, makes the whole of it "unreadable", and the store then leaves it alone. Dropping only
 // the bad item would lose it at the next save.
 
-import { AMOUNT_MOST, isCurrency } from "./amount";
+import { AMOUNT_MOST, isCurrency } from "../../../../src/kit/lib/money";
 import { tidyLine } from "./line";
 import { EVERY_MOST, isDay } from "./recur";
 import type { Subscription, SubscriptionDraft } from "./types";

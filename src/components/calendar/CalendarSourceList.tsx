@@ -20,6 +20,7 @@ import {
 } from "../../lib/calendar-layout";
 import { cn } from "../ui";
 import { SourceDot } from "./parts/SourceDot";
+import { keepUnmarked, type TickRun, useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
 export interface CalendarSourceListProps {
@@ -29,7 +30,7 @@ export interface CalendarSourceListProps {
   overlays: readonly CalendarOverlay[];
   /** Calendar ids the user has hidden from the view. */
   hidden: Set<string>;
-  onToggle: (calendarId: string) => void;
+  onToggle: (calendarIds: readonly string[], shown: boolean) => void;
   colorOf: (calendarId: string) => string;
   shapeOf?: (calendarId: string) => number | undefined;
   /** Hide calendars that aren't selected in Connectors. They mirror no events and can never show
@@ -56,25 +57,28 @@ function SourceRow({
   id,
   label,
   hidden,
-  onToggle,
+  run,
   colorOf,
   shapeIndex,
 }: {
   id: string;
   label: string;
   hidden: Set<string>;
-  onToggle: (calendarId: string) => void;
+  run: TickRun<string>;
   colorOf: (calendarId: string) => string;
   shapeIndex?: number;
 }) {
   const shown = !hidden.has(id);
   return (
     <li>
-      <label className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink hover:bg-surface">
+      <label
+        onMouseDown={keepUnmarked}
+        className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink hover:bg-surface"
+      >
         <input
           type="checkbox"
           checked={shown}
-          onChange={() => onToggle(id)}
+          onChange={(e) => run.tick(e, id, e.target.checked)}
           className="accent-[var(--accent)]"
         />
         <SourceDot
@@ -127,6 +131,17 @@ export function CalendarSourceList({
 
   const pinboard = overlays.some((o) => o.source === PINBOARD_CALENDAR_ID);
   const mods = otherMods(overlays);
+  // As they stand below, through the headings.
+  const run = useTickRun(
+    [
+      MILESTONE_CALENDAR_ID,
+      TASK_CALENDAR_ID,
+      ...(pinboard ? [PINBOARD_CALENDAR_ID] : []),
+      ...mods.map((o) => o.source),
+      ...groups.flatMap((g) => g.calendars.map((c) => c.id)),
+    ],
+    onToggle,
+  );
 
   return (
     <>
@@ -142,14 +157,14 @@ export function CalendarSourceList({
             id={MILESTONE_CALENDAR_ID}
             label={say("Milestones")}
             hidden={hidden}
-            onToggle={onToggle}
+            run={run}
             colorOf={colorOf}
           />
           <SourceRow
             id={TASK_CALENDAR_ID}
             label={say("Tasks")}
             hidden={hidden}
-            onToggle={onToggle}
+            run={run}
             colorOf={colorOf}
           />
           {pinboard && (
@@ -157,7 +172,7 @@ export function CalendarSourceList({
               id={PINBOARD_CALENDAR_ID}
               label={say("Pinboard")}
               hidden={hidden}
-              onToggle={onToggle}
+              run={run}
               colorOf={colorOf}
             />
           )}
@@ -177,7 +192,7 @@ export function CalendarSourceList({
                 id={o.source}
                 label={o.label}
                 hidden={hidden}
-                onToggle={onToggle}
+                run={run}
                 colorOf={colorOf}
               />
             ))}
@@ -199,7 +214,7 @@ export function CalendarSourceList({
                   id={c.id}
                   label={c.name}
                   hidden={hidden}
-                  onToggle={onToggle}
+                  run={run}
                   colorOf={colorOf}
                   shapeIndex={shapeOf?.(c.id)}
                 />

@@ -26,7 +26,14 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { mcpConnectApp, mcpRevoke, mcpSetOn, mcpState } from "../../lib/ipc";
 import { useMcpOffered } from "../../lib/mcpOffered";
-import { failureText, type McpClient, type McpConnected, type McpScope } from "../../lib/modsTypes";
+import {
+  failureText,
+  type McpClient,
+  type McpConnected,
+  type McpScope,
+  type McpState,
+} from "../../lib/modsTypes";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import { formatDate } from "../../lib/format";
 import { modText } from "../mods/modText";
 import {
@@ -57,18 +64,25 @@ import {
 import { MCP_SECTION_ID } from "./registry";
 import { say, sayCommas } from "../../kit/lib/words";
 
-export function ConnectedApps() {
-  const offered = useMcpOffered();
-  if (!offered) return null;
+export function ConnectedApps({
+  offered = false,
+}: {
+  /** Whoever shows this has asked already, so nothing is awaited here. */
+  offered?: boolean;
+}) {
+  const asked = useMcpOffered();
+  if (!offered && !asked) return null;
   return <Section />;
 }
 
 function Section() {
-  const [on, setOn] = useState(false);
-  const [clients, setClients] = useState<McpClient[]>([]);
-  const [listening, setListening] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const last = useLastRead<McpState | null>("apps", null);
+  const [on, setOn] = useState(last?.on ?? false);
+  const [clients, setClients] = useState<McpClient[]>(last?.clients ?? []);
+  const [listening, setListening] = useState(last?.listening ?? false);
+  const [problem, setProblem] = useState<string | null>(last?.error ?? null);
+  const [loaded, setLoaded] = useState(last !== null);
+  useKeepRead("apps", loaded ? { on, clients, listening, error: problem } : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -257,7 +271,7 @@ function Section() {
         {(a11y) => <Toggle {...a11y} checked={on} disabled={busy || !loaded} onChange={change} />}
       </SettingRow>
 
-      <Callout tone="warning" body="ink" live={false} size="md" className="mt-3 space-y-1">
+      <Callout live={false} size="md" className="mt-3 space-y-1">
         <p>{WARN_PROVIDER}</p>
         <p>{WARN_CONFIG}</p>
       </Callout>

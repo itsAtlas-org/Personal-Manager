@@ -14,12 +14,14 @@ export function DayField({
   value,
   min,
   tried,
+  about,
   onChange,
 }: {
   label: string;
   value: Day | "";
   min?: Day;
   tried: boolean;
+  about?: string;
   onChange: (day: Day | "") => void;
 }) {
   const [refused, setRefused] = useState(false);
@@ -27,6 +29,7 @@ export function DayField({
   return (
     <Field
       label={label}
+      about={about}
       fault={refused || missing ? say("Type a date, such as 14-02-2027.") : null}
     >
       {({ id, "aria-describedby": describedBy }) => (

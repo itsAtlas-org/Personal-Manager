@@ -15,6 +15,7 @@ import type { DriveScope, SharedDrive, SharedSelection, SwmRoot } from "../lib/t
 import { FolderPicker } from "./FolderPicker";
 import { ReadWhat, type Reads } from "./ReadWhat";
 import { SegmentedControl } from "./ui";
+import { keepUnmarked, useTickRun } from "../kit/lib/useTickRun";
 import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** Sentinel `driveId` the folder picker passes to walk the **personal** My Drive (matches the
@@ -84,6 +85,12 @@ export function SharedDrivesManager({
     void load();
   }, [load]);
 
+  // Not the ones another account of yours syncs: their boxes can't be changed.
+  const driveRun = useTickRun(
+    (drives ?? []).filter((d) => !owners[d.id]),
+    (some, on) => toggleDrives(some, on),
+  );
+
   if (loading || scope == null) {
     return (
       <p className="mt-2 text-xs text-ink4">
@@ -142,12 +149,18 @@ export function SharedDrivesManager({
   const setMyFolders = (selected: string[], excluded: string[]) =>
     commit({ ...scope, my_drive_folders: selected, my_drive_exclude: excluded });
 
-  const toggleDrive = (drive: SharedDrive, included: boolean) =>
+  const toggleDrives = (some: readonly SharedDrive[], included: boolean) =>
     commit({
       ...scope,
       shared: included
-        ? [...scope.shared, { drive_id: drive.id, name: drive.name, folders: [], exclude: [] }]
-        : scope.shared.filter((s) => s.drive_id !== drive.id),
+        ? [
+            ...scope.shared,
+            // One that is in already keeps its folders.
+            ...some
+              .filter((d) => !scope.shared.some((s) => s.drive_id === d.id))
+              .map((d) => ({ drive_id: d.id, name: d.name, folders: [], exclude: [] })),
+          ]
+        : scope.shared.filter((s) => !some.some((d) => d.id === s.drive_id)),
     });
 
   const setWhole = (driveId: string, whole: boolean) =>
@@ -260,11 +273,11 @@ export function SharedDrivesManager({
               }
               return (
                 <li key={d.id} className="py-2 first:pt-0 last:pb-0">
-                  <label className="flex items-center gap-2 text-xs">
+                  <label onMouseDown={keepUnmarked} className="flex items-center gap-2 text-xs">
                     <input
                       type="checkbox"
                       checked={sel != null}
-                      onChange={(e) => toggleDrive(d, e.target.checked)}
+                      onChange={(e) => driveRun.tick(e, d, e.target.checked)}
                     />
                     <span className="truncate text-ink2">{d.name}</span>
                   </label>
@@ -307,7 +320,7 @@ export function SharedDrivesManager({
                   <input
                     type="checkbox"
                     checked
-                    onChange={() => toggleDrive({ id: s.drive_id, name: s.name }, false)}
+                    onChange={() => toggleDrives([{ id: s.drive_id, name: s.name }], false)}
                   />
                   <span className="truncate text-ink2">{s.name}</span>
                 </label>
@@ -494,6 +507,16 @@ function SharedWithMeRoots({
       copy.sort((a, b) => (b.shared_with_me_time ?? "").localeCompare(a.shared_with_me_time ?? ""));
     return copy;
   }, [roots, rootSort]);
+  const run = useTickRun(
+    sortedRoots.filter((r) => !owners[r.id]).map((r) => r.id),
+    (ids, on) => {
+      const next = new Set(selected);
+      for (const id of ids)
+        if (on) next.add(id);
+        else next.delete(id);
+      onChange([...next]);
+    },
+  );
 
   if (error) {
     return (
@@ -515,12 +538,6 @@ function SharedWithMeRoots({
   }
 
   const sel = new Set(selected);
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(sel);
-    if (on) next.add(id);
-    else next.delete(id);
-    onChange([...next]);
-  };
 
   const chosen = roots.filter((r) => sel.has(r.id) || owners[r.id]).length;
 
@@ -568,12 +585,15 @@ function SharedWithMeRoots({
           const ownedBy = owners[r.id];
           return (
             <li key={r.id} className="py-1.5 first:pt-0 last:pb-0">
-              <label className={`flex items-center gap-2 text-xs ${ownedBy ? "opacity-60" : ""}`}>
+              <label
+                onMouseDown={keepUnmarked}
+                className={`flex items-center gap-2 text-xs ${ownedBy ? "opacity-60" : ""}`}
+              >
                 <input
                   type="checkbox"
                   checked={ownedBy ? true : sel.has(r.id)}
                   disabled={!!ownedBy}
-                  onChange={(e) => toggle(r.id, e.target.checked)}
+                  onChange={(e) => run.tick(e, r.id, e.target.checked)}
                   className={`shrink-0 ${ownedBy ? "cursor-not-allowed" : ""}`}
                 />
                 <span className="truncate text-ink2">
