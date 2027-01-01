@@ -46,7 +46,7 @@ import { replySecs } from "./speedWords";
 import type { RoleTest } from "./useRoleTests";
 import { say, sayCommas, sayCount, sayList } from "../../kit/lib/words";
 
-/** The served context below which PM says so, under Assign roles. One filing batch is ~3.5k tokens
+/** The served context below which PM says so, under Local model for each job. One filing batch is ~3.5k tokens
  *  of prompt before the reply reserve, so 8192 is the point at which a batch stops being comfortable
  *  rather than the point at which it breaks — a user is better told early than told by the work
  *  quietly getting worse. */
@@ -207,10 +207,12 @@ export const ACTION_MIRRORS: Record<
     ipc: ["setLocalLlmRoleModel", "placeThisComputer"],
     // Where this computer sits in a role's list is that list's to set (one control, one home): the
     // card writes it through the same list edit AI & Models › Add a model › This computer makes.
-    control: say("Assign roles › the model selects, and AI & Models › Add a model › This computer"),
+    control: say(
+      "Local model for each job › the model selects, and AI & Models › Add a model › This computer",
+    ),
     elsewhere: ["placeThisComputer"],
   },
-  test: { ipc: ["testLocalLlm"], control: say("Assign roles › Test it") },
+  test: { ipc: ["testLocalLlm"], control: say("Local model for each job › Test it") },
   release: { ipc: ["releaseLocalGpu"], control: say("Model memory › Release now") },
   detect: {
     ipc: ["probeLocalLlmPorts"],
@@ -357,7 +359,7 @@ function sortedDetected(found: readonly DetectedEndpoint[]): DetectedEndpoint[] 
 
 /** A runner PM can tell is installed but isn't answering: its model folder is here (readable or
  *  not). Ollama first. */
-function installedButIdle(recs: LocalRecommendations | null): RunnerName | null {
+export function installedButIdle(recs: LocalRecommendations | null): RunnerName | null {
   if (!recs) return null;
   const present = recs.disk_sources_present ?? [];
   const blocked = recs.disk_blocked ?? [];
@@ -1382,7 +1384,7 @@ function rolesStep(i: ReadinessInput): Step {
             routing: { chat: null, background: null },
             sentence: "",
           },
-          // "for both jobs", not Assign roles' own "Use … for both": two buttons with one name would
+          // "for both jobs", not Local model for each job' own "Use … for both": two buttons with one name would
           // be two controls a screen reader can't tell apart.
           label: say("Use {model} for both jobs", { model: chat.model }),
         },

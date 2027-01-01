@@ -113,6 +113,7 @@ mod future_size_tests;
 // shared dialect, plus the tier probe and the free-key refusal).
 mod gemini_direct;
 mod google;
+mod google_live;
 mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
@@ -266,6 +267,7 @@ mod speech;
 mod sidecar_seccomp;
 mod sidecar_stage;
 mod smart_app_control;
+mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
@@ -821,6 +823,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
+    /// bound to the store epoch. Locked like `people_import`.
+    pub snapchat: Mutex<snapchat::Held>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1227,6 +1232,7 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            snapchat: Mutex::new(snapchat::Held::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
@@ -1683,12 +1689,9 @@ impl AppState {
     /// Hand the open store's On battery threshold to the latch (#432). The DB guard is dropped
     /// before the latch's leaf lock is taken, so the two are never held together.
     fn learn_power_threshold(&self) {
-        let threshold = self.conn().ok().and_then(|conn| {
-            db::get_setting(&conn, power::THRESHOLD_KEY)
-                .ok()
-                .map(|v| power::threshold_from(v.as_deref()))
-        });
-        if let Some(t) = threshold {
+        let learned = self.conn().ok().and_then(|conn| power::stored_level(&conn));
+        if let Some((t, wait)) = learned {
+            self.local_ai.power_apply_wait(wait);
             self.local_ai
                 .power_apply_threshold(t, std::time::Instant::now());
         }
@@ -1741,6 +1744,9 @@ impl AppState {
         }
         // A held vCard preview is the same kind of thing: contact values of a store now closed.
         if let Ok(mut held) = self.people_import.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.snapchat.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -2792,6 +2798,7 @@ pub fn run() {
             local_ai::set_local_release_policy,
             local_ai::set_local_power_policy,
             local_ai::keep_local_on_battery,
+            local_ai::answer_battery_move,
             local_ai::set_local_model_rescan_cadence,
             // The tab's "Reset to defaults" footer (#445).
             local_ai::local_ai_settings_are_default,
@@ -2999,6 +3006,10 @@ pub fn run() {
             commands::pick_vcard_and_preview,
             commands::commit_vcard_import,
             commands::discard_vcard_preview,
+            commands::pick_snapchat_export,
+            commands::add_snapchat_friends,
+            commands::add_snapchat_chat,
+            commands::discard_snapchat_export,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
@@ -3092,6 +3103,12 @@ pub fn run() {
             commands::make_mail_folder,
             commands::expected_mail_folders,
             commands::mail_ready_to_file,
+            commands::google_live_status,
+            commands::set_google_live,
+            commands::link_google_live,
+            commands::check_google_live,
+            commands::leave_out_google_live,
+            commands::unlink_google_live,
             commands::link_google_mail,
             commands::unlink_google_mail,
             commands::link_google_health,

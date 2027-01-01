@@ -225,6 +225,8 @@ import type {
   FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
+  GoogleLivePart,
+  GoogleLiveStatus,
   LinkedContacts,
   IcsFeedInfo,
   FeedDuplicate,
@@ -311,6 +313,9 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
+  SnapchatChatDone,
+  SnapchatPick,
+  SnapchatPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -526,7 +531,7 @@ export const hasOpenRouterKey = () => invoke<boolean>("has_openrouter_key");
  *  (#295); combine with `lib/aiGate.aiReady`. */
 export const aiProviderStatus = () => invoke<AiProviderStatus>("ai_provider_status");
 
-/** Mark first-run onboarding complete (finished the wizard, or chose "Set up AI later"). */
+/** Mark first-run onboarding complete (finished the wizard, with or without a model). */
 export const setOnboardingDone = () => invoke<void>("set_onboarding_done");
 
 export const setOpenRouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });
@@ -1996,6 +2001,25 @@ export const commitVcardImport = (previewId: string, options: PeopleImportOption
 export const discardVcardPreview = (previewId: string) =>
   invoke<void>("discard_vcard_preview", { previewId });
 
+/** Choose the zip files of a Snapchat export and read what is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_snapchat_export");
+
+/** Bring in the ticked friends, all of them or none. */
+export const addSnapchatFriends = (
+  previewId: string,
+  picks: SnapchatPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
+export const addSnapchatChat = (previewId: string, n: number) =>
+  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+
+/** Forget the export: its window is closed. */
+export const discardSnapchatExport = (previewId: string) =>
+  invoke<void>("discard_snapchat_export", { previewId });
+
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
 export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
@@ -2229,6 +2253,32 @@ export const linkGoogleMail = (o: {
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
+/** The Google accounts answers may search at Google itself, and whether they do. No network. */
+export const googleLiveStatus = () => invoke<GoogleLiveStatus>("google_live_status");
+
+export const setGoogleLive = (on: boolean) => invoke<void>("set_google_live", { on });
+
+/** Link one, after its sign-in in the browser. `parts` is all that may be searched from then on. The Client
+ *  ID and secret are wanted until they are saved. `reconnect` names an account that is linked already.
+ *  Answers with the address. */
+export const linkGoogleLive = (o: {
+  parts: GoogleLivePart[];
+  clientId?: string;
+  clientSecret?: string;
+  reconnect?: string;
+}) => invoke<string>("link_google_live", o);
+
+/** Search one part of the account once: fails with what Google says is missing. */
+export const checkGoogleLive = (email: string, part: GoogleLivePart) =>
+  invoke<void>("check_google_live", { email, part });
+
+/** Stop searching one part of an account, but for the last. */
+export const leaveOutGoogleLive = (email: string, part: GoogleLivePart) =>
+  invoke<void>("leave_out_google_live", { email, part });
+
+export const unlinkGoogleLive = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_live", { email });
 
 /** Read a Google account's Google Health, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused; the project works as in `linkGoogleMail`. Answers with the
@@ -4035,16 +4085,19 @@ export const setLocalReleasePolicy = (
 ) => invoke<void>("set_local_release_policy", { policy, idleMinutes, batteryIdleMinutes });
 
 /** Store the On battery policy (#432). Each field left out leaves its stored value alone.
- *  `threshold: 0` is "never switch". `consent` names the roles a yes is about — it is added to any
+ *  `threshold: 0` is "never switch" and 100 is "as soon as it is unplugged", after `wait` seconds.
+ *  `consent` names the roles a yes is about — it is added to any
  *  earlier yes and never covers a role the question didn't name — and `"none"` withdraws every yes.
  *  The backend pings `local-llm://status`, so the status snapshot catches up without a refetch. */
 export const setLocalPowerPolicy = (p: {
   threshold?: number;
+  wait?: number;
   roles?: PowerScope;
   consent?: PowerScope | "none";
 }) =>
   invoke<void>("set_local_power_policy", {
     threshold: p.threshold ?? null,
+    wait: p.wait ?? null,
     roles: p.roles ?? null,
     consent: p.consent ?? null,
   });
@@ -4052,6 +4105,10 @@ export const setLocalPowerPolicy = (p: {
 /** "Keep using local until I quit PM" (#432). Memory only — deliberately not a `set_*` command, so
  *  the Settings "Saved ✓" tick never claims something was saved that a restart forgets. */
 export const keepLocalOnBattery = (on: boolean) => invoke<void>("keep_local_on_battery", { on });
+
+/** "Switch now" (true) or "Stay here" (false), until the plug is back. Memory only, as above. */
+export const answerBatteryMove = (toCloud: boolean) =>
+  invoke<void>("answer_battery_move", { toCloud });
 
 /** The Workbench payload: the hardware scan + the curated catalog scored against this machine +
  *  any models the configured endpoint already serves + any found on disk, sorted best-fit first. */

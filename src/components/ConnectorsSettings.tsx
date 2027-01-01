@@ -19,6 +19,7 @@ import { CloudDriveConnection } from "./CloudDriveConnection";
 import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
+import { GoogleLiveSearch } from "./GoogleLiveSearch";
 import { GoogleHealthConnection } from "./GoogleHealthConnection";
 import { HealthFiles } from "./HealthFiles";
 import { GoogleMailConnection } from "./GoogleMailConnection";
@@ -785,6 +786,9 @@ function GoogleProvider({ state }: { state: RowState }) {
           <GoogleCredentialBlock configured onChange={onClientChange} />
         </div>
       )}
+      <div className="conn-below">
+        <GoogleLiveSearch grantOutcome={grantOutcome} onGrantOutcome={setGrantOutcome} />
+      </div>
     </ConnectorRow>
   );
 }

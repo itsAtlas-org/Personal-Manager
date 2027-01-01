@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { asDraft, at, cost, flight, stay, trip } from "../testing";
-import type { Trip, TripInFile } from "../trips/types";
+import type { TripInFile } from "../trips/types";
 import { FORMAT, isOwnFile, notThere, readOwn, writeOwn } from "./ownFile";
 
 const MOST = 1_000_000;
@@ -17,12 +17,13 @@ const only = (raw: unknown): TripInFile => {
   return file?.trips[0] as TripInFile;
 };
 const why = (raw: unknown): readonly string[] => read(raw)?.faults[0]?.why ?? [];
-/** Without the ids of what is in it, which are given anew. */
-const bare = (t: Trip | TripInFile) => ({
-  ...t,
+/** Without the ids of what is in it, which are given anew, and without its picture, which isn't in the file. */
+const bare = ({ cover, ...t }: TripInFile & { cover?: string }) => ({
+  ...(void cover, t),
   stays: t.stays.map(asDraft),
   journeys: t.journeys.map(asDraft),
   costs: t.costs.map(asDraft),
+  todos: t.todos.map(asDraft),
 });
 
 const full = trip({
@@ -32,6 +33,13 @@ const full = trip({
   journeys: [flight({ number: "XY 1", time: "09:40", reference: "R2" })],
   costs: [cost(), cost({ id: "c2", amount: 3000, currency: "JPY", what: "" })],
   papers: [{ key: "0f".repeat(16), title: "Ticket" }],
+  budget: { amount: 50000, currency: "EUR" },
+  diary: [{ day: "2026-03-04", text: "Rain.\n\nMore rain." }],
+  todos: [
+    { id: "d1", text: "Plug adapter", done: true },
+    { id: "d2", text: "Book the tram", done: false },
+  ],
+  cover: "c9",
 });
 
 describe("a file of Travel's own", () => {

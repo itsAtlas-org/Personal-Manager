@@ -708,7 +708,6 @@
  * `--ruling` is one tile of it. `pm-ruled` rules a thing of its own whose rows keep to `--line`. */
 :root[data-system="margin"] {
   --wobble: 255px 18px 225px 18px/18px 225px 18px 255px;
-  --look-scale: 1.1;
   --line: 2rem;
   --ruling: linear-gradient(to top, var(--ruled) 1px, transparent 1px);
 }

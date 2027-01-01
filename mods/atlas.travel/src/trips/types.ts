@@ -3,6 +3,7 @@
 
 // What the page works with.
 
+import type { Home } from "../exports/homes";
 import type { Seen } from "../exports/seen";
 import type { Picked } from "../tickets/picked";
 
@@ -98,6 +99,32 @@ export interface Cost extends CostDraft {
   id: string;
 }
 
+/** What a trip may cost, in the currency the person thinks in. */
+export type Budget = Pick<CostDraft, "amount" | "currency">;
+
+/** What the person wrote about one day. */
+export interface DiaryDay {
+  day: Day;
+  /** It can have several lines. */
+  text: string;
+}
+
+/** Something to do or to pack before they go. */
+export interface ToDo {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/** A town they want to see, or a whole country, which has the town "". */
+export interface WishDraft extends Place {
+  /** Why, or what to do there. */
+  note: string;
+}
+export interface Wish extends WishDraft {
+  id: string;
+}
+
 /** A document of the person's that goes with a trip. */
 export interface Paper {
   /** What PM opens it by. */
@@ -112,10 +139,16 @@ export interface Trip extends TripDraft {
   journeys: readonly Journey[];
   papers: readonly Paper[];
   costs: readonly Cost[];
+  budget: Budget | null;
+  /** In the order of their days, each once. */
+  diary: readonly DiaryDay[];
+  todos: readonly ToDo[];
+  /** What the person's own picture on it is kept under, beside the trips, or "" for none. */
+  cover: string;
 }
 
-/** A trip with everything it holds, as a file has it. Its id is null when the file gives it none. */
-export type TripInFile = Omit<Trip, "id"> & { id: string | null };
+/** A trip with everything it holds but its picture, as a file has it. Its id is null when the file gives it none. */
+export type TripInFile = Omit<Trip, "id" | "cover"> & { id: string | null };
 
 /** The currency everything is shown in, and what one of each other one is worth in it. */
 export interface Rates {
@@ -147,6 +180,9 @@ export interface TravelState {
   rates: Rates | null;
   /** Where they were day by day, from what they brought in. */
   seen: Seen;
+  /** Where they lived and when, as they said it when they brought something in, or null before. */
+  homes: readonly Home[] | null;
+  wishes: readonly Wish[];
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
   locked: boolean;
   /** What the person ticked in PM's list and hasn't looked through here yet, or null for none. It isn't kept:
@@ -164,6 +200,10 @@ export interface TravelStore {
   /** A new trip, with the place it goes to and the journeys that were given with it. */
   addTrip(draft: TripDraft, place: Place, journeys: readonly JourneyDraft[]): void;
   changeTrip(id: string, draft: TripDraft): void;
+  /** Begin a trip of its own at each of these places. */
+  splitTrip(id: string, stays: readonly string[]): void;
+  /** Make one of two, and say which trip that is now. Null when they can't be one: the notice says why. */
+  joinTrips(id: string, other: string): string | null;
   removeTrip(id: string): void;
   /** A new journey, for one trip, or (null) for the trip it belongs to by its day and its places. */
   addJourney(trip: string | null, draft: JourneyDraft): void;
@@ -172,6 +212,18 @@ export interface TravelStore {
   addCost(trip: string, draft: CostDraft): void;
   changeCost(trip: string, id: string, draft: CostDraft): void;
   removeCost(trip: string, id: string): void;
+  setBudget(trip: string, budget: Budget | null): void;
+  /** What was written about a day. "" takes the day out. */
+  writeDay(trip: string, day: Day, text: string): void;
+  addToDo(trip: string, text: string): void;
+  tickToDo(trip: string, id: string, done: boolean): void;
+  removeToDo(trip: string, id: string): void;
+  /** The picture on a trip, as the letters of a JPEG, or null for the map again. */
+  setCover(trip: string, jpeg: string | null): void;
+  /** That picture, or null when it has none or it can't be read. */
+  cover(trip: string): Promise<string | null>;
+  addWish(draft: WishDraft): void;
+  removeWish(id: string): void;
   addStay(trip: string, draft: StayDraft): void;
   changeStay(trip: string, id: string, draft: StayDraft): void;
   removeStay(trip: string, id: string): void;
@@ -197,9 +249,10 @@ export interface TravelStore {
   removePaper(trip: string, key: string): void;
   /** Show one in PM's own reader. */
   openPaper(key: string): void;
+  setHomes(homes: readonly Home[]): void;
   /** Keep the towns of the days, and no exact spot any more. */
   forgetSpots(): void;
-  /** Delete all the days. The trips stay. */
+  /** Delete all the days, and where they said they lived. The trips stay. */
   forgetSeen(): void;
   setHome(country: string | null): void;
   setRates(rates: Rates | null): void;

@@ -369,9 +369,9 @@ export function FocusUpcoming({
       colorblind,
     );
     return (calendarId: string) => {
-      if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system);
-      if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system);
-      if (calendarId === TASK_CALENDAR_ID) return taskColor(system);
+      if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
+      if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
+      if (calendarId === TASK_CALENDAR_ID) return taskColor(system, colorblind);
       return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
   }, [calendarIds, calendars, overlays.mods, system, accent, colorblind]);

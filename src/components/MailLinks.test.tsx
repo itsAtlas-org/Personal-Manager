@@ -9,7 +9,11 @@ import { MailLinks } from "./MailLinks";
 
 afterEach(cleanup);
 
-const mails = Array.from({ length: 8 }, (_, n) => ({ id: n + 1, label: `Mail ${n + 1}` }));
+const mails = Array.from({ length: 8 }, (_, n) => ({
+  id: n + 1,
+  url: null,
+  label: `Mail ${n + 1}`,
+}));
 
 describe("MailLinks", () => {
   it("opens the mail that is pressed", () => {
@@ -19,6 +23,15 @@ describe("MailLinks", () => {
     fireEvent.click(screen.getByRole("link", { name: "Mail 2" }));
     expect(open).toHaveBeenCalledWith("#pm-open/mail/2");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("opens one that is only in Gmail there", () => {
+    const open = vi.fn();
+    renderHook(() => useTargetOpener(open));
+    const url = "https://mail.google.com/mail/#all/18c";
+    render(<MailLinks mails={[{ id: null, url, label: "An old one" }]} />);
+    fireEvent.click(screen.getByRole("link", { name: "An old one" }));
+    expect(open).toHaveBeenCalledWith(`#pm-open/online/${encodeURIComponent(url)}`);
   });
 
   it("shows a few, and the rest on a press", () => {

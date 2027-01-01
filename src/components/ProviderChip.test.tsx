@@ -102,7 +102,7 @@ describe("ProviderChip", () => {
     expect(pill.textContent).not.toContain("connected");
     expect(pill.getAttribute("style")).toContain("--ink3");
     expect(pill.getAttribute("style")).not.toContain("--st-look");
-    expect(pill.title).toMatch(/Settings → Local AI → On battery/);
+    expect(pill.title).toMatch(/Settings → AI & Models → On battery/);
   });
 
   it("keeps the endpoint pill for every route that isn't a move", () => {

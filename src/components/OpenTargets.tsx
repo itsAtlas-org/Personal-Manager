@@ -41,7 +41,8 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
   const open = useCallback(
     async (target: Target) => {
       dismissLinkFailure();
-      if (target.kind !== "place" && target.kind !== "public") toRef.current.onLeaveSettings?.();
+      const staysHere = ["place", "public", "online"].includes(target.kind);
+      if (!staysHere) toRef.current.onLeaveSettings?.();
       const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson, onOpenMail, onOpenPlace } =
         toRef.current;
       switch (target.kind) {
@@ -61,6 +62,8 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
           const place = readPlace(target.at);
           return place ? onOpenPlace(place) : showLinkFailure(say("This PM has no such page."));
         }
+        case "online":
+          return openLink(target.url);
         case "public":
           // GitHub sends a pull request's number on from here.
           return openLink(`${PUBLIC_LIST}/${target.number}`);

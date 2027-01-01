@@ -26,7 +26,9 @@ const waiting = vi.hoisted(() => vi.fn<() => Promise<unknown[]>>(async () => [])
 const decide = vi.hoisted(() => vi.fn());
 const undo = vi.hoisted(() => vi.fn());
 let changed: () => void = () => {};
-const putAway = vi.hoisted(() => vi.fn(async (_key: string, _away: boolean) => {}));
+const putAway = vi.hoisted(() =>
+  vi.fn<(key: string, away: boolean) => Promise<void>>(async () => {}),
+);
 const tasks = vi.hoisted(() => ({ all: [] as { id: number; status: string }[] }));
 const changeTask = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../lib/ipc", async (importOriginal) => ({
