@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The colours of the page's three areas (sleep, movement, body) and of the three stages of sleep. DOCUMENTED EXCEPTION
+// The colours of the page's three areas (sleep, movement, body), of the days away from home, and of the three stages of
+// sleep. DOCUMENTED EXCEPTION
 // to PM's "no hex literals" rule, as People Map's labels are: an area has to be told from the others at a glance on
 // every theme, and PM's tokens (one accent and tinted neutrals) can't express that. Everything else the page draws
 // comes from the tokens.
@@ -15,13 +16,14 @@ import type { HealthFigure } from "../../../../src/kit/healthData";
 import { isMovement, type Stage } from "./figures";
 
 export type Mode = "dark" | "light";
-export type Area = "sleep" | "movement" | "body";
+export type Area = "sleep" | "movement" | "body" | "away";
 
 const COLOURS: Record<Mode, Record<Area | Stage, string>> = {
   light: {
     sleep: "#6a4ce2",
     movement: "#0f9d76",
     body: "#2a7fd4",
+    away: "#b4640a",
     deep: "#4a2fb8",
     light: "#7d60ea",
     rem: "#b09df5",
@@ -30,6 +32,7 @@ const COLOURS: Record<Mode, Record<Area | Stage, string>> = {
     sleep: "#9a86f5",
     movement: "#1fa985",
     body: "#4a97ea",
+    away: "#dd9a3c",
     deep: "#7455e0",
     light: "#a08cf6",
     rem: "#d0c6fc",

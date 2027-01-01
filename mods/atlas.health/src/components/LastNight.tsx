@@ -5,6 +5,7 @@
 
 import { formatClock } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
+import { isNightAway, usualAtHome } from "../health/away";
 import { dateOf } from "../health/days";
 import {
   along,
@@ -18,7 +19,6 @@ import {
   type Stage,
 } from "../health/figures";
 import { colourOf, PLAIN, washOf } from "../health/palette";
-import { usualOn } from "../health/usual";
 import type { Row } from "../health/usualDay";
 import { STAGE_NAMES, timeText } from "../health/words";
 import { Card, Table } from "./Card";
@@ -29,7 +29,7 @@ import { bedText } from "./Sleep";
 import { placeText } from "./usualText";
 
 /** A time of day from its minutes after midnight, or before for less than 0. */
-function clockText(minutes: number): string {
+export function clockText(minutes: number): string {
   const d = dateOf("2026-01-02");
   return formatClock(new Date(d.getFullYear(), 0, 2, 0, Math.round(minutes)));
 }
@@ -49,11 +49,13 @@ interface Bed {
 
 /** The night of the day, the page's first card: how long, when, and of which stages, each beside the usual. */
 export function LastNight({ night, row, look }: { night: Night | null; row?: Row; look: Looked }) {
-  const { answer, of } = look;
+  const { answer, of, away } = look;
   const naps = napsIn(answer, of);
   const bed = bedOf(night, of.from);
   const series = bedSeries(answer);
-  const [from, to] = [usualOn(series.from, of.from), usualOn(series.to, of.from)];
+  const [from, to] = [series.from, series.to].map((all) =>
+    usualAtHome(all, of.from, away, isNightAway),
+  );
   const usualBed = from && to ? { from: from.average, to: to.average } : null;
   return (
     <Card
@@ -171,7 +173,7 @@ function Clock({ bed, usual, text }: { bed: Bed; usual: Bed | null; text: string
 }
 
 /** A bar for each stage and for lying awake, with a line where the person's average is. */
-function Stages({ night, look: { answer, of } }: { night: Night; look: Looked }) {
+function Stages({ night, look: { answer, of, away } }: { night: Night; look: Looked }) {
   const { stages, awake } = night;
   if (!stages && awake === null) return null;
   const all = [
@@ -180,7 +182,8 @@ function Stages({ night, look: { answer, of } }: { night: Night; look: Looked })
           key: stage as Stage | "awake",
           name: STAGE_NAMES[stage],
           minutes: stages[stage],
-          usual: usualOn(stageSeries(answer, stage), of.from)?.average ?? null,
+          usual:
+            usualAtHome(stageSeries(answer, stage), of.from, away, isNightAway)?.average ?? null,
           colour: colourOf(stage),
         }))
       : []),

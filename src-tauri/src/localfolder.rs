@@ -6492,7 +6492,7 @@ mod tests {
         let id = filed(&conn, old, &path);
         let cipher = index_only::ManifestCipher::from_master("vault-t", &[7u8; 32]);
         index_only::write_synced(&conn, dir.path(), &cipher).unwrap();
-        // A flag resolved by this document names it by id (`resolve_flag`'s artifact pointer).
+        // A flag resolved by this document names it by id (`flags::assert_done_in`'s artifact pointer).
         conn.execute(
             "INSERT INTO flags(anchor_kind, anchor, type, artifact_ptr) \
              VALUES ('milestone', '7', 'deadline-approaching', ?1)",

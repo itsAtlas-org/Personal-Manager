@@ -131,7 +131,7 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these eleven", () => {
+  it("the calls the source names are the calls a run makes, and these twelve", () => {
     expect(namedCalls).toEqual([
       ...[
         "ai.complete",
@@ -141,7 +141,7 @@ describe("what the page does is covered by what the manifest asks for", () => {
         "storage.set",
         "theme.get",
       ],
-      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
+      ...["trips.set", "ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
       ...["ui.saveFile", "ui.savePicture"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);

@@ -22,6 +22,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{Error, Result};
+use crate::map_data::geo::{Lists, TownsAt};
 use crate::AppState;
 
 /// How a photo entered PM — its capture provenance, the `photos.source_type` enum. Orthogonal to
@@ -174,21 +175,44 @@ pub fn photo_title(source_type: PhotoSourceType, capture_date: &str) -> String {
     format!("{} — {}", source_type.noun(), capture_date)
 }
 
-/// The one-line capture sentence that becomes the always-present metadata chunk: type + date +
-/// (when EXIF carried them) coordinates. Kept on its own under "## Capture details" so a query like
-/// "that screenshot from March" hits it cleanly, isolated from OCR content.
-fn metadata_sentence(
-    source_type: PhotoSourceType,
-    capture_date: &str,
-    lat: Option<f64>,
-    lon: Option<f64>,
-) -> String {
-    let mut s = format!("{} captured {}", source_type.noun(), capture_date);
-    if let (Some(lat), Some(lon)) = (lat, lon) {
-        s.push_str(&format!(", near {lat:.6}, {lon:.6}"));
+/// What a photo's text says of where it was taken. The position itself stays in the photo's row and its file's
+/// header (`photos.lat`, `photos.lon`); the text is what search finds and a model reads, so it gets a town's name.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Taken {
+    /// The photo doesn't say, or no town is near.
+    Unsaid,
+    /// As degrees, while the list that would name the town isn't on this computer.
+    At(f64, f64),
+    /// By its towns: "Leith and Edinburgh, United Kingdom".
+    Near(String),
+}
+
+impl Taken {
+    /// By the lists on this computer: nobody is asked.
+    pub fn by(lists: &mut Lists, lat: f64, lon: f64) -> Self {
+        match lists.towns_at(lat, lon) {
+            TownsAt::Unknown => Self::At(lat, lon),
+            TownsAt::Nowhere => Self::Unsaid,
+            TownsAt::Near(towns) => Self::Near(towns),
+        }
     }
-    s.push('.');
-    s
+
+    /// How the sentence of a photo ends that was taken there.
+    pub(crate) fn end_of_sentence(&self) -> String {
+        match self {
+            Self::Unsaid => ".".into(),
+            Self::At(lat, lon) => format!(", near {lat:.6}, {lon:.6}."),
+            Self::Near(towns) => format!(", near {towns}."),
+        }
+    }
+}
+
+/// The one-line capture sentence that becomes the always-present metadata chunk: type + date + where
+/// (when EXIF said so). Kept on its own under "## Capture details" so a query like
+/// "that screenshot from March" hits it cleanly, isolated from OCR content.
+fn metadata_sentence(source_type: PhotoSourceType, capture_date: &str, taken: &Taken) -> String {
+    let (noun, end) = (source_type.noun(), taken.end_of_sentence());
+    format!("{noun} captured {capture_date}{end}")
 }
 
 /// Build the synthetic Markdown body for a photo: a "## Capture details" section (→ the stable
@@ -199,11 +223,10 @@ fn metadata_sentence(
 pub fn photo_markdown(
     source_type: PhotoSourceType,
     capture_date: &str,
-    lat: Option<f64>,
-    lon: Option<f64>,
+    taken: &Taken,
     ocr_text: &str,
 ) -> String {
-    let sentence = metadata_sentence(source_type, capture_date, lat, lon);
+    let sentence = metadata_sentence(source_type, capture_date, taken);
     let ocr = ocr_text.trim();
     if ocr.is_empty() {
         format!("## Capture details\n\n{sentence}\n")
@@ -352,8 +375,7 @@ mod tests {
         let body = photo_markdown(
             PhotoSourceType::Screenshot,
             "2026-03-12",
-            Some(55.95),
-            Some(-3.19),
+            &Taken::At(55.95, -3.19),
             "Invoice total £42.00",
         );
         assert!(body.contains("## Capture details"));
@@ -365,7 +387,12 @@ mod tests {
         );
 
         // Without OCR: only the metadata section, and nothing to recover.
-        let bare = photo_markdown(PhotoSourceType::CameraRoll, "2026-03-12", None, None, "  ");
+        let bare = photo_markdown(
+            PhotoSourceType::CameraRoll,
+            "2026-03-12",
+            &Taken::Unsaid,
+            "  ",
+        );
         assert!(bare.contains("Photo captured 2026-03-12."));
         assert!(!bare.contains("## Text"));
         assert_eq!(ocr_text_from_body(&bare), None);

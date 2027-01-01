@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::assistant::bundle::{self, Part, Room};
+use crate::assistant::bundle::{Part, Room};
 use crate::assistant::changes::{self, Draft, From, Now, Origin, Proposed};
 use crate::assistant::daily::{self, At, Choices, Stored};
 use crate::assistant::gather::{self, Ask, Gathering, Mode};
@@ -103,6 +103,7 @@ pub struct Estimate {
 pub struct PlanState {
     pub hour: u32,
     pub limit_usd: Option<f64>,
+    pub mail: bool,
     pub spent_usd: f64,
     /// Requests of this month no price is known for.
     pub unpriced: u32,
@@ -396,7 +397,7 @@ impl Prepared {
     }
 
     fn day(&self, room: Room) -> Part {
-        bundle::what_changed(&self.gathering.opening, &self.gathering.sections, room)
+        self.gathering.whole(room)
     }
 
     /// The last request, with the lines to pick from where there are some and room for them.
@@ -576,7 +577,7 @@ async fn run_now(app: &AppHandle) -> Result<()> {
             day: p.today.clone(),
             made_at: At(p.now),
             checked_at: None,
-            model: answer.model,
+            model: answer.model.clone(),
             local: answer.local,
             cost_usd: cost,
             fingerprint: p.fingerprint,
@@ -588,7 +589,7 @@ async fn run_now(app: &AppHandle) -> Result<()> {
         zone,
     };
     // The plan is good without them, and without a line for the top of Focus.
-    if let Err(e) = suggest(&conn, drafts, &now) {
+    if let Err(e) = suggest(&conn, drafts, &now, &answer.model) {
         eprintln!("the plan's suggested changes were not kept: {e}");
     }
     if with_pick {
@@ -604,9 +605,17 @@ async fn run_now(app: &AppHandle) -> Result<()> {
 
 /// Put what the plan would change before the user, in place of what still waited from the last one. A plan
 /// is never the user's own words, so whatever they chose for small changes, each of these asks (I-46).
-fn suggest(conn: &Connection, drafts: Vec<Draft>, now: &Now) -> Result<Proposed> {
+fn suggest(conn: &Connection, drafts: Vec<Draft>, now: &Now, model: &str) -> Result<Proposed> {
     let origin = Origin::of(From::Report);
-    changes::propose(conn, origin, "The daily plan", drafts, Small::Ask, now)
+    changes::propose(
+        conn,
+        origin,
+        "The daily plan",
+        drafts,
+        Small::Ask,
+        now,
+        Some(model),
+    )
 }
 
 /// One run at a time, with the ordinary briefing's. Someone who asked while another run was under way gets
@@ -716,6 +725,7 @@ fn state_of(app: &AppHandle) -> Result<PlanState> {
     Ok(PlanState {
         hour: choices.hour,
         limit_usd: choices.limit_usd,
+        mail: choices.mail,
         spent_usd: spent.usd,
         unpriced: spent.unpriced,
         estimate,
@@ -737,20 +747,28 @@ pub async fn assistant_plan(window: tauri::Window) -> Result<PlanState> {
     answer(window.app_handle().clone()).await
 }
 
-/// Set the hour a day begins at and the monthly limit in dollars (`None` for none).
+/// Set the hour a day begins at, the monthly limit in dollars (`None` for none), and whether mail is in it.
 #[tauri::command]
 pub async fn set_assistant_plan(
     window: tauri::Window,
     hour: u32,
     limit_usd: Option<f64>,
+    mail: bool,
 ) -> Result<PlanState> {
     require_main_window(&window)?;
     let app = window.app_handle().clone();
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        daily::set_choices(&conn, Choices { hour, limit_usd })?;
+        let choices = Choices {
+            hour,
+            limit_usd,
+            mail,
+        };
+        daily::set_choices(&conn, choices)?;
     }
+    // The mail stands under today's briefing in every window.
+    let _ = app.emit(BRIEFING_UPDATED_EVENT, ());
     answer(app).await
 }
 
@@ -1001,7 +1019,7 @@ mod tests {
         let reply = r#"{"focus":[{"about":["T1"],"action":"Order seeds","why":""}],
             "changes":[{"about":["T1"],"kind":"plan","date":"2026-12-30","why":"Today is full."}]}"#;
         let (_, drafts) = report::read(reply, &refs, "2026-12-29".parse().unwrap()).unwrap();
-        let told = suggest(&conn, drafts, &now).unwrap();
+        let told = suggest(&conn, drafts, &now, "made-up").unwrap();
         assert!(told.entries[0].state == "proposed" && !told.offer);
         let waits = changes::waiting(&conn).unwrap();
         assert_eq!(waits[0].reason, "Today is full.");
@@ -1011,7 +1029,7 @@ mod tests {
             .fields()
             .do_start
             .is_none());
-        let _ = suggest(&conn, Vec::new(), &now).unwrap();
+        let _ = suggest(&conn, Vec::new(), &now, "made-up").unwrap();
         assert!(changes::waiting(&conn).unwrap().is_empty());
     }
 }

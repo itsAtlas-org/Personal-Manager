@@ -12,7 +12,8 @@
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
 //! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
 //! folders; PM doesn't try again by itself, it reads the account again and shows where things are.
-//! Gmail's folders are labels: there a move is one question that puts one on and takes one off.
+//! Gmail's folders are labels: there a move is one question that puts one on and takes one off. Outlook is
+//! asked where a mail lies before it is moved.
 //!
 //! One press at a time. The connection is kept for a short while, so filing a whole inbox mail by mail
 //! doesn't sign in for each.
@@ -25,10 +26,10 @@ use tauri::{AppHandle, Manager};
 use super::filed::{self, Group, Item, Wanted};
 use super::gmail;
 use super::gmail::change::{self, Bin, Change, NOT_ALLOWED, NO_LABEL};
-use super::imap::{parse, Client, Line, MailError, Wire, MOVE_AT_ONCE};
-use super::store::Provider;
+use super::imap::{parse, Client, Line, MailError, Wire, MOVE_AT_ONCE, NO_FOLDER};
+use super::store::{Provider, Role};
 use super::sync::Store;
-use super::{announce, gmail_client, signed_in, store, AppStore};
+use super::{announce, gmail_client, outlook, outlook_client, signed_in, store, AppStore};
 use crate::error::{Error, Result};
 use crate::AppState;
 
@@ -211,6 +212,109 @@ fn note_moved<S: Store>(
     done.press = Some(press);
     done.moved.extend(items.iter().filter_map(|i| i.mail));
     store.with(|c| filed::relabelled(c, press, group, items, now))
+}
+
+/// The same in an Outlook account. A mail is moved from where it lies, whatever PM's copy says, so one that
+/// went to another folder meanwhile is left there.
+pub(super) async fn carry_group<S: Store, A: outlook::change::Change>(
+    store: &S,
+    client: &outlook::Client<A>,
+    group: &Group,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    let folders = store.with(|c| store::folders(c, &group.source_id))?;
+    let another = |path: &str| path != group.from.path && folders.iter().any(|f| f.path == path);
+    for items in group.items.chunks(outlook::change::MANY) {
+        let named = with_ids(items.iter());
+        let lie = client.lies_in(&ids_of(&named)).await?;
+        let (here, gone): (Vec<_>, Vec<_>) = named
+            .into_iter()
+            .zip(lie)
+            .partition(|(_, lies)| lies.as_deref().is_some_and(|path| !another(path)));
+        if !gone.is_empty() {
+            done.missing += gone.len();
+            let gone: Vec<&Item> = gone.iter().map(|((item, _), _)| *item).collect();
+            store.with(|c| filed::forget(c, &gone))?;
+        }
+        let here: Vec<(&Item, &str)> = here.into_iter().map(|(named, _)| named).collect();
+        if here.is_empty() {
+            continue;
+        }
+        for seen in [true, false] {
+            let marked: Vec<&str> = here
+                .iter()
+                .filter(|(item, _)| item.mark == Some(seen))
+                .map(|(_, id)| *id)
+                .collect();
+            if !marked.is_empty() {
+                let ends = client.mark_seen(&marked, seen).await?;
+                ends.into_iter().collect::<Step<Vec<()>>>()?;
+            }
+        }
+        let ends = client.move_to(&ids_of(&here), &group.to.path).await?;
+        let mut stopped = Ok(());
+        let mut there = Vec::new();
+        for ((item, _), end) in here.iter().zip(ends) {
+            match end {
+                Ok(now) => there.push((*item, now)),
+                // It was there a moment ago, so it is the folder that is gone.
+                Err(MailError::Gone) => stopped = stopped.and(Err(NO_FOLDER)),
+                Err(e) => stopped = stopped.and(Err(e)),
+            }
+        }
+        if !there.is_empty() {
+            done.press = Some(press);
+            done.moved.extend(there.iter().filter_map(|(i, _)| i.mail));
+            store.with(|c| filed::carried(c, press, group, &there))?;
+        }
+        stopped?;
+    }
+    Ok(())
+}
+
+/// The mails with the provider's own id of each.
+fn with_ids<'a>(items: impl Iterator<Item = &'a Item>) -> Vec<(&'a Item, &'a str)> {
+    items
+        .filter_map(|i| Some((i, i.remote_id.as_deref()?)))
+        .collect()
+}
+
+fn ids_of<'a>(named: &[(&Item, &'a str)]) -> Vec<&'a str> {
+    named.iter().map(|(_, id)| *id).collect()
+}
+
+/// Make a folder in an Outlook account, with those it is to be in, and give back its row.
+pub(super) async fn make_in_outlook<S: Store, A: outlook::change::Change>(
+    store: &S,
+    client: &outlook::Client<A>,
+    source_id: &str,
+    name: &str,
+) -> Step<i64> {
+    let listed = client.folders().await?;
+    let (mut inside, mut path): (Option<String>, String) = (None, String::new());
+    for part in name.split('/').map(str::trim) {
+        if !path.is_empty() {
+            path.push('/');
+        }
+        path.push_str(part);
+        let wanted = path.to_lowercase();
+        match listed.iter().find(|l| l.name.to_lowercase() == wanted) {
+            Some(l) if matches!(l.role, Role::Inbox | Role::Archive | Role::Other) => {
+                inside = Some(l.id.clone());
+            }
+            Some(_) => return Err(NOT_A_NAME_HERE),
+            None => inside = Some(client.make_folder(inside.as_deref(), part).await?),
+        }
+    }
+    let made = inside.ok_or(NOT_A_NAME_HERE)?;
+    let listed = client.folders().await?;
+    store
+        .with(|c| {
+            store::put_outlook_folders(c, source_id, &listed)?;
+            filed::folder_at(c, source_id, &made)
+        })?
+        .ok_or(NOT_A_NAME_HERE)
 }
 
 /// Make a label, and give back its row.
@@ -435,6 +539,14 @@ async fn mark_in(
         }
         return Ok(());
     }
+    if account.provider == Provider::Outlook {
+        let client = outlook_client(&account);
+        for (_, items) in groups {
+            let end = mark_in_outlook(&store, &client, items).await;
+            refused_there(&store, end)?;
+        }
+        return Ok(());
+    }
     let mut line = line_for(kept, &account, epoch).await?;
     for (folder, items) in groups {
         mark_group(&store, &mut line, folder, items).await?;
@@ -533,6 +645,31 @@ pub(super) async fn label_unread<S: Store, A: Change>(
     Ok(())
 }
 
+/// The same in an Outlook account.
+pub(super) async fn mark_in_outlook<S: Store, A: outlook::change::Change>(
+    store: &S,
+    client: &outlook::Client<A>,
+    items: &[Item],
+) -> Step<()> {
+    for seen in [true, false] {
+        for items in marked(items, seen).chunks(outlook::change::MANY) {
+            let named = with_ids(items.iter().copied());
+            let ends = client.mark_seen(&ids_of(&named), seen).await?;
+            let (mut told, mut stopped) = (Vec::new(), Ok(()));
+            for ((item, _), end) in named.iter().zip(ends) {
+                match end {
+                    // One that is gone is as good: there is nobody left to tell.
+                    Ok(()) | Err(MailError::Gone) => told.push(*item),
+                    Err(e) => stopped = stopped.and(Err(e)),
+                }
+            }
+            store.with(|c| filed::are_marked(c, &told))?;
+            stopped?;
+        }
+    }
+    Ok(())
+}
+
 fn marked(items: &[Item], seen: bool) -> Vec<&Item> {
     items.iter().filter(|i| i.mark == Some(seen)).collect()
 }
@@ -607,11 +744,15 @@ async fn move_in<'g>(
         epoch,
         account: &account,
     };
-    if account.provider == Provider::Gmail {
-        let mut client = gmail_client(&account);
+    if matches!(account.provider, Provider::Gmail | Provider::Outlook) {
+        let mut gmail = gmail_client(&account);
+        let outlook = outlook_client(&account);
         let mut end = Ok(());
         for group in groups {
-            end = relabel_group(&store, &mut client, group, press, done).await;
+            end = match account.provider {
+                Provider::Outlook => carry_group(&store, &outlook, group, press, done).await,
+                _ => relabel_group(&store, &mut gmail, group, press, done).await,
+            };
             if end.is_err() {
                 break;
             }
@@ -630,9 +771,9 @@ async fn move_in<'g>(
     Ok(())
 }
 
-/// When Google doesn't let PM change labels any more, filing is off, and the page offers to turn it on.
+/// When Google or Microsoft doesn't let PM move mail any more, filing is off, and the page offers to turn it on.
 fn refused_there<T>(store: &AppStore<'_>, end: Step<T>) -> Step<T> {
-    if matches!(end, Err(NOT_ALLOWED)) {
+    if matches!(end, Err(NOT_ALLOWED | outlook::change::NOT_ALLOWED)) {
         store.with(|c| store::stop_filing(c, &store.account.source_id))?;
     }
     end
@@ -690,6 +831,13 @@ pub async fn make_folder(app: &AppHandle, source_id: &str, typed: &str) -> Resul
         announce(app);
         return Ok(id);
     }
+    if account.provider == Provider::Outlook {
+        let client = outlook_client(&account);
+        let made = make_in_outlook(&store, &client, source_id, &name).await;
+        let id = refused_there(&store, made)?;
+        announce(app);
+        return Ok(id);
+    }
     let mut line = line_for(&mut kept, &account, epoch).await?;
     let id = make(&store, &mut line, source_id, &name).await?;
     keep(&mut kept, source_id, epoch, line);
@@ -704,3 +852,7 @@ mod tests;
 #[cfg(test)]
 #[path = "filing_gmail_tests.rs"]
 mod gmail_tests;
+
+#[cfg(test)]
+#[path = "filing_outlook_tests.rs"]
+mod outlook_tests;
