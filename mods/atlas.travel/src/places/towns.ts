@@ -98,6 +98,21 @@ export function townsNamed(words: string): readonly Place[] {
   return byName.get(words) ?? townsOfAirports(words);
 }
 
+let folded: readonly { name: string; town: KnownTown }[] | null = null;
+
+/** The towns that begin with these words, the ones that are called so in whole first, and then the larger ones. */
+export function townsFrom(words: string, most: number): Place[] {
+  if (words.length < 2) return [];
+  folded ??= [...known().values()].flat().map((town) => ({ name: fold(town.town), town }));
+  return folded
+    .filter(({ name }) => name.startsWith(words))
+    .sort(
+      (a, b) => Number(b.name === words) - Number(a.name === words) || b.town.reach - a.town.reach,
+    )
+    .slice(0, most)
+    .map(({ town: { town, country } }) => ({ town, country }));
+}
+
 /** The town of a spot: the largest one it lies in, or else the nearest. */
 export function townAt(at: Position): KnownTown | null {
   const all = known();

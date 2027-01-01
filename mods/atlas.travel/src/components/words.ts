@@ -3,7 +3,12 @@
 
 // The few words more than one part of the page writes.
 
-import { formatDateFull, formatNumber, monthAndYear } from "../../../../src/kit/lib/format";
+import {
+  dayInWords,
+  formatDateFull,
+  formatNumber,
+  monthAndYear,
+} from "../../../../src/kit/lib/format";
 import { regionLocale } from "../../../../src/kit/lib/region";
 import { airport, fold } from "../places/airports";
 import { countryName, KM_A_MILE } from "../places/world";
@@ -95,6 +100,20 @@ export function awayText({ from, known }: Pick<Trip, "from" | "known">, today: D
   if (days === 0) return say("today");
   return days === 1 ? say("tomorrow") : say("in {days} days", { days });
 }
+
+/** "124 days ago", and in months and years from when days say little. "" for a trip without exact days. */
+export function agoText({ to, known }: Pick<Trip, "to" | "known">, today: Day): string {
+  if (known !== "day" || to === "") return "";
+  const days = daysBetween(to, today);
+  if (days < 1) return "";
+  if (days === 1) return say("yesterday");
+  if (days < 365) return say("{days} days ago", { days });
+  const years = Math.floor(days / 365.25) || 1;
+  return sayCount(years, "{n} year ago", "{n} years ago", { n: formatNumber(years) });
+}
+
+/** "Wednesday 3 March". */
+export const weekdayText = (day: Day): string => dayInWords(new Date(`${day}T12:00`));
 
 export const placeText = ({ town, country }: Place): string =>
   say("{name}, {text}", { name: town, text: countryName(country) });

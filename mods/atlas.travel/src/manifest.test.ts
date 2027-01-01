@@ -80,11 +80,25 @@ beforeAll(async () => {
     await boot({ doc: document, win: window, connect: async () => run.host });
     await run.quiet();
   });
+  const press = (name: string) => void fireEvent.click(screen.getByRole("button", { name }));
+  act(() => press("Map"));
   await act(async () => {
     const home = screen.getByLabelText("Where you live, which isn't counted");
     fireEvent.change(home, { target: { value: "NL" } });
-    fireEvent.click(screen.getByRole("button", { name: "Edit the trip Lisbon" }));
   });
+  act(() => press("Passport"));
+  act(() => press("Add a wish"));
+  act(() => press("A whole country"));
+  act(
+    () =>
+      void fireEvent.change(screen.getByLabelText("Country"), {
+        target: { value: "NZ" },
+      }),
+  );
+  await act(async () => press("Add"));
+  act(() => press("Trips"));
+  act(() => press("Lisbon"));
+  act(() => press("Edit the trip Lisbon"));
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(screen.getByRole("button", { name: "Bring in trips" }));
@@ -94,8 +108,9 @@ beforeAll(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a document to Lisbon" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
     fireEvent.click(screen.getByRole("button", { name: "Save all trips to a file" }));
-    fireEvent.click(screen.getByRole("button", { name: "Make a picture" }));
   });
+  act(() => press("Map"));
+  act(() => press("Make a picture"));
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save the picture" }));
     await run.quiet();
@@ -154,13 +169,15 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
   expect(keys).toEqual([
     { key: "trips", class: "content" },
     { key: "settings", class: "content" },
+    { key: "wishes", class: "content" },
     // Many trips go on in `trips-2` and so on, which PM keeps and backs up in the same way.
     // Which years of days there are. Each year has a key of its own after it, `private-seen-2026`, which no
     // manifest can list; PM keeps and backs up a key it isn't told about.
+    // A trip's own picture has one too, `private-cover-` and the picture's id.
     { key: "private-seen", class: "content" },
   ]);
   expect(given("storage.get", "key")).toEqual([...keys.map((k) => k.key), "trips-2"].sort());
-  expect(given("storage.set", "key")).toEqual(["settings", "trips"]);
+  expect(given("storage.set", "key")).toEqual(["settings", "trips", "wishes"]);
 });
 
 it("there is a help entry for every part of the page that points at one, and no other", () => {
