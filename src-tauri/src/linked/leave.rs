@@ -41,6 +41,8 @@ pub(super) fn give_back(
     // Another computer of the person's that is still linked has the same, and may have it here.
     if let Some(device) = device.filter(|_| !others) {
         changed = all_it_has(&tx, &device)?;
+        super::handed::give_back(&tx)?;
+        changed.links = true;
         tx.execute_batch(
             "DELETE FROM sync_marks WHERE EXISTS (SELECT 1 FROM sync_ids i \
                  WHERE i.kind = sync_marks.kind AND i.uid = sync_marks.uid AND NOT i.there); \

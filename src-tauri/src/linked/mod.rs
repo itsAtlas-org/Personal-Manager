@@ -9,6 +9,8 @@
 //! have arrived. None of them knows how the two are connected, so that all of it can be tried between two
 //! stores on one computer, with a connection that breaks off at any moment (`tests`).
 //!
+//! [`handed`] brings the links shared on the phone to the computer.
+//!
 //! [`lend`] and [`borrow`] are for something else: the computer's model answers for the phone's assistant.
 //!
 //! [`keep`] holds which devices are linked, and [`run`] the connections: the `pm-link` crate (`link/`) finds
@@ -17,6 +19,7 @@
 pub(crate) mod borrow;
 pub(crate) mod cards;
 pub(crate) mod differ;
+pub(crate) mod handed;
 mod health;
 pub(crate) mod keep;
 mod leave;
@@ -54,6 +57,12 @@ fn announce(app: &tauri::AppHandle, changed: Changed) {
         // A phone's page shows the board itself.
         #[cfg(mobile)]
         let _ = tauri::Emitter::emit(app, crate::phone::board::CHANGED, ());
+    }
+    if changed.links {
+        match cfg!(mobile) {
+            true => drop(tauri::Emitter::emit(app, run::CHANGED, ())),
+            false => handed::save_all(app),
+        }
     }
     if changed.health {
         crate::health::reading::announce(app);

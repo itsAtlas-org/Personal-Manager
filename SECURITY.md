@@ -726,10 +726,11 @@ Off until you link one under Settings → Devices. This computer shows a code, t
 it, and both show six digits that are the same only if nobody sits between them; nothing of yours is sent before
 you said on both that they are. The code works once, for one day. From then on tasks, projects, milestones and the Pinboard go both ways, and
 the health figures your phone reads come here, unless you turn that off. No password, key, mail, calendar, file,
-chat or spend is synced, and the other side can ask for nothing else, with one exception: if you choose on the phone that
+chat or spend is synced, and the other side can ask for nothing else. A web link you share into PM on the phone is handed to
+this computer, which saves it as a document. And one exception: if you choose on the phone that
 PM's assistant there uses this computer's own AI model, each question comes here with the parts of PM it needs (mail and
-health only if you allowed the assistant those on the phone). The local model answers it, a model that passes its questions on to a
-company is refused, and neither question nor answer is kept here. You can turn this off on this computer. Each link has keys of its own, in the OS
+health only if you allowed the assistant those on the phone). The local model answers it, a model that passes its
+questions on to a company is refused, and neither question nor answer is kept here. You can turn this off on this computer. Each link has keys of its own, in the OS
 keychain (`link_key::<link>`) and in no backup, so a copied or restored store is linked with nothing.
 It is encrypted from one device to the other (TLS 1.3 in QUIC, X25519 with ML-KEM-768). The relays are run by the makers
 of iroh, the library underneath (`link/`). One sees your devices' internet addresses, that the two talk, when and how much,

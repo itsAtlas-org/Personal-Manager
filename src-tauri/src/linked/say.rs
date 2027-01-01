@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::handed::{Filed, WebLink};
 use super::health::{Have, TheMonth, Want};
 
 /// Goes up when an older device can no longer follow.
@@ -28,6 +29,10 @@ pub(super) enum Say {
     Have(Have),
     Want(Want),
     Month(TheMonth),
+    /// A link the person shared on the phone.
+    WebLink(WebLink),
+    /// What became of it on the computer.
+    Filed(Filed),
     /// The person ended the link on the speaker's device. With `give_back`, the other one deletes what the two
     /// had in common ([`super::leave`]) and says so.
     Bye {
