@@ -35,7 +35,7 @@ use crate::{chat, db, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
 use super::assistant_lookup::LookingUp;
-use super::conversations::{retrieve_grounding, web_sources, Connected};
+use super::conversations::{retrieve_grounding, web_sources, went_before, Connected};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 use super::web_search::plain_words;
@@ -235,7 +235,7 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
         .while_somebody_waits();
 
-    let pinned = {
+    let (pinned, before) = {
         let conn = state.conn()?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
@@ -243,7 +243,12 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
                     .into(),
             ));
         }
-        tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?
+        let earlier = focus::earlier(&conn, now)?;
+        let asked = earlier.iter().rev().map(|e| e.question.as_str());
+        (
+            tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
+            went_before(&conn, asked, None)?,
+        )
     };
     let files = retrieve_grounding(
         app,
@@ -251,6 +256,7 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
         None,
         pinned.clone(),
         None,
+        before,
         Connected::Read,
     );
     let look = {
