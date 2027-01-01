@@ -1679,6 +1679,12 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
@@ -1971,6 +1977,12 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \

@@ -114,3 +114,32 @@ describe("UpdateBanner when the update needs a newer macOS", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 });
+
+describe("UpdateBanner says how the update goes in, since the release page doesn't", () => {
+  const banner = (over: Partial<AppUpdate>, platform: "windows" | "mac" | "linux") =>
+    render(<UpdateBanner update={update(over)} platform={platform} />).container.textContent;
+
+  it("when it is ready: what Restart now does, with a link to the release page", () => {
+    expect(banner({}, "windows")).toContain(
+      "Restart now closes PM, installs it and opens PM again",
+    );
+    const link = screen.getByRole("link", { name: "What's new" });
+    expect(link.getAttribute("href")).toBe("https://example.invalid/releases");
+  });
+
+  it("for a package: the command for an rpm and for a deb", () => {
+    const text = banner({ packageManaged: true }, "linux");
+    expect(text).toContain("sudo dnf install ./PM-*.rpm on Fedora");
+    expect(text).toContain("sudo apt install ./PM_*.deb on Ubuntu, Debian and Mint");
+    expect(screen.getByRole("link", { name: "Get the update" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Restart/ })).toBeNull();
+  });
+
+  it("after a failed install: how to do it by hand on that system", () => {
+    expect(banner({ installFailed: true }, "windows")).toContain("run the file");
+    cleanup();
+    expect(banner({ installFailed: true }, "mac")).toContain("choose Replace");
+    cleanup();
+    expect(banner({ installFailed: true }, "linux")).toContain("AppImage");
+  });
+});
