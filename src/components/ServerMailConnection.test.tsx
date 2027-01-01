@@ -31,6 +31,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: false,
+  can_mark: false,
   can_send: false,
   can_rule: false,
   assistant: null,

@@ -20,6 +20,7 @@ const account = (
   last_synced_at: null,
   needs_reconnect: false,
   can_file: true,
+  can_mark: true,
   can_send: false,
   can_rule: false,
   assistant: null,

@@ -151,7 +151,7 @@ pub fn take_changes(
                 } else if add(&tx, folder, mail)? {
                     if let Some(at) = opened.remove(&mail.id) {
                         tx.execute(
-                            "UPDATE mail_messages SET opened_at = ?2 WHERE id = ?1",
+                            "UPDATE mail_messages SET opened_at = ?2 WHERE id = ?1 AND (?2 <> '' OR seen = 1)",
                             params![tx.last_insert_rowid(), at],
                         )?;
                     }

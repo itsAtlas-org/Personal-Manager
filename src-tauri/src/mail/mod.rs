@@ -23,6 +23,7 @@
 //! - [`sync`]: the pass of an account read by IMAP.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
 //!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
+//! - [`read_marks`]: telling a mailbox what the person read in PM, or marked unread again.
 //! - [`rules`]: what the person's own rules do with mail that comes.
 //! - [`provider_rules`]: the ones that run in Gmail or Outlook itself.
 //! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
@@ -30,9 +31,7 @@
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-47). But for the rules a person made, it changes nothing in a
-//! mailbox by itself: a mail opened in
-//! PM is still unread at its provider until the person files it, and PM remembers for itself that it was
-//! opened. It deletes nothing, and sends only what the person
+//! mailbox by itself: it marks a mail read when the person opens it ([`read_marks`]). It deletes nothing, and sends only what the person
 //! was shown and said yes to. It loads no picture and no
 //! page. It gives no model, mod, connected app, backup or export any of it. No address, subject or word
 //! of a mail reaches an error or a log.
@@ -58,6 +57,7 @@ pub mod outlook;
 pub mod page;
 pub mod piles;
 pub mod provider_rules;
+pub mod read_marks;
 pub mod rules;
 pub mod send;
 pub mod server;
@@ -263,6 +263,8 @@ impl AccountRun {
 /// The runtime's state, one per app (in `AppState`).
 #[derive(Default)]
 pub struct Runtime {
+    /// What the mailboxes were told of the mails read in PM.
+    pub told: read_marks::Told,
     /// The accounts being read right now: one pass at a time for each, whoever asked.
     reading: Mutex<HashSet<String>>,
     /// How far the first copy of an account is, by its row's id.
@@ -355,6 +357,10 @@ impl Runtime {
     /// Whether any account is being read.
     fn is_running(&self) -> bool {
         self.reading.lock().is_ok_and(|r| !r.is_empty())
+    }
+
+    fn is_reading(&self, source_id: &str) -> bool {
+        self.reading.lock().is_ok_and(|r| r.contains(source_id))
     }
 
     fn copied(&self, source_id: &str, now: Progress) {
@@ -624,6 +630,7 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
         epoch,
         account: &account,
     };
+    let mut may_tell = false;
     loop {
         let now = Utc::now();
         runtime.looking(source, now);
@@ -649,6 +656,7 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
             runtime.done_copying(source);
             break;
         }
+        may_tell = went_well;
         if went_well {
             rules::run(app, source).await;
         }
@@ -659,8 +667,13 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
         }
         // What came meanwhile is looked at first, and then the copying goes on.
         announce(app);
+        read_marks::tell(app, source).await;
     }
     drop(claim);
+    // What was read in PM during the pass, or didn't get through before it.
+    if may_tell {
+        read_marks::tell(app, source).await;
+    }
     announce(app);
     Read::Done
 }

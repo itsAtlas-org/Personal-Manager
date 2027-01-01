@@ -2390,7 +2390,8 @@ export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail
 /** Forget a rule. The mail it moved stays where it is. */
 export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
-/** Mark mails as opened in PM, or not. The mailbox isn't told. */
+/** Say that mails were read, or mark them unread. Their mailbox is told after, where PM may
+ *  ({@link MailAccount.can_mark}). */
 export const markMailOpened = (ids: number[], opened: boolean) =>
   invoke<void>("mark_mail_opened", { ids, opened });
 

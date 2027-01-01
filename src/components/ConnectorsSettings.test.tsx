@@ -117,6 +117,7 @@ beforeEach(() => {
         last_synced_at: THEN,
         needs_reconnect: false,
         can_file: true,
+        can_mark: true,
         live: { reading: false, more: false, offline: false, error: null },
       },
     ],
