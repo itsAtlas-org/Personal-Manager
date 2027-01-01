@@ -5,17 +5,25 @@
 
 import { useId, type ReactNode } from "react";
 import { say } from "../../../../src/kit/lib/words";
+import type { Area } from "../health/palette";
+import { Badge, type Picture } from "./Icon";
 
 export function Card({
   title,
   help,
+  icon,
+  area,
   beside,
+  className = "",
   children,
 }: {
   title: string;
   help: string;
+  icon: Picture;
+  area: Area;
   /** What stands at the other end of the heading's line. */
   beside?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -23,12 +31,15 @@ export function Card({
     <section
       aria-labelledby={id}
       data-help={help}
-      className="min-w-0 space-y-3 rounded-[var(--radius)] border border-border bg-surface p-4"
+      className={`min-w-0 space-y-4 rounded-[var(--radius)] border border-border bg-surface p-5 ${className}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={id} className="pm-h2 font-head text-base font-semibold text-ink">
-          {title}
-        </h2>
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Badge of={icon} area={area} />
+          <h2 id={id} className="pm-h2 font-head text-base font-semibold text-ink">
+            {title}
+          </h2>
+        </div>
         {beside}
       </div>
       {children}

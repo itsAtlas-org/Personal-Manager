@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.457.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health has a new design: your night and your day at a glance, and a tile for each body figure.",
+    ],
+  },
+  {
     version: "3.456.0-alpha",
     date: "2027-01-01",
     highlights: ["Right-click a link in a mail to open it or copy its address."],
