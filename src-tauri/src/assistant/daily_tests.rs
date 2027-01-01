@@ -91,10 +91,17 @@ fn what_is_kept_comes_back_and_what_cannot_be_read_is_not_there() {
     let odd = Choices {
         hour: 40,
         limit_usd: Some(-1.0),
+        mail: false,
     };
     set_choices(&conn, odd).unwrap();
     let kept = choices(&conn).unwrap();
-    assert_eq!((kept.hour, kept.limit_usd), (HOUR_LATEST, None));
+    assert_eq!(
+        (kept.hour, kept.limit_usd, kept.mail),
+        (HOUR_LATEST, None, false)
+    );
+    // Choices of before there was mail in it.
+    db::set_setting(&conn, CHOICES_KEY, "{\"hour\":7}").unwrap();
+    assert!(choices(&conn).unwrap().mail);
 }
 
 #[test]

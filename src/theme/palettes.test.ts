@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCENTS, SYSTEMS, type System } from "./profiles";
 import {
+  birthdayColor,
   milestoneColor,
   modColors,
   pinboardColor,
@@ -48,8 +49,8 @@ describe("colour-blind categorical palettes", () => {
   });
 });
 
-// PM's milestones, Pinboard and tasks lie on the same grid as the calendars.
-describe("the colour-blind set with PM's own three", () => {
+// PM's milestones, Pinboard, tasks and birthdays lie on the same grid as the calendars.
+describe("the colour-blind set with PM's own four", () => {
   type Rgb = readonly [number, number, number];
   // Machado, Oliveira and Fernandes (2009), at full strength, on linear light.
   const EYES: Record<string, readonly Rgb[]> = {
@@ -94,12 +95,13 @@ describe("the colour-blind set with PM's own three", () => {
     ];
   };
 
-  it("keeps all nine apart for every one of those eyes", () => {
+  it("keeps all ten apart for every one of those eyes", () => {
     const all = [
       ...sourcePalette("daybook", "ink", true),
       milestoneColor("daybook", true),
       pinboardColor("daybook", true),
       taskColor("daybook", true),
+      birthdayColor("daybook", true),
     ];
     for (const [who, eye] of Object.entries(EYES))
       all.forEach((a, i) =>
@@ -123,6 +125,7 @@ describe("modColors", () => {
     milestoneColor(system, cvd),
     pinboardColor(system, cvd),
     taskColor(system, cvd),
+    birthdayColor(system, cvd),
   ];
   const ids = ["mod:acme.a", "mod:acme.b", "mod:acme.c"];
 

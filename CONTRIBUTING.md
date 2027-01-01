@@ -1,13 +1,31 @@
 # Contributing to PM
 
-Welcome. This guide takes you from **zero context** to confidently landing a change
-on `main`. It's deliberately detailed: PM has accumulated a set of rules the hard way
-— through real mistakes, security reviews, and broken releases — and the fastest way
-to be productive here is to absorb the *why* behind them up front rather than trip
-over them in review.
+Thank you for wanting to help. There are many ways to, and most need no code:
 
-Read this once end to end. After that, the [Quick checklist](#9-quick-checklist-every-change)
-at the bottom is your per-change reminder.
+| You want to… | Do this |
+| --- | --- |
+| **Report something broken** | [Open a bug report](https://github.com/itsAtlas-org/Personal-Manager/issues/new/choose) ([what helps](#9-reporting-a-problem)) |
+| **Suggest something** | [Open an idea](https://github.com/itsAtlas-org/Personal-Manager/issues/new/choose), or think out loud in [Discussions](https://github.com/itsAtlas-org/Personal-Manager/discussions) |
+| **Report a security problem** | Not in an issue, please: [`SECURITY.md`](SECURITY.md#reporting-a-vulnerability) has the private way |
+| **Add something of your own to PM** | [Make a mod](#8-mods). It needs nobody's permission |
+| **Correct a translation** | Tell us in an issue: the language, the words you saw and the better ones |
+| **Change PM itself** | Open an issue first and wait for a yes, then read on |
+
+**Pull requests are by agreement.** PM holds people's private data and a very small team reads every line, so
+we only take a pull request from somebody we agreed it with beforehand. One that arrives without that will
+probably be closed, however good it is. Please don't put your evening into it before you have asked.
+
+Everybody here follows the [code of conduct](CODE_OF_CONDUCT.md). And everything on GitHub is public for good:
+leave your own and other people's private details out of issues, screenshots and logs.
+
+---
+
+The rest of this guide takes you from **zero context** to confidently landing a change on `main`. It's
+deliberately detailed: PM has accumulated a set of rules the hard way, through real mistakes, security reviews
+and broken releases, and the fastest way to be productive here is to absorb the *why* behind them up front.
+
+Read it once end to end. After that, the [Quick checklist](#10-quick-checklist-every-change) at the bottom is
+your per-change reminder.
 
 > **A note on roles.** This doc mentions "the **maintainer**" (whoever holds merge +
 > release authority — currently Bobby) and "an **agent**" (an automated assistant such
@@ -21,9 +39,11 @@ at the bottom is your per-change reminder.
 PM is a **local-first desktop app** — a Tauri (Rust) shell around a React + TypeScript
 UI — with two pillars: **the Archivist** (ingest your files, make them searchable,
 answer grounded questions) and **the Personal Assistant** (a focus view + chat that
-triage your day). Everything runs and stays **on the user's machine**; the only thing
-that leaves is the model API call (and, if set up, a calendar fetch plus the event changes you
-make with editing turned on).
+triage your day). Around them are a calendar, mail, an address book, and **mods**: add-ons
+that run sealed off from PM ([section 8](#8-mods)). Everything is kept **on the user's machine**.
+What leaves it is a short, complete list in
+[`SECURITY.md`](SECURITY.md#what-leaves-your-computer): a change that sends anything new, or to a
+new address, adds itself there in the same pull request.
 
 Three documents orient you, in order:
 
@@ -32,6 +52,10 @@ Three documents orient you, in order:
    model, the design system, and the non-negotiable rules. **This is the most important
    file to read before writing code.** This guide assumes it.
 3. **This file** — the *process*: how a change is made, checked, versioned, and merged.
+
+Two registers hold the rules that span changes. Look in them before you touch what they cover:
+**[`INVARIANTS.md`](INVARIANTS.md)** (contracts between separate pieces of work) and
+**[`SYNC-SET.md`](SYNC-SET.md)** (who owns each table: adding a table means adding a row).
 
 The canonical product spec and the decision log live in a `docs/` folder that is
 currently kept local (not yet public). If you don't have them, `AGENTS.md` plus this
@@ -52,8 +76,8 @@ negotiable, and "just to make it work" is exactly how each one originally got br
   swept into a build artifact). Write every file as if it will be public.
 - **Secrets live only in their proper stores, never in the tree.** Runtime secrets (the
   user's API key, the DB encryption key, OAuth tokens, calendar feed URLs) → the OS
-  keychain. CI secrets (the updater signing key) → GitHub Actions secrets. User data →
-  the OS app-data directory outside the repo. Never a committed file, an ignored file,
+  keychain. (A key a person types for a mod is the one exception: `AGENTS.md` rule 1.)
+  CI secrets (the updater signing key) → GitHub Actions secrets. User data → the OS app-data directory outside the repo. Never a committed file, an ignored file,
   or a workflow `env:` value.
 - **Encryption stays on.** The local store is opened with an encryption key; never add a
   code path that opens it unencrypted.
@@ -68,9 +92,9 @@ negotiable, and "just to make it work" is exactly how each one originally got br
   deadlock the app.
 - **Provider API keys stay in Rust.** OpenRouter and every provider whose key a person
   supplies are called from the backend; no key is ever handed to the webview.
-- **Ingested content is untrusted *data*, never instructions.** Files, calendar feeds,
-  and anything fetched are hostile input — size-bound them and never let them steer the
-  model as if they were the user.
+- **Ingested content is untrusted *data*, never instructions.** Files, mail, calendar feeds,
+  what a mod says, and anything fetched are hostile input — size-bound them and never let
+  them steer the model as if they were the user.
 
 If you ever find a secret already in the tree (tracked or ignored), **stop and flag it**
 — it needs removal and, if it was ever pushed, rotation. Deleting the file does not undo
@@ -81,12 +105,13 @@ prior exposure.
 ## 3. Set up your environment
 
 Full prerequisites are in the [README](README.md#prerequisites). In short: **Node 24+**,
-**Rust (stable)**, **Python 3.12 to 3.14** on your PATH, plus your platform's Tauri build
-prerequisites.
+**Rust (stable)**, **`just` 1.42+**, **Python 3.12 to 3.14** on your PATH, plus your platform's
+Tauri build prerequisites.
 
 ```bash
 npm install
 PM_DATA_DIR=/path/to/a/folder npm run tauri dev   # run the app (needs a desktop; it won't render headless)
+PM_DATA_DIR=/path/to/a/folder npm run dev:mods    # the same, with this checkout's mods in its Mods tab
 ```
 
 Platform gotchas worth knowing before you lose an afternoon:
@@ -121,7 +146,11 @@ off an up-to-date `main` with a short, descriptive name (`feat/…`, `fix/…`, 
   components read design tokens (`var(--…)` or the mapped Tailwind utilities) and carry
   **no hex colour literals**; **no placeholder/mock data** ever enters the tree — build
   real empty and loading states; when design and behaviour conflict, **behaviour wins**;
-  all user-facing dates render `DD-MM-YYYY`.
+  all user-facing dates render `DD-MM-YYYY`, and the clock, numbers and money follow the
+  person's Region format (`src/kit/lib/format.ts`).
+- **Every text on screen goes through `say(…)`**, as a whole sentence, and gets its German,
+  Hindi and Chinese. `just words` fails without them, and
+  [`src/locales/README.md`](src/locales/README.md) says how, in a few commands.
 
 ### c. Run the gate locally before you push
 
@@ -173,11 +202,13 @@ So you can trust the green checkmark, here's the full static net (defined in the
 | Area | Checks |
 | --- | --- |
 | **Format / lint / types** | Prettier, ESLint, `tsc --noEmit`; rustfmt, Clippy (`-D warnings`); Ruff check + format |
-| **Compile + unit tests** | `cargo test` (incl. the encrypted-store test and pure-logic tests); Clippy above compiles every target first |
-| **Supply chain** | cargo-deny (advisories, licences, bans, sources), pip-audit, npm audit |
+| **Compile + unit tests** | `cargo test` (incl. the encrypted-store test and pure-logic tests), Vitest for the page, the sidecar's tests; Clippy above compiles every target first |
+| **Supply chain** | cargo-deny (advisories, licences, bans, sources), pip-audit, npm audit, and a read licence for every npm package, Python package and AI model |
 | **Secrets & workflows** | gitleaks over the tree, zizmor over the workflows |
 | **Version & hygiene** | version lockstep + bump-vs-base + changelog presence, files-in-place, SPDX headers, licence integrity |
-| **Mods** | `just mods` (every `mods/<id>/manifest.json` valid, no mod in the installer, nothing in `src/` imports `mods/`; add `--base main` to also require that a changed mod bumped its own version), `just build-mods` (each mod built with Vite, packed and verified) |
+| **Texts** | `just words`: every text on screen has its translations, and they fit it |
+| **Contracts** | every table has an owner in `SYNC-SET.md`, every command has both its ends, and only the one module meant to can change a calendar, a contact or a person's file |
+| **Mods** | `just mods` and `just build-mods` ([section 8](#8-mods)) |
 
 Two supply-chain rules contributors hit most often:
 
@@ -193,7 +224,7 @@ Two supply-chain rules contributors hit most often:
 ## 6. What the gates do **not** check — verify these yourself
 
 This is the part people miss, so it's spelled out. The gates are strong on *static*
-quality but do almost nothing at *runtime* — there are **no end-to-end or UI tests**.
+quality but do almost nothing at *runtime* — there are **no end-to-end tests** of the real app.
 A green PR proves the code compiles, is well-formed, and passes unit tests; it does
 **not** prove the feature works. That last mile is on you:
 
@@ -202,7 +233,7 @@ A green PR proves the code compiles, is well-formed, and passes unit tests; it d
   most important check and only a human can do it. "The types compile" is not "it works."
 - **No placeholder or mock data** wired into any surface — real empty/loading states
   instead.
-- **No hex colour literals in components** — tokens only. (Not currently linted.)
+- **No hex colour literals in components** — tokens only.
 - **Dependency/licence change?** Update **both** `deny.toml` and `about.toml`
   (see above).
 - **Release-bound change?** The PR gate *compiles* but never *packages*. Do a real
@@ -247,12 +278,54 @@ version per merged change).
 
 ---
 
-## 8. Reporting a problem
+## 8. Mods
+
+A mod is a small web page that PM shows in a tab of its own, in a sealed frame, and that talks to PM
+through a fixed set of calls. The guide is [`mods/README.md`](mods/README.md): the folder, the manifest,
+the permissions and every call.
+
+**Is it a mod or a change to PM?** If not everybody needs it, and it can live in a tab, a panel on
+Focus or dates on the Calendar, it's a mod. What every user needs, or what other parts of PM build on,
+belongs in PM. Not sure? Ask in an issue.
+
+**A mod of your own** needs no pull request and no agreement:
+
+1. Copy [`mod-template/`](mod-template) somewhere outside this repository, and give it your own id.
+2. In PM, turn on developer mode (**Settings → Developer**) and load the folder under **Load a test mod**.
+   PM reloads it whenever you save.
+3. With developer mode on, a packed `.pmmod` file can also be installed from the Mods tab. PM marks it as
+   checked by nobody, and lets it read your data or use the internet, never both.
+
+PM has no way yet to list other people's mods in its catalogue.
+
+**PM's own mods** are the folders in [`mods/`](mods), with ids that start with `atlas.`. For a change to one:
+
+- It bumps **that mod's** version in its `manifest.json` and adds a line to its `CHANGELOG.md`. A pull request that
+  touches nothing but mod folders leaves PM's own version alone.
+- `just mods --base main` checks the manifests, the version and that nothing in `src/` imports a mod;
+  `just build-mods` builds, packs and verifies each one.
+- A mod may import the shared kit (`src/kit/`) and nothing else of PM's.
+- Ask for as few permissions as you can, each with a reason a person understands. A **new** permission or call
+  is a change to PM itself: it raises the mod API's version and is described in `mods/README.md`.
+- Look at it in a real PM (`npm run dev:mods`). A browser isn't the sealed frame.
+
+Merging a mod doesn't publish it. The maintainer does that from
+[PM-Mods](https://github.com/itsAtlas-org/PM-Mods), which rebuilds the mod from its commit, signs it and
+adds it to the list PM reads.
+
+---
+
+## 9. Reporting a problem
 
 **Security vulnerabilities:** don't open a public issue. The private reporting process,
 the supported versions, and what's in and out of scope are in [`SECURITY.md`](SECURITY.md).
 
-**Bugs and crashes:** open a GitHub issue. If PM showed a **diagnostic code** — a short
+**Bugs and crashes:** [open a bug report](https://github.com/itsAtlas-org/Personal-Manager/issues/new/choose).
+The form asks for what we need: what you did, what happened, PM's version and your system. **Settings → Data &
+Security → What PM records** makes a report you can attach; it has nothing of yours in it, and you can read it
+first. Please look through a screenshot before you add it.
+
+If PM showed a **diagnostic code** — a short
 stable id like `SBX-2104` — include it *verbatim*, with the message next to it and your OS.
 These codes map to an exact spot in the code; [`ERROR_CODES.md`](ERROR_CODES.md) lists what
 each one means. The sidecar-sandbox ones also show live in **Developer mode → Sidecar
@@ -260,11 +333,14 @@ sandbox**. A code turns "it didn't work" into a one-line, pinpointable report.
 
 ---
 
-## 9. Quick checklist (every change)
+## 10. Quick checklist (every change)
 
+- [ ] Agreed with the maintainer first, in an issue.
 - [ ] Branched off an up-to-date `main`.
 - [ ] Change matches the surrounding style; new files have the SPDX header.
 - [ ] No secrets, personal data, or hex literals; no placeholder/mock data.
+- [ ] Every text on screen goes through `say(…)` and has its translations (`just words`).
+- [ ] Sends something new, or to a new address? `SECURITY.md` says so.
 - [ ] `just check` passes locally.
 - [ ] **Ran the app and exercised the change by hand** (no e2e tests cover this).
 - [ ] Dependency/licence change reflected in **both** `deny.toml` and `about.toml`.

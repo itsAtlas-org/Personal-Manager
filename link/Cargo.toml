@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A private, encrypted connection between two devices that know each other. It knows nothing about
+# documents, mail or any other content: it gets bytes in and out. README.md says how it works.
+
+[package]
+name = "pm-link"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.91"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "A private, encrypted connection between two devices that know each other"
+
+[workspace]
+
+[features]
+# What only the connection test may do: pass its own small setup messages before there is a direct
+# path, trust a relay with a certificate of its own, and look closely at the network. PM never turns this on.
+trial = ["iroh/unstable-net-report"]
+
+[dependencies]
+bytes = "1"
+data-encoding = "2"
+iroh = { version = "1.7", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-ring-ml-kem"] }
+ring = "0.17"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+futures-core = "0.3"
+tracing = "0.1"
+zeroize = "1"
+
+[dev-dependencies]
+iroh-relay = { version = "1.7", features = ["server", "test-utils"] }
+rcgen = "0.14"
+tokio = { version = "1", features = ["full"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[[test]]
+name = "link"
+required-features = ["trial"]

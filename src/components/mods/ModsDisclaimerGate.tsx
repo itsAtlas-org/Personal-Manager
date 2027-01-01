@@ -7,12 +7,13 @@
 // `ModsDisclaimer`, the one text the first-open screen of an auto-installed mod shows too (D17: that
 // screen's "Turn on" also counts as accepting, so the next read here finds it accepted without a press).
 //
-// It stands in two places, the one notice in both: in front of the Mods tab's sections, and in front
-// of a running mod's frame in that mod's own tab (ModTab, #1213). A mod's consent travels with the
+// It stands in three places, the one notice in all: in front of the Mods tab's sections, and in front
+// of a running mod's frame in that mod's own tab (ModTab, #1213) and in its panel on Focus (FocusModPanel). A mod's consent travels with the
 // vault, so a mod that came with a restored or shared vault is on; on a computer that hasn't accepted
 // the notice, its tab shows the notice instead of the mod, and accepting it there opens the mod. Every
 // way to a mod's page (the sidebar, Ctrl K, the Calendar's Pinboard dots, the pop-out's links) ends in
-// that tab, and its frame is mounted nowhere else, so no mod's code runs here before the answer.
+// that tab, and the one other place its frame is mounted, a panel on Focus that opens it in place (FocusModPanel), has
+// this gate too, so no mod's code runs here before the answer.
 //
 // The gate answers only what the backend says: while it hasn't answered, or can't, nothing behind it
 // is shown, because "nobody has told me" is not "they accepted". It reads again on every

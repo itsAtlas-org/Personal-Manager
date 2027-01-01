@@ -7,6 +7,7 @@
 import { SegmentedControl, Select } from "../../../../src/kit";
 import { say } from "../../../../src/kit/lib/words";
 import type { HealthAnswer, HealthFigure } from "../../../../src/kit/healthData";
+import type { Away } from "../health/away";
 import type { Stretch, Step } from "../health/days";
 import { along, figureIn, figuresIn, isMovement } from "../health/figures";
 import { areaOf } from "../health/palette";
@@ -23,6 +24,8 @@ export interface Looked {
   months: boolean;
   today: string;
   as: "chart" | "table";
+  /** The person's trips, when they want them here. */
+  away: Away | null;
 }
 
 /** What both ways of drawing a figure need of it. */

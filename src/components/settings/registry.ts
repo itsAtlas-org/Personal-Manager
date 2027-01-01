@@ -33,6 +33,7 @@ import {
   DeveloperIcon,
   GeneralIcon,
   LeafIcon,
+  PhoneIcon,
   LookIcon,
   SearchIcon,
   StorageIcon,
@@ -84,6 +85,7 @@ export type SettingsTab =
   | "voice"
   | "connectors"
   | "apps"
+  | "devices"
   | "data"
   | "backup"
   | "storage"
@@ -554,7 +556,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Google",
             hint: say("Calendar, Contacts, Drive, Gmail and Health"),
             keywords: sayToFind(
-              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync",
+              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync copies offline documents",
             ),
             by: "company",
           },
@@ -563,7 +565,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Microsoft",
             hint: say("Calendar, Contacts, OneDrive and Mail"),
             keywords: sayToFind(
-              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync copies offline documents",
             ),
             by: "company",
           },
@@ -631,7 +633,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Files and cloud storage"),
             hint: say("Drive, OneDrive, iCloud Drive and folders"),
             keywords: sayToFind(
-              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync",
+              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync copies offline documents",
             ),
             by: "kind",
           },
@@ -680,6 +682,33 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         ),
         // The page is left off the rail where PM doesn't offer connected apps (`tabShown`).
         sections: [],
+      },
+      {
+        id: "devices",
+        label: say("Devices"),
+        Icon: PhoneIcon,
+        hint: say("Link PM on your phone with this computer"),
+        keywords: sayToFind("phone mobile android link pair sync device qr code computer"),
+        sections: [
+          {
+            id: "sec-devices-linked",
+            label: say("Your devices"),
+            hint: say("Link a phone, and see how the two are doing"),
+            keywords: sayToFind("phone mobile android link pair sync qr code scan remove digits"),
+          },
+          {
+            id: "sec-devices-how",
+            label: say("How they connect"),
+            hint: say("Names, the long way, and health data"),
+            keywords: sayToFind("relay direct network internet name health phone sync"),
+          },
+          {
+            id: "sec-devices-both",
+            label: say("Changed on both"),
+            hint: say("What stayed, and what it replaced"),
+            keywords: sayToFind("conflict clash both versions changed phone sync lost"),
+          },
+        ],
       },
     ],
   },

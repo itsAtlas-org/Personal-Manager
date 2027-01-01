@@ -13,10 +13,14 @@ import type { Document, DocumentWrite } from "../../lib/types";
 const ipc = vi.hoisted(() => ({
   documentEditText: vi.fn(),
   saveDocumentText: vi.fn(),
+  joinDocumentText: vi.fn(async () => null),
   createDocument: vi.fn(),
   setUnsavedText: vi.fn(async () => {}),
   answerQuit: vi.fn<(goOn: boolean) => Promise<void>>(async () => {}),
   onQuitHeld: vi.fn<(heard: () => void) => Promise<() => void>>(async () => () => {}),
+}));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = {

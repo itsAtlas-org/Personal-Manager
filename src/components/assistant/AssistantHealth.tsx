@@ -87,6 +87,11 @@ export function AssistantHealth({ on }: { /** The assistant is on. */ on: boolea
             </p>
             <p>
               {say(
+                "If you name a trip or a town, such as “how did I sleep in Lisbon?”, PM finds the trip in the Travel mod, and it is told the name of the trip, its days and your figures of them. It can be several trips, the newest first.",
+              )}
+            </p>
+            <p>
+              {say(
                 "Chats, mods and connected apps get nothing from this. It tells you what the figures say, and gives no medical advice.",
               )}
             </p>
