@@ -10,6 +10,7 @@
 // anything that isn't exactly one of these forms opens nothing.
 
 import { useEffect, type MouseEvent } from "react";
+import { MOD_ID } from "./nav";
 
 /** One thing of PM's that can be opened. */
 export type Target =
@@ -25,6 +26,8 @@ export type Target =
   | { kind: "online"; url: string }
   /** A part of PM itself, as `lib/pmGuide` names it. */
   | { kind: "place"; at: string }
+  /** Something in a mod, which the mod's own tab shows. */
+  | { kind: "thing"; mod: string }
   /** An entry of PM's public list on GitHub: an issue or a pull request. */
   | { kind: "public"; number: number };
 
@@ -75,6 +78,10 @@ export function readTarget(href: string | null | undefined): Target | null {
   if (kind === "work") {
     const id = rowId(first);
     return id !== null && /^[0-9a-f]{10}$/.test(second ?? "") ? { kind: "document", id } : null;
+  }
+  if (kind === "thing") {
+    const mod = second === undefined ? null : decoded(second);
+    return rowId(first) !== null && mod !== null && MOD_ID.test(mod) ? { kind, mod } : null;
   }
   if (second !== undefined) return null;
   if (kind === "task" || kind === "document" || kind === "chat" || kind === "mail") {

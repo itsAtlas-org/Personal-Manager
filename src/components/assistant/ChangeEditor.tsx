@@ -19,7 +19,9 @@ import { say } from "../../kit/lib/words";
 
 /** The kinds that have something to edit; the others are a yes or a no. */
 export const canEdit = ({ change }: AssistantEntry) =>
-  ["add_task", "edit_task", "milestone_status", "milestone_date"].includes(change.kind);
+  ["add_task", "edit_task", "milestone_status", "milestone_date", "move_thing"].includes(
+    change.kind,
+  );
 
 interface Values {
   title: string;
@@ -79,7 +81,7 @@ export function ChangeEditor({
   }));
   const [now, setNow] = useState(was);
   const [status, setStatus] = useState(text("status") as MilestoneStatus);
-  const [date, setDate] = useState(text("due_date"));
+  const [date, setDate] = useState(text("due_date") || text("day") || text("next"));
   const [projects, setProjects] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +108,9 @@ export function ChangeEditor({
           ? { ...change, status }
           : change.kind === "milestone_date"
             ? { ...change, date }
-            : rewritten(change, was, now);
+            : change.kind === "move_thing"
+              ? { ...change, day: date }
+              : rewritten(change, was, now);
       onSaved(await reviseAssistantChange(entry.id, next));
     } catch (e) {
       setError(String(e));
@@ -192,7 +196,7 @@ export function ChangeEditor({
           )}
         </Field>
       )}
-      {change.kind === "milestone_date" && (
+      {(change.kind === "milestone_date" || change.kind === "move_thing") && (
         <Field label={say("Date")}>
           {(a11y) => (
             <DateField

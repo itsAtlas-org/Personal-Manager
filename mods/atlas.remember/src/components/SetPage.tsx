@@ -110,32 +110,34 @@ export function SetPage({
         <p className="text-sm text-ink2">{say("Add to it:")}</p>
         <AddBar store={store} into={deck.id} />
       </div>
-      {groups
-        .filter(([, items]) => items.length > 0)
-        .map(([title, items]) => (
-          <Group key={title} title={title}>
-            {items.map((item) => (
-              <Row
-                key={item.id}
-                title={titleOf(item)}
-                about={
-                  <>
-                    <span className="block whitespace-pre-line">{aboutOf(item)}</span>
-                    <span className="block">{nextOf(item)}</span>
-                  </>
-                }
-              >
-                <Button
-                  size="sm"
-                  aria-label={say("Change {name}", { name: titleOf(item) })}
-                  onClick={() => setEditing(item)}
+      <div data-help="remember-assistant" className="space-y-6">
+        {groups
+          .filter(([, items]) => items.length > 0)
+          .map(([title, items]) => (
+            <Group key={title} title={title}>
+              {items.map((item) => (
+                <Row
+                  key={item.id}
+                  title={titleOf(item)}
+                  about={
+                    <>
+                      <span className="block whitespace-pre-line">{aboutOf(item)}</span>
+                      <span className="block">{nextOf(item)}</span>
+                    </>
+                  }
                 >
-                  {say("Change")}
-                </Button>
-              </Row>
-            ))}
-          </Group>
-        ))}
+                  <Button
+                    size="sm"
+                    aria-label={say("Change {name}", { name: titleOf(item) })}
+                    onClick={() => setEditing(item)}
+                  >
+                    {say("Change")}
+                  </Button>
+                </Row>
+              ))}
+            </Group>
+          ))}
+      </div>
       {editing === "set" && (
         <DeckDialog
           deck={deck}

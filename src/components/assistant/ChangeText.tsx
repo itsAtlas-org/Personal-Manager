@@ -6,7 +6,17 @@
 import { writeDates } from "../../lib/format";
 import { Button, Callout } from "../ui";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
-import { eventFacts, facts, isEvent, isWhole, verb, type Fact } from "./changeWords";
+import {
+  cameToNothing,
+  carried,
+  eventFacts,
+  facts,
+  inMod,
+  isEvent,
+  isWhole,
+  verb,
+  type Fact,
+} from "./changeWords";
 import { say, sayCommas } from "../../kit/lib/words";
 
 function Facts({ list }: { list: Fact[] }) {
@@ -26,13 +36,25 @@ function Facts({ list }: { list: Fact[] }) {
 /** The line and what is different. `why` adds the reason and what it is based on. */
 export function ChangeText({ entry, why = false }: { entry: AssistantEntry; why?: boolean }) {
   const undone = entry.state === "undone";
+  const status = carried(entry);
   return (
     <div className="min-w-0">
       <p className={`text-sm [overflow-wrap:anywhere] ${undone ? "text-ink3" : "text-ink2"}`}>
         {verb(entry)}{" "}
-        <span className={`font-medium ${undone ? "line-through" : "text-ink"}`}>{entry.about}</span>
+        <span
+          className={`font-medium ${undone && !cameToNothing(entry) ? "line-through" : "text-ink"}`}
+        >
+          {entry.about}
+        </span>
       </p>
-      <Facts list={isEvent(entry) ? eventFacts(entry) : facts(entry.fields, isWhole(entry))} />
+      <Facts
+        list={
+          isEvent(entry)
+            ? eventFacts(entry)
+            : [...facts(entry.fields, isWhole(entry)), ...inMod(entry)]
+        }
+      />
+      {status && <p className="mt-0.5 text-xs text-ink2 [overflow-wrap:anywhere]">{status}</p>}
       {why && entry.reason && (
         <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
           {writeDates(entry.reason)}

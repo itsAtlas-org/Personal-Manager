@@ -476,6 +476,8 @@ release remain the open post-v1 work.
     line itself; `focus/strip.rs` picks the line a day of a mod whose panel has the shape `strip` (the
     quotes in `mods/atlas.quotes/` are the first), which is on top of Focus (`FocusStrip.tsx`,
     `commands/focus_line.rs`) when PM has no pick of its own;
+    `things.rs` is what every mod that declares `assistant.things` handed to PM's assistant, and what the
+    person said yes to that the mod has yet to make (I-46);
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never

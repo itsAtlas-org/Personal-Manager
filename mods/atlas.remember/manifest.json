@@ -2,8 +2,8 @@
   "id": "atlas.remember",
   "name": "Remember",
   "description": "Helps you remember anything: people, birthdays, what is in a test, what you want to say in a talk. It asks you often at the start, then less and less, with a short quiz on Focus.",
-  "version": "1.1.0",
-  "apiVersion": { "min": "1.20", "target": "1.20" },
+  "version": "1.2.0",
+  "apiVersion": { "min": "1.23", "target": "1.23" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -15,7 +15,7 @@
   "permissions": [
     {
       "id": "storage",
-      "why": "Keeps what you want to remember and how well each thing sits, and puts what is due on Focus."
+      "why": "Keeps what you want to remember and how well each thing sits, puts what is due on Focus, and tells PM's assistant what it may suggest to move."
     },
     { "id": "ui.tab", "why": "Shows your sets and the quiz in its own tab." },
     {
@@ -38,11 +38,17 @@
   "contributions": {
     "nav.tab": { "label": "Remember" },
     "focus.panel": { "label": "Remember", "shape": "page" },
+    "assistant.things": { "label": "Sets and cards" },
     "help": [
       {
         "id": "remember-quiz",
         "title": "How it asks you",
         "body": "Read the question, answer it in your head, then click where the answer is and say how it went: Not yet, Almost or Knew it. Or press Give me choices and pick the answer from a few. The wrong ones come from your other answers, so they are there once you have three or more of a kind. What you didn't know comes round again a moment later.\nA new thing is asked at once, again a few hours later and the next day. After that it comes back just before you would forget it: after days, then weeks, then months. Remember works that out with FSRS, a method made for this.\nFocus shows what is due, also while this tab is closed. Press a line there for a quiz of up to five questions, and Close when you have had enough: every answer is kept as you give it. Later moves a question to tomorrow. To hide the panel, use Panels at the top of Focus."
+      },
+      {
+        "id": "remember-assistant",
+        "title": "Moving things with PM's assistant",
+        "body": "Type it into the box on Focus: “move the biology test to Friday”, “ask me about photosynthesis on Monday”, “pause the capital of Peru”. PM's assistant finds what you mean and shows you the old day and the new one. Nothing changes before you press Yes, and you can undo it in its list of changes.\nRemember makes the change itself, so if its page isn't open, that happens when you next open it. PM says so until it is done.\nA set's day can be moved, and when a set or a question comes up next. A single question or day can be paused. A day that follows your calendar is moved in the calendar. The people you picked are never in the list it reads."
       },
       {
         "id": "remember-sets",

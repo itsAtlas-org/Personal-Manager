@@ -87,22 +87,13 @@ export const removeItem =
 export const stop = (id: string, stopped: boolean): Change =>
   onItem(id, (item) => ({ ...item, stopped }));
 
-/** Every question of it comes at this time instead. */
-export const move = (id: string, at: number): Change =>
-  onItem(id, (item) => ({
-    ...item,
-    asks: Object.fromEntries(
-      Object.entries(item.asks).map(([kind, ask]) => [kind, { ...ask, moved: at }]),
-    ),
-  }));
-
+/** One question of it comes at this time instead. */
 export const moveOne = (id: string, kind: AskKind, at: number): Change =>
   onAsk(id, kind, (ask) => ({ ...ask, moved: at }));
 
 export const answer = (id: string, kind: AskKind, rating: Rating, now: number): Change =>
   onAsk(id, kind, (ask) => answered(ask, rating, now));
 
-/** The reminder of this day was read: it comes back with the next one. */
 /** The reminder of a day was put away, on that day of the calendar. */
 export const saw = (id: string, day: string): Change =>
   onItem(id, (item) => (item.kind === "point" ? item : { ...item, seen: day }));

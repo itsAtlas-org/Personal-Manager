@@ -112,7 +112,8 @@ var PmHost = (function(exports) {
 		"people.relationsChanged",
 		"health.changed",
 		"document.text",
-		"people.picked"
+		"people.picked",
+		"assistant.asked"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its
 	*  dispatch table; this only keeps junk off the IPC channel. */

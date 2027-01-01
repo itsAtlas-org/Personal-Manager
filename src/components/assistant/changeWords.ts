@@ -9,7 +9,7 @@ import { MILESTONE_STATUSES } from "../../kit/lib/milestoneStatus";
 import { TASK_STATUS_LABEL } from "../../lib/tasks";
 import type { AssistantEntry, AssistantField, CalendarEvent, SeenTimes } from "../../lib/types";
 import { whenText } from "../calendar/parts/whenText";
-import { quoteName } from "../mods/modText";
+import { modText, quoteName } from "../mods/modText";
 import { say, sayAs } from "../../kit/lib/words";
 
 /** The words before the thing's name: [while it waits, once it is done]. */
@@ -44,10 +44,20 @@ function verbs(entry: AssistantEntry): [string, string] {
       return [say("Move the event"), say("Moved the event")];
     case "add_event":
       return [say("Add the event"), say("Added the event")];
+    case "move_thing":
+      return [say("Move"), say("Moved")];
+    case "pause_thing":
+      return change.paused
+        ? [say("Pause"), say("Paused")]
+        : [say("Go on with"), say("Went on with")];
   }
 }
 
-const wasMade = (entry: AssistantEntry) => entry.state === "applied" || entry.state === "undone";
+const wasDecided = (entry: AssistantEntry) => entry.state === "applied" || entry.state === "undone";
+
+/** Done, and not only said yes to: a mod makes its changes itself, when it is open. */
+const wasMade = (entry: AssistantEntry) =>
+  wasDecided(entry) && (entry.carrier === null || entry.carrier.how === "made");
 
 export const verb = (entry: AssistantEntry) => verbs(entry)[wasMade(entry) ? 1 : 0];
 
@@ -60,6 +70,9 @@ const LABEL: Record<string, string> = {
   do_start: say("Do on"),
   do_end: say("Until"),
   due_date: say("Date"),
+  day: say("Date"),
+  next: say("Comes up next"),
+  paused: say("On hold"),
   deadline: say("Deadline"),
   deadline_from: say("Deadline follows"),
   deadline_kind: say("Deadline is"),
@@ -84,7 +97,7 @@ function value(name: string, raw: string | null): string {
   if (raw === null) return say("none");
   if (/^\d{4}-\d\d-\d\d$/.test(raw)) return formatDateOnly(raw);
   if (name === "status") return STATUS[raw] ?? raw;
-  if (name === "parked") return raw === "true" ? say("yes") : say("no");
+  if (name === "parked" || name === "paused") return raw === "true" ? say("yes") : say("no");
   if (name === "deadline_from") return FOLLOWS[raw] ?? raw;
   if (name === "deadline_kind") return raw === "hard" ? say("fixed") : say("a date to aim for");
   return raw;
@@ -106,6 +119,38 @@ export function facts(fields: AssistantField[], whole: boolean): Fact[] {
       from: whole || f.from === null ? null : value(f.name, f.from),
       to: value(f.name, whole ? (f.to ?? f.from) : f.to),
     }));
+}
+
+/** It names what it is about in a mod, whose change PM only asks for. */
+export const inMod = (entry: AssistantEntry): Fact[] =>
+  entry.carrier ? [{ label: say("In the mod"), from: null, to: modText(entry.carrier.name) }] : [];
+
+/** Nothing came of it: the mod had moved on. */
+export const cameToNothing = (entry: AssistantEntry) =>
+  entry.carrier?.how === "moved" || entry.carrier?.how === "gone";
+
+/** How far the mod is with a change the person said yes to, where that isn't simply done. */
+export function carried(entry: AssistantEntry): string | null {
+  const { carrier } = entry;
+  if (!carrier || !wasDecided(entry)) return null;
+  const mod = modText(carrier.name);
+  const back = entry.state === "undone";
+  switch (carrier.how) {
+    case "made":
+      return null;
+    case "moved":
+      return say("It was changed in {mod} meanwhile, so PM left it as it is.", { mod });
+    case "gone":
+      return say("{mod} doesn't have it any more, so nothing was changed.", { mod });
+    case "off":
+      return back
+        ? say("{mod} is switched off. It takes this back once it is on and open.", { mod })
+        : say("{mod} is switched off. It does this once it is on and open.", { mod });
+    default:
+      return back
+        ? say("{mod} takes this back the next time it is open.", { mod })
+        : say("{mod} does this the next time it is open.", { mod });
+  }
 }
 
 /** It is about an event of the calendar, which only the Calendar tab changes. */
@@ -138,7 +183,7 @@ export function origin(entry: AssistantEntry): string {
       return say("PM noticed it");
     case "app":
       // One it made itself, or one it suggested that the person said yes to: the log can't tell them apart.
-      return wasMade(entry)
+      return wasDecided(entry)
         ? entry.said
           ? say("From the app {said}", { said: quoteName(entry.said) })
           : say("From an app")

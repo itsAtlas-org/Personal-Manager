@@ -21,6 +21,7 @@ const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
   },
   { title: say("Milestones"), has: ({ change }) => /^(add_)?milestone/.test(change.kind) },
   { title: say("Reminders"), has: ({ change }) => /^(quiet_|resolve_)/.test(change.kind) },
+  { title: say("In your mods"), has: ({ carrier }) => carrier !== null },
 ];
 
 export function AssistantWaiting() {

@@ -1958,6 +1958,7 @@ export default function App() {
                 setMailShown(id);
                 setView("mail");
               }}
+              onOpenMod={setView}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);
