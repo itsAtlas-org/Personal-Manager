@@ -56,6 +56,28 @@ const LEFT_OUT: [&str; 16] = [
     "script", "style", "noscript", "template", "svg", "iframe", "object", "form", "nav", "aside",
     "footer", "button", "select", "textarea", "dialog", "figure",
 ];
+/// Elements that are left out only where they say they are no text: hidden, a menu, or what some sites
+/// (Wikipedia first of all) put between the words.
+const MAY_SAY_SO: [&str; 9] = [
+    "div", "section", "header", "ul", "ol", "table", "span", "sup", "button",
+];
+const MENUS: [&str; 7] = [
+    "navigation",
+    "menu",
+    "menubar",
+    "search",
+    "banner",
+    "contentinfo",
+    "dialog",
+];
+const NO_TEXT: [&str; 5] = [
+    "mw-editsection",
+    "reference",
+    "navbox",
+    "noprint",
+    "visually-hidden",
+];
+
 /// Elements that stand on lines of their own.
 const LINES: [&str; 14] = [
     "p",
@@ -120,6 +142,21 @@ fn tag(text: &str) -> Option<Tag<'_>> {
 }
 
 impl Tag<'_> {
+    /// Whether the element, with all that is in it, is no part of what the page has to say.
+    fn is_left_out(&self) -> bool {
+        if LEFT_OUT.contains(&self.name.as_str()) {
+            return true;
+        }
+        if self.closes || !MAY_SAY_SO.contains(&self.name.as_str()) {
+            return false;
+        }
+        let any = |name: &str, of: &[&str]| {
+            self.attribute(name)
+                .is_some_and(|said| said.split_whitespace().any(|word| of.contains(&word)))
+        };
+        any("role", &MENUS) || any("class", &NO_TEXT) || any("aria-hidden", &["true"])
+    }
+
     fn attribute(&self, name: &str) -> Option<String> {
         let mut rest = self.attributes;
         loop {
@@ -178,11 +215,28 @@ struct Reading {
     words: String,
     /// Whether the words are a paragraph's, and not a menu's or a button's.
     told: bool,
+    heading: bool,
+    /// In a link, and how many of the words' letters are in links.
+    in_link: bool,
+    linked: usize,
 }
 
 impl Reading {
+    fn say(&mut self, words: &str) {
+        if self.in_link {
+            self.linked += letters(words);
+        }
+        self.words.push_str(words);
+    }
+
     fn end_of_line(&mut self) {
         let words = std::mem::take(&mut self.words);
+        let linked = std::mem::take(&mut self.linked);
+        // A line that is one link and nothing else belongs to a menu, a list of languages or of other pages.
+        let named = self.told || std::mem::take(&mut self.heading);
+        if !named && linked > 0 && linked == letters(&words) {
+            return;
+        }
         let place = match (self.article, self.main) {
             (1.., _) => 2,
             (0, 1..) => 1,
@@ -220,7 +274,7 @@ pub fn read(html: &str) -> Page {
     let mut out: Option<(String, usize)> = None;
     while let Some(at) = rest.find('<') {
         if out.is_none() {
-            all.words.push_str(&rest[..at]);
+            all.say(&rest[..at]);
         }
         rest = &rest[at..];
         if rest.starts_with("<!--") {
@@ -256,7 +310,9 @@ pub fn read(html: &str) -> Page {
         }
         if name == "meta" {
             all.meta(&tag);
-        } else if LEFT_OUT.contains(&name) {
+        } else if name == "a" {
+            all.in_link = !tag.closes;
+        } else if tag.is_left_out() {
             all.words.push(' ');
             if !tag.closes && !tag.attributes.ends_with('/') {
                 out = Some((tag.name, 1));
@@ -276,6 +332,7 @@ pub fn read(html: &str) -> Page {
         } else if LINES.contains(&name) {
             all.end_of_line();
             all.told = !tag.closes && matches!(name, "p" | "blockquote" | "pre");
+            all.heading = !tag.closes && name.len() == 2 && name.starts_with('h');
         } else if matches!(name, "br" | "td" | "th" | "tr") {
             all.words.push(' ');
         }
@@ -305,6 +362,10 @@ pub fn read(html: &str) -> Page {
         by: all.by.as_deref().and_then(short),
         text: best.or(all.about),
     }
+}
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphanumeric()).count()
 }
 
 /// Where the element ends that only `</name` can end.
@@ -357,6 +418,23 @@ mod tests {
             read("<title>A</title><meta name='description' content='A shop.'><div>Loading…</div>");
         assert_eq!(page.text.as_deref(), Some("A shop."));
         assert_eq!(read(""), Page::default());
+    }
+
+    #[test]
+    fn menus_in_the_page_and_what_sites_put_between_the_words_stay_out() {
+        let page = read(&format!(
+            "<title>A</title><main><h2><a href=a>A heading</a><span class=\"mw-editsection x\">[<a>edit</a>]</span></h2>\
+             <div role=\"navigation\"><div>Inside</div>Menu</div><ul><li><a href=b>Deutsch</a><li><a>हिन्दी</a></ul>\
+             <p>{LONG}<sup class='reference'><a>[1]</a></sup></p><p>{LONG} 5 m<sup>2</sup></p>\
+             <ul><li>See <a href=c>this</a></ul><p><a href=d>A link of its own</a></p>"
+        ));
+        let text = page.text.unwrap();
+        let said: Vec<&str> = text.split("\n\n").collect();
+        let area = format!("{LONG} 5 m2");
+        assert_eq!(
+            said,
+            ["A heading", LONG, &area, "See this", "A link of its own"]
+        );
     }
 
     #[test]
