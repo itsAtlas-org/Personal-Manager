@@ -1528,27 +1528,10 @@ def _is_devanagari(text):
     return len(ours) >= 2 and len(ours) * 2 > len(letters)
 
 
-def _in_rows(boxes, texts):
-    """A page's pieces of text, joined with what stands beside them. The reader finds each cell of a
-    table and each half of "Total .... 420" on its own, and on lines of their own a number has lost
-    what it belongs to."""
-    pieces = []
-    for box, text in zip(boxes, texts):
-        ys, xs = [float(p[1]) for p in box], [float(p[0]) for p in box]
-        pieces.append(((min(ys) + max(ys)) / 2, max(ys) - min(ys), min(xs), text))
-    rows = []
-    for middle, height, left, text in sorted(pieces):
-        if rows and abs(rows[-1][0] - middle) < min(rows[-1][1], height) / 2:
-            rows[-1][2].append((left, text))
-        else:
-            rows.append((middle, height, [(left, text)]))
-    return "\n".join(" ".join(text for _, text in sorted(row)) for _, _, row in rows)
-
-
-def _run_ocr(engine, pixels, in_rows=False):
-    """Recognise text in pixels PM decoded itself (`_decode_pixels`): its lines, or with `in_rows`
-    its rows as they stand on a page (`_in_rows`), and whether the model for Hindi is missing that
-    might read more of them."""
+def _run_ocr(engine, pixels, page=False):
+    """Recognise text in pixels PM decoded itself (`_decode_pixels`): its lines, or as a `page`
+    in the order they are read, with its columns and tables (`pm_page`), and whether the model for
+    Hindi is missing that might read more of them."""
     lines = engine.read(pixels)
     texts = [line.text.strip() for line in lines]
     scores = [line.score for line in lines]
@@ -1569,8 +1552,10 @@ def _run_ocr(engine, pixels, in_rows=False):
     sure = [i for i, text in enumerate(texts) if text and scores[i] >= _OCR_SURE]
     # One line that is hard to read is a smudge. Several, or most of them, may be in Hindi.
     missing = hindi is None and (len(doubtful) > 2 or len(doubtful) * 2 > len(texts))
-    if in_rows:
-        return _in_rows([lines[i].box for i in sure], [texts[i] for i in sure]), missing
+    if page:
+        import pm_page
+
+        return pm_page.in_order([lines[i].box for i in sure], [texts[i] for i in sure]), missing
     return "\n".join(texts[i] for i in sure), missing
 
 
@@ -1639,7 +1624,7 @@ def do_read_page(params):
             page.close()
     finally:
         pdf.close()
-    text, hindi_missing = _run_ocr(get_ocr_engine(), pixels, in_rows=True)
+    text, hindi_missing = _run_ocr(get_ocr_engine(), pixels, page=True)
     return {"text": clean_text(text), "hindi_missing": hindi_missing}
 
 
