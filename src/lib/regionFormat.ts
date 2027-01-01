@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings, General, "Region format": the clock, numbers, money, and the names of months and weekdays, written
-// as this computer does (the default), the British way or the American way. This file turns the choice into the
+// as this computer does (the default), or as one of the places below does. This file turns the choice into the
 // locale every page writes with (`kit/lib/region.ts`), and tells the root, from which the mods hear it
 // (`mods/modTheme.ts`).
 //
@@ -15,14 +15,25 @@ import { AMERICAN, BRITISH, knownLocale, regionLocale, setRegionLocale } from ".
 import { isTearingDown } from "../kit/lib/teardown";
 import { getPref, osRegionFormat, setPref } from "./ipc";
 
-export type RegionFormat = "computer" | "british" | "american";
+/** The ways of writing there are to choose from, each by a place that writes so. The words are what is saved. */
+const REGION_LOCALES = {
+  british: BRITISH,
+  american: AMERICAN,
+  german: "de-DE",
+  french: "fr-FR",
+  swiss: "de-CH",
+  indian: "en-IN",
+  chinese: "zh-CN",
+} as const;
+
+export type RegionFormat = "computer" | keyof typeof REGION_LOCALES;
 
 const PREF = "region_format";
 const CHOICE_KEY = "pm.region.format";
 const COMPUTER_KEY = "pm.region.computer";
 
 const isChoice = (v: unknown): v is RegionFormat =>
-  v === "computer" || v === "british" || v === "american";
+  typeof v === "string" && (v === "computer" || Object.keys(REGION_LOCALES).includes(v));
 
 function stored(key: string): string | null {
   try {
@@ -56,8 +67,7 @@ export function onRegionFormat(cb: () => void): () => void {
 /** The locale to write with, or null to leave it to the web engine (outside PM's own app, where there is no
  *  operating system to ask). A computer that doesn't say which format it uses gets the British one. */
 function localeInUse(): string | null {
-  if (choice === "british") return BRITISH;
-  if (choice === "american") return AMERICAN;
+  if (choice !== null && choice !== "computer") return REGION_LOCALES[choice];
   return computer === null ? null : (knownLocale(computer) ?? BRITISH);
 }
 

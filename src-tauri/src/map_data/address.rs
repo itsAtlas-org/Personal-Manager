@@ -212,20 +212,8 @@ impl Wanted {
     }
 
     /// Whether a country's list could place this by its postcode, and whose list that is.
-    pub(super) fn list(&self) -> Option<&'static str> {
+    pub fn list(&self) -> Option<&'static str> {
         list_of(self.country).filter(|_| self.pin.is_none() && !self.codes.is_empty())
-    }
-
-    /// The same, or whether that list may say which town of its name is meant, by the region after it. For
-    /// counting whom a list would help before any is here.
-    pub fn list_that_may_help(&self) -> Option<&'static str> {
-        let region = self.town.as_ref().is_some_and(|town| {
-            let known = |more: &&String| key(more) == key(town) || nation(more).is_some();
-            !self.within.iter().all(|more| known(&more))
-        });
-        let may = region && self.pin.is_none();
-        self.list()
-            .or(list_with_towns(self.country).filter(|_| may))
     }
 }
 

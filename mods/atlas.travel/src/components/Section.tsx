@@ -12,7 +12,13 @@ export function Section({
   children,
 }: {
   title: string;
-  help: "travel-trips" | "travel-been";
+  help?:
+    | "travel-trips"
+    | "travel-diary"
+    | "travel-costs"
+    | "travel-passport"
+    | "travel-regions"
+    | "travel-documents";
   /** What stands at the end of the heading's line. */
   beside?: ReactNode;
   children: ReactNode;

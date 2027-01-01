@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Setup and the Local AI switch (D7): choosing "This computer" is what turns it on for a brand-new
+// Setup and the Local AI switch (D7): ticking "On this computer" is what turns it on for a brand-new
 // user, and finishing with the cloud instead turns it back off.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -73,10 +73,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   listIcsFeeds: () => Promise.resolve([]),
 }));
 
-vi.mock("./OnboardingLocalConnect", () => ({
-  OnboardingLocalConnect: () => <p>Connect your local server</p>,
-}));
-vi.mock("../settings/RoleRoute", () => ({ RoleRoute: () => null }));
+vi.mock("./LocalGuide", () => ({ LocalGuide: () => <p>Connect your local server</p> }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
@@ -108,7 +105,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-/** Opens setup and goes to "Who should do the thinking?". */
+const tick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
+/** Opens setup and goes to "Where should PM's AI run?". */
 async function toThinking(onDone: () => void = () => {}) {
   render(<SetupFlow onDone={onDone} />);
   press("Continue");
@@ -117,13 +115,13 @@ async function toThinking(onDone: () => void = () => {}) {
   await act(async () => {});
 }
 
-describe("setup's choice of who does the thinking", () => {
+describe("setup's choice of where the AI runs", () => {
   it("switches Local AI on before the local pane mounts", async () => {
     getLocalAiSwitch.mockResolvedValue(sw(false));
     setLocalAiSwitch.mockResolvedValue(sw(true));
     await toThinking();
     await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("radio", { name: "This computer" }));
+    tick("On this computer");
     await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
     expect(calls).toContain("setLocalAiSwitch(true)");
   });
@@ -134,11 +132,12 @@ describe("setup's choice of who does the thinking", () => {
     const onClose = vi.fn();
     await toThinking(onClose);
     await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("radio", { name: "This computer" }));
+    tick("On this computer");
     await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
 
-    fireEvent.click(screen.getByRole("radio", { name: "A cloud model" }));
-    fireEvent.change(screen.getByPlaceholderText("sk-or-..."), { target: { value: "sk-or-x" } });
+    tick("On this computer");
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-x" } });
     press("Continue");
     press("Continue");
     press("Open PM");
@@ -153,15 +152,33 @@ describe("setup's choice of who does the thinking", () => {
     expect(off).toBeGreaterThan(Math.max(routeChat, routeBg));
   });
 
+  it("keeps it on for a model that is still to come, and hands the jobs to the cloud meanwhile", async () => {
+    getLocalAiSwitch.mockResolvedValue(sw(false));
+    setLocalAiSwitch.mockImplementation((on: boolean) => Promise.resolve(sw(on)));
+    const onClose = vi.fn();
+    await toThinking(onClose);
+    await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-x" } });
+    tick("On this computer");
+    await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
+    press("Continue");
+    press("Continue");
+    press("Open PM");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls).toContain('routeRemove("chat",0,"local")');
+    expect(calls).not.toContain("setLocalAiSwitch(false)");
+  });
+
   it("leaves an existing local user's switch alone", async () => {
     getLocalAiSwitch.mockResolvedValue(sw(true));
     const onClose = vi.fn();
     await toThinking(onClose);
     await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("radio", { name: "This computer" }));
+    tick("On this computer");
     await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
-    fireEvent.click(screen.getByRole("radio", { name: "A cloud model" }));
-    press("Set up AI later");
+    tick("Pick later");
+    press("Continue");
     press("Continue");
     press("Open PM");
     await waitFor(() => expect(onClose).toHaveBeenCalled());

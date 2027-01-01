@@ -137,20 +137,26 @@ function angle(a: Vector, b: Vector): number {
 export const distance = (a: Position, b: Position): number =>
   EARTH_KM * angle(vector(a), vector(b));
 
-/** That way as the `d` of an SVG path. It is cut where the map ends, at 180 degrees. */
-export function wayPath(a: Position, b: Position): string {
+/** That way as places, close enough together to draw. None for the same place, or for the other side of the globe,
+ *  where every way is as short. */
+export function wayOver(a: Position, b: Position): Position[] {
   const [from, to] = [vector(a), vector(b)];
   const whole = angle(from, to);
-  // The same place, or the other side of the globe, where every way is as short.
-  if (whole < 1e-6 || Math.PI - whole < 1e-6) return "";
+  if (whole < 1e-6 || Math.PI - whole < 1e-6) return [];
   const steps = Math.max(2, Math.ceil(whole / (3 * RAD)));
-  let path = "";
-  let before: number | null = null;
-  for (let i = 0; i <= steps; i += 1) {
+  return Array.from({ length: steps + 1 }, (_, i): Position => {
     const t = i / steps;
     const [p, q] = [Math.sin((1 - t) * whole), Math.sin(t * whole)];
     const [x, y, z] = from.map((v, n) => v * p + to[n] * q);
-    const at: Position = [Math.atan2(y, x) / RAD, Math.atan2(z, Math.hypot(x, y)) / RAD];
+    return [Math.atan2(y, x) / RAD, Math.atan2(z, Math.hypot(x, y)) / RAD];
+  });
+}
+
+/** The same as the `d` of an SVG path. It is cut where the map ends, at 180 degrees. */
+export function wayPath(a: Position, b: Position): string {
+  let path = "";
+  let before: number | null = null;
+  for (const at of wayOver(a, b)) {
     const jump = before !== null && Math.abs(at[0] - before) > 180;
     path += `${before === null || jump ? "M" : "L"}${written(at)}`;
     before = at[0];

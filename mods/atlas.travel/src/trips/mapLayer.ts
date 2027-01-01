@@ -6,7 +6,7 @@
 // "Where you've been".
 
 import type { Seen } from "../exports/seen";
-import { spotAt } from "../exports/suggest";
+import { spotAt } from "../exports/nights";
 import { airport } from "../places/airports";
 import { townSpot } from "../places/towns";
 import type { Position } from "../places/world";

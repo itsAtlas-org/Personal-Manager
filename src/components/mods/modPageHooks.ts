@@ -79,7 +79,7 @@ export interface ModPageHooks {
   /** Open PM's own "Map data" window for `from`, on `area` if the mod gave one, or leave it open as it is.
    *  Returns false while another of PM's dialogs is open: the frame is then told it is asking too fast.
    *  An area only fills in the window's form: downloading it is the person's own press there. `country`
-   *  opens it on that country's list of postcodes instead (ISO 3166-1, two capitals). */
+   *  opens it at the postcodes instead, for somebody in that country (ISO 3166-1, two capitals). */
   openMapData?: (from: ModSource, area: AreaRequest | undefined, country?: string) => boolean;
   /** Open PM's own list of a calendar's repeating events for `from`, whose frame is `session`'s. What the
    *  person ticks there goes from PM's backend to that frame. Returns false while another of PM's dialogs is

@@ -25,17 +25,10 @@ import { AboutEverything } from "../connectors/Everything";
 import { EverythingTick } from "../mail/WholeMail";
 import { SharedDrivesManager } from "../DriveSharedDrives";
 import { OneDriveFolders } from "../OneDriveFolders";
-import {
-  Button,
-  Callout,
-  Collapsible,
-  CopyLinkButton,
-  Input,
-  RadioChoice,
-  SectionInfo,
-} from "../ui";
+import { Button, Callout, CopyLinkButton, Input, RadioChoice, SectionInfo } from "../ui";
 import {
   COMPANY,
+  PART_OF,
   SERVICES,
   addedSince,
   effortLine,
@@ -152,14 +145,12 @@ export function SignInGuide({
   service,
   had,
   signIns,
-  again,
   onOpen,
 }: {
   service: Service;
   /** The accounts it was linked to when this was opened for another one, by name. Else none. */
   had: string[];
   signIns: SignIns;
-  again: boolean;
   /** Go straight to another service's guide. */
   onOpen: (next: Service) => void;
 }) {
@@ -774,7 +765,7 @@ export function SignInGuide({
   };
 
   if (linked.length > 0) {
-    return <Linked service={service} had={had} signIns={signIns} again={again} onOpen={onOpen} />;
+    return <Linked service={service} had={had} signIns={signIns} onOpen={onOpen} />;
   }
 
   const off = apiPage(service, failed);
@@ -875,23 +866,27 @@ function Linked({
   service,
   had,
   signIns,
-  again,
   onOpen,
 }: {
   service: Service;
   had: string[];
   signIns: SignIns;
-  again: boolean;
   onOpen: (next: Service) => void;
 }) {
   const { state, contactStatuses, mailboxes, busy, error } = signIns;
   const { provider, name } = SERVICES[service];
   const more = siblings(service, state);
-  const files = service === "google-drive" || service === "onedrive";
   const whole = isWhole(service);
   const came = whole ? signIns.came[service] : undefined;
   const company = provider === "google" ? "Google" : "Microsoft";
   const emails = addedSince(had, state.linked[service]).map((a) => a.name);
+  // The drive that came with it: what of it is read is asked at once.
+  const files = whole ? PART_OF[service].files : service;
+  const drive =
+    (files === "google-drive" || files === "onedrive") &&
+    state.linked[files].some((a) => emails.includes(a.name))
+      ? files
+      : null;
   const reading =
     service === "google-contacts"
       ? contactStatuses.find((s) => s.provider === "google" && emails.includes(s.account))?.error
@@ -920,13 +915,11 @@ function Linked({
         <p className="mt-1 text-sm text-ink3">
           {say("{x} The rest of its choices are in Settings → Connectors.", {
             x: whole
-              ? again
-                ? say("PM is reading it now, and your files at its next check, within 15 minutes.")
-                : say("PM is reading it now, and your files when you finish setup.")
-              : files
-                ? again
-                  ? say("PM starts reading it at its next check, within 15 minutes.")
-                  : say("PM starts reading it when you finish setup.")
+              ? drive
+                ? say("PM is reading it now, except your files: choose those below.")
+                : say("PM is reading it now.")
+              : drive
+                ? say("PM reads none of it until you choose.")
                 : service.endsWith("-contacts")
                   ? say("PM is reading your contacts now. You can go on.")
                   : service.endsWith("-mail")
@@ -957,15 +950,6 @@ function Linked({
           })}
         </div>
       )}
-      {another && (
-        <Button disabled={busy !== null} onClick={() => void signIns.link(service)}>
-          {busy === service
-            ? say("Waiting for {company}…", { company })
-            : whole
-              ? say("Link another {company} account", { company })
-              : say("Link another account's {name}", { name })}
-        </Button>
-      )}
       {off ? (
         <ApiOff
           page={off}
@@ -984,36 +968,30 @@ function Linked({
           </Callout>
         )
       )}
-      {files &&
+      {drive &&
         emails.map((email) => (
-          <Collapsible
-            key={email}
-            defaultOpen={false}
-            title={
-              service === "onedrive"
-                ? sayCount(
-                    emails.length,
-                    "Choose what PM reads (all of your OneDrive unless you do)",
-                    "Choose what PM reads of {email} (all of your OneDrive unless you do)",
-                    { email },
-                  )
-                : sayCount(
-                    emails.length,
-                    "Choose what PM reads (all of your My Drive unless you do)",
-                    "Choose what PM reads of {email} (all of your My Drive unless you do)",
-                    { email },
-                  )
-            }
-          >
-            <div className="pt-3">
-              {service === "onedrive" ? (
-                <OneDriveFolders email={email} onSaved={() => {}} />
-              ) : (
-                <SharedDrivesManager email={email} onSaved={() => {}} />
-              )}
-            </div>
-          </Collapsible>
+          <section key={email} className="setup-panel">
+            <h2 className="pm-h2 break-words">
+              {emails.length > 1
+                ? say("What should PM read of {email}?", { email })
+                : say("What should PM read of it?")}
+            </h2>
+            {drive === "onedrive" ? (
+              <OneDriveFolders email={email} onSaved={() => {}} inSetup />
+            ) : (
+              <SharedDrivesManager email={email} onSaved={() => {}} inSetup />
+            )}
+          </section>
         ))}
+      {another && (
+        <Button disabled={busy !== null} onClick={() => void signIns.link(service)}>
+          {busy === service
+            ? say("Waiting for {company}…", { company })
+            : whole
+              ? say("Link another {company} account", { company })
+              : say("Link another account's {name}", { name })}
+        </Button>
+      )}
       {more.length > 0 && (
         <section>
           <h2 className="pm-h2">

@@ -77,3 +77,32 @@ export const byCategory = (
   categories
     .map((category) => ({ category, costs: costs.filter((c) => c.category === category) }))
     .filter(({ costs: some }) => some.length > 0);
+
+/** What was spent in one currency, by the person's rates where they gave them. `rest` is what couldn't be counted
+ *  in it, each currency by itself. */
+export function spentIn(
+  currency: string,
+  costs: readonly CostDraft[],
+  rates: Rates | null,
+): { amount: number; converted: boolean; rest: Sum[] } {
+  // What one of a currency is worth in the one that everything is shown in.
+  const worth = (of: string): number | undefined =>
+    of === rates?.into ? 1 : (rates?.worth[of] as number | undefined);
+  let [amount, converted] = [0, false];
+  const rest: Sum[] = [];
+  for (const sum of sums(costs)) {
+    const [from, into] = [worth(sum.currency), worth(currency)];
+    if (sum.currency === currency) amount += sum.amount;
+    else if (from === undefined || into === undefined) rest.push(sum);
+    else {
+      const whole = (sum.amount / 10 ** decimalsOf(sum.currency)) * (from / into);
+      amount += Math.round(whole * 10 ** decimalsOf(currency));
+      converted = true;
+    }
+  }
+  return { amount, converted, rest };
+}
+
+/** The currency that bars are drawn in: the person's own, or the one most of the costs were paid in. */
+export const mainCurrency = (costs: readonly CostDraft[], rates: Rates | null): string | null =>
+  costs.length === 0 ? null : (rates?.into ?? sums(costs)[0].currency);

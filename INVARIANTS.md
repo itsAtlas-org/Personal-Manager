@@ -30,8 +30,9 @@ worse than none.
 
 A filter decides what retrieval is *allowed* to return (project scope, chat exclusion). A score
 adjustment — recency decay, importance, reranking — may only change the order of what survived
-the filter. Recency decay is deliberately floored so that even an infinitely stale document keeps
-half its fused score: a stale document that is the only match for a rare term still surfaces.
+the filter. Recency decay is floored so high that it is worth less than one place in a ranked list:
+age settles a tie, and a stale document that matches better always stays above a fresh one that
+matches worse. An old version of a document keeps half its fused score, so it is found too.
 
 **Why.** A boost with no floor is a filter wearing a disguise. It removes documents from the
 answer without ever appearing in the filter list, so the "why wasn't this cited?" question has no
@@ -44,7 +45,7 @@ visible and explainable, not in the scoring pass.
 A message that is small talk and nothing more (a whole-message match, `retrieval::is_small_talk`)
 sends no files while the confidence gate is on: that is a rule about the message, not a score.
 
-An answer leaves out the same question asked before in another chat (`Filters::drop_echoes`, #392). It
+An answer leaves out the same question asked before in another chat (`Filters::echoes_of`, #392). It
 is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
 
 A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
@@ -548,7 +549,13 @@ indexed but answers nothing.
    watcher, a walk, a Drive sync or the open's Drive sweeps.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
-   different facts and must stay distinguishable.
+   different facts and must stay distinguishable. Disconnecting is a third fact: a Google Drive account
+   the person takes out takes with it every row PM has from nowhere else (`drive::forget_account` names
+   them, `commands::connectors::remove_drive_account` deletes them in the same transaction as the
+   account's row), and the manifest's entries after the commit. Shared-drive files stay while another
+   account reaches the drive, a file with a second place stays with that one, and a file imported in full
+   is the person's own. It holds the index (`IndexHolder::Disconnect`) and is refused while Drive syncs, so
+   no pass can put a file back. OneDrive accounts and watched folders still only mark theirs unreachable.
 3. **A partial-enumeration signal.** A walk that was truncated or hit an error reports the picture
    as incomplete, and an incomplete picture withholds any sweep that would reap rows, and local
    path continuity, which reads absence the same way. The one move it still makes reads no absence: a
@@ -588,7 +595,7 @@ third option, and "it works in testing" means the test corpus had no index-only 
 
 Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
 `summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
-`connector_text` then reads the best one or two at their source and puts the matching passages in the
+`connector_text` then reads the best few (`DOCS_READ`) at their source and puts the matching passages in the
 summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
 
 ---
@@ -2041,19 +2048,19 @@ one of three ways that don't stand in for each other:
   (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
   next part is another press: nothing goes on by itself, not after a
   failure and not at the next start. A part asks for no square that is already here.
-- **A list**, which is one country's postcodes or the world's towns (`map_data/lists.rs`): the ones that
-  are ticked when "Download selected" is pressed, each named beside its box. GeoNames
-  hears which countries' files, never an address: those are looked up in the lists here (`geo.rs`). An
+- **The world's postcodes and towns** (`map_data/lists.rs`), a press on Download beside them. They are five
+  files, and one press gets the ones that aren't here: the towns, the postcodes of every country, and those
+  of the three countries of which that file has only the first half of each code. There is no choosing a
+  country, so GeoNames hears that somebody wants the world's lists and nothing of where they know people. It
+  never hears an address either: those are looked up in the lists here (`geo.rs`). An
   address has a position only where they point to one place, or to a town far larger than any other of its
   name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
-  in their own country's list, so until that one is here a town may be taken for the only one of its name,
+  among the postcodes, so until those are here a town may be taken for the only one of its name,
   and now and then a village is still taken for a namesake in the same region.
-  The window offers the countries the person's own addresses are in, counted on this computer, and any
-  other one the person adds there.
 
 Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
-a press on Download puts one area in the line, and one on "Download selected" the lists that are ticked. A
-waiting one can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
+a press on Download puts one area in the line, and the one beside the postcodes their files. A
+waiting area can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
 closing PM drops it. An area that waits in it is one part like any other, so the next part of a large one is
 never begun by itself.
 
@@ -2080,7 +2087,7 @@ here, an area or a kept square, is drawn at any zoom.
 
 A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
 path or a header. It can ask for the window, on an area or a country, which fills in the form there or
-ticks that country in the list there, and starts nothing.
+begins the window at the postcodes, and starts nothing.
 PM takes no address from the site's description but one under its own path, follows no redirect, and dials
 no address that isn't on the public internet.
 
@@ -2089,8 +2096,9 @@ area's edges and name say the same. So none of them is in a log line, an error o
 `Bounds` and what holds an area have no `Debug`, and the kept squares are encrypted with a key in the store
 (`map_cache_key`, never in a backup). An area is a plain `.mbtiles` file, which other programs can open. In
 a folder the person chose, whoever can open that folder can read it, and the window says so beside the
-choice. The folder is the system's own window's answer, kept in Rust: PM's page only shows it, and a mod
-never learns it. A mod does learn which areas there are and what they are called, and its permission's words
+choice. It is one folder for every area downloaded from then on, remembered in `map.json`, and PM's own until
+the person chooses another. The folder is the system's own window's answer, kept in Rust: PM's page only shows
+it, and a mod never learns it. A mod does learn which areas there are and what they are called, and its permission's words
 say so.
 
 **What PM deletes.** "Remove PM data" and uninstalling the last mod that draws the map take the kept
@@ -2337,6 +2345,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   of a mail gets into a web search: what decides on one sees only what the person typed, and the words the assistant
   writes for one are made without mail. A chat that was told of mail is marked (`access::note_told_of_mail`), and what it
   wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
+  Where the person ticked Gmail for searching live, the same question may be put to Gmail at Google too (I-52). That tick
+  is the yes for that account there; the chat's own yes is wanted as well.
 - **A model reads a conversation in one place, when the person asks for a mail** (#1498,
   `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
   Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
@@ -2563,6 +2573,37 @@ through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which ha
 error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
 of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
+### I-52 · Searching a Google account live only reads, sends a question's naming words, and keeps a title and a link — **Enforced**
+
+An answer can search the person's Google Drive, Gmail and Google Calendar at Google, through Google's MCP servers
+(`google_live/`), beside what PM has synced: those the person ticked for that account.
+
+- **Six tools, and all read.** Google's servers also create, send, share and delete. `google_live/mcp.rs` is the only
+  code that calls them, and `Tool` is the list of what it may call, each with its fixed address. A test holds the
+  names to reading verbs and the addresses to Google's.
+- **Off until an account is linked for it**, and then a switch. The sign-in asks for reading what was ticked and no
+  more (`Part::scopes`: `drive.readonly`, `gmail.readonly`, `calendar.events.readonly` with
+  `calendar.calendarlist.readonly`), through a client of its own in the keychain, and never borrows the sync's.
+- **Only words of the question go out**, those that name something (`drive::as_typed`), and the days it names: not the
+  question as it was typed, no earlier message but where the question leans on it, no contact's name, nothing of a file
+  or a mail. A word can't be an operator of Google's search.
+- **Files.** `retrieve_grounding` looks in Drive for an answer that may see the files (`Connected::Read`), without a
+  project and without a pinned tag. The look that only decides whether to ask for leave doesn't.
+- **Mail and events.** `assistant/for_chat.rs` alone says what to look for (`Found::at_google`), by the same access
+  that decides what it reads in PM: for a chat its own yes for mail and for the calendar, never in a project's chat, and
+  never for words that go to a web search. A chat that was given mail from Gmail is marked as one told of mail, like any
+  other (I-47). What Google gave joins the bundle between the same fences.
+- **What is found is that answer's.** It is in no table, no index and no vector store. A file, mail or event PM has
+  stays PM's own; any other file gets stand-in ids below zero (`RetrievedChunk::has_row` is false), which are never
+  stored or looked up. What stays is a title and a link to Google, which is opened only if it is one
+  (`google_live::page_at`, `src/lib/targets.ts`).
+- **It takes nothing away.** Offline, refused, too slow or unreadable: the answer is what it was without it.
+
+**Co-signers.** `google_live/`, `commands/google_live.rs`, `google.rs` (`live_scopes`, `live_shares_grant`),
+`commands/shared.rs` (`GoogleUse::Live`), `retrieval.rs` (`SOURCE_TYPE_ONLINE`, `Citation::Online`),
+`assistant/for_chat.rs`, `assistant/mail_found.rs` (`at_google`, `from_google`), `assistant/cite.rs`
+(`Target::Online`), `GoogleLiveSearch.tsx`, `WebSource.tsx`, `MailLinks.tsx`. A tool that writes changes this entry first.
+
 ---
 
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it — **Enforced**
@@ -2573,6 +2614,10 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
   changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
   tables.
+- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit and
+  Fitbit on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
+  recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM
+  has no live link to Strava or Whoop, because their rules for apps allow none that keeps what it reads.
 - **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
   symptom or a note, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
   of them read-only (`google::health_scopes`), and a test names them.

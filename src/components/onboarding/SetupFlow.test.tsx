@@ -21,12 +21,15 @@ const { world } = vi.hoisted(() => ({
       onboarding_done: false,
     },
     switchOn: false,
+    hasBattery: true,
     /** Whether an OpenRouter key is kept, where that differs from the chat model having a key. */
     openRouterKey: null as boolean | null,
     /** iCloud Drive's folder on this computer. */
     icloud: { system: "macos", path: null } as { system: string; path: string | null },
     /** The projects PM holds. */
     projects: [] as Record<string, unknown>[],
+    /** The ordered list of each job. */
+    lists: {} as Record<string, unknown>,
     /** A command that fails the next time it is called. */
     failOnce: null as string | null,
   },
@@ -55,6 +58,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       }),
       vault_status: () => ({ mode: "device", markdown_encrypted: false }),
       get_local_ai_switch: local,
+      local_llm_status: () => ({ power: { has_battery: world.hasBattery } }),
       set_local_ai_enabled: () => {
         world.switchOn = args.on as boolean;
         return local();
@@ -64,6 +68,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       icloud_drive: () => world.icloud,
       add_local_folder: () => "key-1",
       list_project_overviews: () => world.projects,
+      route_status: () => world.lists,
     };
     if (world.failOnce === cmd) {
       world.failOnce = null;
@@ -76,12 +81,12 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: () => Promise.resolve("/home/sam/Notes"),
 }));
-vi.mock("./OnboardingLocalConnect", () => ({
-  OnboardingLocalConnect: ({ onConfigured }: { onConfigured: (ready: boolean) => void }) => (
-    <button onClick={() => onConfigured(true)}>pretend a model is connected</button>
+vi.mock("./LocalGuide", () => ({
+  LocalGuide: ({ onReady }: { onReady: (ready: boolean) => void }) => (
+    <button onClick={() => onReady(true)}>pretend a model is connected</button>
   ),
 }));
-vi.mock("../settings/OnboardingModels", () => ({ OnboardingModels: () => null }));
+vi.mock("../settings/OnboardingDirectKey", () => ({ OnboardingDirectKey: () => null }));
 // Settings' pages have tests of their own: here each is a box to type in that saves when it is left.
 vi.mock("../settings/SettingsPage", () => ({
   SettingsPage: ({ tab, onTab }: { tab: string; onTab: (tab: string) => void }) => {
@@ -93,13 +98,14 @@ vi.mock("../settings/SettingsPage", () => ({
     return (
       <>
         <input aria-label={`type in ${tab}`} onChange={(e) => setText(e.target.value)} />
-        <button onClick={() => onTab("localai")}>to Local AI from {tab}</button>
+        <button onClick={() => onTab("ai")}>to AI from {tab}</button>
       </>
     );
   },
 }));
 
 import { useRegisterPending } from "../../lib/settingsPending";
+import { orRow, routeView } from "../../lib/routeFixture";
 import { ThemeProvider } from "../../theme";
 import { SetupFlow } from "./SetupFlow";
 
@@ -107,12 +113,14 @@ beforeEach(() => {
   localStorage.clear();
   world.calls = [];
   world.switchOn = false;
+  world.hasBattery = true;
   world.openRouterKey = null;
   world.failOnce = null;
   world.projects = [];
   world.icloud = { system: "macos", path: null };
   world.status.has_cloud_key = false;
   world.status.local_configured = false;
+  world.lists = { chat: routeView([orRow("a/chat")]), background: routeView([orRow("a/bg")]) };
 });
 afterEach(cleanup);
 
@@ -126,6 +134,7 @@ const writes = () =>
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+const tick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const settle = () => act(async () => {});
 
@@ -153,13 +162,13 @@ describe("a first run", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
   };
 
-  it("finishes with nobody doing the thinking", async () => {
+  it("finishes without any AI", async () => {
     const onDone = await open();
     await next();
     press("Skip for now");
     await settle();
-    press("Set up AI later");
-    await settle();
+    tick("Pick later");
+    await next();
     await next();
     expect(writes()).toEqual([]);
     await finish(onDone);
@@ -170,10 +179,13 @@ describe("a first run", () => {
     const onDone = await open();
     await next();
     await next();
-    expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+    const blocked = () =>
+      (screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled;
+    expect(blocked()).toBe(true);
+    expect(screen.getByText("Pick one to continue.")).toBeTruthy();
+    tick("In the cloud");
+    expect(blocked()).toBe(true);
+    fireEvent.change(screen.getByLabelText("OpenRouter"), {
       target: { value: "sk-or-made-up" },
     });
     await next();
@@ -187,13 +199,19 @@ describe("a first run", () => {
     const onDone = await open();
     await next();
     await next();
-    pick("This computer");
+    tick("On this computer");
     await settle();
     press("pretend a model is connected");
     await next();
     await next();
     await finish(onDone);
-    expect(writes()).toEqual(["set_local_ai_enabled", "set_onboarding_done"]);
+    // Chat and background work are this computer's alone.
+    expect(writes()).toEqual([
+      "set_local_ai_enabled",
+      "promote_entry",
+      "promote_entry",
+      "set_onboarding_done",
+    ]);
     expect(world.switchOn).toBe(true);
   });
 
@@ -203,8 +221,8 @@ describe("a first run", () => {
     press("Choose a folder");
     await screen.findByText("/home/sam/Notes");
     await next();
-    press("Set up AI later");
-    await settle();
+    tick("Pick later");
+    await next();
     press("Multilingual");
     fireEvent.click(screen.getByRole("switch", { name: "Encrypt your files too" }));
     await next();
@@ -228,7 +246,7 @@ describe("a first run", () => {
     expect(screen.queryByRole("button", { name: "Add iCloud Drive" })).toBeNull();
     expect(writes()).toEqual([]);
     await next();
-    pick("Nobody yet");
+    tick("Pick later");
     await next();
     await next();
     await finish(onDone);
@@ -251,15 +269,14 @@ describe("a first run", () => {
     press("Choose a folder");
     await screen.findByText("/home/sam/Notes");
     await next();
-    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), {
       target: { value: "sk-or-made-up" },
     });
     await next();
     press("Multilingual");
     press("Back");
-    expect((screen.getByLabelText("OpenRouter API key") as HTMLInputElement).value).toBe(
-      "sk-or-made-up",
-    );
+    expect((screen.getByLabelText("OpenRouter") as HTMLInputElement).value).toBe("sk-or-made-up");
     press("Back");
     expect(screen.getByText("/home/sam/Notes")).toBeTruthy();
     await next();
@@ -284,7 +301,7 @@ describe("a first run", () => {
 });
 
 describe("run setup again", () => {
-  const STEPS = 5;
+  const STEPS = 4;
 
   it.each([
     ["nothing set up", false, false],
@@ -296,13 +313,13 @@ describe("run setup again", () => {
     world.switchOn = local;
     const onDone = await open(true);
     for (let i = 1; i < STEPS; i++) await next();
-    expect(heading()).toBe("That's everything");
+    expect(heading()).toBe("This is your PM");
     press("Done");
     expect(onDone).toHaveBeenCalled();
     expect(writes()).toEqual([]);
   });
 
-  it.each([1, 2, 3, 4, 5])("writes nothing when left at step %i", async (step) => {
+  it.each([1, 2, 3, 4])("writes nothing when left at step %i", async (step) => {
     world.status.has_cloud_key = true;
     const onDone = await open(true);
     for (let i = 1; i < step; i++) await next();
@@ -311,18 +328,24 @@ describe("run setup again", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("opens the card that matches today, and pressing another one changes nothing", async () => {
+  it("ticks what matches today, and a press on a card changes nothing", async () => {
     world.status.has_cloud_key = true;
     await open(true);
     await next();
     await next();
-    await next();
-    expect(screen.getByRole("radio", { name: "A cloud model" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    pick("This computer");
-    pick("Nobody yet");
-    pick("A cloud model");
+    const on = (name: string) =>
+      screen.getByRole("checkbox", { name }).getAttribute("aria-checked") === "true";
+    expect(on("In the cloud")).toBe(true);
+    tick("On this computer");
+    expect([on("In the cloud"), on("On this computer")]).toEqual([true, true]);
+    tick("Pick later");
+    expect([on("In the cloud"), on("On this computer"), on("Pick later")]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    tick("In the cloud");
+    expect(on("Pick later")).toBe(false);
     await settle();
     expect(writes()).toEqual([]);
   });
@@ -331,8 +354,7 @@ describe("run setup again", () => {
     await open(true);
     await next();
     await next();
-    await next();
-    pick("This computer");
+    tick("On this computer");
     await settle();
     expect(writes()).toEqual([]);
     press("Turn on Local AI");
@@ -340,13 +362,36 @@ describe("run setup again", () => {
     expect(writes()).toEqual(["set_local_ai_enabled"]);
   });
 
+  it("moves chat and background work only by the button that says so", async () => {
+    world.status.has_cloud_key = true;
+    world.switchOn = true;
+    await open(true);
+    await next();
+    await next();
+    tick("On this computer");
+    await settle();
+    const use = () => screen.getByRole("button", { name: "Use both" }) as HTMLButtonElement;
+    expect(use().disabled).toBe(true);
+    press("pretend a model is connected");
+    expect(writes()).toEqual([]);
+    fireEvent.click(use());
+    await settle();
+    // Chat asks the cloud first and this computer last; background work the other way round.
+    expect(writes()).toEqual(["route_add", "promote_entry"]);
+    expect(world.calls.find((c) => c.cmd === "route_add")?.args).toMatchObject({
+      role: "chat",
+      provider: "local",
+      at: null,
+    });
+    expect(screen.getByText("✓ Chat and background work now use this.")).toBeTruthy();
+  });
+
   it("saves a key only by the button that says so", async () => {
     await open(true);
     await next();
     await next();
-    await next();
-    pick("A cloud model");
-    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), {
       target: { value: "sk-or-made-up" },
     });
     press("Back");
@@ -358,32 +403,22 @@ describe("run setup again", () => {
 });
 
 describe("what setup says is set up", () => {
-  const think = async () => {
-    await next();
-    await next();
-    await next();
-  };
-
   it("calls the chat model's key a cloud model, not an OpenRouter key", async () => {
     world.status.has_cloud_key = true;
     world.openRouterKey = false;
     await open(true);
-    await think();
-    expect(screen.getByText(/^Set up now:/).textContent).toContain("a cloud model");
-    expect(screen.queryByText(/OpenRouter key/)).toBeNull();
-    await next();
+    for (let i = 0; i < 3; i++) await next();
     expect(screen.getByText("a cloud model")).toBeTruthy();
     expect(screen.queryByText(/OpenRouter key/)).toBeNull();
   });
 
-  it("does not say chat stays off under Nobody yet when a model is set up and nothing changes", async () => {
+  it("does not say chat stays off under Pick later when setup is run again", async () => {
     world.status.has_cloud_key = true;
     await open(true);
-    await think();
-    pick("Nobody yet");
+    for (let i = 0; i < 2; i++) await next();
+    tick("Pick later");
     expect(screen.queryByText(/stay off/)).toBeNull();
-    expect(screen.queryByText(/Nothing is sent to a model/)).toBeNull();
-    expect(screen.getByText(/what is set up keeps working/)).toBeTruthy();
+    expect(screen.getByText("Leaves your models as they are.")).toBeTruthy();
   });
 });
 
@@ -394,8 +429,8 @@ describe("a finish that failed part of the way", () => {
     await next();
     press("Skip for now");
     await settle();
-    press("Set up AI later");
-    await settle();
+    tick("Pick later");
+    await next();
     press("Multilingual");
     await next();
     press("Open PM");
@@ -440,7 +475,7 @@ describe("how much there is to set up", () => {
 
   it("is asked first, with Quick chosen, and the bar shows what each has", async () => {
     await start(false);
-    expect(heading()).toBe("How much do you want to set up?");
+    expect(heading()).toBe("How much should PM ask you?");
     expect(screen.getByRole("radio", { name: "Quick" }).getAttribute("aria-checked")).toBe("true");
     expect(said("Quick")).toBe(5);
     expect(said("Detailed")).toBeGreaterThan(said("Quick"));
@@ -466,7 +501,7 @@ describe("how much there is to set up", () => {
       const steps = said(how);
       pick(how);
       await next();
-      const asked = await until("That's everything");
+      const asked = await until("This is your PM");
       expect(asked).toHaveLength(steps);
       expect(new Set(asked).size).toBe(steps);
       expect(writes()).toEqual([]);
@@ -478,9 +513,10 @@ describe("how much there is to set up", () => {
     await until("What should PM look after?");
     press("Choose a folder");
     await screen.findByText("/home/sam/Notes");
-    await until("Who should do the thinking?");
+    await until("Where should PM's AI run?");
     expect(writes()).toEqual([]);
-    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), {
       target: { value: "sk-or-made-up" },
     });
     await next();
@@ -499,7 +535,7 @@ describe("how much there is to set up", () => {
     expect(writes()).toEqual(all);
     press("Skip the rest");
     await settle();
-    expect(heading()).toBe("You're set");
+    expect(heading()).toBe("This is your PM");
     press("Change your vault");
     await settle();
     expect(screen.queryByRole("button", { name: "Multilingual" })).toBeNull();
@@ -513,9 +549,9 @@ describe("how much there is to set up", () => {
 
   it("stays on the vault when it can't be written, and says why", async () => {
     await open(false, "Detailed");
-    await until("Who should do the thinking?");
-    press("Set up AI later");
-    await settle();
+    await until("Where should PM's AI run?");
+    tick("Pick later");
+    await next();
     await until("How should PM keep your files?");
     world.failOnce = "set_onboarding_done";
     await next();
@@ -529,7 +565,7 @@ describe("how much there is to set up", () => {
     const box = screen.getByLabelText("type in accessibility");
     fireEvent.change(box, { target: { value: "bad" } });
     await next();
-    expect(heading()).toBe("Is everything easy to read?");
+    expect(heading()).toBe("How easy should PM be to read?");
     expect(screen.getByText(/not a number/)).toBeTruthy();
     fireEvent.change(box, { target: { value: "15" } });
     await next();
@@ -537,12 +573,54 @@ describe("how much there is to set up", () => {
     expect(writes()).toEqual(["save_accessibility"]);
   });
 
-  it("goes where a link in a section leads, though this level doesn't ask it", async () => {
+  it("goes where a link in a section leads", async () => {
     await open(true, "Detailed");
     await until("What else should AI help with?");
-    press("to Local AI from ai");
+    press("to AI from ai");
     await settle();
-    expect(heading()).toBe("What runs on this computer?");
+    expect(heading()).toBe("Where should PM's AI run?");
+  });
+
+  it("asks about models and the battery when both places are ticked, and nothing of it with none", async () => {
+    world.switchOn = true;
+    await open(false, "Detailed");
+    await until("Where should PM's AI run?");
+    tick("In the cloud");
+    tick("On this computer");
+    await settle();
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-made-up" } });
+    press("pretend a model is connected");
+    await next();
+    expect(heading()).toBe("Which model does what?");
+    expect(writes()).toEqual(["set_openrouter_key", "route_add", "promote_entry"]);
+    await next();
+    expect(heading()).toBe("What should happen on battery?");
+    await next();
+    expect(heading()).toBe("What else should AI help with?");
+    press("Back");
+    await settle();
+    press("Back");
+    await settle();
+    press("Missing a model? Add a key");
+    await settle();
+    tick("Pick later");
+    await next();
+    expect(heading()).toBe("How should PM keep your files?");
+  });
+
+  it("doesn't ask about the battery on a computer that has none", async () => {
+    world.switchOn = true;
+    world.hasBattery = false;
+    await open(false, "Detailed");
+    await until("Where should PM's AI run?");
+    tick("In the cloud");
+    tick("On this computer");
+    await settle();
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-made-up" } });
+    press("pretend a model is connected");
+    await next();
+    await next();
+    expect(heading()).toBe("What else should AI help with?");
   });
 
   it("goes back to a chapter from the bar, and on from where the last run stopped", async () => {
@@ -558,7 +636,9 @@ describe("how much there is to set up", () => {
     expect(heading()).toBe("Who may open PM?");
     press("Skip the rest");
     await settle();
-    expect(screen.getByText(/^Everything, \d+ steps$/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change setup" }).textContent).toMatch(
+      /Everything\d+ steps/,
+    );
     press("Done");
     cleanup();
     await start(true);
@@ -596,7 +676,7 @@ describe("the projects PM found", () => {
     await open(true);
     await next();
     await next();
-    expect(heading()).toBe("What PM has found");
+    expect(heading()).toBe("What has PM found?");
     const names = screen.getAllByRole("listitem").map((li) => li.textContent);
     expect(names.filter((n) => n?.includes("files"))).toEqual([
       "Spring launchNext: Contract signed, 09-03-203114 files",
@@ -612,7 +692,7 @@ describe("the projects PM found", () => {
     await next();
     press("Skip for now");
     await settle();
-    expect(heading()).toBe("What PM has found");
+    expect(heading()).toBe("What has PM found?");
   });
 
   it("have no page on a first run with an empty vault", async () => {
@@ -621,6 +701,6 @@ describe("the projects PM found", () => {
     await next();
     press("Skip for now");
     await settle();
-    expect(heading()).toBe("Who should do the thinking?");
+    expect(heading()).toBe("Where should PM's AI run?");
   });
 });
