@@ -120,7 +120,9 @@ export function UpdateBanner({
             "{label} is available. PM was installed from a package, so it can't update itself. Download the new package and install it over this one: <c>sudo dnf install ./PM-*.rpm</c> on Fedora, <c>sudo apt install ./PM_*.deb</c> on Ubuntu, Debian and Mint. Everything you have is kept.",
             {
               label,
-              c: (command) => <code className="select-text whitespace-nowrap font-mono text-xs">{command}</code>,
+              c: (command) => (
+                <code className="select-text whitespace-nowrap font-mono text-xs">{command}</code>
+              ),
             },
           )}
         </span>
