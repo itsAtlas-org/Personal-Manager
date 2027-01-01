@@ -183,6 +183,8 @@ mod lock_session;
 mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
+/// The person's other devices, and what each tells the other (I-56).
+mod linked;
 mod map_data;
 /// The id each task, project and Pinboard card has on all of the person's devices, and when it changed.
 mod marks;

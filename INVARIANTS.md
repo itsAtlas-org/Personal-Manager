@@ -2627,11 +2627,11 @@ of PM's own and no mod gets the record; the first that does changes this entry i
 
 A task, a stack, a project, a milestone and a card of the Pinboard each have an id that means the same thing on all
 of a person's devices (`sync_ids`), and a time for each of their fields that changed (`sync_marks`). The numbers
-PM's own tables use (`tasks.id`) mean nothing outside the store they are in, and never leave it. Nothing is sent
-anywhere yet: a link between two devices needs this to have been kept before it existed.
+PM's own tables use (`tasks.id`) mean nothing outside the store they are in, and never leave it. They are kept whether
+two devices are linked or not: a link needs them to be there before it exists.
 
-- **Triggers write the marks, and nobody else** (`marks::start`, on every store opened to be used). So a write from
-  anywhere is marked, in the same transaction, SQLite's own `ON DELETE SET NULL` included. Don't write either table
+- **Triggers write the marks of what is done here, and nobody else** (`marks::start`, on every store opened to be
+  used). So a write from anywhere is marked, in the same transaction, SQLite's own `ON DELETE SET NULL` included. Don't write either table
   from other code, and don't take `updated_at` for a field's time.
 - **Every column is decided about.** A new column of one of those tables goes into `carried` or `stays` in
   `marks/mod.rs`, or a test fails.
@@ -2641,11 +2641,36 @@ anywhere yet: a link between two devices needs this to have been kept before it 
 - **What PM can't read deletes nothing.** The board is the mod's, and `marks/board.rs` only looks at it. A board
   that doesn't parse, or goes with its mod, says of no card that it is gone.
 - **`turn`, never a clock, says what changed since.** It only goes up. A time says which of two changes was the
-  later one, and no more.
+  later one, and no more. It is never earlier than the one it follows, whatever the clocks say.
 
 **Co-signers.** Anything that should go to another device joins `KINDS`, with an id of its own here, rather than a
-second way of noting changes. The link itself has still to say which device is which (I-08), and what a restored
-backup means: a store that went back in time has given its `turn`s before, so its links begin again from nothing.
+second way of noting changes. What a linked device sends is written as I-56 says.
+
+### I-56 · Linked devices: the latest change wins, and nothing somebody wrote is lost — **Enforced**
+
+Two devices of one person, each with a PM and a store of its own, tell each other what changed (`linked/`). Neither is
+the main one. Each works alone for as long as it likes, and both are the same again once they have met.
+
+- **Off until the person links a device**, by a code that one shows and the other scans, and six digits that are the
+  same on both. Nothing of PM listens for another device before that, and a device that is removed is told nothing more.
+- **Straight from one to the other.** What is sent is encrypted for the other device's key alone. Without a direct way
+  nothing is sent, unless the person allowed a relay, which then passes on what it can't read.
+- **Only what `marks::KINDS` and the Pinboard hold, and the health figures of I-51.** No password, no key, no mail, no
+  calendar, no file, no chat and no spend. A new kind is a decision of its own, and changes this entry.
+- **Field by field, the latest change wins** (`linked/take.rs`), and both pick the same one. Where both changed
+  something that somebody wrote and neither knew, the one that lost is kept for 90 days (`sync_clashes`), and a note's
+  words as a second note beside it.
+- **A change outlives a deletion** that didn't know of it. A project that holds documents is renamed or deleted only on
+  the device that has them, since its files say its name.
+- **Taking the same twice changes nothing**, and a round counts only once the answer says that it is in the other store.
+  So a connection may break off anywhere. A test does that many hundred times and compares the two stores.
+- **A store from a backup is another device.** `link_me` and the other `link_` tables are in no copy, so its links
+  are made again, and then it is told everything.
+- **A newer PM and an older one can talk.** Each says which kinds and fields it takes, gets nothing else, and passes
+  over what it doesn't know. `say::VERSION` goes up only when that is not enough.
+
+**Co-signers.** `linked/`, `marks/`, `link/` (the connection), `backup/strip.rs`, `SYNC-SET.md`. A column that names
+another row goes into its kind's `names`, or the other device gets this store's own number.
 
 ### I-52 · Searching a Google account live only reads, sends a question's naming words, and keeps a title and a link — **Enforced**
 
