@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.469.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant speaks with expression through ElevenLabs v4 Turbo, and Settings, Voice has filters and previews for choosing a voice.",
+    ],
+  },
+  {
     version: "3.468.0-alpha",
     date: "2027-01-01",
     highlights: ["Answers you save from a chat now say that an AI wrote them."],

@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.468.0-alpha"
+version = "3.469.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -74,6 +74,9 @@ sha2 = "0.11"
 # one interface. Held on 0.16: from 0.18 on it needs macOS 14.2, and PM runs on 14.0. On Linux it links
 # the system's libasound.so.2 (LGPL, which every desktop has and the deb and rpm ask for). Apache-2.0.
 cpal = "0.16"
+# ElevenLabs' recordings of its voices are mp3, and PM plays them itself (src/speech/recording.rs). Written in
+# Rust, and only its mp3 reader. MPL-2.0.
+symphonia = { version = "0.6", default-features = false, features = ["mp3"] }
 # Best-effort wipe of raw key material (the DB key) from memory after use. The OS
 # keychain stays the real secret boundary; this just shrinks the in-memory window.
 zeroize = "1"

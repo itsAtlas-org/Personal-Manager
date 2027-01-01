@@ -2447,8 +2447,8 @@ model read mail for anything else (the daily plan) changes this entry on purpose
 
 ### I-48 · PM listens, to a microphone or to what the computer plays, and speaks, only while somebody asked it to, and shows it — **Enforced**
 
-- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Talk
-  beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or the live
+  talk icon beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
   no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
   test reads the tree for another.
 - **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
@@ -2482,7 +2482,7 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   does. Nothing there presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
 - **A talk with the assistant is begun by one press, and is there to be seen for as long as it lasts.** The person
-  presses Talk beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
+  presses the live talk icon beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
   assistant as if they had typed them and pressed Enter, and to nobody else. It answers aloud and the microphone
   opens again, for one turn at a time, each asked for by the bar that shows the talk (`TalkBar.tsx`): without that
   bar there is no next turn. It pauses after a minute in which nobody spoke, when the window is hidden or minimised
@@ -2492,9 +2492,17 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   itself, unless the person said that they wear headphones: then the bar shows that it is open. A yes that is said counts only for a question
   that was read out to its end. Speaking takes no step that typing doesn't: a change is
   read out, or what fits of a long one and how much more is on the screen, and waits for a yes, said or pressed.
-- **PM speaks only in a talk, and when the person presses Hear it in Settings.** No schedule, chat, mod or connected
-  app can make it: `start_speaking` is a command of PM's own page alone, and it is quiet at once when the Voice
+- **PM speaks only in a talk, and when the person wants to hear a voice in Settings.** No schedule, chat, mod or connected
+  app can make it: `start_speaking` and `hear_voice` are commands of PM's own page alone, and it is quiet at once when the Voice
   mod goes, PM locks, a text box gets the microphone or a meeting is recorded. What is spoken is never kept as sound.
+  A voice that is heard before it is chosen says PM's sample, by whoever reads the answers already, so no company is
+  asked that the person hasn't chosen. Or PM plays ElevenLabs' recording of it, which it fetches without the key and
+  only from ElevenLabs' own two addresses (`speech/recording.rs`).
+- **How a sentence is said is never part of what is said.** Only when the voice that reads the answer takes a tone is
+  the model asked for one. The word for it leaves the answer as it is written (`speech/tone.rs`), before a screen, the
+  store or a voice has it, and is written back in front of a sentence for such a voice alone. What the person's own
+  data has in square brackets stays in the answer, a tone's word too, and reaches such a voice in round ones, so
+  nothing that was read can give it an order.
 - **Where the spoken answers go is a question of its own.** An answer can hold anything PM knows, so the company that
   writes down what the person says isn't thereby the one that reads the answers, nor the other way round. "This
   computer" reads them until the person chooses a company by name, after a question that says what they can hold
