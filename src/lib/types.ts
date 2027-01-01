@@ -1328,6 +1328,14 @@ export interface TagSummary {
   documents: number;
 }
 
+/** A connected account as the `@` menu offers it. Named in a message, only its files are searched. */
+export interface AccountMention {
+  /** The address, which is also what goes after the `@`. */
+  name: string;
+  google: boolean;
+  microsoft: boolean;
+}
+
 /** A milestone as the `@` menu offers it (`milestones::mentions`, which owns what `name` is). */
 export interface MilestoneMention {
   id: number;

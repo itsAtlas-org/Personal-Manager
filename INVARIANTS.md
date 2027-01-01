@@ -28,7 +28,7 @@ worse than none.
 
 ### I-01 · A filter confines the candidate set; a score only reorders it — **Held**
 
-A filter decides what retrieval is *allowed* to return (project scope, chat exclusion). A score
+A filter decides what retrieval is *allowed* to return (project scope, a named account, chat exclusion). A score
 adjustment — recency decay, importance, reranking — may only change the order of what survived
 the filter. Recency decay is floored so high that it is worth less than one place in a ranked list:
 age settles a tie, and a stale document that matches better always stays above a fresh one that
@@ -47,6 +47,11 @@ sends no files while the confidence gate is on: that is a rule about the message
 
 An answer leaves out the same question asked before in another chat (`Filters::echoes_of`, #392). It
 is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
+
+What `@` names decides the side: an account (`account_files.rs`, #1700) is a filter and takes every
+other file out, a tag never does, it only adds files or puts them first. A project's and an account's
+chunks are picked inside the two searches, not out of what those returned, so a small one is never
+crowded out.
 
 A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
 It gets the recency floor whatever its date, and loses a fixed amount after the rerank

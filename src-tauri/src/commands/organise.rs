@@ -43,6 +43,14 @@ pub fn list_milestone_mentions(
     crate::milestones::mentions::list(&conn, &today)
 }
 
+/// The connected accounts a message can be limited to, for the same menu.
+#[tauri::command]
+pub fn list_account_mentions(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::account_files::AccountMention>> {
+    crate::account_files::list(&*state.conn()?)
+}
+
 /// Distinct project labels across all documents — feeds the review project picker
 /// and biases the AI proposal toward projects that already exist.
 #[tauri::command]

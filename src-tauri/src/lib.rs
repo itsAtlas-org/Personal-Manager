@@ -18,6 +18,7 @@ macro_rules! eprintln {
 
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
+mod account_files;
 mod anthropic_direct;
 mod app_language;
 mod applock;
@@ -2979,6 +2980,7 @@ pub fn run() {
             commands::set_document_replaced_by,
             commands::list_tags,
             commands::list_milestone_mentions,
+            commands::list_account_mentions,
             commands::review_queue,
             commands::review_queue_count,
             commands::cached_proposals,
