@@ -134,6 +134,7 @@ import {
   listConversations,
   onFocusTalk,
   listSharedVaults,
+  lockApp,
   markActivity,
   onBriefingWindowClosed,
   onDocumentLanded,
@@ -180,6 +181,7 @@ import {
   resetArrivalProposals,
   runProposalsAfterSync,
 } from "./lib/reviewProposals";
+import { whenAppOpens } from "./lib/appLock";
 import { onDocumentsLanded, resetDocumentFeed } from "./lib/documentFeed";
 import { subscribeUntilCleanup } from "./lib/subscribe";
 import { onTeardown } from "./lib/teardown";
@@ -622,6 +624,8 @@ export default function App() {
 
   // The app lock's switch is in the store, so a boot with the store closed couldn't ask: without this its
   // lock screen never came, while PM's own half went on refusing as locked.
+  // The pop-out Calendar can unlock PM too.
+  useEffect(() => whenAppOpens(() => setLocked(false)), []);
   async function followAppLock() {
     const lock = await appLockStatus().catch(() => null);
     if (lock?.locked) setLocked(true);
@@ -1927,6 +1931,7 @@ export default function App() {
                     newChat: startGlobalChat,
                     openBackup: () => openSettings("backup"),
                     showWhatsNew: () => setShowWhatsNew(true),
+                    lock: () => void lockApp().catch(() => {}),
                   }}
                 />
               )}

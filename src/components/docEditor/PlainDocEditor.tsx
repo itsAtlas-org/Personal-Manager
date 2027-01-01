@@ -30,6 +30,7 @@ import {
 } from "../../lib/docEditor/plainEditing";
 import { MOST_MARKED, type Spot } from "../../lib/docEditor/find";
 import type { DocumentSession } from "../../lib/docEditor/session";
+import { picturesPasted } from "../../lib/pictures";
 import { IS_MAC } from "../../lib/setupGuide";
 import { Textarea } from "../ui";
 
@@ -52,6 +53,8 @@ interface Props {
   onToolbar: () => void;
   /** Ctrl or Cmd and K. */
   onLink: () => void;
+  /** Something was pasted that has no words: the pictures in it, if it has any. */
+  onPictures: (pasted: Promise<Blob[]>) => void;
   /** The cursor or the selection is somewhere else. */
   onSelect: (from: number, to: number) => void;
   /** How large the text is shown, 1 being its own size. */
@@ -156,7 +159,8 @@ function FoundMarks(props: {
 }
 
 export function PlainDocEditor(props: Props) {
-  const { session, label, autoFocus, onToolbar, onLink, onSelect, zoom, found, ref } = props;
+  const { session, label, autoFocus, onToolbar, onLink, onPictures, onSelect, zoom, found, ref } =
+    props;
   const fontSize = `${0.875 * zoom}rem`;
   const box = useRef<HTMLTextAreaElement>(null);
   /** The paste to come is Ctrl+Shift+V. */
@@ -234,6 +238,12 @@ export function PlainDocEditor(props: Props) {
   function onPaste(e: ReactClipboardEvent<HTMLTextAreaElement>) {
     const wordsOnly = shift.current;
     shift.current = false;
+    const pictures = session.onlyText ? null : picturesPasted(e.clipboardData);
+    if (pictures) {
+      e.preventDefault();
+      onPictures(pictures);
+      return;
+    }
     const { html } = pasted(e.clipboardData);
     const words = wordsOnly || session.onlyText ? null : pastedMarkdown(html);
     if (words == null) return;

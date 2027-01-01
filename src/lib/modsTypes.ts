@@ -10,6 +10,7 @@
 
 import type { DirectProviderId } from "./directProviders";
 import { say } from "../kit/lib/words";
+import type { PickedFact } from "../kit/peoplePick";
 
 /** Why a Mods command refused: the stable code to branch on (what button to draw, whether to retry)
  *  and the sentence to show as it is. */
@@ -355,6 +356,33 @@ export interface ModDocument {
   day: string;
   /** The wanted word that it has, or null. */
   has: string | null;
+}
+
+/** An event of the calendar, as `calendar.agenda` names one to a mod. */
+export interface ModEvent {
+  uid: string;
+  start: string;
+}
+
+/** One thing PM knows of somebody, for a mod's pick (`people/for_remembering.rs`). */
+export interface ModPersonFact extends PickedFact {
+  /** What it is ticked by. */
+  id: string;
+}
+
+/** Somebody of the address book, for a mod's pick. */
+export interface ModPerson {
+  key: string;
+  name: string;
+  facts: ModPersonFact[];
+}
+
+/** Who is at the event a mod's pick is for. */
+export interface ModPeopleAt {
+  title: string;
+  people: ModPerson[];
+  /** Guests who aren't in the address book, by the name on the invitation. */
+  others: string[];
 }
 
 /** One event as PM will write it in Google Calendar for a mod (#1405). */
@@ -935,7 +963,8 @@ export type ModsChangedCause =
   | "test-mod"
   | "auto-installed"
   | "secret"
-  | "ai-cap";
+  | "ai-cap"
+  | "unlocked";
 
 export interface ModsChanged {
   cause: ModsChangedCause;

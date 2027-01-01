@@ -92,6 +92,8 @@ export async function memoryPm(
     } else if (method === "map.layer.set" && !(method in table)) {
       const { routes, spots } = args as { routes: unknown[]; spots: unknown[] };
       result = { count: routes.length + spots.length };
+    } else if (method === "trips.set" && !(method in table)) {
+      result = { count: (args as { trips: unknown[] }).trips.length };
     } else if (method === "ui.pickBookings" && !(method in table)) {
       result = { opened: true };
     } else if (method === "ui.pickDocuments" && !(method in table)) {

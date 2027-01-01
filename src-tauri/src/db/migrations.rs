@@ -2965,7 +2965,129 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
-    // v104: who a task is for, or about (`task_people.rs`, #1506). Beside the task and not a column of it, so
+    // v104: from when until when a mod's line stands on Focus (`mods::focus`), so that one about a meeting goes with
+    // it although the mod doesn't run. Two columns, no backfill: without them a line stands until the mod takes it
+    // away, as before.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mod_focus_lines ADD COLUMN shows_from TEXT;
+    ALTER TABLE mod_focus_lines ADD COLUMN shows_until TEXT;
+    "#,
+    // v105: another device of the person's that this one tells of its changes (`linked/mod.rs`, I-56): which
+    // ones, how far each has been told and has told us, what lost when both had changed the same, and ids that
+    // turned out to be one thing. `via` is the device a mark came from. Five new tables and a column, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE sync_marks ADD COLUMN via TEXT;     -- link_kinds.device; NULL is a change made here
+
+    CREATE TABLE sync_aliases (
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,                     -- no longer used
+        means    TEXT NOT NULL,                     -- the uid of the same thing
+        PRIMARY KEY (kind, uid)
+    ) WITHOUT ROWID;
+    CREATE TABLE sync_clashes (
+        id       TEXT PRIMARY KEY,                  -- the same on every device that saw it
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        field    TEXT NOT NULL,
+        kept     TEXT,                              -- JSON
+        lost     TEXT,                              -- JSON
+        lost_by  TEXT NOT NULL,                     -- the name of the device it was typed on
+        at       TEXT NOT NULL                      -- when it was typed
+    );
+    CREATE TABLE link_me (
+        one      INTEGER PRIMARY KEY CHECK (one = 1),
+        device   TEXT NOT NULL                      -- random, this store's name among the person's devices
+    );
+    CREATE TABLE link_peers (
+        link      TEXT PRIMARY KEY,                 -- pm_link::LinkId
+        peer      TEXT NOT NULL,                    -- JSON: how to find it and know it again, no secret
+        name      TEXT NOT NULL,
+        device    TEXT,                             -- its link_me, once it has said so
+        paired_at TEXT NOT NULL,
+        met_at    TEXT
+    );
+    CREATE TABLE link_kinds (
+        device   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        takes    TEXT NOT NULL,                     -- JSON: the fields it knows
+        sent     INTEGER NOT NULL DEFAULT 0,        -- the last turn of ours it has
+        had      INTEGER NOT NULL DEFAULT 0,        -- the last turn of its that we have
+        PRIMARY KEY (device, kind)
+    ) WITHOUT ROWID;
+    CREATE TABLE link_asks (                        -- what the device has to send whole
+        device   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        than     TEXT NOT NULL,                     -- when it was deleted here, or empty
+        PRIMARY KEY (device, kind, uid)
+    ) WITHOUT ROWID;
+    "#,
+    // v106: what became of each filing suggestion (`filing_answers.rs`), with what the suggestion itself has to
+    // carry for that until it is answered; the model behind a correction; and behind the assistant's own
+    // suggestions, which a person may rewrite before the yes (`assistant::changes`). One new table, three
+    // indexes, and columns that are NULL, or 0, for everything from before: nobody can say it now.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE filing_answers (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id        INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        place              TEXT NOT NULL,            -- the account, drive or watched folder, or the kind of document
+        folder             TEXT,                     -- documents.source_parent_folder_id at that time
+        model              TEXT NOT NULL,
+        pipeline_version   INTEGER NOT NULL,         -- that made the suggestion, not that took the answer
+        known_project      INTEGER NOT NULL,         -- these three: filing_answers::Signs
+        folder_filed       INTEGER NOT NULL,
+        folder_same        INTEGER NOT NULL,
+        sure               INTEGER NOT NULL,         -- Signs::sure at that time
+        project_changed    INTEGER NOT NULL,         -- all three 0 = taken as it was
+        tags_changed       INTEGER NOT NULL,
+        importance_changed INTEGER NOT NULL,
+        press              INTEGER NOT NULL,         -- the same for all files approved at once
+        press_files        INTEGER NOT NULL,
+        answered_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX idx_filing_answers_document ON filing_answers(document_id);
+    CREATE INDEX idx_filing_answers_place ON filing_answers(place, folder, answered_at);
+    CREATE INDEX idx_filing_answers_press ON filing_answers(press);
+    ALTER TABLE document_proposals ADD COLUMN pipeline_version INTEGER;
+    ALTER TABLE document_proposals ADD COLUMN known_project INTEGER;
+    ALTER TABLE document_proposals ADD COLUMN folder_filed INTEGER;
+    ALTER TABLE document_proposals ADD COLUMN folder_same INTEGER;
+    ALTER TABLE corrections ADD COLUMN model TEXT;
+    ALTER TABLE assistant_batches ADD COLUMN model TEXT;
+    ALTER TABLE assistant_changes ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;  -- rewritten before the yes
+    "#,
+    // v107: who wrote a document (`written_by.rs`, #1712): 'user', 'ai', 'other', or NULL for not known. Truth,
+    // kept in the vault file's header too. Of the documents from before, only the notes of saved chat answers
+    // say it, by their id (`WrittenBy::of_source` is the same rule).
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE documents ADD COLUMN written_by TEXT;
+    -- guard:allow — preserving backfill: fills the freshly-added, all-NULL written_by; overwrites nothing.
+    UPDATE documents SET written_by = 'ai'
+     WHERE source_id GLOB 'note:chat-[0-9]*' AND substr(source_id, 11) NOT GLOB '*[^0-9]*';
+    "#,
+    // v108: the pictures in PM's own documents (`pictures.rs`, I-15), which are files in the vault under these
+    // names: when each came, and since when no document has it. One new table, no backfill: a file without
+    // a row is given one. An older PM must not open the store: it would leave the folder behind when the
+    // vault's key changes.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE pictures (
+        name          TEXT PRIMARY KEY,
+        added_at      TEXT NOT NULL,
+        unused_since  TEXT
+    ) WITHOUT ROWID;
+    "#,
+    // v109: who a task is for, or about (`task_people.rs`, #1506). Beside the task and not a column of it, so
     // that nothing that hands out a task hands out a person (I-40). One new table, no backfill.
     //
     // To renumber: as v88.
@@ -2978,7 +3100,7 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX idx_task_people_person ON task_people(person_id);
     "#,
-    // v105: finds the mail with somebody by their addresses (`mail/store/with.rs`, I-47). It holds all that is
+    // v110: finds the mail with somebody by their addresses (`mail/store/with.rs`, I-47). It holds all that is
     // read for it, so that a large mailbox isn't read from end to end, texts and all, for each person that is
     // opened. One index, nothing else.
     //
@@ -3089,6 +3211,7 @@ mod tests {
              DROP INDEX idx_documents_replaced_by;
              ALTER TABLE documents DROP COLUMN version_key;
              ALTER TABLE documents DROP COLUMN replaced_by;
+             ALTER TABLE documents DROP COLUMN written_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
              DROP TABLE mail_tidying_mails;
@@ -3096,9 +3219,21 @@ mod tests {
              DROP TABLE mail_tidy_left;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
+             DROP TABLE link_asks;
+             DROP TABLE link_kinds;
+             DROP TABLE link_peers;
+             DROP TABLE link_me;
+             DROP TABLE sync_clashes;
+             DROP TABLE sync_aliases;
              DROP INDEX idx_mail_messages_with;
              DROP TABLE task_people;
              DROP TABLE health_files;
+             DROP TABLE filing_answers;
+             ALTER TABLE corrections DROP COLUMN model;
+             ALTER TABLE document_proposals DROP COLUMN pipeline_version;
+             ALTER TABLE document_proposals DROP COLUMN known_project;
+             ALTER TABLE document_proposals DROP COLUMN folder_filed;
+             ALTER TABLE document_proposals DROP COLUMN folder_same;
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
              DROP TABLE file_copies;
@@ -3166,6 +3301,7 @@ mod tests {
              DROP TABLE mail_messages;
              DROP TABLE chunk_words;
              DROP TABLE document_texts;
+             DROP TABLE pictures;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
@@ -3448,7 +3584,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 105,
+            version, 110,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3502,7 +3638,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, who a task is for v104, finding the mail with somebody v105)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6802,6 +6938,23 @@ mod tests {
         }
     }
 
+    /// How long a line stands: two columns that may be empty, and nothing else is touched.
+    #[test]
+    fn the_focus_times_step_only_adds_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN shows_from"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(
+            sql.matches("ALTER TABLE MOD_FOCUS_LINES ADD COLUMN")
+                .count(),
+            2
+        );
+        assert_eq!(sql.matches(';').count(), 2);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
+    }
+
     /// What is watched: three new tables with their indexes, and nothing else is touched.
     #[test]
     fn the_watch_step_only_creates_its_tables() {
@@ -7168,6 +7321,32 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    /// What is there reads "not known": nobody can say now which model made an older suggestion.
+    #[test]
+    fn the_filing_answers_step_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE filing_answers"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 3);
+        assert_eq!(
+            sql.matches("ALTER TABLE").count(),
+            sql.matches("ADD COLUMN").count()
+        );
     }
 
     #[test]

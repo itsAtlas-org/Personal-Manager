@@ -3,6 +3,10 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.7.1
+
+- With a phone linked to PM, a card changed on the phone shows on the open board at once.
+
 ## 1.7.0
 
 - The board fills the whole tab, with the same narrow margin on every side. The gap at the right and the bottom is

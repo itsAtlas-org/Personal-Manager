@@ -277,10 +277,14 @@ fn only_the_look_up_asks_for_mail() {
                 continue;
             }
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if name.ends_with(".rs")
-                && !["for_chat.rs", "for_chat_tests.rs", "mail_found_tests.rs"]
-                    .contains(&name.as_str())
-            {
+            // The list of sources asks it how many there are, and reads none.
+            let may = [
+                "for_chat.rs",
+                "for_chat_tests.rs",
+                "mail_found_tests.rs",
+                "sources.rs",
+            ];
+            if name.ends_with(".rs") && !may.contains(&name.as_str()) {
                 let source = std::fs::read_to_string(&path).unwrap();
                 assert!(!source.contains("mail_found::"), "{name} looks in the mail");
             }
