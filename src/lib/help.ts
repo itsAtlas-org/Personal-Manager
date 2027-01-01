@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail account you turn that on first, and in Outlook it can do neither yet. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail or Outlook account you turn that on first. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -176,7 +176,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-select": {
     title: say("Several mails at once"),
     body: say(
-      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but for Outlook and for Gmail without filing turned on. Esc selects none.",
+      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but not in a Gmail or Outlook account until you turn on filing for it. Esc selects none.",
     ),
   },
   "mail-stack": {
@@ -201,6 +201,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Turn on filing for Gmail"),
     body: say(
       "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Gmail's bin. PM can't send mail with this, or delete any for good.",
+    ),
+  },
+  "mail-file-outlook": {
+    title: say("Turn on filing for Outlook"),
+    body: say(
+      "PM only moves mail in an Outlook account once you turn this on. Turn on everything asks for sending and rules on the same page. Microsoft then asks, in your browser, to let PM read and write your mail. For a work or school account an admin may have to allow that first. After that PM names the folder it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Outlook's own bin. PM can't send mail with this, or delete any for good.",
     ),
   },
   "mail-sort": {
@@ -279,6 +285,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Pictures in a mail"),
     body: say(
       "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on; the ⋯ beside the mail's buttons takes it back. In Spam they stay off. Tiny pictures that only report back are left out.",
+    ),
+  },
+  "mail-warnings": {
+    title: say("Look twice"),
+    body: say(
+      "An address in this mail is written so that it can be taken for another: a 1 for an l, a letter too many, or a real name in front of somebody else's. PM compares it with well-known sites and with those you have mail with, on this computer and without asking anybody. It can be wrong, and it stops nothing. If the mail wants a password or money, open the real site yourself instead of pressing the link.",
     ),
   },
   "nav-people": {
@@ -380,7 +392,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-timeline": {
     title: say("A person's timeline"),
     body: say(
-      "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Someone in Trash has a timeline you can read but not change.",
+      "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Show mail adds the mail you had with people, found by the email addresses on their records: one line for a conversation, on everybody's page, and a click opens it in Mail. It is off until you turn it on, doesn't count as having met, and nothing of it is saved here. Someone in Trash has a timeline you can read but not change.",
     ),
   },
   "people-meet": {
@@ -434,7 +446,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-outlook-mail": {
     title: say("Outlook Mail"),
     body: say(
-      "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves and deletes nothing there, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
+      "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves mail there only once you turn on filing and when you press a folder, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
     ),
   },
   "settings-server-mail": {
@@ -898,6 +910,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Drop files or a folder here. PM converts each to Markdown and saves it in your vault on this computer, so you can then delete the original.",
     ),
   },
+  "documents-whatsapp": {
+    title: say("WhatsApp chats"),
+    body: say(
+      "WhatsApp can export a chat as a file, on your phone. PM shows what is in it, and a chat you tick becomes a document under To review, with a heading for each day. Export the same chat again later and only the new messages are added, at the end. Pictures stay out, and nobody is added to People.",
+    ),
+  },
   "documents-rebuild": {
     title: say("Rebuild"),
     body: say(
@@ -943,7 +961,7 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor": {
     title: say("The document"),
     body: say(
-      "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. What you don't touch is saved exactly as it was.",
+      "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. You can paste a picture on its own, or drop picture files on the page. What you don't touch is saved exactly as it was.",
     ),
   },
   "document-editor-title": {
@@ -955,7 +973,13 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-format": {
     title: say("Formatting"),
     body: say(
-      "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+      "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. Picture puts pictures from your computer where the cursor is. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+    ),
+  },
+  "document-editor-picture": {
+    title: say("The picture you selected"),
+    body: say(
+      "Say in a few words what it shows: PM finds the document by them, and a screen reader reads them out. Choose a size, or drag the picture's corner. Delete takes it out of the text, and Undo brings it back. PM keeps the picture itself in your vault, with your documents, and removes it 30 days after no document has it any more.",
     ),
   },
   "document-editor-find": {
@@ -1557,6 +1581,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
     ),
   },
+  "settings-devices": {
+    title: say("Devices"),
+    body: say(
+      "Link PM on your phone with this computer. Link a phone shows a code: scan it in PM on the phone, and check that both show the same six digits. Then tasks, projects and the Pinboard are the same on both within seconds, wherever the two are online, and your phone’s health data comes here. Mail and calendars are not sent, and passwords never are. What changed while the two were apart is told when they next meet; if both changed the same thing, the later change stays and the other one is kept under Changed on both. Remove ends a link at once, and the phone deletes what it has from this computer. PM for Android is still being tested and can’t be downloaded yet.",
+    ),
+  },
   "settings-power": {
     title: say("Power"),
     body: say(
@@ -1620,7 +1650,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-aloud": {
     title: say("PM’s voice"),
     body: say(
-      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays two sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays a few sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+    ),
+  },
+  "settings-voice-aloud-voices": {
+    title: say("Choosing a voice"),
+    body: say(
+      "The voices of the company that reads the answers. You can narrow them down by the kind of voice, its age, its accent, how it sounds, what it is made for and its language. The play button lets you hear one. ElevenLabs keeps a recording of most of its voices, which costs nothing. Any other voice says a few sentences of PM's own, charged to your key like an answer. ElevenLabs' library holds voices that people share: Use adds one to your account there, where it stays when you choose another.",
     ),
   },
   "settings-voice-aloud-here": {
@@ -1734,7 +1770,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-app-lock": {
     title: say("App lock"),
     body: say(
-      "Checks that it's you before PM opens: with Windows Hello, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Not on a Mac yet. Off until you turn it on, and it takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
+      "Checks that it's you before PM opens: with Windows Hello, with Touch ID or your password on a Mac, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Off until you turn it on. Then PM also locks itself when nobody has used it for a while and when your computer sleeps or locks, and “Lock PM” in the search and the tray menu locks it at once. What you were doing stays as it was. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
     ),
   },
   "settings-connected-apps": {
@@ -2149,9 +2185,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "focus-talk": {
-    title: say("Talk"),
+    title: say("Live talk"),
     body: say(
-      "Speak with the assistant and hear it answer. Press Talk and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
+      "Speak with the assistant and hear it answer. Press this and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
     ),
   },
   "focus-box-input": {
@@ -2190,6 +2226,24 @@ export const HELP: Record<string, HelpEntry> = {
       "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
     ),
   },
+  "project-people": {
+    title: say("People"),
+    body: say(
+      "The people linked to this project. Click one to open their record in People, where the same link shows under Projects. Add a person looks through the people you have; × takes one off the project and changes nothing else.",
+    ),
+  },
+  "task-people": {
+    title: say("People on a task"),
+    body: say(
+      "Who this task is for, or about. Their names show on the task in its project, and the task shows on their record in People until it is done. Only PM knows: nobody is told, and mods and connected apps that read your tasks don't see it.",
+    ),
+  },
+  "person-tasks": {
+    title: say("Open tasks"),
+    body: say(
+      "The tasks you put this person on that aren't done yet, parked ones too. Click one to open it: that is also where you put people on a task or take them off.",
+    ),
+  },
   "project-entries": {
     title: say("From documents you watch"),
     body: say(
@@ -2209,7 +2263,7 @@ export const HELP: Record<string, HelpEntry> = {
   "project-sidebar": {
     title: say("Project panel"),
     body: say(
-      "This project's milestones, tasks and meetings, with its files and a chat that uses this project only. Drag the left edge or the divider to resize.",
+      "This project's milestones, tasks, people and meetings, with its files and a chat that uses this project only. Drag the left edge or the divider to resize.",
     ),
   },
   "project-milestones-panel": {

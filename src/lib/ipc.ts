@@ -17,6 +17,7 @@ import type { DocumentView, PageDrawn, VersionView } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AnswerPiece,
   CopySettings,
   BackupCopies,
   DocumentCopyHere,
@@ -50,6 +51,7 @@ import type {
   RepairOutcome,
   TimeZoneMode,
   TimeZoneSetting,
+  Tone,
   VaultFault,
   ComparedPlan,
   DictationBegun,
@@ -86,6 +88,7 @@ import type {
   MailRuleWhen,
   MailRuleWords,
   MailTag,
+  MailWithPerson,
   MailWritten,
   MailSendOutcome,
   MailToFile,
@@ -95,6 +98,9 @@ import type {
   RecordedMeeting,
   OpenedMail,
   OwnRecord,
+  VoiceOnline,
+  VoiceTrying,
+  VoiceWanted,
 } from "./types";
 import type {
   Catalogue,
@@ -130,6 +136,9 @@ import type {
   DocumentsWanted,
   ModBooking,
   ModDocument,
+  ModEvent,
+  ModPeopleAt,
+  ModPerson,
   RepeatingEvent,
   TestModStatus,
   UninstallPreview,
@@ -143,6 +152,7 @@ import type {
   AiProviderStatus,
   AccessAsk,
   AppLockMethods,
+  AppLockRules,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -263,6 +273,8 @@ import type {
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
+  LinkDifference,
+  LinkedDevices,
   PowerSave,
   PowerSaving,
   PowerScope,
@@ -289,6 +301,7 @@ import type {
   OneDriveScope,
   OneDriveStatus,
   OneDriveSyncState,
+  PictureAdded,
   Preference,
   AnswerFeedback,
   AnswerRating,
@@ -325,9 +338,11 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
-  SnapchatChatDone,
   SnapchatPick,
   SnapchatPreview,
+  ImportedChat,
+  WhatsappOrder,
+  WhatsappPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -339,6 +354,7 @@ import type {
   PersonSaved,
   Task,
   TaskInput,
+  TaskPerson,
   TaskLane,
   TaskStack,
   TaskStackKind,
@@ -851,13 +867,29 @@ export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
 
 /** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
  *  `prove_first` holds. */
-export const setAppLock = async (enabled: boolean) => {
-  // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
-  if (enabled) await suspendModFrames("locked");
-  return invoke<void>("set_app_lock", { enabled });
-};
+export const setAppLock = (enabled: boolean) => invoke<void>("set_app_lock", { enabled });
 
-/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
+/** When PM locks itself: after so many minutes without input (0 is never), and with the computer. */
+export const setAppLockRules = (rules: AppLockRules) =>
+  invoke<void>("set_app_lock_rules", {
+    afterMinutes: rules.after_minutes,
+    withComputer: rules.with_computer,
+  });
+
+/** Lock PM now. False when the lock is off, or can't work here. */
+export const lockApp = () => invoke<boolean>("lock_app");
+
+/** PM locked itself (true) or was unlocked. */
+export const onAppLockChanged = (handler: (locked: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("applock://changed", (e) => handler(e.payload));
+
+/** Somebody is at this window (lib/appLock). */
+export const appLockInput = () => invoke<void>("app_lock_input");
+
+/** Open PM after `unlockApp` was rejected, which means that the system couldn't ask. Refused otherwise. */
+export const openWithoutVerifying = () => invoke<void>("open_without_verifying");
+
+/** Run the OS verification (Windows Hello, Touch ID, or the desktop's password window on Linux) to lift the lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");
@@ -1769,8 +1801,26 @@ export const reorderMilestones = (project: string, orderedIds: number[]) =>
 export const listTasks = (project?: string | null) =>
   invoke<Task[]>("list_tasks", { project: project ?? null });
 
-/** Add a task. A milestone link fills in the project when none is given. Resolves to the new id. */
-export const addTask = (input: TaskInput) => invoke<number>("add_task", { ...input });
+/** Add a task, with the people it is for if any. A milestone link fills in the project when none is given.
+ *  Resolves to the new id. */
+export const addTask = (input: TaskInput, people: readonly number[] = []) =>
+  invoke<number>("add_task", { ...input, ...(people.length > 0 && { people }) });
+
+/** Who is on each task that has somebody, by the task's id: of one task, or of every one (#1506). Main
+ *  window or the pop-out Calendar. */
+export const peopleOnTasks = (task?: number) =>
+  invoke<Record<string, TaskPerson[]>>("people_on_tasks", { task: task ?? null });
+
+/** Put people on a task and take others off; whoever is named in neither stays. */
+export const changePeopleOnTask = (
+  task: number,
+  add: readonly number[],
+  takeOff: readonly number[],
+) => invoke<void>("change_people_on_task", { task, add, takeOff });
+
+/** The open tasks somebody is on, for their record. */
+export const openTasksOfPerson = (person: number) =>
+  invoke<Task[]>("open_tasks_of_person", { person });
 
 /** Rewrite a task's editable fields (not its status: see `changeTaskStatus`). */
 export const updateTask = (id: number, input: TaskInput) =>
@@ -2075,11 +2125,28 @@ export const addSnapchatFriends = (
 
 /** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
 export const addSnapchatChat = (previewId: string, n: number) =>
-  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+  invoke<ImportedChat>("add_snapchat_chat", { previewId, n });
 
 /** Forget the export: its window is closed. */
 export const discardSnapchatExport = (previewId: string) =>
   invoke<void>("discard_snapchat_export", { previewId });
+
+/** Choose chats exported from WhatsApp and read what is in them, writing nothing. PM opens the picker.
+ *  Resolves to `null` when it was closed without a choice. */
+export const pickWhatsappChats = () => invoke<WhatsappPreview | null>("pick_whatsapp_chats");
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. `people` are the
+ *  places of those in it whom the person said to be the contact PM offered. */
+export const addWhatsappChat = (
+  previewId: string,
+  n: number,
+  order: WhatsappOrder,
+  people: number[],
+) => invoke<ImportedChat>("add_whatsapp_chat", { previewId, n, order, people });
+
+/** Forget the chosen chats: their window is closed. */
+export const discardWhatsappChats = (previewId: string) =>
+  invoke<void>("discard_whatsapp_chats", { previewId });
 
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
@@ -2396,14 +2463,15 @@ export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("health-changed", () => handler());
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
- *  `rules` to let it make rules there. Answers with the address. */
-export const linkOutlookMail = (
-  reconnect: string | null,
-  sending = false,
-  rules = false,
-  adding?: boolean,
-) => invoke<string>("link_outlook_mail", { reconnect, sending, rules, adding });
+ *  knows, so signing in as another is refused. `filing` asks Microsoft to let PM move its mail too, `sending`
+ *  to send from it, and `rules` to make rules there. Answers with the address. */
+export const linkOutlookMail = (o: {
+  reconnect?: string;
+  filing?: boolean;
+  sending?: boolean;
+  rules?: boolean;
+  adding?: boolean;
+}) => invoke<string>("link_outlook_mail", o);
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2453,6 +2521,11 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 
 /** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
 export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
+
+/** Which of these hosts are written to be taken for another site, each with that site. Compared on this
+ *  computer, with no lookup online. */
+export const mailLookalikes = (hosts: readonly string[]) =>
+  invoke<Record<string, string>>("mail_lookalikes", { hosts });
 
 /** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
  *  can't be had. */
@@ -2619,6 +2692,14 @@ export const mailForWords = (words: string) => invoke<MailForWords>("mail_for_wo
 
 /** People the person wrote to before whose name or address has these words, the most written to first. */
 export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
+
+/** A page of the mail with somebody, newest first, for their page in People. Empty while that is off. */
+export const mailWithPerson = (person: number, after: MailAfter | null) =>
+  invoke<MailWithPerson>("mail_with_person", { person, after });
+
+/** Show mail on people's pages, or not: one switch for all of them. */
+export const showMailWithPeople = (shown: boolean) =>
+  invoke<void>("show_mail_with_people", { shown });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
@@ -3463,7 +3544,7 @@ export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
 
 /** Whether text boxes have a microphone: the Voice mod runs. */
 export const voiceInputOn = () => invoke<boolean>("voice_input_on");
-/** Whether the Focus box has a Talk button: the Voice mod runs, and the assistant is on. */
+/** Whether the Focus box has an icon for a live talk: the Voice mod runs, and the assistant is on. */
 export const talkOn = () => invoke<boolean>("talk_on");
 /** Fires in every window when {@link voiceInputOn} or {@link talkOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3516,8 +3597,9 @@ export const startSpeaking = (language: string, onEvent: (event: SpeakingEvent) 
   const channel = channelTo<SpeakingEvent>("start_speaking", onEvent);
   return invoke<SpeakingBegun>("start_speaking", { language, onEvent: channel });
 };
-/** One more sentence. False when that is over. */
-export const speakSentence = (id: number, text: string) => invoke<boolean>("speak", { id, text });
+/** One more sentence, in `tone` where the voice can. False when that is over. */
+export const speakSentence = (id: number, text: string, tone: Tone | null = null) =>
+  invoke<boolean>("speak", { id, text, tone });
 /** No more come. It is over once they were heard. */
 export const endSpeaking = (id: number) => invoke<void>("end_speaking", { id });
 export const hushSpeaking = (id: number) => invoke<void>("hush", { id });
@@ -3527,6 +3609,23 @@ export const setVoiceAloud = (change: VoiceAloudChange) =>
 /** The voices of a company: OpenRouter's models that keep nothing, or those of the ElevenLabs account. */
 export const voiceOnlineVoices = (by: VoiceBy) =>
   invoke<VoiceOnlineModel[]>("voice_online_voices", { by });
+/** Voices that people share at ElevenLabs, a page at a time. `more`: there is another page. */
+export const voiceLibrary = (wanted: VoiceWanted) =>
+  invoke<{ voices: VoiceOnline[]; more: boolean }>("voice_library", { wanted });
+/** Puts one of those among the voices of the user's account there. Resolves to its id in that account. */
+export const addLibraryVoice = (owner: string, voice: string, name: string) =>
+  invoke<string>("add_library_voice", { owner, voice, name });
+/** Lets the user hear a voice before it is chosen. `sentences` is what it says, each with its tone; a
+ *  recording says its own. Ends as {@link startSpeaking} does. */
+export const hearVoice = (
+  language: string,
+  trying: VoiceTrying,
+  sentences: [Tone | null, string][],
+  onEvent: (event: SpeakingEvent) => void,
+) => {
+  const channel = channelTo<SpeakingEvent>("hear_voice", onEvent);
+  return invoke<SpeakingBegun>("hear_voice", { language, trying, sentences, onEvent: channel });
+};
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----
@@ -3620,6 +3719,19 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A picture of one of PM's own documents, by the name its text gives it (`lib/pictures.ts`); `null` when
+ *  the vault has none of that name. */
+export const readDocumentPicture = (name: string) =>
+  invoke<ImageData | null>("read_document_picture", { name });
+
+/** Keep a picture that was pasted into a document, given as its file in base64. */
+export const addDocumentPicture = (base64: string) =>
+  invoke<PictureAdded>("add_document_picture", { base64 });
+
+/** Keep a picture from a file that was chosen or dropped on a document. */
+export const addDocumentPictureFile = (path: string) =>
+  invoke<PictureAdded>("add_document_picture_file", { path });
 
 /** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
  *  No view when it has no file, or one PM only takes the text of. */
@@ -3887,14 +3999,14 @@ export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus
 /** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
 export const focusTalk = () => invoke<FocusTalk>("focus_talk");
 
-/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+/** Have the assistant answer one line. `onPiece` gets the words as they come; the answer that is kept has
  *  PM's links in it. Null when it was stopped. `aloud`: it is read to them, so it is asked for that way. */
 export function askInFocus(
   text: string,
-  onWords: (words: string) => void,
+  onPiece: (piece: AnswerPiece) => void,
   aloud = false,
 ): Promise<FocusExchange | null> {
-  const channel = channelTo<string>("ask_in_focus", onWords);
+  const channel = channelTo<AnswerPiece>("ask_in_focus", onPiece);
   return invoke<FocusExchange | null>("ask_in_focus", { text, aloud, onWords: channel });
 }
 
@@ -4242,6 +4354,31 @@ export const setLocalPowerPolicy = (p: {
     consent: p.consent ?? null,
   });
 
+/** The person's other devices, a code that waits for one, and how they connect (Settings › Devices). */
+export const linkedDevices = () => invoke<LinkedDevices>("linked_devices");
+/** Make a code for a phone to scan. It comes with {@link linkedDevices}. */
+export const linkedInvite = () => invoke<void>("linked_invite");
+/** Take the code back. */
+export const linkedCancel = () => invoke<void>("linked_cancel");
+/** Both devices show the same six digits. */
+export const linkedAgree = (link: string) => invoke<void>("linked_agree", { link });
+/** End a link. What came over it stays. */
+export const linkedRemove = (link: string) => invoke<void>("linked_remove", { link });
+/** What is left out stays as it is. An empty name is the computer's own again. */
+export const linkedSettings = (p: { name?: string; relay?: boolean; takesHealth?: boolean }) =>
+  invoke<void>("linked_settings", {
+    name: p.name ?? null,
+    relay: p.relay ?? null,
+    takesHealth: p.takesHealth ?? null,
+  });
+/** The person read that a device ended the link. */
+export const linkedEndedRead = () => invoke<void>("linked_ended_read");
+/** What two devices changed before they met, and which version stayed. */
+export const linkedDifferences = () => invoke<LinkDifference[]>("linked_differences");
+/** Something about a link changed: read it again. */
+export const onLinkedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("linked-changed", () => handler());
+
 /** Power saving: what is chosen and what is on (Settings › Power). */
 export const powerSaving = () => invoke<PowerSaving>("power_saving");
 
@@ -4488,6 +4625,27 @@ export const modDocuments = (wanted: DocumentsWanted) =>
  *  when the frame wasn't told, as `modHandEvents`. */
 export const modHandDocuments = (session: string, keys: string[]) =>
   invoke<boolean>("mod_hand_documents", { session, keys });
+
+/** Hand the text of one of them to `session`'s frame, which asked for it (`document.text`). False as above. */
+export const modHandDocumentText = (session: string, key: string) =>
+  invoke<boolean>("mod_hand_document_text", { session, key });
+
+/** Who is at an event, with what PM knows of them, for PM's own list to tick from (PickPeopleWindow.tsx). Null when
+ *  the event has gone. */
+export const modPeopleAt = (event: ModEvent) =>
+  invoke<ModPeopleAt | null>("mod_people_at", { event });
+
+/** People of the address book by what is typed, for the same list. */
+export const modFindPeople = (words: string) => invoke<ModPerson[]>("mod_find_people", { words });
+
+/** Hand `session`'s frame, which asked for it, what was ticked of each of them, and the guests of `event` in
+ *  `others` by name (`people.picked`). False when the frame wasn't told, as `modHandEvents`. */
+export const modHandPeople = (
+  session: string,
+  people: { key: string; facts: string[] }[],
+  event: ModEvent | null,
+  others: string[],
+) => invoke<boolean>("mod_hand_people", { session, people, event, others });
 
 /** Save the picture a mod drew where the person says (`ui.savePicture`). False when they closed the window. */
 export const modSavePicture = (name: string, png: string) =>

@@ -90,16 +90,16 @@ describe("what ends a frame's session on the person's word asks the frames to sa
       "vault",
     ],
     ["switchToVault", () => ipc.switchToVault("/x", false), "switch_to_vault", "vault"],
-    ["setAppLock(true)", () => ipc.setAppLock(true), "set_app_lock", "locked"],
   ])("%s", async (_name, run, command, reason) => {
     await run();
     expect(order()).toEqual(["mod_frames_suspend", command]);
     expect(invokeMock.mock.calls[0][1]).toMatchObject({ reason });
   });
 
-  it("turning the lock OFF stops nothing, so it asks nothing", async () => {
+  it("switching the app lock stops nothing, so it asks nothing: Rust asks when PM locks", async () => {
+    await ipc.setAppLock(true);
     await ipc.setAppLock(false);
-    expect(order()).toEqual(["set_app_lock"]);
+    expect(order()).toEqual(["set_app_lock", "set_app_lock"]);
   });
 
   it("does not hold the vault change for a backend that never answers", async () => {

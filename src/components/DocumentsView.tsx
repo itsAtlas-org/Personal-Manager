@@ -112,6 +112,7 @@ import {
 import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
+import { WhatsappDialog } from "./imports/WhatsappDialog";
 import { TagEditor } from "./TagEditor";
 import { ReviewQueue } from "./ReviewQueue";
 import { UndoStrip, useUndoNotices, useUndoShortcut } from "./people/UndoStrip";
@@ -122,7 +123,12 @@ import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
 import { useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { sourceFolderOf, useWatching, watchItem, type WatchAsk } from "../lib/watching";
-import { editDocument, newDocument, useEditorShown } from "../lib/docEditor/shown";
+import {
+  dropsAreTheEditors,
+  editDocument,
+  newDocument,
+  useEditorShown,
+} from "../lib/docEditor/shown";
 import { showLinkFailure } from "../lib/linkFailure";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import {
@@ -345,6 +351,7 @@ export function DocumentsView({
   // entire point of it running in the background.
   const [duplicates, setDuplicates] = useState<DuplicateReport | null>(null);
   const [showDuplicates, setShowDuplicates] = useState(false);
+  const [whatsapp, setWhatsapp] = useState(false);
   const duplicatePairs = duplicates?.pairs.length ?? 0;
 
   // Read on mount and again whenever a background check finishes. Read on MOUNT specifically
@@ -602,7 +609,7 @@ export function DocumentsView({
       // Over a dialog (the document editor, say) the files weren't meant for the tab behind it.
       if (isAnyDialogOpen()) {
         setDragging(false);
-        if (payload.type === "drop" && payload.paths.length > 0) {
+        if (payload.type === "drop" && payload.paths.length > 0 && !dropsAreTheEditors()) {
           showLinkFailure(
             say(
               "PM didn’t add what you dropped, because something is open over the Documents tab. Close it and drop it there again.",
@@ -1281,6 +1288,15 @@ export function DocumentsView({
                 )}
               </p>
             </Explain>
+            <Button
+              variant="tertiary"
+              size="sm"
+              className="ml-auto"
+              onClick={() => setWhatsapp(true)}
+              data-help="documents-whatsapp"
+            >
+              {say("Bring in WhatsApp chats…")}
+            </Button>
           </div>
 
           {/* TEST HARNESS — writes synthetic state, so it is build-time gated (tree-shaken from
@@ -1464,6 +1480,7 @@ export function DocumentsView({
               control, one home. What has changed since #282 is that its answer can already be
               waiting: the background check runs after any sync or import that actually landed
               something, so opening this is often reading a result rather than starting a wait. */}
+          {whatsapp && <WhatsappDialog onClose={() => setWhatsapp(false)} />}
           {showDuplicates && (
             <DuplicatesPanel
               report={duplicates}

@@ -18,6 +18,12 @@
 //! itself: made, brought back, or gone. A field has one only if it changed after that; without one it is as old
 //! as the thing. `turn` counts up with every change, so that "what changed since" never asks a clock.
 //!
+//! A time is never earlier than the one it follows, even when a clock was put back or another device's runs
+//! ahead: what was done later to one thing counts as later (`after`).
+//!
+//! What came from another device (`linked::take`) is written with the triggers told to be [`quietly`] there:
+//! its marks are the ones that came with it, and `via` says from which device.
+//!
 //! No value is in either table, and no name once a thing is gone: only ids, fields and times.
 
 use rusqlite::{params, Connection};
@@ -25,38 +31,57 @@ use rusqlite::{params, Connection};
 use crate::error::Result;
 
 mod board;
-pub(crate) use board::changes as board_changes;
+pub(crate) use board::{changes as board_changes, HELD_BY, HOLDS};
 
 #[cfg(test)]
 mod tests;
 
 /// One of PM's tables whose rows go to another device.
-struct Kind {
+pub(crate) struct Kind {
     /// What `sync_ids.kind` says.
-    name: &'static str,
-    table: &'static str,
-    /// The column the table knows a row by. It means nothing on another device.
-    key: &'static str,
+    pub name: &'static str,
+    pub table: &'static str,
+    /// The column the table knows a row by. It means nothing on another device, unless `own_id`.
+    pub key: &'static str,
+    /// Whether the key is an id for every device itself.
+    pub own_id: bool,
     /// The columns that are carried, each with a time of its own.
-    carried: &'static [&'static str],
-    /// The other columns, which aren't: a test holds the two lists to the table, so that a new column is
+    pub carried: &'static [&'static str],
+    /// Those of them that say where a thing stands and not what it is. Such a change doesn't keep a thing
+    /// that was deleted on another device, and isn't told of when two meet.
+    pub light: &'static [&'static str],
+    /// Those of them that name another thing, and its kind.
+    pub names: &'static [(&'static str, &'static str)],
+    /// Columns that are said once, with the thing.
+    pub once: &'static [&'static str],
+    /// The other columns, which aren't: a test holds the lists to the table, so that a new column is
     /// decided about.
     #[cfg_attr(not(test), allow(dead_code))]
     stays: &'static [&'static str],
 }
 
-const PROJECT: &str = "project";
+pub(crate) const PROJECT: &str = "project";
+pub(crate) const MILESTONE: &str = "milestone";
+pub(crate) const STACK: &str = "stack";
+pub(crate) const TASK: &str = "task";
+/// What lost when two devices had changed the same (`linked::take`).
+pub(crate) const CLASH: &str = "clash";
 
 /// The mod storage that is the Pinboard, and the kind its cards have.
-const BOARD: (&str, &str) = ("atlas.pinboard", "board");
+pub(crate) const BOARD: (&str, &str) = ("atlas.pinboard", "board");
 pub(crate) const CARD: &str = "card";
 
-const KINDS: [Kind; 4] = [
+/// In the order in which one can name another.
+pub(crate) const KINDS: [Kind; 5] = [
     Kind {
         name: PROJECT,
         table: "projects",
         key: "name",
+        own_id: false,
         carried: &["name", "size", "blocked_by", "importance", "archived_at"],
+        light: &[],
+        names: &[("blocked_by", PROJECT)],
+        once: &["created_at"],
         // `deadline` and `parent` are no longer read (milestones hold the one, #278 dropped the other).
         // `entity_id` is this store's own number for the name. `last_touched` is about this device.
         stays: &[
@@ -64,14 +89,14 @@ const KINDS: [Kind; 4] = [
             "parent",
             "entity_id",
             "last_touched",
-            "created_at",
             "updated_at",
         ],
     },
     Kind {
-        name: "milestone",
+        name: MILESTONE,
         table: "project_milestones",
         key: "id",
+        own_id: false,
         carried: &[
             "project_name",
             "label",
@@ -85,19 +110,32 @@ const KINDS: [Kind; 4] = [
             "status_changed_at",
             "in_progress_quiet_until",
         ],
-        stays: &["id", "created_at", "updated_at"],
+        light: &[
+            "project_name",
+            "sort_order",
+            "status_changed_at",
+            "in_progress_quiet_until",
+        ],
+        names: &[("project_name", PROJECT)],
+        once: &["created_at"],
+        stays: &["id", "updated_at"],
     },
     Kind {
-        name: "stack",
+        name: STACK,
         table: "task_stacks",
         key: "id",
+        own_id: false,
         carried: &["title", "kind", "note"],
-        stays: &["id", "created_at", "updated_at"],
+        light: &[],
+        names: &[],
+        once: &["created_at"],
+        stays: &["id", "updated_at"],
     },
     Kind {
-        name: "task",
+        name: TASK,
         table: "tasks",
         key: "id",
+        own_id: false,
         carried: &[
             "title",
             "why",
@@ -116,22 +154,124 @@ const KINDS: [Kind; 4] = [
             "parked",
             "ordinal",
         ],
-        // `source` and `created_at` are said once, with the task.
-        stays: &["id", "source", "created_at", "updated_at"],
+        // SQLite takes the three links away itself when what they name is deleted.
+        light: &[
+            "project_name",
+            "milestone_id",
+            "stack_id",
+            "ordinal",
+            "completed_at",
+        ],
+        names: &[
+            ("project_name", PROJECT),
+            ("milestone_id", MILESTONE),
+            ("stack_id", STACK),
+        ],
+        once: &["source", "created_at"],
+        stays: &["id", "updated_at"],
+    },
+    Kind {
+        name: CLASH,
+        table: "sync_clashes",
+        key: "id",
+        own_id: true,
+        carried: &["kind", "uid", "field", "kept", "lost", "lost_by", "at"],
+        light: &[],
+        names: &[],
+        once: &[],
+        stays: &["id"],
     },
 ];
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 /// Every writer leaves a mark with the number it took, so the highest one never goes away and no number is
 /// given twice.
-const NEXT: &str = "(SELECT COALESCE(MAX(turn), 0) + 1 FROM sync_marks)";
+pub(crate) const NEXT: &str = "(SELECT COALESCE(MAX(turn), 0) + 1 FROM sync_marks)";
 const OVER: &str =
-    "ON CONFLICT(kind, uid, field) DO UPDATE SET at = excluded.at, turn = excluded.turn";
+    "ON CONFLICT(kind, uid, field) DO UPDATE SET at = excluded.at, turn = excluded.turn, via = NULL";
+/// A row in it, and the triggers of this connection write nothing.
+const QUIET: &str = "marks_quiet";
+
+/// Now, or right after the latest mark that `which` picks where that is later than this device's clock.
+fn after(which: &str) -> String {
+    format!(
+        "MAX({NOW}, COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(m.at), '+0.001 seconds') \
+           FROM sync_marks m WHERE {which}), ''))"
+    )
+}
+
+/// The kind of that name, if it is one of PM's tables.
+pub(crate) fn kind(name: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.name == name)
+}
+
+/// Do `what` without a mark: the caller writes them.
+pub(crate) fn quietly<T>(conn: &Connection, what: impl FnOnce() -> Result<T>) -> Result<T> {
+    conn.execute(&format!("INSERT INTO temp.{QUIET} VALUES (1)"), [])?;
+    let done = what();
+    conn.execute(&format!("DELETE FROM temp.{QUIET}"), [])?;
+    done
+}
+
+fn is_quiet(conn: &Connection) -> Result<bool> {
+    let made: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM temp.sqlite_master WHERE name = ?1)",
+        [QUIET],
+        |r| r.get(0),
+    )?;
+    Ok(made
+        && conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM temp.{QUIET})"),
+            [],
+            |r| r.get(0),
+        )?)
+}
+
+/// Say of a thing that it changed as a whole, just now and later than `than`.
+pub(crate) fn again(conn: &Connection, kind: &str, uid: &str, than: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_marks SET at = ?3 WHERE kind = ?1 AND uid = ?2 AND field = '' AND at < ?3",
+        params![kind, uid, than],
+    )?;
+    conn.execute(
+        &format!(
+            "INSERT INTO sync_marks(kind, uid, field, at, turn) \
+               SELECT i.kind, i.uid, '', {}, {NEXT} FROM sync_ids i WHERE i.kind = ?1 AND i.uid = ?2 {OVER}",
+            after("m.kind = i.kind AND m.uid = i.uid"),
+        ),
+        params![kind, uid],
+    )?;
+    conn.execute(
+        "DELETE FROM sync_marks WHERE kind = ?1 AND uid = ?2 AND field <> ''",
+        params![kind, uid],
+    )?;
+    Ok(())
+}
+
+/// Say of one field that it changed just now, and later than `than`.
+pub(crate) fn field_again(
+    conn: &Connection,
+    kind: &str,
+    uid: &str,
+    field: &str,
+    than: &str,
+) -> Result<()> {
+    conn.execute(
+        &format!(
+            "INSERT INTO sync_marks(kind, uid, field, at, turn) \
+               SELECT i.kind, i.uid, ?3, MAX({}, COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', ?4, '+0.001 seconds'), '')), {NEXT} \
+                 FROM sync_ids i WHERE i.kind = ?1 AND i.uid = ?2 {OVER}",
+            after("m.kind = i.kind AND m.uid = i.uid AND m.field IN ('', ?3)"),
+        ),
+        params![kind, uid, field, than],
+    )?;
+    Ok(())
+}
 
 /// Mark every change on this connection from here on. For a store that is open to be used, after its database
 /// steps ran.
 pub(crate) fn start(conn: &Connection) -> Result<()> {
-    let mut sql = String::new();
+    let mut sql = format!("CREATE TEMP TABLE IF NOT EXISTS {QUIET} (on_ INTEGER);");
     for kind in &KINDS {
         sql.push_str(&triggers(kind));
     }
@@ -158,12 +298,18 @@ pub(crate) fn stop(conn: &Connection) {
     }
 }
 
+/// What every trigger asks first.
+fn awake() -> String {
+    format!("NOT EXISTS (SELECT 1 FROM temp.{QUIET})")
+}
+
 /// A mark for the thing itself, which takes the marks of its fields away.
 fn itself(kind: &str, uid: &str) -> String {
     format!(
         "INSERT INTO sync_marks(kind, uid, field, at, turn) \
-           SELECT kind, uid, '', {NOW}, {NEXT} FROM sync_ids WHERE kind = '{kind}' AND uid = {uid} {OVER}; \
-         DELETE FROM sync_marks WHERE kind = '{kind}' AND uid = {uid} AND field <> '';"
+           SELECT i.kind, i.uid, '', {at}, {NEXT} FROM sync_ids i WHERE i.kind = '{kind}' AND i.uid = {uid} {OVER}; \
+         DELETE FROM sync_marks WHERE kind = '{kind}' AND uid = {uid} AND field <> '';",
+        at = after("m.kind = i.kind AND m.uid = i.uid"),
     )
 }
 
@@ -173,6 +319,7 @@ fn triggers(kind: &Kind) -> String {
         table,
         key,
         carried,
+        own_id,
         ..
     } = kind;
     let uid = |row: &str| {
@@ -200,20 +347,25 @@ fn triggers(kind: &Kind) -> String {
         true => ", key = uid",
         false => "",
     };
+    let new_uid = match own_id {
+        true => format!("new.{key}"),
+        false => "lower(hex(randomblob(16)))".to_owned(),
+    };
     format!(
-        "CREATE TEMP TRIGGER IF NOT EXISTS marks_{name}_made AFTER INSERT ON main.{table} BEGIN \
+        "CREATE TEMP TRIGGER IF NOT EXISTS marks_{name}_made AFTER INSERT ON main.{table} WHEN {awake} BEGIN \
            INSERT INTO sync_ids(kind, key, uid) \
-             VALUES ('{name}', CAST(new.{key} AS TEXT), lower(hex(randomblob(16)))) \
+             VALUES ('{name}', CAST(new.{key} AS TEXT), {new_uid}) \
              ON CONFLICT(kind, key) DO UPDATE SET there = 1; \
            {made} \
          END; \
-         CREATE TEMP TRIGGER IF NOT EXISTS marks_{name}_changed AFTER UPDATE OF {columns} ON main.{table} BEGIN \
+         CREATE TEMP TRIGGER IF NOT EXISTS marks_{name}_changed AFTER UPDATE OF {columns} ON main.{table} \
+           WHEN {awake} BEGIN \
            INSERT INTO sync_marks(kind, uid, field, at, turn) \
-             SELECT i.kind, i.uid, f.field, {NOW}, {NEXT} \
+             SELECT i.kind, i.uid, f.field, {at}, {NEXT} \
                FROM ({changed}) f, sync_ids i \
               WHERE i.kind = '{name}' AND i.key = CAST(new.{key} AS TEXT) {OVER}; \
          END; \
-         CREATE TEMP TRIGGER IF NOT EXISTS marks_{name}_gone AFTER DELETE ON main.{table} BEGIN \
+         CREATE TEMP TRIGGER IF NOT EXISTS marks_{name}_gone AFTER DELETE ON main.{table} WHEN {awake} BEGIN \
            {gone} \
            UPDATE sync_ids SET there = 0{gone_key} \
             WHERE kind = '{name}' AND key = CAST(old.{key} AS TEXT); \
@@ -222,6 +374,8 @@ fn triggers(kind: &Kind) -> String {
         gone = itself(name, &uid("old")),
         columns = carried.join(", "),
         changed = changed.join(" UNION ALL "),
+        awake = awake(),
+        at = after("m.kind = i.kind AND m.uid = i.uid AND m.field IN ('', f.field)"),
     )
 }
 
@@ -237,15 +391,21 @@ fn board_triggers() -> String {
         );
         format!(
             "INSERT INTO sync_marks(kind, uid, field, at, turn) \
-               SELECT '{CARD}', c.id, c.field, {NOW}, {NEXT} FROM {found} WHERE {only_new} {OVER}; \
+               SELECT '{CARD}', c.id, c.field, {at}, {NEXT} FROM {found} WHERE {only_new} {OVER}; \
              DELETE FROM sync_marks WHERE kind = '{CARD}' AND field <> '' \
                 AND uid IN (SELECT c.id FROM {found} WHERE c.field = '' AND {only_new}); \
              INSERT INTO sync_ids(kind, key, uid, there) \
                SELECT '{CARD}', c.id, c.id, c.there FROM {found} WHERE c.field = '' AND {only_new} \
-               ON CONFLICT(kind, key) DO UPDATE SET there = excluded.there;"
+               ON CONFLICT(kind, key) DO UPDATE SET there = excluded.there;",
+            at = after(&format!(
+                "m.kind = '{CARD}' AND m.uid = c.id AND (c.field = '' OR m.field IN ('', c.field))"
+            )),
         )
     };
-    let this = format!("new.mod_id = '{mod_id}' AND new.key = '{key}'");
+    let this = format!(
+        "new.mod_id = '{mod_id}' AND new.key = '{key}' AND {}",
+        awake()
+    );
     format!(
         "CREATE TEMP TRIGGER IF NOT EXISTS marks_board_made AFTER INSERT ON main.mod_kv WHEN {this} BEGIN \
            {made} \
@@ -323,10 +483,14 @@ pub(crate) fn project_renamed(conn: &Connection, old: &str, new: &str) -> Result
         "UPDATE sync_ids SET key = ?3 WHERE kind = ?1 AND key = ?2",
         params![PROJECT, old, new],
     )?;
+    if is_quiet(conn)? {
+        return Ok(());
+    }
     conn.execute(
         &format!(
             "INSERT INTO sync_marks(kind, uid, field, at, turn) \
-               SELECT kind, uid, 'name', {NOW}, {NEXT} FROM sync_ids WHERE kind = ?1 AND key = ?2 {OVER}"
+               SELECT i.kind, i.uid, 'name', {}, {NEXT} FROM sync_ids i WHERE i.kind = ?1 AND i.key = ?2 {OVER}",
+            after("m.kind = i.kind AND m.uid = i.uid AND m.field IN ('', 'name')"),
         ),
         params![PROJECT, new],
     )?;

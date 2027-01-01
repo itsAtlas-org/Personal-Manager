@@ -16,6 +16,7 @@
 //! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod by_month;
 pub mod files;
 pub mod google;
 pub mod kept;

@@ -12,12 +12,18 @@
     "people.relations",
     "pictures.save",
     "files.save",
-    "health.read"
+    "health.read",
+    "people.pick",
+    "documents.words",
+    "trips.share",
+    "trips.read"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "besidePeopleRelations": ["storage", "ui.tab"],
-  "besideHealthRead": ["storage", "ui.tab"],
+  "besideHealthRead": ["storage", "ui.tab", "trips.read"],
   "contributionsBesidePeople": ["nav.tab", "help"],
+  "besidePeoplePick": ["storage", "ui.tab", "calendar.read", "ai", "documents.words"],
+  "contributionsBesidePeoplePick": ["nav.tab", "help", "focus.panel"],
   "aLaterPermission": "photos.read",
   "accepted": [
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles"] },
@@ -41,6 +47,14 @@
       "permissions": ["storage", "ui.tab", "health.read"],
       "contributions": ["nav.tab", "help"]
     },
+    {
+      "tier": "first",
+      "permissions": ["storage", "ui.tab", "calendar.read", "ai", "people.pick", "documents.words"],
+      "contributions": ["nav.tab", "help", "focus.panel"]
+    },
+    { "tier": "first", "permissions": ["documents.words", "internet"] },
+    { "tier": "first", "permissions": ["storage", "ui.tab", "health.read", "trips.read"] },
+    { "tier": "first", "permissions": ["storage", "ui.tab", "map.share", "trips.share", "ai"] },
     { "tier": "first", "permissions": ["map.tiles", "internet", "links", "documents.text"] },
     {
       "tier": "first",
@@ -65,6 +79,26 @@
   "refused": [
     {
       "tier": "second",
+      "permissions": ["storage", "people.pick"],
+      "says": "only an Atlas mod may ask for \"people.pick\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["documents.words"],
+      "says": "only an Atlas mod may ask for \"documents.words\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "people.pick", "internet"],
+      "says": "a mod that asks for \"people.pick\" may not ask for \"internet\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["people.pick", "links"],
+      "says": "a mod that asks for \"people.pick\" may not ask for \"links\" too"
+    },
+    {
+      "tier": "second",
       "permissions": ["storage", "health.read"],
       "says": "only an Atlas mod may ask for \"health.read\""
     },
@@ -77,6 +111,21 @@
       "tier": "first",
       "permissions": ["health.read", "ai"],
       "says": "a mod that asks for \"health.read\" may not ask for \"ai\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["health.read", "trips.share"],
+      "says": "a mod that asks for \"health.read\" may not ask for \"trips.share\" too"
+    },
+    {
+      "tier": "second",
+      "permissions": ["storage", "trips.share"],
+      "says": "only an Atlas mod may ask for \"trips.share\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["storage", "trips.read"],
+      "says": "only an Atlas mod may ask for \"trips.read\""
     },
     {
       "tier": "first",
