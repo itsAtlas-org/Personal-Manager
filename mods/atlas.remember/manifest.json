@@ -2,7 +2,7 @@
   "id": "atlas.remember",
   "name": "Remember",
   "description": "Helps you remember anything: people, birthdays, what is in a test, what you want to say in a talk. It asks you often at the start, then less and less, with a short quiz on Focus.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": { "min": "1.20", "target": "1.20" },
   "publisher": {
     "tier": "first",
@@ -42,7 +42,7 @@
       {
         "id": "remember-quiz",
         "title": "How it asks you",
-        "body": "Read the question, answer it in your head, then press Show the answer and say how it went: Not yet, Almost or Knew it. What you didn't know comes round again a moment later.\nA new thing is asked at once, again a few hours later and the next day. After that it comes back just before you would forget it: after days, then weeks, then months. Remember works that out with FSRS, a method made for this.\nFocus shows what is due, also while this tab is closed. Press a line there for a quiz of up to five questions, and Close when you have had enough: every answer is kept as you give it. Later moves a question to tomorrow. To hide the panel, use Panels at the top of Focus."
+        "body": "Read the question, answer it in your head, then click where the answer is and say how it went: Not yet, Almost or Knew it. Or press Give me choices and pick the answer from a few. The wrong ones come from your other answers, so they are there once you have three or more of a kind. What you didn't know comes round again a moment later.\nA new thing is asked at once, again a few hours later and the next day. After that it comes back just before you would forget it: after days, then weeks, then months. Remember works that out with FSRS, a method made for this.\nFocus shows what is due, also while this tab is closed. Press a line there for a quiz of up to five questions, and Close when you have had enough: every answer is kept as you give it. Later moves a question to tomorrow. To hide the panel, use Panels at the top of Focus."
       },
       {
         "id": "remember-sets",
@@ -64,7 +64,8 @@
   "data": {
     "keys": [
       { "key": "sets", "class": "content" },
-      { "key": "private-people", "class": "content" }
+      { "key": "private-people", "class": "content" },
+      { "key": "settings", "class": "content" }
     ]
   },
   "entry": { "page": "app/index.html" },

@@ -963,7 +963,8 @@ export type ModsChangedCause =
   | "test-mod"
   | "auto-installed"
   | "secret"
-  | "ai-cap";
+  | "ai-cap"
+  | "unlocked";
 
 export interface ModsChanged {
   cause: ModsChangedCause;

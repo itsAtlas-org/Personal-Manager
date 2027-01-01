@@ -4320,6 +4320,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: crate::written_by::WrittenBy::NotKnown,
         }
     }
 
@@ -4705,6 +4706,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: crate::written_by::WrittenBy::NotKnown,
         };
         // Clean success: the chunks + top score flow through and nothing is logged.
         let (found, note) = interpret_grounding(Ok(Ok(FilesFound {

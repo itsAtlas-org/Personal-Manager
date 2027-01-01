@@ -11,23 +11,22 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
+use super::chat_documents::{document_of, App, ChatDone, Writer, DOCUMENT_BYTES};
 use super::shared::{require_people_main_window, try_resolve_zone};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
-use crate::ingest::edit::{create_document, document_edit_text, save_document_text, DocumentWrite};
+use crate::held_export::STALE;
 use crate::people::from_snapchat::{self, Known, Pick};
 use crate::people::import::{ImportOptions, ImportResult};
 use crate::snapchat::{self, Export, Upto};
-use crate::{db, ingest, people, AppState};
+use crate::{chat_documents, db, people, AppState};
 
 /// Which conversations are in PM, and up to where: JSON, by Snapchat's name for each.
 const CHATS_KEY: &str = "snapchat_chats";
-/// A document is cut here, well under the most it can be saved with, so that the next export's messages fit.
-const DOCUMENT_BYTES: usize = 1024 * 1024;
 /// One chat at a time. What is in PM already is looked up before a document is written, so the same chat asked
 /// for twice at once (a page that loads again sends its open call a second time) would become two documents.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -76,16 +75,6 @@ fn brought_in(conn: &Connection) -> Result<BTreeMap<String, Upto>> {
         }
     }
     Ok(there)
-}
-
-fn document_of(conn: &Connection, source_id: &str) -> Result<Option<i64>> {
-    Ok(conn
-        .query_row(
-            "SELECT id FROM documents WHERE source_id = ?1",
-            [source_id],
-            |r| r.get(0),
-        )
-        .optional()?)
 }
 
 fn preview(conn: &Connection, id: String, export: &Export) -> Result<SnapchatPreview> {
@@ -176,7 +165,7 @@ fn held(state: &AppState, id: &str) -> Result<Arc<Export>> {
     state
         .snapchat
         .lock()
-        .map_err(|_| Error::Other(snapchat::STALE.into()))?
+        .map_err(|_| Error::Other(STALE.into()))?
         .get(id, state.store_epoch(), Instant::now())
 }
 
@@ -210,16 +199,6 @@ pub async fn add_snapchat_friends(
     Ok(done)
 }
 
-/// What became of one chat.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatDone {
-    Added,
-    /// Its new messages were put at the end of the document it is in.
-    Continued,
-    NothingNew,
-}
-
 /// Bring in one chat as a document (the page asks for one after the other, so it can say how far it is and
 /// stop). One that is in PM already gets its new messages at the end, whatever the person changed above.
 #[tauri::command]
@@ -238,53 +217,6 @@ pub async fn add_snapchat_chat(
     .await
 }
 
-/// What writes a chat's documents: PM's own editor code, or a stand-in in the tests, which have no engine.
-trait Writer {
-    /// A new document. Answers its lasting name, `documents.source_id`.
-    fn create(&mut self, title: &str, text: &str) -> Result<String>;
-    /// Put `more` at the end of a document. False when that would make it too long, or it can't be edited.
-    fn append(&mut self, id: i64, more: &str) -> Result<bool>;
-}
-
-struct App<'a>(&'a AppHandle);
-
-impl App<'_> {
-    /// What the person is told of a document that was written, or the refusal as an error in its own words.
-    fn landed(&self, write: DocumentWrite) -> Result<Option<String>> {
-        let document = match write {
-            DocumentWrite::Saved { document, .. } => document,
-            DocumentWrite::Refused { message, .. } => return Err(Error::Other(message)),
-        };
-        if !document.reviewed {
-            let _ = self.0.emit(ingest::DOCUMENT_LANDED, &document);
-        }
-        crate::duplicates::note_arrival(&self.0.state::<AppState>(), document.id);
-        Ok(document.source_id)
-    }
-}
-
-impl Writer for App<'_> {
-    fn create(&mut self, title: &str, text: &str) -> Result<String> {
-        let write = create_document(&self.0.state::<AppState>(), title, "", text, None)?;
-        self.landed(write)?
-            .ok_or_else(|| Error::Other("PM couldn't keep that chat.".into()))
-    }
-
-    fn append(&mut self, id: i64, more: &str) -> Result<bool> {
-        let state = self.0.state::<AppState>();
-        let now = document_edit_text(&state, id)?;
-        let (Some(body), Some(base)) = (now.body, now.base_hash) else {
-            return Ok(false);
-        };
-        if body.len() + more.len() > DOCUMENT_BYTES + DOCUMENT_BYTES / 2 {
-            return Ok(false);
-        }
-        let text = format!("{}\n{more}", body.trim_end());
-        self.landed(save_document_text(&state, id, &base, &text, None)?)?;
-        Ok(true)
-    }
-}
-
 fn add_chat(
     state: &AppState,
     export: &Export,
@@ -294,7 +226,7 @@ fn add_chat(
     let chat = export
         .chats
         .get(n)
-        .ok_or_else(|| Error::Other(snapchat::STALE.into()))?;
+        .ok_or_else(|| Error::Other(STALE.into()))?;
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let (zone, there) = {
         let conn = state.conn()?;
@@ -323,7 +255,7 @@ fn add_chat(
             return Ok(ChatDone::Continued);
         }
     }
-    let parts = snapchat::pieces(fresh, |part| words(part, None).len(), DOCUMENT_BYTES);
+    let parts = chat_documents::pieces(fresh, |part| words(part, None).len(), DOCUMENT_BYTES);
     for (at, part) in parts.iter().enumerate() {
         let title = match parts.len() {
             1 => snapchat::title(chat),

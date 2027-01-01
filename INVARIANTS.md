@@ -740,7 +740,7 @@ considered against all six:
 |---|---|
 | Rebuild sweep | `ingest::rebuild` |
 | Key-migration re-encrypt | `ingest::convert_markdown` |
-| Photo-originals re-encrypt | `ingest::convert_photo_originals` |
+| Photo originals and pictures re-encrypt | `ingest::convert_bytes` |
 | Plaintext export ("never locked in") | `ingest::export_plaintext` |
 | Copy for a backup or an export | `vault::copy::files::durable` |
 | Teardown | `vault::migrate::delete_vault_artifacts` |
@@ -756,6 +756,12 @@ because a deletion decision may only ever be made on a *provable* absence.
 
 **Co-signers.** A PR that adds a file kind or a subdirectory to the vault walks this list and
 states, per row, whether it applies. A new walker is added to the table.
+
+The folders that hold bytes rather than Markdown are named once, in `ingest::BYTE_SUBDIRS`: `photos/`
+and `pictures/` (the pictures in PM's own documents, `pictures.rs`). Re-encrypt and export go through
+that list; the rebuild sweep indexes neither folder; the backup's copy and the teardown take the whole
+notes folder. `pictures.rs` walks its own folder once a week to remove what no text has named for 30
+days, and it removes nothing when any file or folder couldn't be read.
 
 ---
 
@@ -915,7 +921,10 @@ that renders ingested or model-authored content renders it through `<Markdown>` 
 reproducing a `urlTransform` of its own. The one exception is a Google event's description, which
 renders through `RichDescription` over `descriptionHtml.ts` (C19): it parses nothing as HTML, builds
 React elements from an allow-list, and gives an `href` only to an address `linkTarget` takes
-(absolute http, https or mailto, unchanged by `safeUrl`). `markdown.test.ts` pins the rule and the
+(absolute http, https or mailto, unchanged by `safeUrl`). An image has no source, whatever it says, with
+one exception: in a document that is being read (`<Markdown picture>`), an address that is exactly
+`pictures/` and a name PM gives a picture is handed to PM's own component, which asks the vault for that
+file. It never becomes a `src`, and no other surface draws it. `markdown.test.ts` pins the rule and the
 `/path` counter-case; `markdown.render.test.tsx` pins the resulting `href` and `src` at the DOM, so a
 regression is a red test rather than a review miss.
 
@@ -1593,7 +1602,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -1929,6 +1938,16 @@ what may stand beside the permission is an allow-list without `internet` or `lin
 (`BESIDE_PEOPLE_PICK`). `ai` is on it, because the same mod makes questions out of a document the person picks: the
 contents of `people.picked` must not go into such a question, which a test of the mod holds
 (`mods/atlas.remember/`), and a new mod with both needs the same. The fence's rule 12 keeps the read to those two files.
+
+**Who a task is for stays in PM** (#1506). A task can have people on it: who it is for, or about. Tasks leave PM
+through two doors, the mods' API (`tasks.read`) and a connected app's `tasks` tool (I-39), and neither carries a
+person, or says that there is one, because a task now has one: whoever was allowed the tasks was not allowed the
+contacts. So the links stand beside the task (`task_people`, by ids), `tasks::Task` has no field for them, and their
+names are joined on only for the user's own screens (`people/on_tasks.rs`, `commands/task_people.rs`). The fence
+keeps the table, the module and its commands off every model path, mod and the MCP server, and a test at each door
+asks for the tasks before and after people are put on them and wants the same answer
+(`mods/api/task_tests.rs`, `mods/mcp/dispatch_tests.rs`). A linked device and the assistant aren't told either. A
+mod, an app or a model that should know is a new decision, made here.
 
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
@@ -2375,6 +2394,14 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
+- **A person's page shows the mail with them, once that is switched on** (#1506). One switch for all pages, off at
+  first. `commands/mail_people.rs` is the one file where the address book and the mailboxes meet: it hands the
+  addresses on somebody's record to `mail/store/with.rs`, which says in which conversations they are. The page gets
+  the day, what it is about, how many mails, and the row it opens in the Mail tab, and nothing of their words.
+  Nothing of it is kept in People: it is read out of PM's copy each time, so a mail that is gone at its provider
+  leaves no line behind, and two people who become one have the mail of both. Spam, the bin and drafts aren't in
+  it, and neither is the person's own record. A mail is no meeting: "last met" doesn't move for one. It is for the
+  vault owner's eyes like all mail. The assistant reads a person's timeline without it, and so does everybody else.
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
@@ -2442,7 +2469,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
@@ -2454,8 +2481,8 @@ model read mail for anything else (the daily plan) changes this entry on purpose
 
 ### I-48 · PM listens, to a microphone or to what the computer plays, and speaks, only while somebody asked it to, and shows it — **Enforced**
 
-- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Talk
-  beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or the live
+  talk icon beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
   no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
   test reads the tree for another.
 - **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
@@ -2489,7 +2516,7 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   does. Nothing there presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
 - **A talk with the assistant is begun by one press, and is there to be seen for as long as it lasts.** The person
-  presses Talk beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
+  presses the live talk icon beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
   assistant as if they had typed them and pressed Enter, and to nobody else. It answers aloud and the microphone
   opens again, for one turn at a time, each asked for by the bar that shows the talk (`TalkBar.tsx`): without that
   bar there is no next turn. It pauses after a minute in which nobody spoke, when the window is hidden or minimised
@@ -2499,9 +2526,17 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   itself, unless the person said that they wear headphones: then the bar shows that it is open. A yes that is said counts only for a question
   that was read out to its end. Speaking takes no step that typing doesn't: a change is
   read out, or what fits of a long one and how much more is on the screen, and waits for a yes, said or pressed.
-- **PM speaks only in a talk, and when the person presses Hear it in Settings.** No schedule, chat, mod or connected
-  app can make it: `start_speaking` is a command of PM's own page alone, and it is quiet at once when the Voice
+- **PM speaks only in a talk, and when the person wants to hear a voice in Settings.** No schedule, chat, mod or connected
+  app can make it: `start_speaking` and `hear_voice` are commands of PM's own page alone, and it is quiet at once when the Voice
   mod goes, PM locks, a text box gets the microphone or a meeting is recorded. What is spoken is never kept as sound.
+  A voice that is heard before it is chosen says PM's sample, by whoever reads the answers already, so no company is
+  asked that the person hasn't chosen. Or PM plays ElevenLabs' recording of it, which it fetches without the key and
+  only from ElevenLabs' own two addresses (`speech/recording.rs`).
+- **How a sentence is said is never part of what is said.** Only when the voice that reads the answer takes a tone is
+  the model asked for one. The word for it leaves the answer as it is written (`speech/tone.rs`), before a screen, the
+  store or a voice has it, and is written back in front of a sentence for such a voice alone. What the person's own
+  data has in square brackets stays in the answer, a tone's word too, and reaches such a voice in round ones, so
+  nothing that was read can give it an order.
 - **Where the spoken answers go is a question of its own.** An answer can hold anything PM knows, so the company that
   writes down what the person says isn't thereby the one that reads the answers, nor the other way round. "This
   computer" reads them until the person chooses a company by name, after a question that says what they can hold
@@ -2835,9 +2870,18 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **Two files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
   `mods/` or `mcp` reads `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`, and
   `assistant/health_found.rs`, below.
-- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage` and `ui.tab`
-  (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws the figures has no way to send
-  them on. It is told the kind of source, never the account, and `health.changed` says only that something changed.
+- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage`,
+  `ui.tab` and `trips.read`, below (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws
+  the figures has no way to send them on. It is told the kind of source, never the account, and `health.changed` says
+  only that something changed.
+- **The trips come to the figures, never the figures to the trips.** Travel leaves the days and the main towns of the
+  person's trips (`trips.share`), without an exact place and without the days at home, and the page above may read
+  them (`trips.read`, `mods/api/trip_calls.rs`) once the person turns that on in it. The two are put together on that
+  page and kept nowhere: the health tables have no place still, and what Travel left is one `cache` row of its own, in
+  no backup, and gone when `trips.share` is taken away. The assistant reads it only to find which days "how did I
+  sleep in Lisbon?" means (`assistant/trip_days.rs`): a model is told the trip's name and days, never which town a day
+  was in. A mod that may leave trips can't read health, in any version, so nothing of it gets to Travel, which has an
+  AI model and may save files.
 - **A model gets it for a question about it, on two yeses.** `assistant/health_yes.rs` keeps them, off at first, for
   each computer (`location/opt_in.rs`): one for the assistant, which covers a model the person runs, and one for
   each company, Ollama's cloud included, by its tag or by what the server says of the model. `HealthYes::narrow`
@@ -2849,6 +2893,31 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **It goes one way between the person's own devices.** `linked/health.rs` hands a month from the phone that reads
   Health Connect to the computer it is linked with, encrypted for that one (I-56), unless the person turned that off
   in Settings › Devices. Nothing goes back, and nothing a file or Google Health brought is sent.
+
+---
+
+### I-57 · What the assistant may read stands on one list, and a text is the person's own only where PM knows it — **Enforced**
+
+- **One list.** `assistant/sources.rs` has an entry for each kind of thing a model is given of the person's: the
+  yes it needs (`access::Area`) and the places it may be used in (a question in Focus, the plan for the day, a
+  chat, a project's chat, another app). `gather`, `for_chat` and `for_app` read by it, and `sources::only`, the
+  last step before a text is made, drops what isn't on it for that place. A kind without an entry doesn't compile.
+- **New data is a decision.** A test fails for a database table that says neither which kind reads it nor why the
+  assistant has no use for it or mustn't have it. Another test holds what each place read when the list was made:
+  a line changed there lets a place see more or less, and is the person's to decide.
+- **Who wrote it is data** (`written_by.rs`): the person, an AI, somebody else, or not known. PM's code sets it,
+  never a model and never the text. An answer saved from a chat is an AI's, and stays so through an edit, a copy
+  and a Rebuild. Every prompt that holds a document's text or its name says when the person didn't write it.
+- **Not known is the answer to every doubt.** A missing or unreadable mark never reads as the person's own words. A
+  vault file's header can say that a text isn't the person's, and can't say that it is, because any program can
+  write one. Nothing sets "the person" yet: a note can be pasted.
+
+**Why.** PM's own AI text, saved and found again, would come back to a model as something the person said. And a
+source added by hand in several places is one day added to a place it was never meant for.
+
+**Co-signers.** `assistant/{sources,access,gather,for_chat,for_app,focus}.rs`, `written_by.rs`,
+`retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
+(`writtenBy`).
 
 ## 6. Build tooling and dependencies
 

@@ -202,6 +202,7 @@ export function Chart({
               </div>
             ))}
           </div>
+          <Trips places={places} />
           <div aria-hidden className="mt-1 flex text-xs text-ink3">
             {places.map(({ step }, i) => (
               <span
@@ -231,6 +232,40 @@ export function Chart({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Under the days that were spent away, one line for each trip, with its name where there is room for it. The day that
+ *  is pointed at says the town (`Step.name`), so nothing here is read out. */
+function Trips({ places }: { places: readonly Place[] }) {
+  const trips: { name: string; at: number; days: number }[] = [];
+  places.forEach(({ step: { away } }, i) => {
+    const last = trips[trips.length - 1] as (typeof trips)[number] | undefined;
+    if (away === undefined) return;
+    if (last?.name === away && last.at + last.days === i) last.days += 1;
+    else trips.push({ name: away, at: i, days: 1 });
+  });
+  if (trips.length === 0) return null;
+  const part = (n: number) => `${(n / places.length) * 100}%`;
+  return (
+    <div aria-hidden className="relative mt-1 h-5">
+      {trips.map(({ name, at, days }) => (
+        <div
+          key={at}
+          data-trip={name}
+          className="absolute inset-y-0 px-px"
+          style={{ left: part(at), width: part(days) }}
+        >
+          <div
+            title={name}
+            className="h-full overflow-hidden text-ellipsis whitespace-nowrap rounded-[4px] border-l-[3px] px-1 text-[0.6875rem] leading-5 text-ink"
+            style={{ borderColor: colourOf("away"), background: washOf("away", 20) }}
+          >
+            {days * 24 >= places.length ? name : null}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

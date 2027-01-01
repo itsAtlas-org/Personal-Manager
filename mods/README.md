@@ -113,14 +113,17 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
 | `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
+| `trips.share` | PM's own mods only. Leave the days and towns of the person's trips for PM's own Health mod. |
+| `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
-A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
+A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
+one that asks for `health.read` may ask for `trips.read` too.
 A mod that asks for `people.pick` may ask for `storage`, `ui.tab`, `calendar.read`, `ai` and `documents.words` beside it, and have
 `focus.panel` as well as those two.
 They hold for later versions as well: an update of a mod that has had one of the four may ask for
@@ -212,7 +215,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.21.
+This PM serves mod API 1.22.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -265,6 +268,8 @@ This PM serves mod API 1.21.
 - **1.21** added `storage.changed`, for any mod that has `storage`: another device of the person's, linked with this
   PM, changed something your mod keeps. Read it again. It carries nothing, and today PM sends it only to the
   Pinboard, the one mod whose board is kept the same on both.
+- **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
+  `trips.read`, [below](#the-persons-trips)).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -336,10 +341,13 @@ What you get:
 
 With `"shape": "page"` beside the `label`, a press on a line without an address opens your page in the panel, in place of
 the lines, and not your tab: for something short to do and close, such as a quiz. It is the same page as in your tab, in
-a frame about 320 pixels high and as wide as the panel, with a Close button of PM's.
+a frame as wide as the panel, with a Close button of PM's.
 
 - Ask `ui.where()` when your page starts. It answers `{ on: "tab", line: null }` or `{ on: "focus", line }`, with the `id`
   of the line that was pressed. It needs the `storage` permission.
+- Say how tall your page is with `host.resize(height)`, at the start and whenever that changes: the frame is 160 pixels
+  high until you do, and never more than 480. What needs more scrolls inside your page. Measure what you draw, not the
+  document, which is as tall as the frame.
 - Nothing of your mod runs on Focus before that press. The lines are drawn by PM as ever.
 - Save as you go. Close waits for you as leaving your tab does, but leaving Focus doesn't.
 - Send your lines again when what was done there changes them.
@@ -476,6 +484,8 @@ lasting on them yet:
 | `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
 | `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
 | `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
+| `trips.set` | `trips.share` | Leave the person's trips, by day and town, in place of the ones before; an empty set takes them away. |
+| `trips.read` | `trips.read` | The trips the person's other mods left. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -498,7 +508,7 @@ restarts or when developer mode goes off, and is left out of backups.
 (10 when left out). It answers with hits:
 
 ```
-{ documentId, title, heading, snippet, indexOnly, project? }
+{ documentId, title, heading, snippet, indexOnly, writtenBy, project? }
 ```
 
 - It never returns a chat, an archived document, or a document whose body PM keeps only at its
@@ -506,6 +516,9 @@ restarts or when developer mode goes off, and is left out of backups.
   path, a score or a vector. `project` is present only when the mod also holds `projects.read`.
 - `indexOnly: true` means the snippet is a summary PM wrote of a file that lives in a connected
   service, not the file's own text.
+- `writtenBy` is `"ai"` for an answer the person saved from a chat, `"other"` for somebody else, `"user"`, or `null`
+  where PM doesn't know, which is most documents. Never take `null`, or a field that isn't there, for the
+  person's own words.
 - The query is embedded by PM's document engine, so the engine must be set up. If it is not, the
   call fails with `MOD-5007`; a mod never sets it up. Searches are limited like the other calls that
   embed: one at a time, six a minute, a burst of ten.
@@ -833,6 +846,19 @@ For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a stric
 - Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
   `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses
   the same file.
+
+### The person's trips
+
+For PM's own mods: what one leaves of when the person was away, for another to put beside what it shows. Travel leaves
+them and Health reads them. `src/kit/tripData.ts` has the names, the shapes and a strict reader.
+
+- `trips.set({ trips, towns })` leaves them, in place of the ones before. A trip is `{ name, from, to }`, its first and
+  last day (`"2026-03-01"`). A town is `{ town, country, from, to }`, days in a row that were spent mostly there, in the
+  order of the days and never two for one day. Leave the days at home out, and never an exact place. At most 1,000
+  trips and 5,000 towns. One that breaks a rule is refused whole. Empty lists take them away.
+- `trips.read()` answers `{ left }`, one for each mod that runs, left something and may: `{ mod, trips, towns }`.
+- PM keeps them on this computer and out of every backup, and they go when the person takes `trips.share` away. So leave
+  them again each time your page opens.
 
 ## Connected apps are not mods
 

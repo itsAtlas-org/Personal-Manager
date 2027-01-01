@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use super::fold::fold_key;
 use super::on_events::EventRow;
+use super::on_tasks::TaskRow;
 use super::sources::parse_ident_list;
 use super::{
     empty_to_none, in_tx, new_ident, no_such_person, note_former_name, now, refuse, rekey_person,
@@ -713,6 +714,9 @@ pub struct UndoStep {
     /// Calendar events the folded person was put on, and the ones the survivor gained from them.
     folded_events: Vec<EventRow>,
     added_events: Vec<EventRow>,
+    /// Tasks the folded person was on, and the ones the survivor gained from them.
+    folded_tasks: Vec<TaskRow>,
+    added_tasks: Vec<TaskRow>,
     moved_sources: Vec<i64>,
     /// Waiting creates the merge dropped because the survivor already has a contact (or another
     /// create) on that account, as they stood after the move; Undo puts them back first.
@@ -967,6 +971,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         rows
     };
     let folded_events = super::on_events::rows_of(tx, from)?;
+    let folded_tasks = super::on_tasks::rows_of(tx, from)?;
     let moved_sources = ids_of(
         tx,
         "SELECT id FROM person_sources WHERE person_id = ?1 ORDER BY id",
@@ -1076,6 +1081,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         }
     }
     let added_events = super::on_events::follow_merge(tx, &folded_events, into)?;
+    let added_tasks = super::on_tasks::follow_merge(tx, &folded_tasks, into)?;
 
     // Every source link moves: the survivor keeps each provider link, or the next sync re-creates
     // the duplicate.
@@ -1191,6 +1197,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         added_projects,
         folded_events,
         added_events,
+        folded_tasks,
+        added_tasks,
         moved_me,
         relinked,
         moved_sources,
@@ -1457,6 +1465,7 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
         )?;
     }
     super::on_events::unfollow_merge(tx, s.folded, s.survivor, &s.folded_events, &s.added_events)?;
+    super::on_tasks::unfollow_merge(tx, s.folded, s.survivor, &s.folded_tasks, &s.added_tasks)?;
     // The dropped creates come back with their own ids on the survivor, then the loop below moves
     // the folded person's own back with the rest.
     for create in &s.dropped_creates {

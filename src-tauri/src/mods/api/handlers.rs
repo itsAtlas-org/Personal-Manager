@@ -17,7 +17,7 @@ use super::{
     file_calls, focus_calls, health_calls, layer_calls, limits, link_calls, map_calls,
     milestone_calls, net_fetch, note_calls, overlay_calls, people_pick_calls, pick_calls,
     picture_calls, place_calls, project_calls, relation_calls, search_calls, storage, surface,
-    sync_calls, task_calls, voice_calls, Authorised, Host, ModError, PageAction, Reply,
+    sync_calls, task_calls, trip_calls, voice_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +100,9 @@ pub enum Method {
     UiSaveFile,
     // How the person walked, slept and trained, API 1.18.
     HealthRead,
+    // When they were away and where, from one mod of Atlas's to another, API 1.22.
+    TripsSet,
+    TripsRead,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -107,7 +110,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 63] = [
+    pub const ALL: [Method; 65] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -171,6 +174,8 @@ impl Method {
         Self::UiSavePicture,
         Self::UiSaveFile,
         Self::HealthRead,
+        Self::TripsSet,
+        Self::TripsRead,
     ];
 
     pub fn name(self) -> &'static str {
@@ -238,6 +243,8 @@ impl Method {
             Self::UiSavePicture => "ui.savePicture",
             Self::UiSaveFile => "ui.saveFile",
             Self::HealthRead => "health.read",
+            Self::TripsSet => "trips.set",
+            Self::TripsRead => "trips.read",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -330,6 +337,8 @@ pub(super) async fn run<H: Host>(
         Method::UiSavePicture => picture_calls::save(args),
         Method::UiSaveFile => file_calls::save(args),
         Method::HealthRead => health_calls::read(host, auth, args).await,
+        Method::TripsSet => trip_calls::set(host, auth, args).await,
+        Method::TripsRead => trip_calls::read(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

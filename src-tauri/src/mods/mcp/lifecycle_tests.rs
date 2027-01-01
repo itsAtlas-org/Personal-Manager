@@ -619,18 +619,13 @@ fn every_place_that_closes_a_store_reaches_the_socket() {
         4,
         "super::mcp::supervisor::shutdown(app);"
     ));
-    // The app lock (only when turning it on), and quitting by hand (nothing runs after
-    // `RunEvent::Exit`).
-    let settings = code_of(&source("src/settings.rs"));
-    let set_lock = body_of(&settings, "pub fn set_app_lock(");
-    let enabled = set_lock
-        .split("\n    if enabled {\n")
-        .nth(1)
-        .expect("the lock-on branch");
+    // PM locking itself, and quitting by hand (nothing runs after `RunEvent::Exit`).
+    let autolock = code_of(&source("src/autolock.rs"));
+    let lock = body_of(&autolock, "pub async fn lock(");
     assert!(has_statement(
-        enabled,
-        8,
-        "crate::mods::mcp::supervisor::on_lock(&app);"
+        lock,
+        4,
+        "crate::mods::mcp::supervisor::on_lock(app);"
     ));
     let lib = code_of(&source("src/lib.rs"));
     let exit = lib

@@ -66,8 +66,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read` and 1.20's `people.pick` and
-/// `documents.words` (first party's too).
+/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read`, 1.20's `people.pick` and `documents.words`, and
+/// 1.22's `trips.share` and `trips.read` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -101,6 +101,8 @@ pub const PERMISSIONS: &[&str] = &[
     "health.read",
     "people.pick",
     "documents.words",
+    "trips.share",
+    "trips.read",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -134,6 +136,8 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "health.read",
     "people.pick",
     "documents.words",
+    "trips.share",
+    "trips.read",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -154,6 +158,9 @@ pub const PEOPLE_PICK: &str = "people.pick";
 pub const MAP_SHARE: &str = "map.share";
 pub const MAP_LAYERS: &str = "map.layers";
 
+/// To leave the person's trips, by day and town, for another mod of Atlas's.
+pub const TRIPS_SHARE: &str = "trips.share";
+
 /// The repeating events of a calendar that the person hands it.
 pub const CALENDAR_PICK: &str = "calendar.pick";
 
@@ -166,8 +173,8 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "m
 pub const BESIDE_PEOPLE_RELATIONS: &[&str] = &["storage", "ui.tab"];
 
 /// The same for [`HEALTH_READ`]. No list names it, so no one mod knows both somebody's health and the people around
-/// them.
-pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab"];
+/// them. `trips.read` is the one thing that comes to it: when the person was away, which takes nothing out.
+pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab", "trips.read"];
 
 /// The same for [`PEOPLE_PICK`], with more in it: the mod knows only what the person ticked for it, and it is for
 /// getting ready for a meeting. So it may read the calendar, take the text of a document they pick and ask the
@@ -3585,7 +3592,7 @@ pub(crate) mod tests {
         for (about, few) in [
             (PEOPLE_PLACES, 4),
             (PEOPLE_RELATIONS, 2),
-            (HEALTH_READ, 2),
+            (HEALTH_READ, 3),
             (PEOPLE_PICK, 5),
         ] {
             let mut stay = Vec::new();

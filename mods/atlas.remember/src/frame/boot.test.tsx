@@ -7,7 +7,7 @@
 // (reading it throws), so none of this may depend on it.
 
 import { act, cleanup, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostError, type ModHost } from "../../../../src/kit/host";
 import { connectPm } from "../lib/pm";
 import { deck, point } from "../recall/testing";
@@ -72,6 +72,29 @@ describe("boot", () => {
     expect(document.querySelector("main")).toBeNull();
   });
 
+  it("tells PM how tall it is on Focus, and not in its tab", async () => {
+    let heard: () => void = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(hear: () => void) {
+          heard = hear;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const tall = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({ height: 183.2 } as DOMRect);
+    const pm = await start({ on: "focus", line: "p1:back" });
+    const resize = vi.spyOn(pm.host, "resize");
+    heard();
+    expect(resize).toHaveBeenCalledWith(184);
+    tall.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("draws the whole page when PM can't say where it is", async () => {
     await start({ on: "elsewhere" });
     expect(screen.getByText("Biology test")).toBeTruthy();
@@ -91,7 +114,7 @@ describe("boot", () => {
 
   it("answers a suspend only once what is being stored has been tried", async () => {
     const pm = await start({ on: "focus", line: "p1:back" });
-    act(() => screen.getByRole("button", { name: "Show the answer" }).click());
+    act(() => screen.getByRole("button", { name: "Click to show the answer" }).click());
     let written = () => {};
     pm.answer("storage.set", () => new Promise((done) => (written = () => done({ revision: 2 }))));
     await act(async () => {

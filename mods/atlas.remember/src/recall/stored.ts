@@ -5,7 +5,7 @@
 // so nothing in it is trusted: one thing in it that isn't as written here makes the whole of it "unreadable", and the
 // store then leaves it alone. Dropping only the bad item would lose it at the next save.
 //
-// Two keys: the sets with their points and dates, which PM's assistant may read, and the people, under a name that
+// Three keys: the settings; the sets with their points and dates, which PM's assistant may read; and the people, under a name that
 // begins with `private-`, which it may not (src-tauri/src/assistant/mod_data.rs). Whoever is in a set is known there
 // by the set's id alone.
 
@@ -206,6 +206,20 @@ export const readDecks = (raw: unknown): Read<Shelved[]> =>
 
 export const readPeople = (raw: unknown): Read<Placed[]> =>
   read(raw, DECKS_MOST * ITEMS_MOST, personIn, (all) => all.map((person) => person.id));
+
+export interface Settings {
+  choices: boolean;
+}
+
+export function readSettings(raw: unknown): Read<Settings> {
+  if (raw === null) return { kind: "none" };
+  if (!isFields(raw) || raw.v !== 1 || typeof raw.choices !== "boolean") {
+    return { kind: "unreadable" };
+  }
+  return { kind: "ok", value: { choices: raw.choices } };
+}
+
+export const writeSettings = (settings: Settings): unknown => ({ v: 1, ...settings });
 
 const iso = (at: number): string => new Date(at).toISOString();
 

@@ -595,8 +595,9 @@ mod tests {
         write(&folder.join("a.md"), "# a");
         write(&folder.join("chats").join("b.md"), "# b");
         write(&folder.join("photos").join("c.png"), "c");
+        write(&folder.join("pictures").join("d.gif"), "d");
         let cipher = vault::MarkdownCipher::plaintext("vault-1");
-        for files in 0..4 {
+        for files in 0..5 {
             let to = dir.path().join(files.to_string());
             let asked = std::cell::Cell::new(0);
             let go_on = || {
@@ -607,12 +608,13 @@ mod tests {
                 Ok(())
             };
             let done = ingest::export_plaintext(&folder, &cipher, &to, &go_on);
-            if files == 3 {
-                assert_eq!(done.unwrap(), 3, "nobody stopped it");
+            if files == 4 {
+                assert_eq!(done.unwrap(), 4, "nobody stopped it");
             } else {
                 assert_eq!(done.unwrap_err().to_string(), "Export cancelled.");
             }
-            let written = ["a.md", "chats/b.md", "photos/c.png"].map(|f| to.join(f).exists());
+            let written = ["a.md", "chats/b.md", "photos/c.png", "pictures/d.gif"]
+                .map(|f| to.join(f).exists());
             assert_eq!(written.iter().filter(|there| **there).count(), files);
         }
     }

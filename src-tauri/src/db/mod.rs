@@ -1672,6 +1672,7 @@ mod tests {
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1685,6 +1686,8 @@ mod tests {
              DROP TABLE link_me; \
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
+             DROP INDEX idx_mail_messages_with; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
@@ -1840,7 +1843,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN entity_id; \
              ALTER TABLE projects  DROP COLUMN entity_id; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; \
              PRAGMA user_version = 9;",
         )
         .unwrap();
@@ -1970,6 +1973,7 @@ mod tests {
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1983,6 +1987,8 @@ mod tests {
              DROP TABLE link_me; \
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
+             DROP INDEX idx_mail_messages_with; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
@@ -2135,7 +2141,7 @@ mod tests {
              ALTER TABLE entities DROP COLUMN confidence; \
              ALTER TABLE entities DROP COLUMN user_confirmed; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; \
              PRAGMA user_version = 10;",
         )
         .unwrap();
