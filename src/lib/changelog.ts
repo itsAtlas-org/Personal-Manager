@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.425.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can find where you are by Wi-Fi on Linux.",
+      "Region formats for Germany, France, Switzerland, India and China.",
+    ],
+  },
+  {
     version: "3.424.0-alpha",
     date: "2027-01-01",
     highlights: [

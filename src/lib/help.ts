@@ -1645,7 +1645,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-region": {
     title: say("Region format"),
     body: say(
-      "How PM and its mods write times, numbers, money, and the names of months and weekdays: the same as this computer, the British way (15:30) or the American way (3:30 PM). When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year.",
+      "How PM and its mods write times, numbers and money: the same as this computer, or the British, American, German, French, Swiss, Indian or Chinese way. When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year, and the names of months and weekdays are in PM's language.",
     ),
   },
   "settings-timezone": {

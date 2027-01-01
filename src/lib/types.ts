@@ -2778,9 +2778,9 @@ export type FollowOutcome =
  *  its own plain sentence in Settings (spec 4.3, `LOCATION_FAULT_TEXT`): `off` (PM refused in the
  *  system), `denied` (no location service PM may use), `unavailable` (not on this system yet),
  *  `not_installed` (needs the installed PM), `timeout` (the service didn't answer), `no_fix` (it
- *  answered, but gave no position PM could use). */
+ *  couldn't tell where the computer is), `too_coarse` (it only found the rough area). */
 export type LocationFault =
-  "off" | "denied" | "unavailable" | "not_installed" | "timeout" | "no_fix";
+  "off" | "denied" | "unavailable" | "not_installed" | "timeout" | "no_fix" | "too_coarse";
 
 /** One location read with the position gone (location/zone.rs `LocationReading`): the distinct zone
  *  names at the fix and at the edges of its accuracy circle (the fix's own zone first), and when the
