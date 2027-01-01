@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
+use super::mail_found;
 use super::mail_today;
 use super::mod_data;
 use super::sources::{self, Place};
@@ -35,6 +36,7 @@ use crate::document_shapes::{self, Shape};
 use crate::error::Result;
 use crate::flags;
 use crate::milestones::{self, Milestone};
+use crate::mods::things;
 use crate::openrouter::clip_prompt_line;
 use crate::pinboard_legacy::{pinboard_notes, stored_board, PINBOARD_MOD_ID};
 use crate::preferences::{preferences_preamble, PrefContext};
@@ -52,6 +54,8 @@ const EVENTS_MOST: usize = 600;
 const PEOPLE_DAYS: u64 = 2;
 /// The dates of mods up to this many days ahead.
 const MOD_DAYS: u64 = 30;
+/// The most things of one mod that the picture tells of, the nearest first.
+const THINGS_MOST: usize = 30;
 /// The most chats and documents read. What is beyond is counted.
 const CHATS_MOST: usize = 60;
 const DOCUMENTS_MOST: usize = 300;
@@ -151,7 +155,8 @@ pub fn fingerprint(conn: &Connection, ask: &Ask, models: &[String]) -> Result<St
 
 /// Read everything.
 pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
-    let reading = Reading::new(ask);
+    let mut reading = Reading::new(ask);
+    reading.by_mail = true;
     let mut projects = projects::list_active_overviews(conn, &reading.today)?;
     // The inbox is not a project: nothing in it is on track or late, and its documents say they are in none.
     projects.retain(|p| !is_inbox(&p.name));
@@ -267,6 +272,9 @@ fn mark_clashes(events: &mut [Event]) {
 pub(super) struct Reading {
     mode: Mode,
     contacts: bool,
+    /// A mail counts as being in touch, out of the accounts the assistant may read. Off, unless whoever made
+    /// this knows that mail may be seen.
+    pub(super) by_mail: bool,
     pub(super) zone: Tz,
     now: DateTime<Utc>,
     pub(super) date: NaiveDate,
@@ -319,6 +327,7 @@ impl Reading {
         Self {
             mode: ask.mode,
             contacts: ask.contacts,
+            by_mail: false,
             zone: ask.zone,
             now: ask.now,
             date: clock::today_in_at(ask.zone, ask.now),
@@ -327,6 +336,19 @@ impl Reading {
             since_text: ask
                 .since
                 .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true)),
+        }
+    }
+
+    /// When there was last a mail with each of these addresses, where that may be seen.
+    pub(super) fn last_mail(
+        &self,
+        conn: &Connection,
+        who: &[&str],
+    ) -> Result<HashMap<String, String>> {
+        if self.by_mail {
+            mail_found::last_with(conn, who)
+        } else {
+            Ok(HashMap::new())
         }
     }
 
@@ -940,6 +962,7 @@ impl Reading {
                 projects,
                 tasks,
                 since: self.since_text.as_deref(),
+                last_mail: &|who| self.last_mail(conn, who),
             },
         )?;
         let items = who.known.into_iter().map(|k| {
@@ -974,8 +997,50 @@ impl Reading {
                 .into_iter()
                 .map(|s| Item::new(if s.own { 1 } else { 2 }, s.text)),
         );
+        for group in things::groups(conn)? {
+            let mut soon: Vec<&things::Line> = group
+                .things
+                .iter()
+                .filter(|t| t.day.as_ref().is_some_and(|d| self.is_near(d, &until)))
+                .collect();
+            soon.sort_by(|a, b| {
+                a.day
+                    .as_ref()
+                    .map(|d| &d.date)
+                    .cmp(&b.day.as_ref().map(|d| &d.date))
+            });
+            soon.truncate(THINGS_MOST);
+            items.extend(soon.into_iter().map(|t| thing(&group, t)));
+        }
         Ok(Gathered::new(Kind::Mods, items))
     }
+
+    /// What comes up next and should have already is still to come.
+    fn is_near(&self, day: &things::Day, until: &str) -> bool {
+        (day.next || day.date >= self.today) && day.date.as_str() <= until
+    }
+}
+
+/// A thing of a mod's, in one line that says what can be changed about it: its day, and that it is on hold.
+pub(super) fn thing(group: &things::Group, t: &things::Line) -> Item {
+    let name = title(&t.title);
+    let mut notes = vec![title(&group.label)];
+    notes.extend(t.day.as_ref().map(|d| match d.next {
+        true => format!("comes up next on {}", d.date),
+        false => format!("on {}", d.date),
+    }));
+    if t.paused == Some(true) {
+        notes.push("on hold".into());
+    }
+    let target = Target::Thing {
+        id: t.id,
+        r#mod: group.mod_id.clone(),
+    };
+    Item::new(
+        0,
+        format!("{}: {name}{}", title(&group.name), in_brackets(&notes)),
+    )
+    .about(target, name)
 }
 
 /// The addresses on a stored guest list. One that can't be read has none.

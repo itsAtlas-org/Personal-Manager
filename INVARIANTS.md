@@ -83,6 +83,10 @@ A link from one document to another (`version_key:` / `replaced_by:`, #1452) nam
 carries, never its path or source id, which change. When a delete changes a link, the row is right at
 once and the older document's file is owed (`versions::owed`) until `carry_owed_versions` writes it.
 
+Who made a document's text out of its file is such a key too (`read_by:`, `readers.rs`, #1703), and the
+manifest has it for a connected file. Code that turns a file into text says which readers took part. An edit
+blanks it, because the text is then the person's and no better reader may make it again.
+
 ### I-43 · A stored document's text is overwritten in one place, and only where the policy says so — **Held**
 
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and
@@ -97,8 +101,10 @@ flag a Rebuild holds.
 **A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
 file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Nothing but an
 edit the person saved goes there: a copy PM keeps of it (I-53) is never written back. An edit in Google Drive
-or OneDrive is on this computer first and is sent from here, also later and by PM itself (I-55). The one path is
-`commands::connected_edit` and `commands::kept_edits` → `connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
+or OneDrive is on this computer first and is sent from here, also later and by PM itself (I-55). A document of PM's
+own can have an original there, which an edit of it goes on to (I-63); so the fence also holds who may save over a
+document's text at all. The one path is
+`commands::connected_edit`, `commands::kept_edits` and `commands::linked_documents` → `connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
 place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
 API, the permissions to write, the document engine's three calls) is named only there, no module on a
 model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
@@ -553,6 +559,12 @@ indexed but answers nothing.
    write carries it even across a crash (the open renames it in the file before reading the file as
    truth, and a Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the
    watcher, a walk, a Drive sync or the open's Drive sweeps.
+   The rows of a list PM tracks as milestones (#1706) are the same case: a spreadsheet has no id for a
+   row, so PM gives each one an id and finds it again by comparing the list with the last reading
+   (`tracked/same_row.rs`): the same cells, else the same title, else the same cells but for the title
+   beside the same neighbour. Equal or not, never a likeness, and never the name of a milestone. A row
+   that is gone leaves its milestone until the person answers, and a list read in part says nothing
+   about the rest (points 2 and 3).
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
    different facts and must stay distinguishable. Disconnecting is a third fact: a Google Drive account
@@ -1060,7 +1072,7 @@ No code in `src/` hands text to an HTML parser (`DOMParser`, `createContextualFr
 `setHTML`, `parseHTMLUnsafe`) or writes markup into the page (`innerHTML`, `outerHTML`,
 `insertAdjacentHTML`, `document.write`, `srcdoc`, `dangerouslySetInnerHTML`, `execCommand`'s
 `insertHTML`); `createElement` and `execCommand` take only literal names. Google's formatted event
-descriptions (#884, C19) are read by a character tokenizer (`src/lib/calendarEdit/descriptionTokens.ts`)
+descriptions (#884, C19) are read by a character tokenizer (`src/kit/lib/htmlTokens.ts`, which mods use too)
 and the codec over it (`descriptionHtml.ts`), and are drawn as React elements or DOM nodes made one
 by one. The `no-restricted-syntax` rule in `eslint.config.js` (`HTML_SINKS`) fails the lint on any
 of them in shipped code, the calendar editor's hook included; only `*.test.{ts,tsx}` files are
@@ -1345,7 +1357,7 @@ the pure `safety::plan_row`): the registry is cut first, then the row is written
 so a failed write never leaves a restricted mod running, and a "removed" row stays `paused` with
 `state_reason = blacklist-removed` until the user answers the uninstall dialog. It deletes the
 mod's folder, its grants and its rebuildable rows (cache-class `mod_kv`, `mod_doc_data`,
-`mod_overlay`, `mod_focus_lines`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
+`mod_overlay`, `mod_focus_lines`, `mod_things`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
 user's confirmation; nothing installs onto, loads or copies back a removed row. An expired index
 restricts but never resumes, installs or updates. The backup manifest carries the cached index
 *pair* (`mods_index`), never a bare seq, so what a restore feeds the acceptance rules is
@@ -1953,6 +1965,13 @@ contacts may be read, so a chat that was allowed one of the two gets what it got
 the assistant, which never reads contacts, hears of nobody. A mod or an app that should know is a new decision, made
 here.
 
+**What adds up is for the person alone** (#148). A reminder on top of Focus puts facts together: a mail without an
+answer, whom a task is for, who comes to a meeting. `people/for_reminders.rs` says who is who,
+`commands/adds_up.rs` reads the facts and `adds_up.rs` has the rules, which are plain code and ask no model. The page
+words each fact itself (`AddsUp.tsx`). Nothing of a reminder is kept but, once it was put away, a hash of what it
+rested on (`focus_shown`). The fence keeps both modules and the command off every model path, mod and the MCP
+server. What speaks up by itself one day may say a reminder in the same words and may not hand it to a model.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and
@@ -2116,6 +2135,10 @@ one of three ways that don't stand in for each other:
   name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
   among the postcodes, so until those are here a town may be taken for the only one of its name,
   and now and then a village is still taken for a namesake in the same region.
+  **The town of a photo is looked up there too** (`geo.rs::towns_at`, #1707), and nobody online is asked for
+  the name of a position. The photo's text then says the town and no longer the numbers, which stay in the
+  file's header and the photo's row; a photo at sea says neither. Without the list the text has the numbers,
+  as it always had.
 
 Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
 a press on Download puts one area in the line, and the one beside the postcodes their files. A
@@ -2259,12 +2282,20 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
-  assistant off; suggesting and saying yes don't.
+  assistant off; suggesting and saying yes don't, but for a line in the Focus box that says what PM should remember
+  or that a reminder is done, and for anything PM may remember (`changes::without_the_assistant`): PM did both
+  before it had an assistant.
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
   worst it can do is stand on the wrong project's page. It still waits to be reviewed, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
+- **A mod's thing is changed by the mod, after the same yes** (`mods/things.rs`). A mod that declares `assistant.things`
+  lists what it holds, and a change is another day or a pause for one of those, by PM's own number of it. It is never
+  small, and no app can ask for it. PM writes nothing into a mod's data: the yes leaves an order beside the thing, the mod
+  makes it when it next runs and lists again, and only that list counts as done. Until then the log says that it
+  waits, and an undo takes the order back. Where the mod lists another day than the one PM knew, or the thing is gone,
+  the order is dropped and the log says why.
 - **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
   and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
@@ -2274,7 +2305,7 @@ yes is what stands between those words and the person's data, so the one way rou
 their own.
 
 **Co-signers.** `assistant/changes_tests.rs`, `assistant/orders_tests.rs`, `commands/assistant_changes.rs`,
-`commands/assistant_orders.rs`. A new kind of change needs its undo,
+`commands/assistant_orders.rs`, `mods/things_tests.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
 ### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant or a chat without a yes for that account — **Enforced**
@@ -2389,6 +2420,11 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   mailbox nothing. "Not waiting" is remembered in PM only (`mail_not_waiting`, in no backup or export). Which mails are one
   conversation is what Gmail and Outlook say, and for iCloud the ids in the mails' headers
   (`mail/store/threads.rs`), so what a stranger writes there can at most put a mail in the wrong conversation.
+- **The People tab knows the day of the last mail with somebody the person keeps in touch with** (#1689), and
+  nothing else of any mail. `mail/store/last_with.rs` says it for the addresses of those the person set a period for,
+  `commands/people.rs` asks it for PM's main window and the vault's owner alone, and nothing of it is stored. The
+  assistant gets it only out of accounts with a yes (`mail_found::last_with`), and a chat only where it may see mail
+  and contacts.
 - **Tags are the person's own words, kept in PM only** (`mail/store/tags.rs`, `mail_tags` and `mail_tagged`, in no
   backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
   Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.
@@ -2399,13 +2435,18 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
 - **A person's page shows the mail with them, once that is switched on** (#1506). One switch for all pages, off at
-  first. `commands/mail_people.rs` is the one file where the address book and the mailboxes meet: it hands the
+  first. `commands/mail_people.rs` is one of the two files where the address book and the mailboxes meet: it hands the
   addresses on somebody's record to `mail/store/with.rs`, which says in which conversations they are. The page gets
   the day, what it is about, how many mails, and the row it opens in the Mail tab, and nothing of their words.
   Nothing of it is kept in People: it is read out of PM's copy each time, so a mail that is gone at its provider
   leaves no line behind, and two people who become one have the mail of both. Spam, the bin and drafts aren't in
   it, and neither is the person's own record. A mail is no meeting: "last met" doesn't move for one. It is for the
   vault owner's eyes like all mail. The assistant reads a person's timeline without it, and so does everybody else.
+- **A reminder on Focus may rest on a mail that has no answer** (#148, `commands/adds_up.rs`, the other of the two).
+  It takes who wrote or was written to, the subject, the day and who waits for whom (`mail/store/waiting.rs`), never
+  the mail's own words, and only of somebody in People. It is there beside something due soon or a meeting, never
+  alone, and links to the mail. It is read each time and kept nowhere, for the vault owner's eyes, on by default, with a tick under
+  Panels to switch it off. No model is asked and none is told (I-40 says what keeps it so).
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
@@ -2482,7 +2523,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`, `commands/adds_up.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/mail_today.rs`, `assistant/for_chat.rs`, `commands/mail_today.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
@@ -2852,6 +2893,39 @@ their words survive.
 
 ---
 
+### I-63 · A document that stays in step with a file in the cloud is whole without it, and only edits cross — **Held**
+
+A Google Doc or a Word file in Google Drive or OneDrive can become a document of PM's own (`connected_edit/linked`,
+`commands::linked_documents`). The file stays where it is. The two are in step: an edit of one goes into the other.
+
+- **It is a document like any other.** Its text and pictures are in the vault, a Rebuild makes it again from its file
+  there, and a backup has it. Nothing that happens to the file, the account or the internet takes anything from it: a
+  file that is deleted there, an account that is disconnected or a link that is ended leaves it as it is.
+- **What crosses is an edit, never a whole text.** `document_links` keeps the original's page and PM's text from when
+  the two were last in step. An edit is the difference to that, on either side, and it changes the same paragraphs on
+  the other and nothing else. So what one side can't hold (a comment there, a picture added here) is never a
+  deletion on the other. Neither text is made from the other again after the first time.
+- **An edit here is one of I-55.** It is written down in `document_edits` first, joined with what was changed there by
+  the account's choice, and what doesn't stay is kept. Then what is new there is saved into PM's text, in one
+  transaction with the link (`ingest::edit::turned`), and only over the text it was worked out for: what somebody
+  typed meanwhile stays, and is the next edit.
+- **The person is told before.** PM looks through the file first and says what its documents can't hold
+  (`sidecar/pm_edit_holds.py`). A file becomes a document without the question only when the account is set so and
+  nothing was found.
+- **PM deletes nothing there**, and a picture is fetched only from Google's own addresses, without the sign-in
+  (`drive_io::picture`).
+- **No model writes into it.** Whatever saves over a document's text may reach a person's file now, so the fence of
+  I-43 lists who may.
+
+**Why.** People come to PM with documents that others go on working in. Having a document here must not cut them off
+there, and nothing there may be able to take it away.
+
+**Co-signers.** `connected_edit/linked/`, `commands/linked_documents.rs`, `ingest/edit/turned.rs`, `docEditor/{bring,
+session,shown,turning}.ts`, `scripts/check-document-write-fence.mjs`. What PM's Markdown learns to hold has to be
+taught to `linked/crossing.rs` and `linked/markdown.rs` too, both ways.
+
+---
+
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**
 
 PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:
@@ -2905,7 +2979,7 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   Letting another reader in is a decision of its own, for each.
 - **It goes one way between the person's own devices.** `linked/health.rs` hands a month from the phone that reads
   Health Connect to the computer it is linked with, encrypted for that one (I-56), unless the person turned that off
-  in Settings › Devices. Nothing goes back, and nothing a file or Google Health brought is sent.
+  on the Dev tab. Nothing goes back, and nothing a file or Google Health brought is sent.
 
 ---
 
@@ -2931,6 +3005,38 @@ source added by hand in several places is one day added to a place it was never 
 **Co-signers.** `assistant/{sources,access,gather,for_chat,for_app,focus}.rs`, `written_by.rs`,
 `retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
 (`writtenBy`).
+
+### I-58 · Before PM changes what it stores because something other than the person's hand says so, it asks in one way, and the prompt is PM's own — **Enforced**
+
+(Atlas, 01-01-2027.) Plain text could be misread, and anything can write plain text. So a change is asked about, or
+said to be done, in one shape that nothing else has.
+
+- **One component.** `components/assistant/ChangePrompt.tsx`, in the frame of `ChangeFrame.tsx`: under the Focus box, in the
+  small briefing window, with the day's plan, in a chat, in Teach and in Settings. It is told apart by its shape
+  and its drawer, not by a colour alone, and the frame is used for nothing else. A new place mounts it; it builds no
+  yes of its own. A test reads the sources for who can say yes, and another draws the same change in Focus, in
+  Teach and in a chat and compares them.
+- **PM's words.** What would change, the old side beside the new one, is made by PM from the stored values (I-46). A
+  model's or an app's text stands there only as the reason, in quotes and with whose it is, and as plain text.
+- **Nothing before the press.** The keyboard is never put on Yes, Enter held down is no answer, and neither is the second
+  half of a double click. A screen reader is told when one comes up. In a talk it is read out, and a spoken yes
+  presses the same button. Afterwards it stands in the log with its undo.
+
+What changes stored data, and how each asks:
+
+| What | How |
+|---|---|
+| Whatever the assistant thinks of: tasks, milestones, reminders; a connected app's suggestion | The prompt (`changes::propose`, `left_by_app`) |
+| What PM may remember: from a chat, a line in Focus, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| "… is done" about a reminder, in Focus | The prompt |
+| A line in Focus about the calendar | The same frame, then the Calendar's own editor, which writes (I-22) |
+| What the person does in a form, a list or a menu: tasks, the calendar, mail and its rules, tags, projects, people, filing in Review | No prompt: they see what they do |
+| A project, a tag, a person or a pile of mail PM proposes in the list that is there for it | That list's own yes, one for each; nothing before it |
+| One small change of a task, in the person's own words, after "Don't ask again" (I-46) | At once; the prompt says it is done, with Undo |
+| New entries of a document that files itself, changes by an app with a tick (I-39), a mail rule (I-47) | At once, because the person set it up; each in its own list |
+
+**Co-signers.** `assistant/memories_tests.rs`, `components/assistant/{onePrompt,ChangePrompt}.test.tsx`. A new thing that changes stored data
+gets a row here.
 
 ## 6. Build tooling and dependencies
 

@@ -28,6 +28,7 @@ import {
   documentEditPolicy,
   documentLocations,
   fetchIndexOnlyBody,
+  followOriginal,
   openSource,
   readDocumentBody,
   readDocumentImage,
@@ -53,7 +54,8 @@ import { ViewBar, type Shown } from "./docView/ViewBar";
 import { SpeakerNames } from "./meetings/SpeakerNames";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
-import { editDocument } from "../lib/docEditor/shown";
+import { editDocument, hasOriginal, turnDocument } from "../lib/docEditor/shown";
+import { canTurn } from "../lib/docEditor/turning";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import { say } from "../kit/lib/words";
 import { projectName } from "../lib/projectName";
@@ -174,7 +176,12 @@ export function DocumentReader({
 
   // With its formatting, where its file has any; the text is read when it is asked for, or when there is
   // nothing else. Text changed in PM is newer than the file, so that document opens with it.
-  const held = useDocumentEdits(doc.id, isIndexOnly, written);
+  const original = hasOriginal(doc);
+  const held = useDocumentEdits(doc.id, isIndexOnly || original, written);
+  useEffect(() => {
+    // What changed there comes as an edit (`held.moved`).
+    if (original) void followOriginal(doc.id).catch(() => {});
+  }, [doc.id, original]);
   const seen = written + held.moved;
   const viewed = useDocumentView(doc.id, seen, !isMeeting(doc));
   const [choice, setChoice] = useState<{ doc: number; shown: Shown } | null>(null);
@@ -556,7 +563,22 @@ export function DocumentReader({
           onShown={(next) => setChoice({ doc: doc.id, shown: next })}
           zoom={zoom}
         >
-          {isIndexOnly && <SourceButton doc={doc} />}
+          {isIndexOnly && (
+            <span className="flex flex-wrap items-center gap-x-3">
+              {canTurn(policy?.elsewhere) && (
+                <button
+                  type="button"
+                  className="text-xs text-accent-text hover:brightness-110"
+                  data-help="document-turn"
+                  onClick={() => void turnDocument(doc, "reader")}
+                >
+                  {say("Turn into a PM document…")}
+                </button>
+              )}
+              <SourceButton doc={doc} />
+            </span>
+          )}
+          {original && held.of?.linked && <SourceButton doc={doc} />}
         </ViewBar>
       )}
 
@@ -564,7 +586,7 @@ export function DocumentReader({
         <SpeakerNames key={doc.id} docId={doc.id} body={body} />
       )}
 
-      {isIndexOnly && <DocumentEdits key={doc.id} doc={doc} held={held} />}
+      {(isIndexOnly || original) && <DocumentEdits key={doc.id} doc={doc} held={held} />}
 
       <div
         ref={atScroller}

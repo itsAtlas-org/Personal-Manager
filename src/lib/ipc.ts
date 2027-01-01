@@ -23,6 +23,7 @@ import type {
   DocumentCopyHere,
   DocumentVersions,
   EditAnswer,
+  FileBroughtIn,
   FileCopies,
   HealthCompany,
   HealthYes,
@@ -168,6 +169,8 @@ import type {
   CalendarAccount,
   Attendee,
   CalendarEvent,
+  CalendarFile,
+  Birthdays,
   CalendarOverlay,
   FocusLineOpened,
   FocusModPanel,
@@ -207,6 +210,9 @@ import type {
   ConnectedChange,
   ConnectedOpen,
   ConnectedWrite,
+  BeforeTurning,
+  JoinedText,
+  Turned,
   DocumentEditPolicy,
   DocumentLocation,
   DocumentWrite,
@@ -315,6 +321,7 @@ import type {
   DupesReport,
   EventGuests,
   CreatedEvent,
+  AddsUp,
   DueEventReminder,
   EventKept,
   EventProject,
@@ -331,6 +338,8 @@ import type {
   PersonRef,
   TimelineCursor,
   TimelinePage,
+  TouchEvery,
+  ReachOut,
   MergeChoices,
   MergeDone,
   PeopleExportDone,
@@ -417,6 +426,10 @@ import type {
   WebSearchState,
   WatchSorting,
   WatchedEntry,
+  TrackedList,
+  TrackedMapping,
+  TrackedPart,
+  TrackedTaken,
   Watching,
   EntriesInProject,
   EntriesWaiting,
@@ -1139,9 +1152,6 @@ export const updatePreference = (
   endsOn: string | null,
 ) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn });
 
-/** Mark an inferred preference as user-confirmed (the Teach-tab "✓ Confirm"). */
-export const confirmPreference = (id: number) => invoke<void>("confirm_preference", { id });
-
 /** Delete a preference. */
 export const deletePreference = (id: number) => invoke<void>("delete_preference", { id });
 
@@ -1305,6 +1315,28 @@ export const deleteDocumentVersion = (docId: number, id: string | null) =>
 /** Send the edit that waits now, with the person's answer to each place that was changed on both sides. */
 export const sendDocumentEdit = (docId: number, chosen: EditAnswer | null) =>
   invoke<DocumentVersions>("send_document_edit", { docId, chosen });
+
+// A Google Doc or a Word file in the cloud as a document of PM's own that stays in step with it.
+
+/** What the file has that a document of PM's can't hold. */
+export const lookBeforeTurning = (docId: number) =>
+  invoke<BeforeTurning>("look_before_turning", { docId });
+
+export const turnIntoDocument = (docId: number) => invoke<Turned>("turn_into_document", { docId });
+
+/** Don't turn this one when it is edited, although its account's files are. */
+export const leaveAsFile = (docId: number) => invoke<void>("leave_as_file", { docId });
+
+/** Somebody has the document in front of them: see whether its original was changed. What comes of it is a
+ *  `document-edit`. */
+export const followOriginal = (docId: number) => invoke<void>("follow_original", { docId });
+
+/** The document stays in PM and the original where it is, and neither follows the other any more. */
+export const endDocumentLink = (docId: number) => invoke<void>("end_document_link", { docId });
+
+/** `mine`, which was typed on `was`, with what came from the original since. Null: it has no original. */
+export const joinDocumentText = (docId: number, was: string, mine: string) =>
+  invoke<JoinedText | null>("join_document_text", { docId, was, mine });
 
 /** An edit was sent, or a version came or went: the document's number. */
 export const onDocumentEdit = (handler: (docId: number) => void): Promise<UnlistenFn> =>
@@ -1690,6 +1722,13 @@ export const listAllMilestones = () => invoke<Milestone[]>("list_all_milestones"
 /** What the Calendar draws for mods, a group each: the Pinboard's (its own rows, or the board PM still
  *  holds), then every other installed mod that puts dates on the Calendar. A paused mod has none.
  *  Read-only, and no mod runs for it. */
+/** Whose birthdays there are to draw, and which a calendar has already. */
+export const calendarBirthdays = () => invoke<Birthdays>("calendar_birthdays");
+
+/** A birthday on a calendar isn't `person`'s: PM doesn't ask that again. */
+export const notTheirBirthday = (eventId: string, person: number) =>
+  invoke<void>("not_their_birthday", { eventId, person });
+
 export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overlays");
 
 /** Fires in every window when {@link calendarOverlays} may answer differently: a mod published its
@@ -1925,6 +1964,17 @@ export const deletePeopleNow = (ids: number[]) => invoke<number>("delete_people_
 /** Star or unstar people. Resolves to how many changed. */
 export const starPeople = (ids: number[], starred: boolean) =>
   invoke<number>("star_people", { ids, starred });
+
+/** Who it is time to be in touch with, the longest overdue first. Worked out on each call. */
+export const peopleToReach = () => invoke<ReachOut[]>("people_to_reach");
+
+/** Say how often to be in touch with people; null takes it off. Resolves to how many changed. */
+export const keepInTouch = (ids: number[], every: TouchEvery | null) =>
+  invoke<number>("keep_in_touch", { ids, every });
+
+/** Not now: ask again about this person after `wait`. Resolves to that day, `YYYY-MM-DD`. */
+export const putOffReaching = (id: number, wait: TouchEvery) =>
+  invoke<string>("put_off_reaching", { id, wait });
 
 /** Every label, the one it is under, and how many people (outside Trash) are in it, by whole name. */
 export const listLabels = () => invoke<PersonLabel[]>("list_labels");
@@ -3074,6 +3124,13 @@ export const keepForNewEvent = (made: string, people: number[], days: number | n
 /** The reminders due today, soonest first. */
 export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
 
+/** What adds up today: reminders made of several facts, the most pressing first. */
+export const whatAddsUp = () => invoke<AddsUp[]>("what_adds_up");
+
+/** Put one of them away for today, or as it is (until it rests on something else), or bring it back. */
+export const putAwayWhatAddsUp = (key: string, going: "today" | "as_it_is" | "back") =>
+  invoke<void>("put_away_what_adds_up", { key, going });
+
 /** "Got it": quiet until the event's next time, if it has one. */
 export const dismissEventReminder = (eventId: string) =>
   invoke<void>("dismiss_event_reminder", { eventId });
@@ -3160,6 +3217,27 @@ export const createCalendarEvent = (
   asked: GuestNotice | null = null,
 ) =>
   invoke<CreatedEvent>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
+
+/** Ask for a calendar file (.ics) in PM's own file window, and read it. The backend holds what it read
+ *  and the answer's `token` names it; the page never hands an event back. Null when none was picked. */
+export const pickCalendarFile = () => invoke<CalendarFile | null>("pick_calendar_file");
+
+/** How many of the held file's events are in this calendar already, as far as PM's copy of it says. */
+export const calendarFileThere = (token: string, calendarId: string) =>
+  invoke<number>("calendar_file_there", { token, calendarId });
+
+/** Bring the held file's events into a calendar, one request for each. Called again it goes on where it
+ *  stopped; nothing is made twice, and nobody is invited. */
+export const bringInCalendarFile = (token: string, calendarId: string) =>
+  invoke<FileBroughtIn>("bring_in_calendar_file", { token, calendarId });
+
+/** Stop after the event it is at, or, with `close`, let the file go. */
+export const stopCalendarFile = (token: string, close: boolean) =>
+  invoke<void>("stop_calendar_file", { token, close });
+
+/** How many of the file's events are behind, while it is being brought in. */
+export const onCalendarFileProgress = (handler: (done: number) => void): Promise<UnlistenFn> =>
+  listen<number>("calendar://file-import", (e) => handler(e.payload));
 
 /** Delete a mirrored event after an Undo window held by the backend. It goes to Google when the
  *  window ends, only if Google still holds what the user saw (`seen`); `onCalendarDeleteSettled`
@@ -3710,6 +3788,9 @@ export const destroyMeetingPill = () => invoke<void>("destroy_meeting_pill");
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
 export const installOptionalOcr = () => invoke<void>("install_optional_ocr");
 
+/** Download the model that says what a photo shows; its progress is `onDescriberInstall`'s. */
+export const installPhotoDescriber = () => invoke<void>("install_photo_describer");
+
 /** Inventory the large on-device components (venv, OCR stack, search model). */
 export const listStorageComponents = () => invoke<StorageReport>("list_storage_components");
 
@@ -3721,7 +3802,7 @@ export const removeStorageComponent = (id: string) =>
  *  channel shape for the optional downloads (OCR, and the macOS Python fetch); the thin
  *  `on*Install` aliases below name each channel for their callers. */
 export const onInstallProgress = (
-  component: "python" | "ocr",
+  component: "python" | "ocr" | "describer",
   handler: (e: InstallProgressEvent) => void,
 ): Promise<UnlistenFn> =>
   listen<InstallProgressEvent>(`${component}://install`, (e) => handler(e.payload));
@@ -3729,6 +3810,11 @@ export const onInstallProgress = (
 /** Subscribe to the optional OCR download's progress (fires from whichever view triggered it). */
 export const onOcrInstall = (handler: (e: InstallProgressEvent) => void): Promise<UnlistenFn> =>
   onInstallProgress("ocr", handler);
+
+/** Subscribe to the download of the model that describes photos. */
+export const onDescriberInstall = (
+  handler: (e: InstallProgressEvent) => void,
+): Promise<UnlistenFn> => onInstallProgress("describer", handler);
 
 /** Subscribe to the macOS interpreter download's progress (fires during first-run setup when PM has
  *  to download Python because none was found on the machine). */
@@ -3959,6 +4045,9 @@ export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_tow
  *  person's own press. Resolves at once; `getMapData` says how far they are. */
 export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_lists");
 
+/** Whether some photos know where they were taken, and PM lacks the list that would name the town. */
+export const photosWantTowns = () => invoke<boolean>("photos_want_towns");
+
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
 
@@ -4021,13 +4110,6 @@ export const onStoredPref = (handler: (key: string, from: string) => void): Prom
     handler(e.payload.key, e.payload.from),
   );
 
-/** Mark a structured flag done (board card 9) — a deliberate user assertion that outranks detection,
- *  removing it from the rendered set. Optionally names the satisfying artifact by its
- *  `documents.source_id` so a happening-today on the same anchor can show "you're prepared, file's
- *  here". Returns the resolved flag. */
-export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
-  invoke<Flag>("resolve_flag", { flagId, artifactSourceId });
-
 /** Classify one line typed in the focus box (board card 9) and route it — mark a visible flag done,
  *  capture a durable preference, ask a flag-grounded question, or edit a project. One background
  *  classification call over the visible flags; the frontend acts on the returned route. */
@@ -4087,6 +4169,14 @@ export const changeFromFocus = (text: string, flag: number | null) =>
 /** The one the person meant, where a line fitted several. */
 export const pickFocusChange = (text: string, draft: AssistantDraft) =>
   invoke<FocusOrdered>("pick_focus_change", { text, draft });
+
+/** Ask about what else the router found in a line: something PM is to remember, or a reminder that is done. Works
+ *  with the assistant off too. */
+export const askAboutFocusLine = (
+  text: string,
+  draft: DraftPreference | null,
+  flag: number | null,
+) => invoke<FocusOrdered>("ask_about_focus_line", { text, draft, flag });
 
 /** Fires when a lookup has ended by itself, with an answer or without one. */
 export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>
@@ -4391,7 +4481,7 @@ export const setLocalPowerPolicy = (p: {
     consent: p.consent ?? null,
   });
 
-/** The person's other devices, a code that waits for one, and how they connect (Settings › Devices). */
+/** The person's other devices, a code that waits for one, and how they connect (the Dev tab). */
 export const linkedDevices = () => invoke<LinkedDevices>("linked_devices");
 /** Make a code for a phone to scan. It comes with {@link linkedDevices}. */
 export const linkedInvite = () => invoke<void>("linked_invite");
@@ -4855,8 +4945,9 @@ export const putPlanPointAway = (key: string, away: boolean) =>
 export const compareDayPlans = (entry: { provider: string; model: string }) =>
   invoke<ComparedPlan[]>("compare_day_plans", { entry });
 
-// What the assistant changes (#1445). The Focus box's two windows may call these; suggesting and saying yes
-// need the assistant on, the log and undo don't.
+// What the assistant changes (#1445). The Focus box's two windows may call these. Suggesting and saying yes need the
+// assistant on, except for what the person typed into the Focus box and for what PM may remember about them; the log
+// and undo don't.
 
 /** Whether one small change the person asked for is made at once, or PM asks every time. */
 export const setAssistantSmall = (atOnce: boolean) =>
@@ -4948,6 +5039,33 @@ export const entriesInProject = (project: string) =>
 /** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
+
+/** The tabs of a connected spreadsheet, read where it lives, with what PM takes their columns for (#1706). */
+export const trackedLook = (document: number) =>
+  invoke<TrackedPart[]>("tracked_look", { document });
+/** Track a tab's rows as milestones from now on, or change how it is tracked. */
+export const trackedSave = (
+  document: number,
+  part: string,
+  project: string,
+  mapping: TrackedMapping,
+) => invoke<TrackedTaken>("tracked_save", { document, part, project, mapping });
+/** The lists with milestones in a project. */
+export const trackedIn = (project: string) => invoke<TrackedList[]>("tracked_in", { project });
+/** Which of these documents look like a list to track, and aren't tracked. Nothing is fetched. */
+export const trackedOffers = (documents: number[]) =>
+  invoke<number[]>("tracked_offers", { documents });
+/** Read one list again now. */
+export const trackedRead = (list: number) => invoke<void>("tracked_read", { list });
+/** Stop tracking a list; its milestones stay as the person's own, or go. */
+export const trackedStop = (list: number, keep: boolean) =>
+  invoke<void>("tracked_stop", { list, keep });
+/** The answer about rows that aren't in the list any more: keep their milestones, or remove them. */
+export const trackedSettle = (list: number, keep: boolean) =>
+  invoke<void>("tracked_settle", { list, keep });
+/** Fires after a list was read, chosen or let go of. */
+export const onTrackedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("tracked://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

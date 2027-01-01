@@ -16,6 +16,7 @@ macro_rules! eprintln {
     }};
 }
 
+mod adds_up;
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
 mod anthropic_direct;
@@ -45,6 +46,7 @@ mod calendar_editing;
 mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
+mod calendar_labels;
 mod calendar_recur;
 mod calendar_repeats;
 mod calendar_write;
@@ -103,6 +105,8 @@ mod file_copies;
 // How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
 // again when the person chooses otherwise.
 mod file_reading;
+// One look through the person's files for an answer: search, read the connected ones, rerank, choose.
+mod file_search;
 mod filing_answers;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
@@ -139,6 +143,7 @@ mod mail;
 // listing the calendar mirror is written from.
 mod calendar_icloud;
 mod ics;
+mod identity;
 mod index_only;
 mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
@@ -247,6 +252,7 @@ mod preferences;
 mod project_activity;
 mod projects;
 mod python_fetch;
+mod readers;
 mod region;
 mod region_format;
 mod registry;
@@ -263,6 +269,10 @@ mod review;
 // `route/edit.rs`) every way a list is written.
 mod route;
 mod secret;
+// The test bench for search (#1708): PM's own search with its real models over made-up files, by hand
+// with `just search-bench` (test-only).
+#[cfg(test)]
+mod search_bench;
 mod secrets;
 mod settings;
 mod shared_http;
@@ -294,6 +304,7 @@ mod spreadsheets;
 mod tags;
 mod task_people;
 mod tasks;
+mod tracked;
 mod tray;
 mod unsaved;
 mod update_delivery;
@@ -812,6 +823,8 @@ pub struct AppState {
     pub app_unlocked: AtomicBool,
     /// When that ends again while PM runs.
     pub autolock: autolock::AutoLock,
+    /// When the person last showed that it's them (`identity::confirm`).
+    pub identity: identity::Identity,
     /// This process's random id, written into the vault lockfile so a shared vault's
     /// other instance can tell our heartbeat from its own (see `lock_session`).
     pub instance_id: String,
@@ -1264,6 +1277,7 @@ impl AppState {
             sidecar,
             app_unlocked: AtomicBool::new(false),
             autolock: autolock::AutoLock::default(),
+            identity: identity::Identity::default(),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
             reading_again: Default::default(),
@@ -2637,6 +2651,8 @@ pub fn run() {
             // Stagger them: the index sweep runs first, the other three at +30 / +60 / +90s after unlock.
             chat_index::spawn_launch_sweep(handle.clone());
             chat_index::spawn_idle_indexer(handle.clone());
+            // Photos that were here before PM's list of the world's towns get the name of their town.
+            ingest::photo_towns::spawn(handle.clone());
 
             // Keep each long chat's rolling summary (board card 7C) caught up in the background: a launch
             // pass folds any backlog that grew while the app was closed, then an idle backstop reconciles
@@ -2978,7 +2994,6 @@ pub fn run() {
             commands::list_preferences,
             commands::add_preference,
             commands::update_preference,
-            commands::confirm_preference,
             commands::delete_preference,
             commands::parse_preference_statement,
             commands::import_ai_memory,
@@ -3082,6 +3097,9 @@ pub fn run() {
             commands::restore_people,
             commands::delete_people_now,
             commands::star_people,
+            commands::people_to_reach,
+            commands::keep_in_touch,
+            commands::put_off_reaching,
             commands::people_me_prompt,
             commands::choose_people_me,
             commands::dismiss_people_me_prompt,
@@ -3142,6 +3160,10 @@ pub fn run() {
             commands::remind_of_event,
             commands::keep_for_new_event,
             commands::due_event_reminders,
+            commands::what_adds_up,
+            commands::put_away_what_adds_up,
+            commands::calendar_birthdays,
+            commands::not_their_birthday,
             commands::expected_guests,
             commands::people_at_meeting,
             commands::dismiss_event_reminder,
@@ -3312,6 +3334,10 @@ pub fn run() {
             commands::turn_on_mod_calendar_sync,
             commands::run_mod_calendar_sync,
             commands::turn_off_mod_calendar_sync,
+            commands::pick_calendar_file,
+            commands::calendar_file_there,
+            commands::bring_in_calendar_file,
+            commands::stop_calendar_file,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]
@@ -3392,6 +3418,7 @@ pub fn run() {
             commands::promote_index_only,
             photos::optional_ocr_status,
             photos::install_optional_ocr,
+            photos::install_photo_describer,
             components::list_storage_components,
             components::remove_storage_component,
             commands::open_source,
@@ -3416,6 +3443,12 @@ pub fn run() {
             commands::keep_document_version,
             commands::delete_document_version,
             commands::send_document_edit,
+            commands::look_before_turning,
+            commands::turn_into_document,
+            commands::leave_as_file,
+            commands::follow_original,
+            commands::end_document_link,
+            commands::join_document_text,
             commands::file_copies,
             commands::set_file_copies,
             commands::delete_file_copies,
@@ -3453,6 +3486,7 @@ pub fn run() {
             commands::delete_map_area,
             commands::set_map_town_level,
             commands::download_place_lists,
+            commands::photos_want_towns,
             commands::stop_place_lists,
             commands::delete_place_lists,
             commands::show_in_main_window,
@@ -3460,7 +3494,6 @@ pub fn run() {
             commands::get_daily_briefing,
             commands::refresh_daily_briefing,
             commands::sync_daily_briefing,
-            commands::resolve_flag,
             commands::route_focus_input,
             commands::cost_summary,
             commands::refresh_pricing,
@@ -3646,6 +3679,13 @@ pub fn run() {
             commands::choose_work_log,
             commands::read_work_log,
             commands::stop_work_log,
+            commands::tracked_look,
+            commands::tracked_save,
+            commands::tracked_in,
+            commands::tracked_offers,
+            commands::tracked_read,
+            commands::tracked_stop,
+            commands::tracked_settle,
             commands::watch_list,
             commands::watch_document,
             commands::watch_folder,
@@ -3675,6 +3715,7 @@ pub fn run() {
             commands::retry_lookup,
             commands::words_to_look_up,
             commands::change_from_focus,
+            commands::ask_about_focus_line,
             commands::pick_focus_change,
             commands::assistant_waiting,
             commands::assistant_log,

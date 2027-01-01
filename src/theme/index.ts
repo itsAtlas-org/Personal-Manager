@@ -82,6 +82,7 @@ export {
   sourceShapeIndex,
   milestoneColor,
   pinboardColor,
+  birthdayColor,
   taskColor,
   modColors,
 } from "./sourcePalette";

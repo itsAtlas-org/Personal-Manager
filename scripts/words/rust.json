@@ -613,7 +613,11 @@
       "the model returned an empty reply",
       "the model's reply was cut off before it finished"
     ],
-    "people/import.rs": ["some details (over the limit)", "where you met"],
+    "people/import.rs": [
+      "how often to be in touch",
+      "some details (over the limit)",
+      "where you met"
+    ],
     "people/labels.rs": ["label name"],
     "people/merge.rs": ["place and date you met"],
     "people/mod.rs": [

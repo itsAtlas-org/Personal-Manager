@@ -119,6 +119,7 @@ pub(crate) async fn mine(
     engine: &impl Engine,
 ) -> Result<Answer<Version>> {
     match (&edit.base, &edit.change) {
+        (Raw::Page(page), Change::Page { now, .. }) => Ok(Ok(Version::Page(with_edit(page, now)))),
         (Raw::File(bytes), change) => {
             let bytes = changed_file(
                 Some(edit.kind),
@@ -166,7 +167,7 @@ fn no_sense() -> Error {
 fn version_of(opened: &Opened) -> Version {
     match (&opened.raw, &opened.page) {
         (Raw::File(bytes), _) => Version::File(bytes.clone()),
-        (Raw::Doc(_), page) => Version::Page(page.clone().unwrap_or_default()),
+        (Raw::Doc(_) | Raw::Page(_), page) => Version::Page(page.clone().unwrap_or_default()),
     }
 }
 

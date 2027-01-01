@@ -36,13 +36,18 @@ const WEB_ROOT = "src";
 const COMMANDS_RS = "src-tauri/src/commands/connected_edit.rs";
 /** The edits that are kept here first and sent, by PM itself too. */
 const KEPT_RS = "src-tauri/src/commands/kept_edits.rs";
-const COMMAND_FILES = [COMMANDS_RS, KEPT_RS];
+/** The documents of PM's own that stay in step with a file in the cloud. */
+const LINKED_RS = "src-tauri/src/commands/linked_documents.rs";
+const COMMAND_FILES = [COMMANDS_RS, KEPT_RS, LINKED_RS];
 const CORE_DIR = "src-tauri/src/connected_edit/";
 const LIB_RS = "src-tauri/src/lib.rs";
 const MODS_DIR = "src-tauri/src/mods/";
 const IPC_TS = "src/lib/ipc.ts";
 const EDITOR = "src/lib/docEditor/";
 const IN_READER = "src/components/docView/DocumentEdits.tsx";
+const READER = "src/components/DocumentReader.tsx";
+/** Where a document's text is saved over. For one that has an original, the original follows. */
+const SAVES_RS = "src-tauri/src/ingest/edit.rs";
 
 /** The commands, as Rust and as ipc.ts name them, who may call the wrapper, and which file defines them if
  *  it isn't COMMANDS_RS. */
@@ -59,6 +64,12 @@ export const COMMANDS = [
   ["keep_document_version", "keepDocumentVersion", [IN_READER], KEPT_RS],
   ["delete_document_version", "deleteDocumentVersion", [IN_READER], KEPT_RS],
   ["send_document_edit", "sendDocumentEdit", [IN_READER], KEPT_RS],
+  ["look_before_turning", "lookBeforeTurning", [`${EDITOR}shown.ts`], LINKED_RS],
+  ["turn_into_document", "turnIntoDocument", [`${EDITOR}shown.ts`], LINKED_RS],
+  ["leave_as_file", "leaveAsFile", [`${EDITOR}shown.ts`], LINKED_RS],
+  ["follow_original", "followOriginal", [`${EDITOR}shown.ts`, READER], LINKED_RS],
+  ["end_document_link", "endDocumentLink", [IN_READER], LINKED_RS],
+  ["join_document_text", "joinDocumentText", [`${EDITOR}session.ts`], LINKED_RS],
 ];
 
 /** What lib.rs starts: it sends what the person saved and PM kept. */
@@ -74,8 +85,10 @@ export const GUARDED = [
     may: {
       [LIB_RS]: /\bmod connected_edit;/g,
       "src-tauri/src/commands/mod.rs": /\b(mod|use) connected_edit\b/g,
-      // The policy the reader shows, and nothing that writes.
-      "src-tauri/src/ingest/edit.rs": /\bconnected_edit::(look|Elsewhere)\b/g,
+      // The policy the reader shows, and whether a save goes on to an original. Nothing that writes.
+      [SAVES_RS]: /\bconnected_edit::(look|Elsewhere|linked::is_linked)\b/g,
+      // A document that goes takes its link with it.
+      "src-tauri/src/ingest.rs": /\bconnected_edit::linked::forget\b/g,
       // A disconnected account takes the person's yes with it.
       "src-tauri/src/drive.rs": /\bconnected_edit::set_allowed\(conn, [^;]*, false\)/g,
       "src-tauri/src/onedrive.rs": /\bconnected_edit::set_allowed\(conn, [^;]*, false\)/g,
@@ -113,6 +126,34 @@ export const GUARDED = [
     re: /\bONEDRIVE_EDIT_SCOPE\b|\bONEDRIVE_WRITE_PERMISSION\b/,
     what: "the permission to change files in OneDrive",
     home: "src-tauri/src/microsoft.rs",
+  },
+  {
+    re: /\blinked_documents\b/,
+    what: "what brings a document's text to its original",
+    home: KEPT_RS,
+    may: {
+      "src-tauri/src/commands/mod.rs": /\b(mod|use) linked_documents\b/g,
+      // A save in the editor.
+      "src-tauri/src/commands/archivist.rs": /\blinked_documents::written\b/g,
+    },
+  },
+  {
+    re: /\bsave_document_text\b/,
+    what: "the save over a document's text, which goes on to its original if it has one",
+    home: SAVES_RS,
+    may: {
+      // The editor's own command.
+      "src-tauri/src/commands/archivist.rs": /\bsave_document_text\b/g,
+      [LIB_RS]: /\bcommands::save_document_text\b/g,
+      // An import that brings a conversation up to date: PM's own file, which has no original.
+      "src-tauri/src/commands/chat_documents.rs": /\bsave_document_text\b/g,
+      "src-tauri/src/ingest/edit/tests.rs": /\bsave_document_text\b/g,
+    },
+  },
+  {
+    re: /\b(save_from_original|document_of_file)\b/,
+    what: "the save of what came from a document's original",
+    home: "src-tauri/src/ingest/edit/turned.rs",
   },
   {
     re: /"edit_(open|save|check)"/,

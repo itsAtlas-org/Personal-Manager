@@ -950,6 +950,7 @@ fn listing(spaced: &str) -> Option<Listing> {
         "haven t spoken",
         "lost touch",
         "in touch",
+        "reach out to",
         "catch up with",
         "seen lately",
         "seen recently",
@@ -964,6 +965,7 @@ fn listing(spaced: &str) -> Option<Listing> {
             "haven t spoken",
             "lost touch",
             "in touch",
+            "reach out to",
             "catch up with",
         ];
         return Some(Listing::LastSeen {

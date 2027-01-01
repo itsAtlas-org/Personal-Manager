@@ -149,15 +149,19 @@ release remain the open post-v1 work.
     person's, gated by `just document-write-fence`. An edit of a Drive document is kept here first, and
     joined with what was changed there: I-55), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
-    Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
+    Rank Fusion → grounding prompt + citations), `file_search.rs` (one look through the files for an answer,
+    from its words to its passages; Chat, the Focus box and the test bench ask through it), `connector_text.rs` (for an answer, the matching
     passages of the best few connected files, from the text PM keeps or read at their source),
     `kept_text.rs` (what PM keeps of a connected file: nothing, its words, its text; the person chooses,
-    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, rows of sheets; reading again),
+    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, photos, rows of sheets; reading again), `readers.rs` (who made
+    a document's text, kept with it: raise a reader's number when it makes better text, and PM reads the connected files it
+    took part in again),
     `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `file_copies/` (encrypted copies of
     cloud files on this computer, so that they open offline: INVARIANTS.md I-53), `photos.rs` /
-    `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +
+    `spreadsheets.rs` (dedicated processors), `ingest/photo_towns.rs` (photos that were here before the list of
+    towns get the name of theirs), `review.rs` (sorting-review proposal +
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
@@ -201,8 +205,9 @@ release remain the open post-v1 work.
     change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a page of Settings, `src/components/assistant/AssistantSettings.tsx`: the switches with the notice of where
-    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
-    small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
+    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `ChangePrompt` there is the
+    one way PM asks before it changes what it stores (I-58), wherever it asks; don't build a second.
+    What PM may remember about the person goes the same way (`assistant/memories.rs`). Anything new to see or choose about the assistant
     goes there; it is talked to in the Focus box.
     A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
     own things are answered under the box, the world or an unclear one asks first) and answered by
@@ -236,7 +241,8 @@ release remain the open post-v1 work.
     editor. Written again with `PM_WRITE_FIXTURES=1 cargo test notion`.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
-    `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
+    `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer, `in_touch.rs` for
+    how often the user wants to be in touch and who it is time for, worked out on each look) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
     people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
@@ -322,6 +328,8 @@ release remain the open post-v1 work.
     join the pool. Mail and events join in `assistant/for_chat.rs`. INVARIANTS.md I-52),
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
+    `calendar_labels.rs` (Google's event labels: each calendar's list, read only once an event carries one, and
+    shown before the event's own colour; PM never changes one);
     `calendar_recur/` (repeat rules, pure: read, described, cut for a split; the read and write
     paths share it, and it never lets the `rrule` crate parse or print a rule);
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
@@ -334,6 +342,9 @@ release remain the open post-v1 work.
     `task_people.rs` (who a task is for, or about: the user's own links, by id, beside the task and never in
     `tasks::Task`, so neither the mods' API nor a connected app's `tasks` tool can carry one (I-40);
     `people/on_tasks.rs` joins the names on for the user's own screens and PM's assistant, `commands/task_people.rs` is the commands);
+    `adds_up.rs` (the reminders on Focus that put facts together, such as a mail without an answer and the deadline
+    that waits for it: plain rules, no model, pure; `commands/adds_up.rs` reads the facts out of tasks, calendar,
+    People and mail, `AddsUp.tsx` words them, and nobody but the person gets one (I-40, I-47));
     `people/expected.rs` (who a new meeting would have, for the guest field and Google Meet: worked out from
     the year's calendars and People, no model; it only offers, and invites nobody);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
@@ -366,7 +377,9 @@ release remain the open post-v1 work.
     person wrote), `cost.rs`, `applock.rs` (on Linux through polkit, `applock/linux.rs`, whose
     questions are in `src-tauri/linux/org.itsatlas.pm.policy`, and on a Mac `applock/macos.rs`),
     `autolock.rs` (PM locking itself while it runs: one `lock()` for the time without input, the
-    computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`) / `lock_session.rs`, `components.rs` (the Storage
+    computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`), `identity.rs` ("is it you?" while PM is open: a command that takes data
+    out, lets another app or person in, or loosens the lock calls `identity::confirm` first, and its test
+    lists them) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
     `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
@@ -441,7 +454,8 @@ release remain the open post-v1 work.
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way, and `api/trip_calls.rs` the days and towns of their trips from Travel
     (`trips.share`) to Health (`trips.read`). An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
-    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each). "Show on map" on a record in People is
+    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each), which also says which town a position is in (`geo.rs::towns_at`, for photos).
+    "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
     The other read is `people.relations`, for the map of who knows whom (`mods/atlas.people-map/`):
     `api/relation_calls.rs` over `people/relations_for_mods.rs`. `health.read` is `api/health_calls.rs`, the one
@@ -498,6 +512,8 @@ release remain the open post-v1 work.
     line itself; `focus/strip.rs` picks the line a day of a mod whose panel has the shape `strip` (the
     quotes in `mods/atlas.quotes/` are the first), which is on top of Focus (`FocusStrip.tsx`,
     `commands/focus_line.rs`) when PM has no pick of its own;
+    `things.rs` is what every mod that declares `assistant.things` handed to PM's assistant, and what the
+    person said yes to that the mod has yet to make (I-46);
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never
@@ -516,7 +532,12 @@ release remain the open post-v1 work.
   `embed` / `count_tokens` / `rerank` (fastembed ONNX, model-parameterised — English
   `bge-small-en-v1.5` 384-d by default, multilingual e5-large 1024-d), `analyze_image`
   (OCR) and `analyze_spreadsheet`. Photo OCR is an optional component with its own lock
-  (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
+  (`sidecar.rs` `OptionalComponent`), installed on demand. `pm_ocr.py` reads the text in a picture
+  with PaddleOCR's models, out of rapidocr's package: that package's own code never runs, as it needs
+  OpenCV (#1730). `test_pm_ocr.py` measures it on `sidecar/pictures/`. `pm_page.py` puts what it read on a scanned page in order, columns and tables, by
+  where the lines stand (#1703). `pm_describe.py` (`describe_image`) says what a
+  photo shows with Florence-2, 280 MB and only where somebody asked for it: off at first, and a photo never
+  leaves the computer for it (#1704). The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
   `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader
@@ -527,7 +548,8 @@ release remain the open post-v1 work.
   `sidecar/pm_edit.py` (the shape an edit has and what it may change), `pm_edit_word.py` (a Word file:
   only the paragraphs that differ are written, every other part of the package stays byte for byte) and
   `pm_edit_google.py` (a Google Doc: the `batchUpdate` requests for the difference) are the document
-  editor's way back into a file. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
+  editor's way back into a file. `pm_edit_holds.py` counts what a file has that a document of PM's own
+  can't hold, and finds its pictures, before one is turned into the other. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
   into the editor's page and back, with a number on every block that says which one of the file's it is.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
@@ -807,6 +829,11 @@ folder on purpose. Release builds ignore both and are unaffected.
 
 The DB layer has a self-contained test (`src-tauri/src/db/mod.rs`) that proves
 encryption + vectors + keyword search without a keychain or GUI — keep it green.
+
+A change to what the search finds (a model, a limit, how many passages) is measured first:
+`just search-bench` runs PM's own search with its real models over made-up files in four languages and
+prints how often the right passage is found, beside an earlier run with `--against`. By hand, never in CI.
+How to use it and read it: [tests/search-bench/README.md](tests/search-bench/README.md).
 
 ## Working in a cloud session
 

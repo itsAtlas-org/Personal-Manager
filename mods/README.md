@@ -70,7 +70,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `assistant.things` (things PM's assistant may suggest to move or to pause, `{ "label" }`, [below](#letting-the-assistant-change-your-things)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). PM's assistant may read what is in them, and may use a model in the cloud: begin a key with `private-` to keep it from that. |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -121,11 +121,12 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
-`calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
+`calendar.overlay`, `focus.panel`, `assistant.things`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
 A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
 one that asks for `health.read` may ask for `trips.read` too.
 A mod that asks for `people.pick` may ask for `storage`, `ui.tab`, `calendar.read`, `ai` and `documents.words` beside it, and have
-`focus.panel` as well as those two.
+`focus.panel` and `assistant.things` as well as those two. What such a mod lists for the assistant may reach a model in
+the cloud, so it must not say who somebody is.
 They hold for later versions as well: an update of a mod that has had one of the four may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
@@ -215,7 +216,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.22.
+This PM serves mod API 1.23.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -270,6 +271,9 @@ This PM serves mod API 1.22.
   Pinboard, the one mod whose board is kept the same on both.
 - **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
   `trips.read`, [below](#the-persons-trips)).
+- **1.23** added your mod's things for PM's assistant (`assistant.things` in the manifest, `assistant.things.set` and
+  `assistant.asked`, [below](#letting-the-assistant-change-your-things)), for any mod. An older PM refuses a manifest
+  that names `assistant.things`, so such a mod says `"min": "1.23"`.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -351,6 +355,33 @@ a frame as wide as the panel, with a Close button of PM's.
 - Nothing of your mod runs on Focus before that press. The lines are drawn by PM as ever.
 - Save as you go. Close waits for you as leaving your tab does, but leaving Focus doesn't.
 - Send your lines again when what was done there changes them.
+
+### Letting the assistant change your things
+
+A mod whose manifest declares `assistant.things` can tell PM's assistant what it holds, so that "move the biology test to
+Friday" or "pause the capital of Peru", typed on Focus, works for it too. List everything with
+`assistant.things.set({ things: [{ id, title, on, next, fixed, paused }] })`. It needs the `storage` permission. What you
+send is the whole list, in place of the one before, and PM refuses it whole when one thing breaks a rule:
+
+- at most 500 things, each with an `id` of your own (one plain line of at most 200 characters, used once);
+- `title`, one plain line of at most 200 characters, in the words the person knows it by;
+- `on`, a day of its own, or `next`, the day it comes up next, as `YYYY-MM-DD`. At most one of them, or none;
+- `fixed: true` if that day can't be changed from here, such as one that comes from a calendar;
+- `paused`, `true` or `false`, if it can be paused. Without it, it can't.
+
+What happens then:
+
+- **The assistant suggests, the person decides.** PM shows the old day and the new one and asks, every time. Nothing
+  reaches your mod before the yes. PM never writes to your data.
+- **The answer holds what the person said yes to:** `{ orders: [{ id, on, next, paused }] }`, each with only what is to
+  change. Make it in your data, then list your things again. That list is how PM knows it is done, so the day must be
+  exactly the one you were asked for. An order comes back in every answer until then, so making it twice must do no harm.
+- **`assistant.asked`** tells your open page that there is an order: list your things again. A page that isn't open finds
+  it when it starts, so send the list at the start and after every change.
+- **Your mod has the last word.** If you list another day than the one PM knew, or the thing is gone, PM drops the order
+  and tells the person that it was changed in your mod meanwhile.
+- **Your titles can go to a model in the cloud,** if the person uses one for the assistant. Leave out what must not.
+- **A pause hides them** from the assistant, and an uninstall deletes them.
 
 #### One line a day instead
 
@@ -468,6 +499,8 @@ lasting on them yet:
 | `map.layers` | `map.layers` | What the person's other mods left for the map. |
 | `map.layersDone` | `map.layers` | Say that your page shows neither that nor anybody any more, so that PM may stream streets to it again. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
+| `assistant.things.set` | `storage` | Tell PM's assistant what you hold, and get what the person said yes to ([above](#letting-the-assistant-change-your-things)). |
+| `assistant.asked` (event) | none | The person said yes to a change of one of your things; list them again. |
 | `ui.where` | `storage` | Whether your page stands in its tab or in its panel on Focus ([above](#your-page-inside-the-panel)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |

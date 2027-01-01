@@ -168,6 +168,7 @@ async function showRecord(known: ContactsState = contacts) {
             onLog={() => {}}
             onEdit={() => {}}
             onDelete={() => {}}
+            onKeepInTouch={() => {}}
           />
         )}
       />

@@ -378,7 +378,7 @@ pub const LEAST_TOKENS: i64 = 500;
 
 /// Look up what `ask` is about.
 pub fn look_up(conn: &Connection, ask: &Ask<'_>) -> Result<Found> {
-    let reading = Reading::new(&gather::Ask {
+    let mut reading = Reading::new(&gather::Ask {
         // The whole of each section, met milestones too, with nothing marked as new.
         mode: Mode::Everything,
         now: ask.now,
@@ -387,6 +387,7 @@ pub fn look_up(conn: &Connection, ask: &Ask<'_>) -> Result<Found> {
         contacts: ask.access.allows(Area::People),
         room: Room::of(EVERYTHING_TOKENS),
     });
+    reading.by_mail = ask.access.allows(Area::Mail) && ask.scope.is_none();
     let (question, leans) = ask.question(reading.date);
     let mut overviews = projects::list_overviews(conn, &reading.today)?;
     overviews.retain(|p| match ask.scope {
@@ -1276,6 +1277,7 @@ impl Picker<'_> {
                     }),
                 project: project.as_deref(),
                 projects: &mine,
+                last_mail: &|who| self.reading.last_mail(self.conn, who),
                 tasks,
             },
         )?;

@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::fold::{clean_multiline, clean_text, fold_key};
+use super::in_touch::Every;
 use super::{
     compose_display_name, partial_date, DetailDraft, LeapDay, NameParts, Person, PersonDraft,
     DETAILS_MAX, DETAIL_KINDS, LABELS_PER_PERSON_MAX, NOTES_MAX, PARTS_MAX_BYTES, VALUE_MAX,
@@ -70,6 +71,10 @@ pub struct Card {
     pub met_where: String,
     #[serde(default)]
     pub met_on: Option<String>,
+    /// How often the user wants to be in touch with them. PM's own fact, like [`Card::leap_day`]: only
+    /// PM's own file carries it (`X-PM-KEEP-IN-TOUCH`), and [`super::in_touch::keep_in`] stores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_in_touch: Option<Every>,
     #[serde(default)]
     pub notes: String,
     #[serde(default)]
@@ -106,6 +111,7 @@ impl Card {
             leap_day: p.leap_day,
             met_where: p.met_where.clone(),
             met_on: p.met_on.clone(),
+            keep_in_touch: p.in_touch.as_ref().map(|t| t.every),
             notes: p.notes.clone(),
             details: p
                 .details

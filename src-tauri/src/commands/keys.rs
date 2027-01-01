@@ -172,33 +172,11 @@ mod tests {
 #[tauri::command]
 pub async fn unlock_app(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Result<bool> {
     state.autolock.settled().await;
-    let raw_handle = {
-        #[cfg(target_os = "windows")]
-        {
-            window
-                .hwnd()
-                .map_err(|e| Error::Other(format!("no window handle for verification: {e}")))?
-                .0 as isize
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            // Unused off Windows, but keep the binding so the
-            // worker closure is identical across platforms.
-            let _ = &window;
-            0isize
-        }
-    };
-    // Deliberately NOT `blocking::spawn_blocking_result`: this one says "verification task FAILED",
-    // not "panicked", and that string reaches the user on the app-unlock path. Converting would be a
-    // wording change dressed as a cleanup.
-    let verified = tauri::async_runtime::spawn_blocking(move || {
-        applock::verify(raw_handle, applock::Reason::Unlock)
-    })
-    .await
-    .map_err(|e| Error::Other(format!("verification task failed: {e}")))?;
+    let verified = applock::ask(&window, applock::Reason::Unlock).await;
     state.autolock.was_asked(verified.is_ok());
     let verified = verified?;
     if verified {
+        state.identity.shown();
         crate::autolock::opened(tauri::Manager::app_handle(&window));
     }
     Ok(verified)

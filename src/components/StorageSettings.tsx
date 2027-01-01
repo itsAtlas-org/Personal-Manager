@@ -82,6 +82,15 @@ function confirmCopy(c: StorageComponent): { title: string; body: string; danger
       ),
     };
   }
+  if (c.id === "describer") {
+    return {
+      title: say("Remove the model that describes photos?"),
+      danger: true,
+      body: say(
+        "PM won't describe new photos until you download it again, in Settings → Search. The descriptions it has already written stay.",
+      ),
+    };
+  }
   if (c.id === "voice") {
     return {
       title: say("Remove the speech engine and models?"),

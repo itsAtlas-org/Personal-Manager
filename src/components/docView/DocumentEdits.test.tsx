@@ -6,11 +6,18 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Document, DocumentVersions, EarlierVersion, EditClash } from "../../lib/types";
+import type {
+  Document,
+  DocumentVersions,
+  EarlierVersion,
+  EditClash,
+  LinkedTo,
+} from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   deleteDocumentVersion: vi.fn(),
   documentVersions: vi.fn(),
+  endDocumentLink: vi.fn(),
   keepDocumentVersion: vi.fn(),
   onDocumentEdit: vi.fn(),
   sendDocumentEdit: vi.fn(),
@@ -65,6 +72,41 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+describe("a document that stays in step with one in Google Drive", () => {
+  const linked = (over: Partial<LinkedTo> = {}): DocumentVersions => ({
+    ...NOTHING,
+    linked: {
+      kind: "google_doc",
+      looked_at: "2027-01-01T10:00:00Z",
+      why: null,
+      only_here: { pictures: 0, lines: 0 },
+      ...over,
+    },
+  });
+
+  it("says with which, and what only PM has", async () => {
+    const page = await show(linked({ only_here: { pictures: 2, lines: 0 } }));
+    expect(page.textContent).toContain("Stays in step with the Google Doc in Google Drive.");
+    expect(page.textContent).toContain("Only in PM: 2 pictures.");
+  });
+
+  it("says why PM can't reach it", async () => {
+    const page = await show(linked({ why: "gone" }));
+    expect(page.textContent).toContain("isn’t there any more");
+    expect(page.textContent).not.toContain("Stays in step");
+  });
+
+  it("is ended only after a question", async () => {
+    await show(linked());
+    await press("End the link…");
+    expect(ipc.endDocumentLink).not.toHaveBeenCalled();
+    ipc.documentVersions.mockResolvedValue(NOTHING);
+    await press("End the link", screen.getByRole("dialog"));
+    expect(ipc.endDocumentLink).toHaveBeenCalledWith(7);
+    expect(screen.queryByText(/Stays in step/)).toBeNull();
+  });
 });
 
 describe("an edit that isn't in Google Drive yet", () => {

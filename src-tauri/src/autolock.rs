@@ -28,6 +28,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::mods::refresh;
 use crate::mods::suspend::SUSPEND_DEADLINE;
 use crate::{db, settings, tray, AppState};
@@ -83,6 +84,15 @@ impl Rules {
         })
     }
 
+    /// Whether PM would stay open where it locks itself now.
+    fn looser_than(self, now: Self) -> bool {
+        let minutes = |rules: Self| match rules.after_minutes {
+            0 => u32::MAX,
+            some => some,
+        };
+        minutes(self) > minutes(now) || (now.with_computer && !self.with_computer)
+    }
+
     fn write(self, conn: &Connection) -> Result<()> {
         db::set_setting(conn, AFTER_KEY, &self.after_minutes.to_string())?;
         db::set_bool(conn, WITH_COMPUTER_KEY, self.with_computer)
@@ -133,7 +143,7 @@ impl AutoLock {
 
 /// How long the computer has been on, asleep or not.
 #[cfg(unix)]
-fn since_boot() -> Duration {
+pub fn since_boot() -> Duration {
     // `Instant` stands still during a sleep on both.
     #[cfg(target_os = "linux")]
     const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
@@ -153,7 +163,7 @@ fn since_boot() -> Duration {
 
 /// Since PM first asked. Windows' clock goes on during a sleep.
 #[cfg(windows)]
-fn since_boot() -> Duration {
+pub fn since_boot() -> Duration {
     static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     FIRST.get_or_init(std::time::Instant::now).elapsed()
 }
@@ -278,6 +288,7 @@ pub async fn lock(app: &AppHandle) -> bool {
         .await;
     }
     state.app_unlocked.store(false, Ordering::SeqCst);
+    state.identity.forget();
     state.autolock.nobody_to_ask.store(false, Ordering::SeqCst);
     if let Some(runtime) = app.try_state::<crate::mods::runtime::ModRuntime>() {
         // No call of a mod's that is under way goes on.
@@ -314,24 +325,30 @@ pub fn app_lock_input(state: State<'_, AppState>) {
     state.autolock.input();
 }
 
-/// When PM locks itself. Refused while it is locked, as the lock's switch is.
-#[tauri::command(async)]
-pub fn set_app_lock_rules(
+/// When PM locks itself. Refused while it is locked, as the lock's switch is, and less than before needs the
+/// person.
+#[tauri::command]
+pub async fn set_app_lock_rules(
+    app: AppHandle,
     state: State<'_, AppState>,
     after_minutes: u32,
     with_computer: bool,
 ) -> Result<()> {
-    settings::refuse_while_locked(&state)?;
     if !AFTER.contains(&after_minutes) {
         return Err(Error::Other(
             "PM can't lock itself after that long. Choose one of the times in the list.".into(),
         ));
     }
-    Rules {
+    let wanted = Rules {
         after_minutes,
         with_computer,
+    };
+    let now = Rules::read(&*state.conn()?)?;
+    if wanted.looser_than(now) {
+        identity::confirm(&app, What::LoosenLock).await?;
     }
-    .write(&*state.conn()?)?;
+    settings::refuse_while_locked(&state)?;
+    wanted.write(&*state.conn()?)?;
     state.autolock.look_again();
     Ok(())
 }
@@ -379,6 +396,20 @@ mod tests {
         // What PM never offered counts as not chosen, or a typo in the store could mean "never".
         db::set_setting(&conn, AFTER_KEY, "7").unwrap();
         assert_eq!(Rules::read(&conn).unwrap().after_minutes, 15);
+    }
+
+    #[test]
+    fn a_longer_time_and_leaving_out_the_computer_are_looser() {
+        assert!(rules(10).looser_than(rules(5)));
+        assert!(rules(0).looser_than(rules(120)), "never");
+        assert!(!rules(5).looser_than(rules(0)));
+        assert!(!rules(5).looser_than(rules(5)));
+        let alone = Rules {
+            after_minutes: 5,
+            with_computer: false,
+        };
+        assert!(alone.looser_than(rules(5)));
+        assert!(!rules(5).looser_than(alone));
     }
 
     #[test]

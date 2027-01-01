@@ -11,10 +11,12 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
+use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::identity::What;
 use crate::llm_gateway::{CloudProvider, Role};
 use crate::location::opt_in;
-use crate::{applock, autolock, db, AppState};
+use crate::{applock, autolock, db, identity, AppState};
 
 /// Fallback model when the user hasn't chosen one, for BOTH roles. Swappable in
 /// Settings and stored as a plain string (spec §6 — never locked into a model).
@@ -1211,13 +1213,18 @@ pub fn app_locked_for_mods(state: &AppState) -> Result<bool> {
     Ok(enabled && applock::should_lock(enabled, applock::available_remembered(), verified))
 }
 
-/// Whether PM is open and could lock itself (`autolock`): the lock is on and works here.
-pub fn app_lock_armed(state: &AppState) -> Result<bool> {
+/// Whether the lock is on and works here, locked or not.
+pub fn app_lock_on(state: &AppState) -> Result<bool> {
     let enabled = db::get_bool(&*state.conn()?, APP_LOCK_ENABLED_KEY, false)?;
+    Ok(enabled && applock::available_remembered())
+}
+
+/// Whether PM is open and could lock itself (`autolock`).
+pub fn app_lock_armed(state: &AppState) -> Result<bool> {
     let open = state
         .app_unlocked
         .load(std::sync::atomic::Ordering::Relaxed);
-    Ok(enabled && open && applock::available_remembered())
+    Ok(open && app_lock_on(state)?)
 }
 
 /// What guards PM isn't changed while PM is locked.
@@ -1235,10 +1242,21 @@ pub fn refuse_while_locked(state: &AppState) -> Result<()> {
 ///
 /// Turning it on doesn't lock PM: whoever does it has PM open before them. From then on it can lock
 /// itself (`autolock`). Refused while PM is locked, or "on" from a page would be a way to open it.
-/// Off the main thread, as [`app_lock_status`].
-#[tauri::command(async)]
-pub fn set_app_lock(state: State<'_, AppState>, enabled: bool) -> Result<()> {
-    refuse_while_locked(&state)?;
+/// Turning it off needs the person (`identity`).
+#[tauri::command]
+pub async fn set_app_lock(app: tauri::AppHandle, enabled: bool) -> Result<()> {
+    if !enabled {
+        identity::confirm(&app, What::LoosenLock).await?;
+    }
+    // Off the main thread, as [`app_lock_status`].
+    spawn_blocking_result("app lock", move || {
+        turn_app_lock(&app.state::<AppState>(), enabled)
+    })
+    .await
+}
+
+fn turn_app_lock(state: &AppState, enabled: bool) -> Result<()> {
+    refuse_while_locked(state)?;
     if enabled && !applock::available() {
         return Err(Error::Other(
             "this device can't perform a biometric/Windows Hello check, so the app-lock can't be enabled".into(),

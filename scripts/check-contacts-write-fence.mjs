@@ -248,7 +248,8 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
  *  - a mail the assistant writes for the person (#1498) gets who they told it to write to, and of others the
  *    details they asked for;
  *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
- *    says People changed: no contact value either way. */
+ *    says People changed: no contact value either way;
+ *  - the map's lists take a country's name from the table of how each writes an address, which has nobody in it. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
@@ -264,6 +265,7 @@ const MAY_NAME_PEOPLE = new Map([
     /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
   ],
   [LETTERS, /\bcrate::people::for_assistant::(for_a_letter|whom_to_write|Letter)\b/g],
+  ["src-tauri/src/map_data/geo.rs", /\bcrate::people::address_format::by_code\b/g],
 ]);
 
 /** What either read may not hold: a way to write, and a word for any other thing PM knows of a person. */
@@ -401,6 +403,11 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "who a task is for, by name, for its row, its editor and a person's record: the user's own eyes",
   ],
   [
+    "src-tauri/src/commands/adds_up.rs",
+    "the reminders on Focus that put facts together: who an unanswered mail is with, who a task is for and who comes to a meeting, by name, for the user's own eyes",
+  ],
+  ["src-tauri/src/commands/adds_up_tests.rs", "its tests, which save invented people"],
+  [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],
@@ -434,7 +441,9 @@ const ICLOUD_HOST = /icloud\.com/;
  *  through the mods' API and a connected app's `tasks` tool, and neither may start to carry a person. */
 const ON_A_TASK = /\btask_people\b/;
 const ON_A_TASK_COMMANDS = /\b(people_on_tasks|change_people_on_task|open_tasks_of_person)\b/;
-const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK]);
+/** The reminders that put facts together (#148): each is made of names, of mail and of who a task is for. */
+const WHAT_ADDS_UP = /\badds_up::|\bwhat_adds_up\b/;
+const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK, WHAT_ADDS_UP]);
 
 /** What a model path (or a mod, or the MCP server) must never name. */
 const FORBIDDEN_ON_MODEL_PATH = [
@@ -446,6 +455,7 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
   [ON_A_TASK, "who a task is for"],
   [ON_A_TASK_COMMANDS, "the commands for who a task is for"],
+  [WHAT_ADDS_UP, "the reminders that put facts together"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...MICROSOFT_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),

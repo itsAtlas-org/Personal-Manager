@@ -217,14 +217,17 @@ pub type AboutPeople = (
 /// The contributions a manifest that asks for one of them may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
-/// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
+/// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address. Nor
+/// is `assistant.things`: what it lists is read by a model, which may be one on the internet.
 /// `voice.input` and `voice.meetings` give the mod nothing at all; they have no business beside people's
 /// homes, so they aren't either.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE: &[&str] = &["nav.tab", "help"];
 
 /// The same for [`PEOPLE_PICK`], and lines on Focus: they stand in PM's own window, and without the permission
-/// `links` none of them can open an address.
-pub const CONTRIBUTIONS_BESIDE_PEOPLE_PICK: &[&str] = &["nav.tab", "help", "focus.panel"];
+/// `links` none of them can open an address. Its things for PM's assistant go where `ai.complete` goes, to the
+/// model the person chose, and a mod that must not say who somebody is there has to hold to that itself.
+pub const CONTRIBUTIONS_BESIDE_PEOPLE_PICK: &[&str] =
+    &["nav.tab", "help", "focus.panel", "assistant.things"];
 
 /// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
 /// it: what it turns on is PM's microphone.
@@ -486,6 +489,8 @@ pub struct Contributions {
     pub calendar_overlay: Option<String>,
     /// The heading of the panel PM draws for it on Focus.
     pub focus_panel: Option<String>,
+    /// What it calls the things it hands to PM's assistant ([`super::things`]).
+    pub assistant_things: Option<String>,
     /// The mod is the switch for PM's own voice input (#1268). It is given nothing for it: no sound and no
     /// words. An Atlas mod only.
     pub voice_input: bool,
@@ -503,6 +508,7 @@ impl Contributions {
             nav_tab,
             calendar_overlay,
             focus_panel,
+            assistant_things,
             voice_input,
             voice_meetings,
             help,
@@ -511,6 +517,7 @@ impl Contributions {
             ("nav.tab", nav_tab.is_some()),
             ("calendar.overlay", calendar_overlay.is_some()),
             ("focus.panel", focus_panel.is_some()),
+            (super::things::CONTRIBUTION, assistant_things.is_some()),
             (VOICE_INPUT, *voice_input),
             (VOICE_MEETINGS, *voice_meetings),
             ("help", !help.is_empty()),
@@ -647,6 +654,8 @@ struct RawContributions {
     calendar_overlay: Option<RawLabel>,
     #[serde(rename = "focus.panel", default, deserialize_with = "present")]
     focus_panel: Option<RawFocusPanel>,
+    #[serde(rename = "assistant.things", default, deserialize_with = "present")]
+    assistant_things: Option<RawLabel>,
     #[serde(rename = "voice.input", default, deserialize_with = "present")]
     voice_input: Option<RawVoiceInput>,
     #[serde(rename = "voice.meetings", default, deserialize_with = "present")]
@@ -1907,6 +1916,9 @@ fn parse_contributions(
     if let Some(panel) = &raw.focus_panel {
         plain_text("focus.panel's label", &panel.label, 40, false, false)?;
     }
+    if let Some(things) = &raw.assistant_things {
+        plain_text("assistant.things' label", &things.label, 40, false, false)?;
+    }
     if raw.help.len() > 64 {
         return Err(manifest_error("too many help entries"));
     }
@@ -1923,6 +1935,7 @@ fn parse_contributions(
         nav_tab: raw.nav_tab.map(|t| t.label),
         calendar_overlay: raw.calendar_overlay.map(|o| o.label),
         focus_panel: raw.focus_panel.map(|p| p.label),
+        assistant_things: raw.assistant_things.map(|t| t.label),
         voice_input: raw.voice_input.is_some(),
         voice_meetings: raw.voice_meetings.is_some(),
         help: raw.help,
@@ -3633,6 +3646,7 @@ pub(crate) mod tests {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
             focus_panel: Some("Lines".into()),
+            assistant_things: Some("Cards".into()),
             voice_input: true,
             voice_meetings: true,
             help: vec![HelpEntry {
@@ -3647,6 +3661,7 @@ pub(crate) mod tests {
                 "nav.tab",
                 "calendar.overlay",
                 "focus.panel",
+                "assistant.things",
                 "voice.input",
                 "voice.meetings",
                 "help"

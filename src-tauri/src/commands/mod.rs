@@ -10,6 +10,7 @@
 //! `__cmd__*` macros `#[tauri::command]` generates alongside each fn. Submodules stay
 //! private so there is exactly one public path to every item.
 
+mod adds_up;
 mod app_language;
 mod archivist;
 mod assistant;
@@ -52,6 +53,7 @@ mod icloud;
 mod kept_edits;
 mod keys;
 mod linked;
+mod linked_documents;
 mod mail;
 mod mail_bookings;
 mod mail_files;
@@ -86,6 +88,7 @@ mod snapchat;
 mod spend;
 mod task_people;
 mod tasks;
+mod tracked;
 // Not re-exported: the DB-transaction ⊕ vault-file tail is machinery for the
 // modules above, never a command, and `super::vault_writes::…` is how they name it.
 // `pub(crate)`: a save in the document editor (`crate::ingest::edit`) ends in the same tail.
@@ -98,6 +101,7 @@ mod whatsapp;
 mod windows;
 mod work_log;
 
+pub use adds_up::*;
 pub use app_language::*;
 pub use archivist::*;
 pub use assistant::*;
@@ -137,6 +141,7 @@ pub use icloud::*;
 pub use kept_edits::*;
 pub use keys::*;
 pub use linked::*;
+pub use linked_documents::*;
 pub use mail::*;
 pub use mail_bookings::*;
 pub use mail_files::*;
@@ -170,6 +175,7 @@ pub use snapchat::*;
 pub use spend::*;
 pub use task_people::*;
 pub use tasks::*;
+pub use tracked::*;
 pub use vaults::*;
 pub use voice::*;
 pub use watch::*;

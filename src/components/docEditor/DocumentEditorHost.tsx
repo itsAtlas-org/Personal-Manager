@@ -14,6 +14,7 @@ import {
   useEditorShown,
 } from "../../lib/docEditor/shown";
 import { providerOf } from "../../lib/docEditor/keptEdit";
+import { TurnQuestion } from "./TurnQuestion";
 import { useReader } from "../../lib/reader";
 import { SignInWait } from "../SignInWait";
 import { Button, Callout, IconButton, Modal } from "../ui";
@@ -34,9 +35,10 @@ export function DocumentEditorHost() {
   const small =
     shown.state === "failed" ||
     shown.state === "asking" ||
-    (shown.state === "opening" && shown.waitingFor != null);
+    shown.state === "turning" ||
+    (shown.state === "opening" && (shown.waitingFor ?? shown.doing) != null);
 
-  const waiting = (title: string) => (
+  const waiting = (title: string, doing = say("Opening…")) => (
     <div className="p-5">
       <div className="flex items-start gap-3">
         <h1
@@ -50,7 +52,7 @@ export function DocumentEditorHost() {
         </IconButton>
       </div>
       <p role="status" className="mt-2 text-sm text-ink3">
-        {say("Opening…")}
+        {doing}
       </p>
     </div>
   );
@@ -60,7 +62,7 @@ export function DocumentEditorHost() {
       open
       onClose={() => (close.current ?? closeEditor)()}
       labelledBy={titleId}
-      widthClassName="max-w-[66rem]"
+      widthClassName={small ? "max-w-[44rem]" : "max-w-[66rem]"}
       heightClassName={small ? undefined : "h-full"}
       overflowClassName="overflow-hidden"
       className="flex flex-col"
@@ -78,7 +80,9 @@ export function DocumentEditorHost() {
           />
         </div>
       ) : shown.state === "opening" ? (
-        waiting(shown.title)
+        waiting(shown.title, shown.doing)
+      ) : shown.state === "turning" ? (
+        <TurnQuestion shown={shown} titleId={titleId} />
       ) : shown.state === "asking" ? (
         <div className="p-5">
           <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">

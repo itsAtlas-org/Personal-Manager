@@ -138,6 +138,8 @@ This is the whole list. Nothing else leaves the machine from PM itself.
   use one, fetches model weights itself.)
 - **The model that reads Hindi in pictures**, once, when photo text recognition is installed and a photo needs
   it, from Hugging Face (`huggingface.co`). The photo stays on your computer.
+- **The model that says what a photo shows**, once, when you press its button in Settings → Search, from Hugging
+  Face (`huggingface.co`) too. It runs on your computer, and no photo leaves it.
 
 ### The AI you chose
 
@@ -208,7 +210,7 @@ other; to find each other they ask a public relay, `*.relay.n0.iroh.link` ([more
   them no more or you say otherwise.
 - **The lists of the world's postcodes and towns**, if you press Download for them, from GeoNames
   (`download.geonames.org`), which sees your internet address and that you asked for the whole world's, never a
-  country. PM looks addresses up in them on your computer and sends none.
+  country. PM looks up addresses, and the town a photo was taken in, on your computer and sends none of them.
 
 ### What the parts PM is built on report
 
