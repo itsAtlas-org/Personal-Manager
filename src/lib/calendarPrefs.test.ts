@@ -32,7 +32,7 @@ import {
   writeZones,
   ZONES_KEY,
   zoneColWidth,
-  toggleHiddenId,
+  withShown,
   writeAgendaHideDone,
   writeAgendaMode,
   writeEventKinds,
@@ -293,17 +293,17 @@ describe("what the Calendar's Options hide: done items, timed events, the Runway
 describe("the calendar list's two helpers, shared by the sidebar and the pop-out's popover", () => {
   const cal = (id: string, selected: boolean) => ({ id, selected }) as Calendar;
 
-  it("toggleHiddenId hides a shown calendar and shows a hidden one, as a new set", () => {
+  it("withShown hides calendars and shows them again, as a new set", () => {
     const none = new Set<string>();
-    const one = toggleHiddenId(none, "a");
+    const one = withShown(none, ["a"], false);
     expect([...one]).toEqual(["a"]);
     // The set passed in is left alone, so a state setter sees a change.
     expect(one).not.toBe(none);
     expect(none.size).toBe(0);
-    const back = toggleHiddenId(one, "a");
+    const back = withShown(one, ["a"], true);
     expect(back.size).toBe(0);
     expect([...one]).toEqual(["a"]);
-    expect([...toggleHiddenId(one, "b")].sort()).toEqual(["a", "b"]);
+    expect([...withShown(one, ["a", "b"], false)].sort()).toEqual(["a", "b"]);
   });
 
   it("rosterCount counts the calendars that sync, and of those the ones not hidden", () => {

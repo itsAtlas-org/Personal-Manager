@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   connectDrive,
   connectOneDrive,
@@ -75,6 +76,8 @@ interface CloudDriveMeta {
   accountNoun: string;
   connectLabel: string;
   disconnectTitle: string;
+  /** What becomes of the files PM indexed, in the dialog that asks. */
+  disconnectFiles: string;
   /** The scope collapsible's title ("Shared drives & scope" / "Folders & scope"). */
   scopeTitle: string;
   /** The all-accounts progress-bar caption. */
@@ -114,6 +117,9 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     accountNoun: say("Drive"),
     connectLabel: say("Connect Google Drive"),
     disconnectTitle: say("Disconnect this Google Drive account?"),
+    disconnectFiles: say(
+      "PM forgets this account and deletes everything it indexed from it: what it searches, the summaries, and which project you filed each file in. Your files in Google Drive stay as they are. So does a file PM also reads from another account or folder, or one you imported in full. If you connect the account again, PM indexes its files from the start, as new ones.",
+    ),
     scopeTitle: say("Shared drives & scope"),
     indexingAll: say("Indexing your Drive"),
     firstSyncWhole: "entire Drive",
@@ -161,6 +167,9 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     accountNoun: "OneDrive",
     connectLabel: say("Connect OneDrive"),
     disconnectTitle: say("Disconnect this OneDrive account?"),
+    disconnectFiles: say(
+      "This disconnects the account. Its indexed items are kept and stay findable, but marked “source unreachable” until you reconnect — they are never deleted.",
+    ),
     scopeTitle: say("Folders & scope"),
     indexingAll: say("Indexing your OneDrive"),
     firstSyncWhole: "entire OneDrive",
@@ -232,7 +241,10 @@ export function CloudDriveConnection({
   onGrantOutcome?: (outcome: GoogleGrantOutcome | null) => void;
 }) {
   const meta = CLOUD_DRIVE_META[provider];
-  const [status, setStatus] = useState<DriveStatus | OneDriveStatus | null>(null);
+  const [status, setStatus] = useState<DriveStatus | OneDriveStatus | null>(
+    useLastRead(`drive.${provider}`, null),
+  );
+  useKeepRead(`drive.${provider}`, status);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
   // The account awaiting a "re-index everything?" confirmation. Its own state, not folded into
   // `confirmEmail`: the two dialogs say opposite things (one forgets an account, the other re-reads
@@ -662,11 +674,7 @@ export function CloudDriveConnection({
         }}
         onClose={() => setConfirmEmail(null)}
       >
-        <p>
-          {say(
-            "This disconnects the account. Its indexed items are kept and stay findable, but marked “source unreachable” until you reconnect — they are never deleted.",
-          )}
-        </p>
+        <p>{meta.disconnectFiles}</p>
         {/* Google revokes an app's access to the whole account, so PM only asks it to when nothing
             else in PM uses the account; the note after the disconnect names what kept it. Backups
             sign in through this same account's Drive sign-in, so that is kept for them too. */}

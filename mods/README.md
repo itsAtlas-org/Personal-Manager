@@ -109,15 +109,17 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
 | `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
+| `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
+| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save`, `health.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
-A mod that asks for `people.relations` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
-They hold for later versions as well: an update of a mod that has had one of the two may ask for
+A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
+They hold for later versions as well: an update of a mod that has had one of the three may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
 that when you load it again with another manifest: it keeps its storage, in a build and a `PM_DATA_DIR`
@@ -182,7 +184,8 @@ and a few fields: `system` (the look's id), `accent` (its colour scheme's id), `
 The variables you will want: `--bg`, `--panel`, `--surface`, `--border`, `--ink`, `--ink2`, `--ink3`,
 `--ink4` (use it for the edge of a field or button), `--accent`, `--accent-text` (accent-coloured
 words), `--accent-ink` (words on an accent fill), `--accent-soft`, `--st-due` and the other status
-colours, `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
+colours, `--alert`, `--alert-edge` and `--alert-ink` (the red box of a real warning, the same in every
+look; a PM too old for it leaves them out, so give a fallback), `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
 look arrives as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`. The person's region
 format arrives as `--pm-region`, a language tag ("en-GB"): give it to `Intl` for times, numbers, money and the names
 of months and weekdays, so 15:30 or 3:30 PM matches PM, and write them again on `theme.changed`. A mod built on
@@ -205,7 +208,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.15.
+This PM serves mod API 1.18.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -243,6 +246,11 @@ This PM serves mod API 1.15.
 - **1.14** added who knows whom in the address book (`people.relations`, `ui.openContact` and
   `people.relationsChanged`, [below](#who-knows-whom)), for PM's own mods.
 - **1.15** added saving a picture your page drew (`ui.savePicture`, [below](#saving-a-picture)), for PM's own mods.
+- **1.16** added what your mod has already to `ui.pickBookings` (`have`, [below](#picking-flights-trains-and-stays)), so
+  that PM doesn't offer it again, for PM's own mods. A mod that doesn't send it gets the list as before.
+- **1.17** added saving your mod's own data to a file (`ui.saveFile`, [below](#saving-a-file)), for PM's own mods.
+- **1.18** added the person's health (`health.read` and `health.changed`, [below](#the-persons-health)), for PM's own
+  mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -394,7 +402,7 @@ lasting on them yet:
 | `calendar.synced` (event) | `calendar.read` | The calendar changed; ask `calendar.agenda` again. |
 | `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the areas the person downloaded, the credit to show. |
 | `map.tile` | `map.tiles` | One square of the map, by its numbers. |
-| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on a country's list of postcodes, or on neither. |
+| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on the postcodes, or on neither. |
 | `map.changed` (event) | `map.tiles` | Streaming was turned on or off, how near it goes changed, an area changed, or the credit did; ask `map.status` again. |
 | `people.places` | `people.places` | Where the people in the address book are: their addresses and where they are now, up to 500 rows a page. |
 | `people.done` | `people.places` | Say that your page shows nobody any more, so that PM may stream streets to it again. |
@@ -416,6 +424,9 @@ lasting on them yet:
 | `documents.picked` (event) | `documents.pick` | The ones the person ticked there. |
 | `ui.openPickedDocument` | `documents.pick` | Open one of those in PM's own reader. |
 | `ui.savePicture` | `pictures.save` | Save a picture your page drew, where the person says. |
+| `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
+| `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
+| `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -509,6 +520,20 @@ opens your tab and hands it that one. So listen for it from the start, not only 
 shows, past ones too: what Gmail made out of a booking, and titles such as "Flight to Rome". It answers and is
 refused as `ui.pickCalendarEvents` is, and you are told as little of what wasn't ticked.
 
+Say what your mod has already as `ui.pickBookings({ have })`, and PM puts those of its list that look the same under
+a fold at the end, for the person to open if they want one again. It is optional, a list of at most 5,000:
+
+```
+[{ kind, from, to, time, number, start, end }]
+```
+
+- `kind`, `from` and `to` are a must: `flight`, `train` or `stay`, and the first and the last day.
+- `time` and `number` are a journey's. Leave out what you don't know.
+- `start` and `end` are what the place is called there, each at most 12 words of at most 100 characters: the town, the
+  airport and its three letters. A stay's `end` has its town and its hotel.
+
+You aren't told which PM found, nor whether it found any.
+
 In that window the person can have PM look in their mail as well. It reads the bookings that airlines, hotels
 and booking sites write into a mail for machines ([schema.org](https://schema.org/Reservation)), and nothing
 else. You get the ticked ones in the same event, and never the mail, its sender or the traveller's name.
@@ -576,6 +601,16 @@ saving, where the person says where the picture goes:
 It answers `{ saved }` once the window has closed: `false` when the person closed it without saving. You aren't told
 where the file is. While one such window is open, the next call is refused with `MOD-3001`.
 
+### Saving a file
+
+`ui.saveFile({ name, json })` does the same for data of your mod's own, for the person to keep or to take elsewhere:
+
+- `name` is one line of at most 100 characters. PM puts `.json` behind it, and the person can change it.
+- `json` is the text of the file: one object or one list, written as JSON, laid out as you like. The call holds 1 MB at
+  most, like every other, so more than that goes in several files.
+
+It answers `{ saved }` as `ui.savePicture` does. To read such a file back, use a file input in your page.
+
 ### A list in Google Calendar
 
 For PM's own mods. The mod says what should be there and PM writes it: the mod names no calendar, sees no
@@ -634,8 +669,8 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   where somebody is now, up to 500 of them, and the cursor of the next page or `null`. A row is `{ person,
   name, id, kind, label, text, since, position, needs }`. `position` is `{ lat, lon, precision }`, worked out
   by PM on this computer, or `null` where it can't be or isn't clear, and then `needs` may name the country
-  whose list would help. `ui.openMapData({ country })` opens PM's window on that list; downloading it is the
-  person's press. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
+  whose postcodes would help. `ui.openMapData({ country })` opens PM's window at the postcodes; the person
+  downloads the whole world's there by one press, so ask for it once and not for each country. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
 - While people are on the map, show the credit for the lists beside the map's own: "Places: GeoNames,
   CC BY 4.0", and Royal Mail's when the UK's list is here. `map.status()` has the text that applies in
   `placesAttribution`, or `null` when no list is here.
@@ -691,6 +726,20 @@ For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a str
 - Keep nothing of it. Ask again on `people.relationsChanged`, from the first page. Names, labels and words are
   other people's: draw them as plain text.
 - `ui.openContact({ person })` shows PM's People tab on that person. Ask for it on a click.
+
+### The person's health
+
+For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a strict reader. Health
+(`mods/atlas.health/`) is the one that uses it.
+
+- `health.read({ from, to })` answers `{ first, last, sources, days, sessions }`. `from` is a day (`"2026-03-01"`),
+  `to` the day after the last one, and there are 800 days at most in one call. `first` and `last` are the first and
+  the last day PM has anything of at all, or `null`.
+- A day is `{ day, figures }`, and a day without a figure isn't there. PM has chosen one source for each figure of
+  each day, so nothing is counted twice: don't add anything up yourself.
+- A session is a night, a nap or a workout, with its source. The same workout from two sources comes once.
+- Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
+- Give no medical advice, and call no figure good or bad.
 
 ## Connected apps are not mods
 

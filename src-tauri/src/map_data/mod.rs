@@ -10,7 +10,7 @@
 //! - [`areas`]: the areas the person downloaded, each a file ([`mbtiles`]) of the squares that cover it
 //!   ([`grid`]); [`download`] gets them, a part for each press of a button, and [`folders`] says where
 //!   they may be kept.
-//! - [`lists`]: which postcode and which town is where, for the countries the person asked for; [`address`]
+//! - [`lists`]: which postcode and which town is where, once the person asked for them; [`address`]
 //!   reads what an address says, and [`geo`] places it by them.
 //! - [`line`]: one at a time and the others behind it, for the areas and for the lists.
 //! - [`choices`]: the small file with the switches and the list of areas, and [`shelf`] the one lock around
@@ -18,8 +18,8 @@
 //!
 //! **Nothing is asked of the network until the person says so**, the site's description of itself
 //! included. They say it in one of three ways, all in PM's own window: by turning streaming on, for what
-//! they look at, by pressing Download, for that area and no more, and by pressing it for the lists they
-//! ticked. None does another's work, and what has to wait its turn was pressed for all the same.
+//! they look at, by pressing Download, for that area and no more, and by pressing it for the lists of
+//! postcodes and towns. None does another's work, and what has to wait its turn was pressed for all the same.
 //! Turning streaming off stops what is on its way ([`MapData::fetch`]). What was kept is still shown while
 //! it is off, until it is a month old or cleared, and an area until it is deleted.
 //!
@@ -89,8 +89,6 @@ pub struct MapData<F> {
     slot: Slot,
     /// And the lists that were asked for.
     desk: Arc<Desk>,
-    /// The folder the person last chose to keep an area in, until PM closes.
-    chosen: Mutex<Option<PathBuf>>,
     fetching: Mutex<HashMap<Square, WeakShared<Fetching>>>,
 }
 
@@ -153,7 +151,6 @@ impl<F: HopFetcher + 'static> MapData<F> {
             shelf: Arc::new(Shelf::new(dir)),
             slot: Slot::default(),
             desk: Arc::default(),
-            chosen: Mutex::default(),
             fetching: Mutex::default(),
         }
     }
@@ -186,7 +183,7 @@ impl<F: HopFetcher + 'static> MapData<F> {
         if !on {
             return self.off(|files| {
                 self.shelf.make_way(files)?;
-                choices::turn_off(self.dir(), self.shelf.switches().streets, &files.areas)
+                choices::turn_off(self.dir(), self.shelf.switches(), &files.areas)
             });
         }
         let mut files = self.shelf.files();
@@ -258,6 +255,7 @@ impl<F: HopFetcher + 'static> MapData<F> {
     pub fn forget(&self) -> Left {
         self.turn(false);
         self.shelf.streets.send_replace(false);
+        self.shelf.set_folder(None);
         self.stop_downloads();
         self.end_lists();
         // The folders the person chose first: nobody waits for those with the files held.
@@ -338,14 +336,33 @@ impl<F: HopFetcher + 'static> MapData<F> {
         self.shelf.area_bytes()
     }
 
-    /// The folder to keep an area in, as the person last chose it in the system's own window.
+    /// The folder the person chose for the areas they download, or `None` for PM's own ([`MapData::own_folder`]).
     pub fn chosen_folder(&self) -> Option<PathBuf> {
-        let chosen = self.chosen.lock().unwrap_or_else(PoisonError::into_inner);
-        chosen.clone()
+        self.shelf.folder().map(PathBuf::from)
     }
 
-    pub fn choose_folder(&self, folder: PathBuf) {
-        *self.chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder);
+    /// PM's own folder of areas, whether or not it is there yet.
+    pub fn own_folder(&self) -> PathBuf {
+        areas::own_folder(self.dir())
+    }
+
+    /// Make that one, for the person to look into.
+    pub fn make_own_folder(&self) -> io::Result<()> {
+        areas::make_own_folder(self.dir())
+    }
+
+    /// Keep the areas from now on in the folder the person chose in the system's own window, or in PM's own again.
+    /// Those that are here stay where they are. It holds once it is written down. Blocking.
+    pub fn choose_folder(&self, folder: Option<String>) -> io::Result<()> {
+        let mut files = self.shelf.files();
+        self.shelf.make_way(&mut files)?;
+        let switches = Switches {
+            folder: folder.clone(),
+            ..self.shelf.switches()
+        };
+        choices::write(self.dir(), switches, &files.areas)?;
+        self.shelf.set_folder(folder);
+        Ok(())
     }
 
     /// What was kept of a square, unpacked: empty for bare land, `None` when it isn't here. Blocking.

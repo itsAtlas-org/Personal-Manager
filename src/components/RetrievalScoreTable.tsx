@@ -58,6 +58,16 @@ export function RetrievalScoreTable({ rows }: { rows: DevRetrievalRow[] }) {
                         {say("pinned")}
                       </span>
                     ) : null}
+                    {r.with_before ? (
+                      <span
+                        className="ml-1 text-[0.6875rem] text-accent-text"
+                        title={say(
+                          "found by searching this question together with the one before it",
+                        )}
+                      >
+                        {say("with the question before")}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="max-w-md whitespace-pre-wrap break-words text-ink3">
                     {r.preview}

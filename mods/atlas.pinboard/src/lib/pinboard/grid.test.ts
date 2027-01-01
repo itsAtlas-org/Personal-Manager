@@ -17,7 +17,7 @@ import {
   rectsOverlap,
   reflowToWidth,
   resolveDrop,
-  SCROLLBAR_PX,
+  BOARD_EDGE,
   spaceOf,
   stepRect,
 } from "./grid";
@@ -376,93 +376,40 @@ describe("resolveDrop — file / fold / move", () => {
 });
 
 describe("the space a board has, and its extent", () => {
-  // 1000×600 px less a 48 px inset: 39 columns (952 / 24) and 23 rows (552 / 24); with a 12 px
-  // scrollbar across the other axis, 39 columns still (940 / 24) and 22 rows (540 / 24).
-  const space = spaceOf(1000, 600, 48);
+  // 1000×600 px: 41 columns and 24 rows, 16 and 24 px over.
+  const space = spaceOf(1000, 600);
 
-  it("counts whole cells inside the inset, with and without a scrollbar's width", () => {
-    expect(space).toEqual({ cols: 39, rows: 23, barCols: 39, barRows: 22 });
-    // 12 px of slack: the scrollbar takes the last column.
-    expect(spaceOf(1008, 600, 48)).toEqual({ cols: 40, rows: 23, barCols: 39, barRows: 22 });
+  it("counts the whole cells inside the board's line", () => {
+    expect(space).toEqual({ cols: 41, rows: 24 });
+    expect(spaceOf(41 * CELL + BOARD_EDGE, 24 * CELL + BOARD_EDGE)).toEqual({ cols: 41, rows: 24 });
+    expect(spaceOf(41 * CELL, 24 * CELL)).toEqual({ cols: 40, rows: 23 });
     // Never below one cell.
-    expect(spaceOf(0, 0, 48)).toEqual({ cols: 1, rows: 1, barCols: 1, barRows: 1 });
+    expect(spaceOf(0, 0)).toEqual({ cols: 1, rows: 1 });
   });
 
-  it("is the space less a scrollbar's room on both axes when the widgets fit, whatever the page shows", () => {
-    expect(boardExtent(space, [])).toEqual({ cols: 39, rows: 22 });
-    expect(boardExtent(space, [note("a", { x: 35, y: 18, w: 4, h: 3 })])).toEqual({
-      cols: 39,
-      rows: 22,
-    });
-    // A card in the last row the box has room for still fits without a bar: the board grows to it.
-    expect(boardExtent(space, [note("a", { x: 35, y: 20, w: 4, h: 3 })])).toEqual({
-      cols: 39,
-      rows: 23,
-    });
+  it("is the space while the widgets fit, up to its last row and column", () => {
+    expect(boardExtent(space, [])).toEqual(space);
+    expect(boardExtent(space, [note("a", { x: 37, y: 21, w: 4, h: 3 })])).toEqual(space);
   });
 
-  it("grows to the widgets, leaving the scrollbar's room on the other axis", () => {
-    const wide = spaceOf(1008, 600, 48);
-    // Below the bottom: it scrolls down, so the columns lose the scrollbar's width.
-    expect(boardExtent(wide, [note("a", { x: 0, y: 22, w: 4, h: 4 })])).toEqual({
-      cols: 39,
+  it("grows to the widgets, each way on its own, and comes back", () => {
+    expect(boardExtent(space, [note("a", { x: 0, y: 22, w: 4, h: 4 })])).toEqual({
+      cols: 41,
       rows: 26,
     });
-    // Past the right: it scrolls across, so the rows do.
-    expect(boardExtent(space, [note("a", { x: 37, y: 0, w: 4, h: 3 })])).toEqual({
-      cols: 41,
-      rows: 22,
+    expect(boardExtent(space, [note("a", { x: 39, y: 0, w: 4, h: 3 })])).toEqual({
+      cols: 43,
+      rows: 24,
     });
-    // Across that pushes a widget on the last row past the bottom: both scroll.
-    expect(
-      boardExtent(wide, [
-        note("a", { x: 37, y: 0, w: 4, h: 3 }),
-        note("b", { x: 0, y: 20, w: 4, h: 3 }),
-      ]),
-    ).toEqual({ cols: 41, rows: 23 });
+    expect(boardExtent(space, [note("a", { x: 0, y: 18, w: 4, h: 4 })])).toEqual(space);
   });
 
-  it("takes a plain cols×rows as the space with no scrollbar to allow for", () => {
-    expect(boardExtent({ cols: 10, rows: 5 }, [note("a", { x: 0, y: 4, w: 2, h: 3 })])).toEqual({
-      cols: 10,
-      rows: 7,
-    });
-  });
-
-  it("regression pin: boardExtent is back at the scrollbar-room size once every card is inside again", () => {
-    // A pure-function pin only: it cannot see a scroller's scrollWidth. The live check is the engine
-    // measurement (checks/modbar). Overflow the board, put every card back, and the board is the space
-    // less a scrollbar's width on both axes (barCols x barRows) again: no extra column or row remains
-    // beyond what a card needs, and the room for a bar is never given up.
-    const wide = spaceOf(1008, 600, 48);
-    const cards = [note("a", { x: 35, y: 0, w: 4, h: 3 }), note("b", { x: 0, y: 22, w: 4, h: 4 })];
-    expect(boardExtent(wide, cards)).toEqual({ cols: 39, rows: 26 });
-    const inside = [cards[0], note("b", { x: 0, y: 18, w: 4, h: 4 })];
-    expect(boardExtent(wide, inside)).toEqual({ cols: wide.barCols, rows: wide.barRows });
-    // A card reaching the box's last row (past barRows) grows only the rows to hold it; the columns
-    // keep their bar's room.
-    expect(boardExtent(wide, [note("c", { x: 0, y: 20, w: 39, h: 3 })])).toEqual({
-      cols: wide.barCols,
-      rows: wide.rows,
-    });
-  });
-
-  it("leaves a scrollbar's width on BOTH axes even when every card fits (measured on the real engine)", () => {
-    // Measured in the installed engine (the Large-text Pinboard in a 1328x919 frame): the scroller's box
-    // is 1328x879.2, its padding 27.6 a side, so 53x34 cells with 0.8 px and 8 px to spare. A board of
-    // that size has no room for a scrollbar on either axis: the first load (seeded from the window, so
-    // too big) shows both, the board then shrinks to 53x34, and each bar's width or height tips the OTHER
-    // axis over, so the two hold each other up with nothing outside the view. A board one cell smaller
-    // wherever the slack is under a scrollbar's width cannot be held up by a bar.
-    const space = spaceOf(1328 - 55.2, 879.2 - 55.2, 0);
-    expect(space).toEqual({ cols: 53, rows: 34, barCols: 52, barRows: 33 });
-    expect(boardExtent(space, [])).toEqual({ cols: 52, rows: 33 });
-    // The property, over many window sizes: with no card outside, board + one scrollbar fits the box.
+  it("never asks for more than the room, in any window, so an empty board can't scroll", () => {
     for (let width = 400; width < 1500; width += 7) {
       for (let height = 300; height < 1100; height += 11) {
-        const { cols, rows } = boardExtent(spaceOf(width, height, 0), []);
-        if (cols > 1) expect(cols * CELL + SCROLLBAR_PX).toBeLessThanOrEqual(width);
-        if (rows > 1) expect(rows * CELL + SCROLLBAR_PX).toBeLessThanOrEqual(height);
+        const { cols, rows } = boardExtent(spaceOf(width, height), []);
+        expect(cols * CELL + BOARD_EDGE).toBeLessThanOrEqual(width);
+        expect(rows * CELL + BOARD_EDGE).toBeLessThanOrEqual(height);
       }
     }
   });

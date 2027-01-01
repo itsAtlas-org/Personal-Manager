@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Looking for bookings in the person's mail, from their press on. PM asks the mailbox for the mails that look
-// like one, a few at a time, so it can say how far it is and be told to stop.
+// like one, a few at a time, so it can say how far it is and be told to stop. The person can tick that it should look
+// each time the list opens (INVARIANTS.md I-47): that is theirs to say, and no mod's.
 
 import { useEffect, useRef, useState } from "react";
 
 import { mailLookForBookings } from "../../lib/ipc";
+import { lookInMailAlways, setLookInMailAlways } from "../../lib/mailPrefs";
 import type { MailBookingsLook } from "../../lib/modsTypes";
 
 /** After so many mails it waits to be asked again: more than a minute's worth. */
@@ -19,8 +21,11 @@ export interface MailBookings {
   /** The accounts that didn't answer in this look. */
   stopped: MailBookingsLook["stopped"];
   wrong: string | null;
+  /** Whether it looks each time the list opens. */
+  always: boolean;
   start: () => void;
   stop: () => void;
+  setAlways: (always: boolean) => void;
 }
 
 export function useMailBookings(): MailBookings {
@@ -31,12 +36,7 @@ export function useMailBookings(): MailBookings {
   /** The look that goes on, if any. Another one, or none, and it ends. */
   const run = useRef(0);
 
-  useEffect(
-    () => () => {
-      run.current += 1;
-    },
-    [],
-  );
+  const [always, putAlways] = useState(lookInMailAlways);
 
   const stop = () => {
     run.current += 1;
@@ -72,5 +72,19 @@ export function useMailBookings(): MailBookings {
     })();
   };
 
-  return { look, looking, stopped, wrong, start, stop };
+  useEffect(() => {
+    if (always) start();
+    return () => {
+      run.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only as the list opens
+  }, []);
+
+  const setAlways = (on: boolean) => {
+    putAlways(on);
+    setLookInMailAlways(on);
+    if (on && look === null && !looking) start();
+  };
+
+  return { look, looking, stopped, wrong, always, start, stop, setAlways };
 }

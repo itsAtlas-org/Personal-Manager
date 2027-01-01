@@ -294,23 +294,20 @@ export function AccessibilitySettings() {
       <div id="sec-a11y-keys" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
-            <Explain
-              title={say("Which keys are single-key shortcuts?")}
-              helpId="settings-a11y-keys"
-            >
+            <Explain title={say("When would I turn these off?")} helpId="settings-a11y-keys">
               <p>
                 {say(
-                  "On the Calendar, t jumps to today, c starts a new event and Shift+C a quick one.",
+                  "If you often press a key by accident, or if you control your computer by talking, with a program like Dragon, Voice Access or Voice Control.",
                 )}
               </p>
               <p>
                 {say(
-                  "A word spoken to speech input, or a key pressed by accident, can set one off. Turning this off removes them (WCAG 2.2, 2.1.4).",
+                  "Such a program can type a word you say letter by letter. Say “cat” while the Calendar is open and you aren’t writing anywhere, and PM gets a c first: it starts a new event you never asked for.",
                 )}
               </p>
               <p>
                 {say(
-                  "The arrow keys, shortcuts with Ctrl or Cmd, and keys that only work inside a field you are typing in still work.",
+                  "PM’s own voice input never does this, as its words only go into the field you are in. The arrow keys, shortcuts with Ctrl or Cmd, and every button work either way.",
                 )}
               </p>
             </Explain>
@@ -325,7 +322,7 @@ export function AccessibilitySettings() {
         <SettingRow
           label={say("Single-key shortcuts")}
           description={say(
-            "Turns off the Calendar's t, c and Shift+C, which speech input can set off. The arrow keys and every button still work.",
+            "On the Calendar, t goes to today, c starts a new event and Shift+C a quick one.",
           )}
         >
           {(a11y) => (

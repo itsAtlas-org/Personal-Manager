@@ -69,7 +69,7 @@ export function RestoreFromFileSection({
   }
 
   return (
-    <div className="mt-6 border-t border-border pt-4">
+    <div>
       <SectionLabel>{say("Restore a backup")}</SectionLabel>
       <div className="mt-2 flex max-w-md flex-col gap-2">
         <div className="flex items-center gap-2">

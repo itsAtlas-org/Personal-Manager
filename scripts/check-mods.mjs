@@ -84,6 +84,8 @@ import {
   MANIFEST_CAP,
   PEOPLE_PLACES,
   PEOPLE_RELATIONS,
+  BESIDE_HEALTH_READ as PACK_MOD_BESIDE_HEALTH_READ,
+  HEALTH_READ,
   PERMISSIONS as PACK_MOD_PERMISSIONS,
   PackError,
   checkManifest,
@@ -158,15 +160,26 @@ export function rustConstants(root) {
   const firstParty = list("FIRST_PARTY_PERMISSIONS");
   const besidePeoplePlaces = list("BESIDE_PEOPLE_PLACES");
   const besidePeopleRelations = list("BESIDE_PEOPLE_RELATIONS");
+  const besideHealthRead = list("BESIDE_HEALTH_READ");
   const contributions = list("CONTRIBUTIONS_BESIDE_PEOPLE");
   const peoplePlaces = /pub const PEOPLE_PLACES: &str = "([^"]+)";/.exec(pkg);
   const peopleRelations = /pub const PEOPLE_RELATIONS: &str = "([^"]+)";/.exec(pkg);
+  const healthRead = /pub const HEALTH_READ: &str = "([^"]+)";/.exec(pkg);
   const version = /pub const MOD_API_VERSION: \(u16, u16\) = \((\d+), (\d+)\);/.exec(policy);
-  const lists = [permissions, firstParty, besidePeoplePlaces, besidePeopleRelations, contributions];
-  if (lists.includes(null) || !peoplePlaces || !peopleRelations || !version) {
+  const lists = [
+    permissions,
+    firstParty,
+    besidePeoplePlaces,
+    besidePeopleRelations,
+    besideHealthRead,
+    contributions,
+  ];
+  const names = [peoplePlaces, peopleRelations, healthRead];
+  if (lists.includes(null) || names.includes(null) || !version) {
     throw new Error(
       `could not read PERMISSIONS, FIRST_PARTY_PERMISSIONS, PEOPLE_PLACES, BESIDE_PEOPLE_PLACES, ` +
-        `PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS or CONTRIBUTIONS_BESIDE_PEOPLE from ${PACKAGE_RS} or MOD_API_VERSION from ` +
+        `PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS, HEALTH_READ, BESIDE_HEALTH_READ or CONTRIBUTIONS_BESIDE_PEOPLE ` +
+        `from ${PACKAGE_RS} or MOD_API_VERSION from ` +
         `${POLICY_RS}: a constant was renamed or reshaped, so this gate's pattern needs updating`,
     );
   }
@@ -177,6 +190,8 @@ export function rustConstants(root) {
     besidePeoplePlaces,
     peopleRelations: peopleRelations[1],
     besidePeopleRelations,
+    healthRead: healthRead[1],
+    besideHealthRead,
     contributionsBesidePeople: contributions,
     api: [Number(version[1]), Number(version[2])],
   };
@@ -1049,6 +1064,8 @@ export function checkMods(root = repoRoot) {
     ["BESIDE_PEOPLE_PLACES", rust.besidePeoplePlaces, PACK_MOD_BESIDE_PEOPLE_PLACES],
     ["PEOPLE_RELATIONS", rust.peopleRelations, PEOPLE_RELATIONS],
     ["BESIDE_PEOPLE_RELATIONS", rust.besidePeopleRelations, PACK_MOD_BESIDE_PEOPLE_RELATIONS],
+    ["HEALTH_READ", rust.healthRead, HEALTH_READ],
+    ["BESIDE_HEALTH_READ", rust.besideHealthRead, PACK_MOD_BESIDE_HEALTH_READ],
     ["CONTRIBUTIONS_BESIDE_PEOPLE", rust.contributionsBesidePeople, PACK_MOD_CONTRIBUTIONS],
   ]) {
     if (JSON.stringify(theirs) !== JSON.stringify(ours)) {

@@ -7,6 +7,7 @@
 
 const DRAWN: ReadonlySet<string> = new Set([
   "atlas.finances",
+  "atlas.health",
   "atlas.map",
   "atlas.meetings",
   "atlas.news",

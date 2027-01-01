@@ -28,6 +28,9 @@
       "(Earlier messages in this conversation are not shown.)",
       "Reply with OK."
     ],
+    "assistant/daily.rs": [
+      "They know. Don't make these points again, in other words either, unless something new has happened"
+    ],
     "assistant/focus.rs": [
       "Answer it from both: what the chat found on the web, and PM's lines above."
     ],
@@ -91,6 +94,7 @@
     "direct_providers.rs": ["PM has no models for {0}"],
     "drive.rs": ["Drive didn't return a change cursor.", "Drive returned no file for that id."],
     "google.rs": ["Google token revocation returned HTTP {0}"],
+    "google_live/drive.rs": ["({0}) and mimeType != 'application/vnd.google-apps.folder'"],
     "llm_gateway.rs": ["PM tried a row of your list it had already passed over."],
     "local_ai.rs": ["Reply with just the word: ready"],
     "localfolder.rs": [
@@ -100,6 +104,11 @@
     ],
     "mail/gmail/odd.rs": ["{words} (label of the person's own)"],
     "map_data/mbtiles.rs": ["Downloaded by PM from OpenFreeMap"],
+    "mods/api/booking_calls.rs": [
+      "A word is at most {WORD_MAX_CHARS} characters.",
+      "At most {HAVE_MAX} that you have already.",
+      "At most {WORDS_MAX} words for a place."
+    ],
     "mods/api/confirm.rs": ["Let the test use \"{value}\"?"],
     "mods/api/doc_storage.rs": [
       "A per-document key is cache: declare it as a cache key, or keep it with storage.set."
@@ -111,6 +120,7 @@
     "mods/api/documents.rs": [
       "Name the fields to list: id, title, homeProject, importance, chunkCount, reviewed, sourceType, tags, ingestedAt."
     ],
+    "mods/api/file_calls.rs": ["A file's name is one line of at most {NAME_MAX_CHARS} characters."],
     "mods/api/handlers.rs": ["A call's arguments are an object.", "This call takes no arguments."],
     "mods/api/layer_calls.rs": [
       "A map layer is its places, its routes and its spots.",
@@ -123,6 +133,7 @@
       "A square of the map is three whole numbers: z, and an x and a y inside the world.",
       "Name an area by its bounds, or a country by its two capital letters, or neither."
     ],
+    "mods/api/health_calls.rs": ["Name a first day and the day after the last, 800 at most."],
     "mods/api/milestone_calls.rs": [
       "A milestone's status is not_started, in_progress, almost_done or done."
     ],
@@ -224,10 +235,7 @@
       "the model reply exceeded the size limit",
       "the model stream sent an oversized line"
     ],
-    "applock.rs": [
-      "biometric app-lock isn't implemented on Linux yet",
-      "biometric app-lock isn't implemented on macOS yet"
-    ],
+    "applock.rs": ["biometric app-lock isn't implemented on macOS yet"],
     "backup/adopt_mods.rs": ["developer mode couldn't be reset ({e})", "{name} is parked: {other}"],
     "backup/destination.rs": ["your backup folder"],
     "backup/folder.rs": [
@@ -537,7 +545,7 @@
       "it has the installed version's number but isn't the installed file",
       "it needs mod API {0}.{1}, newer than this PM's {2}.{3}: update PM to install it",
       "it was built for a mod API this PM no longer serves: it needs an update",
-      "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
+      "the installed mod may have kept what PM told it about people or your health, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
       "the installed mods changed while it was installing",
       "the mod it would update is no longer installed",
       "this update asks for more and waits for you",
@@ -643,6 +651,9 @@
       "document engine",
       "document engine is not installed yet — run setup first",
       "speech engine"
+    ],
+    "snapchat.rs": [
+      "There is no Snapchat data in that file that PM can read. In Snapchat, ask for My Data again and switch on Export JSON Files."
     ],
     "speech/microphone.rs": ["it didn't answer"],
     "speech/speakers.rs": ["it answered in a way PM doesn't know"],

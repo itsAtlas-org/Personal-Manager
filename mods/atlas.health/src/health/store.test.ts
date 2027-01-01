@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import codes from "../../../../ERROR_CODES.md?raw";
+import { CODE, PmError, connectPm } from "../lib/pm";
+import { memoryPm } from "../testing";
+import { createHealthStore, readSettings } from "./store";
+import { ANSWER } from "./testing";
+
+afterEach(() => connectPm(null));
+
+const NOW = () => new Date(2026, 2, 5, 9);
+
+describe("what was kept", () => {
+  it("is read whatever it is", () => {
+    const first = { span: "week", as: "chart", movement: "steps", body: "resting_heart_rate" };
+    for (const odd of [null, 3, "year", [], { span: "decade", as: 1, movement: "weight" }])
+      expect(readSettings(odd)).toEqual(first);
+    const kept = { span: "year", as: "table", movement: "distance", body: "weight" };
+    expect(readSettings({ ...kept, later: true })).toEqual(kept);
+  });
+
+  it("is written one change after the other, and never over what couldn't be read", async () => {
+    const pm = await memoryPm({ answers: { "health.read": ANSWER } });
+    const store = createHealthStore(undefined, NOW);
+    await store.start();
+    store.change({ as: "table" });
+    store.change({ span: "month" });
+    await store.idle();
+    expect(pm.storage.get("settings")).toMatchObject({
+      revision: 2,
+      value: { span: "month", as: "table" },
+    });
+    const broken = await memoryPm({
+      answers: {
+        "health.read": ANSWER,
+        "storage.get": { refuse: { code: "MOD-5001", message: "" } },
+      },
+    });
+    const other = createHealthStore(undefined, NOW);
+    await other.start();
+    other.change({ as: "table" });
+    await other.idle();
+    expect(other.get().settings.as).toBe("table");
+    expect(broken.of("storage.set")).toEqual([]);
+  });
+});
+
+describe("the days on the page", () => {
+  it("are asked for together with as many before them", async () => {
+    const read = vi.fn(async () => ANSWER);
+    const store = createHealthStore(read, NOW);
+    await store.start();
+    store.move(-1);
+    await vi.waitFor(() => expect(store.get().answer?.of.from).toBe("2026-02-23"));
+    store.goTo("2026-03-05");
+    store.change({ span: "year" });
+    await vi.waitFor(() => expect(store.get().answer?.span).toBe("year"));
+    expect(read.mock.calls.slice(0, 2)).toEqual([
+      ["2026-02-23", "2026-03-09"],
+      ["2026-02-16", "2026-03-02"],
+    ]);
+    expect(read.mock.lastCall).toEqual(["2025-01-01", "2027-01-01"]);
+  });
+
+  it("go from a year to its last week, or to today's where that is in it", async () => {
+    const store = createHealthStore(async () => ANSWER, NOW);
+    store.change({ span: "year" });
+    store.move(-1);
+    store.change({ span: "week" });
+    expect(store.get().shown.from).toBe("2025-12-29");
+    store.goTo("2026-03-05");
+    store.change({ span: "year" });
+    store.change({ span: "month" });
+    expect(store.get().shown.from).toBe("2026-03-01");
+  });
+});
+
+describe("when PM won't say", () => {
+  it("nothing stays on a page that may not have it, and a slip leaves what was there", async () => {
+    let fail: Error | null = null;
+    const store = createHealthStore(async () => {
+      if (fail) throw fail;
+      return ANSWER;
+    }, NOW);
+    await store.refresh();
+    fail = new PmError("PM is locked.", "MOD-5001");
+    await store.refresh();
+    expect(store.get()).toMatchObject({
+      answer: { said: ANSWER },
+      problem: { text: "PM is locked.", permission: false },
+    });
+    fail = new PmError("No.", CODE.permissionOff);
+    await store.refresh();
+    expect(store.get()).toMatchObject({ answer: null, problem: { permission: true } });
+    expect(codes).toContain(CODE.permissionOff);
+  });
+});

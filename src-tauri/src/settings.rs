@@ -1152,27 +1152,26 @@ pub fn set_pref(state: State<'_, AppState>, key: String, value: String) -> Resul
 }
 
 /// The optional biometric app-lock's state for Settings + the launch gate. `available`
-/// reflects whether the OS can actually verify (Windows Hello enrolled / Touch ID) — the
+/// reflects whether the OS can actually verify (Windows Hello enrolled, polkit on Linux) — the
 /// toggle is disabled when it's false so the lock can't be switched on where it could
 /// never open. `locked` is the launch gate: enabled and not yet verified this session.
 #[derive(Serialize)]
 pub struct AppLockStatus {
     pub enabled: bool,
     pub available: bool,
+    /// Why it isn't available, where PM can say (Linux).
+    pub why_not: Option<applock::WhyNot>,
+    /// Turning it on is refused until the person has verified once in this session (`unlock_app`).
+    pub prove_first: bool,
     pub locked: bool,
 }
 
 /// Read the app-lock preference, whether the OS can verify, and whether the UI should be
 /// gated right now. The gate is computed backend-side (`applock::should_lock`) from the
 /// stored preference + this process's verified flag so it can't be flipped from the webview.
-#[tauri::command]
+/// Off the main thread: the OS probe can take a moment.
+#[tauri::command(async)]
 pub fn app_lock_status(state: State<'_, AppState>) -> Result<AppLockStatus> {
-    app_lock_status_of(&state)
-}
-
-/// [`app_lock_status`] for Rust callers holding the state directly: the pop-out Calendar checks it
-/// before it opens (`popout::open`). Errors while the store is closed.
-pub fn app_lock_status_of(state: &AppState) -> Result<AppLockStatus> {
     let enabled = {
         let conn = state.conn()?;
         db::get_bool(&conn, APP_LOCK_ENABLED_KEY, false)?
@@ -1184,12 +1183,14 @@ pub fn app_lock_status_of(state: &AppState) -> Result<AppLockStatus> {
     Ok(AppLockStatus {
         enabled,
         available,
+        why_not: if available { None } else { applock::why_not() },
+        prove_first: applock::PROVE_FIRST && !verified,
         locked: applock::should_lock(enabled, available, verified),
     })
 }
 
-/// Whether PM is locked now, for the mod dispatcher, which asks on every call and event: the same
-/// decision as [`app_lock_status_of`]'s `locked`, with the OS probe remembered once it has said yes
+/// Whether PM is locked now, for the mod dispatcher, which asks on every call and event, and for what opens
+/// a window of PM's (`popout::open`, `open_anywhere`): the same decision as [`app_lock_status`]'s `locked`, with the OS probe remembered once it has said yes
 /// (`applock::available_remembered`), so it isn't a thread and a WinRT round trip per call and a
 /// probe that later fails can't read as unlocked. Never asks the OS while the lock is off. Errors
 /// while the store is closed.
@@ -1206,12 +1207,14 @@ pub fn app_locked_for_mods(state: &AppState) -> Result<bool> {
 
 /// Turn the soft app-lock on or off. Enabling is refused when the OS can't verify, so a
 /// user can't strand themselves behind a gate that will never open (e.g. no Hello
-/// enrolled, or macOS where it isn't implemented yet).
+/// enrolled, or macOS where it isn't implemented yet). On Linux the OS can't say that for sure, so
+/// there the person has to have verified once first (`applock::PROVE_FIRST`).
 ///
 /// Turning it on can lock PM at once (`applock::should_lock`: on, and not verified this session), so
 /// every mod call already in flight is stopped (Mods spec §1.8): the frame sessions move to a new
 /// generation, and the dispatcher refuses their next calls while the lock holds.
-#[tauri::command]
+/// Off the main thread, as [`app_lock_status`].
+#[tauri::command(async)]
 pub fn set_app_lock(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -1220,6 +1223,16 @@ pub fn set_app_lock(
     if enabled && !applock::available() {
         return Err(Error::Other(
             "this device can't perform a biometric/Windows Hello check, so the app-lock can't be enabled".into(),
+        ));
+    }
+    if enabled
+        && applock::PROVE_FIRST
+        && !state
+            .app_unlocked
+            .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Err(Error::Other(
+            "Show that it's you first, so that PM knows the app lock will open for you.".into(),
         ));
     }
     {
@@ -1236,6 +1249,20 @@ pub fn set_app_lock(
         crate::mods::mcp::supervisor::on_lock(&app);
     }
     Ok(())
+}
+
+/// What the system takes besides the password to open PM, for Settings to say (Linux; `None` elsewhere).
+#[tauri::command(async)]
+pub fn app_lock_methods() -> Option<applock::Methods> {
+    applock::methods()
+}
+
+/// Have the system know PM's question, where nobody installed it with PM: an AppImage or a development
+/// build on Linux (`applock::WhyNot::NeedsSetup`). The system asks for an administrator's password.
+/// `false` when that was refused.
+#[tauri::command(async)]
+pub fn set_up_app_lock() -> Result<bool> {
+    applock::set_up()
 }
 
 fn current_model(conn: &Connection) -> Result<String> {

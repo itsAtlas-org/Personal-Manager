@@ -233,8 +233,8 @@ export function deriveDisplay(stored: readonly unknown[], cols: number, rows: nu
   // folder is NOT normalised by child count: an empty or single-card folder is a legitimate thing
   // the user made (+ Folder) and must survive a reload. This is what is DRAWN: the stored rects are
   // not changed by it, and a save writes a rect only for a card the person moved.
-  // (`cols` is the board's width from `boardExtent`, which always leaves a scrollbar's width, so a card
-  // flush against the right edge never sticks out past a board that has to scroll down.)
+  // (`cols` leaves the scrollbar its room whether or not one shows, so a card flush against the right
+  // edge never sticks out past a board that has to scroll down.)
   return { version: BOARD_VERSION, widgets: reflowToWidth(sane, cols, rowCap) };
 }
 
@@ -346,7 +346,7 @@ export function usePinboard(viewport: BoardSpace = { cols: COLS, rows: ROWS }) {
 
   // The board's live cell extent: the window (`viewport`), grown to contain any widget that sits past
   // it — the load-time reflow only wraps overhanging widgets downward, so growth is vertical and the
-  // board scrolls to reach it, with room left for that scrollbar (`boardExtent`). Filing a widget into
+  // board scrolls to reach it. Filing a widget into
   // a folder drops the top-level extent, so this shrinks back to the window. Read through a ref so the
   // mount-only load effect and the stable mutators track it without re-subscribing, and returned so
   // the canvas + drag clamp size to the same value. Never persisted — a pure function of window +

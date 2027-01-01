@@ -39,7 +39,7 @@ export function TurnOnFiling({ account }: { account: MailAccount }) {
         />
         <span className="min-w-0 text-xs text-ink3">
           {say(
-            "PM learns which label your mail goes to and moves it there when you press. Google asks you to allow it once for {address}.",
+            "PM learns which label your mail goes to and moves it there when you press. It can then delete mail too, into Gmail’s bin. Google asks you to allow it once for {address}.",
             { address: account.address },
           )}
         </span>

@@ -85,6 +85,9 @@
   --surface: var(--pp-surface);
   --panel: var(--pp-panel);
   --st-due: var(--pp-st-due);
+  --alert: var(--pp-alert);
+  --alert-edge: var(--pp-alert-edge);
+  --alert-ink: var(--pp-alert-ink);
   --accent-text: var(--pp-accent-text);
   --accent-soft: var(--pp-accent-soft);
   color-scheme: var(--pp-scheme);

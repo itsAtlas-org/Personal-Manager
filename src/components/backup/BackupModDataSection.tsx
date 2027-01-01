@@ -93,7 +93,7 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
             )}
           </SettingRow>
           {!keep && (
-            <Callout tone="warning" live={false} className="mt-2">
+            <Callout live={false} className="mt-2">
               {say(
                 "A restore then brings those mods back empty: whatever they saved is not in your backups. The one exception is the Pinboard: if your board moved into it from PM, a backup taken with this off still holds the board as it was when it moved.",
               )}

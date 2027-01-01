@@ -93,6 +93,7 @@ import {
   focusColumnOf,
   isModPanel,
   placeFocusPanel,
+  placeOf,
   readFocusArrangement,
   readFocusHiddenPanels,
   readFocusStripOn,
@@ -155,6 +156,9 @@ interface Props {
 // background. Memory-only (cleared on app reload), so the first open still loads.
 let cachedProjects: ProjectOverview[] | null = null;
 let cachedEvents: AgendaEvent[] = [];
+
+/** How many projects Day shows. */
+const DAY_PROJECTS = 5;
 
 const NO_MEETINGS: readonly OwedMeeting[] = [];
 
@@ -234,7 +238,7 @@ export function FocusView({
   );
   // The briefing is owned by the app-scope provider (it has up to three surfaces mounted at once);
   // this view only needs to re-trigger it when a flag is resolved.
-  const { refresh: regenerateBriefing } = useBriefing();
+  const { refresh: regenerateBriefing, briefing } = useBriefing();
   // Archive and Unarchive go through the one hook the project page and the sidebar use too.
   const archiveProject = useArchiveProject();
   // Sequence guard so a stale in-flight refresh can't overwrite a newer one — the
@@ -407,6 +411,9 @@ export function FocusView({
       ),
     [projects, sort],
   );
+  // Day has the first few, and the rest a press away; Everything has them all.
+  const [allProjects, setAllProjects] = useState(false);
+  const few = !showPower && !allProjects && sorted.length > DAY_PROJECTS + 1;
   const archived = useMemo(
     () =>
       projects
@@ -624,7 +631,7 @@ export function FocusView({
   // Still gated on `loading` so it doesn't flash in beside the skeletons.
   const focusBox = shown("actions") && !loading && (
     <FocusBox
-      className="mb-6"
+      assistant={briefing?.assistant}
       // Braces: App's `onAsk` lasts until the answer is in, and the box is not to wait for that.
       onAsk={(text) => {
         onAsk(text);
@@ -710,7 +717,7 @@ export function FocusView({
             className={`pm-proj-list ${showPower ? "pm-proj-table" : ""}`}
             data-help="focus-cards"
           >
-            {sorted.map((p) => (
+            {(few ? sorted.slice(0, DAY_PROJECTS) : sorted).map((p) => (
               <ProjectCard
                 key={p.name}
                 project={p}
@@ -732,6 +739,17 @@ export function FocusView({
               />
             ))}
           </ul>
+          {!showPower && sorted.length > DAY_PROJECTS + 1 && (
+            <Button
+              variant="tertiary"
+              size="sm"
+              className="mt-2"
+              aria-expanded={!few}
+              onClick={() => setAllProjects((on) => !on)}
+            >
+              {few ? say("Show all {n} projects", { n: sorted.length }) : say("Show fewer")}
+            </Button>
+          )}
           {/* The Archive folder (#1018): closed by default, below everything live. A project here
               shows no status, raises no flags and is gone from the Chats sidebar; opening it still
               works, and Unarchive puts it back exactly as it was. */}
@@ -815,7 +833,12 @@ export function FocusView({
   const content: Partial<Record<FocusPanel, ReactNode>> = {
     // At Glance the lead and the box are up above the rest.
     lead: !minimal && lead,
-    briefing: <Briefing />,
+    // The Focus box is in the briefing's window. Where only one of the two is on, that one stands alone.
+    briefing: shown("briefing") ? (
+      <Briefing>{!minimal && focusBox}</Briefing>
+    ) : (
+      !minimal && focusBox && <section className="pm-sec mb-6">{focusBox}</section>
+    ),
     // Not gated on `loading`: it reads tasks, not projects.
     today: <FocusToday onOpenProject={onOpenProject} />,
     meetings: (
@@ -826,7 +849,6 @@ export function FocusView({
         onOpenPerson={onOpenPerson}
       />
     ),
-    actions: !minimal && focusBox,
     upcoming: hasUpcoming ? (
       <FocusUpcoming
         listEvents={events}
@@ -835,6 +857,7 @@ export function FocusView({
         onOpenProject={onOpenProject}
         onOpenMod={onOpenMod}
         onConnectCalendar={noCalendar ? onConnectCalendar : undefined}
+        near={!showPower}
       />
     ) : (
       noCalendar &&
@@ -856,11 +879,12 @@ export function FocusView({
     content[modView(p)] = <FocusModPanel panel={p} onOpenMod={onOpenMod} />;
   }
   // A panel can be on with nothing to say. It neither holds a column open nor counts as a step.
+  const inPlace = (id: FocusPanel) => shown(id) || (id === "briefing" && shown("actions"));
   const onPage = (id: FocusPanel) =>
-    shown(id) && Boolean(content[id]) && (id !== "meetings" || owed.length > 0);
+    inPlace(id) && Boolean(content[id]) && (id !== "meetings" || owed.length > 0);
   const sections = (column: FocusColumn) =>
     arrangement[column]
-      .filter((id) => shown(id) && Boolean(content[id]))
+      .filter((id) => inPlace(id) && Boolean(content[id]))
       .map((id) => (
         <FocusSection
           key={id}
@@ -899,7 +923,12 @@ export function FocusView({
   // With everything in one column, a drag offers the other side as somewhere to go.
   const emptySide: FocusColumn | null =
     oneColumn || bothColumns ? null : columnShown.left ? "right" : "left";
-  const panelRows = SIDES.map((side) => ({ side, ids: arrangement[side].filter(exists) }));
+  const panelRows = SIDES.map((side) => ({
+    side,
+    ids: arrangement[side]
+      .filter(exists)
+      .flatMap((id): FocusPanel[] => (id === "briefing" ? [id, "actions"] : [id])),
+  }));
 
   return (
     <div className="pm-focus flex h-full flex-col">
@@ -931,12 +960,12 @@ export function FocusView({
                 {
                   value: "standard",
                   label: sayAs("level", "Day"),
-                  title: say("Your day and your projects"),
+                  title: say("Today and tomorrow, and the projects that come first"),
                 },
                 {
                   value: "power",
                   label: say("Everything"),
-                  title: say("Projects as a table, with every detail"),
+                  title: say("All that is coming up, and every project in a table"),
                 },
               ]}
             />
@@ -955,8 +984,8 @@ export function FocusView({
                   variant="secondary"
                   onClick={toggle}
                   aria-expanded={open}
+                  // No title: its box stood over Upcoming, and flashed there as the list opened.
                   data-help="focus-panels"
-                  title={say("Choose which panels this tab shows")}
                 >
                   {plain ? say("View") : say("Panels")}
                   <span className="font-num text-xs text-ink3">
@@ -984,11 +1013,13 @@ export function FocusView({
                           onContextMenu={(e) => {
                             // Not `wantsAppMenu`: the checkbox is an input, but not one to type in.
                             if (e.defaultPrevented || e.shiftKey) return;
-                            openContextMenu(e, labelOf(id), moveItems(id, exists, true));
+                            openContextMenu(e, labelOf(id), moveItems(placeOf(id), exists, true));
                           }}
                         >
                           <label
-                            className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink ${
+                            className={`flex items-center gap-2 rounded-[var(--radius-sm)] py-1 pr-2 text-sm text-ink ${
+                              placeOf(id) === id ? "pl-2" : "pl-7"
+                            } ${
                               locked
                                 ? "cursor-default opacity-60"
                                 : "cursor-pointer hover:bg-surface"
@@ -1013,13 +1044,13 @@ export function FocusView({
                                 e.preventDefault();
                                 const next = stepFocusPanel(
                                   arrangement,
-                                  id,
+                                  placeOf(id),
                                   step,
                                   exists,
                                   oneColumn,
                                 );
                                 if (next) refocusRef.current = id;
-                                arrange(id, next);
+                                arrange(placeOf(id), next);
                               }}
                               className="accent-[var(--accent)]"
                             />
