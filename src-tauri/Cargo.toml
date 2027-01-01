@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.458.0-alpha"
+version = "3.465.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -150,6 +150,8 @@ tzf-rs = { version = "2.3.0", default-features = false, features = ["bundled"] }
 # vowel signs keep theirs. Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (its tables); each is already
 # allowed in deny.toml and about.toml.
 unicode-normalization = "0.1.26"
+# The letters behind "xn--…" in a link's host (lookalike.rs). In the tree already, through url.
+idna = "1.1"
 
 # Local-folder indexing (index-only connector). `file-id` reads a file's OS-stable
 # identity (NTFS FileId on Windows, inode on Unix) so a rename/move keeps the same

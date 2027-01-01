@@ -121,6 +121,9 @@ mod overlay_calls;
 #[cfg(test)]
 mod overlay_tests;
 pub mod people_mark;
+mod people_pick_calls;
+#[cfg(test)]
+mod people_pick_tests;
 pub mod permissions;
 mod pick_calls;
 #[cfg(test)]
@@ -173,10 +176,11 @@ use tauri::ipc::InvokeResponseBody;
 use tauri::{AppHandle, Manager};
 
 pub use booking_calls::{hand_bookings, Booked, BookedAbout, BookedStop};
-pub use document_calls::hand_documents;
+pub use document_calls::{hand_document_text, hand_documents};
 pub use error::{Code, ModError};
 pub use file_calls::{data, file_name as data_name};
 pub use limits::Calls;
+pub use people_pick_calls::{hand_people, ToldFact, ToldPerson};
 pub use pick_calls::hand_events;
 pub use picture_calls::{file_name as picture_name, picture};
 pub use place_calls::show_place;
@@ -450,6 +454,13 @@ pub enum PageAction {
     /// `documents.picked`.
     #[serde(rename = "ui.pickDocuments")]
     UiPickDocuments,
+    /// The same list, for one document whose text the mod gets (`ui.pickDocumentText`): it comes as `document.text`.
+    #[serde(rename = "ui.pickDocumentText")]
+    UiPickDocumentText,
+    /// PM's own list of people, those at an event first, where the person ticks what the mod gets to know of them
+    /// (`ui.pickPeople`); it comes as `people.picked`.
+    #[serde(rename = "ui.pickPeople")]
+    UiPickPeople,
     /// The system's own window for saving a picture the mod drew (`ui.savePicture`). The page answers once the person
     /// has said where it goes, or closed the window.
     #[serde(rename = "ui.savePicture")]
@@ -461,6 +472,9 @@ pub enum PageAction {
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
     UiOpenCalendarSync,
+    /// Where the frame stands: in the mod's tab, or in its panel on Focus and by which line (`ui.where`).
+    #[serde(rename = "ui.where")]
+    UiWhere,
     /// PM listens to what the person says into a text box of the mod's page (`voice.start`). Only the page
     /// knows whether the person has just pressed something, which is when it may begin.
     #[serde(rename = "voice.start")]
@@ -472,7 +486,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 15] = [
+    pub const ALL: [PageAction; 18] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -483,9 +497,12 @@ impl PageAction {
         Self::UiPickCalendarEvents,
         Self::UiPickBookings,
         Self::UiPickDocuments,
+        Self::UiPickDocumentText,
+        Self::UiPickPeople,
         Self::UiSavePicture,
         Self::UiSaveFile,
         Self::UiOpenCalendarSync,
+        Self::UiWhere,
         Self::VoiceStart,
         Self::VoiceStop,
     ];
@@ -503,9 +520,12 @@ impl PageAction {
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
             Self::UiPickBookings => "ui.pickBookings",
             Self::UiPickDocuments => "ui.pickDocuments",
+            Self::UiPickDocumentText => "ui.pickDocumentText",
+            Self::UiPickPeople => "ui.pickPeople",
             Self::UiSavePicture => "ui.savePicture",
             Self::UiSaveFile => "ui.saveFile",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
+            Self::UiWhere => "ui.where",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",
         }

@@ -1885,7 +1885,7 @@ detail of anybody only where the person's own words name them and ask for it. Ne
 who "email Ann" means and gives names and addresses to the person, not to a model. `assistant/letters.rs` alone
 may name the two, with the assistant's contacts switch on.
 
-**A mod has two reads, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
+**A mod has two reads of its own, and beside them only what the person ticks for it (further below).** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
 the addresses that hold today, where they are now, those rows' own ids and labels, since when for the last,
 and for each row its position, as PM worked it out, or the country whose list would give one (`needs`). A
@@ -1916,6 +1916,19 @@ only typed; and how many people have none. No phone, email, address, note, birth
 versions. It has no way out of this computer, no model reads what it is told, and `people.relationsChanged` says
 nothing but that it should ask again.
 The MCP server has no such tool, and the fence's rule 9 fails the build when another file names one of the reads.
+
+**What the person ticks in PM's own list goes to a mod too, and the mod reads nothing for it** (`people.pick`, mod API
+1.20; Atlas's own mods alone, for one that helps the person remember who somebody is before they meet). The mod asks for
+the list, for an event or for none, and is told only that it opened. PM's window shows who is at the event, or whom a
+search found, with what PM knows of them: work, who they are to the person and to others, nickname, how they met and when
+they last did, the place they are at (its name, never the address), school, birthday and notes. Notes start unticked. Never a
+phone number, an email or an address, and somebody PM knows by nothing else isn't listed (`people/for_remembering.rs`).
+Only the press on the button hands on the name and the ticked things of each, to the one frame that asked, and they are
+read again from the address book for it (`commands/mod_people.rs`, for the main window alone). The mod may keep them, so
+what may stand beside the permission is an allow-list without `internet` or `links`, held for later versions too
+(`BESIDE_PEOPLE_PICK`). `ai` is on it, because the same mod makes questions out of a document the person picks: the
+contents of `people.picked` must not go into such a question, which a test of the mod holds
+(`mods/atlas.remember/`), and a new mod with both needs the same. The fence's rule 12 keeps the read to those two files.
 
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
@@ -2414,6 +2427,10 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   root and a box that cuts off what hangs over its edge. A link opens in the browser and nowhere else, and PM says
   where it goes when it is pointed at. The pages of the last few mails are in memory while PM is unlocked, and
   nowhere else.
+- **PM warns of sites made to look like another, and asks nobody about them.** `lookalike.rs` compares letters with
+  the lists in the program and with the sites the person has mail with (`mail/own_sites.rs`, in memory while PM is
+  unlocked). No lookup online, no model, no record of what was found. It is a hint: nothing is blocked or taken out
+  of a mail for it. `commands/mail_lookalikes.rs` is the one answer that every such warning in the Mail tab comes from.
 - **No picture is fetched from the web before the person asks**, since fetching one can tell the sender that the
   mail was opened. They ask by a press for one mail, or once for a sender (`mail_pictures_from`, in the encrypted
   store and in no backup); for Spam, not at all. The window names a mail and the number of a picture, never an
@@ -2424,7 +2441,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`

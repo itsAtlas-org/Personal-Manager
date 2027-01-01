@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.458.0-alpha"
+version = "3.465.0-alpha"
 dependencies = [
  "argon2",
  "async-io",
@@ -4343,6 +4343,7 @@ dependencies = [
  "gtk",
  "hex",
  "iana-time-zone",
+ "idna",
  "keyring",
  "landlock",
  "libc",

@@ -102,6 +102,7 @@ mod file_copies;
 // How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
 // again when the person chooses otherwise.
 mod file_reading;
+mod filing_answers;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -181,6 +182,8 @@ mod location;
 mod locations;
 mod lock_session;
 // Asking a folder the person chose (map areas, backups) without waiting for it for ever.
+// Links and senders whose site is written to be taken for another (paypa1.com): letters compared, no lookup.
+mod lookalike;
 mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
@@ -1803,6 +1806,7 @@ impl AppState {
         // And the mails that were on screen.
         self.mail.pages.forget();
         self.mail.booked.forget();
+        self.mail.sites.forget();
         self.shown_pdf.forget();
         self.edits_at_hand.forget();
     }
@@ -3227,6 +3231,7 @@ fn start(context: tauri::Context) {
             commands::list_mail,
             commands::open_mail,
             commands::mail_page,
+            commands::mail_lookalikes,
             commands::mail_look_for_bookings,
             commands::mail_hand_bookings,
             commands::mail_web_picture,
@@ -3504,6 +3509,10 @@ fn start(context: tauri::Context) {
             mods::mod_hand_bookings,
             mods::mod_documents,
             mods::mod_hand_documents,
+            commands::mod_hand_document_text,
+            commands::mod_people_at,
+            commands::mod_find_people,
+            commands::mod_hand_people,
             mods::mod_save_picture,
             mods::mod_save_file,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,

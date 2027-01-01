@@ -26,6 +26,7 @@ import { figureName, figureText, sourceName, timeText } from "../health/words";
 import { BodyCard, type Measured } from "./Body";
 import { DayView } from "./DayView";
 import { Figures, type Looked } from "./Figures";
+import { Bedtimes } from "./LastNight";
 import { Sleep } from "./Sleep";
 import { Tile } from "./Tile";
 import { Workouts } from "./Workouts";
@@ -230,8 +231,9 @@ export function HealthView({ store }: { store: HealthStore }) {
                 before={then(average("resting_heart_rate", before))}
               />
             </dl>
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid gap-4 lg:grid-cols-2 lg:[&>:last-child:nth-child(odd)]:col-span-2">
               <Sleep look={look} />
+              <Bedtimes look={look} lines={3} />
               <Figures
                 title={say("Movement")}
                 help="health-movement"

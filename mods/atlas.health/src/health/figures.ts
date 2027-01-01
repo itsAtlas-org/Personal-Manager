@@ -163,7 +163,15 @@ export function bedOf(night: Night | null, day: string): { from: number; to: num
   const { start, end, offset } = night.bed;
   const d = dateOf(day);
   const midnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 60_000;
-  return { from: start / 60 + offset - midnight, to: end / 60 + offset - midnight };
+  const at = (seconds: number) => Math.floor(seconds / 60) + offset - midnight;
+  return { from: at(start), to: at(end) };
+}
+
+/** When the person went to bed and got up in a stretch, on average of its nights; null for none. */
+export function bedIn(answer: HealthAnswer, stretch: Stretch): { from: number; to: number } | null {
+  const beds = [...nightsIn(answer, stretch)].flatMap(([day, night]) => bedOf(night, day) ?? []);
+  const [from, to] = [mean(beds.map((b) => b.from)), mean(beds.map((b) => b.to))];
+  return from === null || to === null ? null : { from, to };
 }
 
 export const bedSeries = (answer: HealthAnswer): { from: DayValue[]; to: DayValue[] } => {
