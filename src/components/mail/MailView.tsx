@@ -110,7 +110,7 @@ import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 import { useTidying } from "./useTidying";
-import { say, sayCommas } from "../../kit/lib/words";
+import { say, sayCommas, sayCount } from "../../kit/lib/words";
 
 const INBOXES: MailScope = { kind: "inboxes" };
 /** Whether a list is one account's, so that its rows needn't say whose they are. */
@@ -121,6 +121,11 @@ const SEARCH_DELAY_MS = 200;
 
 /** The folders a mail can be moved out of. */
 const FILED_FROM: readonly MailFolder["role"][] = ["inbox", "archive", "all", "other"];
+
+const tagWords = (name: string, n: number, on: boolean) =>
+  on
+    ? sayCount(n, "Tagged {name}.", "Tagged {n} mails {name}.", { name })
+    : sayCount(n, "Took {name} off.", "Took {name} off {n} mails.", { name });
 
 const UNDO_KEY = IS_MAC ? "⌘Z" : "Ctrl+Z";
 
@@ -183,6 +188,8 @@ export function MailView({
   /** Whom a line from the Focus box may mean. */
   const [whom, setWhom] = useState<{ words: string; people: MailParty[] } | null>(null);
   const asked = useRef(0);
+  const tagsNow = useRef<readonly MailTag[]>([]);
+  tagsNow.current = data.lists?.tags ?? [];
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
 
@@ -461,13 +468,13 @@ export function MailView({
 
   /** Put a tag on mails, or take it off: at once here, and back again if PM can't keep it. */
   async function putTag(mails: readonly MailRow[], tag: MailTag, on: boolean) {
-    // Those that are that way already stay so if it has to go back.
+    // Those that are that way already stay so when it goes back.
     const ids = mails.filter((m) => m.tags.some((t) => t.id === tag.id) !== on).map((m) => m.id);
     if (ids.length === 0) return;
-    const show = (put: boolean) => {
+    const show = (put: MailTag | null) => {
       const change = (tags: MailTag[]) => {
         const rest = tags.filter((t) => t.id !== tag.id);
-        return put ? [...rest, tag].sort((a, b) => a.name.localeCompare(b.name)) : rest;
+        return put ? [...rest, put].sort((a, b) => a.name.localeCompare(b.name)) : rest;
       };
       setOpened((o) =>
         o && ids.includes(o.mail.row.id)
@@ -476,13 +483,18 @@ export function MailView({
       );
       data.patch(ids, (r) => ({ tags: change(r.tags) }));
     };
-    show(on);
+    show(on ? tag : null);
     try {
       await putMailTag(ids, tag.id, on);
+      filing.could(tagWords(tag.name, ids.length, on), async () => {
+        await putMailTag(ids, tag.id, !on);
+        // By then the tag can have another name, or be gone.
+        show(on ? null : (tagsNow.current.find((t) => t.id === tag.id) ?? null));
+      });
       if (scope.kind === "tag") void data.reload();
       else void data.reloadAccounts();
     } catch (e) {
-      show(!on);
+      show(on ? null : tag);
       setOpenError(String(e));
     }
   }
@@ -961,6 +973,11 @@ export function MailView({
                 onTag={(tag, on) => void putTag(chosen, tag, on)}
                 onMakeTag={async (name) => (await makeMailTag(name)).id}
                 onRead={(read) => void mark(chosen, read)}
+                undo={
+                  filing.note?.undo
+                    ? { of: filing.note.text, key: UNDO_KEY, press: () => void filing.undo() }
+                    : undefined
+                }
               />
             ) : (
               <>

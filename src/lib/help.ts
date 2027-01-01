@@ -146,7 +146,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-tags": {
     title: say("Tags"),
     body: say(
-      "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
+      "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Undo takes the last change back, and so does Ctrl+Z (⌘Z on a Mac). Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
     ),
   },
   "mail-rules": {
