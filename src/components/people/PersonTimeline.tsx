@@ -14,11 +14,14 @@ import { useRememberedFold } from "../../lib/foldPrefs";
 import { listTimeline } from "../../lib/ipc";
 import { errorWords } from "../../lib/people";
 import { lastMetLine } from "../../lib/personRecord";
-import { entryWhen, entryWith, kindNoun, kindWord } from "../../lib/timeline";
-import type { Person, TimelineEntry, TimelinePage, TouchEvery } from "../../lib/types";
+import { dayKey } from "../../lib/calendar-layout";
+import { subjectWords } from "../../lib/mail";
+import { entryWhen, entryWith, kindNoun, kindWord, withMail } from "../../lib/timeline";
+import type { MailWith, Person, TimelineEntry, TimelinePage, TouchEvery } from "../../lib/types";
 import { Button, Collapsible } from "../ui";
 import { KeepInTouch } from "./KeepInTouch";
 import { OwnNote } from "./StoredNotes";
+import { usePersonMail } from "./usePersonMail";
 import { say } from "../../kit/lib/words";
 
 interface Props {
@@ -31,6 +34,8 @@ interface Props {
   onEdit: (entry: TimelineEntry) => void;
   onDelete: (entry: TimelineEntry) => void;
   onKeepInTouch: (every: TouchEvery | null) => void;
+  /** Opens a mail in the Mail tab; without it a mail is only a line. */
+  onOpenMail?: (id: number) => void;
 }
 
 export function PersonTimeline({
@@ -42,7 +47,9 @@ export function PersonTimeline({
   onEdit,
   onDelete,
   onKeepInTouch,
+  onOpenMail,
 }: Props) {
+  const mail = usePersonMail(person);
   const [open, setOpen] = useRememberedFold("people.record.timeline", true);
   const first: TimelinePage = person.timeline;
   // Later pages, read on request; the record's own page is always the newest, so they follow it.
@@ -92,7 +99,21 @@ export function PersonTimeline({
     }
   }
 
+  /** The switch for mail on everybody's page, or an earlier page of it. */
+  async function ofMail(ask: () => Promise<void>) {
+    setReading(true);
+    setFailed(null);
+    try {
+      await ask();
+    } catch (err) {
+      setFailed(errorWords(err, say("PM couldn't read the mail just now.")));
+    } finally {
+      setReading(false);
+    }
+  }
+
   const entries = [...first.entries, ...more];
+  const items = withMail(entries, mail.entries);
   // You don't meet yourself: no "last met" on your own record, and no Timeline at all until something
   // is in it (an entry made before you said this is you stays listed).
   const you = person.is_me === true;
@@ -104,22 +125,35 @@ export function PersonTimeline({
         title={say("Timeline")}
         open={open}
         onOpenChange={setOpen}
-        meta={entries.length || undefined}
+        meta={items.length || undefined}
       >
         <div className="mt-2 flex flex-col gap-3 pl-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {open && (you ? <span /> : lastMet)}
             {!trashed && (
-              <Button variant="secondary" size="xs" onClick={onLog}>
-                {say("+ Log")}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1">
+                {mail.offered && (
+                  <Button
+                    variant="tertiary"
+                    size="xs"
+                    disabled={reading}
+                    title={say("The mail you had with people, on everybody's page")}
+                    onClick={() => void ofMail(() => mail.show(!mail.shown))}
+                  >
+                    {mail.shown ? say("Hide mail") : say("Show mail")}
+                  </Button>
+                )}
+                <Button variant="secondary" size="xs" onClick={onLog}>
+                  {say("+ Log")}
+                </Button>
+              </div>
             )}
           </div>
           {!you && !trashed && (
             <KeepInTouch touch={person.in_touch ?? null} today={today} onChoose={onKeepInTouch} />
           )}
 
-          {entries.length === 0 ? (
+          {items.length === 0 ? (
             <p className="text-sm text-ink3">
               {!trashed
                 ? say("Nothing logged yet. Log a meeting, a call or a message to remember it.")
@@ -130,7 +164,12 @@ export function PersonTimeline({
               aria-label={say("Timeline entries")}
               className="m-0 flex list-none flex-col gap-3 p-0"
             >
-              {entries.map((e) => {
+              {items.map((item) => {
+                if ("mail" in item)
+                  return (
+                    <MailLine key={`mail-${item.mail.id}`} mail={item.mail} onOpen={onOpenMail} />
+                  );
+                const e = item.entry;
                 const when = entryWhen(e);
                 const who = entryWith(e);
                 return (
@@ -186,16 +225,28 @@ export function PersonTimeline({
               {failed}
             </p>
           )}
-          {next && (
-            <div>
-              <Button
-                variant="tertiary"
-                size="xs"
-                disabled={reading}
-                onClick={() => void showMore()}
-              >
-                {say("Show earlier entries")}
-              </Button>
+          {(next || mail.more) && (
+            <div className="flex flex-wrap gap-1">
+              {next && (
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  disabled={reading}
+                  onClick={() => void showMore()}
+                >
+                  {say("Show earlier entries")}
+                </Button>
+              )}
+              {mail.more && (
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  disabled={reading}
+                  onClick={() => void ofMail(mail.loadMore)}
+                >
+                  {say("Show earlier mail")}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -203,5 +254,39 @@ export function PersonTimeline({
       {/* Folded, the section still says when you last met (spec 6.1 puts it at the top). */}
       {!open && !you && <div className="mt-1 pl-5">{lastMet}</div>}
     </section>
+  );
+}
+
+/** A conversation by mail: the day, who wrote last, what it is about. Its words stay in the Mail tab. */
+function MailLine({ mail, onOpen }: { mail: MailWith; onOpen?: (id: number) => void }) {
+  const at = new Date(mail.received_at);
+  const about = subjectWords(mail.subject);
+  return (
+    <li className="flex flex-col gap-0.5 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-medium text-ink">{say("Mail")}</span>
+        <span className="text-xs text-ink3">
+          {entryWhen({ on_date: dayKey(at), at: mail.received_at })}
+        </span>
+        <span className="text-xs text-ink3">
+          {mail.from_them ? say("from them") : say("to them")}
+        </span>
+        {mail.mails > 1 && (
+          <span className="text-xs text-ink3">{say("{n} mails", { n: mail.mails })}</span>
+        )}
+      </div>
+      {onOpen ? (
+        <button
+          type="button"
+          title={say("Open this mail")}
+          onClick={() => onOpen(mail.id)}
+          className="self-start break-words text-left text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent-text"
+        >
+          {about}
+        </button>
+      ) : (
+        <p className="break-words text-ink2">{about}</p>
+      )}
+    </li>
   );
 }

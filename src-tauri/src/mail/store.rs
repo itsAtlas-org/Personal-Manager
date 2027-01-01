@@ -23,6 +23,7 @@ mod tags;
 mod threads;
 mod tidy;
 mod waiting;
+mod with;
 
 use std::collections::{HashMap, HashSet};
 
@@ -48,6 +49,7 @@ pub use tags::*;
 pub use threads::*;
 pub use tidy::*;
 pub use waiting::*;
+pub use with::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

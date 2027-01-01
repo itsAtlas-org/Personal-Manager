@@ -2635,6 +2635,28 @@ export interface MailAfter {
   id: number;
 }
 
+/** A conversation with somebody, on their page (#1506). Mirrors `WithMail` in src-tauri/src/mail/store/with.rs. */
+export interface MailWith {
+  /** The newest mail in it that is from them or to them. */
+  id: number;
+  received_at: string;
+  /** Its sender's words: shown as text, never as markup. */
+  subject: string;
+  from_them: boolean;
+  /** How many of its mails are from them or to them. */
+  mails: number;
+}
+
+/** Mirrors `MailWithPerson` in src-tauri/src/commands/mail_people.rs. */
+export interface MailWithPerson {
+  /** There is a mailbox to read. */
+  linked: boolean;
+  /** Mail shows on people's pages. One switch for all of them, off at first. */
+  shown: boolean;
+  entries: MailWith[];
+  next: MailAfter | null;
+}
+
 /** A mail in a list. All of its words are its sender's: shown as text, never as markup. */
 export interface MailRow {
   id: number;
@@ -4753,6 +4775,14 @@ export interface EventMilestone {
 /** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
 export type EventProjectReach = "every" | "only_this";
 
+/** Someone a task is for, or about (#1506): beside the task, never in `Task`, which a mod's frame gets.
+ *  Mirrors `TaskPerson` in src-tauri/src/people/on_tasks.rs. */
+export interface TaskPerson {
+  id: number;
+  uid: string;
+  name: string;
+}
+
 /** Someone the user put on an event, in PM alone. Mirrors `EventPerson` in src-tauri/src/people/on_events.rs. */
 export interface EventPerson {
   id: number;
@@ -6706,7 +6736,9 @@ export type PeopleFilter =
   | "Unlabelled"
   | { Label: number }
   /** Anyone who is any of these to you. */
-  | { Relations: string[] };
+  | { Relations: string[] }
+  /** Everyone linked to the project, by its own name. */
+  | { Project: string };
 
 /** How the list is ordered. */
 export type PeopleSort = "First" | "Last" | "RecentlyMet";

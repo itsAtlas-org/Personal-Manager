@@ -188,6 +188,8 @@ interface Props {
   onAddTaken?: () => void;
   /** Open a project (a record's project chips). Without it the chips are plain text. */
   onOpenProject?: (project: string) => void;
+  /** Open a mail in the Mail tab, from a person's timeline. Without it a mail there is only a line. */
+  onOpenMail?: (id: number) => void;
   /** Open the map on one of somebody's places. Without it a record has no "Show on map". */
   onShowPlace?: (place: PlaceKeys) => void;
   /** The meetings waiting for an answer: listed at the top of the All view. */
@@ -218,6 +220,7 @@ export function PeopleView({
   add,
   onAddTaken,
   onOpenProject,
+  onOpenMail,
   onShowPlace,
   owed = [],
   onReviewMeetings,
@@ -1655,6 +1658,7 @@ export function PeopleView({
                   onEdit={(entry) => setLogging({ person: active, entry })}
                   onDelete={(entry) => setDeletingEntry({ person: active, entry })}
                   onKeepInTouch={(every) => void keepUp([active.id], every)}
+                  onOpenMail={onOpenMail}
                 />
               )}
             />

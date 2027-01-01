@@ -119,6 +119,8 @@ fn a_mail_to_them_and_one_from_them_count_and_the_newest_wins() {
     m.put(inbox, TOM, &[MIA], &[], false, "2026-12-02T09:00:00Z");
     assert_eq!(m.with(TOM).unwrap(), "2026-12-03T09:00:00Z");
     assert_eq!(m.with("TOM@pier4.example").unwrap(), "2026-12-03T09:00:00Z");
+    // Somebody who shares the person's own address isn't told by it.
+    assert!(m.with(MIA).is_none());
     assert!(last_with(&m.conn, &[], None).unwrap().is_empty());
 }
 

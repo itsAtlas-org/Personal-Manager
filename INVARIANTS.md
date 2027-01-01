@@ -1913,6 +1913,16 @@ versions. It has no way out of this computer, no model reads what it is told, an
 nothing but that it should ask again.
 The MCP server has no such tool, and the fence's rule 9 fails the build when another file names one of the reads.
 
+**Who a task is for stays in PM** (#1506). A task can have people on it: who it is for, or about. Tasks leave PM
+through two doors, the mods' API (`tasks.read`) and a connected app's `tasks` tool (I-39), and neither carries a
+person, or says that there is one, because a task now has one: whoever was allowed the tasks was not allowed the
+contacts. So the links stand beside the task (`task_people`, by ids), `tasks::Task` has no field for them, and their
+names are joined on only for the user's own screens (`people/on_tasks.rs`, `commands/task_people.rs`). The fence
+keeps the table, the module and its commands off every model path, mod and the MCP server, and a test at each door
+asks for the tasks before and after people are put on them and wants the same answer
+(`mods/api/task_tests.rs`, `mods/mcp/dispatch_tests.rs`). A linked device and the assistant aren't told either. A
+mod, an app or a model that should know is a new decision, made here.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and
@@ -2356,6 +2366,14 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
+- **A person's page shows the mail with them, once that is switched on** (#1506). One switch for all pages, off at
+  first. `commands/mail_people.rs` is the one file where the address book and the mailboxes meet: it hands the
+  addresses on somebody's record to `mail/store/with.rs`, which says in which conversations they are. The page gets
+  the day, what it is about, how many mails, and the row it opens in the Mail tab, and nothing of their words.
+  Nothing of it is kept in People: it is read out of PM's copy each time, so a mail that is gone at its provider
+  leaves no line behind, and two people who become one have the mail of both. Spam, the bin and drafts aren't in
+  it, and neither is the person's own record. A mail is no meeting: "last met" doesn't move for one. It is for the
+  vault owner's eyes like all mail. The assistant reads a person's timeline without it, and so does everybody else.
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
@@ -2419,7 +2437,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`

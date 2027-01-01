@@ -366,8 +366,17 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ["src-tauri/src/commands/mail.rs", "the Mail tab's commands: whether an account has a password"],
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
   [
+    "src-tauri/src/commands/mail_people.rs",
+    "a person's addresses, to find the mail with them for their page: the user's own eyes, while it is switched on",
+  ],
+  ["src-tauri/src/commands/mail_people_tests.rs", "its tests, which make people up"],
+  [
     "src-tauri/src/commands/event_people.rs",
     "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
+  ],
+  [
+    "src-tauri/src/commands/task_people.rs",
+    "who a task is for, by name, for its row, its editor and a person's record: the user's own eyes",
   ],
   [
     "src-tauri/src/commands/snapchat.rs",
@@ -393,7 +402,12 @@ export const MAY_NAME_ADDRESS_BOOK = [
 
 /** The Apple host's pattern, which rule 4 reads in shipped code only (see where it is used). */
 const ICLOUD_HOST = /icloud\.com/;
-const SHIPPED_ONLY = new Set([ICLOUD_HOST]);
+
+/** Who a task is for (#1506): the table and its module, and the commands that name the people. A task leaves PM
+ *  through the mods' API and a connected app's `tasks` tool, and neither may start to carry a person. */
+const ON_A_TASK = /\btask_people\b/;
+const ON_A_TASK_COMMANDS = /\b(people_on_tasks|change_people_on_task|open_tasks_of_person)\b/;
+const SHIPPED_ONLY = new Set([ICLOUD_HOST, ON_A_TASK]);
 
 /** What a model path (or a mod, or the MCP server) must never name. */
 const FORBIDDEN_ON_MODEL_PATH = [
@@ -403,6 +417,8 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [ICLOUD_HOST, "the Apple (iCloud) host"],
   [/\bdav::/, "the DAV client"],
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
+  [ON_A_TASK, "who a task is for"],
+  [ON_A_TASK_COMMANDS, "the commands for who a task is for"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...MICROSOFT_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),

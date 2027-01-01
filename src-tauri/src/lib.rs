@@ -281,6 +281,7 @@ mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
+mod task_people;
 mod tasks;
 mod tray;
 mod unsaved;
@@ -3020,6 +3021,9 @@ pub fn run() {
             commands::change_task_status,
             commands::reorder_tasks,
             commands::delete_task,
+            commands::people_on_tasks,
+            commands::change_people_on_task,
+            commands::open_tasks_of_person,
             commands::import_checklist_tasks,
             commands::list_task_stacks,
             commands::add_task_stack,
@@ -3190,6 +3194,8 @@ pub fn run() {
             commands::find_sending_server,
             commands::let_server_send,
             commands::list_mail,
+            commands::mail_with_person,
+            commands::show_mail_with_people,
             commands::open_mail,
             commands::mail_page,
             commands::mail_look_for_bookings,
