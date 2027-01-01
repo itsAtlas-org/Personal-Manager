@@ -2072,6 +2072,11 @@ export const mergeIdenticalPairs = (pairs: [number, number][]) =>
 /** Take a merge back, if its Undo is still good. Resolves to how many people came back. */
 export const undoMergePeople = (token: string) => invoke<number>("undo_merge_people", { token });
 
+/** Take a merge apart, up to 30 days later: whoever was merged into `person` is there again as they were,
+ *  and what was changed since stays with `person`. Resolves to the other person's id. */
+export const separatePeople = (person: number, merge: number) =>
+  invoke<number>("separate_people", { person, merge });
+
 /** Say two people are not the same: the finder never offers the pair again. */
 export const markPeopleDistinct = (a: number, b: number) =>
   invoke<void>("mark_people_distinct", { a, b });

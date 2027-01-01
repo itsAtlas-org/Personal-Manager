@@ -45,6 +45,7 @@ import {
   relatePeople,
   renameLabel,
   restorePeople,
+  separatePeople,
   starPeople,
   trashPeople,
   undoDeleteLabel,
@@ -108,6 +109,7 @@ import type {
   OwedMeeting,
   PeopleFilter,
   PeopleSort,
+  MergedIn,
   Person,
   PersonLabel,
   PersonRow,
@@ -917,6 +919,32 @@ export function PeopleView({
     return id;
   }
 
+  /** Two merged people are two again. No merge's Undo is offered any more: the backend would refuse it. */
+  async function separate(person: Person, merge: MergedIn) {
+    setProblem(null);
+    try {
+      await separatePeople(person.id, merge.id);
+      for (const id of [...mergeNotices.current.keys()]) dismissNotice(id);
+      // The button that was pressed is gone.
+      pendingFocus.current = { id: person.id, gone: [] };
+      setNote(
+        merge.name === person.display_name
+          ? say("{name} is two people again.", { name: merge.name })
+          : say("{displayName} and {name} are two people again.", {
+              displayName: person.display_name,
+              name: merge.name,
+            }),
+      );
+    } catch (err) {
+      setProblem(errorWords(err));
+    } finally {
+      reload();
+      dupes.reload();
+      setBump((n) => n + 1);
+      setTimelineRev((n) => n + 1);
+    }
+  }
+
   /** A dismissed merge notice is a merge nobody wants to undo: it is not offered again. */
   function dismissNotice(id: number) {
     const token = mergeNotices.current.get(id);
@@ -1647,6 +1675,7 @@ export function PeopleView({
               onOpenPerson={openRelated}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
               onSetMe={(on) => setMe(on ? active.id : null)}
+              onSeparate={separate}
               contacts={contacts}
               timeline={(person, today) => (
                 <PersonTimeline

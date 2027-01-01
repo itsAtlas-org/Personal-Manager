@@ -718,6 +718,23 @@ pub fn undo_merge_people(
     Ok(back)
 }
 
+/// Take a merge apart: whoever was merged into `person` is there again. Returns their id.
+#[tauri::command]
+pub fn separate_people(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    person: i64,
+    merge: i64,
+) -> Result<i64> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let back = people::merge::apart::separate(&conn, person, merge)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(back)
+}
+
 /// Say two people are not the same: the finder never offers the pair again.
 #[tauri::command]
 pub fn mark_people_distinct(
@@ -1116,6 +1133,7 @@ mod tests {
         ("merge_people", Tier::Main),
         ("merge_identical_pairs", Tier::Main),
         ("undo_merge_people", Tier::Main),
+        ("separate_people", Tier::Main),
         ("mark_people_distinct", Tier::Main),
         ("restore_people_distinct", Tier::Main),
         ("pick_vcard_and_preview", Tier::Main),

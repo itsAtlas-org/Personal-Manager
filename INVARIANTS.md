@@ -1853,7 +1853,8 @@ ipc.ts and the ESLint rule. It also denies by default: only the modules on its
 module that builds a model's context without calling a gateway can't slip past the model-path rule.
 (A model-path module may take five things from `people::`, each in one file. `projects.rs` has
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
-contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
+contact value; and `merge::apart::rename_project`, which writes the project's new name into the copies PM keeps
+of merged people and answers nothing. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
 is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
 `assistant/gather.rs` has the assistant's read, `assistant/for_chat.rs` a chat's and `assistant/letters.rs`
 a mail's, next.)

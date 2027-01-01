@@ -19,21 +19,21 @@ use super::tests::{
 use super::*;
 use crate::contacts_accounts::{Acct, AcctKey};
 
-fn with(given: &str, family: &str, details: Vec<DetailDraft>) -> PersonDraft {
+pub(super) fn with(given: &str, family: &str, details: Vec<DetailDraft>) -> PersonDraft {
     PersonDraft {
         details,
         ..draft(given, family)
     }
 }
 
-fn job(org: &str, title: &str) -> DetailDraft {
+pub(super) fn job(org: &str, title: &str) -> DetailDraft {
     DetailDraft {
         parts: Some(json!({ "title": title })),
         ..detail("work", org)
     }
 }
 
-fn labelled(kind: &str, value: &str, label: &str) -> DetailDraft {
+pub(super) fn labelled(kind: &str, value: &str, label: &str) -> DetailDraft {
     DetailDraft {
         label: label.into(),
         ..detail(kind, value)
@@ -44,17 +44,17 @@ fn report(conn: &Connection) -> DupesReport {
     dupes::scan(&dupes::load(conn).unwrap())
 }
 
-fn merge_ab(conn: &Connection, into: i64, from: i64) -> UndoStep {
+pub(super) fn merge_ab(conn: &Connection, into: i64, from: i64) -> UndoStep {
     merge::merge_people(conn, into, from, &MergeChoices::default())
         .unwrap()
         .1
 }
 
-fn as_json(conn: &Connection, id: i64) -> Value {
+pub(super) fn as_json(conn: &Connection, id: i64) -> Value {
     serde_json::to_value(get_person(conn, id).unwrap()).unwrap()
 }
 
-fn pairs_on_disk(conn: &Connection) -> Vec<String> {
+pub(super) fn pairs_on_disk(conn: &Connection) -> Vec<String> {
     let mut stmt = conn
         .prepare("SELECT low_uid || '|' || high_uid FROM person_distinct_pairs ORDER BY 1")
         .unwrap();
@@ -66,7 +66,7 @@ fn pairs_on_disk(conn: &Connection) -> Vec<String> {
 /// mark a linked Google source for sending (spec 7.5; the mark is safe to keep, since a send is
 /// diffed against a fresh read and sends nothing for a contact that already agrees), which
 /// `a_merge_keeps_every_source_link` pins on its own.
-fn sources_on_disk(conn: &Connection) -> Vec<String> {
+pub(super) fn sources_on_disk(conn: &Connection) -> Vec<String> {
     let mut stmt = conn
         .prepare(
             "SELECT id || '|' || IFNULL(person_id, '-') || '|' || IFNULL(etag, '-') || '|' || \
@@ -967,7 +967,7 @@ fn a_merge_moves_a_distinct_pair_onto_the_survivor() {
 // --- Undo -----------------------------------------------------------------------------------------------
 
 /// Two people with something of every kind, a pair naming each, and a meeting both were at.
-fn rich_pair(conn: &Connection) -> (i64, i64, i64) {
+pub(super) fn rich_pair(conn: &Connection) -> (i64, i64, i64) {
     let a = create_person(
         conn,
         &PersonDraft {
@@ -1392,7 +1392,7 @@ fn icloud_links_are_counted_apart_from_googles() {
 }
 
 /// A create on `acct` for `person_id`: waiting to be sent (`dirty_at` set) or already sent.
-fn create_on(conn: &Connection, person_id: i64, acct: &str, sent: bool) -> i64 {
+pub(super) fn create_on(conn: &Connection, person_id: i64, acct: &str, sent: bool) -> i64 {
     google_link(conn, Some(person_id), acct, None, "pending_create");
     let id = conn.last_insert_rowid();
     if !sent {
@@ -1405,7 +1405,7 @@ fn create_on(conn: &Connection, person_id: i64, acct: &str, sent: bool) -> i64 {
     id
 }
 
-fn creates_of(conn: &Connection, person_id: i64, acct: &str) -> Vec<i64> {
+pub(super) fn creates_of(conn: &Connection, person_id: i64, acct: &str) -> Vec<i64> {
     let mut stmt = conn
         .prepare(
             "SELECT id FROM person_sources WHERE person_id = ?1 AND account = ?2 \

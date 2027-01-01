@@ -1680,6 +1680,7 @@ mod tests {
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP INDEX idx_mail_messages_with; \
+             DROP TABLE person_merges; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE sync_marks; \
@@ -1972,6 +1973,7 @@ mod tests {
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP INDEX idx_mail_messages_with; \
+             DROP TABLE person_merges; \
              DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE sync_marks; \

@@ -3064,6 +3064,7 @@ pub fn run() {
             commands::merge_people,
             commands::merge_identical_pairs,
             commands::undo_merge_people,
+            commands::separate_people,
             commands::mark_people_distinct,
             commands::restore_people_distinct,
             commands::pick_vcard_and_preview,

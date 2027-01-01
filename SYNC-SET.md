@@ -74,6 +74,7 @@ Two rules that fall out of the classes:
 | `meet_prompt_answers` | truth | Which past meetings were answered, skipped or silenced as a series, so the prompt doesn't come back on another device. |
 | `person_projects` | truth | Person-to-project links by project name; re-keyed by project rename and merge. |
 | `person_distinct_pairs` | truth | "Not the same person" answers, by uid. |
+| `person_merges` | truth | Two people who were merged, for 30 days (v107, `people/apart.rs`): every row the merge changed, as it was before, and whoever stayed as the merge left them, in one JSON text, so "Separate" can make two people of them again. It holds contact values, like `people`. Goes with whoever stayed, when they are deleted for good or the two are separated; a project's rename or merge changes the names in it. Never sent to a provider, a model, a mod or a connected app. **No portable mirror exists:** it travels only in a `.pmbackup`, verbatim. |
 | `project_activity` | truth | An emit-only historical record of what happened when. Nothing can recompute a past event. |
 | `project_activity_daily` | derived | Per-(project, day, kind) compaction of the above. |
 | `corrections` | truth | The user's filing corrections, stamped with the pipeline version that produced the original. A learning signal; not recomputable. |

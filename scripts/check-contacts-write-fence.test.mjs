@@ -198,6 +198,10 @@ describe("contacts write fence", () => {
     const projects = (body) =>
       problems({ "src-tauri/src/projects.rs": `use crate::openrouter::complete;\n${body}` });
     expect(projects(`crate::people::touch_people(conn, &ids)?;`)).toBe("");
+    expect(projects(`crate::people::merge::apart::rename_project(conn, old, new)?;`)).toBe("");
+    expect(projects(`crate::people::merge::apart::separate(conn, 1, 2)?;`)).toMatch(
+      /projects\.rs:2/,
+    );
     expect(projects(`crate::people::list_people(conn)?;`)).toMatch(/projects\.rs:2/);
   });
 

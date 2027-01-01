@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::tasks::{self, Task};
@@ -77,7 +77,7 @@ pub fn open_tasks(conn: &Connection, person: i64, today: &str) -> Result<Vec<Tas
 // --- a merge ------------------------------------------------------------------------------------------
 
 /// One row of `task_people`, less whose it is.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct TaskRow {
     task: i64,
     created_at: String,

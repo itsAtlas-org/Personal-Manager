@@ -20,6 +20,9 @@
 //! survivor's `updated_at` still equals what the merge wrote and the same store is open; any edit
 //! since refuses it ("This merge can no longer be undone."). A restart only loses the offer.
 //!
+//! **Taking it apart later** ([`apart`]) goes by the same before-image, kept in the database for
+//! [`apart::APART_DAYS`] days, and leaves alone what was changed since.
+//!
 //! No contact value reaches an error string, a log or a `Debug` print: refusals are fixed words and
 //! the types that hold rows print counts only.
 
@@ -45,6 +48,9 @@ use super::{
 use super::{pairs, partial_date};
 use crate::contacts_accounts::{Acct, AcctKey};
 use crate::error::{Error, Result};
+
+#[path = "apart.rs"]
+pub mod apart;
 
 /// How long the server keeps a merge's before-image: the strip offers Undo for 30 seconds, and a
 /// click in the last of them must still land.
@@ -605,9 +611,10 @@ pub fn preview(
 
 /// One stored row, column by column, read with `SELECT *` so a column a later change adds (the
 /// 29 February answer) is carried without this file naming it.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct RowImage {
     cols: Vec<String>,
+    #[serde(with = "apart::cells")]
     vals: Vec<SqlValue>,
 }
 
@@ -692,7 +699,9 @@ impl RowImage {
     }
 }
 
-/// Everything needed to put one merge back. Holds contact values: no `Debug`, held in memory only.
+/// Everything needed to put one merge back. Holds contact values: no `Debug`. In memory for the Undo, and
+/// in the database for [`apart`].
+#[derive(Serialize, Deserialize)]
 pub struct UndoStep {
     survivor: i64,
     folded: i64,
@@ -728,6 +737,16 @@ pub struct UndoStep {
     moved_me: bool,
     /// Relations on other people's records that were linked to the folded person (row ids).
     relinked: Vec<i64>,
+    /// The survivor's row and details as the merge left them: what differs from these was changed since.
+    survivor_after: RowImage,
+    details_after: Vec<RowImage>,
+    /// The folded person's details that were the same as one of the survivor's, and which one.
+    same_as: Vec<(i64, i64)>,
+    /// Who had been merged into the folded person before, and can still be taken apart from them.
+    inner: Vec<apart::Kept>,
+    /// The step's own row in `person_merges`.
+    #[serde(skip)]
+    kept: i64,
 }
 
 impl std::fmt::Debug for UndoStep {
@@ -926,6 +945,31 @@ fn text(v: &str) -> SqlValue {
     SqlValue::Text(v.to_string())
 }
 
+/// Number the person's details of a kind from 0, in the order they have.
+fn close_ranks(tx: &Connection, person: i64, kind: &str) -> Result<()> {
+    let ids = ids_of(
+        tx,
+        "SELECT id FROM person_details WHERE person_id = ?1 AND kind = ?2 ORDER BY position, id",
+        &[int(person), text(kind)],
+    )?;
+    for (position, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE person_details SET position = ?2 WHERE id = ?1",
+            params![id, position as i64],
+        )?;
+    }
+    Ok(())
+}
+
+fn details_image(conn: &Connection, people: [i64; 2]) -> Result<Vec<RowImage>> {
+    images(
+        conn,
+        "person_details",
+        "person_id IN (?1, ?2) ORDER BY id",
+        &[int(people[0]), int(people[1])],
+    )
+}
+
 /// Write a plan: one transaction (the caller's), every row re-pointed, the folded person deleted.
 fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     let (into, from) = (plan.into.id, plan.from.id);
@@ -938,12 +982,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     let folded_row = images(tx, "people", "id = ?1", &[int(from)])?
         .pop()
         .ok_or_else(no_such_person)?;
-    let details = images(
-        tx,
-        "person_details",
-        "person_id IN (?1, ?2) ORDER BY id",
-        &[int(into), int(from)],
-    )?;
+    let details = details_image(tx, [into, from])?;
+    let inner = apart::kept_of(tx, from)?;
     let pairs_before = images(
         tx,
         "person_distinct_pairs",
@@ -985,6 +1025,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         pairs::name_links(tx, person)?;
     }
     let stamp = now(tx)?;
+    let mut same_as: Vec<(i64, i64)> = Vec::new();
     let mut touched_kinds: Vec<String> = Vec::new();
     for (d, fate) in plan.from.details.iter().zip(&plan.details.fates) {
         match fate {
@@ -1022,24 +1063,14 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                         ],
                     )?;
                 }
+                same_as.push((d.id, plan.into.details[*i].id));
                 pairs::hand_over(tx, from, d.id, into, plan.into.details[*i].id)?;
                 tx.execute("DELETE FROM person_details WHERE id = ?1", params![d.id])?;
             }
         }
     }
     for kind in &touched_kinds {
-        let ids = ids_of(
-            tx,
-            "SELECT id FROM person_details WHERE person_id = ?1 AND kind = ?2 \
-              ORDER BY position, id",
-            &[int(into), text(kind)],
-        )?;
-        for (position, id) in ids.iter().enumerate() {
-            tx.execute(
-                "UPDATE person_details SET position = ?2 WHERE id = ?1",
-                params![id, position as i64],
-            )?;
-        }
+        close_ranks(tx, into, kind)?;
     }
 
     let relinked = super::links::follow_merge(tx, from, into)?;
@@ -1180,8 +1211,11 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         params![into],
         |r| r.get(0),
     )?;
+    let survivor_after = images(tx, "people", "id = ?1", &[int(into)])?
+        .pop()
+        .ok_or_else(no_such_person)?;
 
-    Ok(UndoStep {
+    let mut step = UndoStep {
         survivor: into,
         folded: from,
         survivor_ident: into_ident,
@@ -1206,7 +1240,14 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         dropped_creates,
         pairs_before,
         pairs_created,
-    })
+        survivor_after,
+        details_after: details_image(tx, [into, into])?,
+        same_as,
+        inner,
+        kept: 0,
+    };
+    step.kept = apart::keep(tx, &step)?;
+    Ok(step)
 }
 
 /// After the sources moved: one person must never send two creates for one account, nor a create
@@ -1386,45 +1427,9 @@ pub fn merge_identical_pairs(
 
 // --- Undo ----------------------------------------------------------------------------------------------
 
-/// Put one merge back, in the caller's transaction (spec 4.3). Refuses, writing nothing, unless the
-/// survivor is still there with the `updated_at` the merge wrote (no edit, label, star, project
-/// change or Trash since) and the folded person's `uid` is still free. The folded person returns
-/// with their original `id` and `uid`; the survivor goes back to the row the merge found; details
-/// return with their own ids; the timeline entries, labels and project links the merge added to the
-/// survivor are taken off again (and no others, so a meeting logged since stays); source links move
-/// back by row id without touching their `etag`, `snapshot` or `dirty_at`; the pair rows the merge
-/// wrote go and the ones it removed return.
-fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
-    let still: Option<String> = tx
-        .query_row(
-            "SELECT updated_at FROM people WHERE id = ?1 AND uid = ?2",
-            params![s.survivor, s.survivor_ident],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if still.as_deref() != Some(s.written_at.as_str()) {
-        return Err(refuse(NO_LONGER));
-    }
-    let taken: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM people WHERE id = ?1 OR uid = ?2)",
-        params![s.folded, s.folded_ident],
-        |r| r.get(0),
-    )?;
-    if taken {
-        return Err(refuse(NO_LONGER));
-    }
-
-    s.survivor_row.restore_onto(tx, "people", s.survivor)?;
-    s.folded_row.insert(tx, "people", false)?;
-    tx.execute(
-        "DELETE FROM person_details WHERE person_id IN (?1, ?2)",
-        params![s.survivor, s.folded],
-    )?;
-    for d in &s.details {
-        d.without_a_lost_link(tx)?
-            .insert(tx, "person_details", false)?;
-    }
-    super::links::unfollow_merge(tx, s.folded, s.survivor, &s.relinked)?;
+/// The labels, timeline entries, projects, events and tasks the merge gave the survivor go again, and the
+/// folded person, who is there once more, has theirs.
+fn hand_back(tx: &Connection, s: &UndoStep) -> Result<()> {
     for label in &s.added_labels {
         tx.execute(
             "DELETE FROM person_labels WHERE person_id = ?1 AND label_id = ?2",
@@ -1467,6 +1472,49 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
     }
     super::on_events::unfollow_merge(tx, s.folded, s.survivor, &s.folded_events, &s.added_events)?;
     super::on_tasks::unfollow_merge(tx, s.folded, s.survivor, &s.folded_tasks, &s.added_tasks)?;
+    Ok(())
+}
+
+/// Put one merge back, in the caller's transaction (spec 4.3). Refuses, writing nothing, unless the
+/// survivor is still there with the `updated_at` the merge wrote (no edit, label, star, project
+/// change or Trash since) and the folded person's `uid` is still free. The folded person returns
+/// with their original `id` and `uid`; the survivor goes back to the row the merge found; details
+/// return with their own ids; the timeline entries, labels and project links the merge added to the
+/// survivor are taken off again (and no others, so a meeting logged since stays); source links move
+/// back by row id without touching their `etag`, `snapshot` or `dirty_at`; the pair rows the merge
+/// wrote go and the ones it removed return.
+fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
+    let still: Option<String> = tx
+        .query_row(
+            "SELECT updated_at FROM people WHERE id = ?1 AND uid = ?2",
+            params![s.survivor, s.survivor_ident],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if still.as_deref() != Some(s.written_at.as_str()) {
+        return Err(refuse(NO_LONGER));
+    }
+    let taken: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM people WHERE id = ?1 OR uid = ?2)",
+        params![s.folded, s.folded_ident],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(refuse(NO_LONGER));
+    }
+
+    s.survivor_row.restore_onto(tx, "people", s.survivor)?;
+    s.folded_row.insert(tx, "people", false)?;
+    tx.execute(
+        "DELETE FROM person_details WHERE person_id IN (?1, ?2)",
+        params![s.survivor, s.folded],
+    )?;
+    for d in &s.details {
+        d.without_a_lost_link(tx)?
+            .insert(tx, "person_details", false)?;
+    }
+    super::links::unfollow_merge(tx, s.folded, s.survivor, &s.relinked)?;
+    hand_back(tx, s)?;
     // The dropped creates come back with their own ids on the survivor, then the loop below moves
     // the folded person's own back with the rest.
     for create in &s.dropped_creates {
@@ -1491,6 +1539,7 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
     if s.moved_me {
         super::me::follow_merge(tx, s.survivor, s.folded)?;
     }
+    apart::put_back(tx, s)?;
     // Both people read as they did before the merge; a Google contact the merge had updated needs
     // putting back (the merge's own mark may already have been sent).
     super::outbox::mark_dirty(tx, &[s.survivor, s.folded])?;
