@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.418.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "App lock works on Linux: PM opens with your fingerprint, your face or your password, whichever your system takes. Turn it on in Settings › Data & Security.",
+    ],
+  },
+  {
     version: "3.417.0-alpha",
     date: "2027-01-01",
     highlights: [

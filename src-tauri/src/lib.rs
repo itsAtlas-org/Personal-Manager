@@ -2821,6 +2821,8 @@ pub fn run() {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            settings::app_lock_methods,
+            settings::set_up_app_lock,
             commands::unlock_app,
             commands::vault_status,
             commands::vault_change_status,
