@@ -459,7 +459,14 @@ async fn search_answers_with_the_allowed_fields_and_the_projects_one_only_with_i
         let v = ok(&host, &app, "search", json!({"query": "rent due"})).await;
         let hits = v["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 1, "{scopes:?}");
-        let mut expected = set(&["documentId", "title", "heading", "snippet", "indexOnly"]);
+        let mut expected = set(&[
+            "documentId",
+            "title",
+            "heading",
+            "snippet",
+            "indexOnly",
+            "writtenBy",
+        ]);
         if with_project {
             expected.insert("project".into());
         }

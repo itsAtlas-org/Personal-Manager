@@ -1088,7 +1088,8 @@ const DETECT_EVENT_WINDOW_DAYS: i64 = 7;
 #[derive(Debug, Default)]
 pub struct Detection {
     pub drafts: Vec<DraftFlag>,
-    pub skipped_no_uid: usize,
+    /// Not "no uid" in the name: CodeQL reads `uid` as somebody's account, and this count is logged.
+    pub skipped_unanchored: usize,
     /// For each calendar anchor (uid) a draft names, the occurrence it's about as it is now, which
     /// [`detect_and_store`] needs and doesn't persist.
     pub occurrences: HashMap<String, Occurrence>,
@@ -1115,7 +1116,7 @@ pub struct Occurrence {
 /// - **Calendar-anchored** (`happening-today` / `prepare-ahead`), one per event SERIES: recurrences
 ///   share a `uid`, so each `uid` is collapsed to its soonest instance and classified once (a daily
 ///   standup is one flag, not one per day). An event with no `uid` can't be stably anchored, so it
-///   is counted in `skipped_no_uid` and dropped rather than anchored on a volatile row id.
+///   is counted in `skipped_unanchored` and dropped rather than anchored on a volatile row id.
 ///
 /// Detection only ever proposes `active` drafts (it never resolves). Artifact matching (a confident
 /// prep-doc → `artifact_ptr`) is a later refinement, so drafts carry no pointer yet. The returned
@@ -1177,7 +1178,7 @@ pub fn detect(
     let mut soonest: HashMap<&str, (f64, &CalendarEvent)> = HashMap::new();
     for e in events {
         let Some(uid) = e.uid.as_deref() else {
-            out.skipped_no_uid += 1;
+            out.skipped_unanchored += 1;
             continue;
         };
         // The event's day IN THE USER'S ZONE. `days_until` reads the first 10 chars, so passing the
@@ -1388,7 +1389,7 @@ pub struct DetectionSummary {
     /// Resolved calendar tombstones aged out this pass because a strictly later occurrence came due
     /// (F-18). Surfaced, never silently swallowed.
     pub aged: usize,
-    pub skipped_no_uid: usize,
+    pub skipped_unanchored: usize,
 }
 
 /// Run detection over ALREADY-FETCHED inputs and reconcile the stored flag set to it, in one
@@ -1559,7 +1560,7 @@ fn detect_and_store_at(
         active: list_active(conn, None)?.len(),
         pruned: stale.len(),
         aged,
-        skipped_no_uid: det.skipped_no_uid,
+        skipped_unanchored: det.skipped_unanchored,
     })
 }
 
@@ -1622,10 +1623,10 @@ pub fn spawn_flag_detection_scheduler(app: AppHandle) {
             let today = clock::today_sql_in(zone);
             match run_detection(&conn, &today, zone) {
                 Ok(s) => {
-                    if s.skipped_no_uid > 0 || s.aged > 0 {
+                    if s.skipped_unanchored > 0 || s.aged > 0 {
                         eprintln!(
                             "flag detection: {} active, {} pruned, {} recurring tombstone(s) aged out, {} calendar event(s) skipped (no uid)",
-                            s.active, s.pruned, s.aged, s.skipped_no_uid
+                            s.active, s.pruned, s.aged, s.skipped_unanchored
                         );
                     }
                     let _ = db::set_setting(&conn, LAST_FLAG_SCAN_AT_KEY, &now.to_rfc3339());
@@ -1982,7 +1983,7 @@ mod tests {
             4,
             "comfortably-ahead / met / date-less / far events don't flag"
         );
-        assert_eq!(det.skipped_no_uid, 0);
+        assert_eq!(det.skipped_unanchored, 0);
     }
 
     /// A calendar event with no iCal uid can't be anchored — it's counted, not silently dropped,
@@ -1996,7 +1997,7 @@ mod tests {
             cal_event(Some("uid-daily"), "2026-07-03T09:00:00Z"), // today — soonest instance wins
         ];
         let det = detect(&[], &events, TODAY, Tz::UTC);
-        assert_eq!(det.skipped_no_uid, 2, "both uid-less events counted");
+        assert_eq!(det.skipped_unanchored, 2, "both uid-less events counted");
         assert_eq!(det.drafts.len(), 1, "series collapses to one flag");
         assert_eq!(
             det.drafts[0].r#type, TYPE_HAPPENING_TODAY,

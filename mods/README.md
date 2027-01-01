@@ -336,10 +336,13 @@ What you get:
 
 With `"shape": "page"` beside the `label`, a press on a line without an address opens your page in the panel, in place of
 the lines, and not your tab: for something short to do and close, such as a quiz. It is the same page as in your tab, in
-a frame about 320 pixels high and as wide as the panel, with a Close button of PM's.
+a frame as wide as the panel, with a Close button of PM's.
 
 - Ask `ui.where()` when your page starts. It answers `{ on: "tab", line: null }` or `{ on: "focus", line }`, with the `id`
   of the line that was pressed. It needs the `storage` permission.
+- Say how tall your page is with `host.resize(height)`, at the start and whenever that changes: the frame is 160 pixels
+  high until you do, and never more than 480. What needs more scrolls inside your page. Measure what you draw, not the
+  document, which is as tall as the frame.
 - Nothing of your mod runs on Focus before that press. The lines are drawn by PM as ever.
 - Save as you go. Close waits for you as leaving your tab does, but leaving Focus doesn't.
 - Send your lines again when what was done there changes them.
@@ -498,7 +501,7 @@ restarts or when developer mode goes off, and is left out of backups.
 (10 when left out). It answers with hits:
 
 ```
-{ documentId, title, heading, snippet, indexOnly, project? }
+{ documentId, title, heading, snippet, indexOnly, writtenBy, project? }
 ```
 
 - It never returns a chat, an archived document, or a document whose body PM keeps only at its
@@ -506,6 +509,9 @@ restarts or when developer mode goes off, and is left out of backups.
   path, a score or a vector. `project` is present only when the mod also holds `projects.read`.
 - `indexOnly: true` means the snippet is a summary PM wrote of a file that lives in a connected
   service, not the file's own text.
+- `writtenBy` is `"ai"` for an answer the person saved from a chat, `"other"` for somebody else, `"user"`, or `null`
+  where PM doesn't know, which is most documents. Never take `null`, or a field that isn't there, for the
+  person's own words.
 - The query is embedded by PM's document engine, so the engine must be set up. If it is not, the
   call fails with `MOD-5007`; a mod never sets it up. Searches are limited like the other calls that
   embed: one at a time, six a minute, a burst of ten.

@@ -650,6 +650,9 @@ pub fn passages(found: &[RetrievedChunk]) -> Option<Gathered> {
             if c.summary_only {
                 line.push_str(" (a summary)");
             }
+            if let Some(writer) = c.written_by.says() {
+                line.push_str(&format!(" ({writer})"));
+            }
             line.push_str(&format!(": {}", c.content));
             let item = Item::new(u8::try_from(n).unwrap_or(u8::MAX), line);
             let target = match c.conversation_id {
