@@ -13,10 +13,12 @@ import { isDay, isTime, wholeOf } from "./days";
 import { kindFrom } from "./kinds";
 import { tidyLine, tidyLines } from "./line";
 import type {
+  Budget,
   Cost,
   CostDraft,
   Day,
   Detail,
+  DiaryDay,
   End,
   Journey,
   JourneyDraft,
@@ -27,8 +29,11 @@ import type {
   Rates,
   Stay,
   StayDraft,
+  ToDo,
   Trip,
   TripDraft,
+  Wish,
+  WishDraft,
 } from "./types";
 
 export type Read<T> = { kind: "none" } | { kind: "ok"; value: T } | { kind: "unreadable" };
@@ -54,6 +59,14 @@ export const WHAT_MOST = 200;
 export const DETAILS_MOST = 50;
 export const DETAIL_NAME_MOST = 60;
 export const DETAIL_VALUE_MOST = 300;
+/** What is written about one day, and about all days of a trip. With everything else a trip may hold, that still fits
+ *  one value of PM's storage in any letters. */
+export const DAY_MOST = 5000;
+export const DIARY_MOST = 100_000;
+/** Of things to do before one trip, and how long each may be. */
+export const TODOS_MOST = 200;
+export const TODO_MOST = 200;
+export const WISHES_MOST = 500;
 const TITLE_MOST = 200;
 
 type Fields = Record<string, unknown>;
@@ -198,7 +211,36 @@ function readParts<D>(
   return parts;
 }
 
-/** All of a trip but its id. */
+export function readBudget(raw: unknown): Budget | null {
+  if (!isFields(raw) || !isCurrency(raw.currency)) return null;
+  const { amount, currency } = raw;
+  if (typeof amount !== "number" || !Number.isSafeInteger(amount)) return null;
+  return amount <= 0 || amount > AMOUNT_MOST ? null : { amount, currency };
+}
+
+/** How much there is in a diary. */
+export const diaryLength = (diary: readonly DiaryDay[]): number =>
+  diary.reduce((sum, { text }) => sum + text.length, 0);
+
+function readDiary(raw: unknown): DiaryDay[] | null {
+  if (!Array.isArray(raw)) return null;
+  const days = (raw as unknown[]).flatMap((item): DiaryDay[] => {
+    if (!isFields(item) || !isDay(item.day) || typeof item.text !== "string") return [];
+    const text = tidyLines(item.text, DAY_MOST);
+    return text === "" ? [] : [{ day: item.day, text }];
+  });
+  const once = new Set(days.map(({ day }) => day)).size === raw.length;
+  if (!once || diaryLength(days) > DIARY_MOST) return null;
+  return days.sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+
+export function readToDo(raw: unknown): Omit<ToDo, "id"> | null {
+  if (!isFields(raw) || typeof raw.done !== "boolean") return null;
+  const text = line(raw.text, TODO_MOST);
+  return text === null || text === "" ? null : { text, done: raw.done };
+}
+
+/** All of a trip but its id. Travel before 1.11.0 kept no budget, diary, things to do or picture. */
 export function readOne(raw: unknown): Omit<Trip, "id"> | null {
   const draft = readTripDraft(raw);
   if (draft === null || !isFields(raw)) return null;
@@ -207,18 +249,52 @@ export function readOne(raw: unknown): Omit<Trip, "id"> | null {
   const papers = readPapers(raw.papers);
   const costs: Cost[] | null = readParts(raw.costs ?? [], COSTS_MOST, readCost);
   if (stays === null || journeys === null || papers === null || costs === null) return null;
-  return { ...draft, stays, journeys, papers, costs };
+  const budget = raw.budget === undefined || raw.budget === null ? null : readBudget(raw.budget);
+  const diary = readDiary(raw.diary ?? []);
+  const todos: ToDo[] | null = readParts(raw.todos ?? [], TODOS_MOST, readToDo);
+  const { cover = "" } = raw;
+  if (diary === null || todos === null || (cover !== "" && !isId(cover))) return null;
+  if (budget === null && (raw.budget ?? null) !== null) return null;
+  return { ...draft, stays, journeys, papers, costs, budget, diary, todos, cover };
 }
 
 export function readTrips(raw: unknown): Read<readonly Trip[]> {
   if (raw === null) return { kind: "none" };
-  if (!isFields(raw) || (raw.v !== 1 && raw.v !== 2)) return { kind: "unreadable" };
+  if (!isFields(raw) || (raw.v !== 1 && raw.v !== 2 && raw.v !== 3)) return { kind: "unreadable" };
   const items = readParts(raw.items, TRIPS_MOST, readOne);
   return items === null ? { kind: "unreadable" } : { kind: "ok", value: items };
 }
 
-/** Version 2, since Travel before 1.10.0 would drop what it doesn't know at its next change. It leaves this alone. */
-export const writeTrips = (items: readonly Trip[]): unknown => ({ v: 2, items });
+/** Another version each time a trip holds something new: an older Travel would drop what it doesn't know at its next
+ *  change, and leaves a version it doesn't know alone. 2 is 1.10.0's, and 3 is 1.11.0's. */
+export const writeTrips = (items: readonly Trip[]): unknown => ({ v: 3, items });
+
+export function readWish(raw: unknown): WishDraft | null {
+  if (!isFields(raw) || !isCountry(raw.country)) return null;
+  const town = line(raw.town, NAME_MOST);
+  const note = line(raw.note, WHAT_MOST);
+  return town === null || note === null ? null : { town, country: raw.country, note };
+}
+
+export function readWishes(raw: unknown): Read<readonly Wish[]> {
+  if (raw === null) return { kind: "none" };
+  if (!isFields(raw) || raw.v !== 1) return { kind: "unreadable" };
+  const items = readParts(raw.items, WISHES_MOST, readWish);
+  return items === null ? { kind: "unreadable" } : { kind: "ok", value: items };
+}
+
+export const writeWishes = (items: readonly Wish[]): unknown => ({ v: 1, items });
+
+/** The picture on a trip: the letters of a JPEG, "" for one that was taken off. */
+export const COVER_MOST = 600_000;
+/** A key has at most 64 letters, and PM's assistant never sees one that begins with `private-`. */
+export const coverKey = (cover: string): string => `private-cover-${cover.slice(0, 50)}`;
+export const writeCover = (jpeg: string): unknown => ({ v: 1, jpeg });
+export function readCover(raw: unknown): string | null {
+  if (!isFields(raw) || raw.v !== 1 || typeof raw.jpeg !== "string") return null;
+  const good = raw.jpeg.length <= COVER_MOST && /^[A-Za-z0-9+/]+={0,2}$/.test(raw.jpeg);
+  return good ? raw.jpeg : null;
+}
 
 export interface Settings {
   /** Null for every country counts, and undefined while the person hasn't said. */

@@ -12,6 +12,7 @@ import { say, sayList } from "../../../../src/kit/lib/words";
 export const bareTrip = (from: Day | "", to: Day | ""): Omit<Trip, "id"> => ({
   ...{ name: "", from, to, known: from === "" ? "none" : "day", kind: "", people: null, note: "" },
   ...{ details: [], stays: [], journeys: [], papers: [], costs: [] },
+  ...{ budget: null, diary: [], todos: [], cover: "" },
 });
 
 const order = (a: Journey, b: Journey): number =>

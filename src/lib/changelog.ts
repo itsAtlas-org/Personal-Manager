@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.430.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: a map to move and zoom, trips as cards with a page each, a diary, a budget, and a passport with stamps and challenges.",
+    ],
+  },
+  {
     version: "3.429.0-alpha",
     date: "2027-01-01",
     highlights: [

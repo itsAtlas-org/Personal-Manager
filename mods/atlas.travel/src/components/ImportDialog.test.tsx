@@ -103,8 +103,10 @@ it("finds the trips, and keeps the ones that stay ticked, with only the towns", 
     journeys: [{ from: { airport: "LHR" }, to: { airport: "LIS" }, time: "07:45" }],
   });
   // Paris was on those days, trip or not.
-  expect(screen.getByText("Portugal, France")).toBeTruthy();
-  expect(screen.getByText(/^From Google: 20 days, .*, only the towns\.$/)).toBeTruthy();
+  press("Map");
+  expect(screen.getByRole("button", { name: "Portugal" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "France" })).toBeTruthy();
+  expect(screen.getByText(/^From your files: 20 days, .*, only the towns\.$/)).toBeTruthy();
   expect(stored("private-seen")).toBe('{"v":1,"years":[2026]}');
   expect(stored("private-seen-2026")).not.toContain("38.7");
 });
@@ -115,6 +117,7 @@ it("keeps the exact spots when that is chosen, until they are to be forgotten", 
   await choose(timeline);
   await keep();
   expect(stored("private-seen-2026")).toContain("38.7123,-9.1432");
+  press("Map");
   press("Keep only the towns");
   await act(async () => {
     press("Forget them");
@@ -137,6 +140,7 @@ it("has the days again when the page is opened again, offers no trip twice, and 
   await choose(timeline);
   expect(screen.getByText(/no trip in them that isn't in Travel already/)).toBeTruthy();
   press("Cancel");
+  press("Map");
   press("Delete these days");
   await act(async () => {
     press("Delete");
@@ -165,6 +169,7 @@ it("takes the country they were in the most as home, until they say another", as
   await choose(timeline);
   await keep();
   expect(store.get()).toMatchObject({ home: "GB", homeGuessed: true });
+  press("Map");
   await act(async () => {
     fireEvent.change(screen.getByLabelText("Where you live, which isn't counted"), {
       target: { value: "PT" },
@@ -197,7 +202,7 @@ it("brings in a flight log, as trips of which the wrong ones are unticked", asyn
   expect(store.get().trips[0]).toMatchObject({ from: "2026-03-03", to: "2026-03-10" });
   expect(store.get().trips[0].journeys).toHaveLength(2);
   // Nothing was brought in from Google, so nothing says so.
-  expect(screen.queryByText(/^From Google/)).toBeNull();
+  expect(screen.queryByText(/^From your files/)).toBeNull();
   press("Bring in trips");
   await chooseText(lines.split("\n").slice(0, 3).join("\n"), "flights.csv");
   expect(screen.getByText("Travel has every flight in the flight log already.")).toBeTruthy();

@@ -350,7 +350,7 @@ function Findings({
             without={without}
             onTick={onTick}
           >
-            {(trip) => [tripName({ ...trip, id: "" }), aboutOwn(trip)]}
+            {(trip) => [tripName({ ...trip, id: "", cover: "" }), aboutOwn(trip)]}
           </Ticks>
         </>
       )}

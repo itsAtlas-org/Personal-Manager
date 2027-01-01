@@ -192,6 +192,10 @@ export const trip = (change: Partial<Trip> = {}): Trip => ({
   journeys: [],
   papers: [],
   costs: [],
+  budget: null,
+  diary: [],
+  todos: [],
+  cover: "",
   ...change,
 });
 
