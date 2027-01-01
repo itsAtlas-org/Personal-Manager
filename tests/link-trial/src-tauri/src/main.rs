@@ -139,7 +139,7 @@ async fn now(current: State<'_, Current>) -> Result<Now, String> {
     })
 }
 
-/// Into the Downloads folder. `stamp` is the page's date and time: digits, spaces and dashes.
+/// Into the Downloads folder, or the person's own where there is none. `stamp` is the page's date and time: digits, spaces and dashes.
 #[tauri::command]
 fn save(text: String, stamp: String, app: tauri::AppHandle) -> Result<String, String> {
     if stamp.is_empty()
@@ -149,7 +149,9 @@ fn save(text: String, stamp: String, app: tauri::AppHandle) -> Result<String, St
     {
         return Err("not a date".into());
     }
-    let folder = app.path().download_dir().map_err(words)?;
+    // A plain Linux without the usual folders has no Downloads.
+    let folder = app.path().download_dir();
+    let folder = folder.or_else(|_| app.path().home_dir()).map_err(words)?;
     std::fs::create_dir_all(&folder).map_err(words)?;
     let path = folder.join(format!("PM link test {stamp}.json"));
     std::fs::write(&path, text).map_err(words)?;

@@ -357,6 +357,7 @@ export function start(root: HTMLElement, engine: Engine): void {
     offlineButton.disabled = measuring;
     again.disabled = measuring || status.phase !== "open";
     save.disabled = measuring || !report;
+    (choice as HTMLFieldSetElement).disabled = measuring;
     for (const [n, id] of LIB_IDS.entries()) {
       tabs[n].classList.toggle("on", id === tab);
       places[id].hidden = id !== tab;

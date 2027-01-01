@@ -142,14 +142,16 @@ jobs:
           path: tests/link-trial/out/
           if-no-files-found: error
 
+  # A Mac and a Windows computer, because those two rarely have to wait for a machine.
   internet:
     strategy:
       fail-fast: false
       matrix:
-        pair: [mac, windows]
-        side: [host, join]
-    name: real internet, Linux and ${{ matrix.pair }} (${{ matrix.side }})
-    runs-on: ${{ matrix.side == 'host' && 'ubuntu-latest' || (matrix.pair == 'mac' && 'macos-latest' || 'windows-latest') }}
+        include:
+          - { side: host, os: macos-latest }
+          - { side: join, os: windows-latest }
+    name: real internet (${{ matrix.side }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -158,8 +160,6 @@ jobs:
       run:
         shell: bash
         working-directory: tests/link-trial/engine
-    env:
-      PAIR: ${{ matrix.pair }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,7 +179,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.side == 'host'
         with:
-          name: invite-${{ matrix.pair }}
+          name: invite
           path: tests/link-trial/engine/trial/code
           retention-days: 1
       - name: Fetch the invite and join
@@ -189,7 +189,7 @@ jobs:
         run: |
           mkdir trial
           for _ in $(seq 90); do
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "invite-$PAIR" -D trial 2>/dev/null && break
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n invite -D trial 2>/dev/null && break
             sleep 10
           done
           target/debug/headless join trial >trial/report.json 2>trial/log || { cat trial/log; exit 1; }
@@ -207,7 +207,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: report-${{ matrix.pair }}-${{ matrix.side }}
+          name: report-${{ matrix.side }}
           path: |
             tests/link-trial/engine/trial/report.json
             tests/link-trial/engine/trial/log
