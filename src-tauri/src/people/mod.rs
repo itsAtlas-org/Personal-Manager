@@ -579,6 +579,8 @@ pub enum ListFilter {
     Unlabelled,
     /// Everyone who is any of these to the user ("Family" is several of them), the user aside.
     Relations(Vec<String>),
+    /// Everyone linked to the project, by its own name as the project's page has it.
+    Project(String),
 }
 
 /// How a list is ordered.
@@ -1832,6 +1834,14 @@ fn query_rows(
             let keys: Vec<String> = words.iter().map(|w| fold_key(w)).collect();
             values.push(SqlValue::Text(Value::from(keys).to_string()));
             values.push(me::me(conn)?.map_or(SqlValue::Null, SqlValue::Integer));
+        }
+        ListFilter::Project(name) => {
+            wheres.push(
+                "p.trashed_at IS NULL AND EXISTS (SELECT 1 FROM person_projects pp \
+                  WHERE pp.person_id = p.id AND pp.project_name = ?)"
+                    .into(),
+            );
+            values.push(SqlValue::Text(name));
         }
     }
     if let Some(q) = query {

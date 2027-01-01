@@ -6683,7 +6683,9 @@ export type PeopleFilter =
   | "Unlabelled"
   | { Label: number }
   /** Anyone who is any of these to you. */
-  | { Relations: string[] };
+  | { Relations: string[] }
+  /** Everyone linked to the project, by its own name. */
+  | { Project: string };
 
 /** How the list is ordered. */
 export type PeopleSort = "First" | "Last" | "RecentlyMet";

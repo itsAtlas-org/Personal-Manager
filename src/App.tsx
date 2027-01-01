@@ -1570,6 +1570,7 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       onUpgrade={handleUpgrade}
                       onBack={() => setView("focus")}
+                      onOpenPerson={openPerson}
                       onOpenDocuments={() => setView("documents")}
                     />
                   </main>
