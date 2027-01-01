@@ -24,18 +24,20 @@ use crate::error::{at, io_at, Error, Result};
 use crate::file_reading::How;
 use crate::kept_text::Choices;
 use crate::model_gateway::{IndexEngine, ModelGateway};
-use crate::photos::{self, PhotoRecord, PhotoSourceType};
+use crate::photos::{self, PhotoRecord, PhotoSourceType, Taken};
 use crate::registry::{self, ModelEntry};
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
 use crate::vault::hold::{HeldFor, VaultHold};
 use crate::vault::MarkdownCipher;
 use crate::versions::VersionLinks;
+use crate::written_by::WrittenBy;
 use crate::AppState;
 
 pub mod edit;
 #[cfg(test)]
 mod key_change_tests;
+pub(crate) mod photo_towns;
 
 /// Extensions MarkItDown handles well. Anything else is skipped (still findable
 /// on disk, just not ingested). Lower-case, no dot. Spreadsheet types (`xlsx`/`csv`) are
@@ -142,6 +144,8 @@ pub struct Document {
     /// The current version, when the user marked this document as an old one (#1452). `None` for every
     /// other, and for an old version whose newer one is gone. Filled as `linked_projects` is.
     pub newer_version: Option<crate::versions::Newer>,
+    /// Who wrote it, where PM knows (#1712).
+    pub written_by: WrittenBy,
     pub tags: Vec<String>,
     pub importance: Option<String>,
     pub reviewed: bool,
@@ -452,6 +456,9 @@ pub fn run(
     // stamped where it is inserted (`insert_document_row` → `db::stamp_new_store`), whichever path
     // brought it, and a store that already held documents keeps its stamp until a Rebuild.
 
+    let map = app.state::<crate::map_data::Map>();
+    let taken_at = |lat, lon| map.with_lists(|lists| Taken::by(lists, lat, lon));
+
     let (mut ingested, mut skipped, mut failed) = (0usize, 0usize, 0usize);
     for path in files {
         let name = file_name(&path);
@@ -460,7 +467,7 @@ pub fn run(
             name,
         });
 
-        match ingest_one(&hold, &gateway, &path, opts) {
+        match ingest_one(&hold, &gateway, &path, opts, &taken_at) {
             Ok(Outcome::Indexed { document, warning }) => {
                 ingested += 1;
                 // The same arrival the connectors announce, for the drag-and-drop path. The channel
@@ -543,13 +550,14 @@ fn ingest_one(
     gateway: &ModelGateway<'_>,
     path: &Path,
     opts: IngestOpts,
+    taken_at: &dyn Fn(f64, f64) -> Taken,
 ) -> Result<Outcome> {
     hold.check_open()?;
     let state = hold.state;
     let ext = extension(path);
     // Images go through the photo pipeline (OCR + EXIF + a `photos` row), not MarkItDown.
     if matches!(&ext, Some(e) if PHOTO_EXTS.contains(&e.as_str())) {
-        return ingest_photo(hold, gateway, path, ext.as_deref(), opts);
+        return ingest_photo(hold, gateway, path, ext.as_deref(), opts, taken_at);
     }
     // Spreadsheets go through the dedicated processor (values-only parse + a `spreadsheets` row + the
     // synthetic sheet body), not MarkItDown — same bypass shape as photos.
@@ -683,6 +691,7 @@ fn write_and_index_import(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &markdown))?;
@@ -753,7 +762,8 @@ fn file_birth_time(path: &Path) -> Option<String> {
 /// document, via a synthetic Markdown body (a metadata chunk + the OCR text). The image's bytes are
 /// the identity (SHA-256 = both the dedupe `content_hash` and `photos.file_hash`), so a moved/renamed
 /// file still dedupes. OCR is requested only when the optional component is installed; declining it
-/// still ingests the photo with its EXIF metadata chunk. With `copy_photos_to_vault`, the original is
+/// still ingests the photo with its EXIF metadata chunk. `taken_at` says in words where a position is
+/// ([`Taken`]). With `copy_photos_to_vault`, the original is
 /// copied into `vault/photos/` (following the vault cipher) and recorded on the `photos` row — this
 /// also applies on a dedupe hit (a re-drop with the opt-in newly checked saves the copy without
 /// re-indexing). On the fresh path that copy happens **after** the index commits and cannot fail the
@@ -764,6 +774,7 @@ fn ingest_photo(
     path: &Path,
     ext: Option<&str>,
     opts: IngestOpts,
+    taken_at: &dyn Fn(f64, f64) -> Taken,
 ) -> Result<Outcome> {
     let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // The image bytes are read once: they are the identity hash, the dedupe key, and (if opted in)
@@ -824,8 +835,7 @@ fn ingest_photo(
     let body = photos::photo_markdown(
         source_type,
         &capture_date,
-        analysis.lat,
-        analysis.lon,
+        &(analysis.lat.zip(analysis.lon)).map_or(Taken::Unsaid, |(lat, lon)| taken_at(lat, lon)),
         ocr_text.as_deref().unwrap_or(""),
     );
 
@@ -880,6 +890,7 @@ fn ingest_photo(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1066,6 +1077,7 @@ fn ingest_spreadsheet(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1147,6 +1159,7 @@ pub(crate) fn promote_spreadsheet(
         now,
         linked_projects,
         versions,
+        written_by,
     ): (
         String,
         Option<String>,
@@ -1159,6 +1172,7 @@ pub(crate) fn promote_spreadsheet(
         String,
         Vec<String>,
         VersionLinks,
+        WrittenBy,
     ) = {
         let conn = state.conn()?;
         let (
@@ -1226,6 +1240,7 @@ pub(crate) fn promote_spreadsheet(
             now,
             linked_projects,
             versions,
+            WrittenBy::of(&conn, doc_id)?,
         )
     };
 
@@ -1287,6 +1302,7 @@ pub(crate) fn promote_spreadsheet(
         source_id: Some(&source_id),
         external_ref: external_ref.as_deref(),
         versions,
+        written_by,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1601,16 +1617,19 @@ pub(crate) fn ingest_note_document(
     // carried across with the rest of the filing or the edit quietly unlinks it. A brand-new note
     // has none.
     // The same goes for its place among the versions of a document (#1452).
-    let (linked_projects, versions) = match &existing {
+    // And who wrote it: an edit doesn't make an AI's text the person's own.
+    let (linked_projects, versions, written_before) = match &existing {
         Some(e) => {
             let conn = state.conn()?;
             (
                 crate::tags::linked_projects(&conn, e.doc_id, &project)?,
                 VersionLinks::of(&conn, e.doc_id)?,
+                WrittenBy::of(&conn, e.doc_id)?,
             )
         }
-        None => (Vec::new(), VersionLinks::default()),
+        None => (Vec::new(), VersionLinks::default(), WrittenBy::NotKnown),
     };
+    let written_by = WrittenBy::of_source(&source_id).or(written_before);
 
     // If we're overwriting an existing note's file in place, snapshot its bytes first so a failed DB
     // half can restore them — the vault file must never diverge from the (rolled-back) DB row it
@@ -1645,6 +1664,7 @@ pub(crate) fn ingest_note_document(
         source_id: Some(&source_id),
         external_ref: None,
         versions,
+        written_by,
     };
     cipher.write_to(&vault_file, &render_markdown(&front, body))?;
 
@@ -1684,6 +1704,7 @@ pub(crate) fn ingest_note_document(
                     reviewed,
                     source: SourceMeta {
                         source_id: Some(source_id.clone()),
+                        written_by,
                         ..SourceMeta::default()
                     },
                 };
@@ -1719,6 +1740,7 @@ pub(crate) fn ingest_note_document(
                 // its body is a file PM stores now. Leaving them behind would keep the promoted file in
                 // its connector's known set and make the reconcile treat it as a live pointer.
                 crate::locations::forget_all(&tx, doc_id)?;
+                written_by.write(&tx, doc_id)?;
                 tx.commit()?;
                 load_document(&conn, doc_id)
             }
@@ -2358,7 +2380,7 @@ fn rebuild_one(
     // The header always writes these two lines, blank when the document has neither, so blank reads
     // back as "none": the row a note or a document written in PM was given in the first place.
     let stated = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
-    let meta = DocMeta {
+    let mut meta = DocMeta {
         source_path: stated("source_path"),
         vault_path: vault_rel.to_string(),
         title,
@@ -2411,6 +2433,7 @@ fn rebuild_one(
             }
         },
     };
+    meta.source.written_by = WrittenBy::from_fields(&fields);
     upsert_document(
         state,
         &meta,
@@ -2837,8 +2860,8 @@ fn update_document_row(tx: &Connection, doc_id: i64, meta: &DocMeta) -> Result<(
          source_last_modified_by = COALESCE(?25, source_last_modified_by), \
          source_created_at = COALESCE(?26, source_created_at), \
          source_size_bytes = COALESCE(?27, source_size_bytes), \
-         source_folder_path = COALESCE(?28, source_folder_path) \
-         WHERE id = ?29",
+         source_folder_path = COALESCE(?28, source_folder_path), written_by = ?29 \
+         WHERE id = ?30",
         params![
             meta.source_path,
             meta.title,
@@ -2873,6 +2896,7 @@ fn update_document_row(tx: &Connection, doc_id: i64, meta: &DocMeta) -> Result<(
                 .source_folder_path
                 .as_deref()
                 .map(crate::locations::encode_folder_path),
+            meta.source.written_by.word(),
             doc_id,
         ],
     )?;
@@ -2920,9 +2944,9 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
           source_content_hash, stored_summary, \
           source_parent_folder_id, source_parent_folder_name, source_account, \
           source_author, source_last_modified_by, source_created_at, source_size_bytes, \
-          source_folder_path) \
+          source_folder_path, written_by) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
-                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
         params![
             meta.source_path,
             meta.vault_path,
@@ -2956,6 +2980,7 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
                 .source_folder_path
                 .as_deref()
                 .map(crate::locations::encode_folder_path),
+            meta.source.written_by.word(),
         ],
     )?;
     let doc_id = tx.last_insert_rowid();
@@ -3235,7 +3260,7 @@ const DOCUMENT_COLUMNS: &str = "d.id, d.title, d.source_path, d.ext, d.byte_size
      d.created_at, d.ingested_at, d.project, d.tags, d.importance, d.reviewed, d.last_activity, \
      d.source_type, d.source_state, d.external_ref, d.source_id, \
      d.source_parent_folder_id, d.source_parent_folder_name,      d.source_author, d.source_last_modified_by, d.source_created_at, d.source_size_bytes, \
-     d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path";
+     d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path, d.written_by";
 
 /// Fill in each document's extra project memberships and its newer version, in ONE query each for the
 /// whole list. A lookup per document would be an N+1 across the entire library — which is exactly the
@@ -3344,6 +3369,7 @@ fn row_to_document(row: &rusqlite::Row) -> rusqlite::Result<Document> {
         // `unwrap_or_default()` and would simply come back empty.
         linked_projects: Vec::new(),
         newer_version: None,
+        written_by: row.get(26)?,
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
         importance: row.get(10)?,
         reviewed: reviewed != 0,
@@ -3731,6 +3757,7 @@ fn rewrite_photo_vault_block(
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
         versions: VersionLinks::from_fields(&fields),
+        written_by: WrittenBy::from_fields(&fields),
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
     Ok(())
@@ -3899,6 +3926,7 @@ fn rewrite_vault_metadata(
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
         versions: VersionLinks::of(tx, doc_id)?,
+        written_by: WrittenBy::of(tx, doc_id)?,
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
 
@@ -4035,6 +4063,8 @@ struct Frontmatter<'a> {
     /// Which document replaced this one, and the key others name this one by (#1452). Two lines, each
     /// there only when set. A document that is new to PM has neither.
     versions: VersionLinks,
+    /// Who wrote it, where PM knows (#1712): one line, there only then.
+    written_by: WrittenBy,
 }
 
 /// Render YAML front-matter + body. `tags` is written flow-style on one line
@@ -4060,7 +4090,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
          importance: {}\n\
          last_activity: {}\n\
          reviewed: {}\n\
-         {}{}{}{}{}---\n\n{}\n",
+         {}{}{}{}{}{}---\n\n{}\n",
         yaml_quote(f.title),
         yaml_quote(f.source_path),
         f.ext.unwrap_or(""),
@@ -4075,6 +4105,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
         f.reviewed,
         render_source_pointer(f.source_id, f.external_ref),
         f.versions.header_lines(),
+        f.written_by.header_line(),
         f.photo.map(render_photo_block).unwrap_or_default(),
         f.spreadsheet
             .map(render_spreadsheet_block)
@@ -4373,6 +4404,8 @@ pub(crate) struct SourceMeta {
     /// ingested — an index-only pointer has no such file. `None` for a Google-native Doc/Sheet/Slide,
     /// which has no byte size at all.
     pub source_size_bytes: Option<i64>,
+    /// Who wrote it, where PM knows (#1712).
+    pub written_by: WrittenBy,
 }
 
 impl Default for SourceMeta {
@@ -4392,6 +4425,7 @@ impl Default for SourceMeta {
             source_last_modified_by: None,
             source_created_at: None,
             source_size_bytes: None,
+            written_by: WrittenBy::NotKnown,
         }
     }
 }
@@ -7143,6 +7177,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "Body text here.");
         let (fields, body) = parse_frontmatter(&rendered).unwrap();
@@ -7181,8 +7216,7 @@ mod tests {
         let body = photos::photo_markdown(
             rec.source_type,
             &rec.capture_date,
-            rec.lat,
-            rec.lon,
+            &Taken::At(55.95, -3.19),
             rec.ocr_text.as_deref().unwrap_or(""),
         );
         let title = photos::photo_title(rec.source_type, &rec.capture_date);
@@ -7205,6 +7239,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, &body);
         let (fields, parsed_body) = parse_frontmatter(&rendered).unwrap();
@@ -7250,6 +7285,7 @@ mod tests {
                 source_id: None,
                 external_ref: None,
                 versions: VersionLinks::default(),
+                written_by: WrittenBy::NotKnown,
             },
             "just text",
         );
@@ -7287,6 +7323,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "## Sheet: Budget\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7323,6 +7360,7 @@ mod tests {
                 source_id: None,
                 external_ref: None,
                 versions: VersionLinks::default(),
+                written_by: WrittenBy::NotKnown,
             },
             "just text",
         );
@@ -7359,6 +7397,7 @@ mod tests {
             source_id: Some("gdrive:a@b.com:F1"),
             external_ref: Some("https://docs.google.com/spreadsheets/d/F1/edit"),
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "## Sheet: S\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7495,8 +7534,12 @@ mod tests {
             lat: None,
             lon: None,
         };
-        let body =
-            photos::photo_markdown(rec.source_type, &rec.capture_date, None, None, "Total due");
+        let body = photos::photo_markdown(
+            rec.source_type,
+            &rec.capture_date,
+            &Taken::Unsaid,
+            "Total due",
+        );
         let title = photos::photo_title(rec.source_type, &rec.capture_date);
         let front = Frontmatter {
             title: &title,
@@ -7517,6 +7560,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         cipher
             .write_to(&vault.join(name), &render_markdown(&front, &body))
@@ -7741,6 +7785,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "x");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7775,6 +7820,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8161,6 +8207,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let original = render_markdown(&front, "body");
         std::fs::write(vault.join("doc.md"), &original).unwrap();
@@ -8256,6 +8303,7 @@ mod tests {
             source_id: Some("note:n1"),
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, body);
         let (fields, read) = parse_frontmatter(&rendered).unwrap();
@@ -8312,6 +8360,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8365,6 +8414,7 @@ mod tests {
             source_id: Some(source_id),
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         cipher
             .write_to(file, &render_markdown(&front, "body"))

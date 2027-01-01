@@ -211,8 +211,12 @@ pub(crate) fn close_gap(tx: &Connection, gone: i64) -> Result<()> {
     repoint(tx, &key, links.replaced_by.as_deref())
 }
 
-/// Two rows are one file, and `doomed` is about to go: `kept` takes over its place among the versions.
+/// Two rows are one file, and `doomed` is about to go: `kept` takes over its place among the versions, and
+/// what is known of who wrote it.
 pub(crate) fn absorb(tx: &Connection, kept: i64, doomed: i64) -> Result<()> {
+    if crate::written_by::absorb(tx, kept, doomed)? {
+        owe(tx, &[kept])?;
+    }
     let gone = VersionLinks::of(tx, doomed)?;
     if gone.is_empty() {
         return Ok(());

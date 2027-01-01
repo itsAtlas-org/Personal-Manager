@@ -5,7 +5,7 @@
 // Both hide that Rust answers with a number first and that its events may come before that.
 
 import { joined } from "../../kit/dictation/field";
-import type { DictationBegun, DictationEvent, SpeakingBegun, SpeakingEvent } from "../types";
+import type { DictationBegun, DictationEvent, SpeakingBegun, SpeakingEvent, Tone } from "../types";
 
 /** How Rust is asked. */
 export interface Engine {
@@ -18,7 +18,8 @@ export interface Engine {
   drop(id: number): Promise<unknown>;
   /** Get ready to read aloud. */
   voice(on: (event: SpeakingEvent) => void): Promise<SpeakingBegun>;
-  speak(id: number, sentence: string): Promise<unknown>;
+  /** One more sentence, in `tone` where the voice can. */
+  speak(id: number, sentence: string, tone: Tone | null): Promise<unknown>;
   /** No more sentences come. */
   endSpeaking(id: number): Promise<unknown>;
   /** Be quiet, now. */
@@ -155,7 +156,7 @@ export class Mouth {
   private asked = false;
   private ended = false;
   private id: number | null = null;
-  private waiting: string[] = [];
+  private waiting: [string, Tone | null][] = [];
 
   constructor(
     private readonly engine: Engine,
@@ -166,12 +167,17 @@ export class Mouth {
     });
   }
 
-  say(sentence: string) {
+  say(sentence: string, tone: Tone | null = null) {
     if (this.isOver || this.ended) return;
     this.given += 1;
-    if (this.id !== null) return forget(this.engine.speak(this.id, sentence));
-    this.waiting.push(sentence);
-    if (this.asked) return;
+    if (this.id !== null) return forget(this.engine.speak(this.id, sentence, tone));
+    this.waiting.push([sentence, tone]);
+    this.prepare();
+  }
+
+  /** Get the voice ready, so that the first sentence doesn't wait for it. */
+  prepare() {
+    if (this.asked || this.isOver || this.ended) return;
     this.asked = true;
     this.engine
       .voice((event) => this.hear(event))
@@ -180,7 +186,7 @@ export class Mouth {
           this.id = id;
           this.company = company;
           if (this.isOver) return forget(this.engine.hush(id));
-          this.waiting.forEach((waiting) => forget(this.engine.speak(id, waiting)));
+          this.waiting.forEach((waiting) => forget(this.engine.speak(id, ...waiting)));
           this.waiting = [];
           if (this.ended) forget(this.engine.endSpeaking(id));
         },
@@ -192,8 +198,11 @@ export class Mouth {
   close() {
     if (this.ended) return;
     this.ended = true;
-    if (!this.asked) this.finish(null);
-    else if (this.id !== null && !this.isOver) forget(this.engine.endSpeaking(this.id));
+    if (this.isOver) return;
+    if (this.given === 0) {
+      if (this.id !== null) forget(this.engine.hush(this.id));
+      this.finish(null);
+    } else if (this.id !== null) forget(this.engine.endSpeaking(this.id));
   }
 
   /** Be quiet, now. */

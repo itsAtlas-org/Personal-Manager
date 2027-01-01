@@ -7,6 +7,7 @@
 @import "./kit/looks.css";
 @import "./styles/focus.css";
 @import "./styles/plan.css";
+@import "./styles/change.css";
 @import "./styles/calendar.css";
 @import "./styles/settings.css";
 @import "./styles/connectors.css";
@@ -15,6 +16,15 @@
 @import "./styles/shell.css";
 @import "./styles/doc-view.css";
 @import "./styles/ruled.css";
+
+/* PM has locked itself (components/AppLockCover.tsx): the page under the cover can't be seen, pressed or
+ * read out, whatever it shows, and goes on as it was once this is gone. */
+html[data-app-locked] body > :not([data-app-lock]):not(#root),
+html[data-app-locked] [data-under-app-lock],
+html[data-app-locked] [data-under-app-lock] *,
+html[data-app-locked] body > :not([data-app-lock]):not(#root) * {
+  visibility: hidden !important;
+}
 
 /* ── Design tokens (bootstrap) ───────────────────────────────────────────────
  * The ThemeProvider (src/kit/theme.tsx) overwrites every --token on <html> at runtime via

@@ -64,10 +64,13 @@ Forty-five surfaces are experimental: the AI, network and key calls (`ai.complet
 who knows whom in the address book (`people.relations`, `ui.openContact`) and its event (`people.relationsChanged`),
 the calls for the person's own travels on it (`map.layer.set`, `map.layers`, `map.layersDone`),
 the lines on Focus (`focus.panel.set`),
+a mod's things that PM's assistant may suggest to change (`assistant.things.set`) and their event (`assistant.asked`),
 the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
 the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`),
-the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), the saving of a
-mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`), a
+the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), that of one document with its text (`ui.pickDocumentText`) and its
+event (`document.text`), that of people (`ui.pickPeople`) and its event (`people.picked`), the saving of a
+mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`),
+the trips one of PM's own mods leaves for another (`trips.set`, `trips.read`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
 `ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
 (`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability

@@ -24,6 +24,200 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.488.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Turn a Google Doc or a Word file into a document of PM's own. The two stay in step.",
+    ],
+  },
+  {
+    version: "3.487.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember has its own pages: flashcards, pictures with hidden parts, a memory walk, and it brings in your decks from Anki.",
+    ],
+  },
+  {
+    version: "3.486.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Photos say the town they were taken in, so you can ask PM for the ones from Edinburgh.",
+    ],
+  },
+  {
+    version: "3.485.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Tell PM on Focus to move or pause something in Remember. It asks first, and you can undo it.",
+    ],
+  },
+  {
+    version: "3.484.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM now asks in one clear way before it saves, changes or deletes something it thought of, and you can undo it.",
+    ],
+  },
+  {
+    version: "3.483.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM asks again that it's you before an export, a backup, or a new connected app.",
+    ],
+  },
+  {
+    version: "3.482.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Choose how often you want to be in touch with somebody. When it is time, they stand at the top of People.",
+    ],
+  },
+  {
+    version: "3.481.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Focus tells you when several things add up: a mail nobody has answered and the deadline that waits for it, or somebody you meet today and what you owe them.",
+    ],
+  },
+  {
+    version: "3.480.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM's assistant knows who a task is for. Ask it what you still have to do for somebody.",
+    ],
+  },
+  {
+    version: "3.479.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Focus shows how much mail is new or waits, and who has waited longest for you, under today's plan.",
+    ],
+  },
+  {
+    version: "3.478.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The trial that reads what goes on in Claude takes ChatGPT, Gemini and other AI apps too, each with its own log. The Developer tab has the prompt to set one up.",
+    ],
+  },
+  {
+    version: "3.477.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Outlook mail can be moved, archived, deleted and marked as read from PM."],
+  },
+  {
+    version: "3.476.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A person's page can show the mail you had with them. Press Show mail in their timeline.",
+    ],
+  },
+  {
+    version: "3.475.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A task can have people on it. Their page shows their open tasks."],
+  },
+  {
+    version: "3.474.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A project page shows the people on it, and you can add or remove them there."],
+  },
+  {
+    version: "3.473.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents you write in PM can have pictures in them."],
+  },
+  {
+    version: "3.472.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health can show your trips beside your steps and sleep, and the assistant can answer about a trip.",
+    ],
+  },
+  {
+    version: "3.471.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents can bring in chats you exported from WhatsApp."],
+  },
+  {
+    version: "3.470.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM locks itself after a while, when your computer sleeps or locks, and with 'Lock PM'. On a Mac it takes Touch ID.",
+    ],
+  },
+  {
+    version: "3.469.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant speaks with expression through ElevenLabs v4 Turbo, and Settings, Voice has filters and previews for choosing a voice.",
+    ],
+  },
+  {
+    version: "3.468.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Answers you save from a chat now say that an AI wrote them."],
+  },
+  {
+    version: "3.467.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Small changes to what PM writes in its own log."],
+  },
+  {
+    version: "3.466.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember's quiz on Focus is only as tall as it needs to be, and you can pick the answer from a few choices.",
+    ],
+  },
+  {
+    version: "3.465.0-alpha",
+    date: "2027-01-01",
+    highlights: ["PM now keeps count of how often its filing suggestions are right."],
+  },
+  {
+    version: "3.464.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM's pages on GitHub are up to date, with forms for reporting a bug or suggesting an idea.",
+    ],
+  },
+  {
+    version: "3.463.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM warns when a link or a sender's address looks like a well-known site but isn't.",
+    ],
+  },
+  {
+    version: "3.462.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings has a page for linking PM on your phone, for when PM for Android is there.",
+    ],
+  },
+  {
+    version: "3.461.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "New mod: Remember. It helps you remember people, birthdays, what is in a test and what you want to say in a talk, with a short quiz on Focus.",
+    ],
+  },
+  {
+    version: "3.460.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The download page is shorter, with a link for each system, and the update banner says how the update goes in.",
+    ],
+  },
+  {
+    version: "3.459.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health's charts show your average as a dotted line, and when you went to bed and got up by week, month and year.",
+    ],
+  },
+  {
     version: "3.458.0-alpha",
     date: "2027-01-01",
     highlights: ["Right-click a link to see where it really goes before you open it."],

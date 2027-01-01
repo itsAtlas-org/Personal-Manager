@@ -176,6 +176,56 @@ fn body_at(state: &AppState, vault_path: &str) -> Result<String> {
     Ok(body.to_string())
 }
 
+/// The person chose the document of `key` in PM's list for a mod to read (`ui.pickDocumentText`): read its text, a
+/// connected file's from where it lives, and tell `session`'s frame, which asked. Answers whether it was told.
+#[tauri::command]
+pub async fn mod_hand_document_text(
+    window: tauri::Window,
+    app: AppHandle,
+    session: String,
+    key: String,
+) -> Result<bool> {
+    if !super::shared::main_window_ok(window.label()) {
+        return Err(Error::Other(
+            "Only PM's main window can hand a document to a mod.".into(),
+        ));
+    }
+    let found = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        crate::document_picks::find(&conn, &key)?
+            .map(|id| {
+                conn.query_row(
+                    "SELECT source_type FROM documents WHERE id = ?1",
+                    params![id],
+                    |r| r.get::<_, String>(0),
+                )
+                .map(|source| (id, source))
+            })
+            .transpose()?
+    };
+    let Some((id, source)) = found else {
+        return Err(Error::Other("That document isn't in PM any more.".into()));
+    };
+    let live = if source == ingest::SOURCE_TYPE_INDEX_ONLY {
+        let read = super::connectors::fetch_index_only_body(app.clone(), id);
+        Some(read.await?.body)
+    } else {
+        None
+    };
+    spawn_blocking_result("the document you chose", move || {
+        let text = match live {
+            Some(text) => text,
+            None => stored_body(&app.state::<AppState>(), id)?,
+        };
+        if text.trim().is_empty() {
+            return Err(Error::Other("There is no text in that document.".into()));
+        }
+        Ok(crate::mods::api::hand_document_text(&app, &session, &key, &text).sent > 0)
+    })
+    .await
+}
+
 /// The chunk spans for a document, ordered by `ordinal` — the boundary overlay's data. Includes both
 /// leaves and their parents (the frontend uses leaves for spans and `parent_id` for the grouping shade).
 #[tauri::command]

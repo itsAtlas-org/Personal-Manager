@@ -151,6 +151,7 @@ pub(super) fn turn_with(
         source_id: Some(source_id),
         external_ref: item.external_ref.as_deref(),
         versions: item.versions,
+        written_by: WrittenBy::of(&conn, id)?,
     };
     let tx = conn.transaction()?;
     let result = (|| -> Result<Document> {

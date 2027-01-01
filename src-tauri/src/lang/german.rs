@@ -373,6 +373,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("add", "hinzufügen|hinzu|füge|füg|ergänze"),
     ("cross", "streiche|streich"),
     ("undo", "rückgängig"),
+    ("pause", "pausieren|pausiere|pausier"),
+    ("resume", "fortsetzen|wieder aufnehmen"),
     ("reopen", "wieder öffnen|wieder aufmachen"),
     ("cancel", "absagen|abgesagt|storniere"),
     ("open", "öffne|öffnen"),

@@ -17,9 +17,9 @@
 //! `Mail.Read`). Each service keeps a token of its own, so allowing one never allows another; a person who
 //! links everything at once ([`everything_scopes`]) allows them on one page, and each still gets only its part. The two scopes that do more,
 //! [`CALENDAR_EDIT_SCOPE`] and [`mail_scope_for`], are asked for only when the user turns on editing for an
-//! Outlook calendar account, or lets PM send or make rules in an Outlook mailbox. [`calendar_request`],
-//! [`authorized_send_mail`] and [`authorized_rules`] are the only functions that can send Graph anything but a
-//! GET (INVARIANTS.md I-22, I-47).
+//! Outlook calendar account, or lets PM file mail, send or make rules in an Outlook mailbox. [`calendar_request`],
+//! [`authorized_send_mail`], [`authorized_filing`] and [`authorized_rules`] are the only functions that can send
+//! Graph anything but a GET (INVARIANTS.md I-22, I-47).
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -66,18 +66,24 @@ pub const CALENDAR_EDIT_SCOPE: &str = "Calendars.ReadWrite offline_access User.R
 pub const CALENDAR_WRITE_PERMISSION: &str = "Calendars.ReadWrite";
 /// What the Mail tab asks for: to read mail, and nothing that changes, sends or deletes one, +
 /// `offline_access` (refresh token) + `User.Read` (which account the token grants). Once the person lets PM do
-/// more, for that account: `Mail.Send` sends a mail and does nothing else, and
+/// more, for that account: `Mail.ReadWrite` stands in the place of `Mail.Read` and is what moving a mail or
+/// marking it read takes ([`authorized_filing`]), `Mail.Send` sends a mail and does nothing else, and
 /// `MailboxSettings.ReadWrite` is the least that Microsoft takes for rules that run in Outlook. That one opens
 /// the mailbox's other settings too, so PM uses it in [`authorized_rules`] alone.
-pub fn mail_scope_for(sends: bool, rules: bool) -> String {
+pub fn mail_scope_for(files: bool, sends: bool, rules: bool) -> String {
+    let read = if files { MAIL_FILES } else { "Mail.Read" };
     let send = if sends { " Mail.Send" } else { "" };
     let settings = if rules {
         " MailboxSettings.ReadWrite"
     } else {
         ""
     };
-    format!("Mail.Read{send}{settings} offline_access User.Read")
+    format!("{read}{send}{settings} offline_access User.Read")
 }
+
+/// The permission to move mail and to mark it read. Microsoft has none that does only that: this one also
+/// allows deleting, which PM has no words for ([`FilingStep`]). It sends nothing.
+pub const MAIL_FILES: &str = "Mail.ReadWrite";
 
 /// Read-only Outlook/Microsoft 365 contacts scope + `offline_access` (refresh token) + `User.Read`
 /// (to learn which account the token grants, via `/me`). It works for personal and for work or school
@@ -90,7 +96,7 @@ fn everything_of(service: Service) -> String {
         Service::Calendar => CALENDAR_EDIT_SCOPE.into(),
         Service::Contacts => CONTACTS_SCOPE.into(),
         Service::Files => ONEDRIVE_EDIT_SCOPE.into(),
-        Service::Mail => mail_scope_for(true, true),
+        Service::Mail => mail_scope_for(true, true, true),
     }
 }
 
@@ -360,11 +366,7 @@ async fn say_get(
     })
     .await?;
     let status = resp.status().as_u16();
-    let retry_after = resp
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse().ok());
+    let retry_after = asked_to_wait(&resp);
     let body = read_capped_bytes(resp, most).await.map_err(|e| match e {
         Error::Http(e) => Error::Http(e),
         _ => Error::Other("Microsoft's answer was too large to read.".into()),
@@ -374,6 +376,202 @@ async fn say_get(
         body: String::from_utf8_lossy(&body).into_owned(),
         retry_after,
     })
+}
+
+fn asked_to_wait(resp: &reqwest::Response) -> Option<u64> {
+    let said = resp.headers().get(reqwest::header::RETRY_AFTER)?;
+    said.to_str().ok()?.trim().parse().ok()
+}
+
+/// What filing can ask of an Outlook mailbox, and all it can ask. None of them deletes, and the sign-in they
+/// need would allow that, so a caller gives no address and no method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilingStep<'a> {
+    /// In which folder a mail lies.
+    LiesIn {
+        mail: &'a str,
+    },
+    Move {
+        mail: &'a str,
+        to: &'a str,
+    },
+    Mark {
+        mail: &'a str,
+        read: bool,
+    },
+    /// Make a folder, in another one or beside the inbox.
+    NewFolder {
+        inside: Option<&'a str>,
+        name: &'a str,
+    },
+}
+
+/// The most steps Graph takes in one go.
+pub const STEPS_AT_ONCE: usize = 20;
+const STEPS_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+/// The ids that stay when a mail is moved.
+const LASTING: &str = "IdType=\"ImmutableId\"";
+
+impl FilingStep<'_> {
+    /// How it is asked, where, and with what. `None` for a name that would make another question of it.
+    fn asked(&self) -> Option<(reqwest::Method, String, Option<serde_json::Value>)> {
+        use reqwest::Method;
+        use serde_json::json;
+        Some(match *self {
+            FilingStep::LiesIn { mail } => (
+                Method::GET,
+                format!(
+                    "{}?$select=id,parentFolderId",
+                    me_address(&["messages", mail], &[])?
+                ),
+                None,
+            ),
+            FilingStep::Move { mail, to } => {
+                // Where Exchange keeps what was deleted for good: the one folder a mail could be lost in.
+                if to.is_empty() || to.to_ascii_lowercase().starts_with("recoverableitems") {
+                    return None;
+                }
+                (
+                    Method::POST,
+                    me_address(&["messages", mail, "move"], &[])?,
+                    Some(json!({ "destinationId": to })),
+                )
+            }
+            FilingStep::Mark { mail, read } => (
+                Method::PATCH,
+                me_address(&["messages", mail], &[])?,
+                Some(json!({ "isRead": read })),
+            ),
+            FilingStep::NewFolder { inside, name } => (
+                Method::POST,
+                match inside {
+                    Some(id) => me_address(&["mailFolders", id, "childFolders"], &[])?,
+                    None => me_address(&["mailFolders"], &[])?,
+                },
+                Some(json!({ "displayName": name })),
+            ),
+        })
+    }
+}
+
+/// Several steps as one question. Each has to say for itself which ids it means.
+fn steps_together(steps: &[FilingStep<'_>]) -> Option<serde_json::Value> {
+    let asked: Option<Vec<serde_json::Value>> = steps
+        .iter()
+        .enumerate()
+        .map(|(n, step)| {
+            let (method, url, body) = step.asked()?;
+            let mut one = serde_json::json!({
+                "id": n.to_string(),
+                "method": method.as_str(),
+                "url": url.strip_prefix(GRAPH_API)?,
+                "headers": { "Prefer": LASTING },
+            });
+            if let Some(body) = body {
+                one["headers"]["Content-Type"] = "application/json".into();
+                one["body"] = body;
+            }
+            Some(one)
+        })
+        .collect();
+    Some(serde_json::json!({ "requests": asked? }))
+}
+
+/// What Graph answered to each of `count` steps, in their order: it answers in the order they are done. One
+/// it says nothing of counts as not done, as when it is too busy.
+fn answers_apart(body: &str, count: usize) -> Option<Vec<GraphReply>> {
+    #[derive(Deserialize)]
+    struct All {
+        responses: Vec<One>,
+    }
+    #[derive(Deserialize)]
+    struct One {
+        id: String,
+        status: u16,
+        #[serde(default)]
+        headers: std::collections::HashMap<String, serde_json::Value>,
+        #[serde(default)]
+        body: serde_json::Value,
+    }
+    let all: All = serde_json::from_str(body).ok()?;
+    let mut out: Vec<GraphReply> = (0..count)
+        .map(|_| GraphReply {
+            status: 503,
+            body: String::new(),
+            retry_after: None,
+        })
+        .collect();
+    for one in all.responses {
+        let Some(at) = one.id.parse().ok().and_then(|n: usize| out.get_mut(n)) else {
+            continue;
+        };
+        let wait = one
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("retry-after"))
+            .and_then(|(_, v)| match v {
+                serde_json::Value::String(s) => s.trim().parse().ok(),
+                v => v.as_u64(),
+            });
+        *at = GraphReply {
+            status: one.status,
+            body: match one.body {
+                serde_json::Value::Null => String::new(),
+                body => body.to_string(),
+            },
+            retry_after: wait,
+        };
+    }
+    Some(out)
+}
+
+/// Do up to [`STEPS_AT_ONCE`] steps with the token under `token_key`, and say what Graph answered to each, in
+/// their order. One may be done and the next refused. When Graph refuses them all with one answer, each has
+/// that one. Said again only after a 401, or a 429 with a short wait, when Microsoft did nothing with it.
+pub async fn authorized_filing(
+    token_key: &str,
+    steps: &[FilingStep<'_>],
+) -> Result<Vec<GraphReply>> {
+    let odd = || Error::Other("PM couldn't ask Outlook.".into());
+    if steps.is_empty() || steps.len() > STEPS_AT_ONCE {
+        return Err(odd());
+    }
+    let (method, url, body) = match steps {
+        [one] => one.asked().ok_or_else(odd)?,
+        many => (
+            reqwest::Method::POST,
+            format!("{GRAPH_API}/$batch"),
+            Some(steps_together(many).ok_or_else(odd)?),
+        ),
+    };
+    let policy = crate::google::SendPolicy::INTERACTIVE;
+    let resp = changing_request(&new_client()?, token_key, policy, &url, |client, bearer| {
+        let request = client
+            .request(method.clone(), &url)
+            .timeout(STEPS_WAIT)
+            .bearer_auth(bearer)
+            .header("Prefer", LASTING);
+        match &body {
+            Some(body) => request.json(body),
+            None => request,
+        }
+    })
+    .await?;
+    let (status, retry_after) = (resp.status().as_u16(), asked_to_wait(&resp));
+    // A mail that was moved comes back whole.
+    let body = read_capped_bytes(resp, MOST_FILE).await?;
+    let body = String::from_utf8_lossy(&body).into_owned();
+    if steps.len() > 1 && status == 200 {
+        return answers_apart(&body, steps.len()).ok_or_else(odd);
+    }
+    Ok(steps
+        .iter()
+        .map(|_| GraphReply {
+            status,
+            body: body.clone(),
+            retry_after,
+        })
+        .collect())
 }
 
 /// Send a whole mail, in base64, with the token under `token_key`: the one thing PM ever asks Graph's
@@ -469,7 +667,9 @@ pub fn me_address(steps: &[&str], query: &[(&str, &str)]) -> Option<String> {
     }
     let mut url = reqwest::Url::parse(GRAPH_API).ok()?;
     url.path_segments_mut().ok()?.push("me").extend(steps);
-    url.query_pairs_mut().extend_pairs(query);
+    if !query.is_empty() {
+        url.query_pairs_mut().extend_pairs(query);
+    }
     Some(url.into())
 }
 
@@ -630,8 +830,8 @@ where
 /// an [`Error::Http`] comes from getting or renewing the token, before the request was built or after Graph
 /// answered it 401 or 429, so none of them went with a request Graph applied.
 ///
-/// The one function here that can send anything but a GET, and private for that: each use of it has a name
-/// of its own above, which a fence script holds to one caller. `url` is what `build` will ask for: an
+/// The one function here that can send anything but a GET to an address it is given, and private for that: each
+/// use of it has a name of its own above, which a fence script or a test holds to one caller. `url` is what `build` will ask for: an
 /// address that isn't Graph's own is refused rather than sent without the sign-in, since `url` may be a page
 /// link out of an answer.
 async fn changing_request<F>(
@@ -962,7 +1162,7 @@ mod tests {
         let all = everything_scopes(&services);
         assert_eq!(
             all,
-            "Calendars.ReadWrite offline_access User.Read Contacts.Read Files.ReadWrite Mail.Read \
+            "Calendars.ReadWrite offline_access User.Read Contacts.Read Files.ReadWrite Mail.ReadWrite \
              Mail.Send MailboxSettings.ReadWrite"
         );
         let whole = Token {
@@ -1091,6 +1291,132 @@ mod tests {
         for bad in ["", ".", ".."] {
             assert_eq!(me_address(&["messages", bad], &[]), None);
         }
+    }
+
+    #[test]
+    fn filing_moves_marks_and_makes_folders_and_has_no_word_for_more() {
+        let said = |step: FilingStep<'_>| {
+            let (method, url, body) = step.asked()?;
+            let url = url.strip_prefix(GRAPH_API).unwrap().to_string();
+            Some((method.to_string(), url, body.unwrap_or_default()))
+        };
+        use serde_json::json;
+        for (step, method, url, body) in [
+            (
+                FilingStep::LiesIn { mail: "AAk=" },
+                "GET",
+                "/me/messages/AAk=?$select=id,parentFolderId",
+                json!(null),
+            ),
+            (
+                FilingStep::Move {
+                    mail: "AAk=",
+                    to: "AQM",
+                },
+                "POST",
+                "/me/messages/AAk=/move",
+                json!({"destinationId": "AQM"}),
+            ),
+            (
+                FilingStep::Mark {
+                    mail: "AAk=",
+                    read: false,
+                },
+                "PATCH",
+                "/me/messages/AAk=",
+                json!({"isRead": false}),
+            ),
+            (
+                FilingStep::NewFolder {
+                    inside: None,
+                    name: "Trips",
+                },
+                "POST",
+                "/me/mailFolders",
+                json!({"displayName": "Trips"}),
+            ),
+            (
+                FilingStep::NewFolder {
+                    inside: Some("AQM"),
+                    name: "Porto",
+                },
+                "POST",
+                "/me/mailFolders/AQM/childFolders",
+                json!({"displayName": "Porto"}),
+            ),
+        ] {
+            let asked = (method.to_string(), url.to_string(), body);
+            assert_eq!(said(step).unwrap(), asked);
+        }
+        // An id is one step of an address, whatever is in it.
+        let odd = FilingStep::Move {
+            mail: "a/../../users",
+            to: "AQM",
+        };
+        assert!(said(odd).unwrap().1.contains("a%2F..%2F..%2Fusers/move"));
+        for (mail, to) in [
+            ("..", "AQM"),
+            ("", "AQM"),
+            ("AAk=", ""),
+            ("AAk=", "RecoverableItemsDeletions"),
+        ] {
+            assert!(said(FilingStep::Move { mail, to }).is_none(), "{mail} {to}");
+        }
+        // Nor does the sign-in's other power have one.
+        let source = include_str!("microsoft.rs");
+        let filing = source
+            .split("pub enum FilingStep")
+            .nth(1)
+            .and_then(|s| s.split("/// Send a whole mail").next())
+            .unwrap();
+        for no in [
+            "DELETE",
+            "permanentDelete",
+            ".delete(",
+            "sendMail",
+            "forward",
+        ] {
+            assert!(!filing.contains(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn several_steps_go_together_and_each_has_its_answer() {
+        let steps = [
+            FilingStep::Move {
+                mail: "a=",
+                to: "AQM",
+            },
+            FilingStep::LiesIn { mail: "b" },
+        ];
+        let asked = steps_together(&steps).unwrap();
+        let first = &asked["requests"][0];
+        assert_eq!(first["url"], "/me/messages/a=/move");
+        assert_eq!(first["headers"]["Prefer"], LASTING);
+        assert_eq!(first["headers"]["Content-Type"], "application/json");
+        assert_eq!(asked["requests"][1]["method"], "GET");
+        assert!(asked["requests"][1].get("body").is_none());
+        // One that can't be asked stops them all before anything is done.
+        let bad = [steps[0], FilingStep::LiesIn { mail: "" }];
+        assert!(steps_together(&bad).is_none());
+
+        let said = serde_json::json!({"responses": [
+            {"id": "2", "status": 204},
+            {"id": "1", "status": 429, "headers": {"retry-after": "7"}, "body": {"error": {"code": "x"}}},
+            {"id": "0", "status": 201, "headers": {"Retry-After": 3}, "body": {"id": "a="}},
+            {"id": "9", "status": 200}
+        ]});
+        let apart = answers_apart(&said.to_string(), 4).unwrap();
+        let heads: Vec<_> = apart.iter().map(|r| (r.status, r.retry_after)).collect();
+        assert_eq!(
+            heads,
+            [(201, Some(3)), (429, Some(7)), (204, None), (503, None)]
+        );
+        assert_eq!(
+            (apart[0].body.as_str(), apart[2].body.as_str()),
+            ("{\"id\":\"a=\"}", "")
+        );
+        assert!(answers_apart("<html>", 1).is_none());
     }
 
     #[test]
