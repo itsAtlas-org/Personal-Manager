@@ -155,8 +155,9 @@ which live in **two places**, both part of this PR:
     (`src/components/UpdateBanner.tsx`), and links here. Change it there.
   - **Everything else stays as it is** unless installing or updating changes. Details belong in
     `README.md` (Installing on macOS, Installing on Linux, Third-party software), which the page
-    links to. Never tell people to switch off a protection of their system, and keep "Is it the
-    real PM?".
+    links to. Where PM only runs with a protection of the system off (Smart App Control), say
+    what else that changes, and match the update banner. Keep "Is it the real
+    PM?".
 
   Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install can't
   self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
