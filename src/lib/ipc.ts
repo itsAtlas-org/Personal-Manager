@@ -389,6 +389,7 @@ import type {
   SuggestedLocation,
   VaultLockStatus,
   VaultOpOutcome,
+  CleanedUp,
   VaultStatus,
   SmartAppControlState,
   TagSummary,
@@ -956,6 +957,13 @@ export const makeVaultPrivate = async () => {
 export const setFilesEncrypted = async (on: boolean) => {
   await suspendModFrames("vault");
   return invoke<VaultOpOutcome>("set_files_encrypted", { on });
+};
+
+/** "Clean up now": PM's database written anew with only what there still is, all of it under a new key. A
+ *  shared vault's key comes from its passphrase, so that one needs it typed: a new one or the same. */
+export const cleanUpVault = async (passphrase: string | null) => {
+  await suspendModFrames("vault");
+  return invoke<CleanedUp>("clean_up_vault", { passphrase });
 };
 
 /** Move the vault to another folder (e.g. a shared location), keeping key + policy.

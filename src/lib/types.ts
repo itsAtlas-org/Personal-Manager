@@ -941,6 +941,12 @@ export interface VaultOpOutcome {
   warnings: string[];
 }
 
+/** What "Clean up now" did: how long PM's database was and is, in bytes. */
+export interface CleanedUp extends VaultOpOutcome {
+  before: number;
+  after: number;
+}
+
 /** Result of joining a shared vault: whether this instance came up as the active writer
  *  (false ⇒ the other account holds it and the curtain shows), plus non-fatal warnings. */
 export interface AdoptOutcome {

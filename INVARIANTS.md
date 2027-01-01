@@ -214,6 +214,19 @@ opens it with that one (`vault::open_at_boot`). It goes when the folder is delet
 own id stays then, since a vault with that id can be somewhere else, and goes with "Remove PM data". That
 list isn't written over when it can't be read (`secrets::next_ids`).
 
+**"Clean up now" is the one thing that takes a key away while PM goes on** (`vault::clean_up`, from
+`commands::clean_up_vault`). It is a change of the vault's key like any other, with that one's backup, journal and
+recovery, and it does two things more. The store is written anew from the backup's copy, which has nothing in it
+that was deleted (`db::put_in_place`, used for nothing else), before it gets the new key. And a private vault gets
+a key of its own that nobody can type in, so that key is in the keychain before anything is changed, beside the
+old one (`vault_key::<id>::next`). It becomes the vault's own once the vault is whole under it. If PM stops
+before that, the vault goes back and the new key is dropped; if it stops after, the next launch opens the vault
+with the new key and finishes (`clean_up::settle`), which waits for as long as a rollback is owed. The old key
+goes only when nothing here can need it: each private vault that was put aside first gets the account's device
+key under its own name, and the device key stays while this account has another vault that could be under it, or
+when that can't be told (`clean_up::nobody_else_has_it`). A vault that was put aside keeps its key, so the page
+says to delete those, and that older backups and exports still have what was deleted since.
+
 Recovery deletes a vault only for a backup that has every file that was put in it, or that has been looked
 through, as above; after a move that was finished; or as the copy of a move that wasn't, while the original
 is there and nobody else's lock is on the copy. Outside of it a vault is deleted when the person asks for that

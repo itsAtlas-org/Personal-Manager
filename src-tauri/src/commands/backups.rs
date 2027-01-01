@@ -413,6 +413,7 @@ fn adopt_restored_vault<'a>(
                 target_markdown: private_files(restored_meta)?,
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
+                clean_up: false,
             }
         } else {
             crate::vault::migrate::MigrationPlan {
@@ -421,6 +422,7 @@ fn adopt_restored_vault<'a>(
                 target_markdown: vault::MarkdownEncryption::XChaCha20Poly1305,
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
+                clean_up: false,
             }
         };
         warnings = crate::vault::migrate::migrate_vault(app, plan, windows)?;

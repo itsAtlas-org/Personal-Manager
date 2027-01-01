@@ -206,6 +206,8 @@ pub(super) fn keys_kept_here(root: &Path) -> Result<Vec<Secret>> {
     let mut keys: Vec<Secret> = current_db_key(&meta)?.into_iter().collect();
     if meta.key_mode == KeyMode::Device {
         keys.push(secrets::get_or_create_db_key()?);
+        // The one a clean-up made for it ([`super::clean_up`]), if PM stopped before it was the vault's own.
+        keys.extend(secrets::next_vault_key(&meta.vault_id)?);
     }
     Ok(keys)
 }

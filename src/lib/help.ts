@@ -1931,7 +1931,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-data": {
     title: say("Your data"),
     body: say(
-      "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. In a private vault the files aren't encrypted unless you turn on 'Encrypt your files too', so rely on disk encryption; shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
+      "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. In a private vault the files aren't encrypted unless you turn on 'Encrypt your files too', so rely on disk encryption; shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Clean up now' writes the database again with only what you still have, under a new key, so old pieces of it can't be read any more. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
     ),
   },
   "settings-record": {

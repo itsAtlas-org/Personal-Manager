@@ -37,6 +37,8 @@ pub enum What {
     LoosenLock,
     /// Give up encryption of the files, or let others open the vault.
     OpenVault,
+    /// Give the vault a new key, which leaves no way back to what was deleted.
+    CleanUp,
 }
 
 /// In [`AppState`].
@@ -179,6 +181,7 @@ mod tests {
                     "set_files_encrypted",
                     "move_vault",
                     "link_vault_account",
+                    "clean_up_vault",
                 ],
             ),
             (include_str!("settings.rs"), &["set_app_lock"]),
