@@ -101,7 +101,9 @@ afterEach(() => {
 describe("Postcodes and towns", () => {
   it("offers the whole world as one thing, says that it is no map, and who hears of it", async () => {
     await open();
-    expect(words()).toMatch(/^Not on this computer yet\. About \d+ MB to download\.$/);
+    expect(words()).toMatch(
+      /^Not on this computer yet\. About \d+ MB to download, and about \d+ MB once it's here\.$/,
+    );
     expect(buttons()).toEqual(["Download"]);
     expect(within(section()).queryByRole("checkbox")).toBeNull();
     expect(within(section()).queryByRole("combobox")).toBeNull();

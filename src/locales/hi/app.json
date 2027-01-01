@@ -3599,7 +3599,7 @@
   "Not met yet": "अभी नहीं मिले",
   "Not now": "अभी नहीं",
   "Not now: {label} has been in progress for {inProgressDays} days": "अभी नहीं: {label} {inProgressDays} दिनों से चल रहा है",
-  "Not on this computer yet. About {about} to download.": "अभी इस कंप्यूटर पर नहीं। डाउनलोड लगभग {about} है।",
+  "Not on this computer yet. About {about} to download, and about {size} once it's here.": "अभी इस कंप्यूटर पर नहीं। डाउनलोड लगभग {about} है, और आने के बाद यह लगभग {size} जगह लेता है।",
   "Not on this {noun}": "इस {noun} पर नहीं",
   "Not reachable{x}": "पहुँच में नहीं{x}",
   "Not read yet": "अभी नहीं पढ़ा",

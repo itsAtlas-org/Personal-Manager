@@ -20,6 +20,8 @@ const PARTS: Record<string, number> = {
   NL: 3.5 * MB,
   CA: 6 * MB,
 };
+/** What PM makes of them all takes up about this much, looked at on the same day. */
+const SIZE_HERE = 223 * MB;
 export const PART_COUNT = Object.keys(PARTS).length;
 
 let regionNames: Intl.DisplayNames | null = null;
@@ -65,7 +67,13 @@ export function placeWords(info: Lists): string {
         all: PART_COUNT,
       });
     case "none":
-      return say("Not on this computer yet. About {about} to download.", { about });
+      return say(
+        "Not on this computer yet. About {about} to download, and about {size} once it's here.",
+        {
+          about,
+          size: formatBytes(SIZE_HERE),
+        },
+      );
     case "some":
       return say("A part is here, {bytes}. The rest is about {about} to download.", {
         bytes,

@@ -3599,7 +3599,7 @@
   "Not met yet": "尚未见过",
   "Not now": "以后再说",
   "Not now: {label} has been in progress for {inProgressDays} days": "以后再说：“{label}”已进行 {inProgressDays} 天",
-  "Not on this computer yet. About {about} to download.": "尚未下载到此电脑。约需下载 {about}。",
+  "Not on this computer yet. About {about} to download, and about {size} once it's here.": "尚未下载到此电脑。约需下载 {about}，下载后约占用 {size}。",
   "Not on this {noun}": "此{noun}不显示",
   "Not reachable{x}": "无法访问{x}",
   "Not read yet": "尚未读取",

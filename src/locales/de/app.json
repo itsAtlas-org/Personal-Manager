@@ -3599,7 +3599,7 @@
   "Not met yet": "Noch nicht getroffen",
   "Not now": "Nicht jetzt",
   "Not now: {label} has been in progress for {inProgressDays} days": "Nicht jetzt: {label} ist seit {inProgressDays} Tagen in Arbeit",
-  "Not on this computer yet. About {about} to download.": "Noch nicht auf diesem Computer. Etwa {about} zum Herunterladen.",
+  "Not on this computer yet. About {about} to download, and about {size} once it's here.": "Noch nicht auf diesem Computer. Etwa {about} zum Herunterladen, danach etwa {size} Platz.",
   "Not on this {noun}": "Nicht bei: {noun}",
   "Not reachable{x}": "Nicht erreichbar{x}",
   "Not read yet": "Noch nicht gelesen",
