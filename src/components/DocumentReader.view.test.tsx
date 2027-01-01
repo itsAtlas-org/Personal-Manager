@@ -190,6 +190,47 @@ describe("a document with its formatting", () => {
     expect(ipc.closeDocumentView).toHaveBeenCalledOnce();
   });
 
+  it("asks for no file of a meeting, and leaves another reader's alone", async () => {
+    answers(flow());
+    const { unmount } = await read(row({ source_id: "mod:atlas.meetings:20260730-090000" }));
+    expect(screen.getByText("The plain words")).toBeTruthy();
+    unmount();
+    expect(ipc.viewDocument).not.toHaveBeenCalled();
+    expect(ipc.closeDocumentView).not.toHaveBeenCalled();
+  });
+
+  it("closes one reader for each Escape, the docked one first", async () => {
+    answers(null);
+    const closed: string[] = [];
+    const both = (docked: boolean) => (
+      <ThemeProvider>
+        <CapabilityProvider>
+          <input aria-label="Beside" />
+          <DocumentReader doc={row()} stale={false} inPlace onClose={() => closed.push("page")} />
+          {docked && (
+            <DocumentReader
+              doc={row({ id: 8 })}
+              stale={false}
+              onClose={() => closed.push("docked")}
+            />
+          )}
+        </CapabilityProvider>
+      </ThemeProvider>
+    );
+    let out!: ReturnType<typeof render>;
+    await act(async () => void (out = render(both(true))));
+    const escape = (at: Element, how = {}) => fireEvent.keyDown(at, { key: "Escape", ...how });
+    escape(document.body);
+    expect(closed).toEqual(["docked"]);
+    await act(async () => out.rerender(both(false)));
+    // Written in a field beside it, or a word the input method is still making.
+    escape(screen.getByLabelText("Beside"));
+    escape(document.body, { isComposing: true });
+    expect(closed).toEqual(["docked"]);
+    escape(document.body);
+    expect(closed).toEqual(["docked", "page"]);
+  });
+
   it("takes only web and mail links, plain colours and pictures from a file", async () => {
     answers(
       flow({

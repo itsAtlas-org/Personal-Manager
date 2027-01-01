@@ -92,19 +92,25 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-meetings": {
     title: say("Meetings"),
     body: say(
-      "Record a meeting or an online call and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
+      "Record a meeting or an online call and get a document of what was said. Your meetings are listed on the left, and the notes of the one you choose show on the right. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
     ),
   },
   "meetings-record": {
     title: say("Record a meeting"),
     body: say(
-      "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. A small pill can also float above your other windows while PM records: it moves when PM hears something, and shows the words as they are said if you like. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
+      "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. A small pill can also float above your other windows while PM records: it moves when PM hears something, and shows the words as they are said if you like. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice. The switches stay as you set them for the next meeting.",
     ),
   },
   "meetings-after": {
     title: say("After a meeting"),
     body: say(
-      "What was said becomes one document, to be reviewed like any other new one, with the summary at the top if you asked for it. It says who spoke, if you left that switch on: you and Others in a call, or Speaker 1, Speaker 2 and so on with the model that tells voices apart. Without that model a meeting in one room has no names. Where there are some, open the document and press Name them to say who they are. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+      "What was said becomes one document, to be reviewed like any other new one, with the summary at the top if you asked for it. It says who spoke, if you left that switch on: you and Others in a call, or Speaker 1, Speaker 2 and so on with the model that tells voices apart. Without that model a meeting in one room has no names. Where there are some, choose the meeting in the list and press Name them to say who they are. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+    ),
+  },
+  "meetings-list": {
+    title: say("Your meetings"),
+    body: say(
+      "Every meeting PM has written down, the last one first. Choose one to read its notes beside the list, also while PM records another. Each is a document, so you find it in Documents, in search and on its project's page too, and deleting it here deletes that document. Right-click a meeting to open it in the editor or to go to its project.",
     ),
   },
   "meeting-names": {
