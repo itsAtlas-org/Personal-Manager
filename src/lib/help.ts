@@ -898,6 +898,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. Zoom with − and +, or with Ctrl (⌘) and the wheel, + or -; the percentage goes back to 100%. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
     ),
   },
+  "document-edits": {
+    title: say("Edits and earlier versions"),
+    body: say(
+      "An edit of a Google Drive document is saved on this computer first and sent to Google Drive as soon as PM can reach it. Until then this strip says so. If the same was changed in Drive, PM does what you chose in Settings, Connectors, and keeps the version that didn't stay. Under Earlier versions you can look at it, make a document of it or delete it.",
+    ),
+  },
   "document-info": {
     title: say("Information about this document"),
     body: say(
@@ -1782,7 +1788,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive-copies": {
     title: say("Copies on this computer"),
     body: say(
-      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all. The copies are encrypted and only PM can open them. They are in no backup of PM, because Drive still has the files. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. Disconnecting the account deletes its copies.",
+      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all; you can allow files of any size. The copies are encrypted and only PM can open them, but the information about a document has a button that saves its copy as an ordinary file. They are in no backup of PM unless you turn that on under Backups. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. If you may edit a document, you can do so offline too, and PM sends the edit later; below you choose what happens when it was changed in Drive as well. Disconnecting the account deletes its copies.",
     ),
   },
   "settings-drive-report": {
@@ -1905,6 +1911,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Mods in your backups"),
     body: say(
       "What mods save goes into your backups unless you turn this off; then a restored mod is empty. Exception: if your board moved from PM into the Pinboard mod, the backup still holds it as it was then. Mods' passwords, API keys and connected apps are never backed up or exported, so enter them again after a restore.",
+    ),
+  },
+  "settings-backup-copies": {
+    title: say("Copies of cloud files in your backups"),
+    body: say(
+      "PM can keep copies of your Google Drive files (Settings, Connectors). They are in no backup unless you turn this on, because Google Drive still has the files. Every backup holds all of them, so your backups grow by their size, as often as PM keeps one. What is only on this computer is in every backup either way: documents you made in PM, an edit that isn't in Google Drive yet, and a version of yours that lost to a later change.",
     ),
   },
   "settings-license": {

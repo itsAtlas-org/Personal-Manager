@@ -1910,6 +1910,11 @@ impl index_only::EnumeratedFile for DriveFile {
 }
 
 impl DriveFile {
+    /// A document of Google's own, which has no file.
+    pub fn is_google_doc(&self) -> bool {
+        self.mime_type == "application/vnd.google-apps.document"
+    }
+
     /// The source content hash for change detection: Drive's `md5Checksum` when present (binary /
     /// uploaded files), else `modifiedTime` (Google-native docs have no md5; modifiedTime bumps on
     /// every edit, so it is an honest change signal).
@@ -3219,35 +3224,33 @@ pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(
     Ok(Some((bytes, ext)))
 }
 
-/// A file as PM keeps a copy of it on this computer (`file_copies`).
-pub struct ToKeep {
-    pub bytes: Vec<u8>,
-    pub ext: String,
-    /// Google wrote it out of a document of its own ([`fetch_to_show`]): these aren't the source's bytes.
-    pub exported: bool,
+/// How a file is got to be kept on this computer (`file_copies`): as [`fetch_to_show`] does, and the file
+/// itself when PM has no formatted view of its kind. `None` for what has no file at all (a form, a
+/// shortcut).
+pub fn keep_plan(file: &DriveFile) -> Option<(Option<&'static str>, String)> {
+    show_plan(&file.name, &file.mime_type).or_else(|| {
+        let ext = || crate::commands::ext_of(&file.name).unwrap_or_else(|| "txt".into());
+        (fetch_plan(&file.mime_type) != FetchPlan::Skip).then(|| (None, ext()))
+    })
 }
 
-/// A file's bytes to keep on this computer: as [`fetch_to_show`] has them, and the file itself when PM has
-/// no formatted view of its kind. `None` for what has no file at all (a form, a shortcut).
-pub async fn fetch_to_keep(
+/// A file as Google writes it out, to be kept. Google stops at about 10 MB.
+pub async fn export_to_keep(token_key: &str, file: &DriveFile, export: &str) -> Result<Vec<u8>> {
+    fetch_as(token_key, file, Some(export), MAX_FILE_BYTES).await
+}
+
+/// A file of any size from its byte `from` on, as it arrives.
+pub async fn download(
     token_key: &str,
     file: &DriveFile,
-    max_bytes: usize,
-) -> Result<Option<ToKeep>> {
-    let (export, ext) = match show_plan(&file.name, &file.mime_type) {
-        Some(plan) => plan,
-        None if fetch_plan(&file.mime_type) == FetchPlan::Skip => return Ok(None),
-        None => (
-            None,
-            crate::commands::ext_of(&file.name).unwrap_or_else(|| "txt".into()),
-        ),
-    };
-    let bytes = fetch_as(token_key, file, export, max_bytes).await?;
-    Ok(Some(ToKeep {
-        bytes,
-        ext,
-        exported: export.is_some(),
-    }))
+    from: u64,
+) -> Result<impl futures_util::Stream<Item = Result<Vec<u8>>> + Unpin> {
+    use futures_util::StreamExt;
+    let url = body_url(file, None)?;
+    let keys = resource_key_header(file);
+    let answer = google::authorized_get_from(token_key, url.as_str(), from, keys.as_deref());
+    let stream = answer.await?.bytes_stream();
+    Ok(stream.map(|piece| Ok(piece?.to_vec())))
 }
 
 /// A file downloaded as it is, or written out by Google as `export`.
@@ -3257,6 +3260,16 @@ async fn fetch_as(
     export: Option<&str>,
     max_bytes: usize,
 ) -> Result<Vec<u8>> {
+    google::authorized_get_bytes_with_keys(
+        token_key,
+        body_url(file, export)?.as_str(),
+        max_bytes,
+        resource_key_header(file).as_deref(),
+    )
+    .await
+}
+
+fn body_url(file: &DriveFile, export: Option<&str>) -> Result<reqwest::Url> {
     let mut url = format!("{DRIVE_API}/files/{}", file.id);
     if export.is_some() {
         url.push_str("/export");
@@ -3269,13 +3282,7 @@ async fn fetch_as(
     url.query_pairs_mut()
         .append_pair(key, value)
         .append_pair("supportsAllDrives", "true");
-    google::authorized_get_bytes_with_keys(
-        token_key,
-        url.as_str(),
-        max_bytes,
-        resource_key_header(file).as_deref(),
-    )
-    .await
+    Ok(url)
 }
 
 /// The text PM indexes of a file it has the bytes of: what [`fetch_body`] makes of the same download. Only

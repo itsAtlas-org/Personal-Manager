@@ -206,6 +206,9 @@ async function typeAndSave(words: string, blocks: EditBlock[]) {
     changed: true,
     came_back_different: false,
     indexed: true,
+    joined: false,
+    lost: [],
+    apart: false,
   });
   await act(async () => {
     const shown = editorShown();

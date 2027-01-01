@@ -67,6 +67,8 @@ vi.mock("../lib/ipc", () => ({
   getBackupSchedule: () => getBackupSchedule(),
   getBackupModData: () => getBackupModData(),
   saveBackupModData: vi.fn(),
+  getBackupCopies: vi.fn(async () => ({ keep: false, files: 0, bytes: 0 })),
+  saveBackupCopies: vi.fn(),
   listGdriveBackups: () => listGdriveBackups(),
   listProtonBackups: () => listProtonBackups(),
   onBackupProgress: (...a: unknown[]) => onBackupProgress(...a),

@@ -240,7 +240,7 @@ const CHAPTERS: readonly Chapter[] = [
           {
             tab: "backup",
             sections: ["sec-backup-passphrase", "sec-backup-places", "sec-backup-auto"],
-            more: ["sec-backup-mods"],
+            more: ["sec-backup-mods", "sec-backup-copies"],
           },
         ],
       },

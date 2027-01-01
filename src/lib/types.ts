@@ -1358,6 +1358,8 @@ export interface ConnectedOpened {
   body: string | null;
   /** The blocks of a Word file or a Google Doc (`sidecar/pm_edit.py`). */
   page: { blocks: EditBlock[]; pictures: Picture[]; tracked?: boolean } | null;
+  /** The blocks to show instead of the page's: an edit made on it that isn't where the file lives yet. */
+  edited?: EditBlock[];
 }
 
 export type ConnectedOpen =
@@ -1377,8 +1379,68 @@ export type ConnectedWrite =
       came_back_different: boolean;
       /** Search has the new text. Otherwise the next sync brings it. */
       indexed: boolean;
+      /** It was changed there as well, and what came back has that in it. */
+      joined: boolean;
+      /** Whose version has something in it that isn't in the document now. PM keeps those. */
+      lost: EditSide[];
+      /** The edit is a document of its own, because this one was changed there as well. */
+      apart: boolean;
     }
+  | ({
+      /** The edit is on this computer, and not where the file lives yet. */
+      status: "kept";
+      document: Document;
+      message: string | null;
+    } & KeptState)
   | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** Whether backups also hold PM's copies of cloud files, and what those take up now. */
+export interface BackupCopies {
+  keep: boolean;
+  files: number;
+  bytes: number;
+}
+
+/** Made in PM, or where the document lives (`connected_edit::join::Side`). */
+export type EditSide = "here" | "there";
+
+/** How an edit stands that PM keeps and hasn't sent (`connected_edit::kept`). */
+export interface KeptState {
+  /** PM sends it when it can; the person has to choose; the source doesn't take it. */
+  state: "waiting" | "asks" | "stuck";
+  why: "gone" | "not_allowed" | "signed_out" | "refused" | null;
+}
+
+/** A place that was changed on both sides. An empty text: it wasn't there, or was deleted. */
+export interface EditClash {
+  base: string;
+  here: string;
+  there: string;
+  /** Whose is in the document. */
+  taken: EditSide;
+}
+
+/** What the person said to each place, with the places they saw. */
+export interface EditAnswer {
+  clashes: EditClash[];
+  sides: EditSide[];
+}
+
+/** An earlier version of a document. `lost`: the other side's stands where both had changed the same.
+ *  `before`: what PM saved an edit over. */
+export interface EarlierVersion {
+  id: string;
+  what: "lost" | "before";
+  side: EditSide;
+  made_at: string;
+  clashes: EditClash[];
+}
+
+/** What PM keeps of a document's edits: the one that waits, and earlier versions, the newest first. */
+export interface DocumentVersions {
+  edit: (KeptState & { typed_at: string; clashes: EditClash[] }) | null;
+  versions: EarlierVersion[];
+}
 
 /**
  * One chunk's span in a document, for the reader's chunk-boundary overlay. `start_offset`/`end_offset`
@@ -1413,14 +1475,27 @@ export interface CopyInstead {
   gone: boolean;
 }
 
+/** What PM can say of its copy without reading it (`file_copies::Here`). */
+export interface DocumentCopyHere {
+  kept_at: string;
+  size: number;
+  /** What kind of file it is. */
+  ext: string;
+}
+
 /** Which files of an account PM keeps a copy of (`file_copies::Settings`). */
 export interface CopySettings {
   keep: "nothing" | "opened" | "everything";
+  /** 0: any size. */
   largest_mb: number;
   media: boolean;
   shared: boolean;
   space_mb: number;
   gone: "at_once" | "a_month" | "for_good";
+  /** What becomes of a document that was changed in PM and there. */
+  both_changed: "join" | "latest" | "apart" | "ask";
+  /** How long PM keeps what a document said before an edit. */
+  earlier: "a_month" | "three_months" | "for_good";
 }
 
 interface CopyCount {

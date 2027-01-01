@@ -66,6 +66,7 @@ import { readReconcileDismissed, writeReconcileDismissed } from "../lib/backupPr
 import { dismissFileRun } from "../lib/fileRun";
 import { Button, Explain, SectionInfo, SectionLabel } from "./ui";
 import { AutomaticBackupsSection } from "./backup/AutomaticBackupsSection";
+import { BackupCopiesSection } from "./backup/BackupCopiesSection";
 import { BackupModDataSection } from "./backup/BackupModDataSection";
 import { BackupPassphraseSection } from "./backup/BackupPassphraseSection";
 import { BackupRunProgress } from "./backup/BackupRunProgress";
@@ -673,8 +674,9 @@ export function BackupSettings() {
         />
       </div>
 
-      {/* --- What goes in: the mods' saved data --- */}
+      {/* --- What goes in: the mods' saved data, and the copies of cloud files --- */}
       <BackupModDataSection busy={busy} />
+      <BackupCopiesSection busy={busy} kept={keepN} />
 
       {/* --- Restore a backup: last, being the one that replaces what you have --- */}
       <div id="sec-backup-restore" data-settings-section>

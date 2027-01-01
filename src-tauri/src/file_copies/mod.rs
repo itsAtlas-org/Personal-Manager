@@ -9,9 +9,10 @@
 //!
 //! **Where.** `data_dir/copies/<store id>/<name>`, outside the vault and so in no copy of it: a file here
 //! can always be fetched again. Each is packed when that makes it smaller and encrypted with a key of its
-//! own, in any vault, and the key is in the store (`file_copies`). So a change of the vault's key has
+//! own, in any vault, piece by piece while it arrives, so its size doesn't matter to the memory, and the key is in the store (`file_copies`). So a change of the vault's key has
 //! nothing to do here, a document that is deleted makes its copy unreadable with it, and a file without a
-//! row is rubbish that [`sweep`] takes away. The rows leave in no backup (`backup::strip`).
+//! row is rubbish that [`sweep`] takes away. The rows and the files leave only in a backup, and only when
+//! the person wants that (`backup::strip`, `backup::pack`).
 //!
 //! **Which version.** A copy knows the source's word for what it was made from (`version`, as
 //! `document_locations.source_content_hash`). When the sync has seen another one, [`fetch`] brings the file
@@ -33,7 +34,10 @@ use crate::db;
 use crate::drive;
 use crate::error::{Error, Result};
 
-pub use store::{bytes, clear, keep, read, sweep, Copy, Incoming, FOLDER};
+pub use store::{bytes, clear, here, keep, read, save_as, sweep, Copy, Here, Incoming, FOLDER};
+pub(crate) use store::{
+    bytes_of, count_of, folder_of, is_in_a_backup, names, set_aside, Aside, IN_A_BACKUP,
+};
 
 /// Which files of an account PM keeps a copy of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,12 +58,46 @@ pub enum Gone {
     ForGood,
 }
 
+/// What becomes of a document that was changed both in PM and where it lives (`connected_edit::send`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BothChanged {
+    /// Both changes go in. In a paragraph that both changed, the later one stands.
+    Join,
+    /// The later one stands, all of it.
+    Latest,
+    /// The source's stands, and the one made here becomes a document of PM's own.
+    Apart,
+    /// The person chooses, for each paragraph that both changed.
+    Ask,
+}
+
+/// How long PM keeps what a document said before it was saved over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Earlier {
+    AMonth,
+    ThreeMonths,
+    ForGood,
+}
+
+impl Earlier {
+    /// `None`: until the person deletes it.
+    pub fn lasts(self) -> Option<TimeDelta> {
+        match self {
+            Self::AMonth => Some(A_MONTH),
+            Self::ThreeMonths => Some(TimeDelta::days(90)),
+            Self::ForGood => None,
+        }
+    }
+}
+
 /// What an account's person chose, as it is stored and as the page sends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub keep: Keep,
-    /// The largest file, in MB.
+    /// The largest file, in MB. 0: any.
     pub largest_mb: u32,
     /// Pictures, videos and sound too.
     pub media: bool,
@@ -68,6 +106,8 @@ pub struct Settings {
     /// The most the account's copies may take up on this computer, in MB.
     pub space_mb: u32,
     pub gone: Gone,
+    pub both_changed: BothChanged,
+    pub earlier: Earlier,
 }
 
 impl Default for Settings {
@@ -79,13 +119,13 @@ impl Default for Settings {
             shared: false,
             space_mb: 5 * 1024,
             gone: Gone::AMonth,
+            both_changed: BothChanged::Join,
+            earlier: Earlier::AMonth,
         }
     }
 }
 
 const MB: u64 = 1 << 20;
-/// A file is read, packed and encrypted in memory, so this is the end of it.
-const LARGEST_MB: u32 = 500;
 const SPACE_MB: std::ops::RangeInclusive<u32> = 100..=10 * 1024 * 1024;
 /// How long [`Gone::AMonth`] is.
 const A_MONTH: TimeDelta = TimeDelta::days(30);
@@ -94,7 +134,10 @@ const TRY_AGAIN: TimeDelta = TimeDelta::hours(6);
 
 impl Settings {
     fn largest(&self) -> u64 {
-        u64::from(self.largest_mb) * MB
+        match self.largest_mb {
+            0 => u64::MAX,
+            mb => u64::from(mb) * MB,
+        }
     }
 
     fn space(&self) -> u64 {
@@ -102,7 +145,7 @@ impl Settings {
     }
 
     fn check(&self) -> Result<()> {
-        if (1..=LARGEST_MB).contains(&self.largest_mb) && SPACE_MB.contains(&self.space_mb) {
+        if SPACE_MB.contains(&self.space_mb) {
             return Ok(());
         }
         Err(Error::Other("PM can't keep copies of that size.".into()))
@@ -196,6 +239,14 @@ pub fn settings_of(conn: &Connection, account_id: &str) -> Result<Settings> {
     Ok(stored
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default())
+}
+
+/// The settings of the account a place is read with. The standard for a place no account reads.
+pub fn settings_for(conn: &Connection, source_id: &str) -> Result<Settings> {
+    match account_of(conn, source_id)? {
+        Some(account_id) => settings_of(conn, &account_id),
+        None => Ok(Settings::default()),
+    }
 }
 
 /// Save an account's settings, and bring its rows in line with them. The files of the copies that go are
@@ -302,6 +353,25 @@ pub fn has(conn: &Connection, document_id: i64) -> Result<bool> {
     )?)
 }
 
+/// A document that has a copy, as a file to fetch.
+fn kept_one(conn: &Connection, document_id: i64) -> Result<Option<Next>> {
+    if !has(conn, document_id)? {
+        return Ok(None);
+    }
+    let Some(at) = crate::locations::fetchable(conn, document_id)? else {
+        return Ok(None);
+    };
+    let Some(account_id) = account_of(conn, &at.source_id)? else {
+        return Ok(None);
+    };
+    Ok(Some(Next {
+        document_id,
+        source_id: at.source_id,
+        settings: settings_of(conn, &account_id)?,
+        account_id,
+    }))
+}
+
 /// The account a place is read with, by its id. `None` for a place no account can read.
 fn account_of(conn: &Connection, source_id: &str) -> Result<Option<String>> {
     let Some(email) = drive::account_for_source(conn, source_id)? else {
@@ -359,7 +429,7 @@ fn seen(conn: &Connection, source_id: &str) -> Result<Option<String>> {
         .flatten())
 }
 
-fn stamp(at: DateTime<Utc>) -> String {
+pub(crate) fn stamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 

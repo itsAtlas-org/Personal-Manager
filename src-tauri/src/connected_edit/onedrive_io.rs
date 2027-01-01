@@ -80,9 +80,11 @@ impl Files for InOneDrive {
     async fn read(&self) -> Result<Held> {
         let url = item_url(&self.id);
         // The version first: a change after it makes the write fail, never go through unseen.
-        let said =
-            microsoft::authorized_get(&self.token_key, &format!("{url}?$select=id,name,eTag,file"))
-                .await?;
+        let said = microsoft::authorized_get(
+            &self.token_key,
+            &format!("{url}?$select=id,name,eTag,file,lastModifiedDateTime"),
+        )
+        .await?;
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let mime = text(&said["file"]["mimeType"]);
         let content = format!("{url}/content");
@@ -92,6 +94,7 @@ impl Files for InOneDrive {
             bytes: microsoft::authorized_get_bytes(&self.token_key, &content, MAX_BYTES).await?,
             version: text(&said["eTag"]),
             locked: None,
+            changed_at: text(&said["lastModifiedDateTime"]).parse().ok(),
         })
     }
 

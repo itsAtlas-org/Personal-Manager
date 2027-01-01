@@ -2811,6 +2811,51 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_file_copies_account ON file_copies(account_id);
     "#,
+    // v99: edits of connected documents that aren't where the documents live yet, and the versions PM keeps
+    // of them (`connected_edit::kept`, I-54); and beside a Google Doc's copy, the document as the editor
+    // needs it. Two new tables, an index and a column, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE file_copies ADD COLUMN beside INTEGER NOT NULL DEFAULT 0;  -- how much of the end of it that is
+
+    CREATE TABLE document_edits (
+        id          TEXT PRIMARY KEY,               -- random
+        document_id INTEGER UNIQUE REFERENCES documents(id) ON DELETE SET NULL,
+        title       TEXT NOT NULL,                  -- for when the document is gone
+        kind        TEXT NOT NULL,
+        mark        TEXT NOT NULL,                  -- names what it was made on
+        base_form   TEXT NOT NULL,
+        base        BLOB NOT NULL,                  -- what it was made on, packed
+        base_at     TEXT NOT NULL,                  -- when that was read
+        change      BLOB NOT NULL,                  -- as the editor sent it, packed
+        typed_at    TEXT NOT NULL,
+        ahead       INTEGER,                        -- how far the source's clock was ahead then, in ms
+        rev         INTEGER NOT NULL,               -- goes up with each save
+        state       TEXT NOT NULL,
+        why         TEXT,
+        clashes     TEXT,                           -- what the person is asked
+        chosen      TEXT,                           -- and what they said
+        tried_at    TEXT
+    );
+    CREATE TABLE document_versions (
+        id          TEXT PRIMARY KEY,               -- random
+        document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        came_from   TEXT NOT NULL,                  -- the mark of the version it was made from
+        kind        TEXT NOT NULL,
+        what        TEXT NOT NULL,                  -- lost in a clash, or from before a save
+        side        TEXT NOT NULL,                  -- whose it is: made here, or there
+        made_at     TEXT NOT NULL,
+        clashes     TEXT NOT NULL,                  -- where both changed the same, and whose stands
+        form        TEXT NOT NULL,                  -- a file, or a page of the editor's
+        body        BLOB,                           -- packed; or
+        file        TEXT UNIQUE,                    -- a file beside the copies, with its key
+        key         BLOB,
+        packed      INTEGER NOT NULL,
+        size        INTEGER NOT NULL
+    );
+    CREATE INDEX idx_document_versions_document ON document_versions(document_id);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2917,6 +2962,8 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE document_edits;
+             DROP TABLE document_versions;
              DROP TABLE file_copies;
              DROP TABLE record_asked_steps;
              DROP TABLE record_asked;
@@ -3259,7 +3306,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 98,
+            version, 99,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3313,7 +3360,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, the copies of cloud files v98)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, the copies of cloud files v98, edits that wait and versions v99)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6901,5 +6948,19 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_document_edits_step_adds_two_tables_and_a_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE document_edits"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
     }
 }

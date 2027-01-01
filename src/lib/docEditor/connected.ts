@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A connected document in the editor: one in a watched folder, in Google Drive or in OneDrive. It is read
-// where it lives and saved there, and that file is always the truth. PM keeps no draft of it.
+// where it lives and saved there. An edit of one in Google Drive is on this computer first and goes there
+// when it can (`kept`), and what was changed there meanwhile comes back with it (`joined`).
 
 import type { Node as PMNode } from "prosemirror-model";
 
@@ -41,6 +42,16 @@ const NOT_EXACT = say(
   "PM can't show this document well enough to edit it. Edit it where it lives.",
 );
 
+const THEIRS_LOST = say(
+  "Saved. The same was changed in Google Drive too, and yours is the later change, so it stands. The other is under Earlier versions.",
+);
+const YOURS_LOST = say(
+  "The same was changed in Google Drive too, and that one stands. Yours is under Earlier versions.",
+);
+const BOTH_LOST = say(
+  "Saved, with a part of yours and a part of what was changed in Google Drive. Both are whole under Earlier versions.",
+);
+
 async function fetchIt(id: number) {
   const got = await openConnectedDocument(id);
   if (got.status === "refused") throw new Error(got.message);
@@ -52,6 +63,14 @@ function remark(
   done: Extract<ConnectedWrite, { status: "saved" }>,
   kind: DocumentElsewhere["kind"],
 ) {
+  if (done.apart) {
+    return say(
+      "This document was changed in Google Drive too, so your edit is a document of its own in PM now.",
+    );
+  }
+  if (done.lost.includes("here") && done.lost.includes("there")) return BOTH_LOST;
+  if (done.lost.length > 0) return done.lost[0] === "there" ? THEIRS_LOST : YOURS_LOST;
+  if (done.joined) return say("Saved, together with what was changed in Google Drive.");
   if (done.came_back_different) {
     const app = kind === "google_doc" ? say("Google Docs") : say("Word");
     return say(
@@ -65,6 +84,8 @@ function remark(
 /** A Word file or a Google Doc. */
 class ConnectedPage implements ElsewhereFile {
   page!: PMNode;
+  /** The page as it was read: what an edit is the difference to. */
+  private base!: PMNode;
   note?: string;
   readonly kind: PageKind;
   private reading!: Reading;
@@ -82,39 +103,47 @@ class ConnectedPage implements ElsewhereFile {
     this.take(opened);
   }
 
-  private take({ mark, page }: ConnectedOpened): void {
+  private take({ mark, page, edited }: ConnectedOpened): void {
     this.reading = new Reading(page!.pictures ?? []);
-    this.page = this.reading.page(page!.blocks);
+    this.base = this.page = this.reading.page(page!.blocks);
     this.mark = mark;
     this.note = page!.tracked ? TRACKED : undefined;
     // What the page holds has to be what the file says before anything is changed on it.
     const same = JSON.stringify(outline(this.blocks(this.page)));
     if (same !== JSON.stringify(outline(page!.blocks))) throw new Error(NOT_EXACT);
+    if (edited) this.page = this.reading.page(edited);
   }
 
   private blocks(page: PMNode) {
     const number = (key: string | null) => this.reading.number((key && this.names.get(key)) ?? key);
-    return toBlocks(page, this.page, number, { styles: this.of === "google_doc" });
+    return toBlocks(page, this.base, number, { styles: this.of === "google_doc" });
   }
 
-  save = async (page: PMNode, anyway: boolean): Promise<ElsewhereSaved> => {
+  save = async (page: PMNode, anyway: boolean, typedAt: number): Promise<ElsewhereSaved> => {
     let change: ConnectedChange;
     try {
-      change = { kind: "page", was: this.blocks(this.page), now: this.blocks(page) };
+      change = { kind: "page", was: this.blocks(this.base), now: this.blocks(page) };
     } catch (e) {
       if (!(e instanceof CantSay)) throw e;
       return { status: "refused", because: "not_editable", message: e.message };
     }
-    const done = await saveConnectedDocument(this.row.id, this.mark, change, anyway);
+    const done = await saveConnectedDocument(
+      this.row.id,
+      this.mark,
+      change,
+      anyway,
+      since(typedAt),
+    );
     if (done.status === "refused") return done;
-    this.take(done.opened);
-    const fresh = this.page;
+    if (done.status === "kept") return { status: "saved", document: done.document, kept: done };
     return {
       status: "saved",
       document: done.document,
       text: remark(done, this.of),
-      page: fresh,
+      joined: done.joined,
       adopt: (state) => {
+        this.take(done.opened);
+        const fresh = this.page;
         const now = new Map<string, string>();
         const tr = adopt(state, page, fresh, (from, to) => now.set(from, to));
         for (const [from, to] of this.names) now.set(from, now.get(to) ?? to);
@@ -132,6 +161,9 @@ class ConnectedPage implements ElsewhereFile {
   };
 }
 
+/** How long ago that was. */
+const since = (typedAt: number) => Math.max(0, Math.round(Date.now() - typedAt));
+
 const editOf = (
   row: Document,
   policy: DocumentEditPolicy,
@@ -141,17 +173,20 @@ const editOf = (
 /** A Markdown or a text file: the editor has its text, as it has that of a document PM holds. */
 const textStore = (row: Document, policy: DocumentEditPolicy, onlyText: boolean): TextStore => ({
   onlyText,
-  save: async (mark, text, anyway) => {
-    const done = await saveConnectedDocument(row.id, mark, { kind: "text", text }, anyway);
+  save: async (mark, text, anyway, typedAt) => {
+    const change: ConnectedChange = { kind: "text", text };
+    const done = await saveConnectedDocument(row.id, mark, change, anyway, since(typedAt));
     if (done.status === "refused") return done;
-    const { document, opened, changed } = done;
+    const { document } = done;
+    const saved = { status: "saved", document, original_gone: false } as const;
+    if (done.status === "kept") return { ...saved, base_hash: mark, changed: true, kept: done };
+    const { opened, changed } = done;
     return {
-      status: "saved",
-      document,
+      ...saved,
       base_hash: opened.mark,
       changed,
-      original_gone: false,
       text: remark(done, opened.kind),
+      joined: done.joined ? (opened.body ?? "") : undefined,
     };
   },
   read: async () => editOf(row, policy, await fetchIt(row.id)),
