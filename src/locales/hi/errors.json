@@ -106,6 +106,7 @@
   "Anthropic is still raising your account's limits. Try again in a minute.": "Anthropic अभी आपके खाते की सीमाएँ बढ़ा रहा है। एक मिनट बाद फिर से कोशिश करें।",
   "Anthropic keeps requests for up to 30 days, or up to 2 years if it flags one for breaking its usage policy.": "Anthropic अनुरोध 30 दिन तक रखता है, या 2 साल तक अगर किसी को इस्तेमाल की नीति तोड़ने वाला माने।",
   "Anthropic keeps what you send to Fable for 30 days.": "आप Fable को जो भेजते हैं, Anthropic उसे 30 दिन रखता है।",
+  "Anthropic keeps what you send to Opus 5.6 for 30 days.": "आप Opus 5.6 को जो भेजते हैं, Anthropic उसे 30 दिन रखता है।",
   "Anthropic rejected your key (mistyped, revoked, expired, or from another organisation). Replace it in Settings > AI & Models.": "Anthropic ने आपकी कुंजी ठुकरा दी (ग़लत टाइप हुई, रद्द, समाप्त या किसी और संगठन की)। इसे सेटिंग > AI और मॉडल में बदलें।",
   "Anthropic request failed ({at}): {detail}": "Anthropic का अनुरोध विफल रहा ({at}): {detail}",
   "Anthropic's reply was cut off before the end, so PM didn't keep it. Try again.": "Anthropic का जवाब पूरा होने से पहले कट गया, इसलिए PM ने उसे नहीं रखा। फिर से कोशिश करें।",

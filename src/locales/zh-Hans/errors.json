@@ -106,6 +106,7 @@
   "Anthropic is still raising your account's limits. Try again in a minute.": "Anthropic 仍在提高你账户的限额。请一分钟后重试。",
   "Anthropic keeps requests for up to 30 days, or up to 2 years if it flags one for breaking its usage policy.": "Anthropic 会保留请求最多 30 天；如果标记为违反使用政策，则最多 2 年。",
   "Anthropic keeps what you send to Fable for 30 days.": "Anthropic 会将你发送给 Fable 的内容保留 30 天。",
+  "Anthropic keeps what you send to Opus 5.6 for 30 days.": "Anthropic 会将你发送给 Opus 5.6 的内容保留 30 天。",
   "Anthropic rejected your key (mistyped, revoked, expired, or from another organisation). Replace it in Settings > AI & Models.": "Anthropic 拒绝了你的密钥（输入有误、已撤销、已过期或属于其他组织）。请在“设置 > AI 与模型”中更换。",
   "Anthropic request failed ({at}): {detail}": "向 Anthropic 的请求失败（{at}）：{detail}",
   "Anthropic's reply was cut off before the end, so PM didn't keep it. Try again.": "Anthropic 的回复在结束前中断，因此 PM 没有保留。请重试。",

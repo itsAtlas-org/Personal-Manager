@@ -139,7 +139,7 @@ export function LocalAiOffRow({
   onError,
 }: {
   sw: LocalAiSwitch;
-  /** Switched on: the Local AI tab is back, and this takes the reader to it. */
+  /** Switched on. */
   onTurnedOn?: () => void;
   onError: (message: string | null) => void;
 }) {
@@ -196,9 +196,7 @@ export function LocalAiOffRow({
                 ? say(
                     "Turning it on reconnects at once, because PM kept your server's address and token. You'll choose your models again.",
                   )
-                : say(
-                    "Turning it on brings back the Local AI page, where you connect your server.",
-                  )}
+                : say("Turning it on shows the steps to set it up, here.")}
             </p>
           </Explain>
         }

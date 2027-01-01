@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import {
@@ -52,12 +52,12 @@ import { usePull } from "./usePull";
 import { useReleaseSettings } from "./useReleaseSettings";
 import { useRoleTests } from "./useRoleTests";
 import { useServerDetect } from "./useServerDetect";
-import { TabResetSection } from "../settings/ResetControls";
-import { ConfirmDialog } from "../ui";
+import { ResetRow } from "../settings/ResetControls";
+import { ConfirmDialog, SectionLabel } from "../ui";
 import { LocalAiSwitchBar } from "./LocalAiSwitchBar";
 import { say } from "../../kit/lib/words";
 
-/** The Local AI tab (#296): read this machine's hardware, size a curated model catalog against it,
+/** What AI & Models says about this computer (#296): read this machine's hardware, size a curated model catalog against it,
  *  and turn on the local-endpoint provider (#297) — connect a local server, assign it to the chat /
  *  background roles, with cloud fallback. Self-contained and immediate-persist; errors surface inline.
  *  Frontend-only over existing backend commands, plus the one streaming Ollama pull.
@@ -90,11 +90,7 @@ import { say } from "../../kit/lib/words";
  *  then remounts the sections
  *  under a new key, so every section, hook and fold starts again from what is now stored — nothing
  *  can go on showing the server just forgotten — and the start card is back at step 1. */
-export function LocalAiSettings({
-  onBetterFitChange,
-  onLocate,
-  onOpenAiModels,
-}: LocalAiSettingsProps = {}) {
+export function LocalAiSettings({ onBetterFitChange, onLocate, lists }: LocalAiSettingsProps = {}) {
   /** Bumped by a reset: the key the sections remount under. */
   const [epoch, setEpoch] = useState(0);
   // null until the backend has answered. Read as "at its defaults" meanwhile, the way the other tabs
@@ -153,29 +149,23 @@ export function LocalAiSettings({
   }
 
   return (
-    <>
-      {/* A better-fit dot in the sidebar is about a Workbench that is now off, so it is re-read. */}
-      <LocalAiSwitchBar onSwitchedOff={onBetterFitChange} />
-      <LocalAiTab
-        key={epoch}
-        onBetterFitChange={onBetterFitChange}
-        onLocate={onLocate}
-        onOpenAiModels={onOpenAiModels}
-        onSettingsWritten={refreshDefaults}
-      />
-      <TabResetSection
-        tabName={say("Local AI")}
-        isDefault={atDefaults ?? true}
-        onReset={reset}
-        confirmBody={
-          <>
-            {say(
-              "Disconnects your model server, forgets its access key and your speed measurements, and puts roles, On battery, Model memory, the extra folder, the update check and the licences you agreed to back to their defaults. Your models stay where they are — on your server and on this computer — and so do your cloud key, your chats and the tray icon.",
-            )}
-          </>
-        }
-      />
-    </>
+    <LocalAiTab
+      key={epoch}
+      onBetterFitChange={onBetterFitChange}
+      onLocate={onLocate}
+      lists={lists}
+      onSettingsWritten={refreshDefaults}
+      reset={
+        <ResetRow
+          name={say("Local AI")}
+          isDefault={atDefaults ?? true}
+          onReset={reset}
+          confirmBody={say(
+            "Disconnects your model server, forgets its access key and your speed measurements, and puts roles, On battery, Model memory, the extra folder, the update check and the licences you agreed to back to their defaults. Your models stay where they are — on your server and on this computer — and so do your cloud key, your chats and the tray icon.",
+          )}
+        />
+      }
+    />
   );
 }
 
@@ -184,17 +174,20 @@ interface LocalAiSettingsProps {
   /** Scroll the host to the element with this id (Settings' own section jump), or omitted to
    *  scroll it into view directly. */
   onLocate?: (id: string) => void;
-  /** Open AI & Models, where each role's list says where this computer sits. */
-  onOpenAiModels?: () => void;
+  /** The ordered list of each job, which the models on this computer stand under. */
+  lists?: ReactNode;
 }
 
 /** The tab's sections and the state they share — everything a reset starts again. */
 function LocalAiTab({
   onBetterFitChange,
   onLocate,
-  onOpenAiModels,
+  lists,
   onSettingsWritten,
+  reset,
 }: LocalAiSettingsProps & {
+  /** The way back to the defaults, at the end of "This computer". */
+  reset: ReactNode;
   /** A write landed that isn't a `set_*` command, so the reset footer's answer has to be re-read
    *  by hand: a Disconnect, a Forget token, or a licence accepted. */
   onSettingsWritten: () => void;
@@ -219,8 +212,7 @@ function LocalAiTab({
   /** The "Settings PM's numbers assume" fold under Model server — held here so a pointer from
    *  another section can open it. */
   const [tuningOpen, setTuningOpen] = useState(false);
-  /** The folds in On battery and Model memory, held here for the same reason. */
-  const [powerOpen, setPowerOpen] = useState(false);
+  /** The fold in Model memory, held here for the same reason. */
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
   /** The "Show all … models" fold under All models, held here for the same reason. */
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -260,8 +252,7 @@ function LocalAiTab({
    *  open. */
   function locate(target: LocalAiTarget) {
     let id: string = target;
-    // What these two are pointed at for is inside their folds.
-    if (target === "sec-localai-power") setPowerOpen(true);
+    // What this one is pointed at for is inside its fold.
     if (target === "sec-localai-lifecycle") setLifecycleOpen(true);
     if (target === "tuning") {
       setTuningOpen(true);
@@ -677,69 +668,82 @@ function LocalAiTab({
 
   return (
     <LocateProvider locate={locate}>
-      <LocalAiStart
-        input={input}
-        steps={stepList}
-        betterFit={betterFit}
-        onDismissBetterFit={() => void dismissBetterFit()}
-        error={errors.start}
-        pull={pull}
-        actions={{
-          connect: (url) => void connectTo(url),
-          connecting,
-          assign: askThenAssign,
-          assigning,
-          test: (role) => void roleTests.runTest(role),
-          detect: () => void detect.detect(),
-          detecting: detect.detecting,
-          release: () => void release.release(),
-          releasing: release.releasing,
-          rescan: () => void rescan(),
-          rescanning,
-          measuring,
-        }}
-      />
+      <div id="sec-ai-computer" data-settings-section className="mt-7 border-t border-rule pt-5">
+        <SectionLabel>{say("This computer")}</SectionLabel>
+        {/* A better-fit dot in the sidebar is about a model the switch turns off, so it is re-read. */}
+        <LocalAiSwitchBar onSwitchedOff={onBetterFitChange} />
+        <LocalAiStart
+          input={input}
+          steps={stepList}
+          betterFit={betterFit}
+          onDismissBetterFit={() => void dismissBetterFit()}
+          error={errors.start}
+          pull={pull}
+          actions={{
+            connect: (url) => void connectTo(url),
+            connecting,
+            assign: askThenAssign,
+            assigning,
+            test: (role) => void roleTests.runTest(role),
+            detect: () => void detect.detect(),
+            detecting: detect.detecting,
+            release: () => void release.release(),
+            releasing: release.releasing,
+            rescan: () => void rescan(),
+            rescanning,
+            measuring,
+          }}
+        />
+        <LocalAiEndpoint
+          config={config}
+          status={status}
+          configured={configured}
+          onReload={reloadConfig}
+          onError={(m) => setError("endpoint", m)}
+          onEndpointChanged={bumpEpoch}
+          error={errors.endpoint}
+          tuningOpen={tuningOpen}
+          onTuningOpenChange={setTuningOpen}
+          detected={detect.detected}
+          onDetect={detect.detect}
+          guideInStart={stepList[0].setup !== null}
+          pickContext={pick?.fit.context ?? null}
+        />
+        <LocalAiMachine
+          recs={recs}
+          loading={loading}
+          rescanning={rescanning}
+          onRescan={() => void rescan()}
+          error={errors.machine}
+          measure={measureControls}
+        />
+        {reset}
+      </div>
 
-      <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
+      <div id="sec-ai-models" data-settings-section className="mt-7 border-t border-rule pt-5">
+        {lists}
+        <LocalAiRoles
+          config={config}
+          status={status}
+          served={served}
+          servedLoaded={servedLoaded}
+          configured={configured}
+          coResidency={recs?.co_residency ?? null}
+          anyLocalRoleWithModel={anyLocalRoleWithModel}
+          roleTests={roleTests}
+          measuring={measuring}
+          onConfigPatch={(patch) => {
+            setConfig((c) => (c ? { ...c, ...patch } : c));
+            setJustAssigned(true);
+          }}
+          onError={(m) => setError("roles", m)}
+          error={errors.roles}
+        />
+      </div>
 
-      <LocalAiEndpoint
-        config={config}
-        status={status}
-        configured={configured}
-        onReload={reloadConfig}
-        onError={(m) => setError("endpoint", m)}
-        onEndpointChanged={bumpEpoch}
-        error={errors.endpoint}
-        tuningOpen={tuningOpen}
-        onTuningOpenChange={setTuningOpen}
-        detected={detect.detected}
-        onDetect={detect.detect}
-        guideInStart={stepList[0].setup !== null}
-        pickContext={pick?.fit.context ?? null}
-      />
-
-      <LocalAiRoles
-        config={config}
-        status={status}
-        served={served}
-        servedLoaded={servedLoaded}
-        configured={configured}
-        coResidency={recs?.co_residency ?? null}
-        anyLocalRoleWithModel={anyLocalRoleWithModel}
-        roleTests={roleTests}
-        measuring={measuring}
-        onConfigPatch={(patch) => {
-          setConfig((c) => (c ? { ...c, ...patch } : c));
-          setJustAssigned(true);
-        }}
-        onError={(m) => setError("roles", m)}
-        error={errors.roles}
-        onOpenAiModels={onOpenAiModels}
-      />
-
-      {/* Between the two it depends on: it only ever moves a role Assign roles set to Local, fall
-          back to cloud, and it hands the graphics card back on battery through the same release
-          settings the next section stores. */}
+      {/* After the lists it depends on: it only ever moves a job whose list starts here with a cloud
+          model after it, and it hands the graphics card back through the release settings Model
+          memory stores. */}
       <LocalAiPower
         status={status}
         configured={configured}
@@ -747,10 +751,41 @@ function LocalAiTab({
         onError={(m) => setError("power", m)}
         release={release}
         error={errors.power}
-        open={powerOpen}
-        onOpenChange={setPowerOpen}
         elsewhere={config?.server_elsewhere}
       />
+
+      <div
+        id="sec-ai-local-models"
+        data-settings-section
+        className="mt-7 border-t border-rule pt-5"
+      >
+        <SectionLabel>{say("Models on this computer")}</SectionLabel>
+        <LocalAiDownloaded
+          recs={recs}
+          loading={loading}
+          configured={configured}
+          baseUrl={config?.base_url ?? null}
+          onPickFolder={() => void pickScanFolder()}
+          onClearFolder={() => void clearScanFolder()}
+          error={errors.downloaded}
+        />
+        <LocalAiCatalog
+          recs={recs}
+          loading={loading}
+          configured={configured}
+          isOllama={isOllama}
+          runner={runnerOf(config?.base_url)}
+          servedTags={servedTags}
+          installedRepos={installedRepos}
+          pull={pull}
+          pickDownloadTag={pickDownloadTag}
+          pickProgressShown={stepTwo.progress}
+          open={catalogOpen}
+          onOpenChange={setCatalogOpen}
+          onCadence={(c) => void changeCadence(c)}
+          error={errors.models}
+        />
+      </div>
 
       <LocalAiLifecycle
         configured={configured}
@@ -766,41 +801,7 @@ function LocalAiTab({
         onOpenChange={setLifecycleOpen}
       />
 
-      <LocalAiCatalog
-        recs={recs}
-        loading={loading}
-        configured={configured}
-        isOllama={isOllama}
-        runner={runnerOf(config?.base_url)}
-        servedTags={servedTags}
-        installedRepos={installedRepos}
-        pull={pull}
-        pickDownloadTag={pickDownloadTag}
-        pickProgressShown={stepTwo.progress}
-        open={catalogOpen}
-        onOpenChange={setCatalogOpen}
-        onCadence={(c) => void changeCadence(c)}
-        error={errors.models}
-      />
-
-      <LocalAiDownloaded
-        recs={recs}
-        loading={loading}
-        configured={configured}
-        baseUrl={config?.base_url ?? null}
-        onPickFolder={() => void pickScanFolder()}
-        onClearFolder={() => void clearScanFolder()}
-        error={errors.downloaded}
-      />
-
-      <LocalAiMachine
-        recs={recs}
-        loading={loading}
-        rescanning={rescanning}
-        onRescan={() => void rescan()}
-        error={errors.machine}
-        measure={measureControls}
-      />
+      <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
 
       {/* The licence ask for a restricted model, answered before its download starts. Once, here,
           because the download it guards is the tab's: whichever control asked for it, there is

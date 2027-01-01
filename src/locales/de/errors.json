@@ -106,6 +106,7 @@
   "Anthropic is still raising your account's limits. Try again in a minute.": "Anthropic erhöht die Grenzen deines Kontos noch. Versuche es in einer Minute noch einmal.",
   "Anthropic keeps requests for up to 30 days, or up to 2 years if it flags one for breaking its usage policy.": "Anthropic behält Anfragen bis zu 30 Tage, oder bis zu 2 Jahre, wenn es eine als Verstoß gegen seine Nutzungsrichtlinie meldet.",
   "Anthropic keeps what you send to Fable for 30 days.": "Anthropic bewahrt 30 Tage lang auf, was du an Fable sendest.",
+  "Anthropic keeps what you send to Opus 5.6 for 30 days.": "Anthropic bewahrt 30 Tage lang auf, was du an Opus 5.6 sendest.",
   "Anthropic rejected your key (mistyped, revoked, expired, or from another organisation). Replace it in Settings > AI & Models.": "Anthropic hat deinen Schlüssel abgelehnt (vertippt, widerrufen, abgelaufen oder aus einer anderen Organisation). Ersetze ihn in Einstellungen > KI & Modelle.",
   "Anthropic request failed ({at}): {detail}": "Die Anfrage an Anthropic ist fehlgeschlagen ({at}): {detail}",
   "Anthropic's reply was cut off before the end, so PM didn't keep it. Try again.": "Die Antwort von Anthropic brach vor dem Ende ab, deshalb hat PM sie nicht behalten. Versuche es noch einmal.",

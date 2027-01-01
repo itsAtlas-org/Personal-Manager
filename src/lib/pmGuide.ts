@@ -32,10 +32,24 @@ export type PlaceId = string;
 export type Place =
   { kind: "tab"; view: CoreView } | { kind: "settings"; tab: SettingsTab; section: string | null };
 
+/** Local AI was a page until it became part of AI & Models, and the own keys a section until they stood
+ *  with the others; an older answer may still link to either. */
+function moved(page: string | undefined, section: string | undefined) {
+  if (page !== "localai" && !(page === "ai" && section === "sec-ai-direct")) return [page, section];
+  const own = section === "sec-localai-power" || section === "sec-localai-lifecycle";
+  if (own) return ["ai", section];
+  if (section === "sec-ai-direct") return ["ai", "sec-ai-keys"];
+  if (section === "sec-localai-roles") return ["ai", "sec-ai-models"];
+  if (section === "sec-localai-models" || section === "sec-localai-downloaded")
+    return ["ai", "sec-ai-local-models"];
+  return ["ai", "sec-ai-computer"];
+}
+
 /** The place an id stands for, or null when PM has no such place. */
 export function readPlace(id: PlaceId): Place | null {
-  const [kind, first, section, ...more] = id.split("/");
+  const [kind, pageId, sectionId, ...more] = id.split("/");
   if (more.length > 0) return null;
+  const [first, section] = moved(pageId, sectionId);
   if (kind === "tab") {
     // Review was a tab until it became a view of Documents; an older answer may still link to it.
     const view = first === "review" ? "documents" : first;
@@ -169,10 +183,10 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
 
   ["settings-api-key", "settings/ai/sec-ai-keys"],
   ["settings-background-key", "settings/ai/sec-ai-keys"],
-  ["settings-direct-keys", "settings/ai/sec-ai-direct"],
-  ["settings-anthropic-key", "settings/ai/sec-ai-direct"],
-  ["settings-gemini-", "settings/ai/sec-ai-direct"],
-  ["settings-openai-key", "settings/ai/sec-ai-direct"],
+  ["settings-direct-keys", "settings/ai/sec-ai-keys"],
+  ["settings-anthropic-key", "settings/ai/sec-ai-keys"],
+  ["settings-gemini-", "settings/ai/sec-ai-keys"],
+  ["settings-openai-key", "settings/ai/sec-ai-keys"],
   ["settings-role-", "settings/ai/sec-ai-models"],
   ["settings-chat-models", "settings/ai/sec-ai-models"],
   ["settings-background-models", "settings/ai/sec-ai-models"],
@@ -181,16 +195,17 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-daily-limit", "settings/ai/sec-ai-usage"],
   ["settings-web-search", "settings/search/sec-search-web"],
 
-  ["settings-localai-start", "settings/localai/sec-localai-start"],
-  ["settings-localai-endpoint", "settings/localai/sec-localai-endpoint"],
-  ["settings-localai-roles", "settings/localai/sec-localai-roles"],
-  ["settings-localai-power", "settings/localai/sec-localai-power"],
-  ["settings-localai-lifecycle", "settings/localai/sec-localai-lifecycle"],
-  ["settings-localai-models", "settings/localai/sec-localai-models"],
-  ["settings-localai-downloaded", "settings/localai/sec-localai-downloaded"],
-  ["settings-localai-machine", "settings/localai/sec-localai-machine"],
-  // The switch itself, whose way back on is on this page while Local AI is off.
-  ["settings-localai-", "settings/ai/sec-ai-models"],
+  ["settings-localai-start", "settings/ai/sec-ai-computer"],
+  ["settings-localai-endpoint", "settings/ai/sec-ai-computer"],
+  ["settings-localai-roles", "settings/ai/sec-ai-models"],
+  ["settings-localai-power", "settings/ai/sec-localai-power"],
+  ["settings-localai-lifecycle", "settings/ai/sec-localai-lifecycle"],
+  ["settings-localai-models", "settings/ai/sec-ai-local-models"],
+  ["settings-localai-downloaded", "settings/ai/sec-ai-local-models"],
+  ["settings-localai-machine", "settings/ai/sec-ai-computer"],
+  ["settings-localai-pick", "settings/ai/sec-ai-models"],
+  // The switch itself.
+  ["settings-localai-", "settings/ai/sec-ai-computer"],
 
   ["settings-voice-by", "settings/voice/sec-voice-by"],
   ["settings-voice-key", "settings/voice/sec-voice-by"],

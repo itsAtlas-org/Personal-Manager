@@ -23,7 +23,7 @@ import { ChatAccessCard } from "./components/ChatAccessCard";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
 import { raiseLimitSection } from "./lib/notWorking";
-import { PowerConsentStrip } from "./components/PowerConsentStrip";
+import { PowerConsentStrip, PowerMoveCard } from "./components/PowerConsentStrip";
 import { SignInStrip } from "./components/SignInStrip";
 import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { ConversationTitle } from "./components/ConversationTitle";
@@ -1417,6 +1417,7 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
+            <PowerMoveCard status={localAi} />
             {/* Whether PM may record what the person does in it, asked once. Settings has it as a switch. */}
             <RecordAsk hidden={showSettings || runningSetup} />
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows

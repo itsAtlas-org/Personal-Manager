@@ -1274,18 +1274,14 @@ describe("testing a role's model", () => {
 });
 
 describe("the On battery section (#432)", () => {
-  it("sits between Assign roles and the graphics card, in the order the rail lists them", async () => {
-    // It moves only what Assign roles set to Local, fall back to cloud, and what moving can't save
-    // the graphics-card section below can — so it reads between the two, and the settings rail
-    // (registry.ts) scrolls to it in that same order.
+  it("sits after the models of each job, which it moves, and before the memory settings it shares", async () => {
     const { container } = await loaded();
     const ids = Array.from(container.querySelectorAll("[data-settings-section]")).map(
       (el) => el.id,
     );
     const at = (id: string) => ids.indexOf(id);
-    expect(at("sec-localai-power")).toBeGreaterThan(-1);
     expect(at("sec-localai-power")).toBe(at("sec-localai-roles") + 1);
-    expect(at("sec-localai-lifecycle")).toBe(at("sec-localai-power") + 1);
+    expect(at("sec-localai-lifecycle")).toBeGreaterThan(at("sec-localai-power"));
   });
 });
 
@@ -1600,13 +1596,13 @@ describe("resetting the tab to its defaults", () => {
     await loaded();
     await waitFor(() => expect(localAiSettingsAreDefault).toHaveBeenCalled());
     expect(screen.getByText("Reset Local AI")).toBeTruthy();
-    expect(screen.getByText("Everything on this tab is at its default.")).toBeTruthy();
+    expect(screen.getByText("All of it is at its default.")).toBeTruthy();
     expect(resetButton().disabled).toBe(true);
   });
 
   it("is offered once the backend says something is stored", async () => {
     await offered();
-    expect(screen.getByText("Restore this tab's settings to their defaults.")).toBeTruthy();
+    expect(screen.getByText("Put its settings back to their defaults.")).toBeTruthy();
   });
 
   it("never reads a failed answer as 'at its defaults'", async () => {
@@ -2005,21 +2001,5 @@ describe("measuring speed", () => {
     expect(notice.textContent).toContain("PM suggests it because of the speeds you measured here.");
     // Done says nothing of its own.
     expect(within(machine()).getByRole("status").textContent).toBe("");
-  });
-});
-
-describe("pointers to what sits in a fold", () => {
-  const fold = (name: string) => screen.getByRole("button", { name });
-
-  it("opens Model memory's fold from the tray pointer", async () => {
-    await loaded();
-    expect(fold("Change when memory is freed").getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(
-      within(document.getElementById("sec-localai-power")!).getByRole("button", {
-        name: sectionLabel("sec-localai-lifecycle"),
-        hidden: true,
-      }),
-    );
-    expect(fold("Change when memory is freed").getAttribute("aria-expanded")).toBe("true");
   });
 });

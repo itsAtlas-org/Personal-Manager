@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { msUntilResume, todayLine } from "../../lib/dailyLimit";
-import { dayMonthYear, directInfo, isDirect, localRowName } from "../../lib/directProviders";
+import { dayMonthYear, directInfo, isDirect } from "../../lib/directProviders";
 import { formatWhen, formatNumber } from "../../lib/format";
 import { inOllamaCloud, localModelWords, namesACloudModel } from "../../lib/ollamaCloud";
 import {
@@ -56,6 +56,7 @@ import {
   useFieldA11y,
   VisuallyHidden,
 } from "../ui";
+import { LocalAiSettings } from "../localai/LocalAiSettings";
 import { DailyLimitControl } from "./DailyLimitControl";
 import { DirectProviders } from "./DirectProviders";
 import { AssistantModels } from "./AssistantModels";
@@ -110,10 +111,13 @@ const IMPORT_PROMPT = say(
  *  the other half of model choice (see the pointer under the model lists). */
 export function AiModelsSettings({
   onOpenTeach,
-  onOpenLocalAi,
+  onLocate,
+  onBetterFitChange,
 }: {
   onOpenTeach?: () => void;
-  onOpenLocalAi?: () => void;
+  /** Go to a place on this page. */
+  onLocate?: (id: string) => void;
+  onBetterFitChange?: () => void;
 }) {
   const [memoryText, setMemoryText] = useState("");
   const [importing, setImporting] = useState(false);
@@ -405,149 +409,100 @@ export function AiModelsSettings({
     (p) => p.provider === "anthropic" && (p.opted_in || p.key === "present"),
   );
 
+  // The ordered list of each job. With Local AI on, the models on this computer stand under it.
+  const lists = (
+    <div className="space-y-5">
+      <div>
+        <SectionLabel>{say("Which model does what")}</SectionLabel>
+        <p className="mt-1 text-xs text-ink3">{LIST_RULE}</p>
+        <SectionInfo title={HOW_TITLE}>
+          {howParagraphs(
+            !!localFacts.chat.elsewhere,
+            // Said once for both lists, so a row of either that runs in Ollama's cloud decides.
+            [routes.chat, routes.background, routes.assistant]
+              .map((r) => r?.entries.find((e) => e.kind === "local")?.model)
+              .find((m) => inOllamaCloud(m)) ??
+              routes.chat?.entries.find((e) => e.kind === "local")?.model ??
+              localFacts.chat.model ??
+              undefined,
+          ).map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </SectionInfo>
+      </div>
+      {/* First in the section, above the cloud models it offers: the reader who just switched
+            Local AI off lands here, and this is what they are being asked to do. */}
+      {localAi && (
+        <LocalAiPickPrompt
+          sw={localAi}
+          chatModel={routes.chat ? cloudModelOf("chat") : null}
+          backgroundModel={routes.background ? cloudModelOf("background") : null}
+          background={routes.background}
+          onError={setError}
+        />
+      )}
+      <RoleRoute
+        role="chat"
+        route={routes.chat}
+        dp={dp.state}
+        openRouterKey={orKey.chat}
+        local={localFacts.chat}
+        helpId="settings-chat-models"
+        onRoute={onRoute}
+        onChanged={() => void routes.reload()}
+        onError={setError}
+        defaultRoute={defaults?.chat_route}
+        failed={routes.failed}
+        notes={false}
+      />
+      <RoleRoute
+        role="background"
+        route={routes.background}
+        dp={dp.state}
+        openRouterKey={orKey.background}
+        local={localFacts.background}
+        helpId="settings-background-models"
+        onRoute={onRoute}
+        onChanged={() => void routes.reload()}
+        onError={setError}
+        defaultRoute={defaults?.background_route}
+        failed={routes.failed}
+        notes={false}
+      />
+      <AssistantModels
+        routes={routes}
+        dp={dp.state}
+        openRouterKey={orKey.background}
+        local={localFacts.assistant}
+        onRoute={onRoute}
+        onError={setError}
+      />
+      {canPushToCloud && (
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <SectionLabel>{say("Use the cloud when a chat interrupts")}</SectionLabel>
+            <p className="mt-1 text-xs text-ink3">
+              {say(
+                "Off: when a chat takes {localModelWords} away from background work, the job waits and tries again later. On: the job goes to the cloud company chosen in the next cloud model of the Background list, with whatever it is working on (documents, chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod sends), under the same privacy rules and daily limits as any other cloud request.",
+                { localModelWords: localModelWords([localFacts.background.model]) },
+              )}
+            </p>
+          </div>
+          <Toggle
+            checked={pushedToCloud}
+            onChange={(on) => void changePushedToCloud(on)}
+            ariaLabel={say("Use the cloud when a chat interrupts")}
+          />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       {error && <Callout className="mt-4">{error}</Callout>}
 
-      <div id="sec-ai-models" data-settings-section className="mt-4 space-y-5">
-        <div>
-          <SectionLabel>{say("Who does the thinking")}</SectionLabel>
-          <p className="mt-1 text-xs text-ink3">{LIST_RULE}</p>
-          <SectionInfo title={HOW_TITLE}>
-            {howParagraphs(
-              !!localFacts.chat.elsewhere,
-              // Said once for both lists, so a row of either that runs in Ollama's cloud decides.
-              [routes.chat, routes.background, routes.assistant]
-                .map((r) => r?.entries.find((e) => e.kind === "local")?.model)
-                .find((m) => inOllamaCloud(m)) ??
-                routes.chat?.entries.find((e) => e.kind === "local")?.model ??
-                localFacts.chat.model ??
-                undefined,
-            ).map((p) => (
-              <p key={p}>{p}</p>
-            ))}
-          </SectionInfo>
-        </div>
-        {/* First in the section, above the cloud models it offers: the reader who just switched
-            Local AI off lands here, and this is what they are being asked to do. */}
-        {localAi && (
-          <LocalAiPickPrompt
-            sw={localAi}
-            chatModel={routes.chat ? cloudModelOf("chat") : null}
-            backgroundModel={routes.background ? cloudModelOf("background") : null}
-            background={routes.background}
-            onError={setError}
-          />
-        )}
-        <RoleRoute
-          role="chat"
-          route={routes.chat}
-          dp={dp.state}
-          openRouterKey={orKey.chat}
-          local={localFacts.chat}
-          helpId="settings-chat-models"
-          onRoute={onRoute}
-          onChanged={() => void routes.reload()}
-          onError={setError}
-          defaultRoute={defaults?.chat_route}
-          failed={routes.failed}
-          notes={false}
-        />
-        <RoleRoute
-          role="background"
-          route={routes.background}
-          dp={dp.state}
-          openRouterKey={orKey.background}
-          local={localFacts.background}
-          helpId="settings-background-models"
-          onRoute={onRoute}
-          onChanged={() => void routes.reload()}
-          onError={setError}
-          defaultRoute={defaults?.background_route}
-          failed={routes.failed}
-          notes={false}
-        />
-        <AssistantModels
-          routes={routes}
-          dp={dp.state}
-          openRouterKey={orKey.background}
-          local={localFacts.assistant}
-          onRoute={onRoute}
-          onError={setError}
-        />
-        {canPushToCloud && (
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <SectionLabel>{say("Use the cloud when a chat interrupts")}</SectionLabel>
-              <p className="mt-1 text-xs text-ink3">
-                {say(
-                  "Off: when a chat takes {localModelWords} away from background work, the job waits and tries again later. On: the job goes to the cloud company chosen in the next cloud model of the Background list, with whatever it is working on (documents, chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod sends), under the same privacy rules and daily limits as any other cloud request.",
-                  { localModelWords: localModelWords([localFacts.background.model]) },
-                )}
-              </p>
-            </div>
-            <Toggle
-              checked={pushedToCloud}
-              onChange={(on) => void changePushedToCloud(on)}
-              ariaLabel={say("Use the cloud when a chat interrupts")}
-            />
-          </div>
-        )}
-        {/* A pointer, deliberately not a mirror: this computer's model, server and battery rules keep
-         *  one home, in the Local AI tab. Where this computer SITS in each list is set here, in the
-         *  lists above, and the Local AI tab says so the other way round. While Local AI is off that
-         *  tab is gone, and the pointer becomes the switch's one way back on (its home while on is
-         *  the top of the tab, so it is never in two places at once). */}
-        {localAi?.on && (
-          <p className="text-xs text-ink3">
-            {[localFacts.chat.model, localFacts.background.model].some((m) => inOllamaCloud(m))
-              ? `${say(
-                  "To use a model from Local AI, add {localRowName} to a list above. Its model, your server and the On battery rules are set in Local AI.",
-                  {
-                    localRowName: localRowName(!!localFacts.chat.elsewhere, [
-                      localFacts.chat.model,
-                      localFacts.background.model,
-                    ]),
-                  },
-                )} `
-              : localFacts.chat.elsewhere
-                ? `${say(
-                    "To use a model on your own server, add {localRowName} to a list above. Its model, your server and the On battery rules are set in Local AI.",
-                    {
-                      localRowName: localRowName(!!localFacts.chat.elsewhere, [
-                        localFacts.chat.model,
-                        localFacts.background.model,
-                      ]),
-                    },
-                  )} `
-                : `${say(
-                    "To use a model on your own computer, add {localRowName} to a list above. Its model, your server and the On battery rules are set in Local AI.",
-                    {
-                      localRowName: localRowName(!!localFacts.chat.elsewhere, [
-                        localFacts.chat.model,
-                        localFacts.background.model,
-                      ]),
-                    },
-                  )} `}
-            {onOpenLocalAi && (
-              <button
-                type="button"
-                onClick={onOpenLocalAi}
-                className="text-accent-text underline hover:brightness-110"
-              >
-                {say("Open Local AI →")}
-              </button>
-            )}
-          </p>
-        )}
-        {localAi && !localAi.on && (
-          <div>
-            <LocalAiOffRow sw={localAi} onTurnedOn={onOpenLocalAi} onError={setError} />
-          </div>
-        )}
-      </div>
-
-      <section id="sec-ai-keys" data-settings-section className="mt-7 border-t border-rule pt-5">
+      <section id="sec-ai-keys" data-settings-section className="mt-4">
         <SectionLabel
           explain={
             <Explain title={say("Where do my keys go?")}>
@@ -564,7 +519,7 @@ export function AiModelsSettings({
             </Explain>
           }
         >
-          {say("API keys")}
+          {say("Your keys")}
         </SectionLabel>
         <label {...keyField.labelProps} className="mt-3 block text-sm font-medium text-ink2">
           {say("OpenRouter API key")}
@@ -631,9 +586,28 @@ export function AiModelsSettings({
             onError={setError}
           />
         )}
+        <DirectProviders dp={dp} orKey={orKey} onError={setError} />
       </section>
 
-      <DirectProviders dp={dp} orKey={orKey} onError={setError} />
+      {localAi?.on ? (
+        <LocalAiSettings onBetterFitChange={onBetterFitChange} onLocate={onLocate} lists={lists} />
+      ) : (
+        <>
+          {localAi && (
+            <section
+              id="sec-ai-computer"
+              data-settings-section
+              className="mt-7 border-t border-rule pt-5"
+            >
+              <SectionLabel>{say("This computer")}</SectionLabel>
+              <LocalAiOffRow sw={localAi} onError={setError} />
+            </section>
+          )}
+          <div id="sec-ai-models" data-settings-section className="mt-7 border-t border-rule pt-5">
+            {lists}
+          </div>
+        </>
+      )}
 
       <div id="sec-ai-review" data-settings-section className="mt-7 border-t border-rule pt-5">
         <div className="flex items-start justify-between gap-3">
