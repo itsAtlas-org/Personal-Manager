@@ -188,7 +188,16 @@ mod tests {
             let opts = IngestOpts {
                 copy_photos_to_vault: false,
             };
-            match ingest::ingest_photo(&hold, &self.gateway(), &path, Some("jpg"), opts).unwrap() {
+            match ingest::ingest_photo(
+                &hold,
+                &self.gateway(),
+                &path,
+                Some("jpg"),
+                opts,
+                &crate::photos::Taken::At,
+            )
+            .unwrap()
+            {
                 ingest::Outcome::Indexed { document, .. } => document.id,
                 _ => panic!("{name} wasn't added"),
             }

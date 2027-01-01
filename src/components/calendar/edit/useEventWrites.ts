@@ -47,6 +47,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  bringInCalendarFile,
+  calendarFileThere,
   cancelCalendarDelete,
   createCalendarEvent,
   keepForNewEvent,
@@ -59,21 +61,26 @@ import {
   setEventUndone,
   moveMilestone as sendMilestoneDate,
   onCalendarDeleteSettled,
+  onCalendarFileProgress,
+  pickCalendarFile,
   rescheduleCalendarEvent,
   respondToCalendarEvent,
   seriesChoices,
   setMilestoneEvent,
   settleSeriesSplit,
+  stopCalendarFile,
   undoCalendarChange,
   updateCalendarEvent,
 } from "../../../lib/ipc";
 import type {
+  CalendarFile,
   CreatedEvent,
   CalendarEvent,
   DeleteSettled,
   EditLoad,
   EventChange,
   EventPatchDraft,
+  FileBroughtIn,
   GuestNotice,
   Milestone,
   MilestoneMove,
@@ -1706,6 +1713,43 @@ export function createEvent(
     answer?.asked ?? null,
   );
 }
+
+/** A calendar file picked: what is in it, or why PM couldn't read it. */
+export type PickedFile = { file: CalendarFile } | { error: string };
+
+/** Ask for a calendar file (#1493) and read what is in it; null when none was picked. */
+export async function chooseFile(): Promise<PickedFile | null> {
+  try {
+    const file = await pickCalendarFile();
+    return file && { file };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** How many of its events a calendar has already. */
+export const countThere = (token: string, calendarId: string): Promise<number> =>
+  calendarFileThere(token, calendarId);
+
+/** Bring its events into a calendar, saying how many are behind. Again, it goes on where it stopped. */
+export async function bringIn(
+  token: string,
+  calendarId: string,
+  onDone: (done: number) => void,
+): Promise<FileBroughtIn> {
+  const stop = await onCalendarFileProgress(onDone);
+  try {
+    return await bringInCalendarFile(token, calendarId);
+  } finally {
+    stop();
+  }
+}
+
+/** Stop after the event it is at. */
+export const stopBringingIn = (token: string): Promise<void> => stopCalendarFile(token, false);
+
+/** The window is closed: let the file go. */
+export const letFileGo = (token: string): Promise<void> => stopCalendarFile(token, true);
 
 /** Keep what a new event was made with beside it, now that it has an id of its own. The event is there
  *  whatever comes of this, so a failure is a notice of its own. */

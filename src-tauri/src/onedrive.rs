@@ -204,7 +204,7 @@ pub fn forget_all_accounts(conn: &Connection) -> Result<()> {
 /// the source id has never been seen). Unlike Drive, only a live index-only row counts (OneDrive has
 /// no promote-in-place flow claiming its source ids).
 pub fn read_item_state(conn: &Connection, source_id: &str) -> Result<Option<ItemState>> {
-    index_only::read_item_state(conn, source_id, /* include_promoted */ false)
+    index_only::read_item_state(conn, source_id, /* include_promoted */ true)
 }
 
 // --- delta cursor + per-account scope ------------------------------------------------------------

@@ -14,6 +14,7 @@ import { useMemo } from "react";
 import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
 import { otherMods } from "../../lib/calendarOverlays";
 import {
+  BIRTHDAY_CALENDAR_ID,
   MILESTONE_CALENDAR_ID,
   PINBOARD_CALENDAR_ID,
   TASK_CALENDAR_ID,
@@ -136,6 +137,7 @@ export function CalendarSourceList({
     [
       MILESTONE_CALENDAR_ID,
       TASK_CALENDAR_ID,
+      BIRTHDAY_CALENDAR_ID,
       ...(pinboard ? [PINBOARD_CALENDAR_ID] : []),
       ...mods.map((o) => o.source),
       ...groups.flatMap((g) => g.calendars.map((c) => c.id)),
@@ -146,7 +148,7 @@ export function CalendarSourceList({
   return (
     <>
       {/* The first-party overlays — pseudo-calendars you can show/hide like any synced one. Shown even
-          with no calendars connected, since milestones, tasks and pinboard entries exist
+          with no calendars connected, since milestones, tasks, birthdays and pinboard entries exist
           independently. The Pinboard's only while there is a Pinboard. */}
       <div className="mb-1">
         <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
@@ -163,6 +165,14 @@ export function CalendarSourceList({
           <SourceRow
             id={TASK_CALENDAR_ID}
             label={say("Tasks")}
+            hidden={hidden}
+            run={run}
+            colorOf={colorOf}
+          />
+          {/* Google's and those of the people in PM alike, whichever calendar they are on. */}
+          <SourceRow
+            id={BIRTHDAY_CALENDAR_ID}
+            label={say("Birthdays")}
             hidden={hidden}
             run={run}
             colorOf={colorOf}

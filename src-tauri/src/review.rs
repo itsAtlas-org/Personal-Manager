@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::error::Result;
+use crate::filing_answers::{Made, Signs};
 use crate::openrouter::{self, ChatMessage};
 use crate::reply_shape::{list_of, object, ReplyShape};
 
@@ -100,7 +101,7 @@ impl Proposal {
 /// Persist a proposal to the regenerable `document_proposals` cache (v39), keyed by document.
 /// Documents reads this on load so re-opening the app repaints proposals the model
 /// already produced instead of re-billing for them. Upsert — an explicit Re-propose overwrites.
-/// `model` is the served model (UI/debug only), `None` on the best-effort fallback path.
+/// `model` is the served model, `None` on the best-effort fallback path, where there is no suggestion.
 ///
 /// `content_hash` is the document's as it was when its text was read for the model. False, and nothing
 /// written, when it isn't that any more: the text was edited while the model was answering (or the
@@ -113,15 +114,35 @@ pub fn cache_proposal(
     proposal: &Proposal,
     model: Option<&str>,
 ) -> Result<bool> {
+    let made = match model {
+        Some(model) => Some(Made::now(conn, document_id, &proposal.project, model)?),
+        None => None,
+    };
+    put_proposal(conn, document_id, content_hash, proposal, made.as_ref())
+}
+
+/// [`cache_proposal`] for one made before, with what was known then: an approval taken back.
+pub fn put_proposal(
+    conn: &Connection,
+    document_id: i64,
+    content_hash: &str,
+    proposal: &Proposal,
+    made: Option<&Made>,
+) -> Result<bool> {
     // tags is a Vec<String> — always serialisable; fall back to an empty array rather than error.
     let tags = serde_json::to_string(&proposal.tags).unwrap_or_else(|_| "[]".to_string());
     let written = conn.execute(
         "INSERT INTO document_proposals \
-             (document_id, project, tags, importance, reasoning, model) \
-         SELECT id, ?2, ?3, ?4, ?5, ?6 FROM documents WHERE id = ?1 AND content_hash = ?7 \
+             (document_id, project, tags, importance, reasoning, model, pipeline_version, \
+              known_project, folder_filed, folder_same) \
+         SELECT id, ?2, ?3, ?4, ?5, ?6, ?8, ?9, ?10, ?11 \
+           FROM documents WHERE id = ?1 AND content_hash = ?7 \
          ON CONFLICT(document_id) DO UPDATE SET \
              project = excluded.project, tags = excluded.tags, importance = excluded.importance, \
              reasoning = excluded.reasoning, model = excluded.model, \
+             pipeline_version = excluded.pipeline_version, \
+             known_project = excluded.known_project, folder_filed = excluded.folder_filed, \
+             folder_same = excluded.folder_same, \
              created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
         params![
             document_id,
@@ -129,8 +150,12 @@ pub fn cache_proposal(
             tags,
             proposal.importance,
             proposal.reasoning,
-            model,
+            made.map(|m| &m.model),
             content_hash,
+            made.map(|m| m.pipeline_version),
+            made.map(|m| m.signs.known),
+            made.map(|m| m.signs.filed),
+            made.map(|m| m.signs.same),
         ],
     )?;
     Ok(written > 0)
@@ -182,6 +207,29 @@ pub fn cached_proposal(conn: &Connection, document_id: i64) -> Result<Option<(St
                         reasoning: r.get(3)?,
                     },
                 ))
+            },
+        )
+        .optional()?)
+}
+
+/// Who made a document's cached proposal. `None` for one that suggests nothing, or from before PM kept this.
+pub fn made_by(conn: &Connection, document_id: i64) -> Result<Option<Made>> {
+    Ok(conn
+        .query_row(
+            "SELECT model, pipeline_version, known_project, folder_filed, folder_same \
+               FROM document_proposals \
+              WHERE document_id = ?1 AND model IS NOT NULL AND pipeline_version IS NOT NULL",
+            params![document_id],
+            |r| {
+                Ok(Made {
+                    model: r.get(0)?,
+                    pipeline_version: r.get(1)?,
+                    signs: Signs {
+                        known: r.get(2)?,
+                        filed: r.get(3)?,
+                        same: r.get(4)?,
+                    },
+                })
             },
         )
         .optional()?)
@@ -708,8 +756,14 @@ fn extract_json_array(raw: &str) -> Option<&str> {
 }
 
 /// Log a `corrections` row for each field the user changed from the proposal.
-/// Returns how many were logged. Pure synchronous DB work.
-pub fn log_corrections(conn: &Connection, d: &ReviewDecision, title: &str) -> Result<usize> {
+/// Returns how many were logged. Pure synchronous DB work. `model` made the proposal; `None` where PM can't
+/// say, or for a document edited after it was filed.
+pub fn log_corrections(
+    conn: &Connection,
+    d: &ReviewDecision,
+    title: &str,
+    model: Option<&str>,
+) -> Result<usize> {
     // A correction is the DIFFERENCE between what the pipeline proposed and what the user chose.
     // With no proposal there is no difference to record: the page reports the document's own
     // stored values as `proposed_*`, so a hand-filed row — the DEFAULT path, since AI suggestions
@@ -728,6 +782,7 @@ pub fn log_corrections(conn: &Connection, d: &ReviewDecision, title: &str) -> Re
             &json(&d.proposed_project)?,
             &json(&d.project)?,
             title,
+            model,
         )?;
         n += 1;
     }
@@ -739,6 +794,7 @@ pub fn log_corrections(conn: &Connection, d: &ReviewDecision, title: &str) -> Re
             &json(&d.proposed_tags)?,
             &json(&d.tags)?,
             title,
+            model,
         )?;
         n += 1;
     }
@@ -750,6 +806,7 @@ pub fn log_corrections(conn: &Connection, d: &ReviewDecision, title: &str) -> Re
             &json(&d.proposed_importance)?,
             &json(&d.importance)?,
             title,
+            model,
         )?;
         n += 1;
     }
@@ -763,20 +820,23 @@ fn insert_correction(
     before: &str,
     after: &str,
     title: &str,
+    model: Option<&str>,
 ) -> Result<()> {
     // Stamped from the constant rather than passed in: every correction logged by this build was, by
     // construction, produced by this build's filing pipeline, and threading it through the call sites
     // would only create a way for them to disagree.
     conn.execute(
-        "INSERT INTO corrections(document_id, field, before_val, after_val, title, pipeline_version) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO corrections(document_id, field, before_val, after_val, title, pipeline_version, \
+                                 model) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             document_id,
             field,
             before,
             after,
             title,
-            FILING_PIPELINE_VERSION
+            FILING_PIPELINE_VERSION,
+            model
         ],
     )?;
     Ok(())
@@ -788,7 +848,7 @@ fn json<T: Serialize>(value: &T) -> Result<String> {
 }
 
 /// Tags compared as sets — reordering isn't a correction.
-fn same_tags(a: &[String], b: &[String]) -> bool {
+pub(crate) fn same_tags(a: &[String], b: &[String]) -> bool {
     let mut a: Vec<&String> = a.iter().collect();
     let mut b: Vec<&String> = b.iter().collect();
     a.sort();
@@ -946,7 +1006,7 @@ mod tests {
             // There WAS a proposal here — this is the regression pin that the AI path still logs.
             had_proposal: true,
         };
-        assert_eq!(log_corrections(&conn, &d, "A").unwrap(), 3);
+        assert_eq!(log_corrections(&conn, &d, "A", Some("made-up")).unwrap(), 3);
 
         let (n, stamped): (i64, i64) = conn
             .query_row(
@@ -984,7 +1044,7 @@ mod tests {
             proposed_importance: None,
             had_proposal: false,
         };
-        assert_eq!(log_corrections(&conn, &d, "A").unwrap(), 0);
+        assert_eq!(log_corrections(&conn, &d, "A", Some("made-up")).unwrap(), 0);
 
         let n: i64 = conn
             .query_row("SELECT count(*) FROM corrections", [], |r| r.get(0))

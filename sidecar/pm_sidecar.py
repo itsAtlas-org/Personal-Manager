@@ -258,6 +258,7 @@ _TRIM_AFTER = frozenset(
         "edit_open",
         "edit_save",
         "edit_check",
+        "edit_holds",
         "speakers_finish",
         "speakers_cancel",
     }
@@ -2131,6 +2132,21 @@ def do_edit_check(params):
     return pm_edit_google.check_google(params["google"], params["now"])
 
 
+def do_edit_holds(params):
+    """What a connected document has that one of PM's own can't hold, and its pictures
+    (`pm_edit_holds`)."""
+    import pm_edit_holds
+    from pm_edit import CantSave
+
+    if params.get("google") is None:
+        _guard_file_size(params["path"])
+        _guard_archive_inflation(params["path"])
+    try:
+        return pm_edit_holds.holds(params)
+    except CantSave as exc:
+        return {"refused": str(exc)}
+
+
 def do_speakers_start(params):
     """Begin to work through a meeting's recording: who speaks when (`pm_speakers`)."""
     import pm_speakers
@@ -2292,6 +2308,7 @@ HANDLERS = {
     "edit_open": do_edit_open,
     "edit_save": do_edit_save,
     "edit_check": do_edit_check,
+    "edit_holds": do_edit_holds,
     "speakers_start": do_speakers_start,
     "speakers_feed": do_speakers_feed,
     "speakers_finish": do_speakers_finish,

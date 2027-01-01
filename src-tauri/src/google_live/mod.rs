@@ -416,6 +416,7 @@ fn as_chunks(
         conversation_id: None,
         summary_only: false,
         replaced_by: None,
+        written_by: crate::written_by::WrittenBy::NotKnown,
     };
     let (like, numbers) = match in_pm(conn, &file.id)? {
         Some(Known { archived: true, .. }) => return Ok(Vec::new()),
@@ -483,6 +484,7 @@ fn in_pm(conn: &Connection, file_id: &str) -> Result<Option<Known>> {
                     conversation_id: None,
                     summary_only: false,
                     replaced_by: None,
+                    written_by: crate::written_by::WrittenBy::NotKnown,
                 },
             })
         },

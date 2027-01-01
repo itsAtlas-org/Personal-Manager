@@ -20,7 +20,7 @@ export function AssistantLeave({ account }: { account: MailAccount }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 basis-72 text-sm text-ink2">
           {say(
-            "May the assistant read the mail of {address}? It does when you ask it to write a mail or ask something your mail may answer. What it reads then goes to the model you chose for it. Chats still ask you first.",
+            "May the assistant read the mail of {address}? It does when you ask it to write a mail or ask something your mail may answer, and its daily plan names who has waited longest for you. What it reads then goes to the model you chose for it. Chats still ask you first.",
             { address: account.address },
           )}
         </p>

@@ -323,12 +323,11 @@ export function useSignIns() {
       case "outlook-contacts":
         return (await linkOutlookContacts(mode, undefined, true)).email;
       case "google-mail":
-        return linkGoogleMail({
+      case "outlook-mail":
+        return (service === "google-mail" ? linkGoogleMail : linkOutlookMail)({
           adding: true,
           ...(wholeMail ? { filing: true, sending: true, rules: true } : {}),
         });
-      case "outlook-mail":
-        return linkOutlookMail(null, wholeMail, wholeMail, true);
       case "google-drive":
         return (await connectDrive(undefined, undefined, undefined, true)).email;
       case "onedrive":

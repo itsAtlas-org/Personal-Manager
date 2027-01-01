@@ -28,12 +28,14 @@ import {
   documentEditPolicy,
   documentLocations,
   fetchIndexOnlyBody,
+  followOriginal,
   openSource,
   readDocumentBody,
   readDocumentImage,
   reindexIndexOnly,
 } from "../lib/ipc";
 import { Markdown } from "../lib/markdown";
+import { VaultPicture } from "./docEditor/VaultPicture";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
 import { useDocZoom } from "../lib/docZoom";
 import { formatDate, formatWhen } from "../lib/format";
@@ -52,7 +54,8 @@ import { ViewBar, type Shown } from "./docView/ViewBar";
 import { SpeakerNames } from "./meetings/SpeakerNames";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
-import { editDocument } from "../lib/docEditor/shown";
+import { editDocument, hasOriginal, turnDocument } from "../lib/docEditor/shown";
+import { canTurn } from "../lib/docEditor/turning";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import { say } from "../kit/lib/words";
 import { projectName } from "../lib/projectName";
@@ -173,7 +176,12 @@ export function DocumentReader({
 
   // With its formatting, where its file has any; the text is read when it is asked for, or when there is
   // nothing else. Text changed in PM is newer than the file, so that document opens with it.
-  const held = useDocumentEdits(doc.id, isIndexOnly, written);
+  const original = hasOriginal(doc);
+  const held = useDocumentEdits(doc.id, isIndexOnly || original, written);
+  useEffect(() => {
+    // What changed there comes as an edit (`held.moved`).
+    if (original) void followOriginal(doc.id).catch(() => {});
+  }, [doc.id, original]);
   const seen = written + held.moved;
   const viewed = useDocumentView(doc.id, seen, !isMeeting(doc));
   const [choice, setChoice] = useState<{ doc: number; shown: Shown } | null>(null);
@@ -432,6 +440,14 @@ export function DocumentReader({
               ) : (
                 <span>· {projectName(doc.project)}</span>
               ))}
+            {doc.written_by === "ai" && (
+              <span
+                title={say("PM tells its AI so too, so that this isn’t taken for your own words.")}
+              >
+                · {say("Written by an AI")}
+              </span>
+            )}
+            {doc.written_by === "other" && <span>· {say("Written by somebody else")}</span>}
           </div>
           {doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
           {onOpenPinboard && isPinboardNote(doc) && (
@@ -547,7 +563,22 @@ export function DocumentReader({
           onShown={(next) => setChoice({ doc: doc.id, shown: next })}
           zoom={zoom}
         >
-          {isIndexOnly && <SourceButton doc={doc} />}
+          {isIndexOnly && (
+            <span className="flex flex-wrap items-center gap-x-3">
+              {canTurn(policy?.elsewhere) && (
+                <button
+                  type="button"
+                  className="text-xs text-accent-text hover:brightness-110"
+                  data-help="document-turn"
+                  onClick={() => void turnDocument(doc, "reader")}
+                >
+                  {say("Turn into a PM document…")}
+                </button>
+              )}
+              <SourceButton doc={doc} />
+            </span>
+          )}
+          {original && held.of?.linked && <SourceButton doc={doc} />}
         </ViewBar>
       )}
 
@@ -555,7 +586,7 @@ export function DocumentReader({
         <SpeakerNames key={doc.id} docId={doc.id} body={body} />
       )}
 
-      {isIndexOnly && <DocumentEdits key={doc.id} doc={doc} held={held} />}
+      {(isIndexOnly || original) && <DocumentEdits key={doc.id} doc={doc} held={held} />}
 
       <div
         ref={atScroller}
@@ -696,7 +727,7 @@ interface ChunkPanel {
  *  them (and they can be drawn honestly). */
 function BodyView({ body, chunk, plain }: { body: string; chunk: ChunkPanel; plain: boolean }) {
   if (!chunk.showChunks) {
-    if (!plain) return <Markdown>{body}</Markdown>;
+    if (!plain) return <Markdown picture={VaultPicture}>{body}</Markdown>;
     return (
       <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink2">
         {body}
@@ -725,7 +756,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
             "Something went wrong reading this document's saved chunk map. This is only a view — your document itself is unaffected.",
           )}
         </ChunkStatusNote>
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -734,7 +765,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
     return (
       <>
         <ChunkStatusNote title={say("Loading chunk boundaries…")} />
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -748,7 +779,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
           )}
         </ChunkStatusNote>
         {reindexError && <p className="mb-3 text-xs text-st-due">{reindexError}</p>}
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -772,7 +803,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
               )}
         </ChunkStatusNote>
         {isIndexOnly && reindexError && <p className="mb-3 text-xs text-st-due">{reindexError}</p>}
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -998,7 +1029,7 @@ function Summary({ body, fallbackReason }: { body: string; fallbackReason: strin
       </p>
       {body && (
         <div className="mt-2">
-          <Markdown>{body}</Markdown>
+          <Markdown picture={VaultPicture}>{body}</Markdown>
         </div>
       )}
     </>
@@ -1064,7 +1095,7 @@ function ChunkOverlayView({
               {seg.text}
             </pre>
           ) : (
-            <Markdown>{seg.text}</Markdown>
+            <Markdown picture={VaultPicture}>{seg.text}</Markdown>
           )}
         </div>
       ))}

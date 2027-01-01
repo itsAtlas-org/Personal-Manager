@@ -8,7 +8,7 @@ import { useState } from "react";
 import { assistantTry } from "../../lib/ipc";
 import type { AssistantProposed } from "../../lib/types";
 import { Button, Callout, Input, SectionLabel } from "../ui";
-import { AssistantAsk } from "./AssistantAsk";
+import { ChangePrompt } from "./ChangePrompt";
 import { say } from "../../kit/lib/words";
 
 export function AssistantTry() {
@@ -70,7 +70,9 @@ export function AssistantTry() {
       </form>
       {error && <Callout className="mt-2">{error}</Callout>}
       {asked && asked.entries.length > 0 && (
-        <AssistantAsk key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
+        <div className="mt-2">
+          <ChangePrompt key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
+        </div>
       )}
     </section>
   );

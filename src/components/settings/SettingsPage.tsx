@@ -14,6 +14,7 @@ import { AiModelsSettings } from "./AiModelsSettings";
 import { ConnectedApps } from "./ConnectedApps";
 import { DataSecuritySettings } from "./DataSecuritySettings";
 import { DeveloperSettings } from "./DeveloperSettings";
+import { DevicesSettings } from "./DevicesSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { LookSettings } from "./LookSettings";
 import type { SettingsFeatures, SettingsTab } from "./registry";
@@ -92,6 +93,8 @@ export function SettingsPage({
       );
     case "apps":
       return features.apps ? <ConnectedApps offered /> : null;
+    case "devices":
+      return <DevicesSettings />;
     case "data":
       return <DataSecuritySettings />;
     case "backup":

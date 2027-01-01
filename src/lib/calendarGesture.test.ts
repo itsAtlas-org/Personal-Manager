@@ -291,7 +291,31 @@ describe("a flick (past the threshold between two frames) is a drag, not a click
     expect(gestureStep(pressed(p), release(ok(noon)))).toEqual({ state: IDLE, effects: [] });
   });
 
-  it("a touch is never a drag: a tap creates, however far it went", () => {
+  it("a finger held picks up what is under it, where a drag would", () => {
+    const onCard = press(onEvent(), { pointerType: "touch" });
+    const up = gestureStep(pressed(onCard), { type: "hold", plan: ok(nine, true) });
+    expect(up.state).toEqual(dragging(onCard, ok(nine, true)));
+    expect(up.effects[0]).toEqual({ effect: "capture" });
+    const closing = press(onEvent(), { pointerType: "touch", dismissOnly: true });
+    expect(gestureStep(pressed(closing), { type: "hold", plan: null })).toEqual({
+      state: IDLE,
+      effects: [],
+    });
+    // Let go without moving, an event stays and empty space creates as a tap does.
+    const still = { ...release(ok(noon)), still: true } as GestureAction;
+    expect(gestureStep(up.state, still).effects.map((e) => e.effect)).toEqual([
+      "uncapture",
+      "swallowClick",
+    ]);
+    const empty = press(onEmpty(ok(nine)), { pointerType: "touch" });
+    expect(gestureStep(dragging(empty, ok(noon)), still).effects.slice(-1)[0]).toEqual({
+      effect: "create",
+      timing: nine,
+      drag: false,
+    });
+  });
+
+  it("a touch is never a drag by moving: a tap creates, however far it went", () => {
     const tap = press(onEmpty(ok(nine)), { pointerType: "touch" });
     expect(gestureStep(pressed(tap), release(ok(noon)))).toEqual({
       state: IDLE,
