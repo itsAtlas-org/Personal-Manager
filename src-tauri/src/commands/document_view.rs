@@ -29,7 +29,7 @@ use super::reader;
 use crate::blocking::spawn_blocking_result;
 use crate::cloud_sync::stage_temp;
 use crate::error::{Error, Result};
-use crate::file_copies::{self, Instead};
+use crate::file_copies::{self, fetch::ToKeep, Instead};
 use crate::index_only::SourceState;
 use crate::{drive, ingest, onedrive, pathguard, AppState};
 
@@ -59,6 +59,8 @@ pub struct DocumentView {
     pub note: Option<&'static str>,
     /// It is from PM's copy, because the source couldn't give the file.
     pub copy: Option<Instead>,
+    /// Instead of the document's own text: a text file with an edit that isn't where the file lives yet.
+    pub text: Option<String>,
 }
 
 const MOVED: &str =
@@ -319,11 +321,7 @@ async fn in_drive(
     };
     if let Some(version) = version {
         let (app, source_id, file) = (app.clone(), source_id.to_string(), file.clone());
-        let kept = drive::ToKeep {
-            bytes: bytes.clone(),
-            ext: ext.clone(),
-            exported: file.md5.is_none(),
-        };
+        let kept = ToKeep::held(bytes.clone(), ext.clone(), file.md5.is_none());
         // Behind what the person is waiting for, which it can't fail either.
         tauri::async_runtime::spawn(async move {
             let _ = file_copies::fetch::keep(&app, epoch, doc_id, source_id, &file, version, kept)
@@ -377,6 +375,15 @@ fn with_path<T>(file: &Original, read: impl FnOnce(&Path, &str) -> Result<T>) ->
     }
 }
 
+/// The view of a file PM holds in memory.
+pub(super) fn view_bytes(app: &AppHandle, bytes: Vec<u8>, ext: &str) -> Result<Value> {
+    let state = app.state::<AppState>();
+    state.sidecar.ensure_installed()?;
+    with_path(&Original::Fetched(bytes, ext.into()), |path, ext| {
+        state.sidecar.view(path, ext)
+    })
+}
+
 /// A photo PM holds or knows the place of. `None` when neither is there any more: its text is shown.
 fn photo_view(state: State<'_, AppState>, doc_id: i64) -> Result<Option<Value>> {
     use base64::Engine;
@@ -428,6 +435,14 @@ pub async fn view_document(app: AppHandle, doc_id: i64) -> Result<DocumentView> 
             ..DocumentView::default()
         });
     }
+    // What the person wrote is what they see, wherever it is by now.
+    if let Some(edited) = super::kept_edits::edit_to_show(&app, doc_id).await? {
+        return Ok(DocumentView {
+            view: edited.view,
+            text: edited.text,
+            ..DocumentView::default()
+        });
+    }
     let Found {
         file,
         epoch,
@@ -460,6 +475,7 @@ pub async fn view_document(app: AppHandle, doc_id: i64) -> Result<DocumentView> 
         changed,
         note: None,
         copy,
+        text: None,
     })
 }
 

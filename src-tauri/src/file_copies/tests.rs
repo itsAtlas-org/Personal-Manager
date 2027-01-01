@@ -88,7 +88,9 @@ impl Store {
             version: version.into(),
             ext: "txt".into(),
             exported: false,
-            bytes: bytes.to_vec(),
+            bytes: Box::new(std::io::Cursor::new(bytes.to_vec())),
+            size: None,
+            beside: (name == "both").then(|| b"beside".to_vec()),
         };
         super::keep(|| Ok(&self.conn), self.data(), file, at(0)).unwrap()
     }
@@ -126,6 +128,8 @@ const EVERYTHING: Settings = Settings {
     shared: false,
     space_mb: 100,
     gone: Gone::AMonth,
+    both_changed: BothChanged::Join,
+    earlier: Earlier::AMonth,
 };
 
 #[test]
@@ -160,6 +164,100 @@ fn crc(n: u32) -> u32 {
     let mut crc = flate2::Crc::new();
     crc.update(&n.to_le_bytes());
     crc.sum()
+}
+
+/// One byte around the end of a piece, and more than is looked at to see whether packing pays.
+#[test]
+fn a_file_of_any_size_is_written_and_saved_in_pieces() {
+    const PIECE: usize = crate::backup::format::DEFAULT_CHUNK_SIZE;
+    let store = Store::new();
+    store.choose(EVERYTHING);
+    let id = store.mine("film.zip", 10, 0);
+    let noise = |n: usize| -> Vec<u8> {
+        let numbers = (0..).flat_map(|n| crc(n).to_le_bytes());
+        numbers.take(n).collect()
+    };
+    let out = store.data().join("out.zip");
+    let save = || super::save_as(|| Ok(&store.conn), store.data(), id, &out);
+    for size in [0, 1, PIECE - 1, PIECE, PIECE + 1, 10 * PIECE + 7] {
+        let whole = noise(size);
+        assert_eq!(store.keep(id, "film.zip", "v1", &whole), Kept::Yes);
+        assert!(store.read(id).unwrap().bytes == whole, "{size}");
+        save().unwrap();
+        assert!(std::fs::read(&out).unwrap() == whole, "{size}");
+    }
+    let text = vec![b'x'; 10 * PIECE + 7];
+    store.keep(id, "film.zip", "v2", &text);
+    save().unwrap();
+    assert!(std::fs::read(&out).unwrap() == text);
+    let here = here(&store.conn, id).unwrap().unwrap();
+    assert_eq!((here.size, here.ext.as_str()), (text.len() as u64, "txt"));
+
+    // A file with its last piece gone, or that is another's, isn't one, and what was saved stays.
+    let whole = noise(3 * PIECE);
+    store.keep(id, "film.zip", "v3", &whole);
+    let file = store.on_disk().remove(0);
+    let raw = std::fs::read(&file).unwrap();
+    let last = raw.len() - 21;
+    for damaged in [&raw[..last], &raw[..40], &[]] {
+        std::fs::write(&file, damaged).unwrap();
+        save().unwrap_err();
+    }
+    assert!(std::fs::read(&out).unwrap() == text);
+    let left = std::fs::read_dir(store.data()).unwrap().flatten();
+    assert!(!left
+        .into_iter()
+        .any(|e| e.file_name().to_string_lossy().ends_with(".new")));
+    assert!(store.read(id).is_none());
+    save().unwrap_err();
+}
+
+/// What lies beside a file isn't part of it.
+#[test]
+fn what_is_saved_is_the_file_alone() {
+    let store = Store::new();
+    let id = store.mine("both", 5, 0);
+    want(&store.conn, id, &format!("{MIA}:both")).unwrap();
+    store.keep(id, "both", "v1", b"words");
+    let out = store.data().join("out.txt");
+    super::save_as(|| Ok(&store.conn), store.data(), id, &out).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), b"words");
+    assert_eq!(here(&store.conn, id).unwrap().unwrap().size, 5);
+}
+
+#[test]
+fn without_a_limit_every_file_is_kept() {
+    let store = Store::new();
+    let space_mb = 10 * 1024 * 1024;
+    store.mine("film.zip", 40 << 30, 0);
+    store.choose(Settings {
+        space_mb,
+        ..EVERYTHING
+    });
+    assert_eq!(store.next(0), None);
+    store.choose(Settings {
+        space_mb,
+        largest_mb: 0,
+        ..EVERYTHING
+    });
+    assert!(store.next(0).is_some());
+}
+
+#[test]
+fn what_the_editor_needs_comes_and_goes_with_its_file() {
+    let store = Store::new();
+    let id = store.mine("both", 5, 0);
+    want(&store.conn, id, &format!("{MIA}:both")).unwrap();
+    assert_eq!(store.keep(id, "both", "v1", b"words"), Kept::Yes);
+    let copy = store.read(id).unwrap();
+    assert_eq!(
+        (copy.bytes.as_slice(), copy.beside.as_deref()),
+        (&b"words"[..], Some(&b"beside"[..]))
+    );
+    assert_eq!(store.on_disk().len(), 1);
+    assert_eq!(store.keep(id, "plan.txt", "v2", b"more"), Kept::Yes);
+    let copy = store.read(id).unwrap();
+    assert_eq!((copy.bytes.as_slice(), copy.beside), (&b"more"[..], None));
 }
 
 #[test]
@@ -403,7 +501,9 @@ fn a_deleted_document_takes_its_copy_along() {
         version: "v1".into(),
         ext: "txt".into(),
         exported: false,
-        bytes: b"words".to_vec(),
+        bytes: Box::new(&b"words"[..]),
+        size: None,
+        beside: None,
     };
     let kept = super::keep(|| Ok(&store.conn), store.data(), file, at(0)).unwrap();
     assert_eq!(kept, Kept::No);
@@ -429,7 +529,7 @@ fn a_file_being_written_is_left_alone() {
 #[test]
 fn odd_settings_are_refused_and_unreadable_ones_are_the_standard() {
     let store = Store::new();
-    for (largest_mb, space_mb) in [(0, 500), (501, 500), (25, 1)] {
+    for (largest_mb, space_mb) in [(0, 1), (25, 1)] {
         let odd = Settings {
             largest_mb,
             space_mb,

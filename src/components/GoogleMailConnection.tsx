@@ -226,7 +226,7 @@ export function GoogleMailConnection({
               </p>
               <p>
                 {say(
-                  "Turn on filing lets PM move a mail to a label when you press it in the Mail tab. Google then also asks to let PM change your mail’s labels and make new ones. Until then PM only reads. A rule that runs in Gmail itself is a filter there: Google asks once to let PM make and delete those.",
+                  "Turn on filing lets PM move a mail to a label when you press it in the Mail tab, and mark it read in Gmail when you read it in PM. Google then also asks to let PM change your mail’s labels and make new ones. Until then PM only reads. A rule that runs in Gmail itself is a filter there: Google asks once to let PM make and delete those.",
                 )}
               </p>
             </>

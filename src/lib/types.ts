@@ -320,6 +320,34 @@ export interface DirectProvidersState {
   roles: { chat: RoleProviderView; background: RoleProviderView };
 }
 
+/** What PM keeps of a connected file beside its search index and summary (Rust `kept_text::Keep`). */
+export type KeepOfFiles = "nothing" | "words" | "text";
+
+/** How PM reads files, and what it keeps of the connected ones (Rust `kept_text::Choices`). */
+export interface FileReadingChoices {
+  scans: boolean;
+  sheet_rows: boolean;
+  keep: KeepOfFiles;
+}
+
+/** How far reading the connected files again has come (Rust `file_reading::Progress`). */
+export interface ReadingAgain {
+  running: boolean;
+  done: number;
+  total: number;
+}
+
+/** Settings > Search's choices for files (Rust `FileChoices`). `found` is for how many of 100 questions
+ *  the right passage was found, as `[scans][sheet_rows][nothing, words, text]`, 0 for off and 1 for on. */
+export interface FileChoices {
+  choices: FileReadingChoices;
+  unset: FileReadingChoices;
+  found: number[][][];
+  can_read_scans: boolean;
+  connected_files: number;
+  reading_again: ReadingAgain;
+}
+
 /** Web search from chat (Rust `WebSearchState`). The composer offers its Web toggle when `key` is
  *  "present" and `enabled` is true. The key itself is never sent here. */
 export interface WebSearchState {
@@ -1469,6 +1497,8 @@ export interface ConnectedOpened {
   body: string | null;
   /** The blocks of a Word file or a Google Doc (`sidecar/pm_edit.py`). */
   page: { blocks: EditBlock[]; pictures: Picture[]; tracked?: boolean } | null;
+  /** The blocks to show instead of the page's: an edit made on it that isn't where the file lives yet. */
+  edited?: EditBlock[];
 }
 
 export type ConnectedOpen =
@@ -1488,8 +1518,68 @@ export type ConnectedWrite =
       came_back_different: boolean;
       /** Search has the new text. Otherwise the next sync brings it. */
       indexed: boolean;
+      /** It was changed there as well, and what came back has that in it. */
+      joined: boolean;
+      /** Whose version has something in it that isn't in the document now. PM keeps those. */
+      lost: EditSide[];
+      /** The edit is a document of its own, because this one was changed there as well. */
+      apart: boolean;
     }
+  | ({
+      /** The edit is on this computer, and not where the file lives yet. */
+      status: "kept";
+      document: Document;
+      message: string | null;
+    } & KeptState)
   | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** Whether backups also hold PM's copies of cloud files, and what those take up now. */
+export interface BackupCopies {
+  keep: boolean;
+  files: number;
+  bytes: number;
+}
+
+/** Made in PM, or where the document lives (`connected_edit::join::Side`). */
+export type EditSide = "here" | "there";
+
+/** How an edit stands that PM keeps and hasn't sent (`connected_edit::kept`). */
+export interface KeptState {
+  /** PM sends it when it can; the person has to choose; the source doesn't take it. */
+  state: "waiting" | "asks" | "stuck";
+  why: "gone" | "not_allowed" | "signed_out" | "refused" | null;
+}
+
+/** A place that was changed on both sides. An empty text: it wasn't there, or was deleted. */
+export interface EditClash {
+  base: string;
+  here: string;
+  there: string;
+  /** Whose is in the document. */
+  taken: EditSide;
+}
+
+/** What the person said to each place, with the places they saw. */
+export interface EditAnswer {
+  clashes: EditClash[];
+  sides: EditSide[];
+}
+
+/** An earlier version of a document. `lost`: the other side's stands where both had changed the same.
+ *  `before`: what PM saved an edit over. */
+export interface EarlierVersion {
+  id: string;
+  what: "lost" | "before";
+  side: EditSide;
+  made_at: string;
+  clashes: EditClash[];
+}
+
+/** What PM keeps of a document's edits: the one that waits, and earlier versions, the newest first. */
+export interface DocumentVersions {
+  edit: (KeptState & { typed_at: string; clashes: EditClash[] }) | null;
+  versions: EarlierVersion[];
+}
 
 /**
  * One chunk's span in a document, for the reader's chunk-boundary overlay. `start_offset`/`end_offset`
@@ -1524,14 +1614,27 @@ export interface CopyInstead {
   gone: boolean;
 }
 
+/** What PM can say of its copy without reading it (`file_copies::Here`). */
+export interface DocumentCopyHere {
+  kept_at: string;
+  size: number;
+  /** What kind of file it is. */
+  ext: string;
+}
+
 /** Which files of an account PM keeps a copy of (`file_copies::Settings`). */
 export interface CopySettings {
   keep: "nothing" | "opened" | "everything";
+  /** 0: any size. */
   largest_mb: number;
   media: boolean;
   shared: boolean;
   space_mb: number;
   gone: "at_once" | "a_month" | "for_good";
+  /** What becomes of a document that was changed in PM and there. */
+  both_changed: "join" | "latest" | "apart" | "ask";
+  /** How long PM keeps what a document said before an edit. */
+  earlier: "a_month" | "three_months" | "for_good";
 }
 
 interface CopyCount {
@@ -2272,6 +2375,9 @@ export interface MailAccount {
   /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
    *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
+  /** It is told when a mail was read in PM, or marked unread: not an Outlook one, and a Gmail one only once
+   *  filing was turned on. */
+  can_mark: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
   /** They let PM make rules that run in Gmail or Outlook itself. */
@@ -2531,10 +2637,8 @@ export interface MailRow {
   subject: string;
   snippet: string;
   received_at: string;
-  /** Unread at the server and not opened in PM. */
+  /** Here and, where PM may tell it, in the mailbox too. */
   unread: boolean;
-  /** Read at the server, which PM can't change. */
-  read_there: boolean;
   flagged: boolean;
   answered: boolean;
   /** How many files it has. */

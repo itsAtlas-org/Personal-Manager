@@ -18,6 +18,7 @@ import { folderEnd, starWord } from "../../lib/mailFolders";
 import { talkers, together, type MailLine } from "../../lib/mailStacks";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailRow } from "../../lib/types";
+import { PANE_LAYER } from "../../lib/streamWindow";
 import { Button, cn } from "../ui";
 import { ChevronDownIcon } from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
@@ -138,7 +139,7 @@ export function MailList(p: Props) {
       aria-label={say("Messages")}
       data-help="mail-list"
       onKeyDown={onKeyDown}
-      className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
+      className={cn("m-0 min-h-0 flex-1 list-none overflow-y-auto p-0", PANE_LAYER)}
     >
       {p.lines.map((line) => {
         const m = together(line);

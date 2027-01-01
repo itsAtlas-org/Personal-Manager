@@ -24,6 +24,54 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.451.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Talk with the assistant: press Talk on Focus, speak, and it answers aloud and listens again. With a voice on your computer, or one of OpenRouter or ElevenLabs.",
+    ],
+  },
+  {
+    version: "3.450.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings, Voice: the speech model stands under “This computer”, OpenRouter's models show their maker and price, and tidying up says which model does it.",
+    ],
+  },
+  {
+    version: "3.449.0-alpha",
+    date: "2027-01-01",
+    highlights: ["On Linux, the sidebar and Mail's columns no longer disappear for a moment."],
+  },
+  {
+    version: "3.448.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Edits to documents in Google Drive are kept on this computer first, also without the internet, and joined with what changed in Drive.",
+      "Copies of Drive files can be of any size, and a backup can hold them.",
+    ],
+  },
+  {
+    version: "3.447.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: a mail you read in PM is marked read in Gmail, iCloud and other mailboxes too, and Mark unread works there as well.",
+    ],
+  },
+  {
+    version: "3.446.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM reads scanned PDFs and the rows of Google Sheets, and you choose in Settings, under Search, what it keeps of connected files. Each choice says how well PM finds things with it.",
+    ],
+  },
+  {
+    version: "3.445.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM keeps when each part of a task, project or Pinboard card last changed, as groundwork for linking two devices.",
+    ],
+  },
+  {
     version: "3.444.0-alpha",
     date: "2027-01-01",
     highlights: [

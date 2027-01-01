@@ -136,15 +136,21 @@ release remain the open post-v1 work.
     count by a test in that file, and a store past that count refused untouched, INVARIANTS.md
     I-28); `vault/` (the Markdown vault
     + its crypto / KDF / ACL / pointer / migration).
+  - **For a second device** — `marks/` (one id on every device for each task, stack, project, milestone and
+    Pinboard card, and when each of its fields changed; written by triggers, INVARIANTS.md I-54). Nothing is
+    sent yet.
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
     the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
-    I-43), `connected_edit/` + `commands/connected_edit.rs` (editing a Word file, a Google Doc or a text
+    I-43), `connected_edit/` + `commands/connected_edit.rs` + `commands/kept_edits.rs` (editing a Word file, a Google Doc or a text
     file where it lives: a watched folder, Drive, OneDrive. The only code that changes a file of the
-    person's, gated by `just document-write-fence`), `splitter.rs` (structure-aware
+    person's, gated by `just document-write-fence`. An edit of a Drive document is kept here first, and
+    joined with what was changed there: I-55), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
     Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
-    passages of the best one or two connected files, read at their source and never kept),
+    passages of the best few connected files, from the text PM keeps or read at their source),
+    `kept_text.rs` (what PM keeps of a connected file: nothing, its words, its text; the person chooses,
+    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, rows of sheets; reading again),
     `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `file_copies/` (encrypted copies of

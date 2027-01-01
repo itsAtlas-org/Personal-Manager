@@ -31,19 +31,20 @@ use serde_json::Value;
 
 use crate::cloud_sync::{convert_downloaded_binary, non_empty, stage_temp};
 use crate::error::{Error, Result};
+use crate::file_reading::How;
 use crate::google::{self, Token};
 use crate::index_only::{self, ChangeEvent, ItemState};
 use crate::{connector_sync, secrets, AppState};
 
 const DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
 /// Google Sheets API v4 base — used ONLY for the metadata-only Google Sheets index (tab names + each
-/// tab's header row + grid dimensions), never to read the full grid.
+/// tab's header row + grid dimensions), where its rows aren't read.
 const SHEETS_API: &str = "https://sheets.googleapis.com/v4/spreadsheets";
-/// The Google-native Sheet MIME type (routed to the metadata-only path, not a full-grid CSV export).
+/// The Google-native Doc and Sheet MIME types.
+const GOOGLE_DOC_MIME: &str = "application/vnd.google-apps.document";
 const SHEET_MIME: &str = "application/vnd.google-apps.spreadsheet";
 /// The export MIME for pulling a Google Sheet's FULL grid as an `.xlsx` workbook — every tab
-/// preserved with its cell types. Used ONLY by the "import fully" promote flow ([`export_sheet_xlsx`]);
-/// the index-only sync never fetches the grid. `.xlsx` (not CSV) so a multi-tab workbook survives in
+/// preserved with its cell types ([`export_sheet_xlsx`]). `.xlsx` (not CSV) so a multi-tab workbook survives in
 /// one file, which the local spreadsheet processor then parses tab-by-tab.
 const SHEET_EXPORT_XLSX_MIME: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -1910,6 +1911,11 @@ impl index_only::EnumeratedFile for DriveFile {
 }
 
 impl DriveFile {
+    /// A document of Google's own, which has no file.
+    pub fn is_google_doc(&self) -> bool {
+        self.mime_type == "application/vnd.google-apps.document"
+    }
+
     /// The source content hash for change detection: Drive's `md5Checksum` when present (binary /
     /// uploaded files), else `modifiedTime` (Google-native docs have no md5; modifiedTime bumps on
     /// every edit, so it is an honest change signal).
@@ -2261,10 +2267,9 @@ pub enum FetchPlan {
     DownloadText,
     /// A binary document (pdf/docx/…) — download to a temp file and convert via the sidecar.
     DownloadBinary,
-    /// A Google Sheet — index METADATA ONLY (tab names + header row + grid dimensions) via the Sheets
-    /// API; the full grid is never pulled. This is the "index-only Sheets" path: retrieval surfaces the
-    /// `webViewLink`, and a user who wants the cell content promotes it to a full local import.
-    SheetMetadata,
+    /// A Google Sheet: its rows, where the person lets PM read them (`kept_text::Choices::sheet_rows`),
+    /// and else METADATA ONLY (tab names + header row + grid dimensions) via the Sheets API.
+    Sheet,
     /// Nothing useful to index (folders, forms, drawings, shortcuts) — skip.
     Skip,
 }
@@ -2272,9 +2277,9 @@ pub enum FetchPlan {
 /// Decide how to fetch a file's text from its MIME type (pure, unit-tested).
 pub fn fetch_plan(mime: &str) -> FetchPlan {
     match mime {
-        "application/vnd.google-apps.document" => FetchPlan::Export { mime: "text/plain" },
-        // A Sheet is indexed metadata-only (never the full grid) — see FetchPlan::SheetMetadata.
-        SHEET_MIME => FetchPlan::SheetMetadata,
+        // Asked for with its headings and tables first: see [`fetch_body`].
+        GOOGLE_DOC_MIME => FetchPlan::Export { mime: "text/plain" },
+        SHEET_MIME => FetchPlan::Sheet,
         "application/vnd.google-apps.presentation" => FetchPlan::Export { mime: "text/plain" },
         // Every other google-apps type (folder, form, drawing, site, map, script, shortcut, …) has
         // no useful plain-text export.
@@ -2962,8 +2967,7 @@ fn resource_key_header(file: &DriveFile) -> Option<String> {
 }
 
 /// Export a Google Sheet's FULL grid as an `.xlsx` workbook to a temp file, for the "import fully"
-/// promote flow — the ONE place the whole grid is fetched (the index-only sync only ever pulls
-/// metadata). The temp file keeps an `.xlsx` extension so the local spreadsheet processor picks the
+/// promote flow and for [`fetch_sheet_rows`]. The temp file keeps an `.xlsx` extension so the local spreadsheet processor picks the
 /// right (openpyxl) parser; the caller removes it after ingest. Capped at [`MAX_FILE_BYTES`], but
 /// Google's `export` endpoint itself refuses sheets over ~10 MB, so a very large sheet surfaces a
 /// clear error here rather than importing a partial grid.
@@ -2973,7 +2977,13 @@ pub async fn export_sheet_xlsx(token_key: &str, file: &DriveFile) -> Result<Path
     url.query_pairs_mut()
         .append_pair("mimeType", SHEET_EXPORT_XLSX_MIME)
         .append_pair("supportsAllDrives", "true");
-    let bytes = google::authorized_get_bytes(token_key, url.as_str(), MAX_FILE_BYTES).await?;
+    let bytes = google::authorized_get_bytes_with_keys(
+        token_key,
+        url.as_str(),
+        MAX_FILE_BYTES,
+        resource_key_header(file).as_deref(),
+    )
+    .await?;
     if bytes.is_empty() {
         return Err(Error::Other(
             "Google returned an empty export for this spreadsheet.".into(),
@@ -3154,26 +3164,23 @@ pub async fn fetch_body(
     state: &AppState,
     token_key: &str,
     file: &DriveFile,
+    how: &How,
 ) -> Result<Option<String>> {
     // A link-shared ("Shared with me") item may need its resourceKey replayed on the download/export.
     let keys = resource_key_header(file);
     match fetch_plan(&file.mime_type) {
         FetchPlan::Skip => Ok(None),
-        FetchPlan::Export { mime } => {
-            let mut url = reqwest::Url::parse(&format!("{DRIVE_API}/files/{}/export", file.id))
-                .map_err(|e| Error::Other(e.to_string()))?;
-            url.query_pairs_mut()
-                .append_pair("mimeType", mime)
-                .append_pair("supportsAllDrives", "true");
-            let bytes = google::authorized_get_bytes_with_keys(
-                token_key,
-                url.as_str(),
-                MAX_FILE_BYTES,
-                keys.as_deref(),
-            )
-            .await?;
-            Ok(non_empty(&String::from_utf8_lossy(&bytes)))
+        FetchPlan::Export { .. } if how.formatted && file.mime_type == GOOGLE_DOC_MIME => {
+            match export_text(token_key, file, "text/markdown").await {
+                Ok(text) => Ok(non_empty(&bare_markdown(&text))),
+                // Not offered for this one: its bare text is better than nothing.
+                Err(e) if e.technical().contains("(400") => Ok(non_empty(
+                    &export_text(token_key, file, "text/plain").await?,
+                )),
+                Err(e) => Err(e),
+            }
         }
+        FetchPlan::Export { mime } => Ok(non_empty(&export_text(token_key, file, mime).await?)),
         FetchPlan::DownloadText => {
             let url = format!(
                 "{DRIVE_API}/files/{}?alt=media&supportsAllDrives=true",
@@ -3200,10 +3207,101 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await;
-            convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded)
+            convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded, how).await
         }
-        FetchPlan::SheetMetadata => fetch_sheet_metadata(token_key, file).await,
+        FetchPlan::Sheet if how.sheet_rows => {
+            match fetch_sheet_rows(state, token_key, file).await {
+                Ok(Some(rows)) => Ok(Some(rows)),
+                // An empty one, or one Google doesn't write out: too large, or not for this account.
+                Ok(None) => fetch_sheet_metadata(token_key, file).await,
+                Err(e)
+                    if is_item_forbidden_or_missing(&e) || e.to_string().contains("too large") =>
+                {
+                    fetch_sheet_metadata(token_key, file).await
+                }
+                Err(e) => Err(e),
+            }
+        }
+        FetchPlan::Sheet => fetch_sheet_metadata(token_key, file).await,
     }
+}
+
+/// A Google document written out as text by Google, in the given type.
+async fn export_text(token_key: &str, file: &DriveFile, mime: &str) -> Result<String> {
+    let mut url = reqwest::Url::parse(&format!("{DRIVE_API}/files/{}/export", file.id))
+        .map_err(|e| Error::Other(e.to_string()))?;
+    url.query_pairs_mut()
+        .append_pair("mimeType", mime)
+        .append_pair("supportsAllDrives", "true");
+    let bytes = google::authorized_get_bytes_with_keys(
+        token_key,
+        url.as_str(),
+        MAX_FILE_BYTES,
+        resource_key_header(file).as_deref(),
+    )
+    .await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Google's Markdown of a Doc without what is no text: its pictures, which Google writes out whole at the
+/// end of it, and the backslashes before signs that mean nothing where they stand.
+fn bare_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        // `[image1]: <data:image/png;base64,...>`, megabytes of it.
+        if line.starts_with('[') && line.contains("]: <data:") {
+            continue;
+        }
+        let mut rest = without_pictures(line);
+        while let Some(at) = rest.find('\\') {
+            let after = &rest[at + 1..];
+            out.push_str(&rest[..at]);
+            // Those that would become a heading, a list, a table or emphasis keep theirs.
+            if !after.starts_with([
+                '.', '-', '_', '!', '(', ')', '+', '=', '~', '&', '[', ']', '<',
+            ]) || (rest[..at].trim().is_empty() && after.starts_with(['-', '+', '=']))
+            {
+                out.push('\\');
+            }
+            let next = after.chars().next().map_or(0, char::len_utf8);
+            out.push_str(&after[..next]);
+            rest = after[next..].to_string();
+        }
+        out.push_str(&rest);
+        out.push('\n');
+    }
+    out
+}
+
+/// A line without `![][image1]` and `![what it shows][image1]`, of which what it shows stays.
+fn without_pictures(line: &str) -> String {
+    let (mut out, mut rest) = (String::new(), line);
+    while let Some(at) = rest.find("![") {
+        let (before, picture) = rest.split_at(at);
+        let Some((shows, after)) = picture[2..].split_once("][image") else {
+            break;
+        };
+        let Some((_, after)) = after.split_once(']') else {
+            break;
+        };
+        out.push_str(before);
+        out.push_str(shows);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The rows of a Google Sheet, each with the names of its columns, as an imported Excel file has them.
+/// `None` for one with nothing in it.
+async fn fetch_sheet_rows(
+    state: &AppState,
+    token_key: &str,
+    file: &DriveFile,
+) -> Result<Option<String>> {
+    let staged = tempfile::TempPath::try_from_path(export_sheet_xlsx(token_key, file).await?)?;
+    let sheets = state.sidecar.analyze_spreadsheet(&staged, "xlsx")?;
+    Ok(crate::spreadsheets::to_markdown(&sheets).map(|(rows, _)| rows))
 }
 
 /// A file's own bytes for the document reader, with the extension that says what they are, or `None`
@@ -3219,35 +3317,33 @@ pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(
     Ok(Some((bytes, ext)))
 }
 
-/// A file as PM keeps a copy of it on this computer (`file_copies`).
-pub struct ToKeep {
-    pub bytes: Vec<u8>,
-    pub ext: String,
-    /// Google wrote it out of a document of its own ([`fetch_to_show`]): these aren't the source's bytes.
-    pub exported: bool,
+/// How a file is got to be kept on this computer (`file_copies`): as [`fetch_to_show`] does, and the file
+/// itself when PM has no formatted view of its kind. `None` for what has no file at all (a form, a
+/// shortcut).
+pub fn keep_plan(file: &DriveFile) -> Option<(Option<&'static str>, String)> {
+    show_plan(&file.name, &file.mime_type).or_else(|| {
+        let ext = || crate::commands::ext_of(&file.name).unwrap_or_else(|| "txt".into());
+        (fetch_plan(&file.mime_type) != FetchPlan::Skip).then(|| (None, ext()))
+    })
 }
 
-/// A file's bytes to keep on this computer: as [`fetch_to_show`] has them, and the file itself when PM has
-/// no formatted view of its kind. `None` for what has no file at all (a form, a shortcut).
-pub async fn fetch_to_keep(
+/// A file as Google writes it out, to be kept. Google stops at about 10 MB.
+pub async fn export_to_keep(token_key: &str, file: &DriveFile, export: &str) -> Result<Vec<u8>> {
+    fetch_as(token_key, file, Some(export), MAX_FILE_BYTES).await
+}
+
+/// A file of any size from its byte `from` on, as it arrives.
+pub async fn download(
     token_key: &str,
     file: &DriveFile,
-    max_bytes: usize,
-) -> Result<Option<ToKeep>> {
-    let (export, ext) = match show_plan(&file.name, &file.mime_type) {
-        Some(plan) => plan,
-        None if fetch_plan(&file.mime_type) == FetchPlan::Skip => return Ok(None),
-        None => (
-            None,
-            crate::commands::ext_of(&file.name).unwrap_or_else(|| "txt".into()),
-        ),
-    };
-    let bytes = fetch_as(token_key, file, export, max_bytes).await?;
-    Ok(Some(ToKeep {
-        bytes,
-        ext,
-        exported: export.is_some(),
-    }))
+    from: u64,
+) -> Result<impl futures_util::Stream<Item = Result<Vec<u8>>> + Unpin> {
+    use futures_util::StreamExt;
+    let url = body_url(file, None)?;
+    let keys = resource_key_header(file);
+    let answer = google::authorized_get_from(token_key, url.as_str(), from, keys.as_deref());
+    let stream = answer.await?.bytes_stream();
+    Ok(stream.map(|piece| Ok(piece?.to_vec())))
 }
 
 /// A file downloaded as it is, or written out by Google as `export`.
@@ -3257,6 +3353,16 @@ async fn fetch_as(
     export: Option<&str>,
     max_bytes: usize,
 ) -> Result<Vec<u8>> {
+    google::authorized_get_bytes_with_keys(
+        token_key,
+        body_url(file, export)?.as_str(),
+        max_bytes,
+        resource_key_header(file).as_deref(),
+    )
+    .await
+}
+
+fn body_url(file: &DriveFile, export: Option<&str>) -> Result<reqwest::Url> {
     let mut url = format!("{DRIVE_API}/files/{}", file.id);
     if export.is_some() {
         url.push_str("/export");
@@ -3269,21 +3375,21 @@ async fn fetch_as(
     url.query_pairs_mut()
         .append_pair(key, value)
         .append_pair("supportsAllDrives", "true");
-    google::authorized_get_bytes_with_keys(
-        token_key,
-        url.as_str(),
-        max_bytes,
-        resource_key_header(file).as_deref(),
-    )
-    .await
+    Ok(url)
 }
 
 /// The text PM indexes of a file it has the bytes of: what [`fetch_body`] makes of the same download. Only
 /// for the source's own bytes, never an export's.
-pub fn text_of(state: &AppState, name: &str, mime: &str, bytes: Vec<u8>) -> Result<Option<String>> {
+pub async fn text_of(
+    state: &AppState,
+    name: &str,
+    mime: &str,
+    bytes: Vec<u8>,
+    how: &How,
+) -> Result<Option<String>> {
     match fetch_plan(mime) {
         FetchPlan::DownloadText => Ok(non_empty(&String::from_utf8_lossy(&bytes))),
-        _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes)),
+        _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes), how).await,
     }
 }
 
@@ -3551,6 +3657,29 @@ mod tests {
             last_modified_by: None,
             created_time: None,
             size_bytes: None,
+        }
+    }
+
+    #[test]
+    fn a_google_docs_markdown_loses_its_pictures_and_its_backslashes_and_no_more() {
+        let google = "# 1\\. Rent\n\n![][image1]The rent is 1\\.200 euros \\- due on the 1st\\.\n\
+                      ![A floor plan][image2] of the flat\n\n| Room | Size |\n| :---- | :---- |\n\
+                      | Hall \\| stairs | 12 m |\n\n\\- not a list\n\\# not a heading, 2 \\* 3\n\n\
+                      [image1]: <data:image/png;base64,iVBORw0KGgo=>\n\
+                      [image2]: <data:image/png;base64,iVBORw0KGgo=>\n";
+        assert_eq!(
+            bare_markdown(google),
+            "# 1. Rent\n\nThe rent is 1.200 euros - due on the 1st.\n\
+             A floor plan of the flat\n\n| Room | Size |\n| :---- | :---- |\n\
+             | Hall \\| stairs | 12 m |\n\n\\- not a list\n\\# not a heading, 2 \\* 3\n\n"
+        );
+        for whole in [
+            "wait!\n",
+            "a [link](https://example.com/a_b)\n",
+            "ends with \\\n",
+            "é\\é ü\n",
+        ] {
+            assert_eq!(bare_markdown(whole), whole);
         }
     }
 
@@ -5489,10 +5618,9 @@ mod tests {
             fetch_plan("application/vnd.google-apps.document"),
             FetchPlan::Export { mime: "text/plain" }
         );
-        // A Sheet is metadata-only now (was Export text/csv) — never the full grid.
         assert_eq!(
             fetch_plan("application/vnd.google-apps.spreadsheet"),
-            FetchPlan::SheetMetadata
+            FetchPlan::Sheet
         );
         assert_eq!(
             fetch_plan("application/vnd.google-apps.folder"),

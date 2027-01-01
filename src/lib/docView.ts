@@ -188,9 +188,17 @@ export interface DocumentView {
   note: string | null;
   /** It is from PM's copy, because the source couldn't give the file. */
   copy: CopyInstead | null;
+  /** Instead of the document's own text: a text file with an edit that isn't where the file lives yet. */
+  text: string | null;
 }
 
 const KINDS = new Set(["flow", "pages", "slides", "sheets", "image"]);
+
+/** An earlier version of a document: with its formatting, or its text. */
+export interface VersionView {
+  view: DocView | null;
+  text: string | null;
+}
 
 /** Whether this PM can draw the view: an engine that is newer or older may name another kind. */
 export const canDraw = (view: DocView | null | undefined): view is DocView =>

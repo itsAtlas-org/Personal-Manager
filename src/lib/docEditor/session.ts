@@ -30,10 +30,12 @@ import type {
   DocumentElsewhere,
   DocumentRefusal,
   DocumentWrite,
+  KeptState,
 } from "../types";
 import { type Written, writeChecked } from "./check";
 import { withoutFile } from "./connectedPage";
 import { editorState, type PageKind } from "./editing";
+import { keptWords } from "./keptEdit";
 import { byteLength, hasHeavyBlock, MAX_TEXT_BYTES, openRich, tooLongFor } from "./open";
 import type { Source } from "./parse";
 import { docSchema as S } from "./schema";
@@ -46,6 +48,8 @@ export type EditorNotice =
   | { kind: "saved"; text: string; original?: { id: number; title: string } }
   | { kind: "refused"; because: DocumentRefusal; text: string }
   | { kind: "failed"; text: string }
+  /** It is on this computer, and doesn't get to where the file lives without the person. */
+  | { kind: "kept"; text: string }
   /** Nothing was written: the text would be read back as something else than the page shows. */
   | { kind: "misread"; text: string };
 
@@ -85,8 +89,8 @@ export interface ElsewhereFile {
   /** Something to know about it while it is open. */
   note?: string;
   /** Write the page over the file. What it throws is said to the person as it is. `anyway` is the answer
-   *  to a `looks_different`. */
-  save: (page: PMNode, anyway: boolean) => Promise<ElsewhereSaved>;
+   *  to a `looks_different`, and `typedAt` when the last of it was typed (`Date.now()`). */
+  save: (page: PMNode, anyway: boolean, typedAt: number) => Promise<ElsewhereSaved>;
   /** The file as it is now, for "Reload". */
   read: () => Promise<PMNode>;
 }
@@ -97,19 +101,33 @@ export type ElsewhereSaved =
       document: Document;
       /** What to say of it, when "Saved" isn't all. */
       text?: string;
-      /** The file as it is after the save, and what makes the page on screen say the same. */
-      page?: PMNode;
+      /** The edit is on this computer, and not where the file lives yet. */
+      kept?: KeptEdit;
+      /** It was changed there as well, and `adopt` brings that. */
+      joined?: boolean;
+      /** Makes the file as it is now what the next save is made on, with its page in `page`, and the page
+       *  on screen say the same. */
       adopt?: (state: EditorState) => Transaction | null;
     }
   | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** What became of an edit that wasn't sent, and what the source said, when that helps. */
+export type KeptEdit = KeptState & { message: string | null };
 
 /** Where the text of a document goes that isn't in PM's own vault: a Markdown or a text file. */
 export interface TextStore {
   /** It isn't Markdown, so nothing in it is formatting. */
   onlyText: boolean;
-  save: (base: string, text: string, anyway: boolean) => Promise<DocumentWrite & { text?: string }>;
+  save: (base: string, text: string, anyway: boolean, typedAt: number) => Promise<TextSaved>;
   read: () => Promise<DocumentEdit>;
 }
+
+/** `joined`: the text of the file now, when it was changed there as well. */
+type TextSaved = DocumentWrite & { text?: string; kept?: KeptEdit; joined?: string };
+
+/** How often an edit that waits is sent again while its document is open. Before that is three minutes old
+ *  the backend leaves it to the editor (`AT_HAND` in commands/kept_edits.rs). */
+const SEND_AGAIN = 45_000;
 
 const FAILED = say("Something went wrong, and PM can't say what. Your text is still here.");
 
@@ -226,6 +244,13 @@ export class DocumentSession {
   /** What the save on its way took, once it has taken it. */
   private sent: { page: PMNode | string; text: string; title: string; project: string } | null =
     null;
+  /** When something was last typed. */
+  private typedAt = Date.now();
+  /** What was saved on this computer and isn't where the file lives yet. */
+  private kept: { page: PMNode | string; text: string; typedAt: number } | null = null;
+  private sendsAgain: ReturnType<typeof setTimeout> | undefined;
+  /** It is on its way again. A save waits for it. */
+  private sending: Promise<void> | null = null;
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -286,6 +311,7 @@ export class DocumentSession {
 
   subscribe = (l: () => void): (() => void) => {
     this.listeners.add(l);
+    this.sendLater();
     return () => this.listeners.delete(l);
   };
   snapshot = (): number => this.version;
@@ -411,11 +437,16 @@ export class DocumentSession {
     const { sent } = this;
     if (!this.saving || !sent) return false;
     if (this.typedTitle !== sent.title || this.project !== sent.project) return true;
+    return this.wentOn(sent);
+  }
+
+  /** Whether the text is another one by now. */
+  private wentOn(from: { page: PMNode | string; text: string }): boolean {
     const now = this.onPage();
-    if (typeof now === "string" && typeof sent.page === "string") return now !== sent.page;
-    if (typeof now !== "string" && typeof sent.page !== "string") return !now.eq(sent.page);
+    if (typeof now === "string" && typeof from.page === "string") return now !== from.page;
+    if (typeof now !== "string" && typeof from.page !== "string") return !now.eq(from.page);
     // The Markdown switch was pressed meanwhile.
-    return this.text() !== sent.text;
+    return this.text() !== from.text;
   }
 
   /** So the window says that it is saving before it stops. */
@@ -500,6 +531,7 @@ export class DocumentSession {
 
   /** "Saved" stops being true at the next key. A refusal or a failure stays until something is done. */
   private typed(): void {
+    this.typedAt = Date.now();
     if (this.notice?.kind === "saved") this.notice = null;
     this.measure();
   }
@@ -554,6 +586,12 @@ export class DocumentSession {
   async save(anyway = false): Promise<void> {
     if (!this.canSave || this.saving || this.reloading) return;
     if (this.tooLong || this.nameTooLong) return;
+    if (this.sending) {
+      this.begin("save");
+      this.changed();
+      await this.sending;
+      this.saving = null;
+    }
     if (this.file) return this.saveElsewhere(this.file, anyway);
     if (this.takesLong()) await this.sayFirst("save");
     const { id, project } = this;
@@ -573,8 +611,8 @@ export class DocumentSession {
       return;
     }
     const page = this.page();
-    const { renamed, refiled } = this;
-    let said = say("Saved");
+    const { renamed, refiled, typedAt } = this;
+    let said: EditorNotice = { kind: "saved", text: say("Saved") };
     this.begin("save", text);
     this.notice = null;
     this.changed();
@@ -582,8 +620,8 @@ export class DocumentSession {
       // The filing alone needs neither the document engine nor the text it was opened with.
       if (!refiled || renamed || this.textDirty()) {
         const title = this.typedTitle;
-        const done: DocumentWrite & { text?: string } = await (this.store
-          ? this.store.save(this.base ?? "", text, anyway)
+        const done: TextSaved = await (this.store
+          ? this.store.save(this.base ?? "", text, anyway, typedAt)
           : renamed
             ? saveDocumentText(id, this.base ?? "", text, title.trim())
             : saveDocumentText(id, this.base ?? "", text));
@@ -593,9 +631,8 @@ export class DocumentSession {
           this.changed();
           return;
         }
-        if (this.store) done.document = justWritten(done.document);
-        this.keep(done, text, page);
-        said = done.text ?? said;
+        if (this.store) said = this.stored(done, { ...this.sent!, typedAt }, page);
+        else this.keep(done, text, page);
         if (this.typedTitle === title) this.typedTitle = this.title;
         // Not `keep`'s to do: a save says where the document is filed, not that it was filed there.
         this.filed = projectShown(done.document.project);
@@ -603,7 +640,7 @@ export class DocumentSession {
       } else this.row = await getDocument(id);
       const failed = refiled ? await this.fileIn(project) : null;
       this.landed = !failed;
-      this.notice = failed ?? { kind: "saved", text: said };
+      this.notice = failed ?? said;
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
@@ -611,9 +648,100 @@ export class DocumentSession {
     this.changed();
   }
 
+  /** A text file was saved: take over what is there now, and what to say of it. */
+  private stored(
+    done: Extract<TextSaved, { status: "saved" }>,
+    sent: NonNullable<DocumentSession["kept"]>,
+    page: Page | null,
+  ): EditorNotice {
+    const document = justWritten(done.document);
+    const { joined } = done;
+    // What was typed meanwhile doesn't have what came back, so the next save is made on the same version
+    // as this one, and joined with it again.
+    const old = joined != null && this.wentOn(sent);
+    const base_hash = old ? (this.base ?? "") : done.base_hash;
+    // Sent again and still here, nothing changed for whoever shows the document.
+    const changed = done.changed && !(done.kept && this.kept === sent);
+    this.keep({ ...done, document, base_hash, changed }, sent.text, page);
+    if (joined != null && !old && joined !== sent.text) this.load(joined);
+    return this.stands(done, sent);
+  }
+
+  /** The same of a Google Doc or a Word file. */
+  private placed(
+    file: ElsewhereFile,
+    done: Extract<ElsewhereSaved, { status: "saved" }>,
+    sent: NonNullable<DocumentSession["kept"]>,
+  ): EditorNotice {
+    const { state } = this.rich!;
+    if (done.adopt && !(done.joined && this.wentOn(sent))) {
+      const tr = done.adopt(state);
+      this.savedDoc = file.page;
+      if (tr) this.rich = { state: state.apply(tr), source: null };
+    } else this.savedDoc = sent.page as PMNode;
+    // Sent again and still here, nothing changed for whoever shows the document.
+    if (!(done.kept && this.kept === sent)) {
+      this.row = justWritten(done.document);
+      announceWritten(this.row);
+    }
+    return this.stands(done, sent);
+  }
+
+  /** Whether a save got to where the file lives. One that waits is sent again. */
+  private stands(
+    done: { text?: string; kept?: KeptEdit },
+    sent: NonNullable<DocumentSession["kept"]>,
+  ): EditorNotice {
+    const { kept } = done;
+    this.kept = kept?.state === "waiting" ? sent : null;
+    this.sendLater();
+    if (!kept) return { kind: "saved", text: done.text ?? say("Saved") };
+    const text = kept.message ? `${keptWords(kept)} ${kept.message}` : keptWords(kept);
+    return { kind: kept.state === "waiting" ? "saved" : "kept", text };
+  }
+
+  private sendLater(): void {
+    clearTimeout(this.sendsAgain);
+    if (this.kept) this.sendsAgain = setTimeout(() => this.sendAgain(), SEND_AGAIN);
+  }
+
+  /** Send what waits again, unless something was typed since: the next save takes both. The backend goes on
+   *  with it once the document is closed. */
+  private sendAgain(): void {
+    const { kept, file, store } = this;
+    if (!kept || this.listeners.size === 0) return;
+    if (this.saving || this.reloading || this.sending || this.wentOn(kept)) {
+      this.sendLater();
+      return;
+    }
+    const again = async () => {
+      let said: EditorNotice | null = null;
+      try {
+        if (file) {
+          const done = await file.save(kept.page as PMNode, true, kept.typedAt);
+          if (done.status === "saved") said = this.placed(file, done, kept);
+          else this.notice = { kind: "refused", because: done.because, text: done.message };
+        } else if (store) {
+          const page = this.page();
+          const done = await store.save(this.base ?? "", kept.text, true, kept.typedAt);
+          if (done.status === "saved") said = this.stored(done, kept, page);
+          else this.notice = this.refusal(done);
+        }
+        if (!said) this.kept = null;
+      } catch {
+        this.sendLater();
+      }
+      // "Saved" stays away once something was typed.
+      if (said && (said.kind !== "saved" || !this.dirty())) this.notice = said;
+      this.sending = null;
+      this.changed();
+    };
+    this.sending = again();
+  }
+
   private async saveElsewhere(file: ElsewhereFile, anyway: boolean): Promise<void> {
-    const { project, refiled } = this;
-    let said = say("Saved");
+    const { project, refiled, typedAt } = this;
+    let said: EditorNotice = { kind: "saved", text: say("Saved") };
     const page = this.rich!.state.doc;
     this.begin("save", "");
     this.notice = null;
@@ -622,20 +750,13 @@ export class DocumentSession {
       let failed: EditorNotice | null = null;
       // Saved again with nothing changed, the file is left alone.
       if (this.textDirty()) {
-        const done = await file.save(page, anyway);
-        if (done.status === "saved") {
-          this.savedDoc = done.page ?? page;
-          const { state } = this.rich!;
-          const tr = done.adopt?.(state);
-          if (tr) this.rich = { state: state.apply(tr), source: null };
-          said = done.text ?? said;
-          this.row = justWritten(done.document);
-          announceWritten(this.row);
-        } else failed = { kind: "refused", because: done.because, text: done.message };
+        const done = await file.save(page, anyway, typedAt);
+        if (done.status === "saved") said = this.placed(file, done, { page, text: "", typedAt });
+        else failed = { kind: "refused", because: done.because, text: done.message };
       }
       if (!failed && refiled) failed = await this.fileIn(project);
       this.landed = !failed;
-      this.notice = failed ?? { kind: "saved", text: said };
+      this.notice = failed ?? said;
     } catch (e) {
       this.notice = { kind: "failed", text: errorWords(e) };
     }
@@ -719,7 +840,7 @@ export class DocumentSession {
         // From here on it is a document of PM's own, whose text is Markdown.
         const wasFile = this.file != null || this.onlyText;
         const now = wasFile ? this.text() : text;
-        this.file = this.store = null;
+        this.file = this.store = this.kept = null;
         this.keep(done, text, page, from?.id);
         if (wasFile) {
           this.load(text);
@@ -832,11 +953,23 @@ export class DocumentSession {
     if (this.id == null || this.saving || this.reloading) return;
     this.reloading = true;
     this.changed();
+    if (this.sending) {
+      const { typedAt } = this;
+      await this.sending;
+      if (this.typedAt !== typedAt) {
+        // Typed meanwhile, which nobody said could go.
+        this.reloading = false;
+        this.changed();
+        return;
+      }
+    }
     const text = () => this.rich?.state.doc ?? this.plain;
     const before = text();
     try {
       if (this.file) {
         const page = await this.file.read();
+        // It was made on the version before.
+        this.kept = null;
         if (text() === before) {
           this.showPage(page);
           this.notice = null;
@@ -850,6 +983,7 @@ export class DocumentSession {
         // Typed meanwhile, which nobody said could go. What asked for the reload is still said.
       } else if (edit.body == null) this.notice = { kind: "failed", text: edit.policy.reason };
       else {
+        this.kept = null;
         this.take(edit);
         this.project = this.filed;
         this.notice = null;

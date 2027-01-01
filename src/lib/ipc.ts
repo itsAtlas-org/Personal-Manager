@@ -13,11 +13,15 @@ import {
   sendNotesWith,
   type PageNote,
 } from "./ownRecord";
-import type { DocumentView, PageDrawn } from "./docView";
+import type { DocumentView, PageDrawn, VersionView } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
   CopySettings,
+  BackupCopies,
+  DocumentCopyHere,
+  DocumentVersions,
+  EditAnswer,
   FileCopies,
   HealthCompany,
   HealthYes,
@@ -386,6 +390,9 @@ import type {
   VoiceOnlineModel,
   VoiceStatus,
   VoiceTidiedBy,
+  FileChoices,
+  FileReadingChoices,
+  ReadingAgain,
   WebSearchState,
   WatchSorting,
   WatchedEntry,
@@ -580,6 +587,18 @@ export const recheckDirectKey = (provider: CloudProviderId) =>
 /** Forget a provider's key (opt-in stays on) and return the roles that went back to OpenRouter. */
 export const clearDirectKey = (provider: CloudProviderId) =>
   invoke<RoleMove[]>("clear_direct_key", { provider });
+
+// ---- What PM reads in files and keeps of connected ones (commands/file_choices.rs) ----
+
+export const fileChoices = () => invoke<FileChoices>("file_choices");
+
+/** What is no longer to be kept goes at once. What has to be read again for the choices is read in the
+ *  background, and `onReadingAgain` says how far that is. */
+export const setFileChoices = (choices: FileReadingChoices) =>
+  invoke<void>("set_file_choices", { choices });
+
+export const onReadingAgain = (handler: (progress: ReadingAgain) => void): Promise<UnlistenFn> =>
+  listen<ReadingAgain>("files-read-again", (e) => handler(e.payload));
 
 // ---- Web search from chat (commands/web_search.rs) ----
 // The key goes one way, as above. The search itself is part of `sendMessage`, for the one message it was
@@ -1220,13 +1239,39 @@ export const openConnectedDocument = (docId: number) =>
   invoke<ConnectedOpen>("open_connected_document", { docId });
 
 /** Save an edit into the document's own file. `mark` names what was opened. `anyway` is the person's yes
- *  to a file that won't look everywhere as it does in the editor. */
+ *  to a file that won't look everywhere as it does in the editor. `idleMs` is how long ago the last of it
+ *  was typed, for telling which change is the later one. */
 export const saveConnectedDocument = (
   docId: number,
   mark: string,
   change: ConnectedChange,
   anyway: boolean,
-) => invoke<ConnectedWrite>("save_connected_document", { docId, mark, change, anyway });
+  idleMs: number,
+) => invoke<ConnectedWrite>("save_connected_document", { docId, mark, change, anyway, idleMs });
+
+/** The edit of a document that isn't where it lives yet, and its earlier versions. */
+export const documentVersions = (docId: number) =>
+  invoke<DocumentVersions>("list_document_versions", { docId });
+
+export const viewDocumentVersion = (id: string) =>
+  invoke<VersionView>("view_document_version", { id });
+
+/** Make a document of PM's own out of an earlier version, or, without an `id`, out of the edit that waits,
+ *  which isn't sent any more then. */
+export const keepDocumentVersion = (docId: number, id: string | null, title: string) =>
+  invoke<DocumentWrite>("keep_document_version", { docId, id, title });
+
+/** Delete an earlier version, or, without an `id`, the edit that waits. */
+export const deleteDocumentVersion = (docId: number, id: string | null) =>
+  invoke<DocumentVersions>("delete_document_version", { docId, id });
+
+/** Send the edit that waits now, with the person's answer to each place that was changed on both sides. */
+export const sendDocumentEdit = (docId: number, chosen: EditAnswer | null) =>
+  invoke<DocumentVersions>("send_document_edit", { docId, chosen });
+
+/** An edit was sent, or a version came or went: the document's number. */
+export const onDocumentEdit = (handler: (docId: number) => void): Promise<UnlistenFn> =>
+  listen<number>("document-edit", (e) => handler(e.payload));
 
 /** What the editor opens with. */
 export const documentEditText = (docId: number) =>
@@ -2469,7 +2514,8 @@ export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail
 /** Forget a rule. The mail it moved stays where it is. */
 export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
-/** Mark mails as opened in PM, or not. The mailbox isn't told. */
+/** Say that mails were read, or mark them unread. Their mailbox is told after, where PM may
+ *  ({@link MailAccount.can_mark}). */
 export const markMailOpened = (ids: number[], opened: boolean) =>
   invoke<void>("mark_mail_opened", { ids, opened });
 
@@ -3090,6 +3136,14 @@ export const setFileCopies = (email: string, settings: CopySettings) =>
 /** Delete an account's copies. Its settings stay. */
 export const deleteFileCopies = (email: string) =>
   invoke<FileCopies>("delete_file_copies", { email });
+
+/** PM's copy of a document's file, when it has one. */
+export const documentCopy = (docId: number) =>
+  invoke<DocumentCopyHere | null>("document_copy", { docId });
+
+/** Save that copy as the file `path`, which the person chose. */
+export const saveDocumentCopy = (docId: number, path: string) =>
+  invoke<void>("save_document_copy", { docId, path });
 
 /** Start syncing one account (or all when `email` is null). Runs **detached** in the backend, so it
  *  keeps going if the user leaves Settings — progress arrives via the global `drive://sync` event
@@ -3964,6 +4018,13 @@ export const getBackupModData = () => invoke<boolean>("get_backup_mod_data");
 /** Turn "Also save mod data in my backups" on or off; applies to the next backup, every destination. */
 export const saveBackupModData = (enabled: boolean) =>
   invoke<void>("save_backup_mod_data", { enabled });
+
+/** Whether backups also hold PM's copies of cloud files. Off unless turned on. */
+export const getBackupCopies = () => invoke<BackupCopies>("get_backup_copies");
+
+/** Turn that on or off; applies to the next backup, every destination. */
+export const saveBackupCopies = (enabled: boolean) =>
+  invoke<void>("save_backup_copies", { enabled });
 
 /** The current backup/restore snapshot — restores the progress UI on return + shows the last result. */
 export const backupStatus = () => invoke<BackupState>("backup_status");

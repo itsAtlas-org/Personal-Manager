@@ -449,9 +449,11 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-search-files",
             label: say("Your files"),
-            hint: say("Search language and re-ranking"),
+            hint: say(
+              "Search language, scanned PDFs, Google Sheets, and what PM keeps of your files",
+            ),
             keywords: sayToFind(
-              "search language english multilingual embeddings rerank reindex index files",
+              "search language english multilingual embeddings rerank reindex index files scan scanned pdf ocr google sheets rows keep words text copy connected privacy",
             ),
           },
           {
@@ -730,6 +732,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Mods in your backups"),
             hint: say("Whether what mods saved goes in too"),
             keywords: sayToFind("mods mod data saved include"),
+          },
+          {
+            id: "sec-backup-copies",
+            label: say("Copies of cloud files in your backups"),
+            hint: say("Whether PM’s copies of cloud files go in too"),
+            keywords: sayToFind("copies google drive files size include offline"),
           },
           {
             id: "sec-backup-restore",

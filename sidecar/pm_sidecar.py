@@ -249,6 +249,7 @@ _TRIM_AFTER = frozenset(
         "rerank",
         "convert",
         "analyze_image",
+        "read_page",
         "analyze_spreadsheet",
         "view",
         "view_pages",
@@ -1527,8 +1528,26 @@ def _is_devanagari(text):
     return len(ours) >= 2 and len(ours) * 2 > len(letters)
 
 
-def _run_ocr(engine, pixels):
-    """Recognise text in pixels PM decoded itself (`_decode_pixels`): its lines, and whether the
+def _in_rows(boxes, texts):
+    """A page's pieces of text, joined with what stands beside them. rapidocr finds each cell of a
+    table and each half of "Total .... 420" on its own, and on lines of their own a number has lost
+    what it belongs to."""
+    pieces = []
+    for box, text in zip(boxes, texts):
+        ys, xs = [float(p[1]) for p in box], [float(p[0]) for p in box]
+        pieces.append(((min(ys) + max(ys)) / 2, max(ys) - min(ys), min(xs), text))
+    rows = []
+    for middle, height, left, text in sorted(pieces):
+        if rows and abs(rows[-1][0] - middle) < min(rows[-1][1], height) / 2:
+            rows[-1][2].append((left, text))
+        else:
+            rows.append((middle, height, [(left, text)]))
+    return "\n".join(" ".join(text for _, text in sorted(row)) for _, _, row in rows)
+
+
+def _run_ocr(engine, pixels, in_rows=False):
+    """Recognise text in pixels PM decoded itself (`_decode_pixels`): its lines, or with `in_rows`
+    its rows as they stand on a page (`_in_rows`), and whether the
     model for Hindi is missing that might read more of them. Never a path: given one, rapidocr opens
     the file itself with a bare `Image.open`, which is every decoder Pillow has — the route
     `_PHOTO_FORMATS` exists to close.
@@ -1540,7 +1559,7 @@ def _run_ocr(engine, pixels):
     # Its own steps and not the call around them, which drops a line it read nothing in: the lines
     # of Hindi beside English ones are of that kind.
     image, record = engine.preprocess_img(engine.load_img(pixels))
-    _, _, read, lines = engine.run_ocr_steps(image, record)
+    found, _, read, lines = engine.run_ocr_steps(image, record)
     texts = [t.strip() for t in (read.txts or ())]
     scores = [float(s) for s in (read.scores or ())]
     if not texts or len(scores) != len(texts) or len(lines) != len(texts):
@@ -1560,10 +1579,82 @@ def _run_ocr(engine, pixels):
                 and (not texts[i] or score > scores[i])
             ):
                 texts[i], scores[i] = text, score
-    kept = [t for t, score in zip(texts, scores) if t and score >= _OCR_SURE]
+    sure = [i for i, text in enumerate(texts) if text and scores[i] >= _OCR_SURE]
     # One line that is hard to read is a smudge. Several, or most of them, may be in Hindi.
     missing = hindi is None and (len(doubtful) > 2 or len(doubtful) * 2 > len(texts))
-    return "\n".join(kept), missing
+    boxes = getattr(found, "boxes", None) if in_rows else None
+    if boxes is not None and len(boxes) == len(texts):
+        return _in_rows([boxes[i] for i in sure], [texts[i] for i in sure]), missing
+    return "\n".join(texts[i] for i in sure), missing
+
+
+# A page with less text of its own than this (a page number, a scanner's stamp) is read from its
+# picture, if it has one.
+_PAGE_HAS_TEXT = 20
+# How wide a page is drawn for text recognition: A4 at about 145 dots per inch.
+_PAGE_PX = 1_200
+
+
+def _is_scanned(page):
+    import pypdfium2.raw as raw
+
+    words = page.get_textpage()
+    try:
+        own = words.get_text_range()
+    finally:
+        words.close()
+    if sum(c.isalnum() for c in own) >= _PAGE_HAS_TEXT:
+        return False
+    return any(True for _ in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=3))
+
+
+def do_scanned_pages(params):
+    """Which pages of a PDF are pictures of text, counted from 0. A PDF that can't be opened has
+    none: `convert` is what says why."""
+    import pm_view
+
+    path = params["path"]
+    _guard_file_size(path)
+    try:
+        pdf = pm_view._open_pdf(path)
+    except ValueError:
+        return {"scanned": []}
+    scanned = []
+    try:
+        for n in range(min(len(pdf), pm_view.MAX_PDF_PAGES)):
+            page = pdf[n]
+            try:
+                if _is_scanned(page):
+                    scanned.append(n)
+            except Exception:
+                pass  # One damaged page isn't the whole file's fault.
+            finally:
+                page.close()
+    finally:
+        pdf.close()
+    return {"scanned": scanned}
+
+
+def do_read_page(params):
+    """The text in the picture of one page. One page a request: a page takes seconds, and a question
+    asked meanwhile waits for the request before it. Needs the optional component for photos."""
+    import pm_view
+
+    path = params["path"]
+    _guard_file_size(path)
+    pdf = pm_view._open_pdf(path)
+    try:
+        page = pdf[int(params["page"])]
+        try:
+            across, down = page.get_size()
+            scale = min(_PAGE_PX / max(across, 1), _PAGE_PX * 2 / max(down, 1))
+            pixels = _decode_pixels(page.render(scale=scale).to_pil())
+        finally:
+            page.close()
+    finally:
+        pdf.close()
+    text, hindi_missing = _run_ocr(get_ocr_engine(), pixels, in_rows=True)
+    return {"text": clean_text(text), "hindi_missing": hindi_missing}
 
 
 def do_analyze_image(params):
@@ -2214,6 +2305,8 @@ HANDLERS = {
     "count_tokens": do_count_tokens,
     "rerank": do_rerank,
     "analyze_image": do_analyze_image,
+    "scanned_pages": do_scanned_pages,
+    "read_page": do_read_page,
     "analyze_spreadsheet": do_analyze_spreadsheet,
     "view": do_view,
     "view_pages": do_view_pages,
@@ -2369,7 +2462,7 @@ def _ensure_model(method, params):
     elif method == "rerank":
         _adopt_fastembed_cache("rerank", params.get("model"), custom)
         get_reranker(params.get("model"), custom)
-    elif method == "analyze_image":
+    elif method in ("analyze_image", "read_page"):
         # Photo OCR. rapidocr fetches its own models from its own host rather than through
         # huggingface_hub, but that is the fetcher's problem, not the worker's — the contract is
         # identical to every other model's, so it rides the same path. Nothing here touches the

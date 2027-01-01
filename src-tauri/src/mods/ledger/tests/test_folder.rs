@@ -1413,7 +1413,13 @@ fn a_real_folder_row_and_everything_hanging_off_it_stay_out_of_a_copy_that_leave
     let work = w.dir.path().join("work.sqlite");
     let out = w.dir.path().join("leaves.sqlite");
     crate::vault::migrate::vacuum_into(&w.store.conn.lock().unwrap(), &work).unwrap();
-    let listed = crate::backup::strip::strip_snapshot(&work, &out, DB_KEY, true).unwrap();
+    let listed = crate::backup::strip::strip_snapshot(
+        &work,
+        &out,
+        DB_KEY,
+        crate::backup::strip::Keeps::MODS,
+    )
+    .unwrap();
 
     // The .pmbackup's mod list never names it; the signed mod is there.
     let ids: Vec<&str> = listed.iter().map(|m| m.id.as_str()).collect();
