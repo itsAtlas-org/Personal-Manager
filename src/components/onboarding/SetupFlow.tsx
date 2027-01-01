@@ -24,6 +24,7 @@ import {
   icloudDrive,
   listLocalFolders,
   listProjectOverviews,
+  keepFilesReadable,
   setFilesEncrypted,
   localLlmStatus,
   setOnboardingDone,
@@ -523,6 +524,9 @@ function Flow({ onDone, again = false, from = null }: SetupFlowProps) {
     if (!joinedVault && filesEncrypted !== null && encryptFiles !== filesEncrypted) {
       await setFilesEncrypted(encryptFiles);
       setFilesEncryptedNow(encryptFiles);
+    } else if (!joinedVault && filesEncrypted === false) {
+      // They were readable and stay so: this was the question, so PM doesn't ask it again.
+      await keepFilesReadable();
     }
     const added: string[] = [];
     for (const path of pending) {

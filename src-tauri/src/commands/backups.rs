@@ -329,11 +329,11 @@ fn store_is_pristine(db_path: &std::path::Path, key_hex: &str) -> bool {
     }
 }
 
-/// How the files of a restored vault are kept once it is private here: as they were in a private one, whose
-/// owner chose that; a shared one's are decrypted, as "Make private" does.
+/// How the files of a restored vault are kept once it is private here: as they were. A shared one's are always
+/// encrypted, and stay so, as with "Make private".
 fn private_files(restored: &vault::VaultMeta) -> Result<vault::MarkdownEncryption> {
     if restored.key_mode == vault::KeyMode::Passphrase {
-        return Ok(vault::MarkdownEncryption::None);
+        return Ok(vault::MarkdownEncryption::XChaCha20Poly1305);
     }
     let key = vault::current_db_key(restored)?
         .ok_or_else(|| Error::Other("the key of the restored vault is missing".into()))?;

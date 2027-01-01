@@ -708,11 +708,11 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
         });
     }
 
-    // Decrypt in place at the (now-local) root.
+    // In place at the (now-local) root. Its files stay encrypted: readable ones are a choice of their own.
     plans.push(vault::migrate::MigrationPlan {
         target_key_mode: vault::KeyMode::Device,
         new_passphrase: None,
-        target_markdown: vault::MarkdownEncryption::None,
+        target_markdown: vault::MarkdownEncryption::XChaCha20Poly1305,
         target_location: None,
         // A Device target never reaches `prepare_shareable`: `private_meta` builds the new meta and
         // clears the owner (and any transfer record) itself.
@@ -726,8 +726,30 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
     change_vault(&app, plans, move || vault::pointer::clear(&data_dir)).await
 }
 
-/// Encrypt the files of a private vault, or keep them as plain Markdown again. Off unless somebody turns it
-/// on. The key is the one the store has already, in this account's keychain, so nothing is asked for at
+/// That the person wants the files of this vault readable, so PM doesn't ask about it.
+const READABLE_KEY: &str = "files_kept_readable";
+
+/// Whether to ask, once, if PM should encrypt the files: in a private vault from before new ones did, where
+/// nobody has said that they should stay readable.
+#[tauri::command(async)]
+pub fn files_question(app: AppHandle, state: State<'_, AppState>) -> Result<bool> {
+    let Some(meta) = own_meta(&state, &vault::resolve(&app)?.vault_root) else {
+        return Ok(false);
+    };
+    if meta.key_mode != vault::KeyMode::Device || state.markdown_io_to_read()?.1.encryption_on() {
+        return Ok(false);
+    }
+    Ok(crate::db::get_setting(&*state.conn()?, READABLE_KEY)?.is_none())
+}
+
+/// "Keep them readable".
+#[tauri::command(async)]
+pub fn keep_files_readable(state: State<'_, AppState>) -> Result<()> {
+    crate::db::set_setting(&*state.conn()?, READABLE_KEY, "1")
+}
+
+/// Encrypt the files of a private vault, or keep them as plain Markdown again. On in a new vault
+/// (`vault::ensure_device_meta`). The key is the one the store has already, in this account's keychain, so nothing is asked for at
 /// launch; what is given up is that other tools can read the files, and that they can be read without PM's
 /// key. The same journaled change as every other, with a copy to go back to until it is done.
 ///
@@ -767,7 +789,11 @@ pub async fn set_files_encrypted(app: AppHandle, on: bool) -> Result<VaultOpOutc
         owner: vault::OwnerOnRekey::Keep, // a private vault has no owner to keep
         clean_up: false,
     };
-    change_vault(&app, vec![plan], || Ok(())).await
+    let done = change_vault(&app, vec![plan], || Ok(())).await?;
+    if !on {
+        keep_files_readable(app.state())?;
+    }
+    Ok(done)
 }
 
 /// What "Clean up now" did, for the page: how long the store was and is, in bytes.

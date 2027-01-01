@@ -768,8 +768,13 @@ fn holds_an_encrypted_file(folder: &Path) -> bool {
     })
 }
 
+/// A new vault encrypts its files from the first one on, until somebody chooses readable ones. One that has a
+/// store or files already, and only lacks its settings, goes on as vaults without any always were.
 fn new_device_meta(vault_root: &Path) -> Result<VaultMeta> {
-    let meta = VaultMeta::new_device();
+    let mut meta = VaultMeta::new_device();
+    if !whole::has_store(vault_root) && !markdown_populated(&vault_root.join(MARKDOWN_DIRNAME)) {
+        meta.markdown.encryption = MarkdownEncryption::XChaCha20Poly1305;
+    }
     store_meta(vault_root, &meta)?;
     Ok(meta)
 }
@@ -1889,7 +1894,10 @@ mod tests {
         let m1 = ensure_device_meta(dir.path()).unwrap();
         assert_eq!(m1.key_mode, KeyMode::Device);
         assert!(m1.kdf.is_none() && m1.verifier.is_none());
-        assert_eq!(m1.markdown.encryption, MarkdownEncryption::None);
+        assert_eq!(
+            m1.markdown.encryption,
+            MarkdownEncryption::XChaCha20Poly1305
+        );
         // A second call returns the SAME vault id — it must not overwrite.
         let m2 = ensure_device_meta(dir.path()).unwrap();
         assert_eq!(m1.vault_id, m2.vault_id);
@@ -2597,6 +2605,27 @@ mod tests {
         let mut plain = load_meta(dir.path()).unwrap().unwrap();
         plain.app = "another".into();
         assert!(!MarkdownCipher::from_meta(&plain, &master).encryption_on());
+    }
+
+    /// Only a vault with nothing in it is new. One that lost its settings isn't changed by getting others.
+    #[test]
+    fn a_new_vault_encrypts_its_files_and_an_old_one_goes_on_as_it_was() {
+        for (there, encrypts) in [
+            (None, true),
+            (Some(DB_FILENAME), false),
+            (Some("vault/a.md"), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            std::fs::create_dir_all(root.join(MARKDOWN_DIRNAME)).unwrap();
+            if let Some(file) = there {
+                std::fs::write(root.join(file), "Fish.").unwrap();
+            }
+            let meta = ensure_device_meta(root).unwrap();
+            let on = meta.markdown.encryption != MarkdownEncryption::None;
+            assert_eq!(on, encrypts, "{there:?}");
+            assert_eq!(root.join(META_COPY_FILENAME).exists(), encrypts);
+        }
     }
 
     #[test]

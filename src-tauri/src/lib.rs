@@ -1324,7 +1324,9 @@ impl AppState {
         });
         let vault_root = dir.join("vault-root");
         std::fs::create_dir_all(&vault_root).unwrap();
-        let meta = vault::ensure_device_meta(&vault_root).unwrap();
+        // Readable files, which a test can look at, and which a change of the key has something to do with.
+        let meta = vault::VaultMeta::new_device();
+        vault::store_meta(&vault_root, &meta).unwrap();
         let resolved = vault::resolve_layout(&vault_root, None);
         let master = vault::master_from_db_key_hex(db_key).unwrap();
         let runtime = VaultRuntime::build(&resolved, &meta, &master);
@@ -2941,6 +2943,8 @@ pub fn run() {
             commands::change_vault_passphrase,
             commands::make_vault_private,
             commands::set_files_encrypted,
+            commands::files_question,
+            commands::keep_files_readable,
             commands::clean_up_vault,
             commands::move_vault,
             commands::unlock_vault,

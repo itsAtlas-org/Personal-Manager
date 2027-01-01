@@ -668,7 +668,7 @@
   "PM couldn't keep the line on Focus: {e}": "PM 无法在“专注”中保留该行：{e}",
   "PM couldn't keep this reply. {e}": "PM 无法保留此回复。{e}",
   "PM couldn't keep what it read: {e}": "PM 无法保存读取的内容：{e}",
-  "PM couldn't lock the folder back down to just you ({e}). Your notes are now unencrypted in a shared folder — move the vault somewhere private, or fix the folder's permissions by hand.": "PM 无法将文件夹重新设为仅你可访问（{e}）。你的笔记现在以未加密的形式存放在共享文件夹中。请将保险库移到私密位置，或手动修复文件夹权限。",
+  "PM couldn't lock the folder back down to just you ({e}). Your notes there are encrypted, but other accounts can still change or delete the files. Move the vault somewhere private, or fix the folder's permissions by hand.": "PM 无法将文件夹重新设为仅你可访问（{e}）。其中的笔记已加密，但其他账户仍可更改或删除这些文件。请将保险库移到私密位置，或手动修复文件夹权限。",
   "PM couldn't make a file for the recording: {e}": "PM 无法为录音创建文件：{e}",
   "PM couldn't make a folder: {e}": "PM 无法创建文件夹：{e}",
   "PM couldn't make a key.": "PM 无法生成密钥。",

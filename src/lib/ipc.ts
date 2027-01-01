@@ -942,7 +942,7 @@ export const changeVaultPassphrase = (newPassphrase: string, confirmOwnershipTra
     confirmOwnershipTransfer,
   });
 
-/** Make a shareable vault private again: re-key to a device key and decrypt the Markdown
+/** Make a shareable vault private again: re-key to a device key. Its files stay encrypted
  *  (also withdraws the discovery marker other accounts see). Refused outright — with no
  *  confirmation to override it — when `status.ownership === "joined"`: it would re-key someone
  *  else's vault to THIS account's device key and move it out of the shared folder, with no
@@ -951,6 +951,12 @@ export const makeVaultPrivate = async () => {
   await suspendModFrames("vault");
   return invoke<VaultOpOutcome>("make_vault_private");
 };
+
+/** Whether to ask, once, if PM should encrypt this vault's files: a private one from before new ones did. */
+export const filesQuestion = () => invoke<boolean>("files_question");
+
+/** "Keep them readable", so that it isn't asked again. */
+export const keepFilesReadable = () => invoke<void>("keep_files_readable");
 
 /** Encrypt the files of a private vault, or keep them as plain Markdown again. The key stays the one in
  *  this account's keychain. Refused on a shared vault, whose files are always encrypted. */

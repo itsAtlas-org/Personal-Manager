@@ -1369,17 +1369,15 @@ pub(crate) fn migrate_vault<'a>(
     } else if old_meta.key_mode == KeyMode::Passphrase {
         // A genuine make-private (was Passphrase, now Device) — NOT a plain move of an
         // already-device vault, which must not trigger any of this owner-lockdown / advert
-        // cleanup (it had no share to undo, and the "your notes are now unencrypted" warning
-        // below would be nonsense for a vault whose Markdown was always plaintext).
+        // cleanup (it had no share to undo).
         // Withdraw the discovery marker and the linked-accounts sidecar — there is nothing
         // left for another account to join.
         if let Some(ads) = advert::ads_dir() {
             let _ = advert::retract(&ads, &new_meta.vault_id);
         }
-        // A vault made private while it still sits in a SHARED folder is the dangerous case: the
-        // Markdown was just decrypted back to plaintext in place, and previously-linked accounts
-        // still hold their folder ACEs — so their access must be revoked or they could now read the
-        // owner's notes in cleartext. Two steps are needed, because `restrict_to_owner` alone can't
+        // A vault made private while it still sits in a SHARED folder is the dangerous case:
+        // previously-linked accounts still hold their folder ACEs — so their access must be revoked or
+        // they could delete its files, and read them once the owner chooses readable ones. Two steps are needed, because `restrict_to_owner` alone can't
         // do it: on Windows its `/grant:r me admins` only REPLACES the principals it names, so a
         // linked account's explicit (inheritable) ACE survives. So (1) strip inheritance + grant
         // owner-only, then (2) explicitly `revoke_access` each previously-linked principal by name —
@@ -1397,9 +1395,9 @@ pub(crate) fn migrate_vault<'a>(
             if let Some(e) = acl_failed {
                 eprintln!("vault: could not re-lock the now-private folder ({e})");
                 warnings.push(format!(
-                    "PM couldn't lock the folder back down to just you ({e}). Your notes are now \
-                     unencrypted in a shared folder — move the vault somewhere private, or fix the \
-                     folder's permissions by hand."
+                    "PM couldn't lock the folder back down to just you ({e}). Your notes there \
+                     are encrypted, but other accounts can still change or delete the files. Move the \
+                     vault somewhere private, or fix the folder's permissions by hand."
                 ));
             }
         }

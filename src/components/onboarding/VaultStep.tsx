@@ -72,7 +72,7 @@ export function VaultStep({
           <SettingRow
             label={say("Encrypt your files too")}
             description={say(
-              "Off: your documents, chats and saved notes are also Markdown files that any tool can open, not encrypted by PM. On: other tools can no longer open them, and if the key in this computer's keychain is ever lost, only a PM backup brings them back.",
+              "On: only PM can open your documents, chats and saved notes, and if the key in this computer's keychain is ever lost, only a PM backup brings them back. Off: they are Markdown files that any tool can open, not encrypted by PM.",
             )}
           >
             {(a11y) => <Toggle {...a11y} checked={encrypt} onChange={setEncrypt} />}
@@ -126,16 +126,6 @@ export function VaultStep({
             <LanguageCompareTable />
           </SectionInfo>
         </section>
-      )}
-
-      {/* Windows only: the guided share flow it points at is offered nowhere else (VaultCard), so on a
-          Mac or Linux the line would name a button that isn't there. */}
-      {PLATFORM === "windows" && (
-        <p className="border-t border-rule pt-4 text-sm text-ink3">
-          {say(
-            "Want to open the same vault from another Windows account on this PC? Set that up after setup, under Settings → Data & Security → Share with other accounts.",
-          )}
-        </p>
       )}
     </div>
   );

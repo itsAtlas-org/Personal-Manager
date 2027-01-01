@@ -5,11 +5,13 @@
 // shareable, passphrase-protected one, and drives every transition through the backend's
 // one migration routine. Sharing with other Windows accounts is a single guided flow
 // (ShareVaultWizard) — passphrase, move to a reachable folder, and account grants in the
-// one order that can't strand the vault in the profile dir (issue #337); joining an
+// one order that can't strand the vault in the profile dir (issue #337). It begins in the
+// Developer tab (dev/ShareVaultPanel), since PM is made for one person and hardly anybody
+// needs it; a vault that is shared is managed here as before. Joining an
 // existing shared vault is the "Open an existing shared vault…" form. Markdown
 // encryption is forced on (and the toggle hidden) for a shareable vault, because once it
 // can be opened from another account folder isolation no longer protects the notes. On a private
-// one it is a choice, off unless somebody turns it on. The
+// one it is a choice, and on in a new one. The
 // plaintext export is always offered — the promise that the user is never locked in.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -364,58 +366,19 @@ export function VaultCard({
         </div>
       )}
 
-      {/* Sharing one vault between several Windows accounts on one PC, folded away closed (#712).
-          It is a genuinely niche feature and it had been sitting at the same level as "where is my
-          data", which is a question everybody has.
-
-          The copy is honest about what is missing off Windows rather than implying parity. The ACL
-          enforcement really does exist on macOS and Linux; what is Windows-only is everything that
-          makes sharing SET-UP-able — discovering the other accounts, the picker, the suggested
-          location, and the ownership gate. So the wizard is offered on Windows only, while the
-          manual join path stays reachable everywhere: for an existing Mac or Linux user it is the
-          only join path there has ever been, and hiding it would strand them. */}
+      {/* A vault that several accounts of one person use, folded away closed (#712): a question hardly
+          anybody has. Sharing one begins in the Developer tab. Opening one stays here on every system,
+          since it is also how a copied vault is opened. */}
       <Collapsible
         className="mt-3"
         defaultOpen={false}
         title={
-          <span className="text-xs text-ink3">{say("Share this vault with other accounts")}</span>
+          <span className="text-xs text-ink3">
+            {shareable ? say("This shared vault") : say("Open a shared vault")}
+          </span>
         }
       >
         <div className="pt-1">
-          {PLATFORM !== "windows" && (
-            <>
-              <p className="text-xs text-ink3">
-                {PLATFORM === "mac"
-                  ? say(
-                      "On macOS PM can open a shared vault that already exists, but it can’t set one up: that is Windows-only today.",
-                    )
-                  : say(
-                      "On Linux PM can open a shared vault that already exists, but it can’t set one up: that is Windows-only today.",
-                    )}
-              </p>
-              <SectionInfo title={say("Why only Windows?")}>
-                <p>
-                  {say(
-                    "Finding the other accounts on this computer, choosing a folder they can all reach, and checking who owns the vault only work on Windows so far. The permissions themselves work here. It is the setting-up that doesn’t.",
-                  )}
-                </p>
-              </SectionInfo>
-            </>
-          )}
-          {/* Device-only → the guided share flow (passphrase → shared folder → accounts). */}
-          {status && !shareable && PLATFORM === "windows" && (
-            <div className="mt-3">
-              <Button
-                variant="secondary"
-                onClick={() => setWizardOpen(true)}
-                disabled={busy}
-                data-help="settings-vault-share"
-              >
-                {say("Share with other accounts…")}
-              </Button>
-            </div>
-          )}
-
           {/* Shareable → manage actions (why encryption is forced folds into the card's info block). */}
           {shareable && (
             <>
@@ -584,7 +547,7 @@ export function VaultCard({
                     <>
                       <p className="text-xs text-ink4">
                         {say(
-                          "Make this vault private to this device again? It's re-keyed to a device-only key and its Markdown is decrypted back to plaintext. Other profiles will no longer be able to open it. You can encrypt the files again afterwards.",
+                          "Make this vault private to this device again? It gets a key that only this device has, and its files stay encrypted. Other profiles will no longer be able to open it.",
                         )}
                       </p>
                       <div className="flex gap-2">
@@ -715,7 +678,7 @@ export function VaultCard({
             )}
             <p>
               {say(
-                "A shared vault lives in a folder every participating account can reach, and opens with a passphrase rather than a key held by one account’s keychain. Everyone sees the same documents, projects and chats; sign-ins and API keys stay personal to each account.",
+                "A shared vault is for one person with more than one account on a computer, not for two people: whoever opens it sees everything in it. It lives in a folder all those accounts can reach, and opens with a passphrase rather than a key held by one account’s keychain. Sign-ins and API keys stay with each account.",
               )}
             </p>
             <p>

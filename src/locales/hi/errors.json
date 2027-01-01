@@ -668,7 +668,7 @@
   "PM couldn't keep the line on Focus: {e}": "PM फ़ोकस पर वह पंक्ति नहीं रख सका: {e}",
   "PM couldn't keep this reply. {e}": "PM यह जवाब नहीं रख सका। {e}",
   "PM couldn't keep what it read: {e}": "PM ने जो पढ़ा, उसे सहेज नहीं सका: {e}",
-  "PM couldn't lock the folder back down to just you ({e}). Your notes are now unencrypted in a shared folder — move the vault somewhere private, or fix the folder's permissions by hand.": "PM फ़ोल्डर को फिर से सिर्फ़ आपके लिए बंद नहीं कर सका ({e})। आपके नोट अब एक साझा फ़ोल्डर में बिना एन्क्रिप्शन के हैं। वॉल्ट को किसी निजी जगह ले जाएँ, या फ़ोल्डर की अनुमतियाँ ख़ुद ठीक करें।",
+  "PM couldn't lock the folder back down to just you ({e}). Your notes there are encrypted, but other accounts can still change or delete the files. Move the vault somewhere private, or fix the folder's permissions by hand.": "PM फ़ोल्डर को फिर से सिर्फ़ आपके लिए बंद नहीं कर सका ({e})। वहाँ आपके नोट एन्क्रिप्टेड हैं, पर दूसरे खाते फ़ाइलें अब भी बदल या मिटा सकते हैं। वॉल्ट को किसी निजी जगह ले जाएँ, या फ़ोल्डर की अनुमतियाँ ख़ुद ठीक करें।",
   "PM couldn't make a file for the recording: {e}": "PM रिकॉर्डिंग की फ़ाइल नहीं बना सका: {e}",
   "PM couldn't make a folder: {e}": "PM फ़ोल्डर नहीं बना सका: {e}",
   "PM couldn't make a key.": "PM कुंजी नहीं बना सका।",

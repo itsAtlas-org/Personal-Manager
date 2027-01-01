@@ -87,14 +87,15 @@ Many break-ins begin with a small mistake, not with a hole in a program. These h
 - **Nobody from PM will ask for your passphrase, a key or a code**, by mail, in a chat, in an issue or on
   a website.
 - **Turn on your system's disk encryption** (BitLocker, FileVault or LUKS), and lock the computer when you
-  leave it. If other programs needn't read your documents, turn on **Encrypt your files too**
-  (Settings → Data & Security).
+  leave it. If other programs needn't read your documents, keep **Encrypt your files too** on, or turn it on
+  in an older vault (Settings → Data & Security).
 - **Give backups and shared vaults a long passphrase you use nowhere else,** and keep it in a password
   manager. PM has no way to recover one. Keep a backup somewhere other than this computer.
 - **Link only what you use.** Reading, editing and sending are separate switches where the service allows
   it, so leave off what you don't need, and disconnect an account you no longer use. Where a provider
   offers app passwords, use one of those.
-- **Share a vault only with people who may read all of it.** Whoever can open it can read what is in it.
+- **Keep one PM to one person.** A shared vault is for your own accounts on a computer: whoever can open it
+  can read all of it.
 - **Know where your AI runs.** A cloud model gets the text it needs for an answer. A model on your computer
   sends nothing. An AI app you connect passes on what it reads to its own provider.
 - **Install mods from makers you trust,** and allow only what fits what the mod does. A mod marked as
@@ -252,10 +253,11 @@ not beside it.
 
 ### Your documents
 
-Your **documents live in a plaintext Markdown vault** unless you turn on "Encrypt your files too" (off by
-default; the key is in the OS keychain) or protect the vault with a passphrase. So their at-rest protection
-relies on your own OS full-disk encryption (BitLocker, FileVault or LUKS): a deliberate choice to keep your
-notes openable by any tool, not a gap to report.
+Your **documents are encrypted files** in a new vault (the key is in the OS keychain) and in every vault with a
+passphrase. They are plain Markdown if you turn "Encrypt your files too" off, and in a vault from before new ones
+encrypted theirs, until you say yes to PM's question about it. Their at-rest protection is then your own OS
+full-disk encryption (BitLocker, FileVault or LUKS): a deliberate choice to keep your notes openable by any tool,
+not a gap to report.
 
 If you share a vault with another account on the same PC, **changing its passphrase never transfers ownership
 without an explicit confirmation**. A re-key carries the recorded owner forward, and a takeover is a separate,

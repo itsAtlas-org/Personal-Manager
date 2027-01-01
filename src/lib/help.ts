@@ -1931,7 +1931,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-data": {
     title: say("Your data"),
     body: say(
-      "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. In a private vault the files aren't encrypted unless you turn on 'Encrypt your files too', so rely on disk encryption; shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Clean up now' writes the database again with only what you still have, under a new key, so old pieces of it can't be read any more. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
+      "Your documents and chats (Markdown files) and PM's encrypted database live in the folder shown; 'Open data folder' opens it. 'Encrypt your files too' says whether only PM can open the files; while it is off, rely on disk encryption. Shared vaults always encrypt them. If you've moved or joined a vault, PM's settings folder is listed separately, so back up the right one. 'Wipe deleted data', on by default, overwrites what you delete from the database. 'Clean up now' writes the database again with only what you still have, under a new key, so old pieces of it can't be read any more. 'Export' gives readable Markdown, or an encrypted .pmbackup that needs a passphrase.",
     ),
   },
   "settings-record": {
@@ -1951,19 +1951,19 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-vault": {
     title: say("Vault mode"),
     body: say(
-      "Private (what most people want) ties the vault to this computer's keychain: nothing to remember. The database is encrypted; your Markdown files aren't unless you turn on 'Encrypt your files too'. Shared protects it with a passphrase, always encrypts the files, and lets other Windows accounts open it, one writing at a time. A lost passphrase can't be recovered. Only Windows can create a shared vault; macOS and Linux can open one.",
+      "Private (what most people want) ties the vault to this computer's keychain: nothing to remember. The database is encrypted, and so are your files while 'Encrypt your files too' is on. Shared is for one person with several accounts on a computer: a passphrase opens it, the files are always encrypted, and one account writes at a time. A lost passphrase can't be recovered.",
     ),
   },
   "settings-vault-files": {
     title: say("Encrypt your files too"),
     body: say(
-      "The database is always encrypted; this also encrypts your documents, chats and saved photos. Off unless you turn it on, with no password and no slowdown. Other programs can no longer read the files, and if the keychain is lost, only a PM backup brings them back. Turn it off any time, or use 'Export' for plain copies.",
+      "The database is always encrypted; this also encrypts your documents, chats and saved photos. On in a new vault, with no password and no slowdown. Other programs can no longer read the files, and if the keychain is lost, only a PM backup brings them back. Turn it off any time, or use 'Export' for plain copies.",
     ),
   },
   "settings-vault-share": {
     title: say("Share with other accounts"),
     body: say(
-      "Pick a passphrase and which accounts on this PC may open the vault; PM moves it where they can reach it. They join with the passphrase. Each person connects their own AI key and cloud accounts.",
+      "For your own accounts on this PC, not for other people: whoever opens the vault sees everything in it. Pick a passphrase and which accounts may open it; PM moves it where they can reach it. They join with the passphrase, and each connects its own AI key and cloud accounts.",
     ),
   },
   "settings-vault-join": {

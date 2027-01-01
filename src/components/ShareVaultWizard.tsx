@@ -198,7 +198,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
         <div className="space-y-2">
           <p className="text-sm text-ink2">
             {say(
-              "This passphrase becomes the vault's key. Anyone who knows it can open the vault, and it can't be recovered — so make it strong, and share it privately with the people you trust.",
+              "This passphrase becomes the vault's key. Anyone who knows it can open the vault, and it can't be recovered, so make it strong. A shared vault is for your own accounts on this PC: whoever opens it sees everything in it.",
             )}
           </p>
           <Input

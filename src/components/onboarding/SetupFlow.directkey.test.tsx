@@ -132,6 +132,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   setSetupLeft: () => Promise.resolve(),
   setIndexingSpeed: rec("setIndexingSpeed"),
   setVaultEmbedder: rec("setVaultEmbedder"),
+  keepFilesReadable: rec("keepFilesReadable"),
   setFilesEncrypted: rec("setFilesEncrypted"),
   aiProviderStatus: () => Promise.reject(new Error("first run")),
   listLocalFolders: () => Promise.resolve([]),
@@ -242,29 +243,15 @@ describe("the cloud pane's words", () => {
   });
 });
 
-describe("the line about sharing a vault with another account", () => {
-  const closed = () =>
-    directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) });
-  const line = /another Windows account on this PC/;
-
-  it("shows on Windows, where Share with other accounts is offered", async () => {
-    await mount(closed());
+describe("what setup says about the vault", () => {
+  it("that the database is encrypted, and nothing about sharing it", async () => {
+    await mount(
+      directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) }),
+    );
     await toVault();
-    expect(screen.getByText(line)).toBeTruthy();
+    screen.getByText(/s database \(projects, notes, chats, the search index\)/);
+    expect(screen.queryByText(/another Windows account|other accounts/)).toBeNull();
   });
-
-  it.each(["linux", "mac"] as const)(
-    "is left out on %s, where that button isn't offered, and the vault's own line stays",
-    async (os) => {
-      desktop.is = os;
-      await mount(closed());
-      await toVault();
-      expect(screen.queryByText(line)).toBeNull();
-      expect(
-        screen.getByText(/s database \(projects, notes, chats, the search index\)/),
-      ).toBeTruthy();
-    },
-  );
 });
 
 describe("encrypting the files, in setup", () => {
@@ -278,11 +265,13 @@ describe("encrypting the files, in setup", () => {
     return calls.map((c) => c.split("(")[0]);
   };
 
-  it("is off, and left alone it changes nothing", async () => {
+  it("is off in an older vault, and left alone that is an answer PM doesn't ask for again", async () => {
     const onClose = await mount(closed());
     await toVault();
     expect((await files()).getAttribute("aria-checked")).toBe("false");
-    expect(await finish(onClose)).not.toContain("setFilesEncrypted");
+    const done = await finish(onClose);
+    expect(done).not.toContain("setFilesEncrypted");
+    expect(done).toContain("keepFilesReadable");
   });
 
   it("turned on, it is done before setup counts as finished", async () => {
@@ -294,12 +283,23 @@ describe("encrypting the files, in setup", () => {
     expect(done.indexOf("setFilesEncrypted")).toBeLessThan(done.indexOf("setOnboardingDone"));
   });
 
-  it("shows on when the vault encrypts them already, and asks for nothing again", async () => {
+  it("is on in a new vault, and left alone it changes nothing", async () => {
     world.filesEncrypted = true;
     const onClose = await mount(closed());
     await toVault();
     expect((await files()).getAttribute("aria-checked")).toBe("true");
-    expect(await finish(onClose)).not.toContain("setFilesEncrypted");
+    const done = await finish(onClose);
+    expect(done).not.toContain("setFilesEncrypted");
+    expect(done).not.toContain("keepFilesReadable");
+  });
+
+  it("can be turned off in a new vault", async () => {
+    world.filesEncrypted = true;
+    const onClose = await mount(closed());
+    await toVault();
+    fireEvent.click(await files());
+    await finish(onClose);
+    expect(calls).toContain("setFilesEncrypted(false)");
   });
 
   it("isn't offered on a joined vault, which always encrypts", async () => {

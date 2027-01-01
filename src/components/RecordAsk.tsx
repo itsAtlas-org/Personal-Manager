@@ -16,7 +16,14 @@ import { say } from "../kit/lib/words";
  * because both ways out are an answer. It also tells the page what was answered in an earlier run, so it stays
  * mounted while it shows nothing; `hidden` is for when Settings, which has the same question, is open.
  */
-export function RecordAsk({ hidden }: { hidden: boolean }) {
+export function RecordAsk({
+  hidden,
+  onAsking,
+}: {
+  hidden: boolean;
+  /** Whether it is asking, once that is known. */
+  onAsking?: (asking: boolean) => void;
+}) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -29,13 +36,15 @@ export function RecordAsk({ hidden }: { hidden: boolean }) {
       .then((r) => {
         if (gone) return;
         recordActions(r.on && r.actions === true);
-        setAsking(r.on && r.actions === null && r.runs > 1);
+        const ask = r.on && r.actions === null && r.runs > 1;
+        setAsking(ask);
+        onAsking?.(ask);
       })
       .catch(() => {}); // The vault is closed or changing: the next time it is read.
     return () => {
       gone = true;
     };
-  }, [hidden]);
+  }, [hidden, onAsking]);
 
   async function answer(on: boolean) {
     setBusy(true);
@@ -44,6 +53,7 @@ export function RecordAsk({ hidden }: { hidden: boolean }) {
       await setOwnRecordActions(on);
       recordActions(on);
       setAsking(false);
+      onAsking?.(false);
     } catch {
       setFailed(true);
     } finally {

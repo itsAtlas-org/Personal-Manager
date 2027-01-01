@@ -113,9 +113,7 @@ function status(over: Partial<VaultStatus> = {}): VaultStatus {
  *  against controls a real user cannot reach until they expand this. */
 async function openSharing() {
   render(<VaultCard />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: /share this vault with other accounts/i }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "This shared vault" }));
 }
 
 /** Render the card and open its "Change passphrase…" panel with a matching, strong passphrase. */
@@ -159,9 +157,7 @@ describe("VaultCard, when a change is over", () => {
     const line = screen.getAllByRole("status").find((e) => e.textContent === "")!;
     await finish();
     expect(line.textContent).toBe("Passphrase changed.");
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: /share this vault with other accounts/i }),
-    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "This shared vault" }));
   });
 
   it("says why it failed in an alert that breaks between words, with focus on the button", async () => {
@@ -260,12 +256,20 @@ describe("VaultCard — the vault owner gate", () => {
     vaultStatus.mockResolvedValue(status());
     render(<VaultCard />);
     const toggle = await screen.findByRole("button", {
-      name: /share this vault with other accounts/i,
+      name: "This shared vault",
     });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     // What must NOT fold: the state readout. It says what this vault currently is, and a status
     // hidden behind a click is a status nobody reads.
     expect(screen.getByText(/shareable \(passphrase-protected\)/i)).toBeTruthy();
+  });
+
+  it("offers a private vault no sharing, which begins in the Developer tab, but opens a shared one", async () => {
+    vaultStatus.mockResolvedValue(status({ mode: "device", ownership: "device" }));
+    render(<VaultCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open a shared vault" }));
+    screen.getByRole("button", { name: "Open an existing shared vault…" });
+    expect(screen.queryByRole("button", { name: /Share with|Manage sharing/ })).toBeNull();
   });
 
   it("keeps a joiner's Change disabled until the takeover box is ticked, then sends true", async () => {

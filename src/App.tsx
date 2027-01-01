@@ -63,6 +63,7 @@ import { CONNECTOR_ANCHORS, type SettingsTab } from "./components/settings/regis
 import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
 import { readConnectorGrouping } from "./lib/connectorGrouping";
 import { SettingsPendingProvider } from "./lib/settingsPending";
+import { FilesAsk } from "./components/FilesAsk";
 import { RecordAsk } from "./components/RecordAsk";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { VaultCurtain } from "./components/VaultCurtain";
@@ -268,6 +269,8 @@ export default function App() {
         ? "sec-dev-languages"
         : null;
   const [showSettings, setShowSettings] = useState(languageSection !== null);
+  // Whether the question about recording is up, or isn't known to be: others wait for it.
+  const [recordAsking, setRecordAsking] = useState(true);
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
@@ -1435,7 +1438,12 @@ export default function App() {
             <PowerConsentStrip status={localAi} />
             <PowerMoveCard status={localAi} />
             {/* Whether PM may record what the person does in it, asked once. Settings has it as a switch. */}
-            <RecordAsk hidden={showSettings || runningSetup} />
+            <RecordAsk hidden={showSettings || runningSetup} onAsking={setRecordAsking} />
+            {/* Whether PM should encrypt an older vault's files, asked once, and never beside the other. */}
+            <FilesAsk
+              hidden={showSettings || runningSetup || recordAsking}
+              onBackUp={() => openSettings("backup")}
+            />
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows
                 where each one stands itself. */}
             {!showSettings && <BackupMissedStrip onOpenBackup={() => openSettings("backup")} />}

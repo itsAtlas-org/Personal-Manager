@@ -572,8 +572,6 @@ mod tests {
     #[test]
     fn an_archive_is_what_it_always_was() {
         let dir = tempfile::tempdir().unwrap();
-        let meta = vault::ensure_device_meta(dir.path()).unwrap();
-        let settings = std::fs::read(dir.path().join(vault::META_FILENAME)).unwrap();
         let snap = dir.path().join("snap.sqlite");
         let held: [(&str, &[u8]); 5] = [
             ("entities.pmrules", b"rules"),
@@ -588,6 +586,9 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, bytes).unwrap();
         }
+        // Over files that are there already, so they stay readable.
+        let meta = vault::ensure_device_meta(dir.path()).unwrap();
+        let settings = std::fs::read(dir.path().join(vault::META_FILENAME)).unwrap();
         let inputs = PackInputs {
             vault_root: dir.path().to_path_buf(),
             files: files::listed(dir.path()),

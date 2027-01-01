@@ -668,7 +668,7 @@
   "PM couldn't keep the line on Focus: {e}": "PM konnte die Zeile auf Fokus nicht behalten: {e}",
   "PM couldn't keep this reply. {e}": "PM konnte diese Antwort nicht behalten. {e}",
   "PM couldn't keep what it read: {e}": "PM konnte das Gelesene nicht speichern: {e}",
-  "PM couldn't lock the folder back down to just you ({e}). Your notes are now unencrypted in a shared folder — move the vault somewhere private, or fix the folder's permissions by hand.": "PM konnte den Ordner nicht wieder nur für dich sperren ({e}). Deine Notizen liegen jetzt unverschlüsselt in einem geteilten Ordner. Verschiebe den Tresor an einen privaten Ort oder korrigiere die Berechtigungen des Ordners selbst.",
+  "PM couldn't lock the folder back down to just you ({e}). Your notes there are encrypted, but other accounts can still change or delete the files. Move the vault somewhere private, or fix the folder's permissions by hand.": "PM konnte den Ordner nicht wieder nur für dich sperren ({e}). Deine Notizen dort sind verschlüsselt, aber andere Konten können die Dateien noch ändern oder löschen. Verschiebe den Tresor an einen privaten Ort oder korrigiere die Berechtigungen des Ordners selbst.",
   "PM couldn't make a file for the recording: {e}": "PM konnte keine Datei für die Aufnahme anlegen: {e}",
   "PM couldn't make a folder: {e}": "PM konnte keinen Ordner anlegen: {e}",
   "PM couldn't make a key.": "PM konnte keinen Schlüssel erzeugen.",

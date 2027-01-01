@@ -95,7 +95,7 @@ things are in a folder on your computer, and the code is open.
 | --- | --- |
 | **The database** (mail, contacts, tasks, settings, search) | Always encrypted |
 | **Keys and sign-ins** | In your system's keychain. A key you type for a mod is the one exception: it is in the encrypted database |
-| **Your documents** | Markdown files you can open with any program. PM encrypts them too if you turn on **Encrypt your files too** or share the vault with a passphrase; otherwise your system's disk encryption protects them, so turn that on |
+| **Your documents** | Encrypted in a new vault, so only PM opens them. You can keep them as Markdown files that any program opens; then only your system's disk encryption protects them, so turn that on |
 | **Backups** | One file locked with your passphrase, to Proton Drive, Google Drive, a folder or a USB drive. Nobody can open it without the passphrase, us included |
 | **Leaving PM** | Export everything as plain Markdown at any time |
 

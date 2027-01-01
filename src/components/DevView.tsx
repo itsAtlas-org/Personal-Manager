@@ -36,6 +36,7 @@ import { DevPanel } from "./dev/DevPanel";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { FlightProbePanel } from "./dev/FlightProbePanel";
 import { AssistantLogPanel, DebugLogPanel } from "./dev/LogPanels";
+import { ShareVaultPanel } from "./dev/ShareVaultPanel";
 import { WorkLogPanel } from "./dev/WorkLogPanel";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
 
@@ -222,8 +223,8 @@ export function DevView() {
         <div>
           <h1 className="pm-h1 font-head text-xl font-semibold text-ink">Developer</h1>
           <p className="text-xs text-ink3">
-            Read-only, apart from the chat identity check, which repairs what it finds, the logs and
-            the trials.
+            Read-only, apart from the chat identity check, which repairs what it finds, the logs,
+            the trials and sharing the vault.
           </p>
         </div>
         <Button variant="tertiary" onClick={refresh}>
@@ -467,6 +468,10 @@ export function DevView() {
 
           <Group title="Trials">
             <WorkLogPanel />
+          </Group>
+
+          <Group title="Shared vault">
+            <ShareVaultPanel />
           </Group>
 
           <Group title="Calendar">
