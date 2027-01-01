@@ -100,6 +100,8 @@ struct Sealed {
     /// What was written, and what it takes up.
     size: u64,
     stored: u64,
+    /// Names what was written: the same file has the same.
+    mark: String,
     unfinished: PathBuf,
 }
 
@@ -134,9 +136,27 @@ fn cipher(key: &[u8; 32]) -> XChaCha20Poly1305 {
     XChaCha20Poly1305::new(Key::from_slice(key))
 }
 
+/// Reads on, and knows at the end what it has read.
+struct Marked<R> {
+    from: R,
+    hash: blake3::Hasher,
+}
+
+impl<R: Read> Read for Marked<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.from.read(buf)?;
+        self.hash.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
 /// Writes `plain` into `folder`, packed when that makes it smaller, and encrypted in pieces as a backup is:
 /// whatever its size, little of it is in memory at a time. On disk: the start of the nonces, then the pieces.
-fn seal(folder: &Path, mut plain: impl Read) -> Result<Sealed> {
+fn seal(folder: &Path, plain: impl Read) -> Result<Sealed> {
+    let mut plain = Marked {
+        from: plain,
+        hash: blake3::Hasher::new(),
+    };
     let name = hex::encode(random::<16>()?.as_slice());
     let nonces = random::<NONCE_PREFIX_LEN>()?;
     let mut start = Vec::new();
@@ -150,6 +170,7 @@ fn seal(folder: &Path, mut plain: impl Read) -> Result<Sealed> {
         packed,
         size: 0,
         stored: 0,
+        mark: String::new(),
     };
     let mut file = BufWriter::new(fs::File::create(&sealed.unfinished)?);
     file.write_all(nonces.as_slice())?;
@@ -160,16 +181,17 @@ fn seal(folder: &Path, mut plain: impl Read) -> Result<Sealed> {
         bound_to(&sealed.name),
         DEFAULT_CHUNK_SIZE,
     )?;
-    let mut plain = start.as_slice().chain(plain);
+    let mut whole = start.as_slice().chain(&mut plain);
     let file = if packed {
         let mut packing = zstd::stream::write::Encoder::new(pieces, PACK_LEVEL)?;
-        sealed.size = io::copy(&mut plain, &mut packing)?;
+        sealed.size = io::copy(&mut whole, &mut packing)?;
         packing.finish()?.finish()?
     } else {
-        sealed.size = io::copy(&mut plain, &mut pieces)?;
+        sealed.size = io::copy(&mut whole, &mut pieces)?;
         pieces.finish()?
     };
     sealed.stored = file.get_ref().metadata()?.len();
+    sealed.mark = plain.hash.finalize().to_hex().to_string();
     Ok(sealed)
 }
 
@@ -213,6 +235,31 @@ impl Locked<'_> {
         }
     }
 
+    /// Writes the first `of_it` bytes to `dest`, which is only replaced by all of them.
+    fn save_as(&self, of_it: u64, dest: &Path) -> Result<()> {
+        let folder = dest
+            .parent()
+            .ok_or_else(|| Error::Other("PM can't save a file there.".into()))?;
+        let unfinished = folder.join(format!(".{}.{UNFINISHED}", self.name));
+        let write = || -> io::Result<()> {
+            let mut to = First {
+                to: BufWriter::new(fs::File::create(&unfinished)?),
+                left: of_it,
+            };
+            self.open(&mut to)?;
+            to.flush()?;
+            fs::rename(&unfinished, dest)
+        };
+        let written = write();
+        if written.is_err() {
+            let _ = fs::remove_file(&unfinished);
+        }
+        written.map_err(|e| match e.kind() {
+            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => no_copy(),
+            _ => e.into(),
+        })
+    }
+
     fn held(&self) -> Option<Vec<u8>> {
         let mut bytes = Vec::with_capacity(usize::try_from(self.size).ok()?);
         self.open(&mut bytes).ok()?;
@@ -224,6 +271,12 @@ impl Locked<'_> {
 pub(crate) fn folder_of(conn: &Connection, data_dir: &Path) -> Result<Option<PathBuf>> {
     let store = ledger::read_store_id(conn).map_err(|e| Error::Other(e.to_string()))?;
     Ok(store.map(|store| data_dir.join(FOLDER).join(store)))
+}
+
+/// The open store's folder, with what a restored vault brought along in it.
+pub(crate) fn folder_to_read(conn: &Connection, data_dir: &Path) -> Result<Option<PathBuf>> {
+    take_in(conn, data_dir)?;
+    folder_of(conn, data_dir)
 }
 
 /// The open store's folder, made when it isn't there. Never PM's own folder: after "remove PM completely"
@@ -382,6 +435,10 @@ impl<W: Write> Write for First<W> {
     }
 }
 
+fn no_copy() -> Error {
+    Error::Other("PM doesn't have a copy of this file any more.".into())
+}
+
 /// Save a document's copy as an ordinary file, of any size. `dest` is only replaced by all of it.
 pub fn save_as<G: std::ops::Deref<Target = Connection>>(
     conn: impl Fn() -> Result<G>,
@@ -389,29 +446,8 @@ pub fn save_as<G: std::ops::Deref<Target = Connection>>(
     document_id: i64,
     dest: &Path,
 ) -> Result<()> {
-    let gone = || Error::Other("PM doesn't have a copy of this file any more.".into());
-    let (path, row) = find(&*conn()?, data_dir, document_id)?.ok_or_else(gone)?;
-    let folder = dest
-        .parent()
-        .ok_or_else(|| Error::Other("PM can't save a file there.".into()))?;
-    let unfinished = folder.join(format!(".{}.{UNFINISHED}", row.file));
-    let write = || -> io::Result<()> {
-        let mut to = First {
-            to: BufWriter::new(fs::File::create(&unfinished)?),
-            left: row.of_the_file(),
-        };
-        row.at(&path).open(&mut to)?;
-        to.flush()?;
-        fs::rename(&unfinished, dest)
-    };
-    let written = write();
-    if written.is_err() {
-        let _ = fs::remove_file(&unfinished);
-    }
-    written.map_err(|e| match e.kind() {
-        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => gone(),
-        _ => e.into(),
-    })
+    let (path, row) = find(&*conn()?, data_dir, document_id)?.ok_or_else(no_copy)?;
+    row.at(&path).save_as(row.of_the_file(), dest)
 }
 
 fn let_go_of_file(conn: &Connection, document_id: i64, name: &str) -> Result<()> {
@@ -547,46 +583,64 @@ pub fn keep<G: std::ops::Deref<Target = Connection>>(
     Ok(Kept::Yes)
 }
 
-/// A file beside the copies that another table names: what a document said before PM saved over it.
+/// A file beside the copies that another table names: what a document said before PM saved over it, or an
+/// export file of the person's (`health::kept`).
 pub(crate) struct Aside {
     pub file: String,
     pub key: Zeroizing<Vec<u8>>,
     pub packed: bool,
     pub size: i64,
+    /// Names what is in it: the same file has the same. Empty where nobody asks.
+    pub mark: String,
 }
 
 impl Aside {
-    /// The file again, or `None` when it is gone or damaged.
-    pub(crate) fn read(&self, folder: &Path) -> Option<Vec<u8>> {
-        let locked = Locked {
-            path: &folder.join(&self.file),
+    fn at<'a>(&'a self, path: &'a Path) -> Locked<'a> {
+        Locked {
+            path,
             name: &self.file,
             key: &self.key,
             packed: self.packed,
-            size: u64::try_from(self.size).ok()?,
-        };
-        locked.held()
+            size: self.size.unsigned_abs(),
+        }
+    }
+
+    /// Whether it can only be [`Aside::save_as`]d.
+    pub(crate) fn is_too_large_to_read(&self) -> bool {
+        self.size.unsigned_abs() > HELD
+    }
+
+    /// The file again, or `None` when it is gone or damaged.
+    pub(crate) fn read(&self, folder: &Path) -> Option<Vec<u8>> {
+        self.at(&folder.join(&self.file)).held()
+    }
+
+    /// Save it as an ordinary file, of any size. `dest` is only replaced by all of it.
+    pub(crate) fn save_as(&self, folder: &Path, dest: &Path) -> Result<()> {
+        self.at(&folder.join(&self.file))
+            .save_as(self.size.unsigned_abs(), dest)
     }
 }
 
-/// Put `bytes` beside the copies, packed and encrypted as they are. `name_it` writes down its name and key,
-/// and says whether it did. `conn` is asked for twice, and never while the file is written.
+/// Put what `plain` holds beside the copies, packed and encrypted as they are. `name_it` writes down its name
+/// and key, and says whether it did. `conn` is asked for twice, and never while the file is written.
 pub(crate) fn set_aside<G: std::ops::Deref<Target = Connection>>(
     conn: impl Fn() -> Result<G>,
     data_dir: &Path,
-    bytes: Vec<u8>,
+    plain: impl Read,
     name_it: impl FnOnce(&Connection, &Aside) -> Result<bool>,
 ) -> Result<()> {
     if paths::data_dir_is_purged() {
         return Ok(());
     }
     let folder = make_folder(&*conn()?, data_dir)?;
-    let sealed = seal(&folder, bytes.as_slice())?;
+    let sealed = seal(&folder, plain)?;
     let aside = Aside {
         file: sealed.name.clone(),
         key: Zeroizing::new(sealed.key.to_vec()),
         packed: sealed.packed,
         size: i64::try_from(sealed.size).unwrap_or(i64::MAX),
+        mark: sealed.mark.clone(),
     };
     let conn = conn()?;
     let tx = conn.unchecked_transaction()?;
@@ -597,9 +651,12 @@ pub(crate) fn set_aside<G: std::ops::Deref<Target = Connection>>(
     Ok(())
 }
 
-/// The names of the copies `conn` has.
+/// The names of the files `conn` has that a backup takes along, when it has their rows: the copies, and the
+/// person's own export files.
 pub(crate) fn names(conn: &Connection) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT file FROM file_copies WHERE file IS NOT NULL")?;
+    let mut stmt = conn.prepare(
+        "SELECT file FROM file_copies WHERE file IS NOT NULL UNION ALL SELECT file FROM health_files",
+    )?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
@@ -710,7 +767,8 @@ fn let_go_of_unread(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn sweep_files(conn: &Connection, data_dir: &Path) -> Result<()> {
+/// Delete the files no row names any more.
+pub(crate) fn sweep_files(conn: &Connection, data_dir: &Path) -> Result<()> {
     let Some(folder) = folder_of(conn, data_dir)? else {
         return Ok(());
     };
@@ -720,7 +778,8 @@ fn sweep_files(conn: &Connection, data_dir: &Path) -> Result<()> {
     let named: HashSet<String> = {
         let mut stmt = conn.prepare(
             "SELECT file FROM file_copies WHERE file IS NOT NULL \
-             UNION ALL SELECT file FROM document_versions WHERE file IS NOT NULL",
+             UNION ALL SELECT file FROM document_versions WHERE file IS NOT NULL \
+             UNION ALL SELECT file FROM health_files",
         )?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         rows.collect::<std::result::Result<_, _>>()?
@@ -753,8 +812,18 @@ pub(crate) fn count_of(conn: &Connection) -> Result<(u64, u64)> {
     Ok((files.unsigned_abs(), bytes.unsigned_abs()))
 }
 
-pub(crate) fn bytes_of(conn: &Connection) -> Result<u64> {
-    Ok(count_of(conn)?.1)
+/// What a backup's files take up in it: the copies when it has those, and the person's export files when it has
+/// those, which count as they were before they were packed.
+pub(crate) fn bytes_of(conn: &Connection, copies: bool, exports: bool) -> Result<u64> {
+    let mut all = if copies { count_of(conn)?.1 } else { 0 };
+    if exports {
+        let bytes: i64 =
+            conn.query_row("SELECT COALESCE(sum(size), 0) FROM health_files", [], |r| {
+                r.get(0)
+            })?;
+        all = all.saturating_add(bytes.unsigned_abs());
+    }
+    Ok(all)
 }
 
 /// What every store's copies take up on this computer.

@@ -756,7 +756,9 @@ For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a stric
   each day, so nothing is counted twice: don't add anything up yourself.
 - A session is a night, a nap or a workout, with its source. The same workout from two sources comes once.
 - Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
-- Give no medical advice, and call no figure good or bad.
+- Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
+  `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses
+  the same file.
 
 ## Connected apps are not mods
 

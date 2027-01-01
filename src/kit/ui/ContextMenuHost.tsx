@@ -16,7 +16,15 @@
 // and turned into a `contextmenu` at the element with focus (see `openMenuFromKeyboard`). Not in text
 // you type into, which keeps the system menu on those keys as it does for the mouse.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   closeContextMenu,
@@ -380,6 +388,7 @@ const isTyping = (e: KeyboardEvent) =>
 const rowName = (el: HTMLElement) => el.dataset.label ?? el.getAttribute("aria-label") ?? "";
 
 function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void }) {
+  const goes = useId();
   if (item.kind === "separator")
     return <div role="separator" className="my-1 border-t border-[var(--rule)]" />;
   if (item.kind === "swatches")
@@ -419,6 +428,9 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
       // See ROWS for why this is not the native attribute.
       aria-disabled={item.disabled || undefined}
       data-label={item.label}
+      // Where it goes is heard after the name, which stays "Open link".
+      aria-label={item.goes && item.label}
+      aria-describedby={item.goes && goes}
       aria-keyshortcuts={item.hint ? keyShortcut(item.hint) : undefined}
       // Enter and Space arrive here too. A refused row is not a choice, so the menu stays.
       onClick={() => {
@@ -442,7 +454,28 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
           {item.checked ? "✓" : ""}
         </span>
       )}
-      <span className="min-w-0 flex-1 break-words">{item.label}</span>
+      <span className="min-w-0 flex-1 break-words">
+        {item.label}
+        {item.goes && (
+          // Broken anywhere and never cut off here: what was too long is already shortened where that
+          // hides nothing (kit/lib/linkAddress).
+          <span id={goes} dir="ltr" className="block break-all text-[0.75rem] text-ink3">
+            {item.goes.warning && (
+              <strong className="block break-normal text-st-due">{item.goes.warning} </strong>
+            )}
+            <strong className="font-semibold break-normal wrap-anywhere text-ink">
+              {/* A new line starts after a dot, so that the owner's name stays in one piece. */}
+              {item.goes.host.match(/[^.]+\.*|\.+/g)?.map((part, i) => (
+                <Fragment key={i}>
+                  {part}
+                  <wbr />
+                </Fragment>
+              ))}
+            </strong>
+            {item.goes.rest}
+          </span>
+        )}
+      </span>
       {/* The shortcut is for the eye; its key is named in `aria-keyshortcuts` instead, so the item's
           name stays "Undo" rather than "UndoCtrl+Z". */}
       {item.hint && (

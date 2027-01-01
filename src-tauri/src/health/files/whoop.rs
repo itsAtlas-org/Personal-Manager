@@ -137,6 +137,9 @@ fn cycle(row: &Row, pile: &mut Pile) {
         ("recovery score %", Figure::Recovery),
         ("resting heart rate (bpm)", Figure::RestingHeartRate),
         ("heart rate variability (ms)", Figure::HeartRateVariability),
+        ("respiratory rate (rpm)", Figure::BreathingRate),
+        ("blood oxygen %", Figure::BloodOxygen),
+        ("skin temp (celsius)", Figure::SkinTemperature),
         ("day strain", Figure::Strain),
         ("energy burned (cal)", Figure::Energy),
     ] {

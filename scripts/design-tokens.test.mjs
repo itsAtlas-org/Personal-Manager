@@ -567,3 +567,120 @@ describe("words under the pointer's light clear 4.5:1", () => {
           }
       });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Rule — a mail can be read on its row's ground, and an unread one stands out from a read one.
+// ---------------------------------------------------------------------------------------------
+
+describe("the grounds of a mail's row (src/styles/shell.css)", () => {
+  const css = LOOK_SHEETS.find(([path]) => path === "src/styles/shell.css")[1];
+  const lay = (top, share, under) => under.map((x, i) => top[i] * share + x * (1 - share));
+  const share = (pattern) => {
+    const found = pattern.exec(css);
+    if (!found) throw new Error(`shell.css no longer has ${pattern}`);
+    return Number(found[1]);
+  };
+  const WHITE = [1, 1, 1];
+  const white = share(/--row-unread: rgba\(255, 255, 255, ([\d.]+)\)/);
+  const stepBack = share(/--row-read: color-mix\(in srgb, var\(--ink\) (\d+)%/) / 100;
+  const lift = share(/--row-unread: color-mix\(in srgb, var\(--ink\) (\d+)%/) / 100;
+  const shine = share(/--row-unread: rgb\(255 255 255 \/ (\d+)%\)/) / 100;
+  const shade = share(/--row-read: rgb\(0 0 0 \/ (\d+)%\)/) / 100;
+
+  /** Skylight's pane under mail, as the sky shows through it: what it is mixed into, its inks and its grounds. */
+  const SKY = {
+    into: {
+      light: /\.pm-mail-pane \{\s*--mail-into: (#\w+)/,
+      dark: /\[data-mode="dark"\] \.pm-mail-pane \{\s*--mail-into: (#\w+)/,
+    },
+    card: share(/var\(--pp-bg\) (\d+)%, var\(--mail-into\)/) / 100,
+    solid: share(/--mail-solid: (\d+)%/) / 100,
+    hover: [...css.matchAll(/--surface: color-mix\(in srgb, var\(--pp-ink\) (\d+)%/g)].map(
+      (m) => Number(m[1]) / 100,
+    ),
+    ink2: share(/--ink2: color-mix\(in srgb, var\(--pp-ink\) (\d+)%/) / 100,
+    ink3: share(/--ink3: color-mix\(in srgb, var\(--pp-ink\) (\d+)%/) / 100,
+    ink4: share(/--ink4: color-mix\(in srgb, var\(--pp-ink\) (\d+)%/) / 100,
+  };
+  const into = (mode) => {
+    const hex = SKY.into[mode].exec(css)[1];
+    return srgbOf(labOf(hex.length === 4 ? hex.replace(/\w/g, "$&$&") : hex));
+  };
+
+  /** Every ink and ground a row has in a look, once for each part of the sky that may lie behind it. */
+  function rows(system, mode, accent, contrast, colorblind) {
+    const v = themeVars(system, mode, accent, colorblind, contrast);
+    const rgb = (name) => srgbOf(labOf(v[name]));
+    const own = system === "sky" || system === "strip" ? "--pp-" : "--";
+    const inks = Object.fromEntries(
+      ["ink", "ink2", "ink3", "ink4", "accent-text"].map((role) => [role, rgb(own + role)]),
+    );
+    let papers = [rgb(`${own}bg`)];
+    let hover = rgb(`${own}surface`);
+    if (system === "sky") {
+      const ground = into(mode);
+      const solid = contrast === "high" ? 1 : SKY.solid;
+      papers = ["--sky0", "--sky1", "--sky2"].map((sky) =>
+        lay(lay(rgb("--pp-bg"), SKY.card, ground), solid, rgb(sky)),
+      );
+      hover = lay(inks.ink, SKY.hover[mode === "light" ? 0 : 1], ground);
+      if (contrast !== "high")
+        for (const role of ["ink2", "ink3", "ink4"]) inks[role] = lay(inks.ink, SKY[role], ground);
+    }
+    return papers.map((pane) => {
+      const open = lay(rgb(`${own}accent`), mode === "light" ? 0.12 : 0.16, pane);
+      if (system === "strip")
+        return {
+          inks,
+          pane,
+          hover,
+          open,
+          unread: lay(WHITE, shine, pane),
+          read: lay([0, 0, 0], shade, pane),
+        };
+      return mode === "dark"
+        ? { inks, pane, hover, open, unread: lay(inks.ink, lift, pane), read: pane }
+        : {
+            inks,
+            pane,
+            hover,
+            open,
+            unread: lay(WHITE, white, pane),
+            read: lay(inks.ink, stepBack, pane),
+          };
+    });
+  }
+
+  const between = (a, b) => contrastRatio(lumOfSrgb(a), lumOfSrgb(b));
+  for (const system of SYSTEMS)
+    for (const mode of MODES)
+      it(`${system}/${mode}`, () => {
+        for (const accent of ACCENTS[system])
+          for (const contrast of ["aa", "high"])
+            for (const colorblind of [false, true])
+              for (const row of rows(system, mode, accent, contrast, colorblind)) {
+                const at = `${accent}, ${contrast}`;
+                for (const ground of ["pane", "unread", "read", "open", "hover"])
+                  for (const role of ["ink", "ink2", "ink3", "accent-text"]) {
+                    // The open row draws its third ink as the second (`--ink3: var(--ink2)`).
+                    if (ground === "open" && role === "ink3" && system !== "strip") continue;
+                    expect
+                      .soft(between(row.inks[role], row[ground]), `${at}: ${role} on ${ground}`)
+                      .toBeGreaterThanOrEqual(4.5);
+                  }
+                expect
+                  .soft(between(row.inks.ink4, row.pane), `${at}: ink4 on the pane`)
+                  .toBeGreaterThanOrEqual(4.5);
+                // The words of an unread mail jump out, and those of a read one step back, also where the
+                // look's font has no bold.
+                const loud = between(row.inks.ink, row.unread);
+                expect.soft(loud, `${at}: an unread subject`).toBeGreaterThanOrEqual(7);
+                expect
+                  .soft(between(row.inks.ink, row.inks.ink2), `${at}: read words step back`)
+                  .toBeGreaterThanOrEqual(contrast === "high" ? 1 : 1.2);
+                expect
+                  .soft(between(row.unread, row.read), `${at}: the two grounds`)
+                  .toBeGreaterThanOrEqual(1.08);
+              }
+      });
+});

@@ -268,6 +268,11 @@ fn in_words(figure: Figure, value: f64) -> String {
         Figure::Weight => format!("weight {value:.1} kg"),
         Figure::Recovery => format!("Whoop recovery {value:.0}%"),
         Figure::Strain => format!("Whoop strain {value:.1} of 21"),
+        Figure::BreathingRate => format!("{value:.1} breaths a minute asleep"),
+        Figure::BloodOxygen => format!("blood oxygen {value:.0}% asleep"),
+        Figure::SkinTemperature => format!("skin temperature {value:.1} °C asleep"),
+        Figure::BodyFat => format!("body fat {value:.1}%"),
+        Figure::Vo2Max => format!("VO2 max {value:.1}"),
     }
 }
 

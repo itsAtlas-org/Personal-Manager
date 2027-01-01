@@ -5,16 +5,15 @@
 
 import { formatClock } from "../../../../src/kit/lib/format";
 import { say, sayCommas } from "../../../../src/kit/lib/words";
-import { useTheme } from "../../../../src/kit";
 import { clockOf } from "../health/days";
 import { along, napsIn, nightIn, STAGES, type Night } from "../health/figures";
-import { PLAIN, stageColour } from "../health/palette";
+import { colourOf, PLAIN } from "../health/palette";
 import { STAGE_NAMES, timeText } from "../health/words";
 import { Card, Table } from "./Card";
 import { Chart } from "./Chart";
 import { Value, type Looked } from "./Figures";
 
-const bedText = ({ bed }: Night): string | null =>
+export const bedText = ({ bed }: Night): string | null =>
   bed &&
   say("{from} to {to}", {
     from: formatClock(clockOf(bed.start, bed.offset)),
@@ -32,7 +31,6 @@ const stagesText = ({ stages, awake }: Night): string =>
   ]);
 
 export function Sleep({ look }: { look: Looked }) {
-  const { mode } = useTheme();
   const { answer, of, steps, months, as } = look;
   const places = along(steps, (step) => ({
     night: nightIn(answer, step),
@@ -46,7 +44,28 @@ export function Sleep({ look }: { look: Looked }) {
   const withNaps = naps > 0;
 
   return (
-    <Card title={say("Sleep")} help="health-sleep">
+    <Card
+      title={say("Sleep")}
+      help="health-sleep"
+      icon="night"
+      area="sleep"
+      beside={
+        as === "chart" && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink2">
+            {staged &&
+              STAGES.map((s) => (
+                <Key key={s} colour={colourOf(s)}>
+                  {STAGE_NAMES[s]}
+                </Key>
+              ))}
+            {nights.some((n) => !n.stages) && (
+              <Key colour={PLAIN}>{say("Asleep, stages not known")}</Key>
+            )}
+            <li className="text-ink3">{say("Hours")}</li>
+          </ul>
+        )
+      }
+    >
       {as === "table" ? (
         <Table
           name={say("Sleep")}
@@ -74,6 +93,7 @@ export function Sleep({ look }: { look: Looked }) {
         <Chart
           name={say("Sleep")}
           kind="bars"
+          area="sleep"
           lines={3}
           places={places.map(({ step, has: { night, naps } }) => ({
             step,
@@ -82,7 +102,7 @@ export function Sleep({ look }: { look: Looked }) {
               ? STAGES.map((s) => ({
                   key: s,
                   share: night.stages?.[s] ?? 0,
-                  colour: stageColour(s, mode),
+                  colour: colourOf(s),
                 }))
               : [{ key: "all", share: 1, colour: PLAIN }],
             says: night && (
@@ -106,20 +126,6 @@ export function Sleep({ look }: { look: Looked }) {
                 <p className="text-xs">{stagesText(average)}</p>
               </>
             )
-          }
-          legend={
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink2">
-              {staged &&
-                STAGES.map((s) => (
-                  <Key key={s} colour={stageColour(s, mode)}>
-                    {STAGE_NAMES[s]}
-                  </Key>
-                ))}
-              {nights.some((n) => !n.stages) && (
-                <Key colour={PLAIN}>{say("Asleep, stages not known")}</Key>
-              )}
-              <li className="ml-auto text-ink3">{say("Hours")}</li>
-            </ul>
           }
         />
       )}

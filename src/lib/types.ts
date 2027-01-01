@@ -2204,6 +2204,17 @@ export interface HealthFile extends Omit<HealthHeld, "read_at"> {
   unread: number;
 }
 
+/** An export file PM keeps (Rust `health::kept::KeptFile`). */
+export interface KeptHealthFile {
+  id: string;
+  name: string;
+  /** Bytes. */
+  size: number;
+  /** Unix seconds. */
+  kept_at: number;
+  kinds: HealthSource[];
+}
+
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
@@ -5902,6 +5913,29 @@ export type EffectiveRoute =
 /** Whether a role's cloud key can be read (llm_gateway.rs KeyPresence). `unreadable` is never "no
  *  key": the store couldn't be read, so it may well be there. */
 export type KeyPresence = "present" | "absent" | "unreadable";
+
+/** One thing PM can do less of while it saves power (power_saving.rs `Save`). */
+export type PowerSave = "files" | "checks" | "models" | "backups" | "motion" | "light";
+
+/** Power saving: what is chosen, and what is on now (power_saving.rs `View`). */
+export interface PowerSaving {
+  /** Who switched it on, or null while it is off. */
+  why: "you" | "battery" | null;
+  /** Whether it starts by itself on battery. */
+  auto: boolean;
+  /** At which charge, 100 being as soon as it is unplugged; `wait` is the seconds before that. */
+  level: number;
+  wait: number;
+  /** What is ticked, whether it is on or not. */
+  what: PowerSave[];
+  /** What PM does less of now. */
+  saving: PowerSave[];
+  /** Switched off for this time on battery. */
+  held: boolean;
+  source: PowerSourceName;
+  percent: number | null;
+  has_battery: boolean;
+}
 
 /** The On battery policy's stored values and live state (#432, local_ai.rs PowerView). Computed in
  *  Rust by the same functions routing uses, so the UI only words it and never re-derives the

@@ -46,6 +46,11 @@ fn plant(host: &TestHost) {
         ("2026-03-01", Figure::Weight, 70.4),
         ("2026-03-01", Figure::Recovery, 66.0),
         ("2026-03-01", Figure::Strain, 9.5),
+        ("2026-03-01", Figure::BreathingRate, 14.2),
+        ("2026-03-01", Figure::BloodOxygen, 96.0),
+        ("2026-03-01", Figure::SkinTemperature, 33.8),
+        ("2026-03-01", Figure::BodyFat, 21.5),
+        ("2026-03-01", Figure::Vo2Max, 44.3),
         ("2026-03-02", Figure::Steps, 4011.0),
         ("2024-05-01", Figure::Steps, 1.0),
     ];

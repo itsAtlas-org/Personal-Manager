@@ -3,7 +3,7 @@
 
 // Settings → Connectors → Health files: the exports somebody downloaded from Strava, Whoop, Google Fit or
 // Fitbit. Choosing files only reads them: PM says what is in them, and keeps it after a press. Nothing goes
-// over the network, and the files stay where they are. Strava's and Whoop's rules for apps leave no room for
+// over the network, and the files stay where they are. PM keeps one of its own only when that is ticked. Strava's and Whoop's rules for apps leave no room for
 // a link that keeps anything, so their own export is the way.
 
 import { open as pick } from "@tauri-apps/plugin-dialog";
@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   healthFiles,
   importHealthFiles,
+  keptHealthFiles,
   onHealthChanged,
   previewHealthFiles,
   removeHealthFiles,
@@ -18,9 +19,10 @@ import {
 import { healthParts, newInFile, sourceName } from "../lib/health";
 import { EXPORT_PAGES } from "../lib/providerPages";
 import { subscribeUntilCleanup } from "../lib/subscribe";
-import type { HealthFile, HealthHeld } from "../lib/types";
+import type { HealthFile, HealthHeld, KeptHealthFile } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { formatWhen } from "../lib/format";
+import { HealthKeptFiles } from "./HealthKeptFiles";
 import { useConnectorSummary } from "./connectorSummary";
 import { useOnBoard } from "./connectors/board";
 import { PartBar, ServiceParts, type AccountPart } from "./connectors/ServiceParts";
@@ -67,15 +69,24 @@ function WhereToGetThem() {
 export function HealthFiles() {
   const [held, setHeld] = useState<HealthHeld[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
-  const [look, setLook] = useState<{ paths: string[]; found: HealthFile[] } | null>(null);
-  const [kept, setKept] = useState<HealthFile[] | null>(null);
+  const [look, setLook] = useState<{
+    paths: string[];
+    /** A folder, which PM can read but not keep. */
+    folder: boolean;
+    found: HealthFile[];
+  } | null>(null);
+  const [files, setFiles] = useState<KeptHealthFile[]>([]);
+  const [keepFiles, setKeepFiles] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [removing, setRemoving] = useState<HealthHeld | null>(null);
   const { busy, error, run } = useBusyRun();
   const onBoard = useOnBoard();
 
   const refresh = useCallback(async () => {
     try {
-      setHeld((await healthFiles()) ?? []);
+      const [held, files] = await Promise.all([healthFiles(), keptHealthFiles()]);
+      setHeld(held ?? []);
+      setFiles(files ?? []);
       setReadError(null);
     } catch (e) {
       setReadError(String(e));
@@ -88,7 +99,7 @@ export function HealthFiles() {
 
   const choose = (folder: boolean) =>
     run("choose", async () => {
-      setKept(null);
+      setDone(null);
       const picked = folder
         ? await pick({ directory: true })
         : await pick({
@@ -98,18 +109,29 @@ export function HealthFiles() {
       const paths = picked === null ? [] : [picked].flat();
       if (paths.length === 0) return;
       setLook(null);
-      setLook({ paths, found: await previewHealthFiles(paths) });
+      // Off at first. Whoever keeps some already is asked no second time.
+      setKeepFiles(!folder && files.length > 0);
+      setLook({ paths, folder, found: await previewHealthFiles(paths) });
     });
-  const keep = (paths: string[]) =>
+  const add = (paths: string[]) =>
     run("keep", async () => {
-      setKept(await importHealthFiles(paths));
-      setLook(null);
-      await refresh();
+      try {
+        await importHealthFiles(paths, keepFiles);
+        setDone(
+          keepFiles
+            ? say("Added, and PM keeps the files too.")
+            : say("Added. Your files are still where they were."),
+        );
+        setLook(null);
+      } finally {
+        // The figures can be in when keeping the file failed.
+        await refresh();
+      }
     });
   const remove = (h: HealthHeld) =>
     run("remove", async () => {
       await removeHealthFiles(h.kind);
-      setKept(null);
+      setDone(null);
       await refresh();
     });
 
@@ -162,6 +184,8 @@ export function HealthFiles() {
         }));
 
   const nothingNew = look?.found.every((f) => f.taken.new + f.taken.changed + f.taken.days === 0);
+
+  const offersToKeep = look !== null && !look.folder;
 
   return (
     <div
@@ -223,14 +247,39 @@ export function HealthFiles() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-3 flex gap-2">
-                  {!nothingNew && (
-                    <Button
-                      size="sm"
+                {offersToKeep ? (
+                  <label className="mt-3 flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 accent-[var(--accent)]"
+                      checked={keepFiles}
                       disabled={busy !== null}
-                      onClick={() => void keep(look.paths)}
-                    >
-                      {busy === "keep" ? say("Adding…") : say("Add to PM")}
+                      onChange={(e) => setKeepFiles(e.target.checked)}
+                    />
+                    <span>
+                      <span className="block text-sm text-ink">
+                        {say("Keep the files in PM too")}
+                      </span>
+                      <span className="block text-xs text-ink3">
+                        {say(
+                          "Always encrypted, also in a vault that isn’t. Your backups grow by their size. Without it PM keeps only the figures it read.",
+                        )}
+                      </span>
+                    </span>
+                  </label>
+                ) : (
+                  <p className="mt-3 text-xs text-ink3">
+                    {say("PM can keep a file you downloaded, but not a whole folder.")}
+                  </p>
+                )}
+                <div className="mt-3 flex gap-2">
+                  {(!nothingNew || (offersToKeep && keepFiles)) && (
+                    <Button size="sm" disabled={busy !== null} onClick={() => void add(look.paths)}>
+                      {busy === "keep"
+                        ? say("Adding…")
+                        : nothingNew
+                          ? say("Keep the files")
+                          : say("Add to PM")}
                     </Button>
                   )}
                   <Button
@@ -244,9 +293,9 @@ export function HealthFiles() {
                 </div>
               </div>
             )}
-            {kept && (
+            {done !== null && (
               <p className="mt-2 text-xs text-ink2" role="status">
-                {say("Added. Your files are still where they were.")}
+                {done}
               </p>
             )}
             {(error ?? readError) && (
@@ -254,6 +303,20 @@ export function HealthFiles() {
                 {error ?? readError}
               </Callout>
             )}
+            <HealthKeptFiles
+              files={files}
+              busy={busy}
+              run={run}
+              onRead={(found) => {
+                setLook(null);
+                setDone(
+                  found.every((f) => f.taken.new + f.taken.changed + f.taken.days === 0)
+                    ? say("PM has all of it already.")
+                    : say("PM read the file again and added what it hadn’t."),
+                );
+              }}
+              onChanged={refresh}
+            />
           </>
         }
       />
@@ -270,11 +333,19 @@ export function HealthFiles() {
         }}
         onClose={() => setRemoving(null)}
       >
-        {removing &&
-          say(
-            "PM deletes everything it took from your {service} files. The files stay where they are, and you can add them again.",
-            { service: sourceName(removing.kind) },
-          )}
+        {removing && (
+          <>
+            {say(
+              "PM deletes everything it took from your {service} files. The files stay where they are, and you can add them again.",
+              { service: sourceName(removing.kind) },
+            )}
+            {files.some((f) => f.kinds.includes(removing.kind)) && (
+              <span className="mt-2 block">
+                {say("The files of it that PM keeps are deleted too.")}
+              </span>
+            )}
+          </>
+        )}
       </ConfirmDialog>
     </div>
   );

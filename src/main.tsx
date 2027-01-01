@@ -12,12 +12,14 @@ import { ContextMenuHost, ErrorBoundary, TitleBar } from "./components/ui";
 import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { DictationHost } from "./components/DictationHost";
+import { PowerSign } from "./components/PowerSign";
 import { RecordingSign } from "./components/meetings/RecordingSign";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
 import { recordWindowReady, showMainWindow } from "./lib/ipc";
 import { watchThisWindow } from "./lib/ownRecord";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
 import { keepTerminalsTable } from "./lib/calendarPrefs";
+import { watchPowerSaving } from "./lib/powerSaving";
 import { watchRegionFormat } from "./lib/regionFormat";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
@@ -53,6 +55,7 @@ const App = lazy(() => {
 watchVaultChange();
 watchThisWindow(windowKind === null ? "start" : `${windowKind}-window`);
 watchRegionFormat();
+watchPowerSaving();
 pointerFeedback(window);
 keepTerminalsTable();
 
@@ -91,6 +94,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 }
               >
                 <RecordingSign />
+                <PowerSign />
               </TitleBar>
               <UnderVaultChangeCover className="min-h-0 flex-1">
                 {/* INSIDE the providers (the fallback's Button reads useTheme, which throws without

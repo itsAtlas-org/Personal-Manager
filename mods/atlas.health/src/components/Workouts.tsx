@@ -33,14 +33,15 @@ function aboutText(w: WorkoutSession): string {
   ]);
 }
 
-export function Workouts({ look }: { look: Looked }) {
+/** `title` where the days aren't the page's own. */
+export function Workouts({ look, title = say("Workouts") }: { look: Looked; title?: string }) {
   const all = workoutsIn(look.answer, look.of);
   // Another week begins with the short list again.
   const [whole, setWhole] = useState<string | null>(null);
   if (all.length === 0) return null;
   const shown = whole === look.of.from ? all : all.slice(0, AT_FIRST);
   return (
-    <Card title={say("Workouts")} help="health-workouts">
+    <Card title={title} help="health-workouts" icon="weights" area="movement">
       <ul className="divide-y divide-rule">
         {shown.map((w) => {
           const name = activityName(w);

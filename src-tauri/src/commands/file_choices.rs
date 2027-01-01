@@ -7,6 +7,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::connector_sync::StartedBy;
 use crate::error::Result;
 use crate::kept_text::{self, Choices};
 use crate::{connector_schedule, file_reading, AppState};
@@ -59,9 +60,9 @@ pub async fn set_file_choices(app: AppHandle, choices: Choices) -> Result<()> {
     file_reading::try_all_again(&app.state::<AppState>());
     tauri::async_runtime::spawn(async move {
         if looks_for_scans {
-            connector_schedule::read_files(app, true).await;
+            connector_schedule::read_files(app, true, StartedBy::Person).await;
         } else {
-            file_reading::read_again(&app).await;
+            file_reading::read_again(&app, StartedBy::Person).await;
         }
     });
     Ok(())

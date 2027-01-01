@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The page: which days, then what was known of them in numbers, and a card each for movement, sleep, workouts and
-// what was measured. Only what there is something of.
+// The page: which days, then one day beside what is usual (DayView.tsx), or a week, month or year in numbers and a card
+// each for movement, sleep, workouts and what was measured. Only what there is something of.
 
 import { useSyncExternalStore } from "react";
-import { Button, SegmentedControl } from "../../../../src/kit";
+import { Button, SegmentedControl, useTheme } from "../../../../src/kit";
 import { formatDateOnly, formatNumber } from "../../../../src/kit/lib/format";
 import { useRegionLocale } from "../../../../src/kit/lib/region";
 import { say, sayList } from "../../../../src/kit/lib/words";
@@ -13,14 +13,18 @@ import { movedBy, stepsOf, titleOf } from "../health/days";
 import {
   BODY,
   figureIn,
+  figuresIn,
   hasAnything,
   minutesOf,
   MOVEMENT,
   nightIn,
   workoutsIn,
 } from "../health/figures";
+import { colourVars } from "../health/palette";
 import type { HealthStore } from "../health/store";
 import { figureName, figureText, sourceName, timeText } from "../health/words";
+import { BodyCard, type Measured } from "./Body";
+import { DayView } from "./DayView";
 import { Figures, type Looked } from "./Figures";
 import { Sleep } from "./Sleep";
 import { Tile } from "./Tile";
@@ -28,6 +32,7 @@ import { Workouts } from "./Workouts";
 
 export function HealthView({ store }: { store: HealthStore }) {
   useRegionLocale();
+  const { mode } = useTheme();
   const { settings, today, shown, answer, problem } = useSyncExternalStore(
     store.subscribe,
     store.get,
@@ -86,6 +91,24 @@ export function HealthView({ store }: { store: HealthStore }) {
     const value = figureIn(said, figure, when, today);
     return value === null ? null : figureText(figure, value);
   };
+  const measured = figuresIn(BODY, said, of).flatMap((key): Measured[] => {
+    const value = figureIn(said, key, of, today);
+    if (value === null) return [];
+    const text = (n: number) => figureText(key, n);
+    const earlier = figureIn(said, key, before, today);
+    return [
+      {
+        key,
+        name: figureName(key),
+        value,
+        text,
+        before: then(earlier === null ? null : text(earlier)) ?? say("Average of these days"),
+        measured: null,
+        usual: null,
+        place: null,
+      },
+    ];
+  });
   const sleep = (when: typeof of) => {
     const night = nightIn(said, when);
     return night && timeText(night.asleep);
@@ -102,12 +125,17 @@ export function HealthView({ store }: { store: HealthStore }) {
   const [trained, trainedBefore] = [workouts(of), workouts(before)];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col" aria-label={say("Health")}>
+    <main
+      className="flex min-h-0 flex-1 flex-col"
+      style={colourVars(mode)}
+      aria-label={say("Health")}
+    >
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-rule px-4 py-2">
         <SegmentedControl
           ariaLabel={say("How much at once")}
           value={span}
           options={[
+            { value: "day", label: say("Day") },
             { value: "week", label: say("Week") },
             { value: "month", label: say("Month") },
             { value: "year", label: say("Year") },
@@ -157,7 +185,15 @@ export function HealthView({ store }: { store: HealthStore }) {
         </p>
       )}
       <div className="pm-scrollbars min-h-0 flex-1 overflow-y-auto p-4">
-        {hasAnything(said, of) ? (
+        {hasAnything(said, of) && answer.span === "day" ? (
+          <DayView
+            look={look}
+            movement={movement}
+            onMovement={(movement) => store.change({ movement })}
+            body={body}
+            onBody={(body) => store.change({ body })}
+          />
+        ) : hasAnything(said, of) ? (
           <div className="mx-auto max-w-6xl space-y-4">
             <dl
               aria-label={say("In short")}
@@ -166,48 +202,64 @@ export function HealthView({ store }: { store: HealthStore }) {
             >
               <Tile
                 name={say("Steps a day")}
+                icon="steps"
+                area="movement"
                 value={average("steps", of)}
                 before={then(average("steps", before))}
               />
-              <Tile name={say("Sleep a night")} value={sleep(of)} before={then(sleep(before))} />
+              <Tile
+                name={say("Sleep a night")}
+                icon="night"
+                area="sleep"
+                value={sleep(of)}
+                before={then(sleep(before))}
+              />
               <Tile
                 name={say("Workouts")}
+                icon="weights"
+                area="movement"
                 value={trained && trained.n}
                 more={trained?.time}
                 before={then(trainedBefore?.n)}
               />
               <Tile
                 name={figureName("resting_heart_rate")}
+                icon="heart"
+                area="body"
                 value={average("resting_heart_rate", of)}
                 before={then(average("resting_heart_rate", before))}
               />
             </dl>
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-              <div className="grid min-w-0 gap-4">
-                <Figures
-                  title={say("Movement")}
-                  help="health-movement"
-                  kind="bars"
-                  from={MOVEMENT}
-                  chosen={movement}
-                  onChoose={(movement) => store.change({ movement })}
-                  look={look}
-                />
-                <Figures
-                  title={say("Body")}
-                  help="health-body"
-                  kind="line"
-                  from={BODY}
-                  chosen={body}
-                  onChoose={(body) => store.change({ body })}
-                  look={look}
-                />
-              </div>
-              <div className="grid min-w-0 gap-4">
-                <Sleep look={look} />
-                <Workouts look={look} />
-              </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Sleep look={look} />
+              <Figures
+                title={say("Movement")}
+                help="health-movement"
+                from={MOVEMENT}
+                chosen={movement}
+                onChoose={(movement) => store.change({ movement })}
+                look={look}
+                lines={3}
+              />
             </div>
+            {as === "table" ? (
+              <Figures
+                title={say("Body")}
+                help="health-body"
+                from={BODY}
+                chosen={body}
+                onChoose={(body) => store.change({ body })}
+                look={look}
+              />
+            ) : (
+              <BodyCard
+                all={measured}
+                chosen={body}
+                onChoose={(body) => store.change({ body })}
+                look={look}
+              />
+            )}
+            <Workouts look={look} />
           </div>
         ) : (
           <div className="max-w-prose space-y-3 text-sm text-ink2">

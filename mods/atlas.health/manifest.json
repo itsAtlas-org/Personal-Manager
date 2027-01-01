@@ -1,8 +1,8 @@
 {
   "id": "atlas.health",
   "name": "Health",
-  "description": "Your steps, sleep, workouts, heart rate and weight by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
-  "version": "1.0.1",
+  "description": "Your night and your day beside what is usual for you, and your steps, sleep, workouts and body figures by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
+  "version": "1.2.0",
   "apiVersion": {
     "min": "1.18",
     "target": "1.18"
@@ -18,7 +18,7 @@
   "permissions": [
     {
       "id": "storage",
-      "why": "Remembers whether you look at weeks, months or years, at charts or tables, and at which figures."
+      "why": "Remembers whether you look at days, weeks, months or years, at charts or tables, and at which figures."
     },
     {
       "id": "ui.tab",
@@ -40,9 +40,34 @@
         "body": "Averages of the days you look at, with the same of the week, month or year before under them. Steps of today don't count in an average, because the day isn't over.\nA figure comes from one source a day. PM never adds up two watches, and shows a run that Strava and your watch both have once.\nHealth stores none of your figures. It can't reach the internet, and no AI model reads this tab. Whether the assistant may answer about your health is in Settings, under Assistant. Where the figures come from is in Settings, under Connectors."
       },
       {
+        "id": "health-day",
+        "title": "The day",
+        "body": "Steps, active time, distance, energy and workouts of the day. The ring shows how much of a usual whole day there is so far: a full ring is a day like your others, and no target. A day that is over is put beside your usual range.\nIf PM knows nothing of today yet, the tab opens with the last day it knows something of.\nThe figures come from your sources: a watch hands them on late sometimes."
+      },
+      {
+        "id": "health-night",
+        "title": "The night",
+        "body": "How long you slept, and from when to when you were in bed, with your usual night as a band behind it. Under it is how much was deep, light and REM sleep where your watch tells them apart, each with a mark where your average is. A night counts for the morning it ended."
+      },
+      {
+        "id": "health-bed",
+        "title": "When you slept",
+        "body": "One bar for each night of the last two weeks, from going to bed at its top to getting up at its bottom. The times above it are your averages of the 30 days before. Point at a bar to read it, or use the arrow keys."
+      },
+      {
+        "id": "health-usual",
+        "title": "Beside your usual",
+        "body": "The figures of the day that lie outside your usual range. That range is where the middle 80 per cent of your own 30 days before lie, and it needs 7 days with that figure. Tables lists all of them.\nPM compares you with nobody else, and above or below isn't good or bad in itself: a late meal, a cold or a hard workout moves these figures.\nThis is no medical advice."
+      },
+      {
+        "id": "health-change",
+        "title": "What changed",
+        "body": "Your averages of the last 4 weeks beside the 12 weeks before them. A figure is named only when it moved by more than your days differ from each other anyway, and when PM knows enough days of both."
+      },
+      {
         "id": "health-movement",
         "title": "Movement",
-        "body": "Steps, active time, distance or energy, one bar for each day. Looking at a year, a bar is a month's average day. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
+        "body": "Steps, active time, distance or energy, one bar for each day. Looking at one day, the bars are the two weeks up to it, and the band is your usual range. Looking at a year, a bar is a month's average day. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
       },
       {
         "id": "health-sleep",
@@ -52,12 +77,12 @@
       {
         "id": "health-body",
         "title": "Body",
-        "body": "Resting heart rate, heart rate variability, weight, and Whoop's recovery and strain. Each dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots."
+        "body": "Resting heart rate, heart rate variability, weight, body fat, VO2 max, breathing rate, blood oxygen, skin temperature, and Whoop's recovery and strain, as far as your sources measure them. Press one to see it day by day. The band is your usual range, looking at one day.\nEach dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots. Weight, body fat and VO2 max aren't measured every day, so the last one stands with its day."
       },
       {
         "id": "health-workouts",
         "title": "Workouts",
-        "body": "Every workout of the days you look at, the newest first, with its time without pauses, distance, heart rate and energy as far as your sources say them. Under each one is where it came from. PM keeps no routes, so there is no map."
+        "body": "Every workout of the days you look at, or of the seven days up to the one you look at, the newest first, with its time without pauses, distance, heart rate and energy as far as your sources say them. Under each one is where it came from. PM keeps no routes, so there is no map."
       }
     ]
   },

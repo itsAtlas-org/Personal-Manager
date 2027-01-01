@@ -979,7 +979,7 @@ export function MailView({
       <div className="flex min-h-0 flex-1">
         <aside
           className={cn(
-            "pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border",
+            "pm-people-pane pm-mail-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border",
             PANE_LAYER,
           )}
         >
@@ -1001,7 +1001,7 @@ export function MailView({
         </aside>
         <section
           aria-label={searching ? say("Found mail") : say("Mail")}
-          className="pm-people-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
+          className="pm-people-pane pm-mail-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
           {/* One line, always there, so that nothing moves when it has something to say. */}
           <div className="flex min-h-9 items-center gap-2 border-b border-border px-3 py-1">
@@ -1161,7 +1161,7 @@ export function MailView({
           aria-label={say("Message")}
           aria-busy={coming}
           className={cn(
-            "pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto",
+            "pm-people-pane pm-mail-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto",
             PANE_LAYER,
           )}
         >

@@ -675,6 +675,9 @@ async fn reconcile_summaries(app: &AppHandle) {
     };
     let mut extended = 0usize;
     for conv in candidates {
+        if own_work_waits(app) {
+            break;
+        }
         match extend_summary(app, conv).await {
             Ok(Outcome::Extended { pairs }) => extended += pairs,
             Ok(Outcome::UpToDate) => {}
@@ -693,6 +696,9 @@ where
     F: FnOnce(AppHandle) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
+    if own_work_waits(app) {
+        return;
+    }
     let state = app.state::<AppState>();
     let Some(_guard) = crate::BusyGuard::acquire(&state.summary_busy) else {
         return; // another pass holds the single-flight
@@ -706,6 +712,21 @@ where
 /// embedder.) The rule lives in [`crate::llm_gateway::background_ready`], once for all three jobs.
 fn ready(app: &AppHandle) -> bool {
     crate::llm_gateway::background_ready(app)
+}
+
+/// Power saving is on, and the model is one on this computer. What is left is found by [`catch_up`].
+fn own_work_waits(app: &AppHandle) -> bool {
+    crate::llm_gateway::own_work_waits(app, crate::llm_gateway::Role::Background)
+}
+
+/// What waited while PM saved power, now that it is over.
+pub fn catch_up(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if ready(&app) {
+            run_guarded(&app, |app| async move { reconcile_summaries(&app).await }).await;
+        }
+    });
 }
 
 /// Eagerly extend the just-active conversation's summary after its reply lands (card C's primary trigger).

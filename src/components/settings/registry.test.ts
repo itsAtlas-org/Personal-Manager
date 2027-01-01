@@ -96,8 +96,11 @@ describe("Settings search", () => {
     expect(found("dictation", none)).toEqual([]);
     expect(found("dictation")).toEqual(["voice"]);
     // What is about a local model is only there while Local AI is on; the way to turn it on always is.
-    expect(found("battery", none)).toEqual([]);
-    expect(found("battery")).toEqual(["sec-localai-power"]);
+    const power = ["sec-power-saving", "sec-power-what", "sec-power-more"];
+    expect(found("battery", none)).toEqual(power);
+    expect(found("battery")).toEqual(
+      expect.arrayContaining([...power, "sec-power-models", "sec-localai-power"]),
+    );
     expect(found("ollama", none)).toEqual(["sec-ai-computer"]);
     expect(found("local ai", none)).toContain("sec-ai-computer");
   });

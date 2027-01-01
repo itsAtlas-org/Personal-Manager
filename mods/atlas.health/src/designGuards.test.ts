@@ -28,7 +28,7 @@ describe("the design system's rules", () => {
     expect(filesWith(/text-faint/)).toEqual([]);
   });
 
-  it("every colour is one of PM's tokens, but the stages of sleep (health/palette.ts says why)", () => {
+  it("every colour is one of PM's tokens, but the areas' and the stages of sleep's (health/palette.ts says why)", () => {
     expect(filesWith(/#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/i)).toEqual([
       "health/palette.ts",
     ]);

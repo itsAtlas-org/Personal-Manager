@@ -27,6 +27,11 @@ const FIGURES: Record<HealthFigure, string> = {
   weight: say("Weight"),
   recovery: say("Whoop recovery"),
   strain: say("Whoop strain"),
+  breathing_rate: say("Breathing rate"),
+  blood_oxygen: say("Blood oxygen"),
+  skin_temperature: say("Skin temperature"),
+  body_fat: say("Body fat"),
+  vo2_max: say("VO2 max"),
 };
 export const figureName = (figure: HealthFigure): string => FIGURES[figure];
 
@@ -55,6 +60,7 @@ export const distanceText = (metres: number): string =>
 export const inChart = (figure: HealthFigure, value: number): number => {
   if (figure === "distance") return value / (american() ? 1609.344 : 1000);
   if (figure === "weight") return american() ? value / 0.45359237 : value;
+  if (figure === "skin_temperature") return american() ? (value * 9) / 5 + 32 : value;
   return value;
 };
 
@@ -79,7 +85,18 @@ export function figureText(figure: HealthFigure, value: number): string {
     case "recovery":
       return say("{n}%", { n: rounded(value) });
     case "strain":
+    case "vo2_max":
       return rounded(value, 1);
+    case "breathing_rate":
+      return say("{n} a minute", { n: rounded(value, 1) });
+    case "blood_oxygen":
+      return say("{n}%", { n: rounded(value) });
+    case "body_fat":
+      return say("{n}%", { n: rounded(value, 1) });
+    case "skin_temperature":
+      return american()
+        ? say("{n} °F", { n: rounded(inChart(figure, value), 1) })
+        : say("{n} °C", { n: rounded(value, 1) });
   }
 }
 

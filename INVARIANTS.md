@@ -2765,8 +2765,13 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   Fitbit on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
   recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM
   has no live link to Strava or Whoop, because their rules for apps allow none that keeps what it reads.
+- **The file itself is kept only when that is ticked, and never as it is.** Off at first (`health/kept.rs`). A kept
+  file lies with the copies of cloud files and is sealed as they are, in every vault, with a key that is in the store
+  and nowhere else (I-53). It is whole, so it can hold routes and notes that PM's tables don't: nothing reads it but
+  `health/files/`, when the person asks for it again. Every backup has it, since it may be the last one there is
+  (`strip::Keeps`), no export does, and it goes when the person deletes it or that service's data.
 - **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
-  symptom or a note, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
+  symptom or a note in the tables, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
   of them read-only (`google::health_scopes`), and a test names them.
 - **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
   `dailyRollUp`, a question that needs a body. It signs in under a key of its own

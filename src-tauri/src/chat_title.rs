@@ -249,6 +249,9 @@ async fn reconcile_titles(app: &AppHandle) {
     };
     let mut titled = 0usize;
     for conv in candidates {
+        if own_work_waits(app) {
+            break;
+        }
         match generate_title(app, conv).await {
             Ok(true) => titled += 1,
             Ok(false) => {}
@@ -267,6 +270,9 @@ where
     F: FnOnce(AppHandle) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
+    if own_work_waits(app) {
+        return;
+    }
     let state = app.state::<AppState>();
     let Some(_guard) = crate::BusyGuard::acquire(&state.title_busy) else {
         return; // another pass holds the single-flight
@@ -280,6 +286,21 @@ where
 /// [`crate::llm_gateway::background_ready`].
 fn ready(app: &AppHandle) -> bool {
     crate::llm_gateway::background_ready(app)
+}
+
+/// Power saving is on, and the model is one on this computer. What is left is found by [`catch_up`].
+fn own_work_waits(app: &AppHandle) -> bool {
+    crate::llm_gateway::own_work_waits(app, crate::llm_gateway::Role::Background)
+}
+
+/// What waited while PM saved power, now that it is over.
+pub fn catch_up(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if ready(&app) {
+            run_guarded(&app, |app| async move { reconcile_titles(&app).await }).await;
+        }
+    });
 }
 
 /// Eagerly title the just-active conversation after its reply lands (the primary trigger). Fire-and-forget

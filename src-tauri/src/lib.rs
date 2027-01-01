@@ -233,6 +233,7 @@ mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
 // the machine's power source in `power_source`. The watcher that joins them lives in `local_ai`.
 mod power;
+mod power_saving;
 mod power_source;
 mod preferences;
 mod project_activity;
@@ -985,6 +986,8 @@ pub struct AppState {
     /// dead-host circuit breaker, and the per-endpoint context-window cache. In-memory — a restart
     /// re-probes, since the loaded model / window can change across relaunches.
     pub local_ai: local_slot::LocalRuntime,
+    /// Power saving: when it is on, and what it saves on.
+    pub saver: power_saving::Saver,
     /// Calendar editing (#884): open editors, writes on their way to Google, saves the next sync
     /// mustn't undo, and the single-flight lock calendar syncs take. In memory; see
     /// `commands::calendar_edit`.
@@ -1289,6 +1292,7 @@ impl AppState {
             lookups: commands::Lookups::default(),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
+            saver: power_saving::Saver::default(),
             calendar_edit: commands::CalendarEditState::default(),
             travel_location: location::cadence::Runtime::default(),
         }
@@ -1712,12 +1716,25 @@ impl AppState {
 
     /// Hand the open store's On battery threshold to the latch (#432). The DB guard is dropped
     /// before the latch's leaf lock is taken, so the two are never held together.
-    fn learn_power_threshold(&self) {
+    pub(crate) fn learn_power_threshold(&self) {
         let learned = self.conn().ok().and_then(|conn| power::stored_level(&conn));
         if let Some((t, wait)) = learned {
             self.local_ai.power_apply_wait(wait);
             self.local_ai
                 .power_apply_threshold(t, std::time::Instant::now());
+        }
+        self.learn_power_saving();
+    }
+
+    /// The open store's choices for power saving. What follows from them is the watcher's, which
+    /// `power_apply_wait` above has woken, or the caller's ([`power_saving::settle`]).
+    pub(crate) fn learn_power_saving(&self) {
+        let choices = self
+            .conn()
+            .ok()
+            .and_then(|conn| power_saving::Choices::read(&conn).ok());
+        if let Some(choices) = choices {
+            self.saver.learn(choices, std::time::Instant::now());
         }
     }
 
@@ -2640,11 +2657,11 @@ fn start(context: tauri::Context) {
             // also runs synchronously on every briefing refresh; gated on unlocked + idle + not
             // mid-sync, and a no-op until there are milestones/events in the near window.
             flags::spawn_flag_detection_scheduler(handle.clone());
-            // Both local loops park while Local AI is switched off (D7), which for a cloud-only
-            // user is always: they wake only when the switch goes on.
+            // Parks while Local AI is switched off (D7), which for a cloud-only user is always: it
+            // wakes only when the switch goes on.
             local_ai::spawn_release_scheduler(handle.clone());
             // The On battery watcher (#432): reads the machine's power source every thirty seconds
-            // and feeds the latch routing reads. Its own loop, so a release waiting on the slot's
+            // and feeds the latch routing reads, and power saving's. Its own loop, so a release waiting on the slot's
             // lane can never stall it.
             local_ai::spawn_power_watcher(handle.clone());
             // Voice input is gone, so clear away what an older PM left for it: the speech engine in
@@ -2851,6 +2868,9 @@ fn start(context: tauri::Context) {
             local_ai::get_local_release_policy,
             local_ai::set_local_release_policy,
             local_ai::set_local_power_policy,
+            power_saving::power_saving,
+            power_saving::set_power_saving,
+            power_saving::save_power_now,
             local_ai::keep_local_on_battery,
             local_ai::answer_battery_move,
             local_ai::set_local_model_rescan_cadence,
@@ -3174,6 +3194,10 @@ fn start(context: tauri::Context) {
             commands::import_health_files,
             commands::health_files,
             commands::remove_health_files,
+            commands::kept_health_files,
+            commands::read_kept_health_file,
+            commands::save_kept_health_file,
+            commands::delete_kept_health_file,
             commands::link_outlook_mail,
             commands::unlink_outlook_mail,
             commands::find_mail_server,

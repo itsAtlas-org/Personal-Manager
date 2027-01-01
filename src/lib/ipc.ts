@@ -59,6 +59,7 @@ import type {
   HealthFile,
   HealthHeld,
   HealthSource,
+  KeptHealthFile,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -262,6 +263,8 @@ import type {
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
+  PowerSave,
+  PowerSaving,
   PowerScope,
   PullProgress,
   PullSnapshot,
@@ -2362,13 +2365,29 @@ export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_he
 export const previewHealthFiles = (paths: string[]) =>
   invoke<HealthFile[]>("preview_health_files", { paths });
 
-/** Keep what those files hold. The same again changes nothing. */
-export const importHealthFiles = (paths: string[]) =>
-  invoke<HealthFile[]>("import_health_files", { paths });
+/** Keep what those files hold. The same again changes nothing. With `keepFiles` PM keeps the files too,
+ *  encrypted. */
+export const importHealthFiles = (paths: string[], keepFiles: boolean) =>
+  invoke<HealthFile[]>("import_health_files", { paths, keepFiles });
+
+/** The export files PM keeps, the newest first. */
+export const keptHealthFiles = () => invoke<KeptHealthFile[]>("kept_health_files");
+
+/** Read a kept one once more, for what a newer PM finds in it. */
+export const readKeptHealthFile = (id: string) =>
+  invoke<HealthFile[]>("read_kept_health_file", { id });
+
+/** Save a kept one as the ordinary file `path`. */
+export const saveKeptHealthFile = (id: string, path: string) =>
+  invoke<void>("save_kept_health_file", { id, path });
+
+/** Delete a kept one. What was read from it stays. */
+export const deleteKeptHealthFile = (id: string) => invoke<void>("delete_kept_health_file", { id });
 
 /** What PM has from such files. */
 export const healthFiles = () => invoke<HealthHeld[]>("health_files");
 
+/** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
   invoke<void>("remove_health_files", { kind });
 
@@ -4222,6 +4241,31 @@ export const setLocalPowerPolicy = (p: {
     roles: p.roles ?? null,
     consent: p.consent ?? null,
   });
+
+/** Power saving: what is chosen and what is on (Settings › Power). */
+export const powerSaving = () => invoke<PowerSaving>("power_saving");
+
+/** Choose when power saving starts by itself and what it saves on. What is left out stays. "How soon" is
+ *  the On battery rule's too: a change here is one there. */
+export const setPowerSaving = (p: {
+  auto?: boolean;
+  level?: number;
+  wait?: number;
+  what?: PowerSave[];
+}) =>
+  invoke<void>("set_power_saving", {
+    auto: p.auto ?? null,
+    level: p.level ?? null,
+    wait: p.wait ?? null,
+    what: p.what ?? null,
+  });
+
+/** Switch it on, until it is switched off, or off, until the plug was in once. */
+export const savePowerNow = (on: boolean) => invoke<void>("save_power_now", { on });
+
+/** Power saving began, ended or was set otherwise: read it again. */
+export const onPowerSaving = (handler: () => void): Promise<UnlistenFn> =>
+  listen("power://saving", () => handler());
 
 /** "Keep using local until I quit PM" (#432). Memory only — deliberately not a `set_*` command, so
  *  the Settings "Saved ✓" tick never claims something was saved that a restart forgets. */

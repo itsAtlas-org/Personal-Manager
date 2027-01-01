@@ -26,6 +26,10 @@ export const LOOKING_CHECK_EVERY_MS = 10_000;
  *  Google (`check_icloud_calendars`). */
 export const ICLOUD_CHECK_EVERY_MS = 120_000;
 
+/** How many times as long the waits are while power is being saved, as for everything else PM looks at
+ *  (power_saving.rs `SELDOMER`). Coming back to PM's window still checks at once. */
+export const SAVING_TIMES = 4;
+
 /** The wait before the next check: `every` ({@link CHECK_EVERY_MS} unless said), give or take a
  *  quarter. `random` is in [0, 1); passed in so the spread can be tested. */
 export function nextCheckDelay(

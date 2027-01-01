@@ -72,6 +72,15 @@ export interface ThemeStore {
   vars?: () => Readonly<Record<string, string>> | null;
 }
 
+/** What is left out for now, whatever the person chose: PM saves power. It changes what is drawn and
+ *  nothing that is saved, and the setters and values of the context stay the person's own. */
+export interface Rest {
+  /** Nothing moves. */
+  still: boolean;
+  /** No light under the pointer, no mark of a click, nothing seen through blurred glass. */
+  unlit: boolean;
+}
+
 export interface ThemeState {
   system: System;
   /** The resolved Mode that tokens/components render (never `system`/`auto`). */
@@ -312,7 +321,17 @@ function defaultAccentFor(system: System): string {
 
 const ThemeContext = createContext<ThemeState | null>(null);
 
-export function ThemeProvider({ store, children }: { store: ThemeStore; children: ReactNode }) {
+export function ThemeProvider({
+  store,
+  rest,
+  children,
+}: {
+  store: ThemeStore;
+  rest?: Rest;
+  children: ReactNode;
+}) {
+  const still = rest?.still ?? false;
+  const unlit = rest?.unlit ?? false;
   const initialSystem = lookOf(read(KEY.system));
 
   const [system, setSystemState] = useState<System>(initialSystem);
@@ -593,9 +612,9 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   useEffect(() => {
     applyTheme(document.documentElement, system, mode, accent, depth, {
       fontScale: FONT_SCALE_VALUES[fontScale],
-      motion,
-      ripples,
-      glow,
+      motion: still ? "off" : motion,
+      ripples: ripples && !unlit,
+      glow: glow && !unlit,
       font,
       corners,
       dots,
@@ -603,6 +622,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
       density,
       colorblind,
       contrast,
+      clearGlass: !unlit,
     });
     // PM's own values, where the store has them, over the ones the axes derived.
     const own = store.vars?.();
@@ -679,6 +699,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     hydrated,
     store,
     pushed,
+    still,
+    unlit,
   ]);
 
   const value: ThemeState = {
