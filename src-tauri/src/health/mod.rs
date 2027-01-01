@@ -9,16 +9,19 @@
 //! - [`together`]: the same walk from a watch, a phone and Strava, shown once. Pure.
 //! - [`google`]: Google Health's client and its pass, only through Google's API. It reads.
 //! - [`files`]: the exports somebody downloaded from Strava, Whoop and Google, read on this computer.
+//! - [`moods`]: what somebody logged about how they felt, from the export of their app for it.
 //! - [`kept`]: those files themselves, when the person wants PM to keep them.
 //! - [`reading`]: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-51). It writes nothing to any service. It keeps no route and no
-//! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Figures of two
+//! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Only a mood has a
+//! note, the person's own, and nothing hands moods on. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
 pub mod files;
 pub mod google;
 pub mod kept;
+pub mod moods;
 pub mod reading;
 pub mod store;
 pub mod together;
@@ -466,6 +469,7 @@ mod tests {
             "http",
             "store::take",
             "store::forget",
+            "moods::",
             "SELECT",
         ] {
             assert!(!read(CALL).contains(word), "the call for mods has {word}");
@@ -476,6 +480,7 @@ mod tests {
             "http",
             "store::take",
             "store::forget",
+            "moods",
             "SELECT",
         ] {
             assert!(
@@ -493,6 +498,8 @@ mod tests {
                 "health_days",
                 "health_records",
                 "health_sources",
+                "mood_entries",
+                "mood_names",
             ] {
                 assert!(!text.contains(word), "{} has {word}", file.display());
             }

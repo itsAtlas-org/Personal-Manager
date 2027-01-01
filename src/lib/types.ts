@@ -2168,7 +2168,8 @@ export type ProjectProposalEvent =
 // --- health ---
 
 /** Where health data came from (Rust `health::store::SourceKind`). */
-export type HealthSource = "google" | "health_connect" | "whoop" | "strava" | "google_export";
+export type HealthSource =
+  "google" | "health_connect" | "whoop" | "strava" | "google_export" | "daylio";
 
 /** How much PM has of one source (Rust `health::store::Held`). */
 export interface HealthHeld {
@@ -2179,6 +2180,8 @@ export interface HealthHeld {
   workouts: number;
   /** Days with a figure. */
   days: number;
+  /** Entries of a mood. */
+  moods: number;
   /** The first and last day there is anything of, YYYY-MM-DD. */
   first: string | null;
   last: string | null;
@@ -2199,10 +2202,21 @@ export interface HealthAccount {
   held: HealthHeld | null;
 }
 
+/** A mood in a file, for the question which of five steps it is (Rust `health::moods::Named`). */
+export interface MoodName {
+  name: string;
+  entries: number;
+  /** 1 the lowest to 5 the best; null when nobody knows yet. */
+  step: number | null;
+  /** The person said so. */
+  said: boolean;
+}
+
 /** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
 export interface HealthFile extends Omit<HealthHeld, "read_at"> {
   /** What PM hasn't got of it, or what it has just taken. */
   taken: { new: number; changed: number; gone: number; days: number; left_out: number };
+  mood_names: MoodName[];
   /** Rows PM couldn't read. */
   unread: number;
 }

@@ -2749,14 +2749,15 @@ their words survive.
 
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**
 
-PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:
+PM keeps steps, sleep, workouts, a few body figures and the moods of an app that logs them
+(`src-tauri/src/health/`), wherever they came from, and:
 
 - **One way in.** Every source hands `store::take` a `Batch`: Google Health, an export file, the phone's Health
   Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
   changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
-  tables.
-- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit and
-  Fitbit on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
+  tables. Moods have two tables and a way in of their own, `moods::take_in`, which keeps the same promises.
+- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit,
+  Fitbit and Daylio on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
   recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM
   has no live link to Strava or Whoop, because their rules for apps allow none that keeps what it reads.
 - **The file itself is kept only when that is ticked, and never as it is.** Off at first (`health/kept.rs`). A kept
@@ -2765,8 +2766,13 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   `health/files/`, when the person asks for it again. Every backup has it, since it may be the last one there is
   (`strip::Keeps`), no export does, and it goes when the person deletes it or that service's data.
 - **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
-  symptom or a note in the tables, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
+  symptom or a note in the tables for figures, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
   of them read-only (`google::health_scopes`), and a test names them.
+- **Moods stay where they are.** An entry of `health/moods.rs` has the person's own word for the mood, the step from
+  1 to 5 they said it is, their activities and their note, and when PM first had it beside when it was felt. Nothing
+  hands them on: no model, no mod, no other device. They are never documents, so no search and no chat finds one, and
+  a yes to the health figures is no yes to them. They are in every backup and in the export. PM gives no score for how
+  steady somebody's mood is, uses no medical words for it and scolds nobody.
 - **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
   `dailyRollUp`, a question that needs a body. It signs in under a key of its own
   (`google_oauth_token_health::<address>`), never as a part of "Link everything at once", and the page says what

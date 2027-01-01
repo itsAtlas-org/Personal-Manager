@@ -2361,14 +2361,17 @@ export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health
 /** Read one account's Google Health now, or every one's. Answers when it is read. */
 export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
 
-/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+/** What export files from Strava, Whoop, Google Fit, Fitbit or Daylio hold, by service. Keeps nothing. */
 export const previewHealthFiles = (paths: string[]) =>
   invoke<HealthFile[]>("preview_health_files", { paths });
 
 /** Keep what those files hold. The same again changes nothing. With `keepFiles` PM keeps the files too,
- *  encrypted. */
-export const importHealthFiles = (paths: string[], keepFiles: boolean) =>
-  invoke<HealthFile[]>("import_health_files", { paths, keepFiles });
+ *  encrypted. `moods` says which step each mood is, for those the person answered. */
+export const importHealthFiles = (
+  paths: string[],
+  keepFiles: boolean,
+  moods: { name: string; step: number }[],
+) => invoke<HealthFile[]>("import_health_files", { paths, keepFiles, moods });
 
 /** The export files PM keeps, the newest first. */
 export const keptHealthFiles = () => invoke<KeptHealthFile[]>("kept_health_files");

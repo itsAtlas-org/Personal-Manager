@@ -71,6 +71,8 @@ pub(super) async fn read<H: Host>(
                 };
                 all().map_err(|_| ModError::internal("the health figures couldn't be read"))?
             };
+            // Moods are in no answer: no mod gets to see them yet.
+            let held: Vec<_> = held.into_iter().filter(|h| !h.kind.is_moods()).collect();
             // An account's address is nobody's business here: the kind of source is enough.
             let mut sources: Vec<_> = held
                 .iter()

@@ -31,6 +31,7 @@ const held: HealthHeld = {
   sleeps: 300,
   workouts: 90,
   days: 310,
+  moods: 0,
   first: "2025-01-02",
   last: "2025-12-29",
 };
@@ -39,6 +40,8 @@ const file = (over: Partial<HealthFile> = {}): HealthFile => ({
   sleeps: 0,
   workouts: 812,
   days: 0,
+  moods: 0,
+  mood_names: [],
   first: "2019-03-02",
   last: "2026-06-01",
   taken: { new: 812, changed: 0, gone: 0, days: 0, left_out: 1 },
@@ -87,7 +90,7 @@ describe("health files in Settings", () => {
     expect(text()).toContain("PM couldn’t read 3 lines of it.");
     expect(ipc.importHealthFiles).not.toHaveBeenCalled();
     await press("Add to PM");
-    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/export_1.zip"], false);
+    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/export_1.zip"], false, []);
     expect(text()).toContain("Added. Your files are still where they were.");
     expect(screen.queryByRole("button", { name: "Add to PM" })).toBeNull();
   });
@@ -112,9 +115,9 @@ describe("health files in Settings", () => {
     await press("Choose files…");
     expect(ipc.previewHealthFiles).not.toHaveBeenCalled();
     pick.mockResolvedValue(["/home/mia/holiday.zip"]);
-    ipc.previewHealthFiles.mockRejectedValue("PM found no steps, sleep or workouts in there.");
+    ipc.previewHealthFiles.mockRejectedValue("PM found no steps, sleep, workouts or moods in there.");
     await press("Choose files…");
-    expect(text()).toContain("PM found no steps, sleep or workouts in there.");
+    expect(text()).toContain("PM found no steps, sleep, workouts or moods in there.");
   });
 
   it("removes one service's data after a yes", async () => {
@@ -137,7 +140,7 @@ describe("the files themselves", () => {
     expect(tick()).toHaveProperty("checked", false);
     fireEvent.click(tick());
     await press("Add to PM");
-    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/export_1.zip"], true);
+    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/export_1.zip"], true, []);
     expect(text()).toContain("Added, and PM keeps the files too.");
   });
 
@@ -148,7 +151,7 @@ describe("the files themselves", () => {
     await press("Choose files…");
     expect(tick()).toHaveProperty("checked", true);
     await press("Keep the files");
-    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/export_2.zip"], true);
+    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/export_2.zip"], true, []);
     await press("Choose files…");
     fireEvent.click(tick());
     expect(screen.queryByRole("button", { name: "Keep the files" })).toBeNull();
@@ -193,5 +196,63 @@ describe("the files themselves", () => {
     await press("Add to PM");
     expect(text()).toContain("PM couldn't keep the files themselves.");
     expect(screen.getByRole("button", { name: "Remove what came from Strava" })).toBeTruthy();
+  });
+});
+
+describe("moods from Daylio", () => {
+  const moods = (said: boolean): HealthFile["mood_names"] => [
+    { name: "fizzy", entries: 3, step: said ? 5 : null, said },
+    { name: "good", entries: 40, step: 4, said },
+  ];
+  const daylio = (over: Partial<HealthFile> = {}) =>
+    file({
+      kind: "daylio",
+      workouts: 0,
+      moods: 43,
+      taken: { ...NOTHING, new: 43 },
+      unread: 0,
+      mood_names: moods(false),
+      ...over,
+    });
+  const choose = async (found: HealthFile) => {
+    ipc.previewHealthFiles.mockResolvedValue([found]);
+    await show();
+    pick.mockResolvedValue(["/home/mia/daylio.csv"]);
+    await press("Choose files…");
+  };
+  const select = (name: RegExp) => screen.getByRole("combobox", { name }) as HTMLSelectElement;
+  const add = () => screen.getByRole("button", { name: "Add to PM" }) as HTMLButtonElement;
+
+  it("waits until each mood is a step, and fills in the ones it knows", async () => {
+    await choose(daylio());
+    expect(text()).toContain("43 moods, from 02-03-2019 to 01-06-2026");
+    expect(text()).toContain("New to PM: 43 moods.");
+    expect(select(/^good/).value).toBe("4");
+    expect(select(/^fizzy/).value).toBe("");
+    expect(add().disabled).toBe(true);
+    fireEvent.change(select(/^fizzy/), { target: { value: "5" } });
+    await press("Add to PM");
+    expect(ipc.importHealthFiles).toHaveBeenCalledWith(["/home/mia/daylio.csv"], false, [
+      { name: "fizzy", step: 5 },
+      { name: "good", step: 4 },
+    ]);
+  });
+
+  it("asks once, and can be put right later", async () => {
+    await choose(daylio({ mood_names: moods(true), taken: NOTHING }));
+    expect(text()).toContain("PM remembers which step each mood is.");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add to PM" })).toBeNull();
+    await press("Change");
+    fireEvent.change(select(/^fizzy/), { target: { value: "3" } });
+    expect(add().disabled).toBe(false);
+  });
+
+  it("says what was changed and deleted in Daylio", async () => {
+    const taken = { ...NOTHING, new: 1, changed: 2, gone: 1 };
+    await choose(daylio({ mood_names: moods(true), taken }));
+    expect(text()).toContain(
+      "New to PM: 1 mood. 2 were changed since. 1 isn’t in Daylio any more, so PM takes it out too.",
+    );
   });
 });
