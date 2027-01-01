@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::{
     ai, booking_calls, calendar_calls, doc_storage, document_calls, documents, embeddings,
-    focus_calls, layer_calls, limits, link_calls, map_calls, milestone_calls, net_fetch,
-    note_calls, overlay_calls, pick_calls, picture_calls, place_calls, project_calls,
+    focus_calls, health_calls, layer_calls, limits, link_calls, map_calls, milestone_calls,
+    net_fetch, note_calls, overlay_calls, pick_calls, picture_calls, place_calls, project_calls,
     relation_calls, search_calls, storage, surface, sync_calls, task_calls, voice_calls,
     Authorised, Host, ModError, PageAction, Reply,
 };
@@ -91,6 +91,8 @@ pub enum Method {
     UiOpenContact,
     // A picture a mod drew, kept as a file, API 1.15.
     UiSavePicture,
+    // How the person walked, slept and trained, API 1.18.
+    HealthRead,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -98,7 +100,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 58] = [
+    pub const ALL: [Method; 59] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -157,6 +159,7 @@ impl Method {
         Self::PeopleRelations,
         Self::UiOpenContact,
         Self::UiSavePicture,
+        Self::HealthRead,
     ];
 
     pub fn name(self) -> &'static str {
@@ -219,6 +222,7 @@ impl Method {
             Self::PeopleRelations => "people.relations",
             Self::UiOpenContact => "ui.openContact",
             Self::UiSavePicture => "ui.savePicture",
+            Self::HealthRead => "health.read",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -306,6 +310,7 @@ pub(super) async fn run<H: Host>(
         Method::PeopleRelations => relation_calls::relations(host, auth, args).await,
         Method::UiOpenContact => place_calls::open_person(args),
         Method::UiSavePicture => picture_calls::save(args),
+        Method::HealthRead => health_calls::read(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

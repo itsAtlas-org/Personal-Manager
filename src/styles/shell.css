@@ -88,6 +88,10 @@
 [data-mod-icon="atlas.finances"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2 5h12v8.500H2zM2 5l8.500-3v3M14 7.750h-3.250a1.500 1.500 0 0 0 0 3H14'/%3E%3C/svg%3E");
 }
+.pm-side [data-nav-id="mod:atlas.health"],
+[data-mod-icon="atlas.health"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 13.500C4.500 11 2 8.750 2 6a3 3 0 0 1 6-1.250A3 3 0 0 1 14 6c0 2.750-2.500 5-6 7.500zM4.500 8h2l1-2 1.500 3.500L10 8h1.500'/%3E%3C/svg%3E");
+}
 .pm-side [data-nav-id="mod:atlas.map"],
 [data-mod-icon="atlas.map"] {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M5.500 5.250l5 .750M5.250 6.250l2 4.250M11.250 7.500l-2.250 3.250'/%3E%3Ccircle cx='4' cy='4.500' r='1.750'/%3E%3Ccircle cx='12' cy='6' r='1.750'/%3E%3Ccircle cx='8' cy='12' r='1.750'/%3E%3C/svg%3E");

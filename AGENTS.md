@@ -383,8 +383,8 @@ release remain the open post-v1 work.
     `pictures.save` keeps a picture a mod drew where the person says, in the system's own window (`api/picture_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save` and `voice.words` are
-    first party's alone, and what may stand beside `people.places` and `people.relations` (permissions and contributions) is
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save` and `voice.words` are
+    first party's alone, and what may stand beside `people.places`, `people.relations` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_people`).
@@ -403,7 +403,8 @@ release remain the open post-v1 work.
     lists of `lists.rs` (GeoNames, only the ones the person ticked). "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
     The other read is `people.relations`, for the map of who knows whom (`mods/atlas.people-map/`):
-    `api/relation_calls.rs` over `people/relations_for_mods.rs`.
+    `api/relation_calls.rs` over `people/relations_for_mods.rs`. `health.read` is `api/health_calls.rs`, the one
+    way from `src-tauri/src/health/` to a page, for the Health mod (`mods/atlas.health/`, INVARIANTS.md I-51).
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).
@@ -578,7 +579,8 @@ that needs you have grounds of their own (`--pp-*`, `--mn-*`, `--hc-*`, through 
 `pm-hot`), so text on them stays readable. Times, dates and counts are `font-num`; `font-mono` is only for
 code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
-system can't express) and People Map's label colours for the same reason (`mods/atlas.people-map/src/people/palette.ts`), the calendar's per-calendar
+system can't express) and People Map's label colours for the same reason (`mods/atlas.people-map/src/people/palette.ts`), Health's three
+stages of sleep (`mods/atlas.health/src/health/palette.ts`, checked for people who see colours differently), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
 and the text colour each carries (`src/theme/eventPalette.ts`), the white paper a file is shown on in the
 reader (`src/styles/doc-view.css`; its own colours were chosen for that), and the fixed modal scrim tint.

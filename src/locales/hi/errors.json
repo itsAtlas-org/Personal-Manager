@@ -1862,7 +1862,7 @@
   "the file is too big for its file system": "फ़ाइल उसके फ़ाइल सिस्टम के लिए बहुत बड़ी है",
   "the file isn't what PM installed": "फ़ाइल वह नहीं है जो PM ने इंस्टॉल की",
   "the folder doesn't contain a PM vault any more": "फ़ोल्डर में अब PM का वॉल्ट नहीं है",
-  "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept": "हो सकता है इंस्टॉल किए मॉड ने वह रखा हो जो आपकी पता पुस्तिका लोगों के बारे में बताती है, और यह संस्करण उसे आगे दे सकता है: पहले इंस्टॉल किए मॉड को अनइंस्टॉल करें, जिससे उसका रखा हुआ मिट जाता है",
+  "the installed mod may have kept what PM told it about people or your health, and this version could pass that on: uninstall the installed one first, which deletes what it kept": "हो सकता है कि इंस्टॉल किए मॉड ने वह रख लिया हो जो PM ने उसे लोगों या आपकी सेहत के बारे में बताया, और यह संस्करण उसे आगे भेज सकता है: पहले इंस्टॉल किया मॉड हटाएँ, इससे उसका रखा हुआ सब मिट जाता है",
   "the installed mods changed while it was installing": "इसके इंस्टॉल होते समय इंस्टॉल किए मॉड बदल गए",
   "the key of the restored vault is missing": "वापस लाए गए वॉल्ट की कुंजी नहीं है",
   "the local endpoint answered, but not in a shape PM recognises": "लोकल सर्वर ने जवाब दिया, लेकिन ऐसे रूप में नहीं जिसे PM पहचाने",

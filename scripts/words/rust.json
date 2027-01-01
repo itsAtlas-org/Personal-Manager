@@ -123,6 +123,7 @@
       "A square of the map is three whole numbers: z, and an x and a y inside the world.",
       "Name an area by its bounds, or a country by its two capital letters, or neither."
     ],
+    "mods/api/health_calls.rs": ["Name a first day and the day after the last, 800 at most."],
     "mods/api/milestone_calls.rs": [
       "A milestone's status is not_started, in_progress, almost_done or done."
     ],
@@ -537,7 +538,7 @@
       "it has the installed version's number but isn't the installed file",
       "it needs mod API {0}.{1}, newer than this PM's {2}.{3}: update PM to install it",
       "it was built for a mod API this PM no longer serves: it needs an update",
-      "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
+      "the installed mod may have kept what PM told it about people or your health, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
       "the installed mods changed while it was installing",
       "the mod it would update is no longer installed",
       "this update asks for more and waits for you",

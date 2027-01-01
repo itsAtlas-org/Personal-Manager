@@ -65,8 +65,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
-/// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations` and
-/// 1.15's `pictures.save` (first party's too).
+/// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
+/// 1.15's `pictures.save` and 1.18's `health.read` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -96,6 +96,7 @@ pub const PERMISSIONS: &[&str] = &[
     "documents.pick",
     "people.relations",
     "pictures.save",
+    "health.read",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -111,7 +112,7 @@ pub fn is_permission_id(s: &str) -> bool {
 }
 
 /// The permissions only a first-party manifest may declare, so no other package or folder that asks for
-/// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next three, its test
+/// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next four, its test
 /// and `scripts/check-mods.mjs` hold them equal, and `tests/mod-permission-rules.json` is read by both
 /// sides' tests.
 pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
@@ -125,6 +126,7 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "documents.pick",
     "people.relations",
     "pictures.save",
+    "health.read",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -133,6 +135,9 @@ pub const PEOPLE_PLACES: &str = "people.places";
 /// Who knows whom in the address book (#1406): names, labels and the relations between them. The same
 /// holds: no way to pass it on.
 pub const PEOPLE_RELATIONS: &str = "people.relations";
+
+/// How the person walked, slept and trained (A24, INVARIANTS.md I-51). The same holds: no way to pass it on.
+pub const HEALTH_READ: &str = "health.read";
 
 /// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
 pub const MAP_SHARE: &str = "map.share";
@@ -149,13 +154,19 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "m
 /// other permission, so no one mod knows both where people live and who they are to each other.
 pub const BESIDE_PEOPLE_RELATIONS: &[&str] = &["storage", "ui.tab"];
 
-/// The permissions that say something about the people in the address book, each with its list.
+/// The same for [`HEALTH_READ`]. No list names it, so no one mod knows both somebody's health and the people around
+/// them.
+pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab"];
+
+/// The permissions that say something about people, those in the address book or the person's own body, each with
+/// its list.
 pub const ABOUT_PEOPLE: &[(&str, &[&str])] = &[
     (PEOPLE_PLACES, BESIDE_PEOPLE_PLACES),
     (PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS),
+    (HEALTH_READ, BESIDE_HEALTH_READ),
 ];
 
-/// The contributions a manifest that asks for either may have, by the same rule: a tab and help pages, whose words are
+/// The contributions a manifest that asks for one of them may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
 /// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
@@ -3426,7 +3437,7 @@ pub(crate) mod tests {
 
     /// The shared table (`tests/mod-permission-rules.json`, also read by `scripts/pack-mod.test.mjs` and
     /// `scripts/check-mods.test.mjs`): who may ask for first party's permissions, and what may stand
-    /// beside `people.places` and `people.relations`. The verifiers can't drift apart without one of the three failing.
+    /// beside `people.places`, `people.relations` and `health.read`. The verifiers can't drift apart without one of the three failing.
     #[test]
     fn first_party_permissions_follow_the_shared_table() {
         let table: Value =
@@ -3444,6 +3455,7 @@ pub(crate) mod tests {
             list(&table["besidePeopleRelations"]),
             BESIDE_PEOPLE_RELATIONS
         );
+        assert_eq!(list(&table["besideHealthRead"]), BESIDE_HEALTH_READ);
         assert_eq!(
             list(&table["contributionsBesidePeople"]),
             CONTRIBUTIONS_BESIDE_PEOPLE
@@ -3512,7 +3524,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `people.places`, then `people.relations`, beside every other permission PM has, one at a time: the
+    /// `people.places`, `people.relations`, then `health.read`, beside every other permission PM has, one at a time: the
     /// few that may stay, and a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
     /// (`parse_manifest` turns an unknown id away before it): what may stand there is a list, so a
     /// permission added later is shut out until someone adds it on purpose.
@@ -3522,7 +3534,7 @@ pub(crate) mod tests {
             serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
-        for (about, few) in [(PEOPLE_PLACES, 4), (PEOPLE_RELATIONS, 2)] {
+        for (about, few) in [(PEOPLE_PLACES, 4), (PEOPLE_RELATIONS, 2), (HEALTH_READ, 2)] {
             let mut stay = Vec::new();
             for p in PERMISSIONS.iter().copied().filter(|p| *p != about) {
                 match ways_in("first", &[p, about], &[]).remove(0) {
