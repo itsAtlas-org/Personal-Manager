@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.412.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The Calendar shows changes made in Google within about ten seconds while you look at it.",
+    ],
+  },
+  {
     version: "3.411.0-alpha",
     date: "2027-01-01",
     highlights: [
