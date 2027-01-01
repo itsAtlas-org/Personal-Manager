@@ -123,6 +123,11 @@ function tapText(words) {
   sh(`input tap ${(x + x2) / 2} ${(y + y2) / 2}`);
   return true;
 }
+/** A computer's voice speaks into the phone's microphone. */
+function say(words, who) {
+  execFileSync("espeak-ng", ["-v", who, "-s", "150", "-w", "say.wav", words]);
+  execFileSync("paplay", ["-s", "unix:/tmp/talk", "-d", "talk", "say.wav"], { timeout: 30_000 });
+}
 const button = (text) =>
   `[...document.querySelectorAll("button")].find((b) => b.offsetParent && b.textContent.trim() === ${JSON.stringify(text)})`;
 const swipe = async (x, y, x2, y2, ms) => {
@@ -775,6 +780,140 @@ const PARTS = {
     await tap(`document.querySelector('[data-tg="lock"]')`);
     await wait(900);
     sh("locksettings clear --old 1234");
+  },
+
+  /**
+   * PM learns a voice from six sentences and knows it again behind its lock. A computer's voice speaks into the phone's
+   * microphone (start.sh), and an app stands in for Android's recognition (ear/Ear.java).
+   */
+  async voice() {
+    adb("root");
+    await wait(3000);
+    adb("wait-for-device");
+    const ears = "string/config_defaultOnDeviceSpeechRecognitionService";
+    const put = [
+      sh(
+        `cmd overlay fabricate --target android --name ear android:${ears} string org.itsatlas.ear/.Ear 2>&1`,
+      ),
+      sh("cmd overlay enable --user 0 com.android.shell:ear 2>&1"),
+      sh("cmd overlay list android | grep ear"),
+      sh(`cmd overlay lookup android android:${ears} 2>&1`),
+    ];
+    await wait(2000);
+    await anew();
+    const status = await phone("status");
+    const hears = status.includes('"speech":true');
+    check("the phone has a recogniser", hears, `${status} ${put.join(" ").trim()}`);
+
+    await press("Security", 800);
+    await press("Voice", 1500);
+    await press("!voiceget", 1000);
+    const from = Date.now();
+    while (!(await page("window.pm.S.voice?.ownVoice.whole")) && Date.now() - from < 120_000)
+      await wait(1000);
+    picture("only-my-voice");
+    const has = () =>
+      page(
+        `(({ ownVoice: { here, whole }, knowsVoice, onlyMe, trouble }) => JSON.stringify({ here, whole, knowsVoice, onlyMe, trouble }))(window.pm.S.voice)`,
+      );
+    const came = await has();
+    check(
+      "the model that knows voices is there",
+      came.includes('"whole":true'),
+      `${Date.now() - from} ms ${came}`,
+    );
+
+    /** Read the six sentences, the last one in the voice `last`. What PM says of it. */
+    const lesson = async (last) => {
+      await press("!lesson", 1500);
+      await press("!readon", 2500);
+      const went = [];
+      for (let n = 0; n < 6; n++) {
+        const now = await page("window.pm.S.lesson?.now");
+        const words = await page(`document.querySelector("#base").innerText`);
+        const line = words.split("\n").find((l) => /^[A-Z].{60,}\.$/.test(l.trim())) ?? "nothing";
+        say(line, n === 5 ? last : "en-gb");
+        if (n === 1 && last !== "en-gb") picture("a-sentence");
+        await press("!readon", 500);
+        for (let k = 0; k < 40; k++) {
+          const at = await page("window.pm.S.lesson?.now");
+          if (at !== "working" && at !== "opening") break;
+          await wait(500);
+        }
+        const x = await page(
+          "window.pm.S.lesson && { at: window.pm.S.lesson.at, note: window.pm.S.lesson.note }",
+        );
+        went.push(`${now} ${line.slice(0, 12)} ${JSON.stringify(x)}`);
+        // PM wants one again: it does so after a press.
+        if (x?.note) break;
+      }
+      const toast = await page(`document.querySelector("#toast").innerText`);
+      await press("Voice", 1200);
+      return [await has(), `${toast} | ${went.join(", ")}`];
+    };
+    const [two, both] = await lesson("en-us+Annie");
+    check("two voices aren't one person", two.includes('"knowsVoice":false'), both);
+    const [one, six] = await lesson("en-gb");
+    check("six sentences are a voice", one.includes('"knowsVoice":true'), `${six} ${one}`);
+    picture("knows-the-voice");
+    if (!hears) return;
+
+    // Behind the lock: PM saves whatever is said, and says what it makes of it once it's open.
+    sh("locksettings set-pin 1234");
+    await press("Security", 800);
+    await tap(`document.querySelector('[data-tg="lock"]')`);
+    const note = async (who, more) => {
+      await anew();
+      await wait(1500);
+      sh("input keyevent 4");
+      await wait(1500);
+      await press("Speak:board", 2500);
+      say(
+        "If the weather holds, I would rather walk home along the river than wait for the bus.",
+        who,
+      );
+      await more?.();
+      const words = await page(`document.querySelector("#sp-w")?.innerText`);
+      if (more) picture("speaking-to-two");
+      await press("!spoken:yes", 5000);
+      const waits = await page(
+        `JSON.stringify(window.pm.S.notes.filter((n) => n.wait).map((n) => [n.txt, n.whose ?? ""]))`,
+      );
+      // PM asks by itself who spoke.
+      if (!more) picture(`who-was-it-${who}`);
+      sh("input text 1234");
+      sh("input keyevent 66");
+      await wait(4000);
+      const after = await page(
+        `JSON.stringify(window.pm.S.notes.filter((n) => n.wait || n.voice).map((n) => [n.txt, n.wait ?? 0, n.voice ?? 0, n.whose ?? ""]))`,
+      );
+      return `${words} | ${waits} | ${await S("scr")} | ${after}`;
+    };
+    const mine = await note("en-gb");
+    check("a note in the voice PM knows is a card", /seconds\.?",0,1,""/.test(mine), mine);
+    const other = await note("en-us+Annie");
+    check("one in another voice waits", /seconds\.?",1,0,"other"/.test(other), other);
+    // The recogniser goes away in the middle, and the next one hears the rest.
+    const torn = await note("en-gb", async () => {
+      sh("am force-stop org.itsatlas.ear");
+      say(
+        "The old harbour wakes up slowly, with gulls above the boats and coffee on the quay.",
+        "en-gb",
+      );
+      await wait(1500);
+    });
+    check("a recogniser that goes away loses nothing", /so far \d.*heard [4-9]/is.test(torn), torn);
+    await press("Sort", 1000);
+    picture("sort");
+    await press("Security", 800);
+    await tap(`document.querySelector('[data-tg="lock"]')`);
+    await wait(900);
+    sh("locksettings clear --old 1234");
+
+    await press("Voice", 800);
+    await press("!voiceforget", 1500);
+    const gone = await has();
+    check("and it can be forgotten", gone.includes('"knowsVoice":false'), gone);
   },
 
   /** Old mail is copied with PM out of sight, and a newer PM over this one keeps everything. */

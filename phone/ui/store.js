@@ -113,6 +113,10 @@ export const S = {
     log: null,
   },
   help: { txt: "", busy: 0, said: "" },
+  /** "Only my voice": how it stands, the sentence that is read now (voice.js), and words that may be another's. */
+  voice: null,
+  lesson: null,
+  left: null,
   /** The mailbox of an account, or nothing when it has no mail. */
   mailOf: (k) => ACC[k].mail,
   fresh: 1,
@@ -214,8 +218,26 @@ async function tellNote(n) {
   let card = differ(said, n.said);
   if (!n.said) card = { ...card, kind: n.k === "folder" ? "folder" : "note" };
   if (!card && mine === n.mine) return;
-  await call("phone_card", { id: n.id, card, own: mine === n.mine ? null : JSON.parse(mine) });
+  // The recording its words are from, for the engine to judge the voice in it. Once.
+  const { take } = n;
+  delete n.take;
+  await call("phone_card", {
+    id: n.id,
+    card,
+    own: mine === n.mine ? null : JSON.parse(mine),
+    ...(take ? { take } : {}),
+  });
   Object.assign(n, { said, mine });
+}
+/**
+ * The person has unlocked PM. What PM knows to be in their voice waits no longer, and nor does `spoke`, the note
+ * right before that, unless it was clearly another voice.
+ */
+export async function proven(spoke = null) {
+  if (!S.notes.some((n) => n.wait)) return;
+  await tell(() => call("phone_voice_mine", { spoke }));
+  await loadBoard();
+  app.draw();
 }
 export const noteById = (id) => S.notes.find((n) => n.id === id);
 export const dropNote = (n) => {

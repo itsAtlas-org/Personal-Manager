@@ -12,6 +12,8 @@ pub mod board;
 pub mod health;
 pub mod kept;
 pub mod keyring;
+#[cfg_attr(not(mobile), allow(dead_code))]
+pub mod voice;
 pub mod watch;
 
 #[cfg(mobile)]
@@ -22,6 +24,8 @@ pub mod ask;
 pub mod copying;
 #[cfg(mobile)]
 pub mod files;
+#[cfg(mobile)]
+pub mod hardware;
 #[cfg(mobile)]
 pub mod links;
 #[cfg(mobile)]

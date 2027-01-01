@@ -85,8 +85,11 @@ jobs:
           exit 1
       - name: Start a phone
         id: phone
-        timeout-minutes: 10
-        run: bash phone/try/start.sh
+        timeout-minutes: 12
+        run: |
+          # A computer's voice, and a microphone that hears it.
+          sudo apt-get install -y pulseaudio pulseaudio-utils espeak-ng > /dev/null
+          bash phone/try/start.sh
       # In parts, because GitHub keeps ten notes of each.
       - name: The engine, the page and setup
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
@@ -137,6 +140,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs safety
+      - name: Only my voice
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node phone/try/go.mjs voice
       - name: Health Connect
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

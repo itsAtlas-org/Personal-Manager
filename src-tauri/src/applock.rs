@@ -215,6 +215,10 @@ mod platform;
 #[path = "applock/macos.rs"]
 mod platform;
 
+#[cfg(mobile)]
+#[path = "phone/applock.rs"]
+mod platform;
+
 pub use platform::{available, verify};
 #[cfg(target_os = "linux")]
 pub use platform::{methods, set_up, why_not};

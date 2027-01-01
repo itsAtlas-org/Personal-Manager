@@ -929,6 +929,135 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.notes[0].wait), undefined);
   });
 
+  /** Speak `words` into what is on the screen, and keep them. */
+  const speak = async (p, words) => {
+    await p.waitForFunction(() => window.voice && window.pm.S.scr === "Speak");
+    await p.evaluate((w) => window.voice("piece", w), words);
+    await p.press("!spoken:yes");
+  };
+
+  it("knows the person’s voice in a note spoken into the locked phone", async (t) => {
+    const made = { putaway: 2, whose: "mine" };
+    const p = await open(t, { ui: { on: { lock: 1 } }, made });
+    await p.waitForTimeout(600);
+    await p.tap("text=Speak a note without unlocking");
+    await speak(p, "Call Ann");
+    await p.waitForTimeout(800);
+    // Whoever holds the phone isn't told what PM makes of the voice.
+    assert.equal(await p.S(() => window.pm.S.notes[0].wait), 1);
+    assert.match(await p.innerText("#toast"), /waits until you unlock PM/);
+    assert.equal((await p.asked("phone_card")).at(-1).take, 1);
+    await p.tap('[aria-label="Unlock with your fingerprint or face"]');
+    await p.waitForFunction(() => window.pm.S.notes[0].voice && !window.pm.S.notes[0].wait);
+    await p.press("Sort");
+    assert.match(await p.innerText("#base"), /in your voice/);
+    await p.tap("text=Not me");
+    assert.equal(await p.S(() => window.pm.S.notes.length), 0);
+    await p.tap("text=Undo");
+    const id = await p.S(() => window.pm.S.notes[0].id);
+    await p.press(`!sort:${id}:keep`);
+    assert.equal(await p.S(() => window.pm.S.notes[0].voice), undefined);
+  });
+
+  it("says why a note waits that isn’t in the person’s voice", async (t) => {
+    const made = { putaway: 1, whose: "other" };
+    const p = await open(t, { ui: { on: { lock: 1 } }, made });
+    await p.waitForTimeout(600);
+    await p.tap("text=Speak a note without unlocking");
+    await speak(p, "Pay the stranger");
+    // The person unlocks PM right after somebody else spoke.
+    await p.waitForFunction(() => !window.pm.S.locked);
+    await p.waitForSelector("text=This doesn’t sound like you, so it still waits");
+    assert.equal(await p.S(() => window.pm.S.notes[0].wait), 1);
+    await p.press("Sort");
+    assert.match(await p.innerText("#base"), /This doesn’t sound like you/);
+    await p.press(`Note:${await p.S(() => window.pm.S.notes[0].id)}`);
+    assert.match(await p.innerText("#base"), /This doesn’t sound like you\. It stays/);
+    await p.tap("text=It’s mine");
+    await p.waitForFunction(() => window.kept && ![...window.board.values()][0].own.wait);
+  });
+
+  it("asks in the open PM about words in another voice", async (t) => {
+    const p = await open(t, { made: { whose: "other" } });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await p.press("Speak:board");
+    await speak(p, "Pay the stranger");
+    await p.waitForSelector("text=so the note waits");
+    assert.equal(await p.S(() => window.pm.S.notes[0].wait), 1);
+    await p.tap("text=That was me");
+    await p.waitForFunction(() => !window.pm.S.notes[0].wait);
+
+    // Words for anything else go nowhere before somebody has said that they are theirs.
+    await p.press("Write");
+    await p.press("Speak:write");
+    await speak(p, "Send it to me");
+    await p.waitForFunction(() => window.pm.S.sheet?.[0] === "Left");
+    assert.equal(await p.S(() => window.pm.S.scr), "Write");
+    assert.equal(await p.S(() => window.pm.S.draft.text), "");
+    await p.press("back");
+    assert.equal(await p.S(() => window.pm.S.draft.text + window.pm.S.sheet), "null");
+    await p.press("Speak:write");
+    await speak(p, "See you on Friday");
+    await p.tap("#over >> text=That was me");
+    assert.match(await p.S(() => window.pm.S.draft.text), /See you on Friday/);
+    assert.equal(await p.S(() => window.pm.S.sheet), null);
+  });
+
+  it("learns the person’s voice from six sentences", async (t) => {
+    const reads = ["next", "short"];
+    const p = await open(t, { ui: { on: { lock: 1 } }, made: { reads } });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await p.press("Security");
+    await p.tap("text=Only my voice");
+    await p.tap("text=Download, 27 MB");
+    await p.waitForSelector("text=Downloading, 9 of 27 MB");
+    await p.tap("text=Read six sentences aloud");
+    await p.waitForSelector("text=Sentence 1 of 6");
+    await p.tap("text=Start reading");
+    await p.tap("text=Next sentence");
+    await p.waitForSelector("text=Sentence 2 of 6");
+    await p.tap("text=Next sentence");
+    await p.waitForSelector("text=PM heard too little of that");
+    await p.tap("text=Read it again");
+    for (const n of [3, 4, 5, 6]) {
+      await p.tap("text=Next sentence");
+      await p.waitForSelector(`text=Sentence ${n} of 6`);
+    }
+    await p.tap("text=Done");
+    await p.waitForSelector("text=PM knows your voice now");
+    assert.ok(await p.isChecked('[aria-label="Only my voice"]'));
+    await p.tap("text=Forget my voice");
+    await p.tap("text=Forget it");
+    await p.waitForFunction(() => !window.pm.S.voice.knowsVoice);
+    assert.equal(await p.locator('[aria-label="Only my voice"]').count(), 0);
+
+    // Nothing of a lesson outlives it.
+    await p.press("!lesson");
+    await p.tap("text=Start reading");
+    await p.waitForSelector("text=Next sentence");
+    await p.press("!lock");
+    assert.equal(await p.S(() => window.pm.S.lesson), null);
+    assert.equal((await p.asked("end_learning_voice")).length, 1);
+    assert.equal(await p.S(() => window.pm.S.locked?.scr), "Voice");
+  });
+
+  it("closes its own microphone when it goes out of sight", async (t) => {
+    const p = await open(t, { made: { whose: "mine" } });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await p.press("Speak:board");
+    await p.waitForFunction(() => window.voice && window.pm.S.speak.take);
+    await p.evaluate(() => window.voice("piece", "Call Ann"));
+    const quiet = async () => (await p.asked("phone")).filter((a) => a.ask === "quiet").length;
+    await away(p, true);
+    await p.waitForTimeout(100);
+    assert.equal(await quiet(), 1);
+    await away(p, false);
+    await p.waitForSelector("text=PM stopped listening when you left it");
+    assert.match(await p.locator("#sp-w").innerText(), /Call Ann/);
+    await p.press("!spoken:yes");
+    await p.waitForFunction(() => window.pm.S.notes.some((n) => /Call Ann/.test(n.txt)));
+  });
+
   it("locks what lies under a note that is being spoken", async (t) => {
     const p = await open(t, { ui: { on: { lock: 1 } } });
     await p.waitForFunction(() => window.pm.S.scr === "Focus");
@@ -949,8 +1078,7 @@ describe("the page", { concurrency: 4 }, () => {
     await p.press("!spoken:yes");
     // PM asks at once who that was. Whoever proves it has nothing more to press.
     await p.waitForFunction(() => window.pm.S.scr === "Read");
-    assert.equal(await p.S(() => window.pm.S.notes.length), 1);
-    assert.equal(await p.S(() => window.pm.S.notes[0].wait), undefined);
+    await p.waitForFunction(() => window.pm.S.notes.length === 1 && !window.pm.S.notes[0].wait);
     assert.equal(await p.S(() => window.pm.S.arg), "1");
   });
 
@@ -1857,6 +1985,8 @@ describe("the page", { concurrency: 4 }, () => {
             ],
             c: "amber",
           },
+          { id: "c3", k: "text", txt: "Call Ann", fresh: 1, mic: 1, voice: 1 },
+          { id: "d4", k: "text", txt: "Pay the stranger", fresh: 1, mic: 1, wait: 1 },
         ];
         const one = {
           link: "aa",
@@ -1870,6 +2000,7 @@ describe("the page", { concurrency: 4 }, () => {
           camera: "no",
           rules: [RULE],
           ai: AI,
+          whose: "mine",
         };
         const p = await open(t, { ui: { mode }, size, notes, made, calm: true });
         const wrong = await p.evaluate(async (all) => {
@@ -1879,6 +2010,7 @@ describe("the page", { concurrency: 4 }, () => {
           const { status } = window.android;
           window.android.status = () => ({ ...status(), code: "password" });
           S.phone.code = "password";
+          S.left = { s: { to: "a1" }, said: "See you on Friday", odd: "other" };
           const args = {
             Read: "1",
             Code: "pattern",

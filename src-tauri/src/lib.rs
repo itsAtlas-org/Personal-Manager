@@ -2551,6 +2551,7 @@ fn start(context: tauri::Context) {
             });
 
             app.manage(AppState::new(None, None, sidecar, None, None));
+            #[cfg(not(mobile))]
             autolock::spawn(handle);
             app.state::<AppState>().set_vault_notice(vault_notice);
 
@@ -3718,6 +3719,16 @@ fn start(context: tauri::Context) {
             phone::health::phone_health_read,
             #[cfg(mobile)]
             phone::health::phone_health_forget,
+            #[cfg(mobile)]
+            phone::voice::phone_voice_get,
+            #[cfg(mobile)]
+            phone::voice::phone_voice_learn,
+            #[cfg(mobile)]
+            phone::voice::phone_voice_read,
+            #[cfg(mobile)]
+            phone::voice::phone_voice_other,
+            #[cfg(mobile)]
+            phone::voice::phone_voice_mine,
             #[cfg(mobile)]
             commands::phone_mail,
             #[cfg(mobile)]

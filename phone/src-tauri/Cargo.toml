@@ -28,6 +28,7 @@ tauri-plugin-dialog = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+zeroize = "1"
 
 [profile.release]
 # The whole engine in one piece takes more memory to build than a machine at GitHub has.

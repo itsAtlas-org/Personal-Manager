@@ -8,7 +8,13 @@ let ear = Ear::open(model)?;                          // the .onnx file, checked
 let (print, seconds) = ear.voice(&recording)?;        // one for each sentence that is read aloud
 let profile = Profile::of(prints)?;                   // None: they weren't all read by one person
 profile.is_somebody_else(&print, seconds)             // None: too short to tell
+profile.is_surely(&print, seconds)                    // and every one of these has to pass as well:
+ear.stretches(&recording).map(|s| profile.goes_on_in(&s?))
 ```
+
+There are two questions. "Is it clearly somebody else?" is for leaving out what a radio says, and leaves the
+person alone when it isn't sure. "Is it surely the person?" is for sparing them a question, and says no when it
+isn't sure.
 
 ## How
 
@@ -40,8 +46,23 @@ a phone run the same code. Five seconds of speech take about a tenth of a second
   | 10 s | up to 1 in 100 | 1 in 1,000 |
 
   A loud street makes the first number several times larger.
+
+  `is_surely` is set so that a stranger passes less than once in 1,000 times. The person passes about 99 times in
+  100 where it is quiet, and less often where it isn't.
 - **A short word says nothing.** Under two seconds there is no answer.
-- **Two voices in one recording** give something in between.
+- **Two voices in one recording** give something in between, so a short sentence by somebody else can hide behind
+  a long one by the person. That is what `stretches` is for: every two seconds, one second apart, have to be a
+  little like them. Measured with 74 recordings of 44 people, each ten seconds long, and then with the end of it
+  spoken by somebody else:
+
+  | The stranger speaks for | Quiet | Small microphone | Street |
+  | --- | --- | --- | --- |
+  | 3 s | 100 in 100 are noticed | 99 | 99 |
+  | 2 s | 95 | 93 | 99 |
+  | 1.5 s | 66 | 65 | 86 |
+  | nobody else speaks | 0 in 100 are stopped | 0 | 5 |
+
+  So a word or two can still be added.
 
 A print can't be played back, but a voice can be imitated from it. So it is wiped from the memory when it is
 dropped, never printed, and whoever keeps a `Profile` keeps it encrypted.

@@ -34,6 +34,31 @@ object Native {
 
   @JvmStatic external fun stop()
 
+  /** More of the sound of a recording (src-tauri/src/phone/voice.rs): `size` bytes of it, 16 bits a sample. */
+  @JvmStatic external fun heard(take: Int, piece: ByteArray, size: Int)
+
+  /** The microphone is closed. With `whole` the sound is judged, without it is thrown away. */
+  @JvmStatic external fun recorded(take: Int, whole: Boolean)
+
+  // What Rust asks, by these names (`through` in android.rs). Nothing comes back when Android says no.
+
+  @JvmStatic fun lockVoice(what: ByteArray) = quietly { Keys.lockVoice(what) }
+
+  @JvmStatic fun openVoice(sealed: ByteArray) = quietly { Keys.openVoice(sealed) }
+
+  @JvmStatic
+  fun forgetVoice(none: ByteArray) = quietly {
+    Keys.forgetVoice()
+    none
+  }
+
+  private fun quietly(what: () -> ByteArray): ByteArray? =
+    try {
+      what()
+    } catch (_: Exception) {
+      null
+    }
+
   /** The phone has another network, or another address in it (src-tauri/src/phone/links.rs). */
   @JvmStatic external fun network()
 }

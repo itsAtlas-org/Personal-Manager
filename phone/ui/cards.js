@@ -27,10 +27,12 @@ export function says(n) {
   if (n.k === "text" || n.k === "list") all.text = toText(n);
   return all;
 }
+/** `wait`: somebody spoke it, and it isn't known to be the person's yet. `voice`: PM knew their voice in it. */
+const OWN = ["fresh", "mic", "rem", "pos", "wait", "voice"];
 /** What only this phone knows of it. */
 export function own(n) {
   const mine = {};
-  for (const k of ["fresh", "mic", "rem", "pos", "wait"]) if (n[k]) mine[k] = n[k];
+  for (const k of OWN) if (n[k]) mine[k] = n[k];
   if (n.then) Object.assign(mine, { was: n.at, then: n.then });
   return mine;
 }
@@ -41,7 +43,7 @@ export function differ(now, before = {}) {
 }
 
 /** A card of the engine as a note of this page. */
-export function noteOf({ id, in: held, card, at, own: mine }) {
+export function noteOf({ id, in: held, card, at, own: mine, whose }) {
   const n = { id, k: KIND[card.kind] ?? "other", c: NAMED[card.color] ?? "none" };
   if (card.title) n.h = card.title;
   if (held) n.in = held;
@@ -61,6 +63,8 @@ export function noteOf({ id, in: held, card, at, own: mine }) {
   if (card.rect) n.spot = card.rect.y * 1000 + card.rect.x;
   const { was, then, ...rest } = mine ?? {};
   Object.assign(n, rest);
+  // What the engine makes of the voice in it. The page is told, and says it to nobody.
+  if (whose) n.whose = whose;
   n.at = Date.parse(at) || 0;
   // A note from before there was a board on this phone: it became a card long after it was written.
   if (then && then === at) Object.assign(n, { at: was, then });
@@ -80,8 +84,7 @@ export function take(n, card) {
   if ("title" in here) fresh.h = n.h;
   if ("color" in here) fresh.c = n.c;
   if ("in" in here) fresh.in = n.in;
-  if (JSON.stringify(own(n)) !== n.mine)
-    for (const k of ["fresh", "mic", "rem", "pos", "wait"]) fresh[k] = n[k];
+  if (JSON.stringify(own(n)) !== n.mine) for (const k of OWN) fresh[k] = n[k];
   for (const k of Object.keys(n)) if (fresh[k] === undefined) delete n[k];
   return Object.assign(n, fresh);
 }

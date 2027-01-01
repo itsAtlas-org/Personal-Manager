@@ -12,6 +12,9 @@
 //!
 //! What PM does by itself (a backup on its schedule) was allowed when it was set up, and never asks.
 
+// A phone has another lock, and needs little of this: `confirm` at its top.
+#![cfg_attr(mobile, allow(dead_code, unused_imports))]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -77,6 +80,15 @@ fn stands(shown: u64, now: u64) -> bool {
 }
 
 /// Goes on only when it's the person, or when PM has no app lock that could ask. An `Err` is said as it is.
+///
+/// On a phone PM has a lock of another kind, and Android asks, each time (`phone/ask.rs`). No answer stands there.
+#[cfg(mobile)]
+pub async fn confirm(app: &AppHandle, _: What) -> Result<()> {
+    crate::phone::ask::is_it_you(app).await
+}
+
+/// Goes on only when it's the person, or when PM has no app lock that could ask. An `Err` is said as it is.
+#[cfg(not(mobile))]
 pub async fn confirm(app: &AppHandle, what: What) -> Result<()> {
     let state = app.state::<AppState>();
     if !asks(app).await? {
@@ -110,6 +122,7 @@ pub async fn confirm(app: &AppHandle, what: What) -> Result<()> {
 }
 
 /// Whether the app lock is on and works here.
+#[cfg(not(mobile))]
 async fn asks(app: &AppHandle) -> Result<bool> {
     let app = app.clone();
     crate::blocking::spawn_blocking_result("app lock", move || {

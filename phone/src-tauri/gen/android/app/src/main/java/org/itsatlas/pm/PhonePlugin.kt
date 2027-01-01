@@ -56,6 +56,8 @@ import org.json.JSONObject
 class SpeakArgs {
   lateinit var channel: Channel
   var language: String? = null
+  /** The recording's number with the engine, when that is to tell whose voice it is. */
+  var take: Int? = null
 }
 
 @InvokeArg
@@ -93,6 +95,8 @@ class HearArgs {
 )
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   private var ears: Ears? = null
+  /** The microphone for a sentence that is read aloud, without words. */
+  private var reads: Mic? = null
   private var page: Channel? = null
   /** What PM was opened with, until the page takes it. */
   private var brought: JSObject? = about(activity.intent)
@@ -167,6 +171,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
     page = null
     ears?.drop()
+    reads?.drop()
   }
 
   // --- new mail and reminders --------------------------------------------------------------------
@@ -193,6 +198,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("health", Health.allowed(activity) ?: JSONObject.NULL)
         .put("home", Home.status(activity))
         .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
+        // Whether the recogniser takes PM's own sound, which it has to for PM to tell whose voice it is.
+        .put("own", Build.VERSION.SDK_INT >= 33)
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
     )
   }
@@ -480,6 +487,18 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     else ask(invoke, "Unlock PM", OWN, "Use the $code") { invoke.resolve() }
   }
 
+  /**
+   * "Is it you?", before something that guards PM changes. Nobody is asked when PM has no lock: `lock` is the page's
+   * switch for the phone's own. The phone's PIN will do, with a code of PM's own too.
+   */
+  @Command
+  fun sure(invoke: Invoke) {
+    val code = Code.kind(activity).isNotEmpty()
+    if (!code && !(invoke.getArgs().optBoolean("lock") && locks())) return invoke.resolve()
+    if (locks()) ask(invoke, "Is it you?", OWN or SCREEN, null) { invoke.resolve() }
+    else invoke.reject("Give this phone a screen lock first. PM asks with it whether it’s you.")
+  }
+
   /** The way out for somebody who forgot PM's code: the phone's own PIN, pattern or password. */
   @Command
   fun forgot(invoke: Invoke) =
@@ -623,8 +642,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(SpeakArgs::class.java)
     activity.runOnUiThread {
       ears?.drop()
+      reads?.drop()
       ears =
-        Ears(activity, args.language ?: "en-US") { kind, text, code ->
+        Ears(activity, args.language ?: "en-US", args.take) { kind, text, code ->
             args.channel.send(JSObject().put("kind", kind).put("text", text).put("code", code))
           }
           .also { it.start() }
@@ -632,10 +652,52 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** Listen to a sentence that is read aloud, so that PM learns the voice. The engine has the sound alone. */
+  @Command
+  fun read(invoke: Invoke) {
+    if (getPermissionState("microphone") != PermissionState.GRANTED) {
+      requestPermissionForAlias("microphone", invoke, "readAllowed")
+    } else {
+      readAllowed(invoke)
+    }
+  }
+
+  @PermissionCallback
+  fun readAllowed(invoke: Invoke) {
+    if (getPermissionState("microphone") != PermissionState.GRANTED) {
+      invoke.reject("PM may not use the microphone.")
+      return
+    }
+    val args = invoke.parseArgs(SpeakArgs::class.java)
+    val take = args.take ?: return invoke.reject("PM isn't learning a voice.")
+    val say = { kind: String, code: Int? ->
+      activity.runOnUiThread { args.channel.send(JSObject().put("kind", kind).put("code", code)) }
+    }
+    activity.runOnUiThread {
+      ears?.drop()
+      reads?.drop()
+      reads = Mic(take, null, loud = { say("level", (it * 10).toInt()) }, broke = { say("error", SpeechRecognizer.ERROR_AUDIO) })
+      invoke.resolve()
+    }
+  }
+
   /** The person has finished speaking. The last words still come, then `over`. */
   @Command
   fun quiet(invoke: Invoke) {
-    activity.runOnUiThread { ears?.stop() }
+    activity.runOnUiThread {
+      ears?.stop()
+      reads?.stop()
+    }
+    invoke.resolve()
+  }
+
+  /** What is being said is thrown away. */
+  @Command
+  fun hush(invoke: Invoke) {
+    activity.runOnUiThread {
+      ears?.drop()
+      reads?.drop()
+    }
     invoke.resolve()
   }
 

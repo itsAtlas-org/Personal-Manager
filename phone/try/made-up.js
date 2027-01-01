@@ -760,7 +760,7 @@
     phone_health_forget: () => void (health = null),
     phone_keep: ({ key, value }) => void (value === null ? kept.delete(key) : kept.set(key, value)),
     phone_board: () => [...board.values()].map((x) => structuredClone(x)),
-    phone_card: ({ id, card, own }) => {
+    phone_card: ({ id, card, own, take }) => {
       const x = board.get(id) ?? { id, in: null, card: {}, at: null, own: null };
       for (const [k, v] of Object.entries(card ?? {}))
         if (k === "in") x.in = v;
@@ -769,7 +769,43 @@
       if (card) x.at = new Date().toISOString();
       if (own) x.own = own;
       board.set(id, x);
+      // Judged while the note waits. `start.whose` is what the engine makes of each voice.
+      if (take && own?.wait) x.whose = start.whose ?? "unsure";
     },
+    phone_voice_other: () => start.whose === "other",
+    phone_voice_mine: ({ spoke }) => {
+      const mine = [...board.values()].filter(
+        (x) => x.own?.wait && (x.whose === "mine" || (x.id === spoke && x.whose !== "other")),
+      );
+      for (const x of mine) {
+        const { wait: _, ...own } = x.own;
+        x.own = x.whose === "mine" ? { ...own, voice: 1 } : own;
+        delete x.whose;
+      }
+      return mine.map((x) => x.id);
+    },
+    voice_status: () => voice,
+    phone_voice_get() {
+      voice.job = { kind: "install", model: "cam", here: 9e6, of: 28e6, phase: "fetching" };
+      setTimeout(
+        () => Object.assign(voice, { job: null, ownVoice: { ...own_voice, whole: true } }),
+        400,
+      );
+      return voice;
+    },
+    stop_voice: () => Object.assign(voice, { job: null }),
+    phone_voice_learn: () => void (read = 0),
+    end_learning_voice: () => null,
+    phone_voice_read() {
+      const how = start.reads?.shift() ?? "next";
+      if (how === "next") read++;
+      if (read < 6) return how;
+      Object.assign(voice, { knowsVoice: true, onlyMe: true });
+      return "learned";
+    },
+    set_only_my_voice: ({ on }) => Object.assign(voice, { onlyMe: on }),
+    forget_my_voice: () => Object.assign(voice, { knowsVoice: false, onlyMe: false }),
+    remove_own_voice: () => Object.assign(voice, { onlyMe: false, ownVoice: own_voice }),
     phone_card_gone: ({ id }) => {
       const was = board.get(id);
       board.delete(id);
@@ -1342,6 +1378,19 @@
   });
   const next = (day) => new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10);
 
+  /** "Only my voice", and how many of its sentences were read. */
+  const own_voice = { id: "cam", name: "Voice model", bytes: 28e6, whole: false };
+  const voice = {
+    ownVoice: { ...own_voice, whole: !!start.whose },
+    knowsVoice: !!start.whose,
+    onlyMe: !!start.whose,
+    job: null,
+    trouble: null,
+    troubleWith: null,
+  };
+  let read = 0;
+  let takes = 0;
+
   /** PM's own password or pattern, as Code.kt keeps it: its kind and itself. */
   let code = start.code ?? ["", ""];
   let tries = 0;
@@ -1384,11 +1433,17 @@
       code: code[0],
       home: { today: false, quick: false, tile: true, ...start.home },
       speech: true,
+      own: true,
       phone: "Made up",
     }),
     speak: (_, channel) => {
       window.voice = (kind, text = "", code = 0) => channel.onmessage({ kind, text, code });
       window.voice("ready");
+      return { take: start.whose ? ++takes : null };
+    },
+    read(_, channel) {
+      channel.onmessage({ kind: "level", code: 40 });
+      return { take: ++takes };
     },
     quiet: () => setTimeout(() => window.voice?.("over"), 20),
     hear: (_, channel) => {

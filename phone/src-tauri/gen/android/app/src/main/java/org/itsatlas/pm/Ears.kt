@@ -5,6 +5,7 @@ package org.itsatlas.pm
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -21,11 +22,15 @@ import android.speech.SpeechRecognizer
  * by itself after a pause; this then starts it again, so that a pause ends nothing. What it says goes to
  * the page as it comes (`partial`, `piece`), and the page puts the pieces together (ui/words.js).
  *
+ * With `take` PM has the microphone itself, so that the engine can tell whose voice it is (`Mic`), and the
+ * recogniser gets PM's sound. That takes Android 13. A pause doesn't end it then.
+ *
  * Everything here runs on the main thread, as Android wants it.
  */
 class Ears(
   private val context: Context,
   private val language: String,
+  private val take: Int?,
   private val tell: (kind: String, text: String?, code: Int?) -> Unit,
 ) : RecognitionListener {
   private val main = Handler(Looper.getMainLooper())
@@ -35,6 +40,8 @@ class Ears(
   private var told = 0L
   /** Failures in a row, without a word between them. */
   private var failed = 0
+  private val tap = take?.let { Tap() }
+  private var mic: Mic? = null
 
   private val ask =
     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -47,9 +54,25 @@ class Ears(
         if (Build.VERSION.SDK_INT >= 33) {
           putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
         }
+        if (Build.VERSION.SDK_INT >= 33 && tap != null) {
+          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Mic.RATE)
+          // Until the sound ends, not until somebody pauses.
+          putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        }
       }
 
   fun start() {
+    if (take != null) {
+      mic =
+        Mic(
+          take,
+          tap,
+          loud = { main.post { onRmsChanged(it) } },
+          broke = { main.post { if (!over) tell("error", null, SpeechRecognizer.ERROR_AUDIO) } },
+        )
+    }
     listen()
     if (Build.VERSION.SDK_INT >= 33) fetchLanguage()
   }
@@ -58,7 +81,8 @@ class Ears(
   fun stop() {
     if (over) return
     wanted = false
-    ear?.stopListening()
+    // Once PM's own sound ends, the recogniser says the rest by itself. Told to stop, it would leave that out.
+    mic?.stop() ?: ear?.stopListening()
     main.postDelayed(::end, 2500)
   }
 
@@ -68,6 +92,9 @@ class Ears(
     main.removeCallbacksAndMessages(null)
     ear?.destroy()
     ear = null
+    // After `stop` it has closed the microphone itself, and what was said is judged.
+    mic?.drop()
+    tap?.drop()
   }
 
   private fun end() {
@@ -84,6 +111,9 @@ class Ears(
           it.setRecognitionListener(this)
           ear = it
         }
+    if (Build.VERSION.SDK_INT >= 33 && tap != null) {
+      ask.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, tap.open())
+    }
     ear.startListening(ask)
   }
 
@@ -119,7 +149,10 @@ class Ears(
   private fun words(results: Bundle?) =
     results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
 
-  override fun onReadyForSpeech(params: Bundle?) = tell("ready", null, null)
+  override fun onReadyForSpeech(params: Bundle?) {
+    tap?.taken()
+    tell("ready", null, null)
+  }
 
   override fun onPartialResults(results: Bundle?) {
     if (over) return
@@ -134,6 +167,16 @@ class Ears(
     failed = 0
     tell("piece", words(results), null)
     again(0)
+  }
+
+  override fun onSegmentResults(results: Bundle) {
+    if (over) return
+    failed = 0
+    tell("piece", words(results), null)
+  }
+
+  override fun onEndOfSegmentedSession() {
+    if (!over) again(0)
   }
 
   override fun onError(error: Int) {

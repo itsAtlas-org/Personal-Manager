@@ -234,7 +234,7 @@ impl Learning {
     }
 
     /// One more sentence was read. `keep` is given the whole of it after the last one.
-    fn heard(
+    pub(crate) fn heard(
         &self,
         voice: Result<Option<(Print, f32)>, Trouble>,
         keep: impl FnOnce(Profile) -> Result<(), Trouble>,
