@@ -55,7 +55,7 @@ export const SCOPE_CHOICES: readonly Choice[] = [
     // Starts OFF, with its own plain line: it sends text from the person's documents.
     id: "documents.text",
     label: say("Documents search"),
-    detail: say("Sends text from your documents."),
+    detail: say("Sends text from your documents, also from the files in your connected accounts."),
     on: false,
   },
 ];

@@ -212,7 +212,11 @@ describe("connecting an app", () => {
       "documents.text": false,
     });
     // Its own plain line.
-    expect(screen.getByText("Sends text from your documents.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Sends text from your documents, also from the files in your connected accounts.",
+      ),
+    ).toBeTruthy();
     // The tasks line does not understate: a task's "why" note goes too, and names only with a tick.
     const tasks = SCOPE_CHOICES.find((s) => s.id === "tasks.read")!.detail;
     expect(tasks).toMatch(/notes/);

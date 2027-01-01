@@ -601,10 +601,10 @@ them.
 third option, and "it works in testing" means the test corpus had no index-only rows.
 
 Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
-`summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
-`connector_text` then reads the best few (`DOCS_READ`) and puts the matching passages in the summary's place
-(#1451): from the text PM keeps, or else at their source. It writes nothing, and when it can't read a file the
-summary stands.
+`summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer, and for a
+search by a mod or a connected app (`file_search.rs`), `connector_text` then reads the best few (`DOCS_READ`)
+and puts the matching passages in the summary's place (#1451): from the text PM keeps, or else at their
+source. It writes nothing, and when it can't read a file the summary stands.
 
 What else PM keeps of a connected file is the person's choice (Settings, Search; `kept_text.rs`): nothing, the
 words of its passages (`chunk_words`, an index without a text), or the whole text, packed, with the words beside

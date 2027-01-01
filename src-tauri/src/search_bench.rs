@@ -167,6 +167,7 @@ impl Filled {
             pinned_tags: Vec::new(),
             k,
             rerank: true,
+            mod_visible: false,
         };
         let read = |id, _pages| {
             let text = self.texts.get(&id).cloned();

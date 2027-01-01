@@ -5970,7 +5970,7 @@
   "Sending contact changes needs your permission again": "Zum Senden von Kontaktänderungen brauchst du die Erlaubnis noch einmal",
   "Sending your reply…": "Deine Antwort wird gesendet …",
   "Sending…": "Wird gesendet …",
-  "Sends text from your documents.": "Sendet Text aus deinen Dokumenten.",
+  "Sends text from your documents, also from the files in your connected accounts.": "Sendet Text aus deinen Dokumenten, auch aus den Dateien in deinen verbundenen Konten.",
   "Sent": "Gesendet",
   "Sent straight to {provider}, not through OpenRouter": "Geht direkt an {provider}, nicht über OpenRouter",
   "Sent to your cloud model because you were on battery.": "An dein Cloud-Modell gesendet, weil du im Akkubetrieb warst.",

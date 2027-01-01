@@ -5970,7 +5970,7 @@
   "Sending contact changes needs your permission again": "संपर्कों के बदलाव भेजने के लिए फिर आपकी अनुमति चाहिए",
   "Sending your reply…": "आपका जवाब भेजा जा रहा है…",
   "Sending…": "भेजा जा रहा है…",
-  "Sends text from your documents.": "आपके दस्तावेज़ों का पाठ भेजता है।",
+  "Sends text from your documents, also from the files in your connected accounts.": "आपके दस्तावेज़ों का पाठ भेजता है, आपके जुड़े खातों की फ़ाइलों का भी।",
   "Sent": "भेजी गई",
   "Sent straight to {provider}, not through OpenRouter": "सीधे {provider} को भेजा जाता है, OpenRouter से होकर नहीं",
   "Sent to your cloud model because you were on battery.": "आपके क्लाउड मॉडल को भेजा गया क्योंकि आप बैटरी पर थे।",
