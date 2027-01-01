@@ -7,16 +7,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Callout, Dialog } from "../../../../src/kit";
 import { formatNumber } from "../../../../src/kit/lib/format";
+import { useTickRun } from "../../../../src/kit/lib/useTickRun";
 import type { FlightLog } from "../exports/flightLog";
 import { tripsOfLog } from "../exports/logTrips";
-import { readExport, type Reading } from "../exports/read";
+import { HOLLOW, readExport, type Reading } from "../exports/read";
 import { merged, seenFrom, type Seen } from "../exports/seen";
 import { suggest, type Suggestions } from "../exports/suggest";
 import { ExportError } from "../exports/read";
 import { tripName } from "../trips/trip";
 import { journeyName } from "../trips/calendar";
 import type { FoundTrip, JourneyDraft, TravelStore } from "../trips/types";
-import { Choice } from "./Choice";
+import { Choice, RunHint } from "./Choice";
 import { countText, dayText, daysText, endText } from "./words";
 import { say, sayCommas, sayCount, sayWith } from "../../../../src/kit/lib/words";
 
@@ -29,7 +30,11 @@ interface Result {
   found: Suggestions;
   /** The flight log, and how many of its flights Travel has already. */
   log: { read: FlightLog; known: number } | null;
+  hollow: boolean;
 }
+
+/** Some of them are wanted, or not. */
+type Put = (some: readonly (FoundTrip | JourneyDraft)[], on: boolean) => void;
 
 type Stage =
   | { is: "choosing"; problem: string | null }
@@ -97,6 +102,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
             trips: [...fresh, ...(logged?.trips ?? [])],
             flights: [...found.flights, ...(logged?.flights ?? [])],
           },
+          hollow: got.hollow,
           log: got.log && { read: got.log, known: logged?.known ?? 0 },
         },
       });
@@ -117,9 +123,12 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
     );
     onClose();
   };
-  const tick = (one: FoundTrip | JourneyDraft) => {
+  const tick: Put = (some, on) => {
     const next = new Set(without);
-    if (!next.delete(one)) next.add(one);
+    for (const one of some) {
+      if (on) next.delete(one);
+      else next.add(one);
+    }
     setWithout(next);
   };
 
@@ -212,7 +221,7 @@ function HowTo() {
         </li>
         <li>
           {sayWith(
-            "<b>Timeline:</b> on an Android phone, open Settings, Location, Location services, Timeline, and choose Export Timeline data. Copy that file to this computer.",
+            "<b>Timeline:</b> on an Android phone, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. Copy that file to this computer.",
             { b: (c) => <strong className="font-semibold text-ink">{c}</strong> },
           )}
         </li>
@@ -223,6 +232,11 @@ function HowTo() {
           )}
         </li>
       </ul>
+      <Callout tone="warning" size="md">
+        {say(
+          "Google Takeout on the web has no Timeline data, though you can choose it there: the file is empty. Only your phone can export it.",
+        )}
+      </Callout>
     </>
   );
 }
@@ -258,28 +272,32 @@ function Exactness({ exact, onChange }: { exact: boolean; onChange: (exact: bool
 }
 
 function Findings({
-  result: { photos, seen, found, log },
+  result: { photos, seen, found, log, hollow },
   without,
   onTick,
 }: {
   result: Result;
   without: ReadonlySet<FoundTrip | JourneyDraft>;
-  onTick: (one: FoundTrip | JourneyDraft) => void;
+  onTick: Put;
 }) {
   const towns = new Set([...seen.values()].flat().map((s) => `${s.country}:${s.town}`));
   if (log === null && seen.size === 0 && found.flights.length === 0) {
     return (
-      <p role="status">
-        {say("None of the {photos} says where it was taken.", {
-          photos: countText(photos, "photo"),
-        })}
-      </p>
+      <>
+        {hollow && <Hollow />}
+        <p role="status">
+          {say("None of the {photos} says where it was taken.", {
+            photos: countText(photos, "photo"),
+          })}
+        </p>
+      </>
     );
   }
   // A log alone has no days, only flights.
   const fromGoogle = photos > 0 || seen.size > 0;
   return (
     <>
+      {hollow && <Hollow />}
       {log !== null && (
         <div role="status" className="space-y-1">
           <LogFindings {...log} />
@@ -338,6 +356,12 @@ function Findings({
   );
 }
 
+const Hollow = () => (
+  <Callout tone="warning" size="md">
+    {HOLLOW}
+  </Callout>
+);
+
 function LogFindings({ read, known }: { read: FlightLog; known: number }) {
   const { flights, undated, unplaced, unknown } = read;
   const all = countText(flights.length, "flight");
@@ -394,14 +418,16 @@ function Ticks<T extends FoundTrip | JourneyDraft>({
   title: string;
   of: readonly T[];
   without: ReadonlySet<FoundTrip | JourneyDraft>;
-  onTick: (one: T) => void;
+  onTick: Put;
   /** Its name, and what it is. */
   children: (one: T) => [string, string];
 }) {
+  const { tick } = useTickRun(of, onTick);
   if (of.length === 0) return null;
   return (
     <fieldset>
       <legend className="mb-1 text-xs font-medium text-ink2">{title}</legend>
+      <RunHint of={of.length} />
       <div className="pm-scrollbars max-h-64 space-y-2 overflow-y-auto">
         {of.map((one, n) => {
           const [title, about] = children(one);
@@ -410,7 +436,7 @@ function Ticks<T extends FoundTrip | JourneyDraft>({
               key={n}
               kind="checkbox"
               checked={!without.has(one)}
-              onChange={() => onTick(one)}
+              onChange={(event) => tick(event, one, event.target.checked)}
               title={title}
               about={about}
             />

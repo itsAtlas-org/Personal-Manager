@@ -21,6 +21,7 @@ const ipc = vi.hoisted(() => ({
   syncMailIfDue: vi.fn(),
   setPref: vi.fn(),
   fileMail: vi.fn(),
+  binMail: vi.fn(),
   undoMailFiling: vi.fn(),
   makeMailFolder: vi.fn(),
   expectedMailFolders: vi.fn(),
@@ -221,6 +222,67 @@ describe("one mail", () => {
     await show();
     await openRow(1);
     expect(pane().queryByRole("button", { name: /Move|folder/ })).toBeNull();
+  });
+});
+
+describe("Delete", () => {
+  beforeEach(() => {
+    ipc.binMail.mockImplementation(async (ids: number[]) => {
+      inbox = inbox.filter((r) => !ids.includes(r.id));
+      return { press: 80, moved: ids, missing: 0, stopped: null };
+    });
+  });
+
+  it("puts a mail in the bin of its account, opens the next, and Undo takes it out", async () => {
+    await show();
+    await openRow(1);
+    await press("Delete", pane());
+    expect(ipc.binMail).toHaveBeenCalledWith([1]);
+    expect(ipc.fileMail).not.toHaveBeenCalled();
+    expect(pane().getByRole("heading", { name: "Subject 2" })).toBeTruthy();
+    expect(screen.getByText("Moved to the bin.")).toBeTruthy();
+    ipc.undoMailFiling.mockImplementation(async () => {
+      inbox = [row(1), ...inbox];
+      return { press: null, moved: [1], missing: 0, stopped: null };
+    });
+    await press("Undo");
+    expect(ipc.undoMailFiling).toHaveBeenCalledWith(80);
+    expect(list().getByText("Subject 1")).toBeTruthy();
+  });
+
+  it("leaves the mail in the list, with why, when it isn't done", async () => {
+    ipc.binMail.mockRejectedValue("PM can't find this account's bin.");
+    await show();
+    await openRow(1);
+    await press("Delete", pane());
+    expect(list().getByText("Subject 1")).toBeTruthy();
+    expect(screen.getByText("PM can't find this account's bin.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  const at = async (role: "sent" | "junk" | "trash" | "drafts", can_file = true) => {
+    const a = account(SAM, 1);
+    a.folders.push({ id: 9, name: "There", role, unread: 0 });
+    ipc.mailOverview.mockResolvedValue([{ ...a, can_file }]);
+    const open = await ipc.openMail(1);
+    open.mail.row.folder = "There";
+    ipc.openMail.mockResolvedValue(open);
+    await show();
+    await openRow(1);
+    return pane().queryByRole("button", { name: "Delete" });
+  };
+
+  it("is there for what was sent, though that is not filed", async () => {
+    expect(await at("sent")).toBeTruthy();
+    expect(pane().queryByRole("button", { name: /Move|folder/ })).toBeNull();
+  });
+
+  it.each(["junk", "trash", "drafts"] as const)("isn't there in %s", async (role) => {
+    expect(await at(role)).toBeNull();
+  });
+
+  it("isn't there in an account PM can't move mail in", async () => {
+    expect(await at("sent", false)).toBeNull();
   });
 });
 

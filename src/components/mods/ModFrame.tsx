@@ -111,6 +111,7 @@ import {
   readNotice,
   readPerson,
   readSecretAsk,
+  readBookingsHad,
   readDocumentsWanted,
   readPicture,
   readTaskEditorRequest,
@@ -368,11 +369,12 @@ function performPageAction(
       return { opened: true };
     }
     case "ui.pickBookings": {
-      // As above: PM's own list, and what is ticked in it goes from the backend to this session's frame.
+      // As above: PM's own list, and what is ticked in it goes from the backend to this session's frame. What
+      // the mod has already goes to that list alone.
       if (!ctx.hooks.pickBookings) {
         throw new Error("ui.pickBookings: nothing to open the list with");
       }
-      if (!ctx.hooks.pickBookings(ctx.source, session)) {
+      if (!ctx.hooks.pickBookings(ctx.source, session, readBookingsHad(args))) {
         throw new PageRefusal(
           "rateLimited",
           say("PM can't open the list of flights and stays now: something else is open."),

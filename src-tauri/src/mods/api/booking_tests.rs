@@ -67,13 +67,63 @@ async fn asking_opens_pms_list_and_says_nothing_of_what_is_in_it() {
     let (host, session) = first(MOD, MAY);
     plant(&host);
     let said = call(&host, &session, "ui.pickBookings", json!({})).await;
-    assert_eq!(page(said), (PageAction::UiPickBookings, json!({})));
+    assert_eq!(
+        page(said),
+        (PageAction::UiPickBookings, json!({"have": []}))
+    );
     let said = call(&host, &session, "ui.pickBookings", json!({"year": 2026})).await;
     assert_eq!(code(said), Code::BadArgs);
     // To pick repeating events is another thing.
     let (host, session) = first(MOD, &["storage", "calendar.pick"]);
     let said = call(&host, &session, "ui.pickBookings", json!({})).await;
     assert_eq!(code(said), Code::NotGranted);
+}
+
+/// What the mod has already goes to PM's page as it was said, within its limits, and the mod hears nothing of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_mod_has_already_goes_to_pms_page() {
+    let (host, session) = first(MOD, MAY);
+    let flight = json!({
+        "kind": "flight", "from": "2026-07-01", "to": "2026-07-01", "time": "09:00", "number": "XY 304",
+        "start": ["London", "LHR"], "end": ["Athens", "ATH"],
+    });
+    let stay = json!({"kind": "stay", "from": "2026-07-01", "to": "2026-07-05", "end": ["Athens"]});
+    let said = call(
+        &host,
+        &session,
+        "ui.pickBookings",
+        json!({"have": [flight, stay]}),
+    )
+    .await;
+    let mut whole = stay.clone();
+    for (key, value) in [
+        ("time", Value::Null),
+        ("number", Value::Null),
+        ("start", json!([])),
+    ] {
+        whole[key] = value;
+    }
+    assert_eq!(
+        page(said),
+        (PageAction::UiPickBookings, json!({"have": [flight, whole]}))
+    );
+    let with = |key: &str, value: Value| {
+        let mut one = stay.clone();
+        one[key] = value;
+        json!([one])
+    };
+    for bad in [
+        json!("all"),
+        json!(vec![stay.clone(); 5_001]),
+        with("kind", json!("boat")),
+        with("from", Value::Null),
+        with("end", json!(vec!["Athens"; 13])),
+        with("number", json!("x".repeat(101))),
+        with("price", json!(3)),
+    ] {
+        let said = call(&host, &session, "ui.pickBookings", json!({"have": bad})).await;
+        assert_eq!(code(said), Code::BadArgs);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

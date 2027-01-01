@@ -2364,6 +2364,9 @@ export const markMailOpened = (ids: number[], opened: boolean) =>
 /** Move mails to folders of their account. A mail read in PM is marked read on the way. */
 export const fileMail = (mails: MailToFile[]) => invoke<MailFiled>("file_mail", { mails });
 
+/** Move mails to the bin of their account. {@link undoMailFiling} takes them out again. */
+export const binMail = (mails: number[]) => invoke<MailFiled>("bin_mail", { mails });
+
 /** Put back what one press moved. */
 export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
 

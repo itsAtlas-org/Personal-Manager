@@ -3053,6 +3053,7 @@ pub fn run() {
             commands::save_mail_file,
             commands::file_mail,
             commands::undo_mail_filing,
+            commands::bin_mail,
             commands::mail_rules,
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,

@@ -47,10 +47,10 @@ function known(): ReadonlyMap<number, readonly KnownTown[]> {
   return found;
 }
 
-let spots: ReadonlyMap<string, Position> | null = null;
+let spots: ReadonlyMap<string, KnownTown> | null = null;
 
-/** Where a town on the list is. Of two with one name in a country, the larger. */
-export function townSpot({ country, town }: Place): Position | null {
+/** A town on the list. Of two with one name in a country, the larger. */
+function onList({ country, town }: Place): KnownTown | null {
   if (spots === null) {
     const found = new Map<string, KnownTown>();
     for (const list of known().values()) {
@@ -59,10 +59,25 @@ export function townSpot({ country, town }: Place): Position | null {
         if ((found.get(key)?.reach ?? 0) < one.reach) found.set(key, one);
       }
     }
-    spots = new Map([...found].map(([key, { at }]) => [key, at]));
+    spots = found;
   }
   return spots.get(`${country}:${town}`) ?? null;
 }
+
+/** Where it is. */
+export const townSpot = (place: Place): Position | null => onList(place)?.at ?? null;
+
+/** How large it is, in the kilometres that it reaches: 0 for one that isn't on the list. */
+export const reachOf = (place: Place): number => onList(place)?.reach ?? 0;
+
+/** The largest towns of a country. */
+export const largestTowns = (country: string, most: number): Place[] =>
+  [...known().values()]
+    .flat()
+    .filter((t) => t.country === country)
+    .sort((a, b) => b.reach - a.reach)
+    .slice(0, most)
+    .map(({ town }) => ({ town, country }));
 
 let byName: ReadonlyMap<string, readonly KnownTown[]> | null = null;
 
