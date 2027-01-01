@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { inTurn, linkOf, misleads, propsOf } from "./mailPage";
+import { inTurn, linkOf, mailAddressOf, misleads, propsOf } from "./mailPage";
 
 describe("a link's words and where it goes", () => {
   it.each([
@@ -18,6 +18,18 @@ describe("a link's words and where it goes", () => {
   ])("%s to %s", (words, to, odd) => {
     expect(misleads(words, to)).toBe(odd);
   });
+});
+
+describe("the address of a mail link", () => {
+  it.each([
+    ["mailto:ann@pier4.example", "ann@pier4.example"],
+    ["MAILTO:ann@pier4.example?subject=Berths", "ann@pier4.example"],
+    ["mailto:ann%2Bboat@pier4.example#x", "ann+boat@pier4.example"],
+    ["mailto:100%@pier4.example", "100%@pier4.example"],
+    ["mailto:?subject=Berths", null],
+    ["https://pier4.example/?to=mailto:ann@pier4.example", null],
+    [undefined, null],
+  ])("%s is %s", (to, address) => expect(mailAddressOf(to)).toBe(address));
 });
 
 describe("what React is given", () => {
