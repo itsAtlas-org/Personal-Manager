@@ -2700,6 +2700,7 @@ pub fn run() {
             connector_schedule::spawn_scheduler(handle.clone());
             file_copies::fetch::spawn_fetcher(handle.clone());
             commands::spawn_edit_sender(handle.clone());
+            commands::spawn_calendar_sender(handle.clone());
 
             // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
             // store guard while a server answers, and does nothing while no mail account is linked.
@@ -3246,6 +3247,8 @@ pub fn run() {
             commands::calendar_file_there,
             commands::bring_in_calendar_file,
             commands::stop_calendar_file,
+            commands::list_waiting_calendar_changes,
+            commands::answer_waiting_calendar_change,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]

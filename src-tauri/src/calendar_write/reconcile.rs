@@ -22,12 +22,20 @@
 //! wall clock: `Instant` stands still while Linux and macOS are suspended (the lesson `power.rs`
 //! records), so a save from before an overnight sleep would otherwise still outrank the first fetch
 //! after it, and bring back an event deleted overnight.
+//!
+//! The entries are also in the store (`calendar_just_saved`), so that a restart in those ten minutes
+//! doesn't put an older version back on screen ([`RecentWrites::read_back`], [`RecentWrites::write_down`]).
+//! They are this computer's: no copy of the store that leaves it takes them along.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::calendar::{Band, CalendarEvent};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+use crate::calendar::{self, Band, CalendarEvent};
 use crate::calendar_history::{start_instant, RowVersions};
+use crate::error::Result;
 
 /// How long a save outranks a fetch that doesn't show it yet.
 pub const TTL: Duration = Duration::from_secs(10 * 60);
@@ -79,6 +87,52 @@ enum Entry {
 #[derive(Default)]
 pub struct RecentWrites {
     entries: HashMap<(String, String), (Entry, Stamp)>,
+    /// What changed since it was last written down.
+    touched: HashSet<(String, String)>,
+    /// The store they were read back from.
+    store: Option<String>,
+}
+
+/// An [`Entry`] as it is written down.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "did", rename_all = "snake_case")]
+enum Written {
+    Upsert {
+        row: String,
+        created: bool,
+    },
+    Delete {
+        etag: Option<String>,
+        updated: Option<String>,
+    },
+}
+
+impl Entry {
+    fn written(&self) -> Result<String> {
+        serde_json::to_string(&match self {
+            Entry::Upsert { row, created } => Written::Upsert {
+                row: calendar::row_to_keep(row)?,
+                created: *created,
+            },
+            Entry::Delete { etag, updated } => Written::Delete {
+                etag: etag.clone(),
+                updated: updated.clone(),
+            },
+        })
+        .map_err(|_| calendar::unreadable())
+    }
+
+    fn read(json: &str) -> Result<Entry> {
+        Ok(
+            match serde_json::from_str(json).map_err(|_| calendar::unreadable())? {
+                Written::Upsert { row, created } => Entry::Upsert {
+                    row: Box::new(calendar::row_kept(&row)?),
+                    created,
+                },
+                Written::Delete { etag, updated } => Entry::Delete { etag, updated },
+            },
+        )
+    }
 }
 
 /// A fetch after the recent saves are laid over it.
@@ -91,6 +145,79 @@ pub struct Merged {
 }
 
 impl RecentWrites {
+    /// The saves written down in this store, read once for each store PM opens. Their age goes by the wall
+    /// clock alone, as this run's other clock began after them.
+    pub fn read_back(&mut self, conn: &Connection, now: Stamp) -> Result<()> {
+        let store = conn.path().unwrap_or_default().to_string();
+        if self.store.as_ref() == Some(&store) {
+            return Ok(());
+        }
+        if self.store.is_some() {
+            self.entries.clear();
+            self.touched.clear();
+        }
+        let mut stmt =
+            conn.prepare("SELECT calendar_id, row_id, what, saved_at FROM calendar_just_saved")?;
+        let written = stmt
+            .query_map([], |r| {
+                Ok((
+                    (r.get::<_, String>(0)?, r.get::<_, String>(1)?),
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (key, what, saved_at) in written {
+            let at = Stamp {
+                mono: now.mono,
+                wall: SystemTime::UNIX_EPOCH
+                    + Duration::from_secs(u64::try_from(saved_at).unwrap_or_default()),
+            };
+            match Entry::read(&what) {
+                // One from after this moment is a clock that was set back: nothing tells its age.
+                Ok(entry) if at.wall <= now.wall + Duration::from_secs(5) => {
+                    self.entries.entry(key).or_insert((entry, at));
+                }
+                _ => {
+                    self.touched.insert(key);
+                }
+            }
+        }
+        self.store = Some(store);
+        Ok(())
+    }
+
+    /// Write down what changed since the last time.
+    pub fn write_down(&mut self, conn: &Connection) -> Result<()> {
+        for key in &self.touched {
+            match self.entries.get(key) {
+                Some((entry, at)) => conn.execute(
+                    "INSERT OR REPLACE INTO calendar_just_saved(calendar_id, row_id, what, saved_at) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![
+                        key.0,
+                        key.1,
+                        entry.written()?,
+                        at.wall
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .map_or(0, |since| since.as_secs().cast_signed()),
+                    ],
+                )?,
+                None => conn.execute(
+                    "DELETE FROM calendar_just_saved WHERE calendar_id = ?1 AND row_id = ?2",
+                    rusqlite::params![key.0, key.1],
+                )?,
+            };
+        }
+        self.touched.clear();
+        Ok(())
+    }
+
+    fn put(&mut self, key: (String, String), entry: Entry, at: Stamp) {
+        self.touched.insert(key.clone());
+        self.entries.insert(key, (entry, at));
+    }
+
     /// Remember a saved row (Google's reply, parsed). A row PM created moments ago keeps that
     /// tolerance through a later save of it (RC17).
     pub fn record_upsert(&mut self, row: CalendarEvent, at: Stamp) {
@@ -99,32 +226,20 @@ impl RecentWrites {
             self.entries.get(&key),
             Some((Entry::Upsert { created: true, .. }, _))
         );
-        self.entries.insert(
-            key,
-            (
-                Entry::Upsert {
-                    row: Box::new(row),
-                    created,
-                },
-                at,
-            ),
-        );
+        let row = Box::new(row);
+        self.put(key, Entry::Upsert { row, created }, at);
     }
 
     /// Remember a row PM just created (a split's new series, found in a re-fetch). Until a fetch shows
     /// it or ten minutes pass, a fetch without it doesn't take it off the screen: Google's list can
     /// lag behind a new event, and a missing row isn't proof it was deleted.
     pub fn record_create(&mut self, row: CalendarEvent, at: Stamp) {
-        self.entries.insert(
-            (row.calendar_id.clone(), row.id.clone()),
-            (
-                Entry::Upsert {
-                    row: Box::new(row),
-                    created: true,
-                },
-                at,
-            ),
-        );
+        let key = (row.calendar_id.clone(), row.id.clone());
+        let entry = Entry::Upsert {
+            row: Box::new(row),
+            created: true,
+        };
+        self.put(key, entry, at);
     }
 
     /// Remember a deleted row, with the version that was deleted.
@@ -136,10 +251,8 @@ impl RecentWrites {
         updated: Option<String>,
         at: Stamp,
     ) {
-        self.entries.insert(
-            (calendar_id.to_string(), row_id.to_string()),
-            (Entry::Delete { etag, updated }, at),
-        );
+        let key = (calendar_id.to_string(), row_id.to_string());
+        self.put(key, Entry::Delete { etag, updated }, at);
     }
 
     /// Whether anything is waiting to be reconciled.
@@ -176,7 +289,14 @@ impl RecentWrites {
         now: Stamp,
         holds: impl Fn(Option<&str>) -> bool,
     ) -> Merged {
-        self.entries.retain(|_, (_, at)| !at.expired_at(now));
+        let touched = &mut self.touched;
+        self.entries.retain(|key, (_, at)| {
+            let holds = !at.expired_at(now);
+            if !holds {
+                touched.insert(key.clone());
+            }
+            holds
+        });
         let mut rows = fetched;
         let mut deletes = Vec::new();
         let keys: Vec<(String, String)> = self
@@ -262,6 +382,7 @@ impl RecentWrites {
             };
             if settled {
                 self.entries.remove(&key);
+                self.touched.insert(key);
             }
         }
         Merged { rows, deletes }
@@ -352,6 +473,59 @@ mod tests {
             wall: saved.wall + Duration::from_secs(5),
         };
         (saved, after)
+    }
+
+    fn store() -> (tempfile::TempDir, Connection) {
+        const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        (dir, conn)
+    }
+
+    /// PM closed right after a save, and Google's listing still shows the version before it (#1723).
+    #[test]
+    fn a_save_counts_after_a_restart_too() {
+        let (_dir, conn) = store();
+        let (saved, after) = clocks();
+        let mut w = RecentWrites::default();
+        w.read_back(&conn, saved).unwrap();
+        w.record_upsert(row("a", "New title", "\"2\"", T1), saved);
+        w.record_delete("cal", "cal:b", Some("\"1\"".into()), Some(T0.into()), saved);
+        w.write_down(&conn).unwrap();
+
+        let old = || {
+            vec![
+                row("a", "Old title", "\"1\"", T0),
+                row("b", "Gone", "\"1\"", T0),
+            ]
+        };
+        let mut w = RecentWrites::default();
+        w.read_back(&conn, after).unwrap();
+        let merged = w.merge("cal", old(), true, after.mono, after);
+        assert_eq!(summaries(&merged), vec!["New title"]);
+
+        // Google shows it now: nothing is left for the next start.
+        let listed = vec![row("a", "New title", "\"2\"", T1)];
+        w.merge("cal", listed, true, after.mono, after);
+        w.write_down(&conn).unwrap();
+        let mut w = RecentWrites::default();
+        w.read_back(&conn, after).unwrap();
+        assert!(w.entries.is_empty());
+    }
+
+    /// Another store is opened in the same run: one vault's saves are never laid over another's calendar.
+    #[test]
+    fn the_saves_of_one_store_stay_with_it() {
+        let ((_a, here), (_b, there)) = (store(), store());
+        let (saved, after) = clocks();
+        let mut w = RecentWrites::default();
+        w.read_back(&here, saved).unwrap();
+        w.record_upsert(row("a", "New title", "\"2\"", T1), saved);
+        w.write_down(&here).unwrap();
+        w.read_back(&there, after).unwrap();
+        assert!(w.entries.is_empty());
+        w.read_back(&here, after).unwrap();
+        assert_eq!(w.entries.len(), 1);
     }
 
     /// #1047: a fetch lists one band. A save the band doesn't hold, missing from its complete listing,

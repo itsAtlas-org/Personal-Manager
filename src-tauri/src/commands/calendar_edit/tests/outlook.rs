@@ -13,6 +13,7 @@ use chrono_tz::Tz;
 
 use super::super::outlook_io::{Ask, Graph, OutlookWire, Told, Verb};
 use super::super::service;
+use super::super::waiting;
 use super::*;
 use crate::calendar_write::outlook::event::{Reader, PM_ID};
 use crate::outlook_calendar;
@@ -1216,6 +1217,89 @@ async fn a_new_repeating_event_lands_its_occurrences() {
 }
 
 // --- deleting ---
+
+/// Everything that waits, sent to Outlook a few minutes after it was made without a connection.
+async fn sent_later(mailbox: &Mailbox, host: &TestHost) {
+    for w in host.with_conn(waiting::kept::all).unwrap() {
+        let event = w.event_id.strip_prefix("cal:").unwrap().to_string();
+        let to = waiting::To {
+            wire: &mailbox.wire(),
+            host,
+            target: &on(&event),
+            calendar: &new_on(),
+            editing: EditingStatus::On,
+            now: Utc::now() + chrono::Duration::minutes(5),
+        };
+        let came = waiting::deliver(&to, w).await.unwrap();
+        assert_eq!(came, waiting::Came::Done);
+    }
+    assert!(host.with_conn(waiting::kept::all).unwrap().is_empty());
+}
+
+/// Without a connection (#1723) a change, a new event and a delete are kept, and each reaches Outlook
+/// once, as the person made it.
+#[tokio::test]
+async fn changes_made_offline_reach_outlook_once() {
+    let mailbox = Mailbox::holding(vec![single(json!({}))]);
+    let host = host_with(&mailbox);
+    // Outlook's own calendar, where the other tests' host has one of Google's.
+    host.with_conn(|conn| {
+        let source = format!("outlook:{ME}");
+        calendar::upsert_source(conn, &source, "microsoft", Some(ME), ME)?;
+        let named = "UPDATE calendars SET source_id = ?1, provider = 'microsoft' WHERE id = 'cal'";
+        conn.execute(named, [source])?;
+        Ok(())
+    })
+    .unwrap();
+    let load = host
+        .with_conn(|conn| {
+            waiting::open_from_row(conn, &host.edit, &on(EVENT), Some(Tz::Europe__London))
+        })
+        .unwrap();
+    let Some(EditLoad::Ready {
+        session,
+        permissions,
+        ..
+    }) = load
+    else {
+        panic!("it opens on PM's own copy")
+    };
+    // PM's copy holds only the start of Outlook's description.
+    assert!(permissions.summary && permissions.time && !permissions.description);
+    let open = open_session(&host.edit, &session).unwrap().unwrap();
+    let draft = EventPatchDraft {
+        summary: Some("Dentist, 2nd floor".into()),
+        time: Some(at("2026-10-20", "10:00", "11:00", "Europe/London")),
+        ..Default::default()
+    };
+    let kept = waiting::keep_edit(&*host, &open, &draft, Utc::now()).unwrap();
+    assert!(matches!(kept, Some(WriteOutcome::Kept { .. })), "{kept:?}");
+    assert_eq!(host.row(EVENT).summary, "Dentist, 2nd floor");
+    sent_later(&mailbox, &host).await;
+    let writes = mailbox.writes();
+    assert_eq!(writes.len(), 1);
+    let mut keys: Vec<&String> = writes[0].2.as_object().unwrap().keys().collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["end", "isAllDay", "start", "subject"]);
+    as_synced(&mailbox, &host, EVENT);
+
+    let id = plan::client_event_id();
+    let body = patch::insert_body(&new_event("Lunch")).unwrap();
+    waiting::keep_new(&*host, "cal", &id, body, false, Utc::now()).unwrap();
+    assert_eq!(host.row(&id).summary, "Lunch");
+    sent_later(&mailbox, &host).await;
+    assert_eq!(mailbox.count(), 2);
+    // The row goes by Outlook's own id now, and the one that waited is gone.
+    as_synced(&mailbox, &host, "AAMkNew/1+C==");
+    let waited = |conn: &Connection| calendar::event_by_id(conn, &format!("cal:{id}"));
+    assert!(host.with_conn(waited).unwrap().is_none());
+
+    let now = Utc::now();
+    let kept = waiting::keep_delete(&*host, &on(EVENT).row_id, &seen(&host, EVENT), now).unwrap();
+    assert!(matches!(kept, Some(WriteOutcome::Kept { .. })), "{kept:?}");
+    sent_later(&mailbox, &host).await;
+    assert_eq!(mailbox.count(), 1);
+}
 
 fn seen(host: &TestHost, event: &str) -> SeenSummary {
     let row = host.row(event);

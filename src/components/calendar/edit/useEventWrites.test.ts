@@ -27,6 +27,8 @@ import type {
   RsvpScope,
   SeriesChoices,
   SplitAction,
+  WaitingAnswer,
+  WaitingChange,
   WriteOutcome,
   WriteWarning,
 } from "../../../lib/types";
@@ -80,7 +82,11 @@ const undoCalendarChange = vi.fn<(token: string) => Promise<WriteOutcome>>();
 const noteEventChange =
   vi.fn<(said: string, title: string, change: EventChange) => Promise<number>>();
 const setEventUndone = vi.fn<(id: number, undone: boolean) => Promise<void>>();
+const listWaitingCalendarChanges = vi.fn<() => Promise<WaitingChange[]>>();
+const answerWaitingCalendarChange =
+  vi.fn<(id: string, rev: number, answer: WaitingAnswer) => Promise<void>>();
 let settledHandler: ((s: DeleteSettled) => void) | null = null;
+let landed: (() => void) | null = null;
 
 vi.mock("../../../lib/calendarPrefs", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -116,6 +122,14 @@ vi.mock("../../../lib/ipc", () => ({
   noteEventChange: (said: string, title: string, change: EventChange) =>
     noteEventChange(said, title, change),
   setEventUndone: (id: number, undone: boolean) => setEventUndone(id, undone),
+  listWaitingCalendarChanges: () => listWaitingCalendarChanges(),
+  answerWaitingCalendarChange: (id: string, rev: number, answer: WaitingAnswer) =>
+    answerWaitingCalendarChange(id, rev, answer),
+  onCalendarWriteLanded: (h: () => void) => {
+    landed = h;
+    return Promise.resolve(() => {});
+  },
+  onCalendarSynced: () => Promise.resolve(() => {}),
   onCalendarDeleteSettled: (h: (s: DeleteSettled) => void) => {
     settledHandler = h;
     return Promise.resolve(() => {});
@@ -166,6 +180,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   settledHandler = null;
   listHeldDeletes.mockResolvedValue([]);
+  listWaitingCalendarChanges.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -2835,5 +2850,39 @@ describe("undoing a save", () => {
     expect(first).toEqual({ id: 1, tone: "ok", text: "Saved “Gym”." });
     expect(other.undoToken).toBe("s2");
     expect(mod.latestUndo(hook.result.current.notices)?.token).toBe("s2");
+  });
+});
+
+describe("a change made without a connection (#1723)", () => {
+  const KEPT: WriteOutcome = { outcome: "kept", id: "w1" };
+
+  it("says that a save is kept, and a change that waits is read when one is", async () => {
+    const { mod, hook, act } = await load();
+    expect(hook.result.current.waiting).toEqual([]);
+    const change = { id: "w1", rev: 2, event_id: event.id, state: "waiting" } as WaitingChange;
+    listWaitingCalendarChanges.mockResolvedValue([change]);
+    await act(async () => {
+      mod.noteKept("Dentist", event.id);
+      landed!();
+    });
+    expect(hook.result.current.waiting).toEqual([change]);
+    expect(hook.result.current.notices[0].text).toBe(
+      "PM can't reach Google Calendar. Your change to “Dentist” is kept on this computer and goes out by itself once it can.",
+    );
+    await hook.result.current.answerWaiting(change, { say: "take_back" });
+    expect(answerWaitingCalendarChange).toHaveBeenCalledWith("w1", 2, { say: "take_back" });
+  });
+
+  it("keeps a deleted event off the calendar, and shows it again once it's taken back", async () => {
+    deleteCalendarEvent.mockResolvedValue(held);
+    const { mod, hook, act } = await load();
+    await act(() => mod.startDelete(event));
+    act(() => settledHandler!({ undo_token: "t1", event_id: event.id, result: KEPT }));
+    expect(hook.result.current.hiddenIds.has(event.id)).toBe(true);
+    expect(hook.result.current.notices[0].text).toContain("is deleted there by itself once it can");
+    // The read after it has no row; taken back, a later one has it, and it is drawn.
+    act(() => mod.pruneRemoved([]));
+    act(() => mod.pruneRemoved([event]));
+    expect(hook.result.current.hiddenIds.has(event.id)).toBe(false);
   });
 });

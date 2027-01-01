@@ -35,6 +35,10 @@
 //! - **Never taken out:** the spend of a mod that has been uninstalled keeps the mod's id
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.
+//! - **Never taken out, and never sent on its own again:** a calendar change that waits for a connection
+//!   (`calendar_waiting`): it may be the only copy of what somebody wrote, and the PM it was made in may
+//!   have sent it since. In the copy each one asks first (I-62). The saves of the last ten minutes
+//!   (`calendar_just_saved`) are this computer's and stay on it.
 //! - **Out unless the user keeps it** (`BACKUP_MOD_DATA_KEY`, default on): content-class `mod_kv`,
 //!   the mods' own saved data, and `mod_focus_lines`, which can be that data's own words (a list the
 //!   person typed). Off, a restore brings those mods back empty. One exception, made by
@@ -656,6 +660,7 @@ fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
          + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
          + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM document_versions WHERE what = 'before') \
+         + (SELECT count(*) FROM calendar_just_saved) + (SELECT count(*) FROM calendar_waiting WHERE state <> 'asks') \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
@@ -857,6 +862,13 @@ fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     }
     // So do the files of what documents said before an edit. What is only here isn't one of those.
     tx.execute("DELETE FROM document_versions WHERE what = 'before'", [])?;
+    // A calendar change that waits asks before it is sent from a copy; the saves just made are the live
+    // store's to lay over its syncs.
+    tx.execute("DELETE FROM calendar_just_saved", [])?;
+    tx.execute(
+        "UPDATE calendar_waiting SET state = 'asks', asks = ?1, rev = rev + 1",
+        [r#"{"why":"restored"}"#],
+    )?;
     // The key of the map squares kept on this computer, which stay here.
     tx.execute(
         "DELETE FROM settings WHERE key = ?1",
@@ -1632,6 +1644,37 @@ mod tests {
             }
             assert_eq!(contains(&bytes, FOCUS_LINE), keep);
         }
+    }
+
+    /// A calendar change that waits is in every copy, and there it asks before it is sent; in the live
+    /// store it goes on waiting. The saves just made stay here.
+    #[test]
+    fn a_calendar_change_that_waits_goes_along_and_asks_there() {
+        let key = fresh_key();
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = live_state(dir.path(), &key);
+        const KEPT: &str =
+            "INSERT INTO calendar_waiting(id, rev, event_id, calendar_id, what, made_at, \
+                            agreed_at, state, asks) VALUES ('w1', 3, 'cal:a', 'cal', '{}', \
+                            '2026-10-11T10:00:00Z', '2026-10-11T10:00:00Z', 'waiting', '{}'); \
+                            INSERT INTO calendar_just_saved VALUES ('cal', 'cal:b', '{}', 1);";
+        state.conn().unwrap().execute_batch(KEPT).unwrap();
+        let (_d, dest) = snapshot_dir();
+        leave(&state, &dest, false).unwrap();
+        let stands = |conn: &Connection| -> (i64, String, String, i64) {
+            conn.query_row(
+                "SELECT rev, state, asks, (SELECT count(*) FROM calendar_just_saved) \
+                 FROM calendar_waiting",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+        };
+        let there = stands(&db::open_snapshot(&dest, &key).unwrap());
+        let why = r#"{"why":"restored"}"#;
+        assert_eq!(there, (4, "asks".into(), why.into(), 0));
+        let here = stands(&state.conn().unwrap());
+        assert_eq!(here, (3, "waiting".into(), "{}".into(), 1));
     }
 
     /// The whole road of a mod-data-off backup of a moved Pinboard: the live store has moved its

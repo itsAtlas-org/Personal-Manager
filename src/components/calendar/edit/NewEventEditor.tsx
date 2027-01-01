@@ -803,7 +803,7 @@ export function NewEventEditor({
       return;
     }
     setSaving(false);
-    if (outcome.outcome === "saved") {
+    if (outcome.outcome === "saved" || outcome.outcome === "kept") {
       setHeld(null);
       // Made again after the look-first words: they've done their job.
       setUnproven(null);

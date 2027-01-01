@@ -2982,6 +2982,35 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_calendar_events_special ON calendar_events(calendar_id, uid)
         WHERE special_date IS NOT NULL;
     "#,
+    // v106: calendar changes made without a connection (#1723, INVARIANTS.md I-62), at most one for each
+    // event: what the person did (`commands::calendar_edit::waiting::kept::What`), with the copy it was
+    // made on, and the row PM showed before it. It may be the only copy of what somebody wrote, so nothing
+    // takes a row along: an account that is disconnected leaves it. And the saves of the last ten minutes
+    // (the recent writes of the write core), so that a restart doesn't put an older version back on screen.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE calendar_waiting (
+        id          TEXT PRIMARY KEY,
+        rev         INTEGER NOT NULL,           -- up with every change to it
+        event_id    TEXT NOT NULL UNIQUE,       -- the calendar row it is about; a new event's, before it is sent
+        calendar_id TEXT NOT NULL,
+        what        TEXT NOT NULL,              -- kept::What, as JSON
+        before      TEXT,                       -- the row as the service last had it, as JSON
+        made_at     TEXT NOT NULL,
+        agreed_at   TEXT NOT NULL,              -- when the person last said to send it
+        state       TEXT NOT NULL,              -- waiting | asks
+        asks        TEXT NOT NULL,              -- kept::Asks, as JSON
+        tried_at    TEXT
+    );
+    CREATE TABLE calendar_just_saved (
+        calendar_id TEXT NOT NULL,
+        row_id      TEXT NOT NULL,
+        what        TEXT NOT NULL,              -- reconcile::Entry, as JSON
+        saved_at    INTEGER NOT NULL,           -- unix seconds
+        PRIMARY KEY (calendar_id, row_id)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3089,6 +3118,8 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE calendar_waiting;
+             DROP TABLE calendar_just_saved;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
              DROP TABLE health_files;
@@ -3444,7 +3475,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 105,
+            version, 106,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3498,7 +3529,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, a meeting's phone number v104, whose a Google birthday is v105)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, a meeting's phone number v104, whose a Google birthday is v105, calendar changes that wait v106)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7126,6 +7157,26 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_step_for_calendar_changes_that_wait_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE calendar_waiting"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
     }
 
     #[test]

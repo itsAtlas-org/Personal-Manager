@@ -103,7 +103,8 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   Outlook always emails guests about a change, which PM says first. Every
   change goes straight to Google, Outlook or iCloud, a save never overwrites a field someone changed there in the
   meantime, and a new event whose save loses the connection is looked for there before it's
-  ever sent again.
+  ever sent again. Without a connection you can still change your own events that have no guests: PM
+  shows the change, sends it later, and asks if the same thing was changed elsewhere meanwhile.
 - **An address book of your own.** People are records with a permanent id, so two Sams never
   collide and a rename never loses anyone: names, emails, phones, addresses, socials, work and
   school, a birthday (a 29 February one asks which day to mark in other years), where you met,

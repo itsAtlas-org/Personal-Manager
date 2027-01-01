@@ -62,12 +62,16 @@ import {
   moveMilestone as sendMilestoneDate,
   onCalendarDeleteSettled,
   onCalendarFileProgress,
+  onCalendarSynced,
   pickCalendarFile,
   rescheduleCalendarEvent,
   respondToCalendarEvent,
   seriesChoices,
   setMilestoneEvent,
   settleSeriesSplit,
+  listWaitingCalendarChanges,
+  answerWaitingCalendarChange,
+  onCalendarWriteLanded,
   stopCalendarFile,
   undoCalendarChange,
   updateCalendarEvent,
@@ -95,6 +99,8 @@ import type {
   SeriesChoices,
   SeriesScope,
   SplitAction,
+  WaitingAnswer,
+  WaitingChange,
   WriteOutcome,
 } from "../../../lib/types";
 import {
@@ -105,6 +111,7 @@ import {
   deleteChangedText,
   deleteText,
   heldCreateText,
+  keptText,
   milestoneStayedText,
   moveBackText,
   movedBackText,
@@ -131,6 +138,7 @@ import { draftEvent, milestoneOverlayId, occurrenceKey } from "../../../lib/cale
 import { formatDateOnly } from "../../../lib/format";
 import { isKept, type NewEventKept } from "../../../lib/eventPeople";
 import { keepSame } from "../../../lib/keepSame";
+import { subscribeUntilCleanup } from "../../../lib/subscribe";
 import {
   ghostEvent,
   prunePending,
@@ -412,16 +420,20 @@ function settle(settled: DeleteSettled) {
   const held = state.held.find((h) => h.token === settled.undo_token);
   if (!held) return; // undone, or from before a reload the backend no longer listed
   const result = settled.result;
-  const gone = result.outcome === "saved" || result.outcome === "gone";
+  // One that waits for a connection is off the calendar too, and the next read says so itself: taken
+  // back, the event is there again.
+  const waits = result.outcome === "kept";
+  const gone = result.outcome === "saved" || result.outcome === "gone" || waits;
   if (gone) listDeleted(held.eventId);
   const mark = state.settles + 1;
   // Only a delete that landed and left occurrences in Google is settled by the next read: those
   // rows are still in the mirror, and would otherwise stay hidden until a reload. Any other stays
   // hidden while the mirror has it, so a deleted event never shows again before a sync catches up.
   const releasable =
-    result.outcome === "saved" &&
-    result.warnings.includes("left_on_old_series") &&
-    !result.warnings.includes("mirror_refresh_pending");
+    waits ||
+    (result.outcome === "saved" &&
+      result.warnings.includes("left_on_old_series") &&
+      !result.warnings.includes("mirror_refresh_pending"));
   const removed = new Map(state.removed);
   if (gone) {
     for (const id of held.hidden) {
@@ -972,6 +984,12 @@ function settleMove(
     return;
   }
   if (flow) flows.delete(flow);
+  if (outcome.outcome === "kept") {
+    // PM's own calendar has it at its new time already; it is sent later (#1723).
+    landMove(drop, null);
+    put({ id: nextNotice++, ...saidOf(id, moveText(outcome, title, "", notify)) });
+    return;
+  }
   if (outcome.outcome !== "saved") {
     update(undrop(id, LEFT_AS_IT_WAS.has(outcome.outcome)));
     if (outcome.outcome === "partial_split") notePartial(title, outcome);
@@ -1019,12 +1037,12 @@ function settleMove(
  *  or, when PM's calendar wasn't refreshed with it, until a read shows the new time or
  *  {@link PENDING_MS} passes (C16 critique C1-M7). The read the bump starts settles it. Its other
  *  copies stay hidden meanwhile. */
-function landMove(drop: Drop, outcome: Extract<WriteOutcome, { outcome: "saved" }>) {
+function landMove(drop: Drop, outcome: Extract<WriteOutcome, { outcome: "saved" }> | null) {
   const id = drop.event.id;
   // This landing is the row's now: nothing from before its drop is put back.
   beforeDrop.delete(id);
   const mark = state.settles + 1;
-  const pending = outcome.warnings.includes("mirror_refresh_pending");
+  const pending = outcome?.warnings.includes("mirror_refresh_pending") ?? false;
   update({
     moves: withMove(id, {
       eventId: id,
@@ -1814,6 +1832,13 @@ export function noteCreateResult(
     if (sent.said !== undefined) listNew(sent, sent.said, outcome.made);
     return;
   }
+  // Kept to be sent later: on the calendar already, and so is what goes beside it.
+  if (outcome.outcome === "kept") {
+    writeLastCreate(sent.calendarId);
+    update({ settles: state.settles + 1 });
+    if (sent.kept && isKept(sent.kept)) void keepBeside(sent.kept, outcome.made, title);
+    if (sent.said !== undefined) listNew(sent, sent.said, outcome.made);
+  }
   put({
     id: noticeId,
     ...saidOf(sent.calendarId, createText(outcome, title, token !== null)),
@@ -2047,10 +2072,49 @@ export function useDeleteDialog(openElsewhere: () => boolean) {
 /** The calendar's view of the writes in flight: notices, the rows to hide (held or removed), how
  *  many writes have settled (read the mirror again when it changes), and the moves to draw at their
  *  new place with the other copies of each to hide (C16a). */
+const NONE_WAITING: WaitingChange[] = [];
+
+/** Every change that waits for a connection (#1723), the oldest first; read again when one is kept, sent
+ *  or answered, which the backend says as it says any other write. */
+function useWaitingChanges(): WaitingChange[] {
+  const [changes, setChanges] = useState(NONE_WAITING);
+  useEffect(() => {
+    let alive = true;
+    let asked = 0;
+    const read = () => {
+      const mine = ++asked;
+      listWaitingCalendarChanges()
+        .then((got) => {
+          if (alive && mine === asked && got) setChanges((was) => keepSame(was, got));
+        })
+        .catch(() => {});
+    };
+    read();
+    const stops = [onCalendarWriteLanded, onCalendarSynced].map((on) =>
+      subscribeUntilCleanup(() => on(read)),
+    );
+    return () => {
+      alive = false;
+      stops.forEach((stop) => stop());
+    };
+  }, []);
+  return changes;
+}
+
+/** What the person says to one of them. */
+const answerWaiting = (change: WaitingChange, said: WaitingAnswer) =>
+  answerWaitingCalendarChange(change.id, change.rev, said);
+
+/** A save kept to be sent later, said once the editor has closed: of the event `rowId`. */
+export function noteKept(title: string, rowId: string) {
+  put({ id: nextNotice++, ...saidOf(rowId, keptText(title, "change")) });
+}
+
 export function useEventWrites() {
   // On first use (and after a reload): hear how held deletes end, and pick up any still waiting.
   useEffect(watchHeldDeletes, []);
   const snap = useSyncExternalStore(subscribe, () => state);
+  const waiting = useWaitingChanges();
   const hiddenIds = useMemo(
     () => new Set([...snap.held.flatMap((h) => h.hidden), ...snap.removed.keys()]),
     [snap.held, snap.removed],
@@ -2072,6 +2136,8 @@ export function useEventWrites() {
     settles: snap.settles,
     moves: snap.moves,
     twins: snap.twins,
+    waiting,
+    answerWaiting,
     startDelete,
     respond,
     undoDelete,

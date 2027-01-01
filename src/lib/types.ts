@@ -4095,6 +4095,8 @@ export type ReadOnlyReason =
   | "meeting_text"
   /** What PM leaves alone on an iCloud event: its colour, visibility, guests, call and calendar. */
   | "not_on_icloud"
+  /** The service can't be reached, and PM's own copy doesn't hold this part, or it could email somebody. */
+  | "no_connection"
   /** An iCloud event with guests, whom Apple may email about a change. */
   | "guests_on_icloud";
 
@@ -4452,6 +4454,8 @@ export type EditLoad =
       seen: SeenSummary | null;
       /** Its series, when it's an occurrence of one PM could read. */
       series: SeriesInfo | null;
+      /** The service can't be reached: this is PM's own copy, and a save waits until it can. */
+      offline?: boolean;
     }
   | { outcome: "gone" }
   | { outcome: "reauth" }
@@ -4660,6 +4664,9 @@ export type WriteOutcome =
    *  first and sends it again, under the same id, only if Google still doesn't show it, so a
    *  second copy is very unlikely. PM's own token, never the event's id. */
   | { outcome: "ambiguous"; retry_token: string }
+  /** The service can't be reached: PM keeps the change and sends it later (#1723). `id` names it among
+   *  {@link WaitingChange}s. */
+  | { outcome: "kept"; id: string }
   | { outcome: "failed"; message: string }
   /** The other changes in a save landed and the calendar change didn't, for `message` (C18d): the
    *  editor reads Google's copy again before anything more is sent. Only a save answers it.
@@ -4675,6 +4682,62 @@ export type WriteOutcome =
       calendar: string;
       warnings?: WriteWarning[];
     };
+
+/** A field of an event that both the person and the service changed. */
+export type ClashField =
+  | "summary"
+  | "location"
+  | "description"
+  | "time"
+  | "show_as"
+  | "visibility"
+  | "colour"
+  | "reminders";
+
+/** What each side made of it. A time is `{ start, end, all_day }`, as the calendar holds it; anything else
+ *  is the field's own value, null for none. */
+export interface Clash {
+  field: ClashField;
+  mine: unknown;
+  theirs: unknown;
+}
+
+/** Why a change that waits asks the person, or, for one that waits, what for when that isn't the
+ *  connection. */
+export type WaitingWhy =
+  "old" | "restored" | "changed" | "gone" | "guests" | "not_allowed" | "refused" | "signed_out";
+
+/** A calendar change made without a connection, until the service has it (#1723). */
+export interface WaitingChange {
+  id: string;
+  /** The version an answer is for. */
+  rev: number;
+  /** The calendar row it is about: for a new event PM's own, until the service has it. */
+  event_id: string;
+  calendar_id: string;
+  kind: "new" | "edit" | "delete";
+  /** The event as it is with the change; for a delete, as it was. */
+  title: string;
+  start: string;
+  end: string | null;
+  all_day: boolean;
+  /** A new event that repeats, which shows only its first time until it is sent. */
+  repeats: boolean;
+  made_at: string;
+  state: "waiting" | "asks";
+  why: WaitingWhy | null;
+  /** The service's words, or PM's, for why it wasn't taken. */
+  message: string | null;
+  clashes: Clash[];
+}
+
+/** What the person says to one. `fields`: whose version of each field stays, theirs unless named. */
+export type WaitingAnswer =
+  | { say: "send" }
+  | { say: "take_back" }
+  | { say: "fields"; mine: ClashField[] }
+  | { say: "again" }
+  | { say: "notify"; notify: Notify };
 
 /** A delete still waiting out its Undo window, for a webview that reloaded. */
 export interface HeldDeleteInfo {

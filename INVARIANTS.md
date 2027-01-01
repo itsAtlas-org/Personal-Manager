@@ -2747,6 +2747,24 @@ their words survive.
 
 ---
 
+### I-62 · A calendar change made without a connection is kept first, and sent only as the person meant it — **Held**
+
+Without a connection the person can add, change, move and delete their own events that have no guests. PM keeps
+the change (`calendar_waiting`), shows it, and sends it once the service can be reached
+(`commands::calendar_edit::waiting`, on the one path of I-22).
+
+- **Only what emails nobody waits.** An event with guests, or of somebody else's calendar, needs a connection. If
+  guests turn up on the service's copy meanwhile, PM asks before it sends (`Why::Guests`).
+- **Kept before it is shown.** The change and the row it puts on screen are written in one transaction, and a sync
+  lays it over what it brings (`lay_over`). The row goes when the service has the change or the person takes it back.
+- **A clash is found by comparing, never by a clock.** The copy the change was made on is kept with it. A field that
+  only the person changed is sent; one that both changed is asked about, with both versions on screen, and an answer
+  counts only for what was asked (`rev`).
+- **Never twice.** A new event has its id from the start, so PM looks for the first try before a second, and one
+  change of an event is on its way at a time.
+- **An old one asks.** After a day, or out of a backup, PM sends nothing until the person says so.
+- **It may be the only copy** of what somebody wrote, so nothing takes it along: signing out of the account leaves it.
+
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**
 
 PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:

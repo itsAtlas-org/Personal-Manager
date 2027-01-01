@@ -327,6 +327,7 @@ describe("the real mods/atlas.map", () => {
     // (lib/pointerFeedback, looks.css), and Skylight's sky is the page's own background again (mods/look.css).
     // Then the kit moved both: Margin is the size of the other looks (looks.css), and the light ends where a
     // box that holds it does (lib/pointerFeedback).
+    // Then the kit moved app.js alone, with the calendar's words and its layout (#1723).
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -337,11 +338,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "e5bd91fa523a25ca382746b49b170f25c6c623ecd86829c12bab412637a5f620",
+      "assets/app.js": "aace1aab68a64e59b9ffd766bdf51b37a07840d6ed0b9d82085900a32466e8f7",
       "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "8b8c52245a58ab0f5374a10d19f20fac98d7945c4a54afbe05aff1339bda0798",
+      "b30f4478e3120203903aac9d88163adf5f5ff6110894047b40cc002ca232930c",
     );
   }, 60_000);
 

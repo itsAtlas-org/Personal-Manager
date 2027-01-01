@@ -145,9 +145,20 @@ const TASK_DRAFT_WORDS: Record<DraftState, string> = {
   saved: say("New task, saved"),
 };
 
-/** The words that say an event is the new one and how far it has got, for the start of its
- *  accessible name (the dashed edge says it to the eye); null for any other event. */
+/** A change made without a connection: it waits to be sent, or PM has to ask about it (#1723). */
+export type WaitingMark = "waiting" | "asks";
+
+/** An event with such a change, drawn with a draft's dashed edge. */
+export interface WaitingEvent extends CalendarEvent {
+  waits?: WaitingMark;
+}
+
+/** The words that say an event is the new one and how far it has got, or has a change that isn't sent
+ *  yet, for the start of its accessible name (the dashed edge says it to the eye); null for any other
+ *  event. */
 export function draftNote(ev: CalendarEvent): string | null {
+  const { waits } = ev as WaitingEvent;
+  if (waits) return waits === "asks" ? say("Needs your answer") : say("Not sent yet");
   if (!isDraftEvent(ev)) return null;
   const words = ev.calendar_id === TASK_CALENDAR_ID ? TASK_DRAFT_WORDS : DRAFT_WORDS;
   return words[(ev as Partial<DraftEvent>).draft_state ?? "unsaved"];

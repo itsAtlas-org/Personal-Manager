@@ -1393,6 +1393,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Tick the calendars to show. Unticking only hides one; PM still syncs it. Milestones, Tasks and Pinboard under Personal Manager put your own deadlines, planned tasks and pinboard dates on the calendar. Birthdays shows or hides all of them: the ones Google keeps and those of everyone in People, each person once. Mods that add dates have rows under Mods. The list is in the sidebar, or behind Calendars in the pop-out window.",
     ),
   },
+  "calendar-waiting": {
+    title: say("Changes not sent yet"),
+    body: say(
+      "Without a connection you can still add, change, move or delete your own events that have no guests. PM keeps each change on this computer and sends it by itself once the calendar can be reached; until then the event has a dashed edge. Open the list to take a change back. PM asks you first when a change has waited for more than a day, comes from a backup, or the same thing was changed in both places: then you choose which version to keep. Anything that could email somebody needs a connection.",
+    ),
+  },
   "calendar-runway": {
     title: say("The Runway"),
     body: say(

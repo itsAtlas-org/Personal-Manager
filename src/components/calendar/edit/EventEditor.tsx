@@ -139,6 +139,7 @@ import {
   CALENDAR_WHOLE,
   calendarRowText,
   CALLOUT_TONE,
+  OFFLINE,
   changedText,
   earlierChangeText,
   loadText,
@@ -207,6 +208,7 @@ import { useRepeatView, type RepeatState } from "./useRepeat";
 import {
   noteNotKept,
   choicesForEdit,
+  noteKept,
   noteSaved,
   noteSeriesNotice,
   openForEdit,
@@ -506,6 +508,9 @@ export function EventEditor({
         });
         draftRef.current = base;
         setDraftState(base);
+        if (load.offline) {
+          setBannerState({ tone: "warn", text: sayFor(opened.id)(OFFLINE) });
+        }
       })
       .catch((e) => {
         if (alive) setLoadError(message(e));
@@ -1060,6 +1065,11 @@ export function EventEditor({
             { rowId: row.id, sent: notify },
             movedOf(outcome),
           );
+          stayOpen = false;
+          onClose();
+          return;
+        case "kept":
+          noteKept(what.title, row.id);
           stayOpen = false;
           onClose();
           return;

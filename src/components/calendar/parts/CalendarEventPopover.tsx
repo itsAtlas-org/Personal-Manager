@@ -45,6 +45,7 @@ import type {
   OwedMeeting,
   Rsvp,
   RsvpScope,
+  WaitingChange,
   WriteOutcome,
 } from "../../../lib/types";
 import {
@@ -74,6 +75,8 @@ import { EventProject } from "./EventProject";
 import { NamedTitle } from "./NamedTitle";
 import { PeopleOnEvent } from "./PeopleOnEvent";
 import { Field } from "./PopoverField";
+import { showAsLabel } from "./showAs";
+import { WaitingOnEvent, type OnAnswer } from "./WaitingChanges";
 import { RichDescription } from "./RichDescription";
 import { stopLinkAuxClick, useMailLink } from "./useMailLink";
 import { sourceLabel } from "./sourceLabel";
@@ -106,6 +109,8 @@ interface Props {
   /** What PM may do to the event (#884). Passed only by CalendarView; without it the popover is
    *  read-only, as FocusUpcoming shows it. */
   editing?: PopoverEditing;
+  /** A change of this event that isn't sent yet, and how PM is answered about it (#1723). */
+  waiting?: { change: WaitingChange; onAnswer: OnAnswer } | null;
   /** "Log who you met" (spec 6.3): opens the meeting card for this occurrence. Offered for an event
    *  that is over, any event (guests or none); without it (Focus › Upcoming) there is no button. An
    *  event PM would ask about (#1224) shows the card here instead, its guests who accepted ticked. */
@@ -168,22 +173,6 @@ export interface PopoverRsvp {
 }
 
 const MARGIN = 8;
-
-/** busy/free/tentative/oof/elsewhere → a friendly label. */
-function showAsLabel(v: string): string {
-  switch (v) {
-    case "free":
-      return sayAs("not busy", "Free");
-    case "tentative":
-      return say("Tentative");
-    case "oof":
-      return say("Out of office");
-    case "elsewhere":
-      return say("Working elsewhere");
-    default:
-      return say("Busy");
-  }
-}
 
 /** Where the rest of a description PM's copy cut short is. */
 function restOfDescription(provider: string | undefined): string {
@@ -286,6 +275,7 @@ export function CalendarEventPopover({
   onOpenMod,
   addTo,
   editing,
+  waiting,
   onLogMeeting,
   closeRef,
   describeSeries,
@@ -628,6 +618,9 @@ export function CalendarEventPopover({
           {event.recurring && <div className="mt-0.5 text-ink3">{words ?? repeatsText(event)}</div>}
         </Field>
 
+        {waiting && (
+          <WaitingOnEvent key={`${waiting.change.id}:${waiting.change.rev}`} {...waiting} />
+        )}
         {birthday && (
           <BirthdayOnEvent
             key={`birthday:${event.id}`}

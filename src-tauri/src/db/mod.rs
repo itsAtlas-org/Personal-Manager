@@ -1677,6 +1677,8 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE calendar_waiting; \
+             DROP TABLE calendar_just_saved; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE health_files; \
@@ -1970,6 +1972,8 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE calendar_waiting; \
+             DROP TABLE calendar_just_saved; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE health_files; \

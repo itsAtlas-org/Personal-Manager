@@ -72,6 +72,7 @@
     ],
     "commands/calendar_edit.rs": [
       "Google sent this event without a version stamp, so PM won't {verb} it.",
+      "PM lost touch with Google, and ",
       "PM lost touch with Google, and the event is still there. Nothing was {done}; try again.",
       "PM_CALENDAR_WRITE_ALLOW names a calendar PM doesn't have, or a name two calendars share, so this dev build won't change any calendar.",
       "This dev build changes more than one occurrence of a repeating event only when PM_CALENDAR_WRITE_ALLOW names the calendar it may change.",
