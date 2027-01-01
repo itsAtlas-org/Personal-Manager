@@ -2551,6 +2551,7 @@ fn start(context: tauri::Context) {
             });
 
             app.manage(AppState::new(None, None, sidecar, None, None));
+            #[cfg(not(mobile))]
             autolock::spawn(handle);
             app.state::<AppState>().set_vault_notice(vault_notice);
 

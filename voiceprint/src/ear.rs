@@ -21,7 +21,7 @@ pub const NUMBERS: usize = 192;
 const ENOUGH: usize = 30 * SAMPLE_RATE;
 
 /// One stretch of [`Ear::stretches`], and from how much later the next one is.
-const STRETCH: usize = 3 * SAMPLE_RATE;
+const STRETCH: usize = 2 * SAMPLE_RATE;
 const STEP: usize = STRETCH / 2;
 
 /// A voice in numbers. Two of the same person point the same way, whatever was said.
@@ -100,7 +100,7 @@ impl Ear {
     }
 
     /// The voice in each stretch of a recording, one after the other, for whoever has to know that nobody else
-    /// speaks anywhere in it. Each is three seconds of speech and half of it is in the next one too, so a few
+    /// speaks anywhere in it. Each is two seconds of speech and half of it is in the next one too, so a few
     /// words of somebody else are most of at least one. None for a recording that is no longer than a stretch:
     /// that is all in [`Self::voice`].
     pub fn stretches(&self, recording: &[f32]) -> impl Iterator<Item = Result<Print, Broken>> + '_ {
@@ -149,9 +149,9 @@ mod tests {
             from.map(|at| at as f32 / SAMPLE_RATE as f32)
                 .collect::<Vec<_>>()
         };
-        assert!(of(0.0).is_empty() && of(2.0).is_empty() && of(3.0).is_empty());
-        assert_eq!(of(4.0), [0.0, 1.0]);
-        assert_eq!(of(6.0), [0.0, 1.5, 3.0]);
-        assert_eq!(of(7.0), [0.0, 1.5, 3.0, 4.0]);
+        assert!(of(0.0).is_empty() && of(1.5).is_empty() && of(2.0).is_empty());
+        assert_eq!(of(2.5), [0.0, 0.5]);
+        assert_eq!(of(4.0), [0.0, 1.0, 2.0]);
+        assert_eq!(of(5.5), [0.0, 1.0, 2.0, 3.0, 3.5]);
     }
 }

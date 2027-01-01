@@ -9,7 +9,7 @@
 //! - **It opens nothing.** A recording of the person passes, and a good copy of their voice. So a voice never unlocks
 //!   PM, and before somebody has done that nothing says what came of it.
 //! - **It has to be sure.** On the computer PM leaves out what is clearly somebody else's. Here the whole note has to
-//!   be like the person's voice, and every three seconds of it, or a sentence could be added to theirs. Anything
+//!   be like the person's voice, and every two seconds of it, or a sentence could be added to theirs. Anything
 //!   else waits, also a note that PM didn't get to check.
 //! - **The sound never leaves the engine.** Android's side hands it over as it comes (`Mic.kt`), the page only gets
 //!   the recording's number. It is in memory until it is judged, and wiped. What is kept of it is one word.
