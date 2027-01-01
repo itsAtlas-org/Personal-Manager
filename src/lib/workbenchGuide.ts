@@ -175,7 +175,15 @@ const OLLAMA_WHILE_CONNECTED = say(
 export interface RunnerTuning {
   context: string;
   cache: string;
+  /** How to keep a model from thinking first, where PM can't switch that off itself. */
+  thinking?: string;
 }
+
+/** llama-server's own switch for it: PM can ask only Ollama not to think. */
+const llamaServerThinking = () =>
+  say(
+    "Use `--reasoning-budget 0`, so a model that thinks before it answers doesn't do so in PM's background work, which makes it slow. It also switches thinking off in chats: leave it out if you want it there.",
+  );
 
 /** Ollama's context and cache steps on this platform: the same strings its guide shows. */
 function ollamaTuning(platform: SetupPlatform, c: GuideContext): RunnerTuning {
@@ -482,10 +490,10 @@ export function llamaServerGuide(
     // sharing one cache, which holds a sliding-window model's window and a hybrid model's recurrent
     // state four times over — more than PM's figure (llama.cpp server.cpp, llama-kv-cache-iswa.cpp).
     say(
-      "Start it with a model — for example `llama-server -hf ggml-org/gemma-3-4b-it-GGUF:Q4_K_M -np 1`. It downloads the model the first time, then serves it on http://127.0.0.1:8080. `-np 1` has it answer one request at a time, which is what PM sized the memory for — by default it keeps room for four at once, and on many models that takes more memory.",
+      "Start it with a model — for example `llama-server -hf ggml-org/gemma-3-4b-it-GGUF:Q4_K_M -np 1 --reasoning-budget 0`. It downloads the model the first time, then serves it on http://127.0.0.1:8080. `-np 1` has it answer one request at a time, which is what PM sized the memory for — by default it keeps room for four at once, and on many models that takes more memory.",
     ),
     say(
-      "Or start it without a model, with `llama-server -np 1`. Then PM can have it download one for you.",
+      "Or start it without a model, with `llama-server -np 1 --reasoning-budget 0`. Then PM can have it download one for you.",
     ),
     // `-c/--ctx-size` defaults to 0, "loaded from model" (the server README, 01-10-2026): without
     // it a current build allocates the model's whole trained context. The old line said the
@@ -498,6 +506,7 @@ export function llamaServerGuide(
     say(
       "If PM's pick says it was sized with a compressed (q8_0) cache, also add `-fa on -ctk q8_0 -ctv q8_0`.",
     ),
+    llamaServerThinking(),
     say(
       "Come back to PM and connect to that address under Your local model or Model server. All models has the command for each model, with the context and cache PM sized it for.",
     ),
@@ -580,6 +589,7 @@ export function tuningFor(
             )
           : "Add `--ctx-size <n>` with the context PM sized for, and `-np 1`, so it answers one request at a time as PM sized it — current builds otherwise use the model's whole trained context, and keep room for four requests at once.",
         cache: say("For the compressed cache, also add `-fa on -ctk q8_0 -ctv q8_0`."),
+        thinking: llamaServerThinking(),
       };
     default:
       return null;

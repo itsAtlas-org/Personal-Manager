@@ -942,12 +942,12 @@ describe("a split card, where the same model runs two ways", () => {
     const models = container.querySelector("#sec-localai-models") as HTMLElement;
     expect(
       within(models).getByText(
-        "llama-server -hf bartowski/Qwen2.5-7B-Instruct-GGUF:Q8_0 --ctx-size 32768 -np 1",
+        "llama-server -hf bartowski/Qwen2.5-7B-Instruct-GGUF:Q8_0 --ctx-size 32768 -np 1 --reasoning-budget 0",
       ),
     ).toBeTruthy();
     expect(
       within(models).getByText(
-        "llama-server -hf bartowski/Qwen2.5-7B-Instruct-GGUF:Q5_K_M --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0",
+        "llama-server -hf bartowski/Qwen2.5-7B-Instruct-GGUF:Q5_K_M --ctx-size 32768 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0",
       ),
     ).toBeTruthy();
     // An `ollama pull` can't carry either, so the card says what to set instead.

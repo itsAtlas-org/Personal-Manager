@@ -19,7 +19,7 @@ import { ConfigRow, FitBadge, TokenChip } from "./fitDisplay";
 import { recCardId, TUNING_TITLE, useLocate } from "./locate";
 import { languagesLine } from "./pickWords";
 import { PullStatus } from "./PullStatus";
-import { hfServeCommand } from "./readiness";
+import { hfServeCommand, thinkingOffNote } from "./readiness";
 import { sectionHelp, sectionLabel } from "./sections";
 import { speedListNote, speedShort } from "./speedWords";
 import type { ModelPull } from "./usePull";
@@ -514,7 +514,8 @@ function ModelInstallHint({
             )
           : say(
               "The llama-server line downloads the model and serves it in one step, with the settings PM sized it for.",
-            )}
+            )}{" "}
+        {thinkingOffNote()}
         {ollama && pulls.length > 0 && ` ${ollama}`}{" "}
         {sayWith("In LM Studio, paste <b>{repo}</b> into the Discover tab's search.", {
           b: (text) => <span className="font-mono text-ink3">{text}</span>,

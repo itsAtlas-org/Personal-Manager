@@ -798,7 +798,7 @@ describe("All models", () => {
         "These are for this card's rows, not PM's pick, which is sized differently — its own steps are under Your local model.",
       );
       expect(card().textContent).toContain(
-        `llama-server -hf ${GEMMA4}:Q3_K_M --ctx-size 65536 -np 1 -fa on -ctk q8_0 -ctv q8_0`,
+        `llama-server -hf ${GEMMA4}:Q3_K_M --ctx-size 65536 -np 1 -fa on -ctk q8_0 -ctv q8_0 --reasoning-budget 0`,
       );
       expect(card().textContent).not.toContain("--ctx-size 32768");
     });

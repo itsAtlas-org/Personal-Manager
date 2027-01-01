@@ -438,15 +438,24 @@ export function serverIgnoresCard(recs: LocalRecommendations | null, id: string)
  *  `-np 1` because one slot is what PM sized the memory for. Left to itself, llama-server opens four
  *  slots sharing one cache, and that holds the parts of it that are a fixed size — a sliding-window
  *  model's window, a hybrid model's recurrent state — four times over, past the figure on the card.
- *  Ollama sets its own slot count, one by default. */
+ *  Ollama sets its own slot count, one by default.
+ *
+ *  `--reasoning-budget 0` because PM can switch thinking off only on Ollama: a model that thinks first
+ *  would do so for every background call here, and nobody reads it. It holds for chats too, which
+ *  [`thinkingOffNote`] says wherever the command stands. A model that can't think ignores it. */
 function serveFlags(fit: Pick<LocalFitResult, "context" | "kv">): string {
-  return fit.context != null
-    ? fit.kv === "q8_0"
-      ? ` ${`--ctx-size ${fit.context} -np 1 -fa on -ctk q8_0 -ctv q8_0`}`
-      : ` ${`--ctx-size ${fit.context} -np 1`}`
-    : fit.kv === "q8_0"
-      ? ` ${"-np 1 -fa on -ctk q8_0 -ctv q8_0"}`
-      : ` ${"-np 1"}`;
+  const flags = ["-np", "1"];
+  if (fit.context != null) flags.unshift("--ctx-size", `${fit.context}`);
+  if (fit.kv === "q8_0") flags.push("-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0");
+  return ` ${[...flags, "--reasoning-budget", "0"].join(" ")}`;
+}
+
+/** What `--reasoning-budget 0` does, beside every llama-server command PM shows, so that a person who
+ *  wants thinking in chats can leave it out. */
+export function thinkingOffNote(): string {
+  return say(
+    "With --reasoning-budget 0 a model answers without thinking first, which keeps PM's background work quick. It also switches thinking off in chats: leave it out if you want it there.",
+  );
 }
 
 /** llama-server fetching `repo` at the fit's quant from Hugging Face, sized the way PM sized it. */
@@ -1124,7 +1133,7 @@ function modelStep(i: ReadinessInput): Step {
         state: "next",
         line: say("llama-server serves one model at a time. Stop it, then start it again with:"),
         command,
-        notes: withSpeed,
+        notes: [thinkingOffNote(), ...withSpeed],
       };
     }
     return {
@@ -1135,7 +1144,7 @@ function modelStep(i: ReadinessInput): Step {
         { repo: shown.repo, quant },
       ),
       command,
-      notes: withSpeed,
+      notes: [thinkingOffNote(), ...withSpeed],
     };
   }
 
