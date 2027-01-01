@@ -106,6 +106,7 @@ const ALLOWED_ROOT = new Set([
   ".vscode",
   "AGENTS.md",
   "CLAUDE.md",
+  "CODE_OF_CONDUCT.md",
   "CONTRIBUTING.md",
   "ERROR_CODES.md",
   "INVARIANTS.md", // cross-change contracts register (AGENTS.md points at it)
