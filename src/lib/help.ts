@@ -1752,7 +1752,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-app-lock": {
     title: say("App lock"),
     body: say(
-      "Checks that it's you before PM opens: with Windows Hello, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Not on a Mac yet. Off until you turn it on, and it takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
+      "Checks that it's you before PM opens: with Windows Hello, with Touch ID or your password on a Mac, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Off until you turn it on. Then PM also locks itself when nobody has used it for a while and when your computer sleeps or locks, and “Lock PM” in the search and the tray menu locks it at once. What you were doing stays as it was. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
     ),
   },
   "settings-connected-apps": {

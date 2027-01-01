@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.470.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM locks itself after a while, when your computer sleeps or locks, and with 'Lock PM'. On a Mac it takes Touch ID.",
+    ],
+  },
+  {
     version: "3.469.0-alpha",
     date: "2027-01-01",
     highlights: [

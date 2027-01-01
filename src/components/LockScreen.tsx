@@ -1,23 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The launch lock screen for the optional biometric app-lock (a soft UI gate — the store
+// The lock screen for the optional biometric app-lock (a soft UI gate — the store
 // is already decrypted; this only withholds the window until the OS verifies the user).
-// It auto-prompts once on mount, lets the user retry, and — only when the device can't
-// verify at all — offers an honest escape so a broken/removed sensor can't trap the user.
+// At the start it prompts once by itself. When PM locked `again` while it runs (AppLockCover), nobody may be
+// there, or only the computer's own lock screen: it waits for a press. It lets the user retry, and — only
+// when the device can't verify at all — offers an honest escape so a broken/removed sensor can't trap them.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { unlockApp } from "../lib/ipc";
+import { openWithoutVerifying, unlockApp } from "../lib/ipc";
 import { GateScreen } from "./GateScreen";
 import { Button, Callout } from "./ui";
 import { say } from "../kit/lib/words";
 
-/** verifying = OS prompt up; canceled = user dismissed/failed (device can verify, just retry);
+/** waiting = nobody has been asked; verifying = OS prompt up; canceled = user dismissed/failed (device can verify, just retry);
  *  error = the verifier couldn't run (offer the escape). */
-type Phase = "verifying" | "canceled" | "error";
+type Phase = "waiting" | "verifying" | "canceled" | "error";
 
-export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
-  const [phase, setPhase] = useState<Phase>("verifying");
+export function LockScreen({
+  onUnlocked,
+  again = false,
+}: {
+  onUnlocked: () => void;
+  again?: boolean;
+}) {
+  const [phase, setPhase] = useState<Phase>(again ? "waiting" : "verifying");
+  const button = useRef<HTMLButtonElement>(null);
   const [detail, setDetail] = useState<string | null>(null);
   // Stop overlapping prompts from a double-click or StrictMode's double-mounted effect.
   const inFlight = useRef(false);
@@ -52,8 +60,24 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
 
   // Prompt automatically the first time the lock screen appears.
   useEffect(() => {
-    void attempt();
-  }, [attempt]);
+    if (again) button.current?.focus({ preventScroll: true });
+    else void attempt();
+  }, [attempt, again]);
+
+  // The system's own window took focus, and the button was off meanwhile.
+  useEffect(() => {
+    if (phase === "canceled" || phase === "error") button.current?.focus({ preventScroll: true });
+  }, [phase]);
+
+  /** PM itself allows it only where the system has just said that it can't ask. */
+  async function openAnyway() {
+    try {
+      await openWithoutVerifying();
+      onUnlockedRef.current();
+    } catch (e) {
+      setDetail(String(e));
+    }
+  }
 
   return (
     <GateScreen
@@ -83,11 +107,13 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
       <div>
         <h1 className="pm-h1">{say("PM is locked")}</h1>
         <p className="mt-1 max-w-xs text-sm text-ink3">
-          {phase === "verifying"
-            ? say("Waiting for you to verify…")
-            : phase === "canceled"
-              ? say("Verification was cancelled. Try again to continue.")
-              : say("Couldn't verify on this device.")}
+          {phase === "waiting"
+            ? say("Everything is as you left it.")
+            : phase === "verifying"
+              ? say("Waiting for you to verify…")
+              : phase === "canceled"
+                ? say("Verification was cancelled. Try again to continue.")
+                : say("Couldn't verify on this device.")}
         </p>
       </div>
 
@@ -98,7 +124,12 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
       )}
 
       <div className="flex flex-col items-center gap-2">
-        <Button variant="primary" onClick={() => void attempt()} disabled={phase === "verifying"}>
+        <Button
+          ref={button}
+          variant="primary"
+          onClick={() => void attempt()}
+          disabled={phase === "verifying"}
+        >
           {phase === "verifying" ? say("Verifying…") : say("Unlock")}
         </Button>
 
@@ -107,7 +138,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         {phase === "error" && (
           <button
             type="button"
-            onClick={onUnlocked}
+            onClick={() => void openAnyway()}
             className="font-ui text-xs text-ink3 underline underline-offset-2 hover:text-ink"
           >
             {say("Open without verifying")}

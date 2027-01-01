@@ -1361,6 +1361,9 @@ fn is_dev_server(url: &Url) -> bool {
 /// mod document. See the file for what it touches and why.
 pub const WEBRTC_OFF_SCRIPT: &str = include_str!("webrtc_off.js");
 
+/// The other one: a mod's frame says that somebody is using it, for the app lock (`crate::autolock`).
+pub const FRAME_INPUT_SCRIPT: &str = include_str!("frame_input.js");
+
 const TOP_FRAME_JS: &str = include_str!("top_frame.js");
 
 /// The top-frame init script (`initialization_script`) that stops any document that isn't PM's own
@@ -1425,6 +1428,7 @@ pub fn seal_builder<'a>(
         })
         .initialization_script(top_frame_script(Platform::current(), is_dev))
         .initialization_script_for_all_frames(WEBRTC_OFF_SCRIPT)
+        .initialization_script_for_all_frames(FRAME_INPUT_SCRIPT)
 }
 
 /// Apply the engine switches to a built window, and hand `done` what took. Every engine's switches
@@ -3557,6 +3561,16 @@ mod tests {
             assert!(!code.contains(absent), "{absent}");
         }
         assert_balanced(WEBRTC_OFF_SCRIPT);
+    }
+
+    #[test]
+    fn a_frame_says_that_there_was_input_and_nothing_about_it() {
+        let code = without_comment_lines(FRAME_INPUT_SCRIPT);
+        assert!(code.contains(r#"tell("pm:input", "*")"#));
+        for absent in ["event.key", "event.code", "clientX", "event.target", "data"] {
+            assert!(!code.contains(absent), "{absent}");
+        }
+        assert_balanced(FRAME_INPUT_SCRIPT);
     }
 
     /// The scripts' comments are whole lines, and they name what the code leaves alone.
