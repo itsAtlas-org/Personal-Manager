@@ -681,6 +681,44 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.arg), "2");
   });
 
+  it("locks what lies under a note that is being spoken", async (t) => {
+    const p = await open(t, { ui: { on: { lock: 1 } } });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await p.press("Read:1");
+    await p.press("Speak:board");
+    await p.waitForFunction(() => window.voice);
+    await p.evaluate(() => window.voice("piece", "Call Ann"));
+    // PM goes away and comes back while somebody speaks.
+    await p.evaluate(() => (window.pm.S.again = 0));
+    await p.waitForTimeout(1600);
+    await away(p, true);
+    await away(p, false);
+    await p.waitForTimeout(300);
+    assert.equal(await p.S(() => window.pm.S.scr), "Speak");
+    assert.match(await p.locator("#sp-w").innerText(), /Call Ann/);
+    await p.press("Main");
+    assert.equal(await p.S(() => window.pm.S.scr), "Speak");
+    await p.press("!spoken:yes");
+    await p.waitForFunction(() => window.pm.S.scr === "Unlock");
+    assert.equal(await p.S(() => window.pm.S.notes.length), 1);
+    await p.press("back");
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    await p.tap('[aria-label="Unlock with your fingerprint or face"]');
+    await p.waitForFunction(() => window.pm.S.scr === "Read");
+    assert.equal(await p.S(() => window.pm.S.arg), "1");
+  });
+
+  it("leaves no empty note behind the lock", async (t) => {
+    const p = await open(t, { ui: { on: { lock: 1 } }, made: { putaway: 1 } });
+    await p.waitForTimeout(600);
+    await p.tap("text=Speak a note without unlocking");
+    await p.waitForFunction(() => window.voice);
+    assert.equal(await p.locator('[aria-label="Type instead"]').count(), 0);
+    await p.press("!spoken:type");
+    await p.waitForFunction(() => window.pm.S.scr === "Unlock");
+    assert.equal(await p.S(() => window.pm.S.notes.length), 0);
+  });
+
   it("deletes a mail into the bin, and brings it back", async (t) => {
     const p = await open(t, { ui: { sw: { r: "file", l: "bin" } } });
     await p.press("Main");

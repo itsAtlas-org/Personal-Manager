@@ -739,7 +739,7 @@ V.Speak = (L, S) => {
       `<div aria-hidden="true" style="flex: none; display: flex; justify-content: center"><canvas data-slot="wave" data-ink="${ink}" data-round="${R === "0" ? "" : 1}" style="width: ${WAVE.w}px; height: ${WAVE.h}px"></canvas></div>` +
       d(
         "flex: none; margin-top: 26px; display: flex; align-items: center; justify-content: center; gap: 34px",
-        (to === "board"
+        (to === "board" && !S.locked
           ? ib(L, "!spoken:type", "keys", "Type instead", { c: ink, z: 28, s: side })
           : "") +
           act(
@@ -777,10 +777,12 @@ function keepSaid(s, how, said) {
   if (s.to === "event" && s.quick) {
     if (how !== "no" && said) S.ev.txt = bare;
     const m = app.back();
-    S.sheet = ["Quick", ""];
+    // PM may have locked meanwhile: the sheet waits behind the lock.
+    (S.locked ?? S).sheet = ["Quick", ""];
     return m;
   }
-  if (how === "no" || (!said && how !== "type")) return app.back();
+  // Typing needs PM open. Behind the lock it would only leave an empty note.
+  if (how === "no" || (!said && (how !== "type" || app.locked()))) return app.back();
   if (s.to === "write") {
     const D = S.draft;
     D.text = (D.text ? D.text.trimEnd() + "\n\n" : "") + said;

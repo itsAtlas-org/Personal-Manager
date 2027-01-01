@@ -388,6 +388,7 @@ function back() {
     if (S.ev && S.scr !== "NewEvent" && ["EvCal"].includes(name)) S.sheet = ["Quick", ""];
     return "";
   }
+  if (S.locked && S.scr === "Unlock") return "";
   const to = S.stack.pop() ?? ["Focus", ""];
   depart(...to);
   S.more = 0;
@@ -450,9 +451,16 @@ function toLock() {
 }
 function lock() {
   if (S.locked) return "";
-  if (S.scr === "Speak") return "";
-  S.locked = { scr: S.scr, arg: S.arg, stack: S.stack, sheet: S.sheet };
   hush();
+  if (S.scr === "Speak") {
+    // Nobody is cut off while they speak. What lies under it is locked, and that is where it ends.
+    const [scr, arg] = S.stack.pop() ?? ["Focus", ""];
+    S.locked = { scr, arg, stack: S.stack, sheet: null };
+    S.stack = [["Unlock", ""]];
+    if (S.code?.to !== "") askCode();
+    return "";
+  }
+  S.locked = { scr: S.scr, arg: S.arg, stack: S.stack, sheet: S.sheet };
   return toLock();
 }
 /** The question Android has on the screen now, 0 for none, and how many there were. */
