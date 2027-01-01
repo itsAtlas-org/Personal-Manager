@@ -369,6 +369,10 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "src-tauri/src/commands/event_people.rs",
     "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
   ],
+  [
+    "src-tauri/src/commands/snapchat.rs",
+    "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
+  ],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
   [
     "src-tauri/src/commands/icloud.rs",

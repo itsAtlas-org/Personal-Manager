@@ -6,9 +6,64 @@
 /* Setup, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
  * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
 
+/* One frame for the bar on top, every page and the buttons under it, so that nothing shifts from one page to
+ * the next: a title begins at its left edge, and the options end at its right edge, over Continue. */
+.setup-frame {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: 1.5rem;
+}
 /* The page starts lower in a tall window, so a short step isn't stuck to its top. */
 .setup-page {
-  padding-top: clamp(1.5rem, 9vh - 3rem, 5.5rem);
+  display: grid;
+  gap: 1.25rem 2.5rem;
+  align-content: start;
+  padding-block: clamp(1.25rem, 7vh - 2rem, 4rem) 1.5rem;
+}
+@media (min-width: 60rem) {
+  .setup-page[data-layout="beside"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44rem);
+  }
+  .setup-page[data-layout="example"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
+  }
+  .setup-page[data-layout="example"] > .setup-head {
+    grid-column: 1 / -1;
+  }
+  .setup-example,
+  .setup-page[data-layout="beside"] > .setup-head {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+  }
+}
+@media (min-width: 60rem) and (max-width: 74.99rem) {
+  .setup-page[data-layout="beside"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 36rem);
+  }
+  .setup-page[data-layout="example"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
+  }
+}
+/* What else can be done here on the left, back and on at the right, in the same place on every page: the one
+ * that goes on keeps its width whatever it says. */
+.setup-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.setup-foot-go {
+  display: flex;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+.setup-foot-go > * {
+  min-width: 7rem;
+}
+.setup-foot-go > :last-child {
+  min-width: 10rem;
 }
 
 /* A choice that is a card or a chip. Its edge is the control's edge; the chosen one is ringed (and the
@@ -37,25 +92,6 @@
 }
 :root[data-system="margin"] :is(.setup-choice, .setup-panel) {
   border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
-}
-
-/* Step 1: the choices, and what they make. Beside each other where there is room, so that the example is
- * in sight while choosing. */
-.setup-look {
-  display: grid;
-  gap: 1.75rem;
-}
-@media (min-width: 60rem) {
-  .setup-look {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    align-items: start;
-  }
-}
-@media (min-width: 90rem) {
-  .setup-look {
-    grid-template-columns: minmax(0, 34rem) minmax(0, 1fr);
-    gap: 2.5rem;
-  }
 }
 
 /* The example page: a window of its own inside this one. */
@@ -101,6 +137,106 @@
   transition: none !important;
   will-change: auto !important;
   transform: none !important;
+}
+
+/* The example's day: an entry of three calendars, in the colours and shapes the Calendar has for them. */
+.look-example-day {
+  display: flex;
+  height: 1.25rem;
+  flex-wrap: wrap;
+  gap: 1rem 1.25rem;
+  margin-block: 0.75rem;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.look-example-day li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* What the assistant can see: a tick for each. */
+.setup-sees {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.setup-sees li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.setup-sees-icon {
+  display: grid;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink2);
+}
+.setup-sees li[data-not] .setup-sees-icon {
+  opacity: 0.6;
+}
+
+/* The last page: the PM on the left, and a card for each part of it. */
+.setup-done {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.625rem;
+}
+.setup-done > li {
+  display: flex;
+}
+/* The look goes over the whole width, as the one the rest is dressed in. */
+.setup-done > li:first-child {
+  grid-column: 1 / -1;
+}
+.setup-done > li:first-child .setup-done-card {
+  padding-block: 1.125rem;
+}
+.setup-done-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-align: left;
+}
+.setup-done-card:enabled:hover {
+  border-color: var(--accent-text);
+}
+.setup-done-go {
+  text-decoration: underline;
+}
+.setup-done-swatch {
+  display: flex;
+  flex: none;
+}
+.setup-done-swatch i {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: -0.625rem;
+  border: 1px solid var(--ink4);
+  border-radius: 99px;
+}
+.setup-done-swatch i:first-child {
+  margin-left: 0;
+}
+:root[data-system="sky"] :is(.setup-done-card, .setup-sees li) {
+  border-color: transparent;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
 }
 
 /* Steps 2 and 3: a panel for each kind of thing. */
@@ -291,11 +427,7 @@
 .setup-set.pm-settings-page {
   padding: 0;
 }
-.setup-set[data-count="1"],
-.setup-set[data-column] {
-  max-width: 48rem;
-}
-.setup-set:not([data-parts="1"]) {
+.setup-set:not([data-parts="1"], [data-column]) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   align-items: start;
@@ -304,6 +436,10 @@
 .setup-set.pm-settings-page .setup-set-part,
 .setup-set.pm-settings-page .setup-set-part > div:has(> [data-settings-section]) {
   align-items: start;
+}
+.setup-set[data-column] {
+  display: grid;
+  gap: 1rem;
 }
 .setup-set:is([data-column], [data-count="1"], :not([data-parts="1"])).pm-settings-page
   :is(.setup-set-part, .setup-set-part > div):has(> [data-settings-section]) {

@@ -284,7 +284,7 @@ describe("a first run", () => {
 });
 
 describe("run setup again", () => {
-  const STEPS = 5;
+  const STEPS = 4;
 
   it.each([
     ["nothing set up", false, false],
@@ -296,13 +296,13 @@ describe("run setup again", () => {
     world.switchOn = local;
     const onDone = await open(true);
     for (let i = 1; i < STEPS; i++) await next();
-    expect(heading()).toBe("That's everything");
+    expect(heading()).toBe("This is your PM");
     press("Done");
     expect(onDone).toHaveBeenCalled();
     expect(writes()).toEqual([]);
   });
 
-  it.each([1, 2, 3, 4, 5])("writes nothing when left at step %i", async (step) => {
+  it.each([1, 2, 3, 4])("writes nothing when left at step %i", async (step) => {
     world.status.has_cloud_key = true;
     const onDone = await open(true);
     for (let i = 1; i < step; i++) await next();
@@ -314,7 +314,6 @@ describe("run setup again", () => {
   it("opens the card that matches today, and pressing another one changes nothing", async () => {
     world.status.has_cloud_key = true;
     await open(true);
-    await next();
     await next();
     await next();
     expect(screen.getByRole("radio", { name: "A cloud model" }).getAttribute("aria-checked")).toBe(
@@ -331,7 +330,6 @@ describe("run setup again", () => {
     await open(true);
     await next();
     await next();
-    await next();
     pick("This computer");
     await settle();
     expect(writes()).toEqual([]);
@@ -342,7 +340,6 @@ describe("run setup again", () => {
 
   it("saves a key only by the button that says so", async () => {
     await open(true);
-    await next();
     await next();
     await next();
     pick("A cloud model");
@@ -359,7 +356,6 @@ describe("run setup again", () => {
 
 describe("what setup says is set up", () => {
   const think = async () => {
-    await next();
     await next();
     await next();
   };
@@ -440,7 +436,7 @@ describe("how much there is to set up", () => {
 
   it("is asked first, with Quick chosen, and the bar shows what each has", async () => {
     await start(false);
-    expect(heading()).toBe("How much do you want to set up?");
+    expect(heading()).toBe("How much should PM ask you?");
     expect(screen.getByRole("radio", { name: "Quick" }).getAttribute("aria-checked")).toBe("true");
     expect(said("Quick")).toBe(5);
     expect(said("Detailed")).toBeGreaterThan(said("Quick"));
@@ -466,7 +462,7 @@ describe("how much there is to set up", () => {
       const steps = said(how);
       pick(how);
       await next();
-      const asked = await until("That's everything");
+      const asked = await until("This is your PM");
       expect(asked).toHaveLength(steps);
       expect(new Set(asked).size).toBe(steps);
       expect(writes()).toEqual([]);
@@ -499,7 +495,7 @@ describe("how much there is to set up", () => {
     expect(writes()).toEqual(all);
     press("Skip the rest");
     await settle();
-    expect(heading()).toBe("You're set");
+    expect(heading()).toBe("This is your PM");
     press("Change your vault");
     await settle();
     expect(screen.queryByRole("button", { name: "Multilingual" })).toBeNull();
@@ -529,7 +525,7 @@ describe("how much there is to set up", () => {
     const box = screen.getByLabelText("type in accessibility");
     fireEvent.change(box, { target: { value: "bad" } });
     await next();
-    expect(heading()).toBe("Is everything easy to read?");
+    expect(heading()).toBe("How easy should PM be to read?");
     expect(screen.getByText(/not a number/)).toBeTruthy();
     fireEvent.change(box, { target: { value: "15" } });
     await next();
@@ -558,7 +554,9 @@ describe("how much there is to set up", () => {
     expect(heading()).toBe("Who may open PM?");
     press("Skip the rest");
     await settle();
-    expect(screen.getByText(/^Everything, \d+ steps$/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change setup" }).textContent).toMatch(
+      /Everything\d+ steps/,
+    );
     press("Done");
     cleanup();
     await start(true);
@@ -596,7 +594,7 @@ describe("the projects PM found", () => {
     await open(true);
     await next();
     await next();
-    expect(heading()).toBe("What PM has found");
+    expect(heading()).toBe("What has PM found?");
     const names = screen.getAllByRole("listitem").map((li) => li.textContent);
     expect(names.filter((n) => n?.includes("files"))).toEqual([
       "Spring launchNext: Contract signed, 09-03-203114 files",
@@ -612,7 +610,7 @@ describe("the projects PM found", () => {
     await next();
     press("Skip for now");
     await settle();
-    expect(heading()).toBe("What PM has found");
+    expect(heading()).toBe("What has PM found?");
   });
 
   it("have no page on a first run with an empty vault", async () => {

@@ -66,8 +66,8 @@ export function AppleCalendarPart({
   sync: SyncItem | undefined;
   onRemove: () => void;
   onEditing: (on: boolean) => void;
-  onToggle: (cal: Calendar, on: boolean) => void;
-  onToggleQuiet: (cal: Calendar, on: boolean) => void;
+  onToggle: (cals: readonly Calendar[], on: boolean) => void;
+  onToggleQuiet: (cals: readonly Calendar[], on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
 }) {
   const anyBusy = busy != null;

@@ -187,7 +187,7 @@ export async function mapTile({ z, x, y }: TileId): Promise<TileAnswer> {
   return answer;
 }
 
-/** What PM's own "Map data" window opens on: an area to download, the postcode list of a country, or
+/** What PM's own "Map data" window opens on: an area to download, the postcodes, from a country, or
  *  nothing in particular. */
 export type WindowOn = { bounds?: Bounds; country?: string };
 

@@ -138,7 +138,7 @@ describe("PM's list of documents", () => {
   it("tells the mod nothing when it is closed, and is for one frame and one list at a time", async () => {
     await ask();
     expect(await ask("session-2")).toBe(false);
-    expect(hooks.pickBookings!(TRAVEL, "session-1")).toBe(false);
+    expect(hooks.pickBookings!(TRAVEL, "session-1", [])).toBe(false);
     tick(/^Rent/);
     await press(screen.getByRole("button", { name: "Cancel" }));
     expect(list()).toBeNull();

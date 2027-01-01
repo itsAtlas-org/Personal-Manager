@@ -94,10 +94,11 @@ function usePanel(): Panel {
 /** The Focus tab's box, under the rest. What it opens is the main window's to show, so a question or a
  *  project goes there through Rust (`show_in_main_window`): this window may not send events. */
 function PopoverBox({ replies, alone }: { replies: PanelReplies; alone: boolean }) {
-  const { refresh } = useBriefing();
+  const { refresh, briefing } = useBriefing();
   return (
     <FocusBox
       compact
+      assistant={briefing?.assistant}
       replies={replies === "focus" ? undefined : replies}
       fill={alone}
       onAsk={(question) => showInMainWindow({ view: "chat", question })}

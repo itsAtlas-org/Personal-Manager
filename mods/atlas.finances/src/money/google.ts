@@ -6,7 +6,7 @@
 // before it writes anything, and a change made in Google is only ever offered here.
 
 import { formatDateOnly } from "../../../../src/kit/lib/format";
-import { amountText, isCurrency, moneyText, readAmount } from "./amount";
+import { amountText, isCurrency, moneyText, readAmount } from "../../../../src/kit/lib/money";
 import { tidyLine } from "./line";
 import { EVERY_MOST, isDay } from "./recur";
 import { CANCEL_MOST, NAME_MOST, NOTE_MOST, type Read } from "./stored";

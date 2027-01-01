@@ -56,12 +56,14 @@ const HOTEL = booking("stay", "Stay at The Old Mill", "Athens, Greece", [
 ]);
 const HOME = booking("flight", "Flight home", "Athens ATH", ["2026-07-05"]);
 
-const bringIn = (...bookings: unknown[]) =>
-  act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Bring in tickets" }));
+const bringIn = (...bookings: unknown[]) => {
+  fireEvent.click(screen.getByRole("button", { name: "Bring in trips" }));
+  return act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Look there" }));
     await pm.quiet();
     store.bringIn(readPicked({ bookings, last: true }));
   });
+};
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const dialog = () => within(screen.getByRole("dialog", { name: "Bring in tickets" }));
 const lines = () =>

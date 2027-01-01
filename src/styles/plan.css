@@ -51,6 +51,32 @@
   color: var(--ink3);
 }
 
+/* The written briefing (src/components/BriefingWords.tsx): what matters most, then a dot for each line. */
+.pm-briefing-lead {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.pm-plan-row .pm-inline-md .pm-markdown p,
+.pm-briefing-lead .pm-markdown p {
+  margin: 0;
+}
+.pm-briefing-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  flex-shrink: 0;
+  margin-top: 0.4375rem;
+  border-radius: 99px;
+  background: var(--ink4);
+}
+.pm-briefing-dot[data-group="first"] {
+  background: var(--hot);
+}
+.pm-briefing-dot[data-group="today"] {
+  background: var(--accent);
+}
+
 /* ── Daybook: numbered date chips, and tags of paper ──────────────────────────── */
 :root[data-system="daybook"] .pm-day-plan ol {
   border-radius: calc(var(--radius) + 2px);

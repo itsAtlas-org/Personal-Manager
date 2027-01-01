@@ -103,7 +103,7 @@
   background-image: none;
 }
 :root[data-system="margin"] .pm-rows > li,
-:root[data-system="margin"] .pm-upcoming .pm-rows span {
+:root[data-system="margin"] .pm-upcoming .pm-rows span:not([aria-hidden]) {
   min-height: var(--line);
   line-height: var(--line);
 }

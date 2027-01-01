@@ -63,6 +63,19 @@ export function useUpcomingOverlays(opensMods: boolean): UpcomingOverlays {
   }, [data, mods, hidden, today, opensMods]);
 }
 
+/** How many of the list's rows are today's and tomorrow's: what Focus shows at Day. */
+export function rowsUntilTomorrow(
+  rows: readonly (AgendaEvent | CalendarEvent)[],
+  today: Date,
+): number {
+  const tomorrow = dayKey(addDays(today, 1));
+  const later = rows.findIndex((r) => {
+    const span = eventDaySpan(r);
+    return span !== null && dayKey(span.startDay) > tomorrow;
+  });
+  return later < 0 ? rows.length : later;
+}
+
 /** The list: the agenda's events in their own order, each day's followed by what is laid over that day.
  *  From today on, `UPCOMING_DAYS` ahead; a milestone already met is not upcoming. */
 export function upcomingRows(

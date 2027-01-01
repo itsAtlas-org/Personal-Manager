@@ -41,6 +41,11 @@ export const MailGlyph = () => (
     <path d="M3 5.5h18v13H3zM3.5 6.5 12 13l8.5-6.5" />
   </Glyph>
 );
+export const HealthGlyph = () => (
+  <Glyph>
+    <path d="M12 20.5C6.5 16.5 3 13 3 9a4.7 4.7 0 0 1 9-2 4.7 4.7 0 0 1 9 2c0 4-3.5 7.5-9 11.5zM6.5 12H10l1.5-3 2 5 1.5-2h2.5" />
+  </Glyph>
+);
 export const CloudGlyph = () => (
   <Glyph>
     <path d="M7 19a5 5 0 0 1-.5-10A6 6 0 0 1 18 10.5 4.3 4.3 0 0 1 17.5 19z" />

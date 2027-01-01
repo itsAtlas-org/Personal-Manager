@@ -47,6 +47,10 @@ import type {
   DictationBegun,
   DictationEvent,
   DayPlanState,
+  HealthAccount,
+  HealthFile,
+  HealthHeld,
+  HealthSource,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -128,6 +132,7 @@ import type {
   LocalReleaseSettings,
   AiProviderStatus,
   AccessAsk,
+  AppLockMethods,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -158,6 +163,7 @@ import type {
   PassphraseScore,
   CostSummary,
   DailyBriefing,
+  Planning,
   DataLocations,
   DevFlightProbe,
   DevRetrievalExplain,
@@ -290,7 +296,6 @@ import type {
   MeetingAnswered,
   MePrompt,
   OwedMeeting,
-  PeopleCountry,
   PeopleGuestMatch,
   ExpectedGuest,
   AtMeeting,
@@ -307,6 +312,9 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
+  SnapchatChatDone,
+  SnapchatPick,
+  SnapchatPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -798,14 +806,22 @@ export const setWipeOnDelete = (enabled: boolean) =>
 /** Whether the app-lock is on, and whether this device can perform an OS verification. */
 export const appLockStatus = () => invoke<AppLockStatus>("app_lock_status");
 
-/** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable. */
+/** What the system takes besides the password to open PM. Null where the system says that itself (Windows). */
+export const appLockMethods = () => invoke<AppLockMethods | null>("app_lock_methods");
+
+/** Linux, when nobody installed PM's question with it (an AppImage): the system asks for an administrator's
+ *  password. Resolves false when that was refused. */
+export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
+
+/** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
+ *  `prove_first` holds. */
 export const setAppLock = async (enabled: boolean) => {
   // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
   if (enabled) await suspendModFrames("locked");
   return invoke<void>("set_app_lock", { enabled });
 };
 
-/** Run the OS verification (Windows Hello / Touch ID) to lift the launch lock.
+/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");
@@ -1984,6 +2000,25 @@ export const commitVcardImport = (previewId: string, options: PeopleImportOption
 export const discardVcardPreview = (previewId: string) =>
   invoke<void>("discard_vcard_preview", { previewId });
 
+/** Choose the zip files of a Snapchat export and read what is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_snapchat_export");
+
+/** Bring in the ticked friends, all of them or none. */
+export const addSnapchatFriends = (
+  previewId: string,
+  picks: SnapchatPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
+export const addSnapchatChat = (previewId: string, n: number) =>
+  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+
+/** Forget the export: its window is closed. */
+export const discardSnapchatExport = (previewId: string) =>
+  invoke<void>("discard_snapchat_export", { previewId });
+
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
 export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
@@ -2237,6 +2272,44 @@ export const checkGoogleLive = (email: string) => invoke<void>("check_google_liv
 export const unlinkGoogleLive = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_live", { email });
 
+/** Read a Google account's Google Health, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused; the project works as in `linkGoogleMail`. Answers with the
+ *  address. */
+export const linkGoogleHealth = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+  adding?: boolean;
+}) => invoke<string>("link_google_health", o);
+
+/** Take away PM's Google Health sign-in for an account and all PM read with it. */
+export const unlinkGoogleHealth = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_health", { email });
+
+export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health_accounts");
+
+/** Read one account's Google Health now, or every one's. Answers when it is read. */
+export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
+
+/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+export const previewHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("preview_health_files", { paths });
+
+/** Keep what those files hold. The same again changes nothing. */
+export const importHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("import_health_files", { paths });
+
+/** What PM has from such files. */
+export const healthFiles = () => invoke<HealthHeld[]>("health_files");
+
+export const removeHealthFiles = (kind: HealthSource) =>
+  invoke<void>("remove_health_files", { kind });
+
+/** Fires when PM has read health data, or begins or ends reading it. */
+export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("health-changed", () => handler());
+
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
  *  `rules` to let it make rules there. Answers with the address. */
@@ -2383,6 +2456,9 @@ export const markMailOpened = (ids: number[], opened: boolean) =>
 
 /** Move mails to folders of their account. A mail read in PM is marked read on the way. */
 export const fileMail = (mails: MailToFile[]) => invoke<MailFiled>("file_mail", { mails });
+
+/** Move mails to the bin of their account. {@link undoMailFiling} takes them out again. */
+export const binMail = (mails: number[]) => invoke<MailFiled>("bin_mail", { mails });
 
 /** Put back what one press moved. */
 export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
@@ -3458,6 +3534,10 @@ export const syncDailyBriefing = () => invoke<DailyBriefing>("sync_daily_briefin
 export const onBriefingUpdated = (handler: () => void): Promise<UnlistenFn> =>
   listen("briefing://updated", () => handler());
 
+/** Each step of making the day's plan, from any trigger in any window, and null once it is over. */
+export const onPlanning = (handler: (now: Planning | null) => void): Promise<UnlistenFn> =>
+  listen<Planning | null>("briefing://planning", (e) => handler(e.payload));
+
 /** Whether the tray / menu-bar icon is on. Backend-owned: Rust reads it at boot to decide the
  *  icon's visibility and whether closing the main window quits or hides (see tray.rs). */
 export const getTrayEnabled = () => invoke<boolean>("get_tray_enabled");
@@ -3550,19 +3630,20 @@ export const clearMapData = () => invoke<MapDataInfo>("clear_map_data");
 export const sizeMapArea = (bounds: MapAreaBounds) =>
   invoke<MapAreaSize[]>("size_map_area", { bounds });
 
-/** Have the person choose a folder for map areas in the system's own window. Resolves the folder, to be
- *  shown, or null when they chose none; PM keeps it itself for {@link downloadMapArea}. */
-export const chooseMapFolder = () => invoke<string | null>("choose_map_folder");
+/** Have the person choose, in the system's own window, the folder that downloaded areas go to from now on.
+ *  Resolves how things stand after, or null when they chose none. */
+export const chooseMapFolder = () => invoke<MapDataInfo | null>("choose_map_folder");
 
-/** Download the first part of an area. Only ever from the person's own press on Download. `elsewhere` keeps
- *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun, or waits for the area
- *  that is being downloaded. */
-export const downloadMapArea = (
-  name: string,
-  bounds: MapAreaBounds,
-  maxZoom: MapAreaZoom,
-  elsewhere: boolean,
-) => invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom, elsewhere });
+/** Let downloaded areas go to PM's own folder again, from now on. */
+export const useOwnMapFolder = () => invoke<MapDataInfo>("use_own_map_folder");
+
+/** Show the folder downloaded areas go to in the system's file manager. */
+export const openMapFolder = () => invoke<void>("open_map_folder");
+
+/** Download the first part of an area, into the folder `getMapData` names. Only ever from the person's own
+ *  press on Download. Resolves once it has begun, or waits for the area that is being downloaded. */
+export const downloadMapArea = (name: string, bounds: MapAreaBounds, maxZoom: MapAreaZoom) =>
+  invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom });
 
 /** Download the next part of an area that isn't whole: another press, which waits its turn too. */
 export const downloadNextMapPart = (id: string) =>
@@ -3585,20 +3666,15 @@ export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
  *  turn it on means only that it couldn't be saved, so ask `getMapData` again. */
 export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_town_level", { on });
 
-/** Download these lists, one after another: a country's postcodes by its two capitals, or "towns". Only ever
- *  from the person's own press. Resolves at once; `getMapData` says how far they are. */
-export const downloadPlaceLists = (names: string[]) =>
-  invoke<MapDataInfo>("download_place_lists", { names });
+/** Download the lists of the world's postcodes and towns that aren't here, one after another. Only ever from the
+ *  person's own press. Resolves at once; `getMapData` says how far they are. */
+export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_lists");
 
-/** Take back a list that waits, or stop the download of the one that is on its way. */
-export const stopPlaceList = (name: string) => invoke<MapDataInfo>("stop_place_list", { name });
+/** Stop them, the one that comes and those that wait. The ones that are here stay. */
+export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
 
-/** Delete one of the lists. */
-export const deletePlaceList = (name: string) => invoke<MapDataInfo>("delete_place_list", { name });
-
-/** The countries whose lists would put somebody on the map, the most people first. Counted on this
- *  computer, for PM's own window. */
-export const peopleCountries = () => invoke<PeopleCountry[]>("people_countries");
+/** Delete all of the lists. */
+export const deletePlaceLists = () => invoke<MapDataInfo>("delete_place_lists");
 
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
@@ -4236,6 +4312,10 @@ export const modHandDocuments = (session: string, keys: string[]) =>
 /** Save the picture a mod drew where the person says (`ui.savePicture`). False when they closed the window. */
 export const modSavePicture = (name: string, png: string) =>
   invoke<boolean>("mod_save_picture", { name, png });
+
+/** The same for a file of the mod's own data (`ui.saveFile`), written as JSON. */
+export const modSaveFile = (name: string, json: string) =>
+  invoke<boolean>("mod_save_file", { name, json });
 
 /** Look for bookings in the next few mails that may hold one, when the person asked for it. It leaves out the
  *  accounts of `without`, which didn't answer before. */

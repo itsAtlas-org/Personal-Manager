@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   useConnectorGrouping,
   writeConnectorGrouping,
@@ -19,6 +20,8 @@ import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { GoogleLiveSearch } from "./GoogleLiveSearch";
+import { GoogleHealthConnection } from "./GoogleHealthConnection";
+import { HealthFiles } from "./HealthFiles";
 import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { ICloudDriveConnection } from "./ICloudDriveConnection";
@@ -37,6 +40,7 @@ import {
   CloudGlyph,
   FilesGlyph,
   FolderGlyph,
+  HealthGlyph,
   LinkGlyph,
   MailGlyph,
   PeopleGlyph,
@@ -147,7 +151,13 @@ function ByCompany({ said }: { said: Said }) {
       rows={[
         {
           key: "google",
-          parts: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
+          parts: [
+            "google-calendar",
+            "google-contacts",
+            "google-drive",
+            "google-mail",
+            "google-health",
+          ],
           draw: (state) => <GoogleProvider state={state} />,
         },
         {
@@ -161,6 +171,11 @@ function ByCompany({ said }: { said: Said }) {
           draw: (state) => <AppleProvider state={state} />,
         },
         { key: "mail", parts: ["server-mail"], draw: (state) => <OtherEmail state={state} /> },
+        {
+          key: "health-files",
+          parts: ["health-files"],
+          draw: (state) => <FromHealthFiles state={state} />,
+        },
         { key: "device", parts: ["folders"], draw: (state) => <ThisDevice state={state} /> },
         {
           key: "links",
@@ -410,6 +425,47 @@ function ByKind({ said }: { said: Said }) {
             ),
           },
           {
+            key: "health",
+            parts: ["google-health", "health-files"],
+            draw: (state) => (
+              <ConnectorRow
+                title={say("Health")}
+                foldName={say("Kind: health")}
+                id={CONNECTOR_ANCHORS.health}
+                brings={say("Google Health, Fitbit, Strava and Whoop")}
+                icon={<HealthGlyph />}
+                state={state}
+              >
+                <KindBoard
+                  service="health"
+                  icon={<HealthGlyph />}
+                  sources={[
+                    {
+                      company: "Google",
+                      name: "Google Health",
+                      helpId: "settings-google-health",
+                      anchor: CONNECTOR_ANCHORS.googleHealth,
+                      block: (
+                        <GoogleHealthConnection
+                          configured={google.configured}
+                          refreshSignal={google.signal}
+                          {...grants}
+                        />
+                      ),
+                    },
+                    {
+                      company: say("Files"),
+                      name: say("Strava, Whoop or Fitbit file"),
+                      helpId: "settings-health-files",
+                      anchor: CONNECTOR_ANCHORS.healthFiles,
+                      block: <HealthFiles />,
+                    },
+                  ]}
+                />
+              </ConnectorRow>
+            ),
+          },
+          {
             key: "signIns",
             parts: [],
             draw: () => (
@@ -572,6 +628,13 @@ const GOOGLE_SERVICES: BoardService[] = [
     helpId: "settings-gmail",
     anchor: CONNECTOR_ANCHORS.googleMail,
   },
+  {
+    key: "health",
+    name: say("Health"),
+    icon: <HealthGlyph />,
+    helpId: "settings-google-health",
+    anchor: CONNECTOR_ANCHORS.googleHealth,
+  },
 ];
 
 const MICROSOFT_SERVICES: BoardService[] = [
@@ -601,7 +664,8 @@ const MICROSOFT_SERVICES: BoardService[] = [
 /** The one Google sign-in every Google service shares: whether it is set up, and what its services have to
  *  be told (`signal` goes up when it is saved or cleared). */
 function useGoogleClient() {
-  const [configured, setConfigured] = useState(false);
+  const [configured, setConfigured] = useState(useLastRead("sign-in.google", false));
+  useKeepRead("sign-in.google", configured);
   const [signal, setSignal] = useState(0);
   // The last Google disconnect's "PM kept its access because…" note. Held here, not in either section,
   // because the services share one grant: an action in any must replace the other's note.
@@ -632,7 +696,8 @@ function useGoogleClient() {
 
 /** The same for Microsoft, whose client is public: an ID, no secret. */
 function useMicrosoftClient() {
-  const [configured, setConfigured] = useState(false);
+  const [configured, setConfigured] = useState(useLastRead("sign-in.microsoft", false));
+  useKeepRead("sign-in.microsoft", configured);
   const [signal, setSignal] = useState(0);
 
   const refreshConfigured = useCallback(async () => {
@@ -673,7 +738,7 @@ function GoogleProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Google"
       id={CONNECTOR_ANCHORS.google}
-      brings={say("Calendar, Contacts, Drive and Gmail")}
+      brings={say("Calendar, Contacts, Drive, Gmail and Health")}
       icon={<CalendarGlyph />}
       state={state}
     >
@@ -703,6 +768,12 @@ function GoogleProvider({ state }: { state: RowState }) {
           onGrantOutcome={setGrantOutcome}
         />
         <GoogleMailConnection
+          configured={configured}
+          refreshSignal={signal}
+          grantOutcome={grantOutcome}
+          onGrantOutcome={setGrantOutcome}
+        />
+        <GoogleHealthConnection
           configured={configured}
           refreshSignal={signal}
           grantOutcome={grantOutcome}
@@ -793,6 +864,22 @@ function OtherEmail({ state }: { state: RowState }) {
       state={state}
     >
       <ServerMailConnection />
+    </ConnectorRow>
+  );
+}
+
+/** The exports of services that let no app keep what it reads: a file, and no sign-in. */
+function FromHealthFiles({ state }: { state: RowState }) {
+  return (
+    <ConnectorRow
+      title={say("Health files")}
+      id={CONNECTOR_ANCHORS.healthFiles}
+      namesAreEnough
+      brings={say("From Strava, Whoop, Fitbit and Google Fit")}
+      icon={<HealthGlyph />}
+      state={state}
+    >
+      <HealthFiles />
     </ConnectorRow>
   );
 }

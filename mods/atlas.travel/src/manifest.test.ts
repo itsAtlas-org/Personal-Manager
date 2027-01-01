@@ -64,7 +64,7 @@ const namedEvents = named(eventRows.keys());
 // ---- what the page does ---------------------------------------------------------------------------
 
 /** Every call of a run through the page: it opens on a trip, and the person says where they live, changes the
- *  trip, asks for PM's lists of tickets and of documents, opens one, and saves the picture of the year. */
+ *  trip, asks for PM's lists of tickets and of documents, opens one, and saves the trips and the picture of the year. */
 let run: MemoryPm;
 const pass = { key: "0f".repeat(16), title: "Boarding pass" };
 
@@ -87,9 +87,13 @@ beforeAll(async () => {
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Bring in tickets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in trips" }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Look there" }));
     fireEvent.click(screen.getByRole("button", { name: "Add a document to Lisbon" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save all trips to a file" }));
     fireEvent.click(screen.getByRole("button", { name: "Make a picture" }));
   });
   await act(async () => {
@@ -109,10 +113,11 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these nine", () => {
+  it("the calls the source names are the calls a run makes, and these ten", () => {
     expect(namedCalls).toEqual([
       ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
-      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments", "ui.savePicture"],
+      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
+      ...["ui.saveFile", "ui.savePicture"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
@@ -149,11 +154,12 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
   expect(keys).toEqual([
     { key: "trips", class: "content" },
     { key: "settings", class: "content" },
+    // Many trips go on in `trips-2` and so on, which PM keeps and backs up in the same way.
     // Which years of days there are. Each year has a key of its own after it, `private-seen-2026`, which no
     // manifest can list; PM keeps and backs up a key it isn't told about.
     { key: "private-seen", class: "content" },
   ]);
-  expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key).sort());
+  expect(given("storage.get", "key")).toEqual([...keys.map((k) => k.key), "trips-2"].sort());
   expect(given("storage.set", "key")).toEqual(["settings", "trips"]);
 });
 

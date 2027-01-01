@@ -5,7 +5,12 @@
 // providers, so the same state reads the same whoever it comes from.
 
 import { changesWords, needsReconnect } from "../../lib/contactsWords";
-import type { ContactsAccount, ContactsSyncStatus, MailAccount } from "../../lib/types";
+import type {
+  ContactsAccount,
+  ContactsSyncStatus,
+  HealthAccount,
+  MailAccount,
+} from "../../lib/types";
 import { syncItem, type SyncItem } from "../../lib/syncQueue";
 import type { ServiceTile } from "./AccountCard";
 import { say } from "../../kit/lib/words";
@@ -46,6 +51,19 @@ export function mailTile(a: MailAccount): TileState {
   if (a.live.reading && a.live.more) return { status: say("Copying…"), tone: "busy" };
   if (a.live.error) return { status: say("Needs a look"), tone: "attention" };
   if (a.live.offline) return { status: say("Offline"), tone: "quiet" };
+  return a.last_synced_at
+    ? { status: say("Up to date"), tone: "ok" }
+    : { status: say("Not read yet"), tone: "quiet" };
+}
+
+/** A Google Health account's "Sync now": none while PM is signed out. */
+export const healthSync = (a: HealthAccount): SyncItem | undefined =>
+  a.needs_reconnect ? undefined : syncItem("health", a.email, `Google Health (${a.email})`);
+
+export function healthTile(a: HealthAccount): TileState {
+  if (a.needs_reconnect) return { status: say("Signed out"), tone: "attention" };
+  if (a.reading && !a.whole) return { status: say("Copying…"), tone: "busy" };
+  if (a.error) return { status: say("Needs a look"), tone: "attention" };
   return a.last_synced_at
     ? { status: say("Up to date"), tone: "ok" }
     : { status: say("Not read yet"), tone: "quiet" };

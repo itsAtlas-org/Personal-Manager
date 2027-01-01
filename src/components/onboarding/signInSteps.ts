@@ -129,14 +129,14 @@ export const GROUPS: { kind: Kind; title: string; services: Service[] }[] = [
   {
     kind: "calendar",
     title: say("Calendar"),
-    services: ["google-calendar", "outlook-calendar", "apple-calendar"],
+    services: ["google-calendar", "apple-calendar", "outlook-calendar"],
   },
   {
     kind: "contacts",
     title: say("Contacts"),
-    services: ["google-contacts", "outlook-contacts", "apple-contacts"],
+    services: ["google-contacts", "apple-contacts", "outlook-contacts"],
   },
-  { kind: "mail", title: say("Mail"), services: ["google-mail", "outlook-mail", "apple-mail"] },
+  { kind: "mail", title: say("Mail"), services: ["google-mail", "apple-mail", "outlook-mail"] },
   { kind: "files", title: say("Files"), services: ["google-drive", "onedrive"] },
 ];
 

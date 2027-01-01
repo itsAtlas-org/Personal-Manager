@@ -5,6 +5,7 @@
 // Each can be approved, edited first or turned down; or all at once. Nothing is shown while nothing waits.
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import { assistantWaiting, decideAssistantChanges, onAssistantChanged } from "../../lib/ipc";
 import type { AssistantEntry } from "../../lib/types";
 import { Button, Callout, SectionLabel } from "../ui";
@@ -23,7 +24,8 @@ const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
 ];
 
 export function AssistantWaiting() {
-  const [entries, setEntries] = useState<AssistantEntry[]>([]);
+  const [entries, setEntries] = useState<AssistantEntry[]>(useLastRead("assistant.waiting", []));
+  useKeepRead("assistant.waiting", entries);
   const [editing, setEditing] = useState<number | null>(null);
   const [refused, setRefused] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);

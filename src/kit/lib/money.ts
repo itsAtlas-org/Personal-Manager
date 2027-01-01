@@ -4,7 +4,7 @@
 // Money: amounts in a currency's smallest unit, read from what a person types and written the way
 // their region does (PM's "Region format").
 
-import { namesLocale, perRegion } from "../../../../src/kit/lib/region";
+import { namesLocale, perRegion } from "./region";
 
 /** The currencies offered first, the most used of them at the top. Any other is under them. */
 const COMMON = [

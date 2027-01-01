@@ -52,6 +52,9 @@
   --ink4: var(--pp-ink4);
   --faint: var(--pp-faint);
   --st-due: var(--pp-st-due);
+  --alert: var(--pp-alert);
+  --alert-edge: var(--pp-alert-edge);
+  --alert-ink: var(--pp-alert-ink);
   --st-blocked: var(--pp-st-blocked);
   --st-quick: var(--pp-st-quick);
   --st-look: var(--pp-st-look);
@@ -78,6 +81,9 @@
   --ink4: var(--mn-ink4);
   --faint: var(--mn-faint);
   --st-due: var(--mn-st-due);
+  --alert: var(--mn-alert);
+  --alert-edge: var(--mn-alert-edge);
+  --alert-ink: var(--mn-alert-ink);
   --st-blocked: var(--mn-st-blocked);
   --st-quick: var(--mn-st-quick);
   --st-look: var(--mn-st-look);
@@ -104,6 +110,9 @@
   --ink4: var(--hc-ink4);
   --faint: var(--hc-faint);
   --st-due: var(--hc-ink);
+  --alert: var(--hc-alert);
+  --alert-edge: var(--hc-alert-edge);
+  --alert-ink: var(--hc-alert-ink);
   --st-blocked: var(--hc-ink);
   --st-quick: var(--hc-ink);
   --st-look: var(--hc-ink);
@@ -699,7 +708,6 @@
  * `--ruling` is one tile of it. `pm-ruled` rules a thing of its own whose rows keep to `--line`. */
 :root[data-system="margin"] {
   --wobble: 255px 18px 225px 18px/18px 225px 18px 255px;
-  --look-scale: 1.1;
   --line: 2rem;
   --ruling: linear-gradient(to top, var(--ruled) 1px, transparent 1px);
 }
@@ -865,9 +873,11 @@
  * asked for everything and the computer doesn't ask for less: "calm" drops all of this and keeps what
  * says something happened (a spinner, a fold), and "off" drops those too (index.css). */
 @media (prefers-reduced-motion: no-preference) {
+  /* A menu moves in solid. Faded in, it let what is under it show through its own words for as long as it
+   * took, and a glass one blurs only once it is there: that read as the page under it flashing. */
   @keyframes pm-menu-in {
     from {
-      opacity: 0;
+      opacity: var(--menu-fade, 1);
       transform: var(--menu-from, none);
     }
   }
@@ -950,6 +960,7 @@
   --menu-time: 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
 }
 :root[data-motion="full"][data-system="plain"] {
+  --menu-fade: 0;
   --menu-time: 0.1s linear;
 }
 :root[data-system="poster"] {
