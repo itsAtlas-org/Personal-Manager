@@ -882,11 +882,11 @@ mod tests {
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
-                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18 and
-                // `storage.changed` with 1.21; the
-                // others were there from the first.
+                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18
+                // and `storage.changed` with 1.21; the others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
+                    ("storage.changed", _) => (1, 21),
                     ("map.showPlace", _) => (1, 4),
                     ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
