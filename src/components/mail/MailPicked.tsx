@@ -67,8 +67,6 @@ export function MailPicked(p: Props) {
   const archives = role.size === 1 && role.has("inbox") && theirs.every(archiveOf);
   const inbox = role.has("inbox") ? undefined : account?.folders.find((f) => f.role === "inbox");
   const unread = mails.some((m) => m.unread);
-  // One that was read at the server can't be made unread from here.
-  const canUnread = mails.some((m) => !m.read_there);
   return (
     <div
       role="group"
@@ -143,14 +141,12 @@ export function MailPicked(p: Props) {
         {!away && (
           <TagPick tags={p.tags} on={sharedTags(mails)} onPut={p.onTag} onMake={p.onMakeTag} />
         )}
-        {(unread || canUnread) && (
-          <IconButton
-            label={unread ? say("Mark read") : say("Mark unread")}
-            onClick={() => p.onRead(unread)}
-          >
-            {unread ? <ReadIcon /> : <UnreadIcon />}
-          </IconButton>
-        )}
+        <IconButton
+          label={unread ? say("Mark read") : say("Mark unread")}
+          onClick={() => p.onRead(unread)}
+        >
+          {unread ? <ReadIcon /> : <UnreadIcon />}
+        </IconButton>
       </span>
     </div>
   );

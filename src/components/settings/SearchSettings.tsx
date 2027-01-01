@@ -22,12 +22,13 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { FileChoicesSettings } from "./FileChoicesSettings";
 import { ResetLink } from "./ResetControls";
 import { WebSearchSettings } from "./WebSearchSettings";
 import { say } from "../../kit/lib/words";
 
 /** The Search Settings tab: the vault's search language (with the guided re-index on a populated
- *  vault), the query-time reranking toggle, and web search (`WebSearchSettings`). Self-contained: reranking persists immediately, and
+ *  vault), the query-time reranking toggle, what PM reads and keeps of files (`FileChoicesSettings`), and web search (`WebSearchSettings`). Self-contained: reranking persists immediately, and
  *  the language switch runs its own confirm + rebuild flow. Errors surface inline here, not in a
  *  shared footer. Onboarding has its own, simpler language picker — this is the non-onboarding one. */
 export function SearchSettings() {
@@ -183,6 +184,7 @@ export function SearchSettings() {
             <Toggle {...a11y} checked={reranking} onChange={(v) => void toggleReranking(v)} />
           )}
         </SettingRow>
+        <FileChoicesSettings />
       </div>
 
       <WebSearchSettings />

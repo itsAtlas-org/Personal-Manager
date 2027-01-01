@@ -29,6 +29,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::file_reading::How;
+use crate::kept_text::Choices;
 use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, drive, index_only, onedrive, AppState};
 
@@ -559,11 +561,12 @@ pub(crate) fn stage_temp(prefix: &str, name: &str, bytes: &[u8]) -> Result<PathB
 /// The shared tail of both connectors' `FetchPlan::DownloadBinary` arms: take the download's
 /// outcome, stage the bytes to a temp file, convert via the sidecar, remove the temp, and return
 /// the non-empty markdown. Never holds the DB lock.
-pub(crate) fn convert_downloaded_binary(
+pub(crate) async fn convert_downloaded_binary(
     state: &AppState,
     temp_prefix: &str,
     name: &str,
     downloaded: Result<Vec<u8>>,
+    how: &How,
 ) -> Result<Option<String>> {
     let bytes = match downloaded {
         Ok(b) => b,
@@ -571,10 +574,9 @@ pub(crate) fn convert_downloaded_binary(
         Err(e) if e.to_string().contains("too large") => return Ok(None),
         Err(e) => return Err(e),
     };
-    let tmp = stage_temp(temp_prefix, name, &bytes)?;
-    let converted = convert_staged(state, &tmp);
-    let _ = std::fs::remove_file(&tmp);
-    let (markdown, _title) = converted?;
+    // Removed on drop, so also when whoever asked stops waiting between two pages.
+    let staged = tempfile::TempPath::try_from_path(stage_temp(temp_prefix, name, &bytes)?)?;
+    let (markdown, _title) = convert_staged(state, &staged, how).await?;
     Ok(non_empty(&markdown))
 }
 
@@ -583,11 +585,11 @@ pub(crate) fn convert_downloaded_binary(
 /// sidecar's `open(path, "rb")` is denied with `PermissionError [Errno 13]` (#403) — a lock that
 /// clears in well under a second. A genuine conversion failure (unsupported/corrupt input) doesn't
 /// match the lock signature and surfaces on the first try. Runs off the DB lock, like its caller.
-fn convert_staged(state: &AppState, path: &Path) -> Result<(String, String)> {
+async fn convert_staged(state: &AppState, path: &Path, how: &How) -> Result<(String, String)> {
     const MAX_ATTEMPTS: u32 = 4;
     let mut attempt = 1u32;
     loop {
-        match state.sidecar.convert(path) {
+        match crate::file_reading::text_of(&state.sidecar, path, how).await {
             Ok(out) => return Ok(out),
             Err(e) if attempt < MAX_ATTEMPTS && is_file_lock_error(&e) => {
                 // 160 / 320 / 640 ms — bounded (~1.1s total) so a genuinely stuck lock still fails fast.
@@ -2133,7 +2135,8 @@ impl CloudDriver for DriveDriver {
         token_key: &str,
         file: &drive::DriveFile,
     ) -> Result<Option<String>> {
-        drive::fetch_body(state, token_key, file).await
+        let how = How::for_index(Choices::read(&*state.conn()?)?);
+        drive::fetch_body(state, token_key, file, &how).await
     }
 
     async fn make_pointer(
@@ -2510,7 +2513,8 @@ impl CloudDriver for OneDriveDriver {
         token_key: &str,
         file: &onedrive::DriveItem,
     ) -> Result<Option<String>> {
-        onedrive::fetch_body(state, token_key, file).await
+        let how = How::for_index(Choices::read(&*state.conn()?)?);
+        onedrive::fetch_body(state, token_key, file, &how).await
     }
 
     async fn make_pointer(

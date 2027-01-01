@@ -28,6 +28,7 @@ use serde_json::Value;
 
 use crate::cloud_sync::{convert_downloaded_binary, non_empty};
 use crate::error::{Error, Result};
+use crate::file_reading::How;
 use crate::index_only::{self, ChangeEvent, ItemState};
 use crate::microsoft;
 use crate::{connector_sync, secrets, AppState};
@@ -957,6 +958,7 @@ pub async fn fetch_body(
     state: &AppState,
     token_key: &str,
     item: &DriveItem,
+    how: &How,
 ) -> Result<Option<String>> {
     match fetch_plan(&item.mime_type) {
         FetchPlan::Skip => Ok(None),
@@ -976,7 +978,7 @@ pub async fn fetch_body(
                 item.id
             );
             let downloaded = microsoft::authorized_get_bytes(token_key, &url, MAX_FILE_BYTES).await;
-            convert_downloaded_binary(state, "pm-onedrive-", &item.name, downloaded)
+            convert_downloaded_binary(state, "pm-onedrive-", &item.name, downloaded, how).await
         }
     }
 }

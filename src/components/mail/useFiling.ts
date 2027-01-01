@@ -136,7 +136,7 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     await reload();
   }
 
-  /** Say what was done in PM alone, and how it is taken back. */
+  /** Say what was done without moving any mail, and how it is taken back. */
   function could(text: string, back: () => Promise<void>) {
     steps.current.push(back);
     setNote({ text, undo: true });

@@ -5,7 +5,8 @@
 //! of its account, or to its bin ([`bin`]), a folder is made, and a press is taken back. Each of them is a
 //! press of the person's (`commands/mail_filing.rs`). A move to a folder can also be of a pile of a large
 //! inbox they said yes to ([`tidy`](super::tidy)), or by a rule they made and said yes to
-//! ([`rules`](super::rules)), which can move a mail and mark it read and no more. No model, mod or connected
+//! ([`rules`](super::rules)), which can move a mail and mark it read and no more. What the person read in PM is told from here too
+//! ([`read_marks`](super::read_marks)). No model, mod or connected
 //! app calls this.
 //!
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
@@ -429,7 +430,7 @@ async fn mark_in(
     if account.provider == Provider::Gmail {
         let mut client = gmail_client(&account);
         for (_, items) in groups {
-            let end = unlabel_unread(&store, &mut client, items).await;
+            let end = label_unread(&store, &mut client, items).await;
             refused_there(&store, end)?;
         }
         return Ok(());
@@ -442,7 +443,30 @@ async fn mark_in(
     Ok(())
 }
 
-/// Mark mails of one folder read, at the server and then here.
+/// Tell an account's mailbox what the person read in PM or marked unread again, as far as it wasn't told yet
+/// ([`read_marks`](super::read_marks)): of all its mail, or `among` these. Answers how many mails it was told of.
+pub(super) async fn tell_marks(
+    app: &AppHandle,
+    epoch: u64,
+    source_id: &str,
+    among: Option<&[i64]>,
+) -> Step<usize> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let owed = {
+        let changed = |_| MailError::StoreChanged;
+        let conn = state.conn().map_err(changed)?;
+        state.check_same_vault(epoch).map_err(changed)?;
+        filed::owed(&conn, source_id, among).map_err(changed)?
+    };
+    if owed.is_empty() {
+        return Ok(0);
+    }
+    mark_in(app, &mut kept, source_id, &owed).await?;
+    Ok(owed.iter().map(|(_, items)| items.len()).sum())
+}
+
+/// Mark mails of one folder read or unread, as each says, at the server and then here.
 pub(super) async fn mark_group<S: Store, W: Wire>(
     store: &S,
     client: &mut Client<W>,
@@ -453,38 +477,64 @@ pub(super) async fn mark_group<S: Store, W: Wire>(
     if Some(client.select(&folder.path).await?) != folder.validity {
         return Ok(());
     }
-    for items in items.chunks(MOVE_AT_ONCE) {
-        let uids: Vec<u32> = items.iter().map(|i| i.uid).collect();
-        let there = client.present(&uids).await?;
-        if there.is_empty() {
-            continue;
+    for seen in [true, false] {
+        for items in marked(items, seen).chunks(MOVE_AT_ONCE) {
+            let uids: Vec<u32> = items.iter().map(|i| i.uid).collect();
+            let there = client.present(&uids).await?;
+            if there.is_empty() {
+                continue;
+            }
+            client.mark_seen(&there, seen).await?;
+            store.with(|c| filed::are_marked(c, items))?;
         }
-        client.mark_seen(&there, true).await?;
-        store.with(|c| filed::now_read(c, items))?;
     }
     Ok(())
 }
 
 /// The same in a Gmail account, where unread is a label.
-pub(super) async fn unlabel_unread<S: Store, A: Change>(
+pub(super) async fn label_unread<S: Store, A: Change>(
     store: &S,
     client: &mut gmail::Client<A>,
     items: &[Item],
 ) -> Step<()> {
-    let labels = change::Labels {
-        off: vec!["UNREAD"],
-        ..change::Labels::default()
-    };
-    for item in items {
-        let Some(id) = &item.remote_id else { continue };
-        match client.relabel(id, &labels).await {
-            Ok(_) | Err(MailError::Gone) => {
-                store.with(|c| filed::now_read(c, std::slice::from_ref(item)))?;
+    for seen in [true, false] {
+        let mut labels = change::Labels::default();
+        match seen {
+            true => labels.off.push("UNREAD"),
+            false => labels.on.push("UNREAD"),
+        }
+        for items in marked(items, seen).chunks(change::MANY) {
+            let ids: Vec<&str> = items
+                .iter()
+                .filter_map(|i| i.remote_id.as_deref())
+                .collect();
+            if ids.len() > 1 {
+                match client.relabel_many(&ids, &labels).await {
+                    Ok(()) => {
+                        store.with(|c| filed::are_marked(c, items))?;
+                        continue;
+                    }
+                    // One of them may be gone, which mustn't keep the others from being told.
+                    Err(MailError::Gone | MailError::Odd(_) | NO_LABEL) => {}
+                    Err(e) => return Err(e),
+                }
             }
-            Err(e) => return Err(e),
+            for item in items {
+                let Some(id) = &item.remote_id else { continue };
+                match client.relabel(id, &labels).await {
+                    Ok(_) | Err(MailError::Gone) => {
+                        store.with(|c| filed::are_marked(c, &[item]))?
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
         }
     }
     Ok(())
+}
+
+fn marked(items: &[Item], seen: bool) -> Vec<&Item> {
+    items.iter().filter(|i| i.mark == Some(seen)).collect()
 }
 
 /// Take a press back: what it moved goes where it was.
