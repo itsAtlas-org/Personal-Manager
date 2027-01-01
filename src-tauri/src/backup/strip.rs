@@ -36,8 +36,8 @@
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.
 //! - **Out unless the user keeps it** (`BACKUP_MOD_DATA_KEY`, default on): content-class `mod_kv`,
-//!   the mods' own saved data, and `mod_focus_lines`, which can be that data's own words (a list the
-//!   person typed). Off, a restore brings those mods back empty. One exception, made by
+//!   the mods' own saved data, and `mod_focus_lines` and `mod_things`, which can be that data's own words
+//!   (a list the person typed). Off, a restore brings those mods back empty. One exception, made by
 //!   the restore and not here: a Pinboard that moved into its mod still has its legacy snapshot in
 //!   `settings` (never stripped), and the restore copies that back into the mod, so a backup then
 //!   holds the board as it was when the Pinboard moved, and not the edits made since
@@ -152,13 +152,14 @@ impl Keeps {
 /// mod's rows in each go before the mod's own row, so the strip never depends on the cascade
 /// firing on a fresh connection; the guard test checks this list against the schema, so a future
 /// table that references `mods` can't be missed.
-pub(crate) const MOD_CHILD_TABLES: [&str; 7] = [
+pub(crate) const MOD_CHILD_TABLES: [&str; 8] = [
     "mod_grants",
     "mod_kv",
     "mod_doc_data",
     "mod_secrets",
     "mod_overlay",
     "mod_focus_lines",
+    "mod_things",
     "ai_reservations",
 ];
 
@@ -666,6 +667,7 @@ fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
     );
     if !keeps.mod_data {
         sql.push_str(" + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines)");
+        sql.push_str(" + (SELECT count(*) FROM mod_things)");
         sql.push_str(&format!(
             " + (SELECT count(*) FROM settings WHERE {})",
             crate::mod_calendar_sync::ANY_SETTING
@@ -870,6 +872,7 @@ fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     if !keeps.mod_data {
         tx.execute("DELETE FROM mod_kv", [])?;
         tx.execute("DELETE FROM mod_focus_lines", [])?;
+        tx.execute("DELETE FROM mod_things", [])?;
         // When each of the Pinboard's cards changed (I-54). A board that comes back is looked at anew.
         tx.execute(
             "DELETE FROM sync_marks WHERE kind = ?1",
@@ -1598,6 +1601,15 @@ mod tests {
                 [FOCUS_LINE],
             )
             .unwrap();
+        const THING: &str = "a thing of the person's own in a mod";
+        state
+            .conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO mod_things(mod_id, thing, title) VALUES ('atlas.board', 't1', ?1)",
+                [THING],
+            )
+            .unwrap();
         const MARK: &str = "INSERT INTO sync_ids(kind, key, uid) \
                             VALUES ('card', 'n1', 'n1'), ('task', '9000', 'n2'); \
                             INSERT INTO sync_marks(kind, uid, field, at, turn) \
@@ -1631,6 +1643,7 @@ mod tests {
                 assert!(marked("task"), "{table}");
             }
             assert_eq!(contains(&bytes, FOCUS_LINE), keep);
+            assert_eq!(contains(&bytes, THING), keep);
         }
     }
 

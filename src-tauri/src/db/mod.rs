@@ -1723,6 +1723,7 @@ mod tests {
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
+             DROP TABLE mod_things; \
              DROP TABLE focus_shown; \
              DROP TABLE entry_filings; \
              DROP TABLE work_names; \
@@ -2015,6 +2016,7 @@ mod tests {
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
+             DROP TABLE mod_things; \
              DROP TABLE focus_shown; \
              DROP TABLE entry_filings; \
              DROP TABLE work_names; \

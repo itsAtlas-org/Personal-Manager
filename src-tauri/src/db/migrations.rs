@@ -3010,6 +3010,27 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE mod_focus_lines ADD COLUMN shows_from TEXT;
     ALTER TABLE mod_focus_lines ADD COLUMN shows_until TEXT;
     "#,
+    // v106: what a mod lets the assistant know of its things, and the changes the person said yes to that the mod
+    // has yet to make (`mods::things`), with how far such a change has come in the assistant's own record
+    // (`assistant::changes`). One new table, and a column that is NULL for every change PM makes itself.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mod_things (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,  -- assistant_changes.target_id, so never given out twice
+        mod_id      TEXT NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+        thing       TEXT NOT NULL,                      -- the mod's own id for it
+        title       TEXT NOT NULL,
+        day         TEXT,                               -- YYYY-MM-DD, NULL for a thing without one
+        is_next     INTEGER NOT NULL DEFAULT 0,         -- 1 = day is when it comes up next, not a day of its own
+        fixed       INTEGER NOT NULL DEFAULT 0,         -- 1 = nobody but the mod moves its day
+        paused      INTEGER,                            -- NULL = it can't be paused
+        want_day    TEXT,                               -- what the mod is asked to make of it, NULL = nothing
+        want_paused INTEGER,
+        UNIQUE (mod_id, thing)
+    );
+    ALTER TABLE assistant_changes ADD COLUMN carried TEXT;  -- NULL = PM made it; waits, made, moved, gone
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3167,6 +3188,7 @@ mod tests {
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
              DROP TABLE mod_focus_lines;
+             DROP TABLE mod_things;
              DROP TABLE focus_shown;
              DROP TABLE entry_filings;
              DROP TABLE work_names;
@@ -3475,7 +3497,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 105,
+            version, 106,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3529,7 +3551,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, what became of filing suggestions v104, how long a mod's line stands on Focus v105)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, what became of filing suggestions v104, how long a mod's line stands on Focus v105, the things of a mod the assistant may move v106)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5323,6 +5345,7 @@ mod tests {
              INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.pinboard', 'w1:i1', '2026-12-01', 'ship');
              INSERT INTO mod_focus_lines(mod_id, id, text, updated_at)
                  VALUES ('atlas.pinboard', 'l1', 'ship it', '2026-12-01T09:00:00Z');
+             INSERT INTO mod_things(mod_id, thing, title) VALUES ('atlas.pinboard', 't1', 'ship it');
              INSERT INTO ai_reservations(mod_id, reserved_usd) VALUES ('atlas.pinboard', 0.02);
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id) VALUES ('atlas.pinboard', 'Pinboard', 'first', 'Atlas', 'r', 1, '0123456789abcdef', (SELECT id FROM tasks));
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, milestone_id)
@@ -5340,6 +5363,7 @@ mod tests {
             "mod_secrets",
             "mod_overlay",
             "mod_focus_lines",
+            "mod_things",
             "ai_reservations",
         ] {
             assert_eq!(
@@ -7200,6 +7224,20 @@ mod tests {
             sql.matches("ALTER TABLE").count(),
             sql.matches("ADD COLUMN").count()
         );
+    }
+
+    #[test]
+    fn the_step_for_the_things_of_mods_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mod_things"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
     }
 
     #[test]
