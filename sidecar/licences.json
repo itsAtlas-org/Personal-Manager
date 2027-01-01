@@ -107,16 +107,6 @@
       },
       "note": "`license` is an empty string. LICENSE.txt in the project is the three-clause text."
     },
-    "colorlog": {
-      "versions": ["6.12.0"],
-      "licence": "MIT",
-      "stamp": "a0893581bf003ca7b436b9091680444d",
-      "evidence": {
-        "expression": null,
-        "license": "MIT License",
-        "classifiers": ["License :: OSI Approved :: MIT License"]
-      }
-    },
     "cryptography": {
       "versions": ["50.0.2"],
       "licence": "BSD-3-Clause AND Apache-2.0 AND MIT",
@@ -153,23 +143,23 @@
       "versions": ["0.10.0"],
       "licence": "Apache-2.0",
       "stamp": "15db9ac010f9c1a84af05492502fd61b",
-      "note": "Read 2026-12-22 in the 0.10.0 wheel (py3-none-any): its LICENSE and NOTICE are byte-identical to 0.9.1's and its metadata says `License-Expression: Apache-2.0`. Pure Python, nothing bundled.",
       "evidence": {
         "expression": "Apache-2.0",
         "license": null,
         "classifiers": []
-      }
+      },
+      "note": "Read 2026-12-22 in the 0.10.0 wheel (py3-none-any): its LICENSE and NOTICE are byte-identical to 0.9.1's and its metadata says `License-Expression: Apache-2.0`. Pure Python, nothing bundled."
     },
     "filelock": {
       "versions": ["4.3.3"],
       "licence": "MIT",
       "stamp": "a5aa984dc8a08b840a115e128255d206",
-      "note": "Read 2026-12-08 in the 4.3.3 wheel (py3-none-any, hash checked against the lock): its LICENSE is the MIT text and its metadata says `License-Expression: MIT`, the same as 4.2.4. Pure Python, nothing bundled. What moved the stamp is that 4.3.3 carries no licence classifier where 4.2.4 had one; the expression says the same thing.",
       "evidence": {
         "expression": "MIT",
         "license": null,
         "classifiers": []
-      }
+      },
+      "note": "Read 2026-12-08 in the 4.3.3 wheel (py3-none-any, hash checked against the lock): its LICENSE is the MIT text and its metadata says `License-Expression: MIT`, the same as 4.2.4. Pure Python, nothing bundled. What moved the stamp is that 4.3.3 carries no licence classifier where 4.2.4 had one; the expression says the same thing."
     },
     "flatbuffers": {
       "versions": ["25.12.19"],
@@ -350,17 +340,6 @@
       },
       "note": "`license: \"BSD\"`. LICENSE.txt has two clauses and no \"neither the name\" clause — genuinely 2-clause, unlike most of the others here."
     },
-    "omegaconf": {
-      "versions": ["2.4.0"],
-      "licence": "BSD-3-Clause",
-      "stamp": "d0e74720acdf841f9e08805d5164282b",
-      "evidence": {
-        "expression": null,
-        "license": null,
-        "classifiers": ["License :: OSI Approved :: BSD License"]
-      },
-      "note": "Classifier only; the project's LICENSE is the three-clause text. From 2.4.0 the wheel vendors the ANTLR 4.11.1 runtime (BSD-3-Clause, ATTRIBUTION/LICENSE-antlr4), which used to be the separate antlr4-python3-runtime package."
-    },
     "onnxruntime": {
       "versions": ["1.31.1"],
       "licence": "MIT AND Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MPL-2.0 AND BSL-1.0 AND Zlib AND curl AND blessing AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -371,17 +350,6 @@
         "classifiers": ["License :: OSI Approved :: MIT License"]
       },
       "note": "Bundled natives read 2026-11-06 in the win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the locks). ONNX Runtime is MIT; it links protobuf, onnx, abseil, re2, flatbuffers, Eigen, Boost, XNNPACK and others statically (Apache-2.0, BSD, MPL-2.0, BSL-1.0, MIT). The Linux wheel also links libcurl (curl), Mbed TLS (Apache-2.0 OR GPL-2.0-or-later: Apache-2.0 taken, as the wheel's ThirdPartyNotices.txt says it is), SQLite 3.53.1 (blessing), zlib and libstdc++_nonshared (GCC runtime exception) for Microsoft's 1DS telemetry uploader. The macOS wheel carries the 1DS client too, on the system's NSURLSession and /usr/lib/libsqlite3.dylib, so it bundles nothing more for it. The Windows wheel has no 1DS client; its telemetry is an ETW provider. PM switches both off (ORT_DISABLE_TELEMETRY; ORT_RUNNING_UNIT_TESTS, and disable_telemetry_events() per request, for the ETW provider)."
-    },
-    "opencv-python-headless": {
-      "versions": ["5.0.0.93"],
-      "licence": "Apache-2.0 AND MIT AND LGPL-2.1-or-later AND GPL-3.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 AND OpenSSL AND LicenseRef-Intel-ISSL AND BSD-3-Clause AND BSD-2-Clause AND libpng-2.0 AND IJG AND libtiff AND Zlib AND ISC AND BSD-2-Clause-Patent AND LGPL-3.0-or-later AND LGPL-2.0-or-later AND MPL-2.0 AND FTL AND WTFPL AND BSD-3-Clause-Clear AND MIT-Modern-Variant AND X11 AND MIT-open-group AND 0BSD AND BSD-3-Clause-Open-MPI AND OFL-1.1",
-      "stamp": "8b60ee0c8a3b993b6e99e2a003e4039e",
-      "evidence": {
-        "expression": null,
-        "license": "Apache 2.0",
-        "classifiers": ["License :: OSI Approved :: Apache Software License"]
-      },
-      "note": "Bundled natives read 2026-11-06 in the win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the locks). OpenCV is Apache-2.0 and the opencv-python packaging MIT. Every wheel compiles in OpenCV 5's built-in fonts: Rubik and Rubik Italic (OFL-1.1, OpenCV's modules/imgproc/fonts/Rubik_OFL.txt) and WenQuanYi Micro Hei (Apache-2.0, as its own name table says); what else each wheel bundles differs. macOS arm64: Homebrew's FFmpeg 7.1 built with --enable-gpl and --enable-version3 (GPL-3.0-or-later) with x264, x265, rubberband and vidstab (GPL-2.0-or-later), plus a long LGPL/MPL/permissive tail: nettle, gmp, libunistring, libidn2 and graphite2 offer LGPL or GPL (the LGPL side taken); gnutls is LGPL-2.1-or-later only; mbedcrypto Apache-2.0 taken; zstd BSD-3-Clause taken (over GPL-2.0-only); libb2 Apache-2.0 taken (over CC0-1.0 and OpenSSL); highway Apache-2.0 taken (over BSD-3-Clause); FreeType FTL taken; HarfBuzz MIT-Modern-Variant; libX11 MIT AND X11, libxcb X11, libXau and libXdmcp MIT-open-group (their COPYING files, as Fedora's SPDX review reads them); liblzma from xz 5.8 0BSD; zimg WTFPL; libvmaf BSD-2-Clause-Patent. Every x86_64 wheel links Intel IPP ICV statically (LicenseRef-Intel-ISSL: binary-only terms). Linux: FFmpeg (LGPL-2.1-or-later), OpenSSL 1.1.1k (OpenSSL; end-of-life upstream, unreachable from PM), OpenBLAS with its LAPACK (BSD-3-Clause, BSD-3-Clause-Open-MPI), libgfortran and libquadmath. Windows: an FFmpeg DLL (LGPL-2.1-or-later) and OpenCV's built-in CLAPACK (BSD-3-Clause-Open-MPI; 'Lapack: YES (Built-In libclapack)' in cv2's build information). PM uses OpenCV only through rapidocr for pixel work. The GPL, Intel and OpenSSL parts are allowed for this package alone (PACKAGE_EXCEPTIONS in scripts/check-sidecar-licences.mjs, Bobby 2026-11-06: accept now, look for a swap). The fonts' OFL-1.1 is on the general allow-list (Bobby 2026-11-06)."
     },
     "openpyxl": {
       "versions": ["3.1.5"],
@@ -479,17 +447,6 @@
       },
       "note": "PyPI states nothing at all and the source repository has gone. Read from the artifact PM actually installs: the wheel's dist-info/licenses/LICENSE is the MIT text, copyright qdrant."
     },
-    "pyclipper": {
-      "versions": ["1.4.0"],
-      "licence": "MIT AND BSL-1.0",
-      "stamp": "1e0ca581823af20439e1e2931c50438e",
-      "evidence": {
-        "expression": null,
-        "license": "MIT",
-        "classifiers": ["License :: OSI Approved", "License :: OSI Approved :: MIT License"]
-      },
-      "note": "Bundled natives read 2026-11-06 in the win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the locks). pyclipper is MIT; ClipperLib 6.4.2 (BSL-1.0) is compiled into its extension."
-    },
     "pycparser": {
       "versions": ["3.12"],
       "licence": "BSD-3-Clause",
@@ -546,12 +503,12 @@
       "versions": ["3.10.1"],
       "licence": "Apache-2.0",
       "stamp": "96ca00bf03ec804912d834403c48a909",
-      "note": "Read 2026-12-22 in the 3.10.1 wheel (py3-none-any): its LICENSE is byte-identical to 3.10.0's and its metadata says `License-Expression: Apache-2.0`. MODEL_LICENSES.md was rewritten to say every registered model is Apache-2.0; the three bundled models are byte-identical. No compiled code.",
       "evidence": {
         "expression": "Apache-2.0",
         "license": null,
         "classifiers": []
-      }
+      },
+      "note": "Read 2026-12-22 in the 3.10.1 wheel (py3-none-any): its LICENSE is byte-identical to 3.10.0's and its metadata says `License-Expression: Apache-2.0`. MODEL_LICENSES.md was rewritten to say every registered model is Apache-2.0; the three bundled models are byte-identical. No compiled code."
     },
     "requests": {
       "versions": ["2.34.2"],
@@ -562,17 +519,6 @@
         "license": "Apache-2.0",
         "classifiers": ["License :: OSI Approved :: Apache Software License"]
       }
-    },
-    "shapely": {
-      "versions": ["2.2.0"],
-      "licence": "BSD-3-Clause AND LGPL-2.1-only AND LicenseRef-Microsoft-VC-Redistributable",
-      "stamp": "158b96fc71a4a96adb0bb55953d017ba",
-      "evidence": {
-        "expression": "BSD-3-Clause",
-        "license": null,
-        "classifiers": []
-      },
-      "note": "Bundled natives read 2026-11-06 in the win_amd64, macOS and manylinux x86_64 wheels (hashes checked against the locks). shapely is BSD-3-Clause; every wheel bundles GEOS 3.14.1 (libgeos, libgeos_c) as shared libraries under LGPL-2.1 (dist-info/licenses/LICENSE_GEOS; GEOS's COPYING is LGPL 2.1 and its headers name no later version, so -only is the honest reading). Windows adds msvcp140."
     },
     "sherpa-onnx": {
       "versions": ["2.0.4"],

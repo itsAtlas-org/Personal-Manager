@@ -537,6 +537,29 @@ export function resetFocusPanels(): void {
 
 /** True when every Focus-tab view pref (layout, Upcoming mode / hour window / day count, which
  *  panels show and where, the line along the top) is untouched — drives whether Settings offers "Reset Focus". */
+// --- what adds up (#148) --------------------------------------------------------------------------------
+// The reminders that put facts together, above the panels. Like the line of the day they have one place.
+
+const ADDS_UP_KEY = "pm.focus.addsUp";
+
+export function readFocusAddsUpOn(): boolean {
+  try {
+    return localStorage.getItem(ADDS_UP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function writeFocusAddsUpOn(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(ADDS_UP_KEY);
+    else localStorage.setItem(ADDS_UP_KEY, "off");
+  } catch {
+    /* best-effort */
+  }
+  announce();
+}
+
 export function focusViewPrefsAreDefault(): boolean {
   return (
     readFocusLayout() === "split" &&
@@ -549,6 +572,7 @@ export function focusViewPrefsAreDefault(): boolean {
     Object.keys(readFocusUpcomingBounds()).length === 0 &&
     focusPanelsAreDefault() &&
     readFocusStripOn() &&
+    readFocusAddsUpOn() &&
     FOCUS_PAGES.every((page) => readFocusArrangement(page) === null)
   );
 }
@@ -565,5 +589,6 @@ export function resetFocusViewPrefs(): void {
   writeFocusUpcomingBounds({});
   resetFocusPanels();
   writeFocusStripOn(true);
+  writeFocusAddsUpOn(true);
   FOCUS_PAGES.forEach((page) => writeFocusArrangement(page, null));
 }

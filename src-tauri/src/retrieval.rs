@@ -13,6 +13,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+use crate::written_by::WrittenBy;
 
 /// How many chunks to feed the model by default.
 pub const DEFAULT_TOP_K: usize = 6;
@@ -86,6 +87,9 @@ pub struct RetrievedChunk {
     /// (#1452).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replaced_by: Option<String>,
+    /// Who wrote its document, where PM knows (#1712): a model is told when it wasn't the person.
+    #[serde(skip)]
+    pub written_by: WrittenBy,
 }
 
 /// The `source_type` of a web search result (`crate::websearch`). It lives only on a chunk made for
@@ -1363,7 +1367,7 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
                     c.content \
                 ), \
                 c.ordinal, \
-                d.source_type, c.chat_turn_id, c.chunk_at, cs.conversation_id \
+                d.source_type, c.chat_turn_id, c.chunk_at, cs.conversation_id, d.written_by \
          FROM chunks c JOIN documents d ON d.id = c.document_id \
          LEFT JOIN chat_sessions cs ON cs.document_id = d.id \
          WHERE c.id = ?1 AND c.kind = 'leaf'",
@@ -1388,6 +1392,7 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
                 summary_only: row.get::<_, Option<String>>(8)?.as_deref()
                     == Some(crate::ingest::SOURCE_TYPE_INDEX_ONLY),
                 replaced_by: replaced.get(&row.get(1)?).map(|newer| newer.title.clone()),
+                written_by: row.get(12)?,
             })
         }) {
             Ok(c) => out.push(c),
@@ -2007,8 +2012,10 @@ pub fn grounding_sources(chunks: &[RetrievedChunk]) -> String {
             Some(newer) => old_version_label(newer),
             None => String::new(),
         };
+        let writer = head.written_by.says();
+        let writer = writer.map(|w| format!(", {w}")).unwrap_or_default();
         s.push_str(&format!(
-            "[{}] {origin}{} ({})\n",
+            "[{}] {origin}{} ({}{writer})\n",
             i + 1,
             sanitize_source_field(&head.title),
             sanitize_source_field(loc),
@@ -2094,6 +2101,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: WrittenBy::NotKnown,
         };
         let p = grounding_sources(&[chunk]);
         // The one real citation label is PM-authored [1].
@@ -2131,6 +2139,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: WrittenBy::NotKnown,
         }
     }
 
@@ -2402,6 +2411,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: WrittenBy::NotKnown,
         }
     }
 
@@ -2422,6 +2432,7 @@ mod tests {
             conversation_id: None,
             summary_only: false,
             replaced_by: None,
+            written_by: WrittenBy::NotKnown,
         }
     }
 
@@ -2733,6 +2744,7 @@ mod tests {
             conversation_id: None,
             summary_only,
             replaced_by: None,
+            written_by: WrittenBy::NotKnown,
         };
         let list = |ids: &[i64]| {
             ids.iter()

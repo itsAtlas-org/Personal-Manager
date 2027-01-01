@@ -20,7 +20,8 @@
 // the mod supplied. The page never decides a standing: it reads the row, and the row changes when
 // `mods://changed` says so (ModRowsProvider reads it again).
 //
-// THE NOTICE. This is the one place a mod's frame is mounted, and the gate stands in front of it alone:
+// THE NOTICE. A mod's frame is mounted here and in a panel on Focus that opens its mod in place (FocusModPanel, behind
+// the same gate), and the gate stands in front of it alone:
 // the first-open screen carries the notice already (its "Turn on" accepts it), and the other panels run
 // nothing of the mod (a Resume there that starts it lands on the gate). While the gate's first answer is
 // on its way the tab draws nothing, so a computer that has accepted sees no line before its mod.

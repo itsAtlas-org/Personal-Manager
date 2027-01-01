@@ -47,10 +47,12 @@ import {
   pinboardColor,
   sourceColors,
   sourceShapeIndex,
+  birthdayColor,
   taskColor,
   modColors,
 } from "../theme";
 import {
+  BIRTHDAY_CALENDAR_ID,
   MILESTONE_CALENDAR_ID,
   PINBOARD_CALENDAR_ID,
   TASK_CALENDAR_ID,
@@ -458,6 +460,7 @@ export function Sidebar({
       if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
       if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
       if (id === TASK_CALENDAR_ID) return taskColor(system, colorblind);
+      if (id === BIRTHDAY_CALENDAR_ID) return birthdayColor(system, colorblind);
       return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
   }, [calOverview, calOverlays, system, accent, colorblind]);

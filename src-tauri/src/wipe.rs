@@ -885,13 +885,14 @@ fn plan_keychain_wipe(
 ) -> KeychainWipePlan {
     // An unreadable backup setting stays an error here (`Err`), never "no backups": it decides which
     // grants may be revoked, and a revoke can't be undone.
-    let (accounts, copied_apple_ids, backup) = match state.conn() {
+    let (accounts, copied_apple_ids, backup, links) = match state.conn() {
         Ok(conn) => (
             enumerate_oauth_accounts(&conn).unwrap_or_default(),
             recorded_apple_ids(&conn),
             crate::backup::schedule::gdrive_account(&conn),
+            crate::linked::keep::key_names(&conn).unwrap_or_default(),
         ),
-        Err(_) => (Vec::new(), Vec::new(), Ok(None)),
+        Err(_) => (Vec::new(), Vec::new(), Ok(None), Vec::new()),
     };
     // Every vault whose key this profile has cached (`vault_key::<id>`) — not just the current
     // one. The keychain can't be enumerated, so a key survives unless the wipe can NAME it, and
@@ -945,6 +946,7 @@ fn plan_keychain_wipe(
     token_keys.extend(microsoft_token_keys);
     token_keys.extend(apple_token_keys);
     token_keys.extend(mail_server_keys);
+    token_keys.extend(links);
 
     KeychainWipePlan {
         token_keys,
@@ -1705,6 +1707,19 @@ pub async fn wipe_pm_data(
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
         report.freed_bytes += remove_restore_staging(&data_dir);
         report.freed_bytes += remove_recordings(&data_dir);
+        if crate::voice_profile::forget(&data_dir).is_err() {
+            report.leave_behind(
+                data_dir.join(crate::voice_profile::FILENAME).display(),
+                "what PM has learned of your voice, encrypted. PM could not delete it, or its key in your \
+                 keychain",
+            );
+        } else {
+            // Whoever speaks to PM next isn't known to it, and nothing says that anybody should be.
+            let speech = app.state::<crate::speech::Speech>();
+            if speech.only_me() {
+                let _ = speech.choose_only_me(false);
+            }
+        }
         report.freed_bytes += remove_file_copies(&data_dir, &mut report);
         let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
         erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);
@@ -2103,25 +2118,7 @@ pub fn launch_uninstaller() -> Result<()> {
 /// side effect — it never flips the app-unlocked flag.
 #[tauri::command]
 pub async fn confirm_wipe_identity(window: tauri::WebviewWindow) -> Result<bool> {
-    let raw_handle = {
-        #[cfg(target_os = "windows")]
-        {
-            window
-                .hwnd()
-                .map_err(|e| Error::Other(format!("no window handle for verification: {e}")))?
-                .0 as isize
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = &window;
-            0isize
-        }
-    };
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::applock::verify(raw_handle, crate::applock::Reason::RemoveData)
-    })
-    .await
-    .map_err(|e| Error::Other(format!("verification task failed: {e}")))?
+    crate::applock::ask(&window, crate::applock::Reason::RemoveData).await
 }
 
 #[cfg(test)]

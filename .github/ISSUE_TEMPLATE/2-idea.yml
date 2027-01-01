@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: An idea
+description: Something PM should be able to do, or do better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome, half-finished ones too. Everybody can read this, so please leave private things out.
+
+        We are a very small team, so we can't promise to build it, or when.
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: The situation you are in is worth more to us than the button you have in mind.
+      placeholder: When I …, I would like to …, because …
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: In PM, in another program, on paper, or not at all.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part of PM is it about?
+      options:
+        - Focus and the assistant
+        - Chats
+        - Documents and search
+        - Calendar
+        - Mail
+        - People
+        - Mods, or a new mod
+        - Connecting another service
+        - Settings, setup and looks
+        - Something else
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to help?
+      description: For code, please wait until we have agreed on it here (see CONTRIBUTING.md).
+      options:
+        - label: I could build it, or a part of it.
+        - label: I could try it out before others get it.

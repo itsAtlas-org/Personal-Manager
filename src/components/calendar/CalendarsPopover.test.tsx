@@ -104,7 +104,7 @@ describe("CalendarsPopover", () => {
     fireEvent.click(habits);
     expect(onToggle).toHaveBeenCalledWith(["mod:acme.habits"], false);
     const own = within(screen.getByText("Personal Manager").parentElement!);
-    expect(own.getAllByRole("checkbox")).toHaveLength(3);
+    expect(own.getAllByRole("checkbox")).toHaveLength(4);
   });
 
   it("has no Pinboard row and no Mods heading with no such mod installed", () => {

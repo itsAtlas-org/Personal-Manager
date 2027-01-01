@@ -106,6 +106,7 @@ const ALLOWED_ROOT = new Set([
   ".vscode",
   "AGENTS.md",
   "CLAUDE.md",
+  "CODE_OF_CONDUCT.md",
   "CONTRIBUTING.md",
   "ERROR_CODES.md",
   "INVARIANTS.md", // cross-change contracts register (AGENTS.md points at it)
@@ -117,8 +118,10 @@ const ALLOWED_ROOT = new Set([
   "eslint.config.js",
   "index.html",
   "justfile",
+  "link", // the encrypted connection to a linked device (INVARIANTS.md I-56): a crate of its own, without PM
   "mods", // first-party mods' source (Mods spec §7); built output is git-ignored, never tracked
   "mod-template", // the starter folder a mod author copies (Mods spec 1.15, PR C3)
+  "voiceprint", // whether a voice is the one this device has learned (INVARIANTS.md I-48): a crate of its own, without PM
   "package-lock.json",
   "package.json",
   "ruff.toml",

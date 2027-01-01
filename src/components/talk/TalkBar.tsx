@@ -144,7 +144,7 @@ export function TalkBar({
   }, [box]);
 
   const now = useSyncExternalStore(talk?.subscribe ?? nobody, talk?.now ?? notYet);
-  const { phase, level, heard, why, trouble } = now;
+  const { phase, level, heard, why, trouble, others } = now;
   const answering = phase === "thinking" || phase === "speaking";
   useImperativeHandle(
     ref,
@@ -159,6 +159,11 @@ export function TalkBar({
   );
 
   const mainButton = useRef<HTMLButtonElement>(null);
+  const answerOthers = (how: (() => void) | undefined) => {
+    if (talk) how?.call(talk);
+    // The buttons go, and the keyboard stays in the bar.
+    mainButton.current?.focus();
+  };
   const settings = (trouble ?? why) && voiceSettings();
   return (
     <div
@@ -222,6 +227,24 @@ export function TalkBar({
         >
           {heard || say("Ask something, or say what changed. “Goodbye” ends the talk.")}
         </p>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {/* All of it can be seen: all of it goes to the assistant with one press. */}
+          <p
+            className={`min-w-0 flex-1 basis-48 overflow-y-auto whitespace-pre-line text-xs text-ink3 [overflow-wrap:anywhere] ${compact ? "max-h-8" : "max-h-16"}`}
+          >
+            {say("Left out, because it didn’t sound like you: {text}", { text: others.join("\n") })}
+          </p>
+          <span className="flex shrink-0 gap-2">
+            <Button size="xs" onClick={() => answerOthers(talk?.thatWasMe)}>
+              {say("That was me")}
+            </Button>
+            <Button size="xs" variant="tertiary" onClick={() => answerOthers(talk?.leaveOut)}>
+              {say("Dismiss")}
+            </Button>
+          </span>
+        </div>
       )}
       {why && <p className="text-ink3 [overflow-wrap:anywhere]">{why}</p>}
       {trouble && <Callout tone="warning">{trouble}</Callout>}

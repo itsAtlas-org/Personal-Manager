@@ -5,31 +5,31 @@
 
 import { formatClock } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
-import { addDays, dateOf } from "../health/days";
+import { isNightAway, usualAtHome } from "../health/away";
+import { dateOf } from "../health/days";
 import {
   along,
+  bedIn,
   bedOf,
   bedSeries,
   napsIn,
-  nightIn,
   STAGES,
   stageSeries,
   type Night,
   type Stage,
 } from "../health/figures";
 import { colourOf, PLAIN, washOf } from "../health/palette";
-import { usualOn } from "../health/usual";
 import type { Row } from "../health/usualDay";
 import { STAGE_NAMES, timeText } from "../health/words";
 import { Card, Table } from "./Card";
-import { Chart } from "./Chart";
+import { Chart, Dotted } from "./Chart";
 import { Mark } from "./Icon";
 import { Value, type Looked } from "./Figures";
 import { bedText } from "./Sleep";
 import { placeText } from "./usualText";
 
 /** A time of day from its minutes after midnight, or before for less than 0. */
-function clockText(minutes: number): string {
+export function clockText(minutes: number): string {
   const d = dateOf("2026-01-02");
   return formatClock(new Date(d.getFullYear(), 0, 2, 0, Math.round(minutes)));
 }
@@ -49,11 +49,13 @@ interface Bed {
 
 /** The night of the day, the page's first card: how long, when, and of which stages, each beside the usual. */
 export function LastNight({ night, row, look }: { night: Night | null; row?: Row; look: Looked }) {
-  const { answer, of } = look;
+  const { answer, of, away } = look;
   const naps = napsIn(answer, of);
   const bed = bedOf(night, of.from);
   const series = bedSeries(answer);
-  const [from, to] = [usualOn(series.from, of.from), usualOn(series.to, of.from)];
+  const [from, to] = [series.from, series.to].map((all) =>
+    usualAtHome(all, of.from, away, isNightAway),
+  );
   const usualBed = from && to ? { from: from.average, to: to.average } : null;
   return (
     <Card
@@ -171,7 +173,7 @@ function Clock({ bed, usual, text }: { bed: Bed; usual: Bed | null; text: string
 }
 
 /** A bar for each stage and for lying awake, with a line where the person's average is. */
-function Stages({ night, look: { answer, of } }: { night: Night; look: Looked }) {
+function Stages({ night, look: { answer, of, away } }: { night: Night; look: Looked }) {
   const { stages, awake } = night;
   if (!stages && awake === null) return null;
   const all = [
@@ -180,7 +182,8 @@ function Stages({ night, look: { answer, of } }: { night: Night; look: Looked })
           key: stage as Stage | "awake",
           name: STAGE_NAMES[stage],
           minutes: stages[stage],
-          usual: usualOn(stageSeries(answer, stage), of.from)?.average ?? null,
+          usual:
+            usualAtHome(stageSeries(answer, stage), of.from, away, isNightAway)?.average ?? null,
           colour: colourOf(stage),
         }))
       : []),
@@ -231,34 +234,33 @@ function Stages({ night, look: { answer, of } }: { night: Night; look: Looked })
   );
 }
 
-/** Bedtimes: how regular they are is easier seen than said. */
-export function Bedtimes({ look, focus }: { look: Looked; focus: string }) {
-  const { answer, of, steps, as } = look;
-  const places = along(steps, (step) => {
-    const night = nightIn(answer, step);
-    return { night, bed: bedOf(night, step.from) };
-  });
-  const beds = places.flatMap(({ has: { bed } }) => (bed ? [bed] : []));
-  if (beds.length < 2) return null;
+/** Bedtimes: how regular they are is easier seen than said. In a year, each month's on average. */
+export function Bedtimes({ look, focus, lines }: { look: Looked; focus?: string; lines?: 2 | 3 }) {
+  const { answer, of, steps, months, as } = look;
+  const places = along(steps, (step) => bedIn(answer, step));
+  const beds = places.flatMap(({ has }) => has ?? []);
+  const average = bedIn(answer, of);
+  if (beds.length < 2 || average === null) return null;
   const title = say("When you slept");
+  const spanText = ({ from, to }: Bed) => {
+    const words = { from: clockText(from), to: clockText(to) };
+    return months ? say("{from} to {to} on average", words) : say("{from} to {to}", words);
+  };
   if (as === "table") {
     return (
       <Card title={title} help="health-bed" icon="clock" area="sleep">
         <Table
           name={title}
-          heads={[say("Day"), say("To bed"), say("Up")]}
-          rows={places.map(({ step, has: { bed } }) => ({
+          heads={[months ? say("Month") : say("Day"), say("To bed"), say("Up")]}
+          rows={places.map(({ step, has: bed }) => ({
             key: step.from,
             cells: [step.name, bed && clockText(bed.from), bed && clockText(bed.to)],
           }))}
+          average={[clockText(average.from), clockText(average.to)]}
         />
       </Card>
     );
   }
-  const lines = hoursOf(Math.min(...beds.map((b) => b.from)), Math.max(...beds.map((b) => b.to)));
-  const series = bedSeries(answer);
-  const day = addDays(of.to, -1);
-  const usual = { from: usualOn(series.from, day), to: usualOn(series.to, day) };
   return (
     <Card title={title} help="health-bed" icon="clock" area="sleep">
       <Chart
@@ -266,25 +268,29 @@ export function Bedtimes({ look, focus }: { look: Looked; focus: string }) {
         kind="spans"
         area="sleep"
         focus={focus}
-        scale={{ at: lines, text: clockText }}
-        places={places.map(({ step, has: { night, bed } }) => ({
+        lines={lines}
+        scale={{
+          at: hoursOf(Math.min(...beds.map((b) => b.from)), Math.max(...beds.map((b) => b.to))),
+          text: clockText,
+        }}
+        averages={[average.from, average.to].map((value) => ({ value, text: clockText(value) }))}
+        places={places.map(({ step, has: bed }) => ({
           step,
           value: bed && bed.to,
           from: bed?.from,
-          says: night && <Value>{bedText(night) ?? ""}</Value>,
+          says: bed && <Value>{spanText(bed)}</Value>,
         }))}
         whole={
-          usual.from && usual.to ? (
-            <>
-              <p className="text-xs text-ink3">{say("Usually, on average")}</p>
-              <Value>
-                {say("{from} to {to}", {
-                  from: clockText(usual.from.average),
-                  to: clockText(usual.to.average),
-                })}
-              </Value>
-            </>
-          ) : null
+          <div className="flex flex-wrap gap-x-6">
+            <div>
+              <Dotted>{say("To bed, on average")}</Dotted>
+              <Value>{clockText(average.from)}</Value>
+            </div>
+            <div>
+              <Dotted>{say("Up, on average")}</Dotted>
+              <Value>{clockText(average.to)}</Value>
+            </div>
+          </div>
         }
       />
     </Card>

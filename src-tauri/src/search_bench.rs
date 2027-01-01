@@ -117,6 +117,7 @@ fn fill(bench: &Bench, engine: Engine, embedder: &registry::ModelEntry) -> Fille
                     source_modified_at: None,
                     source_content_hash: None,
                     body: file.text.clone(),
+                    read_by: None,
                     source_parent_folder_id: None,
                     source_parent_folder_name: None,
                     source_folder_path: None,
