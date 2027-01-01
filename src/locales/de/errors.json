@@ -1403,7 +1403,7 @@
   "This conversation is longer than {model}'s limit. Compress it or start a new chat.": "Diese Unterhaltung ist länger, als {model} erlaubt. Komprimiere sie oder starte einen neuen Chat.",
   "This conversation is longer than {name}'s limit. Compress it or start a new chat.": "Diese Unterhaltung ist länger, als {name} erlaubt. Komprimiere sie oder starte einen neuen Chat.",
   "This conversation is too large to send. Compress it or start a new chat.": "Diese Unterhaltung ist zu groß zum Senden. Komprimiere sie oder starte einen neuen Chat.",
-  "This date comes from Google Contacts, so change it there.": "Dieses Datum kommt aus Google Kontakte, ändere es dort.",
+  "This date is the contact's. Change it on the person in People, or in Google Contacts.": "Dieses Datum gehört zum Kontakt. Ändere es bei der Person unter „Personen“ oder in Google Kontakte.",
   "This description has formatting PM can't edit. PM shows what it can of it here; Google Calendar shows all of it.": "Diese Beschreibung hat Formatierungen, die PM nicht bearbeiten kann. PM zeigt hier, was es davon kann; Google Kalender zeigt alles.",
   "This differs from the new event PM was creating when it lost touch with Google, so PM didn't send it. PM may already have made the earlier one: look for it in Google Calendar before creating it again, so it isn't made twice.": "Das ist nicht derselbe neue Termin, den PM gerade anlegte, als die Verbindung zu Google abbrach. Deshalb hat PM ihn nicht gesendet. Vielleicht hat PM den früheren schon angelegt: Suche ihn in Google Kalender, bevor du ihn neu anlegst, damit er nicht doppelt entsteht.",
   "This document can't be edited.": "Dieses Dokument lässt sich nicht bearbeiten.",

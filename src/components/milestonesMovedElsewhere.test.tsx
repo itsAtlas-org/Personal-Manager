@@ -55,6 +55,7 @@ vi.mock("../lib/ipc", () => {
       },
     ]),
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     getPref: vi.fn(async () => null),
     setPref: vi.fn(async () => {}),
     vaultStatus: vi.fn(async () => null),

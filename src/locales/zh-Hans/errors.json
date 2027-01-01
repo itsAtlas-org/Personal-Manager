@@ -1403,7 +1403,7 @@
   "This conversation is longer than {model}'s limit. Compress it or start a new chat.": "此对话超出了 {model} 的上限。请压缩，或开始新的聊天。",
   "This conversation is longer than {name}'s limit. Compress it or start a new chat.": "此对话超出了 {name} 的上限。请压缩，或开始新的聊天。",
   "This conversation is too large to send. Compress it or start a new chat.": "此对话过大，无法发送。请压缩对话或开始新的聊天。",
-  "This date comes from Google Contacts, so change it there.": "此日期来自 Google 通讯录，请在那里更改。",
+  "This date is the contact's. Change it on the person in People, or in Google Contacts.": "此日期属于该联系人。请在“联系人”中该人的页面或 Google 通讯录中更改。",
   "This description has formatting PM can't edit. PM shows what it can of it here; Google Calendar shows all of it.": "此说明含有 PM 无法编辑的格式。PM 在此显示能显示的部分；Google 日历会显示全部。",
   "This differs from the new event PM was creating when it lost touch with Google, so PM didn't send it. PM may already have made the earlier one: look for it in Google Calendar before creating it again, so it isn't made twice.": "这与 PM 和 Google 失去连接时正在创建的新活动不同，因此 PM 没有发送。PM 可能已经创建了之前的那个：重新创建前请先在 Google 日历中查找，以免重复创建。",
   "This document can't be edited.": "无法编辑此文档。",

@@ -1340,7 +1340,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-event": {
     title: say("Event details"),
     body: say(
-      "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). With the Finances mod, Add to Finances turns a repeating event into a subscription there. On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+      "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. A birthday says whose it is and can be changed there, on the person. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). With the Finances mod, Add to Finances turns a repeating event into a subscription there. On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
     ),
   },
   // The description's buttons have their own entry (`calendar-description-format`).
@@ -1390,7 +1390,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-filter": {
     title: say("Which calendars show"),
     body: say(
-      "Tick the calendars to show. Unticking only hides one; PM still syncs it. Milestones, Tasks and Pinboard under Personal Manager put your own deadlines, planned tasks and pinboard dates on the calendar, and mods that add dates have rows under Mods. The list is in the sidebar, or behind Calendars in the pop-out window.",
+      "Tick the calendars to show. Unticking only hides one; PM still syncs it. Milestones, Tasks and Pinboard under Personal Manager put your own deadlines, planned tasks and pinboard dates on the calendar. Birthdays shows or hides all of them: the ones Google keeps and those of everyone in People, each person once. Mods that add dates have rows under Mods. The list is in the sidebar, or behind Calendars in the pop-out window.",
     ),
   },
   "calendar-runway": {
@@ -2170,7 +2170,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-agenda": {
     title: say("Upcoming"),
     body: say(
-      "What is next: events from your calendars, open tasks, milestones and dates your mods add, as on the Calendar. What you switch off in the Calendar's list (tasks, milestones, a mod) is off here too. Click a task to edit it or a milestone to open its project; PM can't change events here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
+      "What is next: events from your calendars, open tasks, milestones, birthdays and dates your mods add, as on the Calendar. What you switch off in the Calendar's list (tasks, birthdays, a mod) is off here too. Click a task to edit it or a milestone to open its project; PM can't change events here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
     ),
   },
   "focus-card": {

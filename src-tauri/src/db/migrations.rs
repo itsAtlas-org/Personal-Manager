@@ -2972,6 +2972,16 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE calendar_events ADD COLUMN dial_in TEXT;
     "#,
+    // v105: whose a Google birthday is (`calendar::SpecialDate`, #1722), as JSON: what kind of day, and the
+    // contact it was taken from. Derived like the rest of the row: NULL until the next sync reads the event
+    // again, and for every other event. The index finds the few there are among years of events.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE calendar_events ADD COLUMN special_date TEXT;
+    CREATE INDEX idx_calendar_events_special ON calendar_events(calendar_id, uid)
+        WHERE special_date IS NOT NULL;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3166,6 +3176,8 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN start_zone;
              ALTER TABLE calendar_events DROP COLUMN end_zone;
              ALTER TABLE calendar_events DROP COLUMN dial_in;
+             DROP INDEX idx_calendar_events_special;
+             ALTER TABLE calendar_events DROP COLUMN special_date;
              ALTER TABLE calendars DROP COLUMN access_role;
              ALTER TABLE calendars DROP COLUMN time_zone;
              ALTER TABLE calendars DROP COLUMN default_reminders;
@@ -3432,7 +3444,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 104,
+            version, 105,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3486,7 +3498,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, a meeting's phone number v104)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, a meeting's phone number v104, whose a Google birthday is v105)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

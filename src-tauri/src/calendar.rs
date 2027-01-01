@@ -120,6 +120,23 @@ impl std::fmt::Debug for DialCode {
     }
 }
 
+/// Where a birthday, an anniversary or another special date of Google's comes from (#1722): its
+/// `birthdayProperties`. Whose it is, in other words, so [`Debug`](std::fmt::Debug) doesn't say.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecialDate {
+    /// birthday | anniversary | custom | other | self, as Google calls it.
+    pub kind: String,
+    /// The contact it was taken from (`people/c123`), in the account the calendar is of.
+    #[serde(default)]
+    pub contact: Option<String>,
+}
+
+impl std::fmt::Debug for SpecialDate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SpecialDate(..)")
+    }
+}
+
 /// Google allows 128 characters for a code and 512 for a label; a real one is a dozen.
 const MAX_DIAL_CHARS: usize = 64;
 
@@ -180,6 +197,10 @@ pub struct CalendarEvent {
     /// How to join it by phone, when its provider says. Left out of what the page gets when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dial_in: Option<DialIn>,
+    /// Whose day it is, for a Google birthday. The page asks by the event's id (`people::birthdays`), so it
+    /// isn't told.
+    #[serde(default, skip_serializing)]
+    pub special_date: Option<SpecialDate>,
     /// Whether the event is part of a recurring series.
     pub recurring: bool,
     /// How the series repeats, in words ("Weekly on Monday"), when the row's source says: an iCal
@@ -1348,6 +1369,28 @@ fn google_conference(it: &serde_json::Value) -> Option<String> {
 
 /// How to join by phone: the first `phone` entry of the conference data, with the codes Google gives beside
 /// it, and the page of other numbers from its `more` entry.
+/// The special date of a Google birthday event; `None` for any other event, and for one Google says nothing
+/// of, which is nobody's as far as PM knows.
+fn google_special_date(it: &serde_json::Value) -> Option<SpecialDate> {
+    if it.get("eventType").and_then(|v| v.as_str()) != Some("birthday") {
+        return None;
+    }
+    let props = it.get("birthdayProperties")?.as_object()?;
+    let kind = match props.get("type") {
+        // Google's documented default.
+        None => "birthday",
+        Some(kind) => kind.as_str()?,
+    };
+    Some(SpecialDate {
+        kind: kind.to_string(),
+        contact: props
+            .get("contact")
+            .and_then(|v| v.as_str())
+            .filter(|c| !c.is_empty())
+            .map(str::to_string),
+    })
+}
+
 fn google_dial_in(it: &serde_json::Value) -> Option<DialIn> {
     let entries = it
         .pointer("/conferenceData/entryPoints")
@@ -1525,6 +1568,7 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
         attendees: google_attendees(it),
         conference_url: google_conference(it),
         dial_in: google_dial_in(it),
+        special_date: google_special_date(it),
         // An occurrence never carries its series' rule: Google lists occurrences only under
         // `singleEvents=true`, and they "do not have the recurrence field set" (recurring-events
         // guide). So a Google row is recurring by its series id and has no summary of its own; the
@@ -2524,12 +2568,16 @@ fn upsert_event(
         start_zone,
         end_zone,
         dial_in,
+        special_date,
     } = e;
     let aged = calendar_history::aged(start, end.as_deref(), now);
     // Attendees are stored as a JSON array (NULL when none), parsed back on read.
     let attendees = (!attendees.is_empty())
         .then(|| serde_json::to_string(attendees).unwrap_or_else(|_| "[]".to_string()));
     let dial_in = dial_in.as_ref().and_then(|d| serde_json::to_string(d).ok());
+    let special_date = special_date
+        .as_ref()
+        .and_then(|d| serde_json::to_string(d).ok());
     let description = stored_text(description.clone(), aged);
     let attendees = stored_text(attendees, aged);
     tx.execute(
@@ -2538,9 +2586,9 @@ fn upsert_event(
           show_as, organizer, attendees, conference_url, recurring, recurrence_summary, status, \
           visibility, created, updated, etag, event_type, organizer_self, locked, \
           guests_can_modify, series_id, original_start, color_id, event_label_id, start_zone, \
-          end_zone, dial_in) \
+          end_zone, dial_in, special_date) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,\
-                 ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32) \
+                 ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33) \
          ON CONFLICT(id) DO UPDATE SET \
           calendar_id = excluded.calendar_id, summary = excluded.summary, \
           description = excluded.description, location = excluded.location, \
@@ -2556,6 +2604,7 @@ fn upsert_event(
           original_start = excluded.original_start, color_id = excluded.color_id, \
           event_label_id = excluded.event_label_id, start_zone = excluded.start_zone, \
           end_zone = excluded.end_zone, dial_in = excluded.dial_in, \
+          special_date = excluded.special_date, \
           synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
         params![
             id,
@@ -2590,6 +2639,7 @@ fn upsert_event(
             start_zone,
             end_zone,
             dial_in,
+            special_date,
         ],
     )?;
     Ok(())
@@ -3628,7 +3678,7 @@ fn list_events_where(
                 show_as, organizer, attendees, conference_url, recurring, recurrence_summary, status, \
                 visibility, created, updated, etag, event_type, organizer_self, locked, \
                 guests_can_modify, series_id, original_start, color_id, event_label_id, \
-                start_zone, end_zone, dial_in \
+                start_zone, end_zone, dial_in, special_date \
          FROM calendar_events {tail}"
     ))?;
     let rows = stmt.query_map(params, |r| {
@@ -3650,6 +3700,9 @@ fn list_events_where(
             end_zone: r.get(30)?,
             dial_in: r
                 .get::<_, Option<String>>(31)?
+                .and_then(|j| serde_json::from_str(&j).ok()),
+            special_date: r
+                .get::<_, Option<String>>(32)?
                 .and_then(|j| serde_json::from_str(&j).ok()),
             id: r.get(0)?,
             calendar_id: r.get(1)?,
@@ -5755,6 +5808,40 @@ mod tests {
         );
     }
 
+    /// A birthday keeps whose it is, and no other event does. The page is never told.
+    #[test]
+    fn a_google_birthday_keeps_its_contact_and_kind() {
+        let of = |kind: &str, props: serde_json::Value| {
+            let mut e = google_occurrence();
+            e["eventType"] = kind.into();
+            e["birthdayProperties"] = props;
+            parse_event("cal-1", &e).unwrap()
+        };
+        let linked = of(
+            "birthday",
+            serde_json::json!({"contact": "people/c12345", "type": "birthday"}),
+        );
+        let date = linked.special_date.as_ref().unwrap();
+        assert_eq!(
+            (date.kind.as_str(), date.contact.as_deref()),
+            ("birthday", Some("people/c12345"))
+        );
+        assert!(serde_json::to_value(&linked)
+            .unwrap()
+            .get("special_date")
+            .is_none());
+        assert!(!format!("{linked:?}").contains("c12345"));
+
+        let own = of("birthday", serde_json::json!({})).special_date.unwrap();
+        assert_eq!((own.kind.as_str(), own.contact), ("birthday", None));
+        assert!(of("birthday", serde_json::Value::Null)
+            .special_date
+            .is_none());
+        assert!(of("default", serde_json::json!({"type": "birthday"}))
+            .special_date
+            .is_none());
+    }
+
     /// A Google event's own zones are kept (v65) only when `chrono_tz` knows the name; an unknown,
     /// empty or missing one is NULL, never guessed. The name stays as Google wrote it.
     #[test]
@@ -5862,7 +5949,13 @@ mod tests {
         let base = parse_event("cal-1", &google_occurrence()).unwrap();
         replace_events(&conn, "cal-1", std::slice::from_ref(&base), true).unwrap();
         type Mutation = fn(&mut CalendarEvent);
-        let mutations: [(&str, Mutation); 12] = [
+        let mutations: [(&str, Mutation); 13] = [
+            ("special_date", |e| {
+                e.special_date = Some(SpecialDate {
+                    kind: "birthday".into(),
+                    contact: Some("people/c1".into()),
+                })
+            }),
             ("dial_in", |e| {
                 e.dial_in = Some(DialIn {
                     number: "+44 20 7946 0000".into(),

@@ -619,6 +619,7 @@ fn parse_event(mirror_calendar_id: &str, me: &str, e: &Value) -> Option<Calendar
         attendees: graph_attendees(me, e),
         conference_url: graph_conference(e),
         dial_in: graph_dial_in(e),
+        special_date: None,
         // calendarView pre-expands a series into instances that carry a seriesMasterId + a non-single
         // `type`; the recurrence rule itself lives only on the master, so no summary is available here.
         recurring: e.get("seriesMasterId").and_then(Value::as_str).is_some()

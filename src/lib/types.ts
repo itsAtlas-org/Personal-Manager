@@ -1838,6 +1838,35 @@ export type ProjectStatus = "due_soon" | "blocked" | "quick_win" | "take_a_look"
 /** A rough effort estimate for a project ("quick" → Quick win), or unset. */
 export type ProjectSize = "quick" | "standard" | "large" | null;
 
+/** A birthday a calendar keeps, by the event's iCal id (`people::birthdays`). */
+export interface BirthdayOnCalendar {
+  uid: string;
+  calendar_id: string;
+  /** Google took it from the contact, so the person's date is the one that counts. */
+  from_contact: boolean;
+  /** `MM-DD`. */
+  day: string;
+}
+
+/** Someone with a birthday, or whom a calendar's birthday belongs to. */
+export interface PersonBirthday {
+  id: number;
+  uid: string;
+  name: string;
+  /** `YYYY-MM-DD`, `--MM-DD` with no year, or null when PM doesn't know it. */
+  birthday: string | null;
+  leap_day: LeapDay | null;
+  is_me: boolean;
+  events: BirthdayOnCalendar[];
+}
+
+/** What the Calendar needs for birthdays, as `calendar_birthdays` answers. */
+export interface Birthdays {
+  people: PersonBirthday[];
+  /** Birthdays of nobody PM knows for sure, with who it could be by the name in the title. */
+  asks: { uid: string; person: number }[];
+}
+
 /** What the Calendar draws for one installed mod, as `calendar_overlays` answers. `source` is the
  *  calendar id its entries are drawn under and hidden by (`mod:<mod id>`; the Pinboard's stays
  *  `pm:pinboard`), `label` its row in the calendar list, and `tab` its tab's name while a click on an
