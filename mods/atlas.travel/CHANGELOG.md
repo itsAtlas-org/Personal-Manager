@@ -2,6 +2,29 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.10.0
+
+- A trip can hold more: what kind it was, such as a cruise or a conference, how many went, details by your own
+  names, such as the ship or the kilometres skied, and a note of up to 10,000 characters.
+- Add a cost: one line for each thing you paid for, in its own currency. Travel adds them up for each trip and
+  each year, each currency by itself, or in one if you give the rates.
+- A trip from long ago needs no days: a month, a year or nothing at all is enough.
+- Save all trips to a file, and bring such a file in again. TRIPS-FILE.md says how to write one yourself. Travel
+  shows what is in it first, skips the trips that are there, and says what it couldn't read.
+- Add a trip and Add a flight or journey are one form now. So are Bring in past trips and Bring in tickets, and
+  PM can look in your mail each time without being asked.
+- Needs mod API 1.17.
+
+## 1.9.0
+
+- Bring in tickets no longer offers what is in Travel already. PM's list keeps those at its end, folded. Needs
+  mod API 1.16.
+- In a long list, tick one, hold Shift and click another: everything between them is ticked too.
+- A country's name is no airport's any more. A flight to China was put at China Bay in Sri Lanka. Now Travel asks
+  where in China it goes, and shows that country's airports.
+- Bring in past trips says that Google Takeout on the web has no Timeline data, only your phone does, and says so
+  again when a zip file has an empty Timeline in it.
+
 ## 1.8.1
 
 - The part that reads .zip and CSV files is shared with the World Map now. Nothing looks or works differently.

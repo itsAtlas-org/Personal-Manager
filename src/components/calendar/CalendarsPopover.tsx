@@ -26,7 +26,7 @@ interface Props {
   overlays: readonly CalendarOverlay[];
   /** Calendar ids the user has hidden from the view. */
   hidden: Set<string>;
-  onToggle: (calendarId: string) => void;
+  onToggle: (calendarIds: readonly string[], shown: boolean) => void;
   colorOf: (calendarId: string) => string;
   shapeOf?: (calendarId: string) => number | undefined;
 }

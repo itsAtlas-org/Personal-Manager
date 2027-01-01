@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PageReading } from "./PageReading";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import { formatBytes, formatDateOnly } from "../../lib/format";
 import {
   setVoiceLanguage,
@@ -109,7 +111,8 @@ const VERDICTS: Record<VoiceTrial["verdict"], string> = {
  *  computer keeps up with it.
  *  The jobs are the backend's and go on when this page is left; this asks how far they are. */
 export function VoiceSettings() {
-  const [status, setStatus] = useState<VoiceStatus | null>(null);
+  const [status, setStatus] = useState<VoiceStatus | null>(useLastRead("voice", null));
+  useKeepRead("voice", status);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<VoiceModel | null>(null);
   /** The company that was pressed, until the user has said yes to it. */
@@ -163,7 +166,8 @@ export function VoiceSettings() {
     return () => clearTimeout(later);
   }, [status]);
 
-  if (!status) return error ? <Callout tone="danger">{error}</Callout> : null;
+  if (!status)
+    return error ? <Callout tone="danger">{error}</Callout> : <PageReading tab="voice" />;
   const { job, models } = status;
   const chosen = models.find((m) => m.id === status.model) ?? models[0]!;
   const isGoodAt = (m: VoiceModel) =>

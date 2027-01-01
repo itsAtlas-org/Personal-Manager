@@ -102,7 +102,7 @@ describe("CalendarsPopover", () => {
     const bins = mods.getByRole("checkbox", { name: "Bin days" }) as HTMLInputElement;
     expect(bins.checked).toBe(false);
     fireEvent.click(habits);
-    expect(onToggle).toHaveBeenCalledWith("mod:acme.habits");
+    expect(onToggle).toHaveBeenCalledWith(["mod:acme.habits"], false);
     const own = within(screen.getByText("Personal Manager").parentElement!);
     expect(own.getAllByRole("checkbox")).toHaveLength(3);
   });
@@ -141,9 +141,9 @@ describe("CalendarsPopover", () => {
     const { trigger, onToggle } = mount();
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("checkbox", { name: "Work" }));
-    expect(onToggle).toHaveBeenCalledWith("work");
+    expect(onToggle).toHaveBeenCalledWith(["work"], false);
     fireEvent.click(screen.getByRole("checkbox", { name: "Home" }));
-    expect(onToggle).toHaveBeenLastCalledWith("home");
+    expect(onToggle).toHaveBeenLastCalledWith(["home"], true);
     expect(screen.getByRole("group", { name: "Calendars to show" })).toBeTruthy();
   });
 

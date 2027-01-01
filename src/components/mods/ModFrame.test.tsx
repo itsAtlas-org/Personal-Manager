@@ -41,6 +41,7 @@ import {
 const modFrameOpen = vi.fn();
 const modFrameClose = vi.fn();
 const modCall = vi.fn();
+const modSaveFile = vi.fn();
 const modSavePicture = vi.fn();
 const modEventsAck = vi.fn();
 const modThemeChanged = vi.fn();
@@ -63,6 +64,7 @@ vi.mock("../../lib/ipc", () => ({
     modFrameOpen(modId, onEvent),
   modFrameClose: (session: string) => modFrameClose(session),
   modCall: (session: string, method: string, args: unknown) => modCall(session, method, args),
+  modSaveFile: (name: string, json: string) => modSaveFile(name, json),
   modSavePicture: (name: string, png: string) => modSavePicture(name, png),
   modEventsAck: (session: string, seq: number) => modEventsAck(session, seq),
   modThemeChanged: (session: string, theme: unknown) => modThemeChanged(session, theme),
@@ -522,6 +524,17 @@ describe("ModFrame", () => {
       ok: true,
       result: { saved: true },
     });
+  });
+
+  it("saves a mod's data to a file the same way", async () => {
+    const file = { name: "Trips.json", json: "{}" };
+    modCall.mockResolvedValue({ kind: "page", action: "ui.saveFile", args: file });
+    modSaveFile.mockResolvedValue(true);
+    render(<ModFrame modId="atlas.travel" name="Travel" tier="first" />);
+    const { port } = connect(await theFrame());
+    const said = await ask(port, { id: 1, method: "ui.saveFile", args: file });
+    expect(said).toEqual({ id: 1, ok: true, result: { saved: true } });
+    expect(modSaveFile).toHaveBeenCalledWith("Trips.json", "{}");
   });
 
   describe("ui.openTaskEditor", () => {

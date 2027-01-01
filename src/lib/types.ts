@@ -520,13 +520,24 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled /
- *  Touch ID) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
+ *  polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
+  /** Why it isn't available, where PM can say (Linux). */
+  why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
+  /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
+  prove_first: boolean;
   /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
   locked: boolean;
+}
+
+/** What a Linux system takes besides the password to open PM (`applock::Methods`). */
+export interface AppLockMethods {
+  /** "not_used": a finger is enrolled, and the system doesn't ask for it in a question like PM's. */
+  fingerprint: "no_reader" | "no_finger" | "not_used" | "ready";
+  face: boolean;
 }
 
 // --- "Remove PM data" teardown (Settings → Data & Security) ---
@@ -1901,10 +1912,52 @@ export type ProjectProposalEvent =
   | { type: "proposed"; project: string; proposal: ProjectProposal }
   | { type: "finished"; proposed: number };
 
+// --- health ---
+
+/** Where health data came from (Rust `health::store::SourceKind`). */
+export type HealthSource = "google" | "health_connect" | "whoop" | "strava" | "google_export";
+
+/** How much PM has of one source (Rust `health::store::Held`). */
+export interface HealthHeld {
+  kind: HealthSource;
+  /** Unix seconds, when PM last took something from it. */
+  read_at: number | null;
+  sleeps: number;
+  workouts: number;
+  /** Days with a figure. */
+  days: number;
+  /** The first and last day there is anything of, YYYY-MM-DD. */
+  first: string | null;
+  last: string | null;
+}
+
+/** A Google account whose Google Health PM reads (Rust `commands::health::HealthAccount`). */
+export interface HealthAccount {
+  email: string;
+  /** What the person ticked on Google's page. */
+  parts: { activity: boolean; sleep: boolean; body: boolean };
+  needs_reconnect: boolean;
+  reading: boolean;
+  /** How far back PM is, YYYY-MM-DD, until `whole`. */
+  back_to: string | null;
+  whole: boolean;
+  error: string | null;
+  last_synced_at: string | null;
+  held: HealthHeld | null;
+}
+
+/** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
+export interface HealthFile extends Omit<HealthHeld, "read_at"> {
+  /** What PM hasn't got of it, or what it has just taken. */
+  taken: { new: number; changed: number; gone: number; days: number; left_out: number };
+  /** Rows PM couldn't read. */
+  unread: number;
+}
+
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "health";
 
 /** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
  *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
@@ -4480,6 +4533,23 @@ export interface DailyBriefing {
   plan?: DayPlan | null;
   /** Why there is no plan for today where there should be one. */
   note?: string | null;
+  /** How far the plan is, while one is being made. */
+  planning?: Planning | null;
+  /** The assistant is on, so the Focus box can do more than ask. */
+  assistant?: boolean;
+}
+
+/** Where the making of the day's plan is (`Planning` in src-tauri/src/commands/assistant_report.rs). */
+export interface Planning {
+  step: "reading" | "project" | "writing";
+  /** Which project the first look is at, from 1, and of how many. Both 0 where it reads none. */
+  number: number;
+  of: number;
+  project: string | null;
+  /** When this step began. */
+  since: string;
+  /** What the model took over the last plan. */
+  usual_seconds: number | null;
 }
 
 /** A structured proactive flag (board card 9): a decision the briefing and chat render, anchored on a

@@ -29,10 +29,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { DailyBriefing } from "./types";
+import type { DailyBriefing, Planning } from "./types";
 import {
   getDailyBriefing,
   onBriefingUpdated,
+  onPlanning,
   refreshDailyBriefing,
   syncDailyBriefing,
 } from "./ipc";
@@ -43,6 +44,8 @@ interface BriefingState {
   briefing: DailyBriefing | null;
   /** True while a regeneration is in flight — drives every surface's Refresh affordance at once. */
   busy: boolean;
+  /** How far the assistant is with the day's plan, while it makes one, whoever asked for it. */
+  planning: Planning | null;
   /** Regenerate from the current projects, flags and calendar. Best-effort: a missing key or a model
    *  hiccup leaves the previous briefing in place. Concurrent calls share the one in-flight request
    *  rather than starting a second model call. */
@@ -79,6 +82,7 @@ export function BriefingProvider({
   const [briefing, setBriefing] = useState<DailyBriefing | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [planning, setPlanning] = useState<Planning | null>(null);
 
   // These calls resolve after the user may have navigated away or the app may have unmounted; don't
   // write state then. Re-armed on mount because StrictMode double-invokes effects in dev
@@ -144,6 +148,8 @@ export function BriefingProvider({
         const stored = await getDailyBriefing();
         if (!aliveRef.current) return;
         setBriefing(stored);
+        // One that began before this window was there.
+        setPlanning(stored.planning ?? null);
         if (autoRefresh) void run(false);
       } catch {
         /* the briefing is optional — every surface renders without it */
@@ -161,6 +167,7 @@ export function BriefingProvider({
         .then((next) => {
           if (!aliveRef.current) return;
           setBriefing(next);
+          setPlanning(next.planning ?? null);
           // A fresh briefing has landed, so "couldn't refresh" is no longer the news.
           setError(null);
         })
@@ -171,12 +178,23 @@ export function BriefingProvider({
     return () => void pending.then((un) => un()).catch(() => {});
   }, []);
 
+  // The making of a plan, step by step.
+  useEffect(() => {
+    const pending = onPlanning((now) => {
+      if (aliveRef.current) setPlanning(now);
+    });
+    return () => void pending.then((un) => un()).catch(() => {});
+  }, []);
+
   return (
-    <BriefingContext.Provider value={{ briefing, busy, refresh, error, requestRefresh }}>
+    <BriefingContext.Provider value={{ briefing, busy, planning, refresh, error, requestRefresh }}>
       {children}
     </BriefingContext.Provider>
   );
 }
+
+/** Where the plan is, for a page that is also drawn without the provider. */
+export const usePlanning = (): Planning | null => useContext(BriefingContext)?.planning ?? null;
 
 export function useBriefing(): BriefingState {
   const ctx = useContext(BriefingContext);

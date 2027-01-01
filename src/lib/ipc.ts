@@ -47,6 +47,10 @@ import type {
   DictationBegun,
   DictationEvent,
   DayPlanState,
+  HealthAccount,
+  HealthFile,
+  HealthHeld,
+  HealthSource,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -128,6 +132,7 @@ import type {
   LocalReleaseSettings,
   AiProviderStatus,
   AccessAsk,
+  AppLockMethods,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -158,6 +163,7 @@ import type {
   PassphraseScore,
   CostSummary,
   DailyBriefing,
+  Planning,
   DataLocations,
   DevFlightProbe,
   DevRetrievalExplain,
@@ -796,14 +802,22 @@ export const setWipeOnDelete = (enabled: boolean) =>
 /** Whether the app-lock is on, and whether this device can perform an OS verification. */
 export const appLockStatus = () => invoke<AppLockStatus>("app_lock_status");
 
-/** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable. */
+/** What the system takes besides the password to open PM. Null where the system says that itself (Windows). */
+export const appLockMethods = () => invoke<AppLockMethods | null>("app_lock_methods");
+
+/** Linux, when nobody installed PM's question with it (an AppImage): the system asks for an administrator's
+ *  password. Resolves false when that was refused. */
+export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
+
+/** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
+ *  `prove_first` holds. */
 export const setAppLock = async (enabled: boolean) => {
   // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
   if (enabled) await suspendModFrames("locked");
   return invoke<void>("set_app_lock", { enabled });
 };
 
-/** Run the OS verification (Windows Hello / Touch ID) to lift the launch lock.
+/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");
@@ -2216,6 +2230,44 @@ export const linkGoogleMail = (o: {
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
+/** Read a Google account's Google Health, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused; the project works as in `linkGoogleMail`. Answers with the
+ *  address. */
+export const linkGoogleHealth = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+  adding?: boolean;
+}) => invoke<string>("link_google_health", o);
+
+/** Take away PM's Google Health sign-in for an account and all PM read with it. */
+export const unlinkGoogleHealth = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_health", { email });
+
+export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health_accounts");
+
+/** Read one account's Google Health now, or every one's. Answers when it is read. */
+export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
+
+/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+export const previewHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("preview_health_files", { paths });
+
+/** Keep what those files hold. The same again changes nothing. */
+export const importHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("import_health_files", { paths });
+
+/** What PM has from such files. */
+export const healthFiles = () => invoke<HealthHeld[]>("health_files");
+
+export const removeHealthFiles = (kind: HealthSource) =>
+  invoke<void>("remove_health_files", { kind });
+
+/** Fires when PM has read health data, or begins or ends reading it. */
+export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("health-changed", () => handler());
+
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
  *  `rules` to let it make rules there. Answers with the address. */
@@ -2362,6 +2414,9 @@ export const markMailOpened = (ids: number[], opened: boolean) =>
 
 /** Move mails to folders of their account. A mail read in PM is marked read on the way. */
 export const fileMail = (mails: MailToFile[]) => invoke<MailFiled>("file_mail", { mails });
+
+/** Move mails to the bin of their account. {@link undoMailFiling} takes them out again. */
+export const binMail = (mails: number[]) => invoke<MailFiled>("bin_mail", { mails });
 
 /** Put back what one press moved. */
 export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
@@ -3437,6 +3492,10 @@ export const syncDailyBriefing = () => invoke<DailyBriefing>("sync_daily_briefin
 export const onBriefingUpdated = (handler: () => void): Promise<UnlistenFn> =>
   listen("briefing://updated", () => handler());
 
+/** Each step of making the day's plan, from any trigger in any window, and null once it is over. */
+export const onPlanning = (handler: (now: Planning | null) => void): Promise<UnlistenFn> =>
+  listen<Planning | null>("briefing://planning", (e) => handler(e.payload));
+
 /** Whether the tray / menu-bar icon is on. Backend-owned: Rust reads it at boot to decide the
  *  icon's visibility and whether closing the main window quits or hides (see tray.rs). */
 export const getTrayEnabled = () => invoke<boolean>("get_tray_enabled");
@@ -4211,6 +4270,10 @@ export const modHandDocuments = (session: string, keys: string[]) =>
 /** Save the picture a mod drew where the person says (`ui.savePicture`). False when they closed the window. */
 export const modSavePicture = (name: string, png: string) =>
   invoke<boolean>("mod_save_picture", { name, png });
+
+/** The same for a file of the mod's own data (`ui.saveFile`), written as JSON. */
+export const modSaveFile = (name: string, json: string) =>
+  invoke<boolean>("mod_save_file", { name, json });
 
 /** Look for bookings in the next few mails that may hold one, when the person asked for it. It leaves out the
  *  accounts of `without`, which didn't answer before. */

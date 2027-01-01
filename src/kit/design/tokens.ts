@@ -250,6 +250,7 @@ function workOut(
 
   const page = [bg, panel, surface, ...sky];
   put("", ramp(ink, bg, panel, surface, sky, contrast));
+  put("", alertOn(mode));
   put("", statusesOn(page, status, mode, textMin));
   put("", accents(page, mode === "dark" ? bg : "#14131a"));
 
@@ -270,6 +271,7 @@ function workOut(
     put(prefix, ramp(words, ground, ground, soft, also, contrast));
     put(prefix, statusesOn(grounds, status, on, textMin));
     put(prefix, accents(grounds, "#14131a"));
+    put(prefix, alertOn(on));
     v[`--${prefix}scheme`] = on;
   };
   // Margin's card is a sticky note: right for a menu, a great deal of yellow for a dialog, which is
@@ -301,6 +303,7 @@ function workOut(
   // Away from the words, not towards them: a strong colour has no contrast to give away.
   const hotSoft = mixHex(hot, hotInk === "#ffffff" ? "#14131a" : "#ffffff", 0.14);
   put("hc-", ramp(hotInk, hot, hot, hotSoft, [], contrast));
+  put("hc-", alertOn(hotInk === "#ffffff" ? "dark" : "light"));
   put("", [
     ["hot", hot],
     ["hot-ink", hotInk],
@@ -344,6 +347,31 @@ function onItsTint(own: LCH, on: readonly string[], min: number): string {
     hex = legible(own, [...on, ...on.map((ground) => mixHex(ground, hex, 0.22))], min);
   }
   return hex;
+}
+
+/** A warning's own box: red in every look, accent and palette, and only light or dark with the ground it
+ *  is on. A status colour can't do this: bent until it reads on a look's ground, a red ends up nearly
+ *  white or nearly black, and a tint of that is no red at all. */
+const ALERT: Record<Mode, readonly [ground: LCH, edge: LCH, words: LCH]> = {
+  light: [
+    [0.915, 0.055, 22],
+    [0.56, 0.215, 27],
+    [0.34, 0.125, 27],
+  ],
+  dark: [
+    [0.29, 0.1, 25],
+    [0.66, 0.21, 27],
+    [0.95, 0.025, 25],
+  ],
+};
+
+function alertOn(on: Mode): (readonly [string, string])[] {
+  const [ground, edge, words] = ALERT[on];
+  return [
+    ["alert", lchHex(ground)],
+    ["alert-edge", lchHex(edge)],
+    ["alert-ink", lchHex(words)],
+  ];
 }
 
 /** The status colours on a card: a pale card in a dark look needs the light row's darker ones. */

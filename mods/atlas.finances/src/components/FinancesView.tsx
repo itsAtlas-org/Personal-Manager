@@ -9,7 +9,7 @@ import { Button, Callout, ConfirmDialog } from "../../../../src/kit";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { formatDateOnly } from "../../../../src/kit/lib/format";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
-import { currencyText, homeCurrency, moneyText } from "../money/amount";
+import { currencyText, homeCurrency, moneyText } from "../../../../src/kit/lib/money";
 import { offersOf } from "../money/google";
 import { nextCancelBy, nextCharge } from "../money/recur";
 import { totals } from "../money/totals";

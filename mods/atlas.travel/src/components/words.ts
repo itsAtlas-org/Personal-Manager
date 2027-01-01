@@ -3,20 +3,21 @@
 
 // The few words more than one part of the page writes.
 
-import { formatDateFull, formatNumber } from "../../../../src/kit/lib/format";
+import { formatDateFull, formatNumber, monthAndYear } from "../../../../src/kit/lib/format";
 import { regionLocale } from "../../../../src/kit/lib/region";
 import { airport, fold } from "../places/airports";
 import { countryName, KM_A_MILE } from "../places/world";
 import { daysBetween } from "../trips/days";
 import { nights } from "../trips/trip";
-import type { Day, End, Place } from "../trips/types";
+import type { Day, End, Place, Trip } from "../trips/types";
 import { say, sayCount } from "../../../../src/kit/lib/words";
 
 /** "14-02-2027". Always with its year: the page lists several. */
 export const dayText = (day: Day): string => formatDateFull(`${day}T12:00`);
 
 /** "14-02-2027 to 21-02-2027, 7 nights". */
-export function daysText(span: { from: Day; to: Day }): string {
+export function daysText(span: { from: Day | ""; to: Day | "" }): string {
+  if (span.from === "") return say("No date");
   if (span.from === span.to) return dayText(span.from);
   return say("{from} to {to}, {countText}", {
     from: dayText(span.from),
@@ -25,10 +26,34 @@ export function daysText(span: { from: Day; to: Day }): string {
   });
 }
 
+const monthText = (day: Day): string => monthAndYear(new Date(`${day}T12:00`));
+
+/** When a trip was, as well as anybody knows: its days, "May 2009", "2009", or that nobody does. */
+export function whenText({ from, to, known }: Pick<Trip, "from" | "to" | "known">): string {
+  if (known === "none" || from === "" || to === "") return say("No date");
+  if (known === "day") return daysText({ from, to });
+  const [first, last] =
+    known === "month" ? [monthText(from), monthText(to)] : [from.slice(0, 4), to.slice(0, 4)];
+  return first === last ? first : say("{from} to {to}", { from: first, to: last });
+}
+
 /** "1 night", "1,204 nights". */
 export function countText(
   n: number,
-  of: "night" | "day" | "hour" | "town" | "photo" | "flight" | "airport" | "airline",
+  of:
+    | "night"
+    | "day"
+    | "hour"
+    | "town"
+    | "photo"
+    | "flight"
+    | "airport"
+    | "airline"
+    | "trip"
+    | "place"
+    | "journey"
+    | "cost"
+    | "document",
 ): string {
   const shown = { n: formatNumber(n) };
   switch (of) {
@@ -48,11 +73,23 @@ export function countText(
       return sayCount(n, "{n} airport", "{n} airports", shown);
     case "airline":
       return sayCount(n, "{n} airline", "{n} airlines", shown);
+    case "trip":
+      return sayCount(n, "{n} trip", "{n} trips", shown);
+    case "place":
+      return sayCount(n, "{n} place", "{n} places", shown);
+    case "journey":
+      return sayCount(n, "{n} journey", "{n} journeys", shown);
+    case "cost":
+      return sayCount(n, "{n} cost", "{n} costs", shown);
+    case "document":
+      return sayCount(n, "{n} document", "{n} documents", shown);
   }
 }
 
 /** "today", "in 12 days", or "now" for a trip that has begun. */
-export function awayText(from: Day, today: Day): string {
+export function awayText({ from, known }: Pick<Trip, "from" | "known">, today: Day): string {
+  // The first of a month that is all that is known of a trip isn't its first day.
+  if (known !== "day" || from === "") return "";
   const days = daysBetween(today, from);
   if (days < 0) return say("now");
   if (days === 0) return say("today");

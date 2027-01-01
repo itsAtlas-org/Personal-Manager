@@ -4,9 +4,15 @@
 // What a trip is made of, worked out from its parts: what it is called, where it goes, how long it takes,
 // and which trip a new journey belongs to.
 
-import { addDays, daysBetween, earlier, later } from "./days";
+import { addDays, daysBetween, earlier, later, wholeOf } from "./days";
 import type { Day, Journey, JourneyDraft, Place, Stay, StayDraft, Trip } from "./types";
 import { say, sayList } from "../../../../src/kit/lib/words";
+
+/** A trip with nothing in it but its days. */
+export const bareTrip = (from: Day | "", to: Day | ""): Omit<Trip, "id"> => ({
+  ...{ name: "", from, to, known: from === "" ? "none" : "day", kind: "", people: null, note: "" },
+  ...{ details: [], stays: [], journeys: [], papers: [], costs: [] },
+});
 
 const order = (a: Journey, b: Journey): number =>
   a.day < b.day ? -1 : a.day > b.day ? 1 : a.time < b.time ? -1 : a.time > b.time ? 1 : 0;
@@ -20,7 +26,15 @@ export const staysInOrder = (stays: readonly Stay[]): Stay[] =>
   );
 
 export type Part =
-  { kind: "journey"; day: Day; journey: Journey } | { kind: "stay"; day: Day; stay: Stay };
+  | { kind: "journey"; day: Day | ""; journey: Journey }
+  | { kind: "stay"; day: Day | ""; stay: Stay };
+
+/** Whether a trip has begun. One that nobody knows the days of is over. */
+export const hasBegun = (trip: Pick<Trip, "from">, today: Day): boolean => trip.from <= today;
+
+/** Whether it is over. Of a month or a year there is no saying when in it, so that counts once it begins. */
+export const isOver = (trip: Pick<Trip, "from" | "to" | "known">, today: Day): boolean =>
+  trip.known === "day" ? trip.to < today : hasBegun(trip, today);
 
 /** All of a trip as it goes: day by day, and the way to a place before the place. */
 export function parts(trip: Trip): Part[] {
@@ -37,21 +51,27 @@ export function parts(trip: Trip): Part[] {
   return [...journeys, ...stays].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
 }
 
+/** The day of a journey, or the first that its trip may have begun on. */
+export const dayOf = (trip: Pick<Trip, "from">, { day }: Pick<Journey, "day">): Day | "" =>
+  day === "" ? trip.from : day;
+
 const samePlace = (a: Place, b: Place): boolean => a.country === b.country && a.town === b.town;
 
 export interface Visit extends Place {
-  /** The day they got there. */
-  day: string;
+  /** The day they got there, and the last one there. "" for both when the trip has no days at all. */
+  day: Day | "";
+  until: Day | "";
 }
 
 /** Where a trip went. The places the person wrote down say it. Without any, it is where the journeys end,
  *  but not where they only changed, and not where they set out from. */
 export function visits(trip: Trip): Visit[] {
   if (trip.stays.length > 0) {
-    return staysInOrder(trip.stays).map(({ town, country, from }) => ({
+    return staysInOrder(trip.stays).map(({ town, country, from, to }) => ({
       town,
       country,
-      day: from,
+      day: from === "" ? trip.from : from,
+      until: to === "" ? trip.to : to,
     }));
   }
   const journeys = inOrder(trip.journeys);
@@ -63,10 +83,12 @@ export function visits(trip: Trip): Visit[] {
     const next = after(n);
     const goesOn =
       next !== undefined &&
+      day !== "" &&
       next.day === day &&
       samePlace(next.from, to) &&
       !samePlace(next.to, from);
-    return goesOn ? [] : [{ town: to.town, country: to.country, day }];
+    const on = dayOf(trip, { day });
+    return goesOn ? [] : [{ town: to.town, country: to.country, day: on, until: on }];
   });
 }
 
@@ -90,22 +112,33 @@ export function tripName(trip: Trip): string {
 
 export const nights = ({ from, to }: { from: string; to: string }): number => daysBetween(from, to);
 
-/** The trip with its days wide enough for all that is in it. */
+/** The trip with its days wide enough for all that is in it. One without any has them from what is in it, and one of
+ *  a month or a year still has whole ones. */
 export function widened(trip: Trip): Trip {
-  const days = [...trip.stays.flatMap((s) => [s.from, s.to]), ...trip.journeys.map((j) => j.day)];
-  return {
-    ...trip,
-    from: days.reduce(earlier, trip.from),
-    to: days.reduce(later, trip.to),
-  };
+  const { known } = trip;
+  const days = [
+    ...trip.stays.flatMap((s) => [s.from, s.to]),
+    ...trip.journeys.map((j) => j.day),
+  ].filter((day) => day !== "");
+  if (days.length === 0) return trip;
+  const [first, last] = [days.reduce(earlier), days.reduce(later)];
+  if (known === "none") return { ...trip, known: "day", from: first, to: last };
+  const [from, to] = [earlier(first, trip.from), later(last, trip.to)];
+  if (known === "day") return { ...trip, from, to };
+  return { ...trip, from: wholeOf(from, known).from, to: wholeOf(to, known).to };
 }
+
+/** What days say is only known of a trip that has them. */
+export const isExact = (trip: Pick<Trip, "known">): boolean => trip.known === "day";
 
 /** The longest somebody is away between two journeys that are taken for one trip. */
 export const AWAY_MOST = 60;
 
 /** The trip a new journey belongs to: the one it falls in, or the day before or after; or else the last one
  *  that ended where it sets out from and hasn't come home yet. Null when it begins a trip of its own. */
-export function tripOf(trips: readonly Trip[], { day, from }: JourneyDraft): Trip | null {
+export function tripOf(all: readonly Trip[], { day, from }: JourneyDraft): Trip | null {
+  if (day === "") return null;
+  const trips = all.filter(isExact);
   const near = trips.filter((t) => addDays(t.from, -1) <= day && day <= addDays(t.to, 1));
   // Of two that touch, the one whose days it is in.
   const inside = near.find((t) => t.from <= day && day <= t.to);
@@ -130,7 +163,9 @@ function isAway(trip: Trip): boolean {
 
 /** The trip a new stay belongs to: the one it shares a night with; or one that hadn't come home when the stay
  *  began, on its last day or the day after; or one that sets out from it. Null when it is a trip of its own. */
-export function tripOfStay(trips: readonly Trip[], { from, to }: StayDraft): Trip | null {
+export function tripOfStay(all: readonly Trip[], { from, to }: StayDraft): Trip | null {
+  if (from === "" || to === "") return null;
+  const trips = all.filter(isExact);
   return (
     trips.find((t) => t.from < to && from < t.to) ??
     trips.find((t) => t.to <= from && from <= addDays(t.to, 1) && isAway(t)) ??
