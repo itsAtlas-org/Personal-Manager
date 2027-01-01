@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.440.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: a model on your computer can read your own trip lists, such as a Notion export, and suggest names, splits and joins. You confirm everything first.",
+    ],
+  },
+  {
     version: "3.439.0-alpha",
     date: "2027-01-01",
     highlights: ["The assistant can answer questions about your health, once you let it."],

@@ -598,7 +598,7 @@ describe("rustConstants", () => {
     expect(c.healthRead).toBe("health.read");
     expect(c.besideHealthRead).toEqual(BESIDE_HEALTH_READ);
     expect(c.contributionsBesidePeople).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE);
-    expect(c.api).toEqual([1, 18]);
+    expect(c.api).toEqual([1, 19]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {

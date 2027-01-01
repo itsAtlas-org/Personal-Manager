@@ -41,6 +41,8 @@ export class PmAnswerError extends PmError {
 export const STALE_REVISION = "MOD-4001";
 export const PERMISSION_OFF = "MOD-2001";
 export const NOT_THERE = "MOD-4002";
+export const TOO_FAST = "MOD-3001";
+export const NO_MODEL = "MOD-5004";
 
 let current: ModHost | null = null;
 
@@ -136,4 +138,24 @@ export async function setCalendar(entries: readonly Entry[]): Promise<void> {
 export async function setMapLayer(layer: MapLayer): Promise<void> {
   const reply = await call("map.layer.set", layer);
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("map.layer.set");
+}
+
+export interface ChatMessage {
+  role: "system" | "user";
+  content: string;
+}
+
+/** As long as an answer may be, in tokens. */
+const ANSWER_MOST = 3000;
+
+/** Ask the model the person chose for background work, and give back its words. PM asks them first the first time,
+ *  so it can take as long as they do. With `onlyHere`, a model on this computer answers or none does. */
+export async function askModel(
+  messages: readonly ChatMessage[],
+  onlyHere: boolean,
+): Promise<string> {
+  const where = onlyHere ? { only: "this-computer" } : {};
+  const reply = await call("ai.complete", { messages, maxTokens: ANSWER_MOST, ...where });
+  if (!isRecord(reply) || typeof reply.text !== "string") throw new PmAnswerError("ai.complete");
+  return reply.text;
 }

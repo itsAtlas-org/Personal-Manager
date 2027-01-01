@@ -421,6 +421,7 @@
   "No backup folder is chosen. Choose one in Settings → Backup.": "बैकअप के लिए कोई फ़ोल्डर नहीं चुना गया। सेटिंग → बैकअप में एक चुनें।",
   "No location was given.": "कोई जगह नहीं बताई गई।",
   "No model is picked for Local AI, so PM stopped there and didn't try the rest of your list.": "लोकल AI के लिए कोई मॉडल नहीं चुना गया है, इसलिए PM वहीं रुक गया और आपकी बाकी सूची नहीं आज़माई।",
+  "No model on this computer can answer. Check the Background model in Settings.": "अभी इस कंप्यूटर का कोई मॉडल जवाब नहीं दे सकता। सेटिंग में बैकग्राउंड मॉडल जाँचें।",
   "No text found in it. It may be empty, too large, or a kind of file PM can't read": "इसमें कोई टेक्स्ट नहीं मिला। हो सकता है यह ख़ाली हो, बहुत बड़ी हो, या ऐसी तरह की फ़ाइल हो जिसे PM नहीं पढ़ सकता",
   "None of your Background models can be asked right now.": "अभी आपके किसी भी बैकग्राउंड मॉडल से नहीं पूछा जा सकता।",
   "Not connected to Google. Connect in Settings.": "Google से जुड़ा नहीं है। सेटिंग में जोड़ें।",

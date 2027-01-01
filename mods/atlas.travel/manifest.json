@@ -2,10 +2,10 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places, diary, costs and booking references, a map and a passport of where you have been, also from your calendar, mail, Google Photos, Timeline and Snapchat.",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "apiVersion": {
-    "min": "1.17",
-    "target": "1.17"
+    "min": "1.19",
+    "target": "1.19"
   },
   "publisher": {
     "tier": "first",
@@ -43,6 +43,10 @@
     {
       "id": "files.save",
       "why": "Saves all your trips to a file where you say, each time you press the button for it."
+    },
+    {
+      "id": "ai",
+      "why": "Makes trips of a list you wrote, and suggests names, splits and joins. Only when you ask, and on this computer unless you let an online model read it."
     }
   ],
   "contributions": {
@@ -117,6 +121,16 @@
         "id": "travel-tickets",
         "title": "Tickets from your calendar and mail",
         "body": "Gmail can put a flight, train or hotel in your Google Calendar when the booking comes by mail. Look there, in Bring in trips, has PM look for them in every calendar it shows, past ones too, and for titles you wrote yourself, such as Flight to Rome. PM lists them in its own window, and Travel gets only the ones you tick there. What is in Travel already waits at the end of that list, folded, so it isn't offered again. With Shift and a click you tick everything between two of them.\nLook in your mail too, in that window, has PM go through the mails in your connected mailboxes that look like a booking. Many airlines, hotels and booking sites write the flight or the stay into the mail a second time, for machines, and PM reads only that. No AI is asked, nothing in your mailbox changes, and Travel never gets the mail itself. A mail without that part isn't found, so type that one in. Tick Look in my mail each time this list opens, and PM does it without the press.\nThen Travel shows how it understood them: the airports, the day and time, and the flight number. Edit puts one right. Where a ticket doesn't say where a flight goes from or to, fill that in, or it is left out.\nA town such as London has several airports. If neither the ticket nor your other flights say which it was, Travel keeps the town, and Edit lets you choose the airport. Only a flight between two known airports is on the map and counts in the distance.\nEach goes in the trip it belongs to by its day, or begins a new one. What Travel has already isn't added twice. A change in the calendar or a new mail later on doesn't change it here."
+      },
+      {
+        "id": "travel-list",
+        "title": "Trips from a list of your own",
+        "body": "Bring in trips, then Bring in a list. Paste your notes, a table or the cells of a spreadsheet, or choose files: text, Markdown, .csv, or the zip file that Notion exports. Save an Excel file as .csv first. You see the text before anything reads it, and can take out what nobody should read.\nA model makes trips of it. Only a model on this computer gets your list, unless you tick that an online one may read it too. Then it goes to your Background model (Settings > AI & Models), which can cost a little if it is a paid one.\nEach trip is shown with the lines it came from. A note under it says what isn't in those lines, such as a year the model made up, and what Travel had to leave out. Untick what is wrong, or keep it and put it right on its page.\nLines that are in none of the trips are listed, so nothing goes missing without a word. You can ask about those again, or add the trips yourself. Each trip's note keeps its lines too, unless you untick that.\nA long list goes in parts, and on this computer each can take a minute or more. Stop keeps what was read by then. Trips that Travel has already are skipped."
+      },
+      {
+        "id": "travel-ideas",
+        "title": "Ideas for names, splits and joins",
+        "body": "Ask for ideas has a model look at all your trips. It suggests a name for each trip without one, says where one trip may really be two, and which two in a row may be one. Nothing is ticked at first, and nothing changes but what you tick.\nThe model gets each trip's name, kind, days, places and journeys. Your notes, diary, costs, hotels, booking references and documents stay out of it. Only a model on this computer gets it, unless you tick that an online one may read it too.\nThere is one idea for a trip at a time. After a split or a join, ask again for the names.\nTrips that weren't looked at, because the model failed or you stopped it, are counted, so you know to ask again. Each split or join can be turned back with Split or join on the trip's page."
       },
       {
         "id": "travel-file",

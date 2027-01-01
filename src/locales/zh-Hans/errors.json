@@ -421,6 +421,7 @@
   "No backup folder is chosen. Choose one in Settings → Backup.": "尚未选择备份文件夹。请在“设置 → 备份”中选择。",
   "No location was given.": "未提供位置。",
   "No model is picked for Local AI, so PM stopped there and didn't try the rest of your list.": "本地 AI 尚未选择模型，因此 PM 在此停止，没有尝试列表中的其余项。",
+  "No model on this computer can answer. Check the Background model in Settings.": "这台电脑上目前没有模型可以回答。请在“设置”中检查后台模型。",
   "No text found in it. It may be empty, too large, or a kind of file PM can't read": "其中没有找到文字。它可能为空、过大，或是 PM 无法读取的文件类型",
   "None of your Background models can be asked right now.": "目前无法询问你的任何后台模型。",
   "Not connected to Google. Connect in Settings.": "未连接 Google。请在“设置”中连接。",

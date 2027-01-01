@@ -12,9 +12,11 @@ import type { TravelStore, Trip } from "../trips/types";
 import { AddForm } from "./AddForm";
 import { BudgetForm, CostForm, RatesForm } from "./CostForm";
 import { CostsTab } from "./CostsTab";
+import { IdeasDialog } from "./IdeasDialog";
 import { ImportDialog } from "./ImportDialog";
 import { DayForm } from "./Itinerary";
 import { JourneyForm, StayForm, TripForm } from "./forms";
+import { ListDialog } from "./ListDialog";
 import { MapTab } from "./MapTab";
 import { PassportTab } from "./PassportTab";
 import { TicketsDialog } from "./TicketsDialog";
@@ -45,7 +47,7 @@ const BACK: Readonly<Record<Tab, string>> = {
 };
 const TABS = (Object.keys(NAMES) as Tab[]).map((value) => ({ value, label: NAMES[value] }));
 
-type Open = Opened | { form: "new" } | { form: "import" };
+type Open = Opened | { form: "new" | "import" | "list" | "ideas" };
 
 export function TravelView({ store }: { store: TravelStore }) {
   const { ready, trips, seen, homes, wishes, home, rates, lines, picked, locked } =
@@ -92,9 +94,22 @@ export function TravelView({ store }: { store: TravelStore }) {
         {say("Bring in trips")}
       </Button>
       {trips.length > 0 && (
-        <Button variant="tertiary" data-help="travel-file" onClick={() => void store.saveToFile()}>
-          {say("Save all trips to a file")}
-        </Button>
+        <>
+          <Button
+            variant="tertiary"
+            data-help="travel-ideas"
+            onClick={() => setOpen({ form: "ideas" })}
+          >
+            {say("Ask for ideas")}
+          </Button>
+          <Button
+            variant="tertiary"
+            data-help="travel-file"
+            onClick={() => void store.saveToFile()}
+          >
+            {say("Save all trips to a file")}
+          </Button>
+        </>
       )}
     </div>
   );
@@ -167,7 +182,13 @@ export function TravelView({ store }: { store: TravelStore }) {
     if (open === null) return null;
     switch (open.form) {
       case "import":
-        return <ImportDialog store={store} onClose={close} />;
+        return (
+          <ImportDialog store={store} onList={() => setOpen({ form: "list" })} onClose={close} />
+        );
+      case "list":
+        return <ListDialog store={store} onClose={close} />;
+      case "ideas":
+        return <IdeasDialog trips={trips} store={store} onClose={close} />;
       case "new":
         return (
           <AddForm

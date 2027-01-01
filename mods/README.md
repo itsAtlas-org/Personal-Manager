@@ -208,7 +208,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.18.
+This PM serves mod API 1.19.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -251,6 +251,8 @@ This PM serves mod API 1.18.
 - **1.17** added saving your mod's own data to a file (`ui.saveFile`, [below](#saving-a-file)), for PM's own mods.
 - **1.18** added the person's health (`health.read` and `health.changed`, [below](#the-persons-health)), for PM's own
   mods.
+- **1.19** added asking only a model on the person's own computer (`only` on `ai.complete`,
+  [below](#a-question-that-stays-on-this-computer)). An older PM refuses a call with it.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -383,6 +385,21 @@ though it may have cost them something. To get it anyway, name it:
 PM keeps one answer for each mod, the latest one asked for, in memory only. It is gone when PM closes or
 locks, and when your mod is paused, updated or removed. The first-use question and the monthly limit are
 the same as for any `ai.complete`; when PM still has to ask the person something, nothing is kept.
+
+### A question that stays on this computer
+
+`ai.complete` goes to the model the person chose for background work, which may be online. When your mod asks about
+something that shouldn't leave their computer, say so:
+
+```
+ai.complete({ messages, maxTokens, only: "this-computer" })
+```
+
+PM then asks the local model of that list and no other. Nothing goes online, not when the local model fails either,
+and the call costs nothing. A model on another computer in their network doesn't count, and neither does one that
+a server on this computer hands on, as Ollama does with its cloud models. When there is none that can
+answer, the call is refused with `MOD-5004`: say what your mod can do without one, and ask the person before you
+make the same call without `only`.
 
 ## Experimental surfaces
 
