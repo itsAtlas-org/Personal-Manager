@@ -26,6 +26,8 @@ fn row(id: &str) -> &'static DirectModel {
 }
 
 const SONNET: &str = "anthropic/claude-sonnet-5-5";
+/// What a role starts on: the newest Sonnet.
+const NEW_SONNET: &str = "anthropic/claude-sonnet-5-6";
 const HAIKU: &str = "anthropic/claude-haiku-5-5";
 const OPUS: &str = "anthropic/claude-opus-5-5";
 const FABLE: &str = "anthropic/claude-fable-5-2";
@@ -429,7 +431,7 @@ fn the_default_haiku_background_arm_sends_thinking_disabled_and_low() {
     assert_eq!(p.body["max_tokens"], 2000);
     // Chat's default omits the effort and never disables thinking.
     let chat = direct_providers::arm_inputs(&conn, CloudProvider::Anthropic, Role::Chat).unwrap();
-    assert_eq!(chat.models, vec![SONNET.to_string()]);
+    assert_eq!(chat.models, vec![NEW_SONNET.to_string()]);
     assert_eq!(chat.effort, None);
 }
 
@@ -1208,7 +1210,11 @@ fn the_test_chat_tries_the_cheapest_and_never_fable_unless_it_is_alone() {
     let ids = |listed: &[String]| -> Vec<String> {
         probe_order(listed).iter().map(|m| m.id.clone()).collect()
     };
-    assert_eq!(ids(&[]), [HAIKU, SONNET, OPUS], "the listing was refused");
+    assert_eq!(
+        ids(&[]),
+        [HAIKU, NEW_SONNET, SONNET, OPUS],
+        "the listing was refused"
+    );
     let all: Vec<String> = ALL_FOUR.iter().map(|s| s.to_string()).collect();
     assert_eq!(ids(&all), [HAIKU, SONNET, OPUS]);
     assert_eq!(ids(&[FABLE.to_string()]), [FABLE]);
@@ -1316,7 +1322,7 @@ fn mythos_is_never_offered_saved_or_called() {
     .unwrap();
     assert_eq!(
         direct_providers::models_for(&conn, CloudProvider::Anthropic, Role::Chat).unwrap(),
-        vec![SONNET.to_string()]
+        vec![NEW_SONNET.to_string()]
     );
     let e = direct_providers::set_role_model(
         &conn,

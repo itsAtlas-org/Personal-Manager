@@ -1109,7 +1109,7 @@ fn report_third_party_stores(app: &AppHandle, report: &mut WipeReport) {
         if root.exists() {
             report.leave_behind(
                 root.display(),
-                "models you downloaded through PM's Local AI tab, stored by Ollama. They can be \
+                "models you downloaded through PM, stored by Ollama. They can be \
                  many gigabytes, and they belong to Ollama rather than to PM — remove them there \
                  if you no longer want them",
             );
@@ -2083,7 +2083,7 @@ pub fn launch_uninstaller() -> Result<()> {
     }
 }
 
-/// Run an OS user-presence check (Windows Hello / Touch ID) as the penultimate gate of the wipe
+/// Run an OS user-presence check (Windows Hello, or polkit on Linux) as the penultimate gate of the wipe
 /// ladder, reusing the app-lock verifier. Returns `true` only on a successful verification, `false`
 /// when the user cancels/fails; `Err` when the verifier can't run at all (the UI treats that like a
 /// cancel so no one is trapped). Mirrors `commands::unlock_app`'s HWND handling but has no session
@@ -2105,7 +2105,7 @@ pub async fn confirm_wipe_identity(window: tauri::WebviewWindow) -> Result<bool>
         }
     };
     tauri::async_runtime::spawn_blocking(move || {
-        crate::applock::verify(raw_handle, "Confirm you want to remove PM data")
+        crate::applock::verify(raw_handle, crate::applock::Reason::RemoveData)
     })
     .await
     .map_err(|e| Error::Other(format!("verification task failed: {e}")))?

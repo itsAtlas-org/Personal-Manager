@@ -707,6 +707,7 @@ const LOCAL_AI_SETTINGS: &[&str] = &[
     residency::BATTERY_IDLE_MINUTES_KEY,
     // On battery: the threshold, the roles it may move, and the cloud consent.
     power::THRESHOLD_KEY,
+    power::WAIT_KEY,
     power::SCOPE_KEY,
     power::CONSENT_KEY,
     // The same consent for the providers reached with a person's own key: withdrawn with the rest.
@@ -796,6 +797,7 @@ pub fn reset_local_ai_settings(app: AppHandle) -> Result<()> {
     // the default, and a raised threshold still reaches the cloud only through the latch's settle —
     // and now only after the consent question, since the consent went with the rest.
     local.power_apply_threshold(power::threshold_from(None), std::time::Instant::now());
+    local.power_apply_wait(power::wait_from(None));
     // "Keep using local until I quit PM" was an answer to the On battery policy just taken back.
     local.set_keep_local(false);
     // The extra folder is gone, so the cached crawl that included it goes too.
@@ -1080,15 +1082,24 @@ pub struct PowerView {
     pub has_battery: bool,
     /// What PM acts on — `Mains` while the latch is stale.
     pub state: power::PowerState,
-    /// The open store's threshold; 0 = never.
+    /// The open store's threshold; 0 = never, 100 = as soon as it is unplugged.
     pub threshold: u8,
+    /// Seconds between the plug and the move, with a threshold of 100 only.
+    pub wait: u8,
     /// threshold + 15, so the UI does no arithmetic.
     pub return_at: u8,
     pub roles: power::PowerScope,
     /// The roles the user has said may go to the cloud on battery — a scope, or `None` for none.
     pub consent: power::Consent,
-    /// Either role's route is `NeedsConsent`.
+    /// Some role's route is `NeedsConsent`.
     pub consent_needed: bool,
+    /// Whole seconds until PM moves `moving` to the cloud: the count after the plug was pulled.
+    /// `None` when nothing counts down, or nothing would move at the end of it.
+    pub moves_in: Option<u8>,
+    /// The roles that go to the cloud when the count ends.
+    pub moving: Option<power::PowerScope>,
+    /// What was said about this time on battery, until the plug is back.
+    pub hold: Option<power::Hold>,
     pub keep_local: bool,
     /// Some OpenRouter key exists, for either role. A role's `NoKey` alone can't say this: chat uses
     /// only the main key, so a background-key-only setup reads `NoKey` for chat while a cloud
@@ -1096,6 +1107,19 @@ pub struct PowerView {
     pub any_cloud_key: bool,
     pub chat: PowerRoleView,
     pub background: PowerRoleView,
+    pub assistant: PowerRoleView,
+    /// The assistant has a list of its own; without one it uses Background's models.
+    pub assistant_own: bool,
+}
+
+/// What a role's half of the answer is read from, beside the policy itself.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RoleFacts<'a> {
+    pub bound: Option<&'a str>,
+    pub key: KeyPresence,
+    pub route_terms: Option<crate::direct_providers::RouteTerms>,
+    /// The person's daily limit has paused the role's provider.
+    pub limited: bool,
 }
 
 /// The status's power answer, built from the SAME pure functions `resolve` uses, so the section can
@@ -1107,37 +1131,43 @@ pub(crate) fn power_view_with(
     keep_local: bool,
     prefs: &llm_gateway::RoutingPrefs,
     endpoint_set: bool,
-    chat_bound: Option<&str>,
-    background_bound: Option<&str>,
-    chat_key: KeyPresence,
-    background_key: KeyPresence,
-    terms: (
-        Option<crate::direct_providers::RouteTerms>,
-        Option<crate::direct_providers::RouteTerms>,
-    ),
-    // Whether each role's provider is paused by the person's daily limit (chat, background).
-    limited: (bool, bool),
+    chat: RoleFacts<'_>,
+    background: RoleFacts<'_>,
+    assistant: RoleFacts<'_>,
 ) -> PowerView {
     let ctx = llm_gateway::RuntimeContext::from_parts(snap, settings, keep_local);
-    let role = |role: Role, bound: Option<&str>, key: KeyPresence| {
+    // The same policy with the count at its end: what "in five seconds" is about.
+    let later = llm_gateway::RuntimeContext::from_parts(
+        &PowerSnapshot {
+            state: power::PowerState::BatteryLow,
+            ..*snap
+        },
+        settings,
+        keep_local,
+    );
+    let role = |role: Role, facts: RoleFacts<'_>| {
+        let RoleFacts {
+            bound,
+            key,
+            route_terms,
+            limited: limit_reached,
+        } = facts;
+        // Whose list serves it: an assistant without one of its own is on Background's.
+        let list = if role == Role::Assistant && !prefs.assistant_own {
+            Role::Background
+        } else {
+            role
+        };
         let local_ready = endpoint_set && bound.is_some();
         // The preference `resolve_provider` serves the role by: a role switching Local AI off
         // emptied is "Local only" until a model is picked.
-        let pref = prefs.served_pref(role);
-        let route_terms = match role {
-            Role::Chat => terms.0,
-            Role::Background | Role::Assistant => terms.1,
-        };
-        let limit_reached = match role {
-            Role::Chat => limited.0,
-            Role::Background | Role::Assistant => limited.1,
-        };
+        let pref = prefs.served_pref(list);
         // A role on a paused provider (a free Gemini key where only paid ones are used, or one the
         // daily limit has paused) is never one the policy can move: it would fail every call.
         let paused = route_terms == Some(crate::direct_providers::RouteTerms::Blocked);
         // The policy moves a role only off a Local HEAD (the planner never makes any other move), so
         // a list that starts with a cloud row has nothing to move, said as the cloud routing it is.
-        let power_pref = if prefs.local_behind(role) {
+        let power_pref = if prefs.local_behind(list) {
             llm_gateway::ProviderPref::Cloud
         } else {
             pref
@@ -1161,7 +1191,7 @@ pub(crate) fn power_view_with(
             }
             route => route,
         };
-        PowerRoleView {
+        let view = PowerRoleView {
             route,
             blocked,
             local_model: bound.map(str::to_string),
@@ -1173,38 +1203,62 @@ pub(crate) fn power_view_with(
                     key,
                     route == PowerRoute::Cloud,
                 ),
-                prefs.local_behind(role),
+                prefs.local_behind(list),
             ),
             cloud_key: key,
             cloud_provider: settings.providers.for_role(role),
             route_terms,
-        }
+        };
+        (
+            view,
+            llm_gateway::power_route(role, &later, blocked) == PowerRoute::Cloud,
+        )
     };
-    let chat = role(Role::Chat, chat_bound, chat_key);
-    let background = role(Role::Background, background_bound, background_key);
+    let (chat_key, background_key) = (chat.key, background.key);
+    let (chat, chat_goes) = role(Role::Chat, chat);
+    let (background, background_goes) = role(Role::Background, background);
+    let (assistant, assistant_goes) = role(Role::Assistant, assistant);
+    let moving = snap.moves_in.and_then(|_| {
+        power::Consent {
+            chat: chat_goes,
+            background: background_goes,
+            assistant: assistant_goes,
+        }
+        .as_scope()
+    });
     PowerView {
         source: snap.reading.source,
         percent: snap.reading.percent,
         has_battery: snap.reading.has_battery,
         state: snap.state,
         threshold: settings.threshold,
+        wait: settings.wait,
         return_at: power::return_at(settings.threshold),
         roles: settings.scope,
         // What each role's yes covers on the provider it is on NOW, so the strip never reads "agreed"
         // for a yes that was about a different (zero-retention) provider.
         consent: settings.effective_consent(),
-        consent_needed: chat.route == PowerRoute::NeedsConsent
-            || background.route == PowerRoute::NeedsConsent,
+        consent_needed: [&chat, &background, &assistant]
+            .iter()
+            .any(|r| r.route == PowerRoute::NeedsConsent),
+        moves_in: snap
+            .moves_in
+            .filter(|_| moving.is_some())
+            .map(|d| d.as_millis().div_ceil(1000) as u8),
+        moving,
+        hold: snap.hold,
         keep_local,
         // Background falls back to the main key, so its presence covers both.
         any_cloud_key: chat_key == KeyPresence::Present || background_key == KeyPresence::Present,
         chat,
         background,
+        assistant,
+        assistant_own: prefs.assistant_own,
     }
 }
 
-/// [`power_view_with`] for the roles that are on a provider without tiers (OpenRouter, OpenAI): the
-/// shape every test written before Gemini uses, so none of them has to say "no terms" 14 times.
+/// [`power_view_with`] for the roles that are on a provider without tiers (OpenRouter, OpenAI), with
+/// an assistant that follows Background: the shape every test written before those uses.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn power_view(
@@ -1218,18 +1272,21 @@ pub(crate) fn power_view(
     chat_key: KeyPresence,
     background_key: KeyPresence,
 ) -> PowerView {
+    let facts = |bound, key| RoleFacts {
+        bound,
+        key,
+        route_terms: None,
+        limited: false,
+    };
     power_view_with(
         snap,
         settings,
         keep_local,
         prefs,
         endpoint_set,
-        chat_bound,
-        background_bound,
-        chat_key,
-        background_key,
-        (None, None),
-        (false, false),
+        facts(chat_bound, chat_key),
+        facts(background_bound, background_key),
+        facts(background_bound, background_key),
     )
 }
 
@@ -1284,7 +1341,11 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
             let conn = state.conn()?;
             llm_gateway::RoleProviders::read(&conn)?
         };
-        crate::direct_providers::tier_context(providers.chat, providers.background)
+        crate::direct_providers::tier_context([
+            providers.chat,
+            providers.background,
+            providers.assistant,
+        ])
     };
     // One connection for every setting this needs, dropped before the first await.
     let (
@@ -1292,6 +1353,7 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
         configured,
         chat_bound,
         background_bound,
+        assistant_bound,
         prefs,
         power_settings,
         route_terms,
@@ -1313,6 +1375,15 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
             Some(llm_gateway::routing_word(&conn, Role::Background)?),
             db::get_setting(&conn, LOCAL_BACKGROUND_MODEL_KEY)?.as_deref(),
         );
+        // An assistant without a list of its own runs on Background's model.
+        let assistant = if prefs.assistant_own {
+            role_local_model(
+                Some(llm_gateway::routing_word(&conn, Role::Assistant)?),
+                db::get_setting(&conn, LOCAL_ASSISTANT_MODEL_KEY)?.as_deref(),
+            )
+        } else {
+            background.clone()
+        };
         let power_settings = PowerSettings::read(&conn);
         let route_terms = (
             crate::direct_providers::route_terms_of(
@@ -1327,6 +1398,12 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
                 &region,
                 &tier_fps,
             )?,
+            crate::direct_providers::route_terms_of(
+                &conn,
+                power_settings.providers.assistant,
+                &region,
+                &tier_fps,
+            )?,
         );
         // Whether each role's provider is paused by the person's daily limit, read on this guard
         // (the check takes a connection, never the guard).
@@ -1334,18 +1411,51 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
         let limited = (
             crate::daily_limit::check(&conn, power_settings.providers.chat, now).is_err(),
             crate::daily_limit::check(&conn, power_settings.providers.background, now).is_err(),
+            crate::daily_limit::check(&conn, power_settings.providers.assistant, now).is_err(),
         );
         (
             base_url,
             configured,
             chat,
             background,
+            assistant,
             prefs,
             power_settings,
             route_terms,
             limited,
         )
     };
+    // The keys are in-memory reads of the secrets cache, after the guard has closed. They are read for
+    // a person who hasn't connected a server yet too, so `effective`, `cloud_key` and `any_cloud_key`
+    // are true for them. Only the two REPORTED model fields below change with the route; every internal
+    // use keeps the BOUND models, because a parked model can still be loaded, released and probed.
+    // Without a server nothing can move: every role's `blocked` is `NoLocalModel` or `CloudRouting`.
+    let [chat_facts, background_facts, assistant_facts] = [
+        (Role::Chat, &chat_bound, route_terms.0, limited.0),
+        (
+            Role::Background,
+            &background_bound,
+            route_terms.1,
+            limited.1,
+        ),
+        (Role::Assistant, &assistant_bound, route_terms.2, limited.2),
+    ]
+    .map(|(role, bound, route_terms, limited)| RoleFacts {
+        bound: bound.as_deref(),
+        key: llm_gateway::key_presence(&app, role),
+        route_terms,
+        limited,
+    });
+    let power = power_view_with(
+        &snap,
+        &power_settings,
+        keep_local,
+        &prefs,
+        configured && base_url.as_deref().is_some_and(|b| !b.trim().is_empty()),
+        chat_facts,
+        background_facts,
+        assistant_facts,
+    );
     if !configured {
         return Ok(LocalLlmStatus {
             configured: false,
@@ -1365,42 +1475,9 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
             background_loaded: None,
             chat_released: false,
             background_released: false,
-            // The keys are read here too — in-memory reads of the secrets cache, after the guard has
-            // closed — so `effective`, `cloud_key` and `any_cloud_key` are true for a user with a
-            // cloud key who hasn't connected a server yet. Nothing can move: with no endpoint every
-            // role's `blocked` stays `NoLocalModel` or `CloudRouting`.
-            power: power_view_with(
-                &snap,
-                &power_settings,
-                keep_local,
-                &prefs,
-                false,
-                chat_bound.as_deref(),
-                background_bound.as_deref(),
-                llm_gateway::key_presence(&app, Role::Chat),
-                llm_gateway::key_presence(&app, Role::Background),
-                route_terms,
-                limited,
-            ),
+            power,
         });
     }
-
-    // In-memory reads of the secrets cache, after the guard has closed. Only the two REPORTED model
-    // fields below change with the route; every internal use keeps the BOUND models, because a
-    // parked model can still be loaded, released and probed.
-    let power = power_view_with(
-        &snap,
-        &power_settings,
-        keep_local,
-        &prefs,
-        base_url.as_deref().is_some_and(|b| !b.trim().is_empty()),
-        chat_bound.as_deref(),
-        background_bound.as_deref(),
-        llm_gateway::key_presence(&app, Role::Chat),
-        llm_gateway::key_presence(&app, Role::Background),
-        route_terms,
-        limited,
-    );
 
     let (in_cooldown, cooldown_remaining_s) = {
         let state = app.state::<AppState>();
@@ -2208,14 +2285,48 @@ pub fn spawn_power_watcher(app: AppHandle) {
         };
         loop {
             state.local_ai.wait_local_ai_on().await;
+            let local = &state.local_ai;
+            // Taken before the reading, so a plug pulled between the two still shows as a change.
+            let seen = match local.power_next_look(std::time::Instant::now()) {
+                power::Look::Plug(_) => look_at_plug(local).await,
+                power::Look::Full(_) => None,
+            };
             power_tick(&app).await;
-            tokio::time::sleep(power::POLL).await;
+            match local.power_next_look(std::time::Instant::now()) {
+                power::Look::Full(nap) => {
+                    local.power_nap(nap).await;
+                }
+                // Only the plug is watched, and the machine is read again when it changed, when the
+                // policy did, and as often as ever otherwise.
+                power::Look::Plug(every) => {
+                    let until = std::time::Instant::now() + power::POLL;
+                    while std::time::Instant::now() < until {
+                        if local.power_nap(every).await || look_at_plug(local).await != seen {
+                            break;
+                        }
+                    }
+                }
+            }
         }
     });
 }
 
+/// Whether power comes in, off the runtime and bounded like the full reading. `None` when it can't be
+/// told, or while another read is under way.
+async fn look_at_plug(local: &LocalRuntime) -> Option<bool> {
+    let claim = local.begin_power_read()?;
+    let look = tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        power_source::plugged()
+    });
+    tokio::time::timeout(power::READ_TIMEOUT, look)
+        .await
+        .ok()?
+        .ok()?
+}
+
 /// One watcher sample: read the machine (off the runtime, bounded), read the threshold if the store
-/// is open, feed the latch, and ping the status ONLY on a settled change — the Local AI tab refetches
+/// is open, feed the latch, and ping the status ONLY on a settled change or a count — the Local AI tab refetches
 /// on every ping, uncoalesced, so a per-poll ping would be a status refetch every thirty seconds
 /// that told it nothing.
 async fn power_tick(app: &AppHandle) {
@@ -2226,17 +2337,19 @@ async fn power_tick(app: &AppHandle) {
     let reading = read_power_now(&state.local_ai).await.unwrap_or_default();
     // The guard drops at the end of the statement. An Err (the vault is shut, or the read failed)
     // is `None`, which keeps the last threshold the latch knew.
-    let threshold = state
-        .conn()
-        .ok()
-        .and_then(|c| db::get_setting(&c, power::THRESHOLD_KEY).ok())
-        .map(|v| power::threshold_from(v.as_deref()));
+    let level = state.conn().ok().and_then(|c| power::stored_level(&c));
     let now = std::time::Instant::now();
+    let counting = state.local_ai.power_snapshot(now).moves_in.is_some();
     // The wall clock first: it is the only one that saw a suspend (see `PowerTracker::observe_wall`).
     let woke = state
         .local_ai
         .power_observe_wall(std::time::SystemTime::now(), now);
-    if state.local_ai.power_observe(reading, threshold, now) || woke {
+    let changed = state
+        .local_ai
+        .power_observe(reading, level.map(|(t, _)| t), now);
+    // A count that began or ended is a change too: the strip shows it and counts by itself.
+    let counts = state.local_ai.power_snapshot(now).moves_in.is_some();
+    if changed || woke || counts != counting {
         crate::llm_gateway::ping_status(app);
     }
 }
@@ -2836,24 +2949,29 @@ pub fn set_local_release_policy(
 /// Store the On battery policy (#432). Each `None` leaves its stored value alone.
 ///
 /// A lowered threshold, or "never", takes effect at once — the latch may move PM back to local
-/// immediately. A raised one reaches the cloud only through the latch's minute-long settle, so a
-/// settings change can never send work off the machine by itself.
+/// immediately. A raised one reaches the cloud only through the latch's settle (a minute, or the
+/// wait the person chose for "as soon as it is unplugged"), so a settings change never sends work off
+/// the machine without the count that can be stopped.
 #[tauri::command]
 pub fn set_local_power_policy(
     app: AppHandle,
     threshold: Option<u8>,
+    wait: Option<u8>,
     roles: Option<String>,
     consent: Option<String>,
 ) -> Result<()> {
     let state = app.state::<AppState>();
-    let thr = {
+    let (thr, wait) = {
         let conn = state.conn()?;
         if let Some(t) = threshold {
             db::set_setting(
                 &conn,
                 power::THRESHOLD_KEY,
-                &t.min(power::MAX_THRESHOLD).to_string(),
+                &power::clamp_threshold(t).to_string(),
             )?;
+        }
+        if let Some(w) = wait {
+            db::set_setting(&conn, power::WAIT_KEY, &w.min(power::MAX_WAIT).to_string())?;
         }
         if let Some(roles) = roles {
             let scope = power::PowerScope::parse_strict(&roles)
@@ -2880,11 +2998,15 @@ pub fn set_local_power_policy(
                 None => db::delete_setting(&conn, power::DIRECT_CONSENT_KEY)?,
             }
         }
-        power::threshold_from(db::get_setting(&conn, power::THRESHOLD_KEY)?.as_deref())
+        (
+            power::threshold_from(db::get_setting(&conn, power::THRESHOLD_KEY)?.as_deref()),
+            power::wait_from(db::get_setting(&conn, power::WAIT_KEY)?.as_deref()),
+        )
     };
     state
         .local_ai
         .power_apply_threshold(thr, std::time::Instant::now());
+    state.local_ai.power_apply_wait(wait);
     llm_gateway::ping_status(&app);
     Ok(())
 }
@@ -2914,8 +3036,9 @@ fn consent_rows(
     let mut openrouter = power::Consent::from_setting(openrouter_stored);
     let mut direct = power::DirectConsent::from_setting(direct_stored);
     for (role, only) in [
-        (Role::Chat, power::PowerScope::Chat),
-        (Role::Background, power::PowerScope::Background),
+        (Role::Chat, power::PowerScope::CHAT),
+        (Role::Background, power::PowerScope::BACKGROUND),
+        (Role::Assistant, power::PowerScope::ASSISTANT),
     ] {
         if !scope.covers(role) {
             continue;
@@ -2936,6 +3059,22 @@ pub fn keep_local_on_battery(app: AppHandle, on: bool) {
     if app.state::<AppState>().local_ai.set_keep_local(on) {
         llm_gateway::ping_status(&app);
     }
+}
+
+/// "Switch now" (`to_cloud`) or "Stay here", until the plug is back. Memory only, like
+/// [`keep_local_on_battery`], and it never outvotes the policy: a role still needs its yes and a level
+/// other than "never". Switching now also ends "keep using local", which says the opposite.
+#[tauri::command]
+pub fn answer_battery_move(app: AppHandle, to_cloud: bool) {
+    let state = app.state::<AppState>();
+    let hold = if to_cloud {
+        state.local_ai.set_keep_local(false);
+        power::Hold::Cloud
+    } else {
+        power::Hold::Here
+    };
+    state.local_ai.power_say(hold, std::time::Instant::now());
+    llm_gateway::ping_status(&app);
 }
 
 /// Point the on-disk crawl (#449) at an extra folder, or clear it with `None`. Persisted, and drops
@@ -4826,19 +4965,34 @@ mod tests {
             },
             state: PowerState::BatteryLow,
             threshold: Some(60),
+            moves_in: None,
+            hold: None,
         }
     }
 
     fn policy(consent: bool) -> PowerSettings {
         PowerSettings {
             threshold: 60,
-            scope: PowerScope::Both,
+            scope: PowerScope::BOTH,
             consent: if consent {
-                power::Consent::ALL
+                power::Consent::BOTH
             } else {
                 power::Consent::NONE
             },
             ..PowerSettings::OFF
+        }
+    }
+
+    fn facts(
+        model: &str,
+        route_terms: Option<crate::direct_providers::RouteTerms>,
+        limited: bool,
+    ) -> RoleFacts<'_> {
+        RoleFacts {
+            bound: Some(model),
+            key: KeyPresence::Present,
+            route_terms,
+            limited,
         }
     }
 
@@ -4867,12 +5021,9 @@ mod tests {
                 false,
                 prefs,
                 true,
-                Some("gemma3:4b"),
-                Some("qwen3:8b"),
-                KeyPresence::Present,
-                KeyPresence::Present,
-                (None, None),
-                (false, false),
+                facts("gemma3:4b", None, false),
+                facts("qwen3:8b", None, false),
+                facts("qwen3:8b", None, false),
             )
         };
         let head = both(ProviderPref::LocalThenCloud);
@@ -4918,19 +5069,16 @@ mod tests {
     #[test]
     fn a_role_on_a_paused_provider_is_never_moved_by_the_policy() {
         use crate::direct_providers::RouteTerms;
-        let view = |terms| {
+        let view = |terms: (Option<RouteTerms>, Option<RouteTerms>)| {
             power_view_with(
                 &low_battery(),
                 &policy(true),
                 false,
                 &both(ProviderPref::LocalThenCloud),
                 true,
-                Some("gemma3:4b"),
-                Some("qwen3:8b"),
-                KeyPresence::Present,
-                KeyPresence::Present,
-                terms,
-                (false, false),
+                facts("gemma3:4b", terms.0, false),
+                facts("qwen3:8b", terms.1, false),
+                facts("qwen3:8b", terms.1, false),
             )
         };
         let paused = view((Some(RouteTerms::Blocked), None));
@@ -4952,19 +5100,16 @@ mod tests {
     /// (chat, background), and swapping the pair would pause the wrong role's route.
     #[test]
     fn a_daily_limit_blocks_only_the_role_whose_provider_it_paused() {
-        let view = |limited| {
+        let view = |limited: (bool, bool)| {
             power_view_with(
                 &low_battery(),
                 &policy(true),
                 false,
                 &both(ProviderPref::LocalThenCloud),
                 true,
-                Some("gemma3:4b"),
-                Some("qwen3:8b"),
-                KeyPresence::Present,
-                KeyPresence::Present,
-                (None, None),
-                limited,
+                facts("gemma3:4b", None, limited.0),
+                facts("qwen3:8b", None, limited.1),
+                facts("qwen3:8b", None, limited.1),
             )
         };
         let chat = view((true, false));
@@ -5019,22 +5164,69 @@ mod tests {
             !status.contains("region::assumed()") && !status.contains("tier_fps()"),
             "never read unconditionally"
         );
-        let calls: Vec<&str> = status
-            .split("power_view_with(")
-            .skip(1)
-            .map(|c| c.split(");").next().unwrap())
-            .collect();
-        assert_eq!(calls.len(), 2, "the early return and the full status");
-        for call in calls {
+        assert_eq!(status.matches("power_view_with(").count(), 1);
+        let facts = status
+            .split("let [chat_facts, background_facts, assistant_facts]")
+            .nth(1)
+            .and_then(|s| s.split("power_view_with(").next())
+            .expect("the roles' facts");
+        let facts: String = facts.split_whitespace().collect();
+        for (n, role) in ["Chat", "Background", "Assistant"].iter().enumerate() {
+            let bound = role.to_lowercase();
             assert!(
-                call.contains("route_terms"),
-                "a call without the terms: {call}"
-            );
-            assert!(
-                call.contains("limited"),
-                "a call without the daily-limit pause: {call}"
+                facts.contains(&format!(
+                    "(Role::{role},&{bound}_bound,route_terms.{n},limited.{n}"
+                )),
+                "{role} without its own terms and its own daily limit: {facts}"
             );
         }
+    }
+
+    /// What the strip counts down to: only the roles that would really go, by name, and no count at
+    /// all when none would. The assistant is one of them by its own yes, on Background's models too.
+    #[test]
+    fn the_count_names_the_roles_that_go_when_it_ends() {
+        let count = PowerSnapshot {
+            state: PowerState::Mains,
+            threshold: Some(power::ANY_CHARGE),
+            moves_in: Some(std::time::Duration::from_millis(4200)),
+            ..low_battery()
+        };
+        let see = |scope: PowerScope, yes: PowerScope, keep_local: bool| {
+            let v = power_view(
+                &count,
+                &PowerSettings {
+                    threshold: power::ANY_CHARGE,
+                    scope,
+                    consent: power::Consent::NONE.with(yes),
+                    ..PowerSettings::OFF
+                },
+                keep_local,
+                &both(ProviderPref::LocalThenCloud),
+                true,
+                Some("gemma3:4b"),
+                Some("qwen3:8b"),
+                KeyPresence::Present,
+                KeyPresence::Present,
+            );
+            assert_eq!(v.chat.route, PowerRoute::Unchanged, "nothing has moved yet");
+            (v.moves_in, v.moving)
+        };
+        let all = PowerScope::ALL;
+        assert_eq!(see(all, all, false), (Some(5), Some(all)));
+        assert_eq!(
+            see(all, PowerScope::ASSISTANT, false),
+            (Some(5), Some(PowerScope::ASSISTANT))
+        );
+        assert_eq!(
+            see(PowerScope::BOTH, all, false),
+            (Some(5), Some(PowerScope::BOTH))
+        );
+        assert_eq!(
+            see(PowerScope::CHAT, PowerScope::BACKGROUND, false),
+            (None, None)
+        );
+        assert_eq!(see(all, all, true), (None, None), "asked to stay");
     }
 
     #[test]
@@ -5197,12 +5389,23 @@ mod tests {
 
     #[test]
     fn a_consent_request_adds_the_roles_it_names_and_none_withdraws_them_all() {
-        use power::PowerScope::*;
-        assert_eq!(or_row(None, "background").unwrap(), Some(Background));
+        assert_eq!(
+            or_row(None, "background").unwrap(),
+            Some(power::PowerScope::BACKGROUND)
+        );
         // Added to the earlier yes, never replacing it.
-        assert_eq!(or_row(Some("background"), "chat").unwrap(), Some(Both));
-        assert_eq!(or_row(Some("both"), "chat").unwrap(), Some(Both));
-        assert_eq!(or_row(Some("chat"), " chat ").unwrap(), Some(Chat));
+        assert_eq!(
+            or_row(Some("background"), "chat").unwrap(),
+            Some(power::PowerScope::BOTH)
+        );
+        assert_eq!(
+            or_row(Some("both"), "chat").unwrap(),
+            Some(power::PowerScope::BOTH)
+        );
+        assert_eq!(
+            or_row(Some("chat"), " chat ").unwrap(),
+            Some(power::PowerScope::CHAT)
+        );
         assert_eq!(or_row(Some("both"), "none").unwrap(), None);
         // Junk is refused, whatever is stored, rather than read as a yes or a no.
         assert!(or_row(Some("both"), "true").is_err());
@@ -5214,19 +5417,20 @@ mod tests {
     #[test]
     fn a_yes_is_recorded_for_the_provider_the_role_is_on() {
         use llm_gateway::{CloudProvider, RoleProviders};
-        use power::PowerScope::*;
         let chat_on_openai = RoleProviders {
             chat: CloudProvider::OpenAi,
             background: CloudProvider::OpenRouter,
+            assistant: CloudProvider::OpenRouter,
         };
         // "both" while Chat is on OpenAI: Chat's yes lands on OpenAI, Background's on OpenRouter.
         let (or, direct) = consent_rows(None, None, "both", &chat_on_openai).unwrap();
-        assert_eq!(or, Some(Background));
+        assert_eq!(or, Some(power::PowerScope::BACKGROUND));
         assert_eq!(
             direct.get(CloudProvider::OpenAi),
             power::Consent {
                 chat: true,
-                background: false
+                background: false,
+                assistant: false,
             }
         );
         // Added to what was there, in each row.
@@ -5237,12 +5441,13 @@ mod tests {
             &chat_on_openai,
         )
         .unwrap();
-        assert_eq!(or, Some(Both));
+        assert_eq!(or, Some(power::PowerScope::BOTH));
         assert_eq!(
             direct.get(CloudProvider::OpenAi),
             power::Consent {
                 chat: true,
-                background: true
+                background: true,
+                assistant: false,
             }
         );
         // "none" clears both rows.
@@ -5257,7 +5462,7 @@ mod tests {
         assert_eq!(direct.as_setting(), None);
         // A request for a role that isn't named leaves the other provider's row as it was.
         let (or, direct) = consent_rows(Some("chat"), None, "background", &chat_on_openai).unwrap();
-        assert_eq!(or, Some(Both));
+        assert_eq!(or, Some(power::PowerScope::BOTH));
         assert_eq!(direct, power::DirectConsent::NONE);
     }
 
@@ -7273,6 +7478,7 @@ mod tests {
         ("local_llm_release_idle_minutes", "10"),
         ("local_llm_battery_idle_minutes", "3"),
         ("local_llm_power_threshold", "40"),
+        ("local_llm_power_wait", "20"),
         ("local_llm_power_roles", "chat"),
         ("local_llm_power_cloud_consent", "both"),
         (

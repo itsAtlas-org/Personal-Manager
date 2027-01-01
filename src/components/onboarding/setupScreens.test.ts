@@ -10,10 +10,17 @@ import { chaptersOf, NOT_ASKED, SCREENS, screenWith, stepFor, type Level } from 
 
 const all = { localAi: true, apps: true, voice: true };
 const none = { localAi: false, apps: false, voice: false };
-const steps = (level: Level, features = all, also: string[] = []) =>
-  chaptersOf({ level, features, projects: true, vault: true, lock: true, also }).flatMap(
-    (c) => c.steps,
-  );
+const steps = (level: Level, features = all, also: string[] = [], ai = true, battery = true) =>
+  chaptersOf({
+    level,
+    features,
+    projects: true,
+    vault: true,
+    ai,
+    battery,
+    lock: true,
+    also,
+  }).flatMap((c) => c.steps);
 
 const shown = SCREENS.flatMap((s) =>
   s.parts.flatMap((p) => [...p.sections, ...(p.more ?? [])].map((id) => ({ tab: p.tab, id }))),
@@ -39,10 +46,20 @@ describe("the screens of setup", () => {
     const everything = steps("everything");
     expect(detailed.every((s) => everything.includes(s))).toBe(true);
     expect(everything.length).toBeGreaterThan(detailed.length);
-    expect(everything).toEqual(expect.arrayContaining(["local", "apps", "voice"]));
-    for (const off of ["local", "local-room", "apps", "voice"]) {
+    expect(everything).toEqual(expect.arrayContaining(["models", "battery", "apps", "voice"]));
+    for (const off of ["apps", "voice"]) {
       expect(steps("everything", none)).not.toContain(off);
     }
+  });
+
+  it("ask about the AI only what there is to ask", () => {
+    const ai = ["models", "battery", "helpers"];
+    const asked = (...a: [boolean, boolean]) =>
+      steps("everything", all, [], ...a).filter((s) => ai.includes(s));
+    expect(asked(true, true)).toEqual(ai);
+    expect(asked(true, false)).toEqual(["models", "helpers"]);
+    expect(asked(false, false)).toEqual([]);
+    expect(steps("quick").filter((s) => ai.includes(s))).toEqual([]);
   });
 
   it("write what the later ones need first", () => {
@@ -54,17 +71,18 @@ describe("the screens of setup", () => {
   it("lead a link to the screen that has the page, and add it where the level doesn't", () => {
     expect(stepFor("accessibility", all)).toBe("reading");
     expect(stepFor("connectors", all)).toBe("add");
-    expect(stepFor("localai", none)).toBeNull();
-    expect(screenWith("sec-localai-endpoint")?.id).toBe("local");
-    expect(screenWith("sec-localai-machine")).toBeUndefined();
+    expect(stepFor("ai", none)).toBe("think");
+    expect(stepFor("voice", none)).toBeNull();
+    expect(screenWith("sec-localai-power")?.id).toBe("battery");
+    expect(screenWith("sec-ai-local-models")).toBeUndefined();
     expect(stepFor("storage" as SettingsTab, all)).toBeNull();
-    expect(steps("quick", all, ["local"])).toEqual([
+    expect(steps("quick", all, ["voice"])).toEqual([
       "look",
       "add",
       "projects",
       "think",
-      "local",
       "vault",
+      "voice",
       "done",
     ]);
   });

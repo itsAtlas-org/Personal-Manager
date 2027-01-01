@@ -37,7 +37,7 @@ vi.mock("./ipc", () => ({
   },
 }));
 
-import { readHidden, toggleHiddenId, writeHidden } from "./calendarPrefs";
+import { readHidden, withShown, writeHidden } from "./calendarPrefs";
 import { CapabilityProvider, useDevMode } from "./capabilities";
 import { __resetStoredPrefs, hydrateStoredPrefs } from "./storedPrefs";
 
@@ -222,7 +222,7 @@ describe("the toggle awaits the backend and reverts on failure", () => {
     stored.set("calendar_ui", JSON.stringify({ hidden: ["mod:acme.kept"] }));
     devModeSwitch.mockResolvedValueOnce({ ...sw(false), unloaded: ["acme.tool", "acme.other"] });
     await act(async () => api.setDevMode(false));
-    writeHidden(toggleHiddenId(readHidden(), "gcal:work"));
+    writeHidden(withShown(readHidden(), ["gcal:work"], false));
     expect(JSON.parse(stored.get("calendar_ui")!).hidden).toEqual(["mod:acme.kept", "gcal:work"]);
     __resetStoredPrefs();
     stored.clear();

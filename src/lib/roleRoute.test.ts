@@ -18,7 +18,6 @@ import {
   headDownNote,
   howParagraphs,
   localFailureLine,
-  localLinkText,
   localPlaceLine,
   modsOnOwnKey,
   movedAnnouncement,
@@ -243,7 +242,7 @@ describe("the list's shape", () => {
     expect(modsOnOwnKey(routeView([localRow()]))).toBeUndefined();
   });
 
-  it("the Local AI tab's line says where this computer sits", () => {
+  it("the line under a local model says where this computer sits", () => {
     expect(localPlaceLine("chat", null)).toBeNull();
     expect(localPlaceLine("chat", routeView([orRow("a/1")]))).toBe(
       "This computer is not in Chat's list.",
@@ -253,9 +252,6 @@ describe("the list's shape", () => {
     );
     expect(localPlaceLine("chat", routeView([orRow("a/1"), localRow()]))).toBe(
       "This computer is number 2 of 2 in Chat's list.",
-    );
-    expect(localLinkText(false)).toBe(
-      "Where this computer sits in each list is set in AI & Models",
     );
   });
 
@@ -269,9 +265,6 @@ describe("the list's shape", () => {
     );
     expect(localPlaceLine("chat", routeView([orRow("a/1"), localRow()]), true)).toBe(
       "Your Local AI server is number 2 of 2 in Chat's list.",
-    );
-    expect(localLinkText(true)).toBe(
-      "Where your Local AI server sits in each list is set in AI & Models",
     );
   });
 });
@@ -318,7 +311,7 @@ describe("the picker's sections", () => {
     expect(by.anthropic.line).toBe("Turn on Anthropic in Your own keys first");
     expect(by.openai.line).toBe("No key saved");
     // N4 (R11): the line now says the way out as well as the state.
-    expect(by.local.line).toBe("Local AI is off. Turn it on just below the lists first.");
+    expect(by.local.line).toBe("Local AI is off. Turn it on under This computer first.");
     expect(by.openrouter.blocked).toBe(false);
     expect(by.openrouter.line).toMatch(/No key saved yet/);
   });

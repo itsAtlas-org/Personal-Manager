@@ -23,7 +23,7 @@ import { ChatAccessCard } from "./components/ChatAccessCard";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
 import { raiseLimitSection } from "./lib/notWorking";
-import { PowerConsentStrip } from "./components/PowerConsentStrip";
+import { PowerConsentStrip, PowerMoveCard } from "./components/PowerConsentStrip";
 import { SignInStrip } from "./components/SignInStrip";
 import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { ConversationTitle } from "./components/ConversationTitle";
@@ -909,12 +909,12 @@ export default function App() {
   // Drive, OneDrive, the watched folders and the calendars are read by a schedule in the backend
   // (`connector_schedule.rs`): a timer here stops when the window is closed to the tray.
 
-  // Between full syncs, changes made in Google show within about half a minute (#884, F3): while the
-  // window is on screen, a cheap check asks Google which calendars changed and fetches only those
+  // Between full syncs, changes made in Google show within about half a minute (#884, F3), or ten
+  // seconds with the Calendar tab open: while the window is on screen, a cheap check asks Google which calendars changed and fetches only those
   // (the backend spaces checks out and skips while a sync runs). Hidden or in the tray it pauses;
   // coming back into view or into focus checks at once. The views re-read on `calendar://synced`.
   // (A hook of its own now: the pop-out Calendar runs the same check.)
-  useCalendarChangeCheck(aiReady, onTeardown);
+  useCalendarChangeCheck(aiReady, view === "calendar", onTeardown);
   // A mod's list the person keeps in Google Calendar (#1405): this window asks PM to send what changed.
   useModCalendarSyncRuns(aiReady, onTeardown);
 
@@ -1379,7 +1379,7 @@ export default function App() {
               : undefined
           }
         >
-          <div className={`pm-app flex h-full flex-col text-ink ${helpMode ? "help-mode" : ""}`}>
+          <div className="pm-app flex h-full flex-col text-ink">
             <UpdateBanner update={update} />
             {metaWarning && (
               <div
@@ -1417,6 +1417,7 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
+            <PowerMoveCard status={localAi} />
             {/* Whether PM may record what the person does in it, asked once. Settings has it as a switch. */}
             <RecordAsk hidden={showSettings || runningSetup} />
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows

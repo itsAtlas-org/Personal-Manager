@@ -15,10 +15,12 @@ import type { LocalLlmStatus, PowerRoleView, PowerView } from "../lib/types";
 
 const setLocalPowerPolicy = vi.fn();
 const keepLocalOnBattery = vi.fn();
+const answerBatteryMove = vi.fn();
 
 vi.mock("../lib/ipc", () => ({
   setLocalPowerPolicy: (...a: unknown[]) => setLocalPowerPolicy(...a),
   keepLocalOnBattery: (...a: unknown[]) => keepLocalOnBattery(...a),
+  answerBatteryMove: (...a: unknown[]) => answerBatteryMove(...a),
 }));
 
 vi.mock("../kit/theme", async (importOriginal) => ({
@@ -26,7 +28,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ depth: "standard" }),
 }));
 
-import { PowerConsentAsk, PowerConsentStrip } from "./PowerConsentStrip";
+import { PowerConsentAsk, PowerConsentStrip, PowerMoveCard } from "./PowerConsentStrip";
 
 const asking: PowerRoleView = {
   route: "needs_consent",
@@ -84,6 +86,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   setLocalPowerPolicy.mockResolvedValue(undefined);
   keepLocalOnBattery.mockResolvedValue(undefined);
+  answerBatteryMove.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -188,7 +191,7 @@ describe("PowerConsentStrip", () => {
 
 describe("PowerConsentAsk inside On battery", () => {
   // The Settings overlay covers the strip, so the section asks the same question inline. There the
-  // controls are just under it, and "in Settings → Local AI → On battery" would send someone to the
+  // controls are just under it, and "in Settings → AI & Models → On battery" would send someone to the
   // section they are already reading.
   const text = (inSettings: boolean) => {
     const { container } = render(<PowerConsentAsk power={power()} inSettings={inSettings} />);
@@ -200,7 +203,7 @@ describe("PowerConsentAsk inside On battery", () => {
   it("swaps only the last sentence", () => {
     const strip = text(false);
     const settings = text(true);
-    const OLD = "You can change any of this in Settings → Local AI → On battery.";
+    const OLD = "You can change any of this in Settings → AI & Models → On battery.";
     const NEW = "You can change any of this below.";
     expect(strip).toContain(OLD);
     expect(strip).not.toContain(NEW);
@@ -212,7 +215,75 @@ describe("PowerConsentAsk inside On battery", () => {
   it("is the strip's wording when nothing says otherwise", () => {
     render(<PowerConsentAsk power={power()} />);
     expect(
-      screen.getByText(/You can change any of this in Settings → Local AI → On battery\./),
+      screen.getByText(/You can change any of this in Settings → AI & Models → On battery\./),
     ).toBeTruthy();
+  });
+});
+
+describe("PowerMoveCard", () => {
+  const counting = (over: Partial<PowerView> = {}) =>
+    status(
+      power({
+        state: "mains",
+        consent_needed: false,
+        consent: "both",
+        chat: still,
+        background: still,
+        moves_in: 5,
+        moving: "both",
+        ...over,
+      }),
+    );
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  afterEach(() => vi.useRealTimers());
+
+  it("is there only while something is about to move", () => {
+    for (const s of [
+      null,
+      counting({ moves_in: null, moving: null }),
+      counting({ moving: null }),
+      status(power()),
+    ]) {
+      expect(render(<PowerMoveCard status={s} />).container.firstChild).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("counts down from the snapshot, and tells a screen reader once", () => {
+    vi.useFakeTimers();
+    render(<PowerMoveCard status={counting()} />);
+    const shown = () => screen.getByRole("status").querySelector("[aria-hidden]")?.textContent;
+    const heard = () => screen.getByRole("status").firstElementChild?.textContent;
+    expect(shown()).toMatch(/5 seconds/);
+    const first = heard();
+    act(() => void vi.advanceTimersByTime(2100));
+    expect(shown()).toMatch(/3 seconds/);
+    expect(heard()).toBe(first);
+  });
+
+  it("switches now or stays, and is gone at the press", () => {
+    for (const [name, toCloud] of [
+      ["Switch now", true],
+      ["Stay here", false],
+    ] as const) {
+      const { container } = render(<PowerMoveCard status={counting()} />);
+      press(name);
+      expect(answerBatteryMove).toHaveBeenLastCalledWith(toCloud);
+      expect(container.firstChild).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("comes back when the answer didn't get through", async () => {
+    answerBatteryMove.mockRejectedValueOnce(new Error("nope"));
+    render(<PowerMoveCard status={counting()} />);
+    press("Stay here");
+    expect(await screen.findByRole("button", { name: "Stay here" })).toBeTruthy();
+  });
+
+  it("names the assistant when it goes too", () => {
+    render(<PowerMoveCard status={counting({ moving: "both+assistant" })} />);
+    expect(screen.getByRole("status").textContent).toContain("the assistant");
   });
 });

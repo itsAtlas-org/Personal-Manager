@@ -6,7 +6,7 @@
 //!
 //! A full sync re-downloads every selected calendar's whole mirrored band, every iCal feed and every
 //! account's calendar list, so it runs every 15 minutes. In between, while PM's window is on screen,
-//! the webview asks about every 30 seconds for a cheap check: one small request per Google calendar,
+//! the webview asks about every 30 seconds, and every 10 while it shows a calendar, for a cheap check: one small request per Google calendar,
 //! "which events changed since H?" (`calendar::check_for_changes`: ids and timestamps only), and only a
 //! calendar that answers with something new is fetched again.
 //!
@@ -29,8 +29,13 @@ pub fn lag() -> TimeDelta {
 }
 
 /// The shortest gap between two checks, however often one is asked for (the tick, the window coming
-/// back into view, a focus).
-pub const MIN_GAP: Duration = Duration::from_secs(10);
+/// back into view, a focus). Just under the shortest wait between two ticks of the webview's 10 seconds,
+/// which vary by a quarter: with more, every tick that came early would be lost.
+pub const MIN_GAP: Duration = Duration::from_secs(7);
+
+/// With many calendars the gap is longer: this much for each, so 240 of these requests a minute at the
+/// most. Google allows a person 600 a minute, for all their devices and PM's other requests together.
+const GAP_PER_CALENDAR: Duration = Duration::from_millis(250);
 
 /// After a failed check or fetch: wait 30 s, doubling each time, to at most 15 minutes (the full
 /// sync's own cadence), as Google asks of a client that keeps failing.
@@ -225,11 +230,14 @@ pub enum Verdict {
 }
 
 impl Freshness {
-    /// Whether a check may run now: none ran in the last [`MIN_GAP`]. Notes this one as run.
+    /// Whether a check may run now: none ran in the last [`MIN_GAP`], or longer with many calendars.
+    /// Notes this one as run.
     pub fn begin_check(&mut self, now: Instant) -> bool {
+        let known = u32::try_from(self.calendars.len()).unwrap_or(u32::MAX);
+        let gap = MIN_GAP.max(GAP_PER_CALENDAR.saturating_mul(known));
         if self
             .last_check
-            .is_some_and(|last| now.saturating_duration_since(last) < MIN_GAP)
+            .is_some_and(|last| now.saturating_duration_since(last) < gap)
         {
             return false;
         }
@@ -529,14 +537,20 @@ mod tests {
         assert_eq!(f.plan("cal", now + Duration::from_secs(901)), Plan::Fetch);
     }
 
-    /// Checks are at least ten seconds apart, however often they're asked for.
+    /// Checks keep their distance, however often they're asked for, and more of it with many calendars.
     #[test]
     fn checks_are_spaced_out() {
         let now = Instant::now();
         let mut f = Freshness::default();
         assert!(f.begin_check(now));
-        assert!(!f.begin_check(now + Duration::from_secs(9)));
-        assert!(f.begin_check(now + Duration::from_secs(10)));
+        assert!(!f.begin_check(now + Duration::from_secs(6)));
+        let now = now + MIN_GAP;
+        assert!(f.begin_check(now));
+        for n in 0..60 {
+            f.fetched(&format!("cal{n}"), None, &[], now);
+        }
+        assert!(!f.begin_check(now + Duration::from_secs(14)));
+        assert!(f.begin_check(now + Duration::from_secs(15)));
     }
 
     /// A calendar unticked or disconnected is forgotten.

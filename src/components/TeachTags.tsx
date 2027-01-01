@@ -37,6 +37,8 @@ import type { RetagJobState, RetagScope, TagProposalRow, TagSummary } from "../l
 import { Button, Card, Dialog, Explain, Input, SectionLabel, cn } from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
 import { IngestProgress } from "./IngestProgress";
+import { RunHint } from "./mods/TickRow";
+import { keepUnmarked, useTickRun } from "../kit/lib/useTickRun";
 import { say, sayCount, sayCountWith, sayWith } from "../kit/lib/words";
 
 export function TeachTags() {
@@ -64,6 +66,17 @@ export function TeachTags() {
   // Documents excluded from the accept. Everything staged is in by default: the pass was asked for
   // wholesale, so opting out is the exception.
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  const tickRun = useTickRun(
+    rows.map((r) => r.document_id),
+    (ids, on) =>
+      setExcluded((prev) => {
+        const next = new Set(prev);
+        for (const id of ids)
+          if (on) next.delete(id);
+          else next.add(id);
+        return next;
+      }),
+  );
   const [renaming, setRenaming] = useState<{ from: string; value: string } | null>(null);
   const [deleting, setDeleting] = useState<TagSummary | null>(null);
 
@@ -459,24 +472,21 @@ export function TeachTags() {
             </div>
           </div>
 
+          <RunHint of={rows.length} />
           <ul className="flex flex-col gap-2">
             {rows.map((r) => {
               const off = excluded.has(r.document_id);
               return (
                 <li key={r.document_id}>
                   <Card className={`px-4 py-2.5 ${off ? "border-dashed" : ""}`}>
-                    <label className="flex cursor-pointer items-start gap-3">
+                    <label
+                      onMouseDown={keepUnmarked}
+                      className="flex cursor-pointer items-start gap-3"
+                    >
                       <input
                         type="checkbox"
                         checked={!off}
-                        onChange={() =>
-                          setExcluded((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(r.document_id)) next.delete(r.document_id);
-                            else next.add(r.document_id);
-                            return next;
-                          })
-                        }
+                        onChange={(e) => tickRun.tick(e, r.document_id, e.target.checked)}
                         className="mt-1 shrink-0"
                         aria-label={say("Apply the new tags for {title}", { title: r.title })}
                       />

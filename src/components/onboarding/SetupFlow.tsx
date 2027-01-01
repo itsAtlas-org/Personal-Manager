@@ -3,7 +3,7 @@
 
 // Setup: what every new download and every new vault goes through, and what "Run setup again" in Settings
 // opens over a vault already in use (`again`). One question a screen. The first asks how much: setup's own
-// questions alone (how it looks, what to look after, who does the thinking, how files are kept), or with
+// questions alone (how it looks, what to look after, where its AI runs, how files are kept), or with
 // some or all of Settings between them (setupScreens.ts). Then a recap. A vault that already holds projects
 // (run again, or restored on a new computer) also shows them.
 //
@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addLocalFolder,
   aiProviderStatus,
+  getSettings,
   hasOpenRouterKey,
   languageOptions,
   listIcsFeeds,
@@ -24,6 +25,7 @@ import {
   listLocalFolders,
   listProjectOverviews,
   setFilesEncrypted,
+  localLlmStatus,
   setOnboardingDone,
   setOpenRouterKey,
   setVaultEmbedder,
@@ -37,7 +39,7 @@ import {
   useLocalAiSwitch,
 } from "../../lib/localAiSwitch";
 import { PLATFORM } from "../../lib/setupGuide";
-import { directReady } from "../../lib/directProviders";
+import { directReady, eligibleProviders } from "../../lib/directProviders";
 import { placeThisComputer } from "../../lib/routeSteps";
 import type {
   AiProviderStatus,
@@ -51,21 +53,25 @@ import { useMcpOffered } from "../../lib/mcpOffered";
 import { SettingsPendingProvider, useSettingsPending } from "../../lib/settingsPending";
 import { useMeetingsOn, useVoiceInputOn } from "../../lib/dictation/on";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import { LOOK_NAMES, MODE_WORDS, accentName, useTheme } from "../../theme";
+import { LOOK_NAMES, accentName, schemeSwatch, useTheme } from "../../theme";
 import { IcsFeedSubscription } from "../IcsFeedSubscription";
-import { ExampleFocus } from "../look/ExampleFocus";
-import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
+import { LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
 import type { SettingsTab } from "../settings/registry";
 import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
 import { appLanguage } from "../../kit/lib/words";
 import { AddStep } from "./AddStep";
+import { DoneStep, type Chosen } from "./DoneStep";
 import { foundProjects } from "./foundProjects";
 import { HowMuchStep } from "./HowMuchStep";
+import { LookExample } from "./LookExample";
+import { ModelsStep } from "./ModelsStep";
 import { ProjectsStep } from "./ProjectsStep";
+import { SeesStep } from "./SeesStep";
 import { SettingsStep } from "./SettingsStep";
 import { SetupProgress } from "./SetupProgress";
 import { suggestedSearch } from "./suggestedSearch";
+import { useChoices } from "./useChoices";
 import {
   chaptersOf,
   LEVEL_NAMES,
@@ -73,13 +79,14 @@ import {
   screenOf,
   screenWith,
   stepFor,
+  WITH_EXAMPLE,
   writePlace,
   type Level,
   type OwnStep,
 } from "./setupScreens";
 import { SignInGuide } from "./SignInGuide";
 import { addedSince, isWhole, linkedName, SERVICES, SINGLES, type Service } from "./signInSteps";
-import { ThinkStep, type Thinker } from "./ThinkStep";
+import { NOWHERE, ThinkStep, ticked, type Places } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
 import { say, sayCommas, sayCount } from "../../kit/lib/words";
@@ -111,7 +118,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [projects, setProjects] = useState<ProjectOverview[]>([]);
   const found = foundProjects(projects).length;
   const pendingEdits = useSettingsPending();
-  // The Local AI switch (D7): "This computer" switches it on for a brand-new user.
+  // The Local AI switch (D7): "On this computer" switches it on for a brand-new user.
   const localAi = useLocalAiSwitch();
   const localShown = localAiShown(localAi);
   const apps = useMcpOffered();
@@ -121,13 +128,33 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [level, setLevel] = useState<Level>("quick");
   // Screens this level leaves out that a link led to.
   const [also, setAlso] = useState<readonly string[]>([]);
+  const [places, setPlaces] = useState<Places>(NOWHERE);
+  // Whether the person has pressed a card: until then `again` ticks what matches today.
+  const chose = useRef(false);
+  const [status, setStatus] = useState<AiProviderStatus | null>(null);
+  const today: Places = {
+    cloud: !!status && (status.has_cloud_key || status.background_has_cloud_key),
+    local: !!status && (status.local_configured || status.background_local_configured),
+    later: false,
+  };
+  // A computer without a battery isn't asked what to do on it.
+  const [hasBattery, setHasBattery] = useState(true);
+  useEffect(() => {
+    localLlmStatus()
+      .then((s) => setHasBattery(s.power.has_battery))
+      .catch(() => {});
+  }, []);
   const planFor = (l: Level) =>
     chaptersOf({
       level: l,
       features,
-      projects: again || found > 0,
+      projects: found > 0,
       vault: !again,
       lock: PLATFORM !== "linux",
+      // Run again, a tick changes nothing by itself, so what is set up counts too.
+      ai: !places.later || (again && (today.cloud || today.local)),
+      battery:
+        hasBattery && ((places.cloud && places.local) || (again && today.cloud && today.local)),
       also,
     });
   const chapters = planFor(level);
@@ -141,14 +168,15 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   // Written on the way, on a first run with Settings' screens in it.
   const [vaultWritten, setVaultWritten] = useState(false);
   const { system, accent, mode, modePref } = useTheme();
+  const choices = useChoices(step === "done");
 
-  const [choice, setChoice] = useState<Thinker>("cloud");
-  // Whether the person has pressed a card: until then `again` opens the one that matches today.
-  const chose = useRef(false);
   const [key, setKey] = useState("");
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
-  const [status, setStatus] = useState<AiProviderStatus | null>(null);
   const [localReady, setLocalReady] = useState(false);
+  // The model each job would use on OpenRouter, for the backup that the keys offer.
+  const [models, setModels] = useState<{ chat?: string; background?: string }>({});
+  // Run again: the button that puts the ticked places to work has just done it.
+  const [used, setUsed] = useState(false);
   // Setup switched it on itself, so finishing with another choice switches it back off. A switch that
   // was already on (an existing local user back in setup) is theirs, and left.
   const switchedOnHere = useRef(false);
@@ -190,6 +218,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       } catch {
         /* the question simply isn't shown */
       }
+      try {
+        const d = await getSettings();
+        setModels({ chat: d.chat_models[0], background: d.background_models[0] });
+      } catch {
+        /* the backup then isn't offered */
+      }
       // Best-effort too: a status failure just shows the standard setup.
       try {
         const vs = await vaultStatus();
@@ -218,7 +252,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   // links something closes).
   const { refresh: readAccounts } = signIns;
   useEffect(() => {
-    if (!["add", "projects", "think", "done"].includes(step) || linking !== null) return;
+    if (!["much", "add", "projects", "think", "done"].includes(step) || linking !== null) return;
     if (step === "add" || step === "done") void readAccounts();
     void (async () => {
       try {
@@ -233,7 +267,11 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
         const s = await aiProviderStatus();
         setStatus(s);
         if (!chose.current) {
-          setChoice(s.local_configured ? "local" : s.has_cloud_key ? "cloud" : "none");
+          setPlaces({
+            cloud: s.has_cloud_key || s.background_has_cloud_key,
+            local: s.local_configured || s.background_local_configured,
+            later: false,
+          });
         }
       } catch {
         /* the step says nothing about today then */
@@ -265,13 +303,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
 
   /** Leave this step, writing first what has to be: what is still being typed on a screen of Settings, and
    *  on a first run with such screens the thinking and the vault. A write that fails stays, and says so. */
-  async function leave(then: () => void, who = choice) {
+  async function leave(then: () => void) {
     const tabs = screen?.parts.map((p) => p.tab) ?? [];
     const typed = tabs.some((t) => (pendingEdits?.labelsForTab(t) ?? []).length > 0);
-    const early =
-      !again &&
-      level !== "quick" &&
-      (step === "vault" || (step === "think" && (ready || who === "none")));
+    const early = !again && level !== "quick" && (step === "vault" || (step === "think" && ready));
     if (!typed && !early) {
       then();
       return;
@@ -280,7 +315,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     setError(null);
     try {
       for (const tab of tabs) await pendingEdits?.saveTab(tab);
-      if (early && step === "think") await writeThinking(who);
+      if (early && step === "think") await writeThinking();
       if (early && step === "vault") {
         await writeVault();
         setVaultWritten(true);
@@ -331,7 +366,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     setFolders(await listLocalFolders());
   }
 
-  /** "This computer" switches Local AI on (D7), before the local pane mounts: everything that pane
+  /** "On this computer" switches Local AI on (D7), before the local pane mounts: everything that pane
    *  does (find a server, connect, choose a model) is refused by the backend while it is off. */
   async function turnOnLocal() {
     setError(null);
@@ -347,10 +382,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     }
   }
 
-  function choose(next: Thinker) {
+  function tick(card: keyof Places) {
     chose.current = true;
-    setChoice(next);
-    if (next === "local" && !again) void turnOnLocal();
+    setUsed(false);
+    const next = ticked(places, card);
+    setPlaces(next);
+    if (card === "local" && next.local && !again) void turnOnLocal();
   }
 
   /** One write that a button on the run-again path asked for. */
@@ -373,46 +410,69 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       setKey("");
       setKeyAlreadySet(true);
     });
-  const moveToCloud = () =>
+  // A cloud place is ready with a key (typed or saved), or with a provider the person reaches with
+  // their own: key checked, and BOTH roles on a provider that has one.
+  const hasKey = keyAlreadySet || key.trim().length > 0;
+  const cloudReady = hasKey || directReady(dp.state, hasKey);
+  const someKey = !!dp.state && eligibleProviders(dp.state).length > 0;
+  // One place that works is enough to go on: the other may still be on its way.
+  const ready =
+    again || places.later || (places.cloud && cloudReady) || (places.local && localReady);
+  const waitingFor =
+    !places.cloud && !places.local
+      ? say("Pick one to continue.")
+      : places.cloud && places.local
+        ? say("To continue, add a key or a model on this computer.")
+        : places.cloud
+          ? say("To continue, add a key that works, or pick later.")
+          : say("To continue, get a model on this computer, or pick later.");
+
+  /** Who each job asks, and in which order. With both, a chat goes to the strong models in the cloud, and
+   *  what runs all day stays here; each is there when the other can't answer. */
+  async function place({ cloud, local }: Places) {
+    await placeThisComputer("chat", !local ? "cloud" : cloud ? "cloud-then-local" : "local");
+    await placeThisComputer("background", !local ? "cloud" : cloud ? "local-then-cloud" : "local");
+  }
+  // What `place` was last given on this run. Later pages change the lists, so it isn't done twice.
+  const placed = useRef("");
+  const putToUse = () =>
     pressed(async () => {
-      // A key typed and not yet saved is saved first: without one there is no cloud to move to.
-      if (key.trim()) {
+      if (places.cloud && key.trim()) {
         await setOpenRouterKey(key.trim());
         setKey("");
         setKeyAlreadySet(true);
       }
-      await placeThisComputer("chat", "cloud");
-      await placeThisComputer("background", "cloud");
+      await place(places);
+      setUsed(true);
     });
 
-  // A cloud choice is ready with a key (typed or saved), or with a provider the person reaches with
-  // their own: key checked, and BOTH roles on a provider that has one.
-  const hasKey = keyAlreadySet || key.trim().length > 0;
-  const cloudReady = hasKey || directReady(dp.state, hasKey);
-  const ready = again || choice === "none" || (choice === "cloud" ? cloudReady : localReady);
-  const waitingFor =
-    choice === "cloud"
-      ? say(
-          "To continue, add a key that covers chat and background work, or choose another option.",
-        )
-      : say("Connect a server and pick a model to continue, or choose another option.");
-
   /** The key, and who answers. Asked again it writes only what changed. */
-  async function writeThinking(who = choice) {
-    if (who === "cloud" && key.trim()) {
+  async function writeThinking() {
+    if (places.cloud && key.trim()) {
       await setOpenRouterKey(key.trim());
       setKey("");
       setKeyAlreadySet(true);
     }
-    // Tried "This computer", then finished with something else: hand both roles back to the cloud
-    // (connecting pointed them local) and switch Local AI off again. Routing first, while the switch
-    // is still on; off then empties the local models that connecting chose.
-    if (who !== "local" && switchedOnHere.current) {
-      await placeThisComputer("chat", "cloud");
-      await placeThisComputer("background", "cloud");
-      await setLocalAiEnabled(false);
-      switchedOnHere.current = false;
+    // A place that was ticked and never set up isn't asked for anything.
+    const use = {
+      // With a model here for background work, a key that answers chat alone is of use too.
+      cloud: places.cloud && (cloudReady || (localReady && places.local && someKey)),
+      local: places.local && localReady,
+      later: false,
+    };
+    const now = JSON.stringify(use);
+    if (use.local && now !== placed.current) await place(use);
+    // Tried "On this computer", then finished without it: hand both roles back to the cloud and switch
+    // Local AI off again. Routing first, while the switch is still on; off then empties the local models
+    // that the guide chose.
+    if (!use.local && switchedOnHere.current) {
+      await place(use);
+      if (!places.local) {
+        await setLocalAiEnabled(false);
+        switchedOnHere.current = false;
+      }
     }
+    placed.current = now;
     window.dispatchEvent(new Event("pm:settings-changed"));
   }
 
@@ -465,9 +525,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   }
 
   const title: Record<OwnStep, string> = {
-    much: again
-      ? say("How much do you want to go through?")
-      : say("How much do you want to set up?"),
+    much: again ? say("How much should PM go through?") : say("How much should PM ask you?"),
     look: say("How should PM look?"),
     add:
       linking === null
@@ -481,10 +539,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               : had.length > 0
                 ? say("Link another account's {name}", { name: linkedName(linking) })
                 : say("Link {service}", { service: linkedName(linking) }),
-    projects: found > 0 ? say("What PM has found") : say("Your projects"),
-    think: say("Who should do the thinking?"),
+    projects: say("What has PM found?"),
+    think: say("Where should PM's AI run?"),
+    models: say("Which model does what?"),
     vault: joinedVault ? say("What is yours alone here?") : say("How should PM keep your files?"),
-    done: again ? say("That's everything") : say("You're set"),
+    sees: say("What can your assistant see?"),
+    done: say("This is your PM"),
   };
 
   const linkedNames = SINGLES.filter((s) => signIns.state.linked[s].length > 0).map(
@@ -528,85 +588,146 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
           )
       : step === "look"
         ? say("A choice here applies at once.")
-        : screen?.say;
+        : step === "think"
+          ? say("Pick the cloud, this computer or both, or leave it for later.")
+          : step === "models"
+            ? again
+              ? say("A change counts at once.")
+              : say("PM has filled this in for you. Change it, or press Continue.")
+            : step === "add" && linking === null
+              ? again || vaultWritten
+                ? say("Link as many as you like, or none. What is linked already stays as it is.")
+                : say("Link as many as you like, or none. You can add more later in Settings.")
+              : step === "sees"
+                ? say("Nothing to choose here. This is all of it.")
+                : step === "done"
+                  ? again
+                    ? say("Everything you chose, in one place. Press a part to change it.")
+                    : say(
+                        "Everything you chose, in one place. Press a part to change it, now or later in Settings.",
+                      )
+                  : screen?.say;
 
-  const recap: { step: OwnStep; name: string; value: string }[] = [
-    {
-      step: "much",
-      name: say("Setup"),
-      value: say("{level}, {n} steps", { level: LEVEL_NAMES[level], n: steps.length }),
-    },
+  const things = sayCommas(
+    [
+      ...linkedNames,
+      pending.length + folders.length > 0 &&
+        sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
+      feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
+    ].filter(Boolean),
+  );
+  const thinking = again
+    ? sayCommas(
+        [
+          // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+          keyAlreadySet
+            ? say("OpenRouter key saved")
+            : status?.has_cloud_key && say("a cloud model"),
+          status?.local_configured && say("a model on this computer"),
+        ].filter(Boolean),
+      ) || say("Unchanged")
+    : places.later || !ready
+      ? say("Later")
+      : places.cloud && cloudReady
+        ? places.local && localReady
+          ? say("In the cloud and on this computer")
+          : say("In the cloud")
+        : say("On this computer");
+  const chosen: Chosen[] = [
     {
       step: "look",
+      icon: "screen",
       name: say("Look"),
-      value: sayCommas([LOOK_NAMES[system].name, accentName(accent), MODE_NAMES[modePref]]),
+      value: LOOK_NAMES[system].name,
+      more: sayCommas([accentName(accent), MODE_NAMES[modePref]]),
+      swatch: schemeSwatch(system, mode, accent),
     },
+    ...choices.reading.map((c) => ({ ...c, step: "reading" })),
+    ...choices.feel.map((c) => ({ ...c, step: "feel" })),
     {
       step: "add",
+      icon: "folder",
       name: say("Your things"),
-      value:
-        sayCommas(
-          [
-            ...linkedNames,
-            pending.length + folders.length > 0 &&
-              sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
-            feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
-            signIns.loaded &&
-              !SINGLES.every(signIns.known) &&
-              say("PM couldn’t check every account"),
-          ].filter(Boolean),
-        ) || say("Nothing yet. Settings → Connectors, any time."),
+      value: things || say("Nothing yet"),
+      more:
+        signIns.loaded && !SINGLES.every(signIns.known)
+          ? say("PM couldn’t check every account")
+          : things
+            ? undefined
+            : say("Settings → Connectors, any time."),
     },
-    ...(steps.includes("projects")
-      ? [
-          {
-            step: "projects" as const,
-            name: say("Projects"),
-            value: found > 0 ? say("{found} found", { found }) : say("None yet"),
-          },
-        ]
-      : []),
+    {
+      step: "projects",
+      icon: "layers",
+      name: say("Projects"),
+      value: found > 0 ? say("{found} found", { found }) : say("None yet"),
+      look: true,
+    },
     {
       step: "think",
-      name: say("Thinking"),
-      value: again
-        ? sayCommas(
-            [
-              // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
-              keyAlreadySet
-                ? say("OpenRouter key saved")
-                : status?.has_cloud_key && say("a cloud model"),
-              status?.local_configured && say("a model on this computer"),
-            ].filter(Boolean),
-          ) || say("Unchanged")
-        : choice === "none"
-          ? say("Nobody yet. Settings → AI & Models, any time.")
-          : choice === "local"
-            ? say("A model on this computer")
-            : say("A cloud model"),
+      icon: "computer",
+      name: say("AI"),
+      value: thinking,
+      more:
+        !again && (places.later || !ready) ? say("Settings → AI & Models, any time.") : undefined,
     },
-    ...(again
-      ? []
-      : [
-          {
-            step: "vault" as const,
-            name: say("Your vault"),
-            value: vaultWords,
-          },
-        ]),
-  ];
+    { step: "vault", icon: "key", name: say("Your vault"), value: vaultWords },
+    ...choices.assistant.map((c) => ({ ...c, step: "assistant" })),
+    ...choices.day.map((c) => ({ ...c, step: "day" })),
+    ...choices.lock.map((c) => ({ ...c, step: "lock" })),
+    {
+      step: "much",
+      icon: "sliders",
+      name: say("Setup"),
+      value: LEVEL_NAMES[level],
+      more: sayCount(steps.length, "{n} step", "{n} steps"),
+    },
+  ].filter((c) => c.step === "much" || steps.includes(c.step)) as Chosen[];
 
-  // Every step begins at the same edge; the look has a page to show and takes more room. Words keep to a
-  // readable line.
-  const wide = step === "look" ? "max-w-[88rem]" : "max-w-5xl min-[90rem]:max-w-6xl";
-  const words = linking !== null || step === "projects" || step === "vault" || step === "done";
+  // Every page has the same frame, and its options end at the frame's right edge, over Continue. What there
+  // is to choose stands beside its title in a column; cards and lists of their own fill the width under it;
+  // and a picture of PM stands beside whatever changes how PM looks.
+  const layout =
+    WITH_EXAMPLE.includes(step) || step === "done"
+      ? "example"
+      : ["much", "think", "models"].includes(step) ||
+          (step === "add" && linking === null) ||
+          screen?.wide
+        ? "full"
+        : "beside";
+  const next = steps[at + 1];
+  // A page that links one thing goes back to the list, and on from there once there is something linked.
+  const back =
+    linking !== null
+      ? () => openLinking(null)
+      : at >= 0
+        ? () => move(steps[at - 1] ?? "much")
+        : null;
+  const forward =
+    linking !== null
+      ? {
+          words: say("Continue"),
+          go: () => openLinking(null),
+          off: !nowLinked && !(linking === "link" && feeds.length > 0),
+        }
+      : step === "done"
+        ? {
+            words: again ? say("Done") : say("Open PM"),
+            go: () => void finish(),
+            off: saving || !ready,
+          }
+        : {
+            words: say("Continue"),
+            go: () => move(next),
+            off: saving || (step === "think" && !ready),
+          };
 
   return (
     <div className="pm-page flex h-full flex-col">
       {/* App draws its own under setup, or not yet: a sign-in started here is followed here. */}
       <SignInStrip />
       <header className="shrink-0">
-        <div className="mx-auto w-full max-w-[88rem] px-6 pt-4">
+        <div className="setup-frame pt-4">
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-head text-sm font-semibold text-ink">
@@ -645,14 +766,17 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
         </div>
       </header>
       <main ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`setup-page mx-auto w-full px-6 pb-6 ${wide}`}>
-          {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
-          <div ref={heading} tabIndex={-1}>
-            <h1 className="pm-h1">{screen ? screen.title : title[step as OwnStep]}</h1>
+        <div className="setup-frame setup-page" data-layout={layout}>
+          <div className="setup-head">
+            {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
+            <div ref={heading} tabIndex={-1}>
+              <h1 className="pm-h1">{screen ? screen.title : title[step as OwnStep]}</h1>
+            </div>
+            {saying && <p className="mt-2 text-sm text-ink3">{saying}</p>}
           </div>
-          {saying && <p className="mt-2 text-sm text-ink3">{saying}</p>}
+          {layout === "example" && <LookExample />}
 
-          <div className={words ? "mt-5 max-w-3xl" : "mt-5"}>
+          <div className="setup-body min-w-0">
             {step === "much" && (
               <HowMuchStep
                 again={again}
@@ -674,27 +798,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               />
             )}
             {step === "look" && (
-              <div className="setup-look">
-                <div className="min-w-0 space-y-5">
-                  <LookPicker />
-                  <SchemePicker />
-                  <ModeCards />
-                </div>
-                <figure className="min-w-0">
-                  <ExampleFocus
-                    label={say("An example Focus page in {name}, {accent}, {mode}", {
-                      name: LOOK_NAMES[system].name,
-                      accent: accentName(accent),
-                      mode: MODE_WORDS[mode],
-                    })}
-                  />
-                  <figcaption className="mt-3 flex flex-wrap items-baseline gap-x-2 px-1">
-                    <span className="font-head font-semibold text-ink">
-                      {LOOK_NAMES[system].name}
-                    </span>
-                    <LookAbout />
-                  </figcaption>
-                </figure>
+              <div className="space-y-5">
+                <LookPicker />
+                <SchemePicker />
+                <ModeCards />
               </div>
             )}
             {step === "add" && linking === null && (
@@ -722,7 +829,6 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 service={linking}
                 had={had}
                 signIns={signIns}
-                again={again}
                 onOpen={openLinking}
               />
             )}
@@ -730,22 +836,35 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
             {step === "think" && (
               <ThinkStep
                 again={again}
-                choice={choice}
-                onChoose={choose}
+                places={places}
+                onTick={tick}
                 apiKey={key}
-                setApiKey={setKey}
+                setApiKey={(next) => {
+                  setUsed(false);
+                  setKey(next);
+                }}
                 keySaved={keyAlreadySet}
-                status={status}
+                models={models}
                 localAi={localAi}
                 localReady={localReady}
                 onLocalReady={setLocalReady}
                 dp={dp}
                 hasKey={hasKey}
+                cloudReady={cloudReady}
                 onError={setError}
                 onSaveKey={() => void saveKey()}
-                onUseCloud={() => void moveToCloud()}
+                onUse={() => void putToUse()}
                 onTurnOnLocal={() => void turnOnLocal()}
+                used={used}
                 busy={saving}
+              />
+            )}
+            {step === "models" && (
+              <ModelsStep
+                dp={dp}
+                openRouterKey={keyAlreadySet}
+                onKeys={() => move("think")}
+                onError={setError}
               />
             )}
             {step === "vault" && vaultWritten && !joinedVault && (
@@ -767,103 +886,49 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 setLanguage={setEmbedderId}
               />
             )}
-            {step === "done" && (
-              <dl className="divide-y divide-rule border-y border-rule">
-                {recap.map((r) => (
-                  <div key={r.step} className="flex items-center gap-3 py-3">
-                    <dt className="w-28 shrink-0 text-sm text-ink3">{r.name}</dt>
-                    <dd className="min-w-0 flex-1 text-sm text-ink">{r.value}</dd>
-                    <dd>
-                      <Button
-                        variant="tertiary"
-                        size="sm"
-                        aria-label={
-                          r.step === "projects"
-                            ? say("See {name}", { name: r.name.toLowerCase() })
-                            : say("Change {name}", { name: r.name.toLowerCase() })
-                        }
-                        onClick={() => move(r.step)}
-                        disabled={saving}
-                      >
-                        {r.step === "projects" ? say("See") : say("Change")}
-                      </Button>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {step === "sees" && <SeesStep />}
+            {step === "done" && <DoneStep chosen={chosen} disabled={saving} onGo={move} />}
           </div>
         </div>
       </main>
 
       <footer className="shrink-0 border-t border-rule">
-        <div className={`mx-auto w-full px-6 py-3 ${wide}`}>
+        <div className="setup-frame py-3">
           {error && (
             <Callout as="p" size="md" className="mb-3 break-words">
               {error}
             </Callout>
           )}
-          {linking !== null ? (
-            // One way out, whether it was linked or left for later: a sign-in still waiting goes on.
-            <Button variant={nowLinked ? "primary" : "secondary"} onClick={() => openLinking(null)}>
-              {say("Back to the list")}
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              {at >= 0 && (
+          <div className="setup-foot">
+            {step === "add" && linking === null && !again && nothingAdded && (
+              <Button variant="tertiary" onClick={() => go(next)}>
+                {say("Skip for now")}
+              </Button>
+            )}
+            {screen && written && (
+              <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
+                {say("Skip the rest")}
+              </Button>
+            )}
+            {(step === "think" || step === "done") && !ready && (
+              <p className="min-w-0 text-sm text-ink3">{waitingFor}</p>
+            )}
+            <div className="setup-foot-go">
+              {back && (
                 <Button
-                  variant="tertiary"
-                  onClick={() => move(steps[at - 1] ?? "much")}
-                  disabled={saving}
+                  variant="secondary"
+                  size="lg"
+                  onClick={back}
+                  disabled={saving && linking === null}
                 >
                   {say("Back")}
                 </Button>
               )}
-              {step === "done" ? (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={() => void finish()}
-                  disabled={saving || !ready}
-                >
-                  {saving ? say("Saving…") : again ? say("Done") : say("Open PM")}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={() => move(steps[at + 1])}
-                  disabled={saving || (step === "think" && !ready)}
-                >
-                  {saving ? say("Saving…") : say("Continue")}
-                </Button>
-              )}
-              {step === "add" && !again && nothingAdded && (
-                <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
-                  {say("Skip for now")}
-                </Button>
-              )}
-              {screen && written && (
-                <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
-                  {say("Skip the rest")}
-                </Button>
-              )}
-              {step === "think" && !again && (
-                <Button
-                  variant="tertiary"
-                  onClick={() => {
-                    choose("none");
-                    void leave(() => go(steps[at + 1]), "none");
-                  }}
-                >
-                  {say("Set up AI later")}
-                </Button>
-              )}
-              {(step === "think" || step === "done") && !ready && (
-                <p className="text-sm text-ink3">{waitingFor}</p>
-              )}
+              <Button variant="primary" size="lg" onClick={forward.go} disabled={forward.off}>
+                {saving && linking === null ? say("Saving…") : forward.words}
+              </Button>
             </div>
-          )}
+          </div>
         </div>
       </footer>
     </div>
