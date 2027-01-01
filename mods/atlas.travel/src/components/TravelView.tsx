@@ -7,7 +7,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button, Callout, ConfirmDialog, SegmentedControl } from "../../../../src/kit";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
-import { tripName } from "../trips/trip";
+import { besides, isCuttable, tripName } from "../trips/trip";
 import type { TravelStore, Trip } from "../trips/types";
 import { AddForm } from "./AddForm";
 import { BudgetForm, CostForm, RatesForm } from "./CostForm";
@@ -18,6 +18,7 @@ import { JourneyForm, StayForm, TripForm } from "./forms";
 import { MapTab } from "./MapTab";
 import { PassportTab } from "./PassportTab";
 import { TicketsDialog } from "./TicketsDialog";
+import { CutDialog } from "./CutDialog";
 import { TripPage, type Opened } from "./TripPage";
 import { TripsTab } from "./TripsTab";
 import { useTravel } from "./useTravel";
@@ -47,7 +48,7 @@ const TABS = (Object.keys(NAMES) as Tab[]).map((value) => ({ value, label: NAMES
 type Open = Opened | { form: "new" } | { form: "import" };
 
 export function TravelView({ store }: { store: TravelStore }) {
-  const { ready, trips, seen, wishes, home, rates, picked, locked } = useTravel(store);
+  const { ready, trips, seen, homes, wishes, home, rates, picked, locked } = useTravel(store);
   const today = todayIso(useNowTick());
   const [open, setOpen] = useState<Open | null>(null);
   const [deleting, setDeleting] = useState<Trip | null>(null);
@@ -123,7 +124,7 @@ export function TravelView({ store }: { store: TravelStore }) {
       case "passport":
         return (
           <PassportTab
-            {...{ trips, seen, wishes, home, today, store }}
+            {...{ trips, seen, homes, wishes, home, today, store }}
             onShow={(next) => {
               setChosen(next);
               go("map");
@@ -144,6 +145,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           <TripPage
             key={shown.id}
             trip={shown}
+            canCut={isCuttable(shown) || besides(trips, shown).length > 0}
             today={today}
             rates={rates}
             store={store}
@@ -265,6 +267,19 @@ export function TravelView({ store }: { store: TravelStore }) {
             }}
           />
         );
+      case "cut":
+        return (
+          <CutDialog
+            trip={open.trip}
+            trips={trips}
+            store={store}
+            onJoined={(id) => {
+              setOpenTrip(id);
+              close();
+            }}
+            onClose={close}
+          />
+        );
       case "journey": {
         const { trip, journey } = open;
         return (
@@ -330,7 +345,7 @@ export function TravelView({ store }: { store: TravelStore }) {
       )}
       {usable && !empty && tab === "map" ? (
         <MapTab
-          {...{ trips, seen, wishes, home, today, store, chosen }}
+          {...{ trips, seen, homes, wishes, home, today, store, chosen }}
           onChoose={setChosen}
           onTrip={toTrip}
         />

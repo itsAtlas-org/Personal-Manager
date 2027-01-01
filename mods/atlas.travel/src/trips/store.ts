@@ -19,7 +19,7 @@ import {
   type Seen,
 } from "../exports/seen";
 import { writeOwn } from "../exports/ownFile";
-import { homes } from "../exports/suggest";
+import { HOMES_KEY, homesOn, livedIn, readHomes, writeHomes, type Home } from "../exports/homes";
 import { fold } from "../places/airports";
 import {
   askForBookings,
@@ -43,6 +43,7 @@ import { tidyLines } from "./line";
 import { mapLayer } from "./mapLayer";
 import { wantedFor, withPapers } from "./papers";
 import { shelves } from "./shelves";
+import { joinTrips, splitTrip } from "./whole";
 import {
   COSTS_MOST,
   COVER_MOST,
@@ -70,7 +71,7 @@ import {
   writeWishes,
   type Settings,
 } from "./stored";
-import { bareTrip, isExact, tripOf, tripOfStay, widened } from "./trip";
+import { bareTrip, isExact, staysInOrder, tripOf, tripOfStay, widened } from "./trip";
 import type { Day, Ticket, TravelState, TravelStore, Trip, Wish } from "./types";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
@@ -134,6 +135,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     homeGuessed: true,
     rates: null,
     seen: NOWHERE,
+    homes: null,
     wishes: [],
     locked: false,
     picked: null,
@@ -194,9 +196,14 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   }
 
   /** Where they live by the days they brought in, or else by their language. */
-  const guessed = (seen: Seen): Pick<TravelState, "home" | "homeGuessed"> => {
+  const guessed = (
+    seen: Seen,
+    homes: readonly Home[] | null = state.homes,
+  ): Pick<TravelState, "home" | "homeGuessed"> => {
     const last = [...seen.keys()].reduce((a, b) => (a > b ? a : b), "");
-    const home = last === "" ? null : (homes(seen, null)(last)?.country ?? null);
+    const lived = last === "" ? [] : homesOn(livedIn(homes, seen, null), last);
+    // Of two at once, the one that was there last.
+    const home = lived.length === 0 ? null : lived[lived.length - 1].country;
     return { home: home ?? env.likelyHome(), homeGuessed: true };
   };
 
@@ -235,6 +242,20 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     read: readWishes,
     write: writeWishes,
     show: (list, problem) => set({ wishes: list ?? [], ...unsaved(problem) }),
+    queue,
+  });
+
+  const homes = shelf<readonly Home[] | null>({
+    key: HOMES_KEY,
+    empty: null,
+    read: readHomes,
+    write: writeHomes,
+    show: (list, problem) =>
+      set({
+        homes: list,
+        ...(state.homeGuessed ? guessed(state.seen, list) : {}),
+        ...unsaved(problem),
+      }),
     queue,
   });
 
@@ -352,6 +373,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       await kept.open();
       await settings.open();
       await wishes.open();
+      await homes.open();
       await years.open();
       for (const year of [...yearList]) await openYear(year);
       showDays(null);
@@ -387,6 +409,44 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         const stays = whole ? [{ ...only, ...daysIn(good) }] : trip.stays;
         return { ...trip, ...good, stays };
       });
+    },
+    splitTrip(id, stays) {
+      const whole = state.trips.find((t) => t.id === id);
+      if (!whole) return;
+      let left = whole;
+      const fresh: Trip[] = [];
+      // From the last place on, so that each part is cut off what is left.
+      const places = staysInOrder(whole.stays).filter((stay) => stays.includes(stay.id));
+      for (const { id: stay } of places.reverse()) {
+        const cut = splitTrip(left, stay, () => env.newId());
+        if (cut === null) continue;
+        left = cut[0];
+        fresh.push(cut[1]);
+      }
+      if (fresh.length === 0) return;
+      if (state.trips.length + fresh.length > TRIPS_MOST) {
+        set({ notice: FULL });
+        return;
+      }
+      // The new ones first: if PM stops in between, a part is there twice, and not gone.
+      add(fresh);
+      kept.change(id, () => left);
+      changed();
+    },
+    joinTrips(id, other) {
+      const [one, two] = [id, other].map((t) => state.trips.find((trip) => trip.id === t));
+      if (!one || !two || one === two) return null;
+      const both = joinTrips(one, two);
+      if (typeof both === "string") {
+        set({ notice: both });
+        return null;
+      }
+      const gone = both.id === one.id ? two : one;
+      kept.change(both.id, () => both);
+      kept.change(gone.id, () => null);
+      if (gone.cover !== "" && gone.cover !== both.cover) void keepCover(gone.cover, "");
+      changed();
+      return both.id;
     },
     removeTrip(id) {
       const cover = state.trips.find((t) => t.id === id)?.cover ?? "";
@@ -656,16 +716,19 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         set({ notice: gone ? PAPER_GONE : reasonOf(error) });
       });
     },
+    setHomes: (list) => homes.change(() => list),
     forgetSpots: () =>
       changeDays(
         () => [...days.keys()],
         (seen) => townsOnly(seen),
       ),
-    forgetSeen: () =>
+    forgetSeen() {
+      homes.change(() => null);
       changeDays(
         () => [...days.keys()],
         () => NOWHERE,
-      ),
+      );
+    },
     setHome: (home) => settings.change((have) => ({ rates: have?.rates ?? null, home })),
     setRates: (rates) => settings.change((have) => ({ home: have?.home, rates })),
     dismissNotice: () => set({ notice: null }),

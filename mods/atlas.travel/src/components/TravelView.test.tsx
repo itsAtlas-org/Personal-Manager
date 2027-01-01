@@ -458,6 +458,54 @@ describe("a trip's page", () => {
   });
 });
 
+describe("a trip that is two", () => {
+  const two = trip({
+    ...{ name: "Spring", to: "2026-03-14" },
+    stays: [
+      stay({ to: "2026-03-10" }),
+      stay({ id: "s2", town: "Paris", country: "FR", from: "2026-03-10", to: "2026-03-14" }),
+    ],
+  });
+
+  it("is split on its page, and joined again from there", async () => {
+    await show([two]);
+    open("Spring");
+    press("Split or join");
+    press("Split before Paris");
+    await act(() => store.idle());
+    expect(store.get().trips.map(({ from, to }) => [from, to])).toEqual([
+      ["2026-03-03", "2026-03-10"],
+      ["2026-03-10", "2026-03-14"],
+    ]);
+    press("Split or join");
+    expect(screen.getByText(/^A trip can be split when/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Join with Paris/ }));
+    await act(() => store.idle());
+    expect(store.get().trips).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Spring" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stays two when they can't be one, and that is said", async () => {
+    const budget = { amount: 100, currency: "EUR" };
+    const later = { id: "t2", name: "Easter", from: "2026-04-01", to: "2026-04-04" };
+    await show([
+      { ...two, budget },
+      trip({ id: "t3", name: "Summer", from: "2026-07-01", to: "2026-07-04" }),
+      trip({ ...later, budget: { ...budget, currency: "USD" } }),
+    ]);
+    open("Easter");
+    press("Split or join");
+    // One that is months away is no part of it.
+    expect(screen.getAllByRole("button", { name: /^Join with/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /^Join with Spring/ }));
+    await act(() => store.idle());
+    expect(store.get().trips).toHaveLength(3);
+    expect(store.get().notice).toMatch(/two currencies/);
+    expect(screen.getByRole("heading", { name: "Easter" })).toBeTruthy();
+  });
+});
+
 describe("the passport", () => {
   const japan = trip({
     ...{ id: "t2", from: "2025-10-02", to: "2025-10-09" },

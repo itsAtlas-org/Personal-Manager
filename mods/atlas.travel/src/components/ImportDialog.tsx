@@ -3,7 +3,8 @@
 
 // Bringing in trips. One way is PM's own list of what is in the calendars and the mail. The other is a file: a Google
 // Photos or Timeline export, a flight log, or Travel's own. For those it asks how exact, reads them, and shows what was
-// found, of which the person ticks what is right. Nothing is kept before they say so.
+// found, of which the person ticks what is right. Days in an export become trips only once the person has said where they
+// lived. Nothing is kept before they say so.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, Callout, Collapsible, Dialog } from "../../../../src/kit";
@@ -13,14 +14,20 @@ import type { FlightLog } from "../exports/flightLog";
 import { tripsOfLog } from "../exports/logTrips";
 import { notThere, type Fault } from "../exports/ownFile";
 import { HOLLOW, readExport, type Reading } from "../exports/read";
+import { proposeHomes, farFrom, isPlaced, livedIn, type Home } from "../exports/homes";
+import { nightsOf, TOGETHER_KM } from "../exports/nights";
+import { townSpot } from "../places/towns";
 import { merged, seenFrom, type Seen } from "../exports/seen";
 import { suggest, type Suggestions } from "../exports/suggest";
-import { ExportError } from "../exports/read";
-import { bareTrip, tripName } from "../trips/trip";
+import { ExportError, type Exported } from "../exports/read";
+import { withJoin, withSplit } from "../trips/cut";
+import { tripName } from "../trips/trip";
 import { journeyName } from "../trips/calendar";
 import type { FoundTrip, JourneyDraft, TravelStore, TripInFile } from "../trips/types";
 import { Choice, RunHint } from "./Choice";
-import { countText, dayText, daysText, endText, whenText } from "./words";
+import { FoundTrips } from "./FoundTrips";
+import { bare, HomesStep, type ShownHome } from "./HomesStep";
+import { countText, dayText, endText, whenText } from "./words";
 import { say, sayCommas, sayCount, sayWith } from "../../../../src/kit/lib/words";
 
 const FAILED = say("That file couldn't be read. Choose it again.");
@@ -45,23 +52,36 @@ type Put = (some: readonly One[], on: boolean) => void;
 type Stage =
   | { is: "choosing"; problem: string | null }
   | { is: "reading"; done: number; all: number }
-  | { is: "found"; result: Result };
+  | { is: "homes"; homes: readonly ShownHome[]; read: Read }
+  | { is: "found"; result: Result; read: Read; homes: readonly ShownHome[] | null };
+
+/** What the files hold, before any trip is made of it. */
+interface Read {
+  got: Exported;
+  /** The days in them. */
+  seen: Seen;
+  /** With the days from before, so that homes are known from all of them. */
+  all: Seen;
+}
+
+/** The homes to ask about: the ones they said before, with the ones that are new. */
+function homesOf({ got, all }: Read, said: readonly Home[] | null, country: string | null) {
+  const worked = proposeHomes(nightsOf(all, got.moments, got.nights), all, country);
+  if (said === null) return worked;
+  const isNew = (home: Home): boolean => {
+    const at = townSpot(home);
+    return at !== null && farFrom(said.filter(isPlaced), { ...home, at }) > TOGETHER_KM;
+  };
+  return [...said, ...worked.filter((home) => home.nights > 0 && isNew(home))];
+}
 
 /** So many of the airports it doesn't know are named. */
 const UNKNOWN_SHOWN = 10;
 
 const isEmpty = ({ seen, found, own }: Result): boolean =>
   seen.size === 0 &&
-  found.trips.length + found.flights.length === 0 &&
+  found.trips.length + found.flights.length + found.legs.length === 0 &&
   (own?.fresh.length ?? 0) === 0;
-
-const named = ({ from, to, stays, journeys }: FoundTrip): string =>
-  tripName({
-    ...bareTrip(from, to),
-    id: "",
-    stays: stays.map((s) => ({ id: "", ...s })),
-    journeys: journeys.map((j) => ({ id: "", ...j })),
-  });
 
 export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: () => void }) {
   const [exact, setExact] = useState(false);
@@ -88,29 +108,15 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
     try {
       const got = await readExport(files, reading);
       if (got === null) return;
-      const { trips, seen: kept, home, homeGuessed } = store.get();
+      const { seen: kept, homes, home, homeGuessed } = store.get();
       const seen = seenFrom(got.moments, exact);
-      // With the days from before, so that home is known from all of them.
-      const found = suggest(merged(kept, seen), got.flights, trips, homeGuessed ? null : home);
-      const fresh = found.trips.filter((t) =>
-        [...seen.keys()].some((d) => d >= t.from && d <= t.to),
-      );
-      const logged = got.log && tripsOfLog(got.log.flights, trips);
-      setWithout(new Set());
-      setStage({
-        is: "found",
-        result: {
-          photos: got.photos,
-          seen,
-          found: {
-            trips: [...fresh, ...(logged?.trips ?? [])],
-            flights: [...found.flights, ...(logged?.flights ?? [])],
-          },
-          hollow: got.hollow,
-          log: got.log && { read: got.log, known: logged?.known ?? 0 },
-          own: got.own && { ...notThere(got.own.trips, trips), faults: got.own.faults },
-        },
-      });
+      const read: Read = { got, seen, all: merged(kept, seen) };
+      // Flights alone say nothing about nights.
+      if (seen.size === 0) show(read, null);
+      else {
+        const country = homeGuessed ? null : home;
+        setStage({ is: "homes", read, homes: homesOf(read, homes, country) });
+      }
     } catch (error) {
       if (stopped.current) return;
       setStage({
@@ -120,11 +126,66 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
     }
   };
 
-  const keep = ({ seen, found, own }: Result) => {
+  /** The trips there are with these homes, or with the ones that are known when nobody was asked. */
+  const show = (read: Read, asked: readonly ShownHome[] | null) => {
+    const { got, seen, all } = read;
+    const { trips, homes, home, homeGuessed } = store.get();
+    const lived = asked ?? livedIn(homes, all, homeGuessed ? null : home);
+    const found = suggest(all, got, trips, lived);
+    const fresh = found.trips.filter((t) => [...seen.keys()].some((d) => d >= t.from && d <= t.to));
+    const logged = got.log && tripsOfLog(got.log.flights, trips);
+    // A drive to work and back every day is no journey to write down, so nobody has to untick hundreds.
+    setWithout(new Set(found.legs));
+    setStage({
+      is: "found",
+      read,
+      homes: asked,
+      result: {
+        photos: got.photos,
+        seen,
+        found: {
+          trips: [...fresh, ...(logged?.trips ?? [])].sort((a, b) =>
+            a.from < b.from ? 1 : a.from > b.from ? -1 : 0,
+          ),
+          flights: [...found.flights, ...(logged?.flights ?? [])],
+          legs: found.legs,
+        },
+        hollow: got.hollow,
+        log: got.log && { read: got.log, known: logged?.known ?? 0 },
+        own: got.own && { ...notThere(got.own.trips, trips), faults: got.own.faults },
+      },
+    });
+  };
+
+  /** Other trips in the place of one or two of them. They are wanted if one of those was. */
+  const replace = (
+    old: readonly FoundTrip[],
+    made: readonly FoundTrip[],
+    trips: readonly FoundTrip[],
+  ) => {
+    if (stage.is !== "found") return;
+    const { result } = stage;
+    if (old.every((one) => without.has(one))) setWithout(new Set([...without, ...made]));
+    setStage({ ...stage, result: { ...result, found: { ...result.found, trips } } });
+  };
+  const split = (trip: FoundTrip, places: readonly number[]) => {
+    if (stage.is !== "found") return;
+    const { trips, made } = withSplit(stage.result.found.trips, trip, places);
+    replace([trip], made, trips);
+  };
+  const join = (trip: FoundTrip) => {
+    if (stage.is !== "found") return;
+    const { trips } = stage.result.found;
+    const done = withJoin(trips, trip);
+    if (done) replace([trip, trips[trips.indexOf(trip) + 1]], [done.made], done.trips);
+  };
+
+  const keep = ({ seen, found, own }: Result, homes: readonly ShownHome[] | null) => {
+    if (homes !== null) store.setHomes(bare(homes));
     if (seen.size > 0) store.addSeen(seen);
     store.addFound(
       found.trips.filter((t) => !without.has(t)),
-      found.flights.filter((f) => !without.has(f)),
+      [...found.flights, ...found.legs].filter((f) => !without.has(f)),
     );
     if (own !== null) store.addFromFile(own.fresh.filter((t) => !without.has(t)));
     onClose();
@@ -148,11 +209,23 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
           <Button variant="tertiary" onClick={onClose}>
             {say("Cancel")}
           </Button>
-          {stage.is === "found" ? (
+          {stage.is === "found" && stage.homes !== null && (
+            <Button
+              variant="tertiary"
+              onClick={() => setStage({ is: "homes", read: stage.read, homes: stage.homes ?? [] })}
+            >
+              {say("Change the homes")}
+            </Button>
+          )}
+          {stage.is === "homes" ? (
+            <Button variant="primary" onClick={() => show(stage.read, stage.homes)}>
+              {say("Show the trips")}
+            </Button>
+          ) : stage.is === "found" ? (
             <Button
               variant="primary"
               disabled={isEmpty(stage.result)}
-              onClick={() => keep(stage.result)}
+              onClick={() => keep(stage.result, stage.homes)}
             >
               {say("Keep them")}
             </Button>
@@ -210,7 +283,18 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
                 })}
           </p>
         )}
-        {stage.is === "found" && <Findings result={stage.result} without={without} onTick={tick} />}
+        {stage.is === "homes" && (
+          <HomesStep homes={stage.homes} onChange={(homes) => setStage({ ...stage, homes })} />
+        )}
+        {stage.is === "found" && (
+          <Findings
+            result={stage.result}
+            without={without}
+            onTick={tick}
+            onSplit={split}
+            onJoin={join}
+          />
+        )}
       </div>
     </Dialog>
   );
@@ -319,13 +403,23 @@ function Findings({
   result: { photos, seen, found, log, own, hollow },
   without,
   onTick,
+  onSplit,
+  onJoin,
 }: {
   result: Result;
   without: ReadonlySet<One>;
   onTick: Put;
+  onSplit: (trip: FoundTrip, places: readonly number[]) => void;
+  onJoin: (trip: FoundTrip) => void;
 }) {
+  const nothing = found.trips.length + found.flights.length + found.legs.length === 0;
   const towns = new Set([...seen.values()].flat().map((s) => `${s.country}:${s.town}`));
-  if (log === null && own === null && seen.size === 0 && found.flights.length === 0) {
+  if (
+    log === null &&
+    own === null &&
+    seen.size === 0 &&
+    found.flights.length + found.legs.length === 0
+  ) {
     return (
       <>
         {hollow && <Hollow />}
@@ -363,7 +457,7 @@ function Findings({
       {fromGoogle && (
         <p role="status">
           {photos > 0
-            ? found.trips.length + found.flights.length === 0
+            ? nothing
               ? say(
                   "Found {size} in {size2}, from {photos}. There is no trip in them that isn't in Travel already.",
                   {
@@ -377,7 +471,7 @@ function Findings({
                   size2: countText(towns.size, "town"),
                   photos: countText(photos, "photo"),
                 })
-            : found.trips.length + found.flights.length === 0
+            : nothing
               ? say(
                   "Found {size} in {size2}. There is no trip in them that isn't in Travel already.",
                   { size: countText(seen.size, "day"), size2: countText(towns.size, "town") },
@@ -388,30 +482,45 @@ function Findings({
                 })}
         </p>
       )}
-      <Ticks title={say("Trips")} of={found.trips} without={without} onTick={onTick}>
-        {(trip) => [
-          named(trip),
-          [
-            daysText(trip),
-            trip.journeys.length > 0 ? countText(trip.journeys.length, "flight") : "",
-          ]
-            .filter((part) => part !== "")
-            .join(" · "),
-        ]}
-      </Ticks>
+      <FoundTrips
+        trips={found.trips}
+        isOn={(trip) => !without.has(trip)}
+        {...{ onTick, onSplit, onJoin }}
+      />
       <Ticks title={say("More flights")} of={found.flights} without={without} onTick={onTick}>
-        {(flight) => [
-          journeyName(flight),
-          say("{day} · {from} to {to}", {
-            day: dayText(flight.day),
-            from: endText(flight.from),
-            to: endText(flight.to),
-          }),
-        ]}
+        {(flight) => aboutJourney(flight)}
       </Ticks>
+      {found.legs.length > 0 && (
+        <Collapsible
+          title={say("Long journeys by train, coach, car or ferry ({n})", {
+            n: formatNumber(found.legs.length),
+          })}
+          defaultOpen={false}
+        >
+          <div className="pt-2">
+            <Ticks
+              title={say("In none of the trips")}
+              of={found.legs}
+              without={without}
+              onTick={onTick}
+            >
+              {(leg) => aboutJourney(leg)}
+            </Ticks>
+          </div>
+        </Collapsible>
+      )}
     </>
   );
 }
+
+const aboutJourney = (journey: JourneyDraft): [string, string] => [
+  journeyName(journey),
+  say("{day} · {from} to {to}", {
+    day: dayText(journey.day),
+    from: endText(journey.from),
+    to: endText(journey.to),
+  }),
+];
 
 const Hollow = () => (
   <Callout tone="warning" size="md">

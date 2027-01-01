@@ -10,13 +10,13 @@ import { fitted, type Spot } from "../map/flat";
 import { outlineOf } from "../map/outlines";
 import { drawMap, type Drawing } from "../map/paint";
 import { isFar, type Region } from "../places/regions";
-import { route } from "../trips/mapped";
+import { looseEnds, route } from "../trips/mapped";
 import type { Trip } from "../trips/types";
 import { cornersOf, flats, useMapLook, useShown, useSize } from "./canvas";
 
 const NOTHING: Drawing = {
   ...{ seen: new Set<string>(), strength: 0.45, home: null, chosen: null },
-  ...{ ways: [], hot: [], dots: [], names: false },
+  ...{ ways: [], ends: [], hot: [], dots: [], names: false },
 };
 
 function StillMap({
@@ -71,6 +71,7 @@ export function TripMap({
     return {
       drawing: {
         ...{ ...NOTHING, seen: new Set(countries), ways, names },
+        ends: looseEnds(ways, towns),
         dots: towns.map(({ at, town }) => ({ at, name: town })),
       },
       // The places themselves. Where Travel knows none of them, the countries.

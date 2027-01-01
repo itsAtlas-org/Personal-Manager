@@ -175,6 +175,7 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
     // manifest can list; PM keeps and backs up a key it isn't told about.
     // A trip's own picture has one too, `private-cover-` and the picture's id.
     { key: "private-seen", class: "content" },
+    { key: "private-homes", class: "content" },
   ]);
   expect(given("storage.get", "key")).toEqual([...keys.map((k) => k.key), "trips-2"].sort());
   expect(given("storage.set", "key")).toEqual(["settings", "trips", "wishes"]);

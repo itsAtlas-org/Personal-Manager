@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { Seen } from "../exports/seen";
 import { at, flight, stay, trip } from "../testing";
-import { mapped, placeSpot, route, tripsTo, wishesOn } from "./mapped";
+import { looseEnds, mapped, placeSpot, route, tripsTo, wishesOn } from "./mapped";
 
 const TODAY = "2026-12-20";
 const seen: Seen = new Map([
@@ -42,11 +42,59 @@ describe("the map's marks", () => {
   });
 });
 
-it("draws a trip's way in the order of its journeys, also before it begins", () => {
-  const { towns, ways, countries } = route(past);
-  expect(towns.map(({ town }) => town)).toEqual(["Lisbon"]);
-  expect(ways).toHaveLength(2);
-  expect(countries).toEqual(["PT"]);
+describe("a trip's own map", () => {
+  const place = (town: string, country: string) => ({ airport: null, town, country });
+  const spot = (town: string, country: string) => placeSpot({ town, country });
+
+  it("has one line there and back, which ends on the town's dot, also before it begins", () => {
+    const { towns, ways, countries } = route(past);
+    expect(towns.map(({ town }) => town)).toEqual(["Lisbon"]);
+    expect(ways).toEqual([
+      { from: spot("London", "GB"), to: towns[0].at, times: 1, guessed: false },
+    ]);
+    expect(countries).toEqual(["PT"]);
+    expect(looseEnds(ways, towns)).toEqual([spot("London", "GB")]);
+  });
+
+  it("follows several days by plane, train and ferry, and dots the way nobody wrote down", () => {
+    const long = trip({
+      ...{ from: "2026-06-01", to: "2026-06-12" },
+      stays: [
+        stay({ id: "s1", town: "Athens", country: "GR", from: "2026-06-01", to: "2026-06-04" }),
+        stay({ id: "s2", town: "Náxos", country: "GR", from: "2026-06-04", to: "2026-06-08" }),
+        stay({ id: "s3", town: "Irákleion", country: "GR", from: "2026-06-08", to: "2026-06-12" }),
+      ],
+      journeys: [
+        flight({ id: "j1", day: "2026-06-01", from: at("LHR"), to: at("ATH") }),
+        // The port is some way out of the town.
+        flight({
+          ...{ id: "j2", by: "ferry", day: "2026-06-04" },
+          ...{ from: place("Piraeus", "GR"), to: place("Náxos", "GR") },
+        }),
+        flight({ id: "j3", day: "2026-06-12", from: at("HER"), to: at("LHR") }),
+      ],
+    });
+    const { ways, towns } = route(long);
+    const [athens, naxos, crete] = towns.map(({ at }) => at);
+    const london = spot("London", "GB");
+    expect(ways.map(({ from, to, guessed }) => [from, to, guessed])).toEqual([
+      [london, athens, false],
+      [athens, naxos, false],
+      [naxos, crete, true],
+      [crete, london, false],
+    ]);
+  });
+
+  it("takes the changes of one day in the order they fit together", () => {
+    const change = (id: string, from: string, to: string) =>
+      flight({ id, day: "2026-03-03", from: at(from), to: at(to) });
+    const { ways } = route(
+      trip({
+        journeys: [change("a", "LHR", "CDG"), change("b", "LIS", "OPO"), change("c", "CDG", "LIS")],
+      }),
+    );
+    expect(ways.map(({ guessed }) => guessed)).toEqual([false, false, false]);
+  });
 });
 
 it("finds the trips to a country or a town, the newest first", () => {

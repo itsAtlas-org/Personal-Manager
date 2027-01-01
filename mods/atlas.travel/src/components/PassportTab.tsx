@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { Button, cn, Select } from "../../../../src/kit";
 import { formatNumber, monthAndYear } from "../../../../src/kit/lib/format";
 import { say, sayCount, sayList } from "../../../../src/kit/lib/words";
+import type { Home } from "../exports/homes";
 import type { Seen } from "../exports/seen";
 import { byContinent, continentName, PLACED, type Continent } from "../places/continents";
 import { counts, regionsOf } from "../places/regions";
@@ -32,6 +33,7 @@ export function PassportTab({
   trips,
   seen,
   wishes,
+  homes,
   home,
   today,
   store,
@@ -40,13 +42,17 @@ export function PassportTab({
   trips: readonly Trip[];
   seen: Seen;
   wishes: readonly Wish[];
+  homes: readonly Home[] | null;
   home: string | null;
   today: Day;
   store: TravelStore;
   /** Show a country or a town on the map. */
   onShow: (chosen: Chosen) => void;
 }) {
-  const found = useMemo(() => been(trips, seen, null, home, today), [trips, seen, home, today]);
+  const found = useMemo(
+    () => been(trips, seen, null, home, today, homes),
+    [trips, seen, home, today, homes],
+  );
   const all = useMemo(() => stamps(trips, seen, home, today), [trips, seen, home, today]);
   const goals = useMemo(() => challenges(found, home), [found, home]);
   return (

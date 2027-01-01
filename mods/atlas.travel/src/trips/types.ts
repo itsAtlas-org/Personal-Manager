@@ -3,6 +3,7 @@
 
 // What the page works with.
 
+import type { Home } from "../exports/homes";
 import type { Seen } from "../exports/seen";
 import type { Picked } from "../tickets/picked";
 
@@ -179,6 +180,8 @@ export interface TravelState {
   rates: Rates | null;
   /** Where they were day by day, from what they brought in. */
   seen: Seen;
+  /** Where they lived and when, as they said it when they brought something in, or null before. */
+  homes: readonly Home[] | null;
   wishes: readonly Wish[];
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
   locked: boolean;
@@ -197,6 +200,10 @@ export interface TravelStore {
   /** A new trip, with the place it goes to and the journeys that were given with it. */
   addTrip(draft: TripDraft, place: Place, journeys: readonly JourneyDraft[]): void;
   changeTrip(id: string, draft: TripDraft): void;
+  /** Begin a trip of its own at each of these places. */
+  splitTrip(id: string, stays: readonly string[]): void;
+  /** Make one of two, and say which trip that is now. Null when they can't be one: the notice says why. */
+  joinTrips(id: string, other: string): string | null;
   removeTrip(id: string): void;
   /** A new journey, for one trip, or (null) for the trip it belongs to by its day and its places. */
   addJourney(trip: string | null, draft: JourneyDraft): void;
@@ -242,9 +249,10 @@ export interface TravelStore {
   removePaper(trip: string, key: string): void;
   /** Show one in PM's own reader. */
   openPaper(key: string): void;
+  setHomes(homes: readonly Home[]): void;
   /** Keep the towns of the days, and no exact spot any more. */
   forgetSpots(): void;
-  /** Delete all the days. The trips stay. */
+  /** Delete all the days, and where they said they lived. The trips stay. */
   forgetSeen(): void;
   setHome(country: string | null): void;
   setRates(rates: Rates | null): void;

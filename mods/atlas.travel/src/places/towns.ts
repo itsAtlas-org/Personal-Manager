@@ -136,3 +136,18 @@ export function townAt(at: Position): KnownTown | null {
   }
   return inside ?? nearest;
 }
+
+/** The largest town whose middle is this near to a spot. */
+export function largestBy(at: Position, km: number): KnownTown | null {
+  const all = known();
+  const [x, y] = [Math.floor(at[0] / SQUARE), Math.floor(at[1] / SQUARE)];
+  let largest: KnownTown | null = null;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (const town of all.get(square(x + dx, y + dy)) ?? []) {
+        if (town.reach > (largest?.reach ?? 0) && distance(at, town.at) <= km) largest = town;
+      }
+    }
+  }
+  return largest;
+}

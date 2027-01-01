@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the map in Travel shows of a year, or of all of them: where the person was, how often, and the ways they flew.
+// What the map in Travel shows of a year, or of all of them: where the person was, how often, and the ways they went.
 
 import type { Seen } from "../exports/seen";
-import { spotAt } from "../exports/suggest";
+import { spotAt, TOGETHER_KM } from "../exports/nights";
 import { airport, airportsNamed, fold, townsOfAirports } from "../places/airports";
 import { townSpot } from "../places/towns";
-import type { Position } from "../places/world";
+import { distance, type Position } from "../places/world";
 import { isIn } from "./been";
 import { earlier } from "./days";
-import { dayOf, inOrder, visits } from "./trip";
-import type { Day, Place, Trip, Wish } from "./types";
+import { parts, visits } from "./trip";
+import type { Day, End, JourneyDraft, Place, Trip, Wish } from "./types";
 
 /** The airports of a town by its own name, and then by the other names it goes by. */
 const airportsFor = (words: string) => [
@@ -34,6 +34,8 @@ export interface Way {
   from: Position;
   to: Position;
   times: number;
+  /** Nobody said how they got there, only that they were in the one place and then in the other. */
+  guessed: boolean;
 }
 /** Where somebody was, for the hotspots: as exactly as they chose to keep it. */
 export interface Hot {
@@ -48,6 +50,99 @@ export interface Mapped {
 }
 
 const keyOf = ({ country, town }: Place): string => `${country}:${town}`;
+
+/** An airport this near to a place of the trip is the one for it. */
+const AIRPORT_KM = 100;
+
+/** Where a journey of the trip begins or ends on the map: at the dot of the place it is for, and not at an airport
+ *  or a station some way out of it. */
+function endsOn(trip: Trip): (end: End, by: JourneyDraft["by"]) => Position | null {
+  const places = visits(trip).flatMap((visit) => {
+    const at = placeSpot(visit);
+    return at === null ? [] : [{ key: keyOf(visit), at }];
+  });
+  return (end, by) => {
+    const same = places.find(({ key }) => key === keyOf(end));
+    if (same) return same.at;
+    const own = airport(end.airport)?.at ?? placeSpot(end);
+    if (own === null) return null;
+    let [best, least]: [Position | null, number] = [
+      null,
+      by === "flight" ? AIRPORT_KM : TOGETHER_KM,
+    ];
+    for (const { at } of places) {
+      const far = distance(own, at);
+      if (far <= least) [best, least] = [at, far];
+    }
+    return best ?? placeSpot(end) ?? own;
+  };
+}
+
+const isSpot = (a: Position, b: Position): boolean => a[0] === b[0] && a[1] === b[1];
+
+/** All the ways of a trip, one after the other, with the ones in between that nobody wrote down. None is made up
+ *  from home or back: that they came from there by themselves isn't said anywhere. */
+function waysOf(trip: Trip): { day: Day | ""; from: Position; to: Position; guessed: boolean }[] {
+  const ends = endsOn(trip);
+  const ways: ReturnType<typeof waysOf> = [];
+  let here: { at: Position; day: Day | "" } | null = null;
+  const go = (day: Day | "", from: Position, to: Position, guessed: boolean) => {
+    if (!isSpot(from, to)) ways.push({ day, from, to, guessed });
+  };
+  const left = parts(trip);
+  while (left.length > 0) {
+    // Of several on one day without a time, the one that sets out from here is next.
+    const [first] = left;
+    const at = here?.at;
+    const next = left.findIndex((part) => {
+      if (part.kind !== "journey" || part.day !== first.day) return false;
+      const from = ends(part.journey.from, part.journey.by);
+      return at !== undefined && from !== null && isSpot(from, at);
+    });
+    const [part] = left.splice(first.kind === "journey" && next > 0 ? next : 0, 1);
+    const { day } = part;
+    const reach = (to: Position | null) => {
+      if (here !== null && to !== null && here.day !== "" && day !== "") go(day, here.at, to, true);
+    };
+    if (part.kind === "stay") {
+      const to = placeSpot(part.stay);
+      reach(to);
+      here = to && { at: to, day };
+      continue;
+    }
+    const { from, to, by } = part.journey;
+    const [a, b] = [ends(from, by), ends(to, by)];
+    reach(a);
+    if (a !== null && b !== null) go(day, a, b, false);
+    here = b && { at: b, day };
+  }
+  return ways;
+}
+
+/** The same way there and back, or on several trips, is one line. */
+function gatherWays(all: readonly ReturnType<typeof waysOf>[number][]): Way[] {
+  const ways = new Map<string, Way>();
+  for (const { from, to, guessed } of all) {
+    const key = [from.join(","), to.join(",")].sort().join(" ");
+    const have = ways.get(key);
+    if (have) {
+      have.times += 1;
+      have.guessed &&= guessed;
+    } else ways.set(key, { from, to, guessed, times: 1 });
+  }
+  return [...ways.values()];
+}
+
+/** Where lines end without one of these dots, so that none of them ends in nothing. */
+export function looseEnds(
+  ways: readonly { from: Position; to: Position }[],
+  dots: readonly { at: Position }[],
+): Position[] {
+  const have = new Set(dots.map(({ at }) => at.join(",")));
+  return ways
+    .flatMap(({ from, to }) => [from, to])
+    .filter((at) => !have.has(at.join(",")) && have.add(at.join(",")));
+}
 
 export function mapped(
   trips: readonly Trip[],
@@ -82,7 +177,7 @@ export function mapped(
       visited(spot, townSpot(spot) ?? at, 1);
     }
   }
-  const ways = new Map<string, Way>();
+  const ways: ReturnType<typeof waysOf> = [];
   for (const trip of trips) {
     if (!isIn(trip, year, today)) continue;
     for (const visit of visits(trip)) {
@@ -92,21 +187,15 @@ export function mapped(
       visited(visit, at, 1);
       if (!known.has(keyOf(visit))) warm(at, 1);
     }
-    for (const journey of trip.journeys) {
-      const day = dayOf(trip, journey);
-      if (journey.by !== "flight" || day < first || day > last) continue;
-      const [from, to] = [airport(journey.from.airport), airport(journey.to.airport)];
-      if (from === null || to === null || from === to) continue;
-      const key = [from.code, to.code].sort().join("-");
-      const have = ways.get(key);
-      if (have) have.times += 1;
-      else ways.set(key, { from: from.at, to: to.at, times: 1 });
+    for (const way of waysOf(trip)) {
+      const day = way.day === "" ? trip.from : way.day;
+      if (day >= first && day <= last) ways.push(way);
     }
   }
   const most = (a: { times: number }, b: { times: number }) => b.times - a.times;
   return {
     towns: [...towns.values()].sort(most),
-    ways: [...ways.values()],
+    ways: gatherWays(ways),
     hot: [...hot.values()].sort(most),
   };
 }
@@ -121,10 +210,8 @@ export function route(trip: Trip): { towns: Town[]; ways: Way[]; countries: stri
     if (at === null || towns.some((one) => keyOf(one) === keyOf(visit))) continue;
     towns.push({ town: visit.town, country: visit.country, at, times: 1 });
   }
-  const ways = inOrder(trip.journeys).flatMap(({ from, to }): Way[] => {
-    const ends = [from, to].map((end) => airport(end.airport)?.at ?? placeSpot(end));
-    return ends[0] && ends[1] ? [{ from: ends[0], to: ends[1], times: 1 }] : [];
-  });
+  // Each once is enough here: how often they went there and back says the page.
+  const ways = gatherWays(waysOf(trip)).map((way) => ({ ...way, times: 1 }));
   return { towns, ways, countries: [...countries] };
 }
 
