@@ -355,16 +355,27 @@ fn each_once(blocks: &mut [Value], original: &[Value]) {
 pub(crate) fn edit_here(was: There<'_>, now: There<'_>, text: &str) -> String {
     let (old, _) = said_here(was, &flat(was.blocks));
     let (new, _) = said_here(now, &flat(now.blocks));
-    if same(&old, &new) {
+    within(&old, &new, text)
+}
+
+/// The same when all three are texts of PM's.
+pub(crate) fn edit_within(was: &str, now: &str, text: &str) -> String {
+    let blocks =
+        |text: &str| -> Vec<Value> { read(text).into_iter().map(|one| one.block).collect() };
+    within(&blocks(was), &blocks(now), text)
+}
+
+fn within(old: &[Value], new: &[Value], text: &str) -> String {
+    if same(old, new) {
         return text.to_string();
     }
     let placed = read(text);
     let onto: Vec<Value> = placed.iter().map(|one| one.block.clone()).collect();
-    let home: Vec<Option<usize>> = aligned(&old, &onto)
+    let home: Vec<Option<usize>> = aligned(old, &onto)
         .into_iter()
         .map(|at| at.map(|(at, _)| at))
         .collect();
-    let carried = carry(&old, &new, &onto, &home, &|_| false);
+    let carried = carry(old, new, &onto, &home, &|_| false);
     let mut pieces = Vec::new();
     let mut shall = Vec::new();
     for one in carried {

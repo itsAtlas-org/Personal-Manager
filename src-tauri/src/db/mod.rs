@@ -1832,7 +1832,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN entity_id; \
              ALTER TABLE projects  DROP COLUMN entity_id; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; DROP TABLE document_links; \
              PRAGMA user_version = 9;",
         )
         .unwrap();
@@ -2119,7 +2119,7 @@ mod tests {
              ALTER TABLE entities DROP COLUMN confidence; \
              ALTER TABLE entities DROP COLUMN user_confirmed; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; DROP TABLE document_links; \
              PRAGMA user_version = 10;",
         )
         .unwrap();

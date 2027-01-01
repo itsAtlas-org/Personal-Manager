@@ -48,6 +48,7 @@
       "../sidecar/pm_sidecar.py": "sidecar/pm_sidecar.py",
       "../sidecar/pm_edit.py": "sidecar/pm_edit.py",
       "../sidecar/pm_edit_google.py": "sidecar/pm_edit_google.py",
+      "../sidecar/pm_edit_holds.py": "sidecar/pm_edit_holds.py",
       "../sidecar/pm_edit_word.py": "sidecar/pm_edit_word.py",
       "../sidecar/pm_speakers.py": "sidecar/pm_speakers.py",
       "../sidecar/pm_view.py": "sidecar/pm_view.py",

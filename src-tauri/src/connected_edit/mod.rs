@@ -186,29 +186,8 @@ pub(crate) fn look(conn: &Connection, id: i64) -> Result<Option<(EditPolicy, Opt
         return no("The file isn't there any more, so there's nothing to edit.");
     };
     let place = location.external_ref.unwrap_or_default();
-    let target = if location.source_id.starts_with("local:") {
-        Target {
-            home: Home::Computer,
-            at: place.clone(),
-            token_key: None,
-        }
-    } else {
-        let Some((_, item)) = location.source_id.rsplit_once(':') else {
-            return no(NOT_TEXT);
-        };
-        let (home, token_key) =
-            if let Some(key) = crate::drive::token_key_for_source(conn, &location.source_id)? {
-                (Home::GoogleDrive, key)
-            } else if let Some(email) = crate::onedrive::account_of(&location.source_id) {
-                (Home::OneDrive, crate::onedrive::account_token_key(&email))
-            } else {
-                return no(NOT_TEXT);
-            };
-        Target {
-            home,
-            at: item.to_string(),
-            token_key: Some(token_key),
-        }
+    let Some(target) = target_of(conn, &location.source_id, &place)? else {
+        return no(NOT_TEXT);
     };
     let kind = match kind_by_row(target.home, &title, &place) {
         Ok(kind) => kind,
@@ -231,6 +210,38 @@ pub(crate) fn look(conn: &Connection, id: i64) -> Result<Option<(EditPolicy, Opt
         }),
     };
     Ok(Some((policy, Some(target))))
+}
+
+/// The file a source id names, with the sign-in that reaches it. `place` is where one on this computer is.
+/// `None` when PM has no account that reads it.
+pub(crate) fn target_of(
+    conn: &Connection,
+    source_id: &str,
+    place: &str,
+) -> Result<Option<Target>> {
+    if source_id.starts_with("local:") {
+        return Ok(Some(Target {
+            home: Home::Computer,
+            at: place.to_string(),
+            token_key: None,
+        }));
+    }
+    let Some((_, item)) = source_id.rsplit_once(':') else {
+        return Ok(None);
+    };
+    let (home, token_key) = if let Some(key) = crate::drive::token_key_for_source(conn, source_id)?
+    {
+        (Home::GoogleDrive, key)
+    } else if let Some(email) = crate::onedrive::account_of(source_id) {
+        (Home::OneDrive, crate::onedrive::account_token_key(&email))
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(Target {
+        home,
+        at: item.to_string(),
+        token_key: Some(token_key),
+    }))
 }
 
 const NOT_TEXT: &str =
@@ -367,6 +378,9 @@ pub enum Raw {
     File(Vec<u8>),
     /// A Google Doc, as Google's own API describes it.
     Doc(Value),
+    /// Either, by its page alone: `{blocks, notes}`. Nothing can be written into that; what it was is in
+    /// what was read from it ([`linked`]).
+    Page(Value),
 }
 
 /// What the editor asks to have saved.
@@ -398,7 +412,7 @@ pub(crate) struct Saved {
 
 /// The document engine, as a save uses it.
 pub(crate) trait Engine: Sync {
-    /// `method` is one of `edit_open`, `edit_save`, `edit_check`. A Word file goes beside `params`.
+    /// `method` is one of `edit_open`, `edit_save`, `edit_check`, `edit_holds`. A Word file goes beside `params`.
     fn ask(
         &self,
         method: &'static str,
@@ -539,6 +553,17 @@ pub(crate) async fn opened(
             engine
                 .ask("edit_open", json!({ "google": doc }), None)
                 .await?
+        }
+        (_, Raw::Page(page)) => {
+            return Ok(Ok(Opened {
+                kind,
+                mark: String::new(),
+                body: None,
+                page: Some(page.clone()),
+                edited: None,
+                raw,
+                changed_at,
+            }))
         }
         _ => return Ok(Err(no(Because::NotEditable, NOT_THIS_KIND))),
     };
