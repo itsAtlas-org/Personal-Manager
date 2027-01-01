@@ -2798,6 +2798,7 @@ pub fn run() {
             settings::set_retrieval_confidence_threshold,
             settings::ai_provider_status,
             settings::set_onboarding_done,
+            settings::set_setup_left,
             commands::retrieval_explain,
             commands::retrieval_diagnose,
             settings::language_options,

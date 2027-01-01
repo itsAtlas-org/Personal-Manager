@@ -5476,6 +5476,23 @@ export interface AiProviderStatus {
   /** Whether BACKGROUND has one. Background work gates on this. */
   background_local_configured: boolean;
   onboarding_done: boolean;
+  /** A first set-up that was left on the way: PM goes on with it. */
+  setup_left?: SetupLeft | null;
+}
+
+/** Where a first set-up was left, with the answers nothing else holds yet (settings.rs `SetupLeft`). */
+export interface SetupLeft {
+  level: string;
+  step: string;
+  places: { cloud: boolean; local: boolean; later: boolean };
+  /** What the models' lists were last set up for. */
+  placed: string;
+  /** Setup switched Local AI on itself. */
+  local_ai_here: boolean;
+  /** Folders chosen and not added yet. */
+  folders: string[];
+  /** How files are kept is written, so the search language isn't asked again. */
+  vault_written: boolean;
 }
 
 /** The machine's power source as last read, before PM settles on it (power.rs PowerSource). */

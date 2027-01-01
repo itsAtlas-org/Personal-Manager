@@ -343,6 +343,7 @@ import type {
   RestoreSummary,
   SwitchOutcome,
   Settings,
+  SetupLeft,
   SharedDrive,
   SwmRoot,
   SidecarStatus,
@@ -523,6 +524,9 @@ export const aiProviderStatus = () => invoke<AiProviderStatus>("ai_provider_stat
 
 /** Mark first-run onboarding complete (finished the wizard, with or without a model). */
 export const setOnboardingDone = () => invoke<void>("set_onboarding_done");
+
+/** Keep where a first set-up is, or forget it at its end (null). */
+export const setSetupLeft = (left: SetupLeft | null) => invoke<void>("set_setup_left", { left });
 
 export const setOpenRouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });
 

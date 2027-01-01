@@ -10,10 +10,13 @@ import type { AiProviderStatus } from "./types";
  * key-only gate — no migration, no backfill, and a keyed user who later deletes the key falls back
  * to the wizard exactly as before.
  *
+ * A first set-up that was begun and left (`setup_left`) goes on first, whatever it has set up already.
+ *
  * `has_cloud_key` and `local_configured` are CHAT's, deliberately: onboarding asks "can PM answer a
  * chat?". Background work asks [`backgroundAiReady`] instead.
  */
 export function aiReady(s: AiProviderStatus): boolean {
+  if (s.setup_left) return false;
   return s.onboarding_done || s.has_cloud_key || s.local_configured;
 }
 

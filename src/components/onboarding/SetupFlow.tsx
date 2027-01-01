@@ -28,6 +28,7 @@ import {
   localLlmStatus,
   setOnboardingDone,
   setOpenRouterKey,
+  setSetupLeft,
   setVaultEmbedder,
   syncLocalFolder,
   vaultStatus,
@@ -48,6 +49,7 @@ import type {
   ICloudDrive,
   LocalFolder,
   ProjectOverview,
+  SetupLeft,
 } from "../../lib/types";
 import { useMcpOffered } from "../../lib/mcpOffered";
 import { SettingsPendingProvider, useSettingsPending } from "../../lib/settingsPending";
@@ -74,6 +76,8 @@ import { suggestedSearch } from "./suggestedSearch";
 import { useChoices } from "./useChoices";
 import {
   chaptersOf,
+  goOnAt,
+  LEVELS,
   LEVEL_NAMES,
   readPlace,
   screenOf,
@@ -97,6 +101,8 @@ export interface SetupFlowProps {
   /** Run from Settings, over a vault in use. It then changes only what the person changes on its way
    *  through: it never touches the vault, its language, its encryption or anything saved. */
   again?: boolean;
+  /** On a first run, what PM holds already, and where setup was left if it was. */
+  from?: AiProviderStatus | null;
 }
 
 const MODE_NAMES = {
@@ -114,7 +120,18 @@ export function SetupFlow(props: SetupFlowProps) {
   );
 }
 
-function Flow({ onDone, again = false }: SetupFlowProps) {
+function Flow({ onDone, again = false, from = null }: SetupFlowProps) {
+  // A first run that was left goes on where it was, with the answers that were kept.
+  const [kept] = useState(() => (again ? null : (from?.setup_left ?? null)));
+  const [localKept] = useState(
+    () => !!kept && !!from && (from.local_configured || from.background_local_configured),
+  );
+  const [start] = useState(() => {
+    if (!kept || !from) return "much";
+    const { cloud, local, later } = kept.places;
+    const key = from.has_cloud_key || from.background_has_cloud_key;
+    return goOnAt(kept, later || (cloud && key) || (local && localKept));
+  });
   const [projects, setProjects] = useState<ProjectOverview[]>([]);
   const found = foundProjects(projects).length;
   const pendingEdits = useSettingsPending();
@@ -125,10 +142,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const voice = [useVoiceInputOn(), useMeetingsOn()].includes(true);
   const features = useMemo(() => ({ localAi: localShown, apps, voice }), [localShown, apps, voice]);
 
-  const [level, setLevel] = useState<Level>("quick");
+  const [level, setLevel] = useState<Level>(() => LEVELS.find((l) => l === kept?.level) ?? "quick");
   // Screens this level leaves out that a link led to.
-  const [also, setAlso] = useState<readonly string[]>([]);
-  const [places, setPlaces] = useState<Places>(NOWHERE);
+  const [also, setAlso] = useState<readonly string[]>(kept ? [start] : []);
+  const [places, setPlaces] = useState<Places>(kept?.places ?? NOWHERE);
   // Whether the person has pressed a card: until then `again` ticks what matches today.
   const chose = useRef(false);
   const [status, setStatus] = useState<AiProviderStatus | null>(null);
@@ -159,27 +176,29 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     });
   const chapters = planFor(level);
   const steps = chapters.flatMap((c) => c.steps);
-  const [step, setStep] = useState("much");
+  const [step, setStep] = useState(start);
   const at = steps.indexOf(step);
   const screen = screenOf(step);
   const [reached, setReached] = useState<ReadonlySet<string>>(new Set());
-  // Where the last run was left. A first run has none: what it was leaves nothing to go on from.
+  // Where the last run from Settings was left.
   const [left] = useState(() => (again ? readPlace() : null));
   // Written on the way, on a first run with Settings' screens in it.
-  const [vaultWritten, setVaultWritten] = useState(false);
+  const [vaultWritten, setVaultWritten] = useState(kept?.vault_written ?? false);
   const { system, accent, mode, modePref } = useTheme();
   const choices = useChoices(step === "done");
 
   const [key, setKey] = useState("");
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
-  const [localReady, setLocalReady] = useState(false);
+  const [localReady, setLocalReady] = useState(localKept);
   // The model each job would use on OpenRouter, for the backup that the keys offer.
   const [models, setModels] = useState<{ chat?: string; background?: string }>({});
   // Run again: the button that puts the ticked places to work has just done it.
   const [used, setUsed] = useState(false);
   // Setup switched it on itself, so finishing with another choice switches it back off. A switch that
   // was already on (an existing local user back in setup) is theirs, and left.
-  const switchedOnHere = useRef(false);
+  const switchedOnHere = useRef(kept?.local_ai_here ?? false);
+  // What `place` was last given on this run. Later pages change the lists, so it isn't done twice.
+  const placed = useRef(kept?.placed ?? "");
   const dp = useDirectProviders(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -192,7 +211,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [langOpts, setLangOpts] = useState<LanguageOptions | null>(null);
   const [embedderId, setEmbedderId] = useState("");
   // Folders chosen but not yet added, and what PM holds already.
-  const [pending, setPending] = useState<string[]>([]);
+  const [pending, setPending] = useState<string[]>(kept?.folders ?? []);
   const [folders, setFolders] = useState<LocalFolder[]>([]);
   const [icloud, setICloud] = useState<ICloudDrive | null>(null);
   const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
@@ -214,7 +233,8 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       try {
         const lo = await languageOptions();
         setLangOpts(lo);
-        setEmbedderId(suggestedSearch(lo, appLanguage()));
+        // Once the vault is written PM may have read files with its language, so that one stays.
+        setEmbedderId(kept?.vault_written ? lo.selected : suggestedSearch(lo, appLanguage()));
       } catch {
         /* the question simply isn't shown */
       }
@@ -246,7 +266,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
         /* setup goes without them */
       }
     })();
-  }, []);
+  }, [kept]);
 
   // What is connected and what answers, read again on the steps that show them (and once a page that
   // links something closes).
@@ -295,11 +315,28 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     setReached((r) => new Set([...r, next]));
     setStep(next);
   }
-  // Kept from here on, so that closing the window half-way through all of it costs nothing.
+  // Kept from the first answer on, so that closing the window half-way through costs nothing.
   const written = again || vaultWritten;
   useEffect(() => {
-    if (written && step !== "much") writePlace({ level, step });
-  }, [written, level, step]);
+    if (again && step !== "much") writePlace({ level, step });
+  }, [again, level, step]);
+  // One after the other, and none after the last page has forgotten it.
+  const keeping = useRef<Promise<void>>(Promise.resolve());
+  const finished = useRef(false);
+  useEffect(() => {
+    if (again || finished.current || step === "much") return;
+    const left: SetupLeft = {
+      level,
+      step,
+      places,
+      placed: placed.current,
+      local_ai_here: switchedOnHere.current,
+      folders: pending,
+      vault_written: vaultWritten,
+    };
+    // A failure costs the place, not the setup.
+    keeping.current = keeping.current.then(() => setSetupLeft(left)).catch(() => {});
+  }, [again, level, step, places, pending, vaultWritten]);
 
   /** Leave this step, writing first what has to be: what is still being typed on a screen of Settings, and
    *  on a first run with such screens the thinking and the vault. A write that fails stays, and says so. */
@@ -433,8 +470,6 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     await placeThisComputer("chat", !local ? "cloud" : cloud ? "cloud-then-local" : "local");
     await placeThisComputer("background", !local ? "cloud" : cloud ? "local-then-cloud" : "local");
   }
-  // What `place` was last given on this run. Later pages change the lists, so it isn't done twice.
-  const placed = useRef("");
   const putToUse = () =>
     pressed(async () => {
       if (places.cloud && key.trim()) {
@@ -515,9 +550,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     try {
       await writeThinking();
       await writeVault();
-      writePlace(null);
+      finished.current = true;
+      await keeping.current;
+      await setSetupLeft(null);
       onDone();
     } catch (e) {
+      finished.current = false;
       setError(String(e));
     } finally {
       setSaving(false);
@@ -759,7 +797,9 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
             chapters={chapters}
             step={at >= 0 ? step : null}
             reached={(s) =>
-              (written || reached.has(s)) && !saving && (ready || steps.indexOf(s) < at)
+              (written || reached.has(s) || (kept !== null && steps.indexOf(s) < at)) &&
+              !saving &&
+              (ready || steps.indexOf(s) < at)
             }
             onGo={move}
           />

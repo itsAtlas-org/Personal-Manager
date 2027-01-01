@@ -8,7 +8,7 @@
 //! name is its bare `fn` identifier, unchanged by this move — the frontend contract is untouched.
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 use crate::error::{Error, Result};
@@ -60,6 +60,35 @@ const APP_LOCK_ENABLED_KEY: &str = "app_lock_enabled";
 /// AI later" link) and read by the keyless-onboarding gate (#295). Absent → `false`; no migration
 /// (settings is key/value). Existing keyed users never set it — they pass the gate on the cloud key.
 pub(crate) const ONBOARDING_DONE_KEY: &str = "onboarding_done";
+
+/// A first set-up that was begun and not finished, as [`SetupLeft`] in JSON. Absent before the first
+/// question is answered, and once setup is finished.
+const SETUP_LEFT_KEY: &str = "setup_left";
+
+/// Where a first set-up was left, with the answers it has not written anywhere else. The page reads it to go
+/// on there (`SetupFlow.tsx`); what is typed as a secret is never in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetupLeft {
+    pub level: String,
+    pub step: String,
+    /// Where PM's AI may run, as ticked.
+    pub places: SetupPlaces,
+    /// What the models' lists were last set up for, so that they are not put in order a second time.
+    pub placed: String,
+    /// Whether setup switched Local AI on by itself.
+    pub local_ai_here: bool,
+    /// Folders chosen and not added yet.
+    pub folders: Vec<String>,
+    /// How files are kept is written, and PM may read: the search language can't be asked again.
+    pub vault_written: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetupPlaces {
+    pub cloud: bool,
+    pub local: bool,
+    pub later: bool,
+}
 
 // The duplicate check used to be gated by a `duplicate_check_enabled` setting, read here. It is
 // gone (#711): the check lives in the Documents toolbar beside Rebuild, where it is one faint button
@@ -410,6 +439,8 @@ pub struct AiProviderStatus {
     /// Whether BACKGROUND has one: either role can have a local model without the other.
     pub background_local_configured: bool,
     pub onboarding_done: bool,
+    /// A first set-up that was left on the way. The first-run gate stays closed while there is one.
+    pub setup_left: Option<SetupLeft>,
 }
 
 #[tauri::command]
@@ -428,31 +459,67 @@ pub fn ai_provider_status(
     let background_local_configured =
         crate::llm_gateway::local_configured(&conn, Role::Background)?;
     let onboarding_done = db::get_bool(&conn, ONBOARDING_DONE_KEY, false)?;
+    let setup_left = setup_left(&conn)?;
     Ok(AiProviderStatus {
         has_cloud_key,
         background_has_cloud_key,
         local_configured,
         background_local_configured,
         onboarding_done,
+        setup_left,
     })
 }
 
-/// Whether PM's first set-up is behind it, by the same rule as the page's (`aiGate.ts`): it was finished or
-/// skipped, or Chat has a model to ask. `false` while no store is open.
+/// The first set-up that was left on the way. One that can't be read counts as none: PM then opens by what
+/// it has, as it did before this was kept.
+fn setup_left(conn: &Connection) -> Result<Option<SetupLeft>> {
+    Ok(db::get_setting(conn, SETUP_LEFT_KEY)?.and_then(|kept| serde_json::from_str(&kept).ok()))
+}
+
+fn keep_setup_left(conn: &Connection, left: Option<&SetupLeft>) -> Result<()> {
+    match left {
+        Some(left) => {
+            let kept = serde_json::to_string(left).map_err(|e| Error::Other(e.to_string()))?;
+            db::set_setting(conn, SETUP_LEFT_KEY, &kept)
+        }
+        None => db::delete_setting(conn, SETUP_LEFT_KEY),
+    }
+}
+
+/// Keep where the first set-up is, or forget it at the end (`None`).
+#[tauri::command]
+pub fn set_setup_left(state: State<'_, AppState>, left: Option<SetupLeft>) -> Result<()> {
+    let conn = state.conn()?;
+    keep_setup_left(&conn, left.as_ref())
+}
+
+/// Whether the connectors may begin to read: the first set-up was finished or skipped, or Chat has a model to
+/// ask. Not before a set-up that is on its way has asked how files are kept, since the search language is
+/// chosen while PM holds none; the page's own rule (`aiGate.ts`) waits for its end. `false` while no store is
+/// open.
 pub fn is_set_up(app: &tauri::AppHandle) -> bool {
-    let chosen = || -> Result<bool> {
+    let chosen = || -> Result<Option<bool>> {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        Ok(db::get_bool(&conn, ONBOARDING_DONE_KEY, false)?
-            || crate::llm_gateway::local_configured(&conn, Role::Chat)?)
+        if before_the_vault(&conn)? {
+            return Ok(Some(false));
+        }
+        let chosen = db::get_bool(&conn, ONBOARDING_DONE_KEY, false)?
+            || crate::llm_gateway::local_configured(&conn, Role::Chat)?;
+        Ok(chosen.then_some(true))
     };
     // The key last and with no guard held: it is in the keychain.
     match chosen() {
-        Ok(chosen) => {
-            chosen || crate::llm_gateway::try_role_has_cloud(app, Role::Chat).unwrap_or(false)
-        }
+        Ok(known) => known.unwrap_or_else(|| {
+            crate::llm_gateway::try_role_has_cloud(app, Role::Chat).unwrap_or(false)
+        }),
         Err(_) => false,
     }
+}
+
+/// Whether a first set-up is on its way and has not written yet how files are kept.
+fn before_the_vault(conn: &Connection) -> Result<bool> {
+    Ok(setup_left(conn)?.is_some_and(|left| !left.vault_written))
 }
 
 /// Mark first-run onboarding complete — the wizard's finish, or its "Set up AI later" link. Idempotent
@@ -1225,6 +1292,39 @@ mod tests {
         let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
         let conn = db::open(&path, key).unwrap();
         (dir, conn)
+    }
+
+    #[test]
+    fn a_first_set_up_that_was_left_is_kept_until_it_is_finished() {
+        let (_dir, conn) = temp_db();
+        assert_eq!(setup_left(&conn).unwrap(), None);
+        assert!(!before_the_vault(&conn).unwrap());
+        let mut left = SetupLeft {
+            level: "detailed".into(),
+            step: "models".into(),
+            places: SetupPlaces {
+                cloud: true,
+                local: false,
+                later: false,
+            },
+            placed: String::new(),
+            local_ai_here: false,
+            folders: vec!["/home/sam/Notes".into()],
+            vault_written: false,
+        };
+        keep_setup_left(&conn, Some(&left)).unwrap();
+        assert_eq!(setup_left(&conn).unwrap().as_ref(), Some(&left));
+        // A key alone doesn't let the connectors read: the search language is still to be asked.
+        assert!(before_the_vault(&conn).unwrap());
+        left.vault_written = true;
+        keep_setup_left(&conn, Some(&left)).unwrap();
+        assert!(!before_the_vault(&conn).unwrap());
+        keep_setup_left(&conn, None).unwrap();
+        assert_eq!(setup_left(&conn).unwrap(), None);
+        // What can't be read counts as none.
+        db::set_setting(&conn, SETUP_LEFT_KEY, "{\"level\":1}").unwrap();
+        assert_eq!(setup_left(&conn).unwrap(), None);
+        assert!(!before_the_vault(&conn).unwrap());
     }
 
     #[test]

@@ -66,6 +66,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   setTimeZone: ok("setTimeZone"),
   setOpenRouterKey: ok("setOpenRouterKey"),
   setOnboardingDone: ok("setOnboardingDone"),
+  setSetupLeft: () => Promise.resolve(),
   setIndexingSpeed: ok("setIndexingSpeed"),
   setVaultEmbedder: ok("setVaultEmbedder"),
   aiProviderStatus: () => Promise.reject(new Error("first run")),
