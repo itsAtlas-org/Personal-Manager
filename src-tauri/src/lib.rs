@@ -16,12 +16,15 @@ macro_rules! eprintln {
     }};
 }
 
+mod adds_up;
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
+mod account_files;
 mod anthropic_direct;
 mod app_language;
 mod applock;
 mod assistant;
+mod autolock;
 mod backup;
 // A scripted loopback server for the direct providers' wire tests (test-only).
 #[cfg(test)]
@@ -44,10 +47,12 @@ mod calendar_editing;
 mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
+mod calendar_labels;
 mod calendar_recur;
 mod calendar_repeats;
 mod calendar_write;
 mod chat;
+mod chat_documents;
 mod chat_index;
 mod chat_prefs;
 mod chat_summary;
@@ -101,6 +106,8 @@ mod file_copies;
 // How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
 // again when the person chooses otherwise.
 mod file_reading;
+// One look through the person's files for an answer: search, read the connected ones, rerank, choose.
+mod file_search;
 mod filing_answers;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
@@ -125,6 +132,7 @@ mod google_refusal;
 // probe nulls its field on failure rather than erroring.
 mod hardware;
 mod health;
+mod held_export;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
@@ -136,6 +144,7 @@ mod mail;
 // listing the calendar mirror is written from.
 mod calendar_icloud;
 mod ics;
+mod identity;
 mod index_only;
 mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
@@ -200,6 +209,7 @@ mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
 mod mod_calendar_sync;
 mod mods;
+mod mood_reminder;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
 mod notes;
@@ -227,6 +237,8 @@ mod people_google;
 mod people_icloud;
 mod people_microsoft;
 mod photos;
+// The pictures in PM's own documents: files in the vault that the texts point at.
+mod pictures;
 mod pill;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
@@ -241,6 +253,7 @@ mod preferences;
 mod project_activity;
 mod projects;
 mod python_fetch;
+mod readers;
 mod region;
 mod region_format;
 mod registry;
@@ -256,7 +269,12 @@ mod review;
 // The ordered list of models a role tries: the type, the strict stored shape and the read, and (in
 // `route/edit.rs`) every way a list is written.
 mod route;
+mod saved_links;
 mod secret;
+// The test bench for search (#1708): PM's own search with its real models over made-up files, by hand
+// with `just search-bench` (test-only).
+#[cfg(test)]
+mod search_bench;
 mod secrets;
 mod settings;
 mod shared_http;
@@ -286,16 +304,20 @@ mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
+mod task_people;
 mod tasks;
+mod tracked;
 mod tray;
 mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
 mod versions;
+mod voice_profile;
 mod web_decide;
 mod web_picture;
 mod websearch;
+mod whatsapp;
 #[cfg(target_os = "linux")]
 mod window_ground;
 mod windows_zones;
@@ -798,11 +820,15 @@ pub struct AppState {
     /// [`AppState::markdown_io`].
     pub vault: Mutex<Option<VaultRuntime>>,
     pub sidecar: SidecarManager,
-    /// Whether the optional app-lock has been satisfied this process. Starts false;
-    /// `unlock_app` sets it on a successful OS verification. A soft UI gate only — the
+    /// Whether the optional app-lock is open. Starts false;
+    /// `unlock_app` sets it on a successful OS verification, and `autolock` takes it back. A soft UI gate only — the
     /// store is already decrypted (see `applock`). Backend-owned so the launch decision
     /// can't be flipped from the webview.
     pub app_unlocked: AtomicBool,
+    /// When that ends again while PM runs.
+    pub autolock: autolock::AutoLock,
+    /// When the person last showed that it's them (`identity::confirm`).
+    pub identity: identity::Identity,
     /// This process's random id, written into the vault lockfile so a shared vault's
     /// other instance can tell our heartbeat from its own (see `lock_session`).
     pub instance_id: String,
@@ -844,7 +870,9 @@ pub struct AppState {
     pub people_import: Mutex<people::import::ImportHold>,
     /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
     /// bound to the store epoch. Locked like `people_import`.
-    pub snapchat: Mutex<snapchat::Held>,
+    pub snapchat: Mutex<held_export::Held<snapchat::Export>>,
+    /// The same for chats exported from WhatsApp.
+    pub whatsapp: Mutex<held_export::Held<whatsapp::Export>>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1249,6 +1277,8 @@ impl AppState {
             vault: Mutex::new(vault),
             sidecar,
             app_unlocked: AtomicBool::new(false),
+            autolock: autolock::AutoLock::default(),
+            identity: identity::Identity::default(),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
             reading_again: Default::default(),
@@ -1262,7 +1292,8 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
-            snapchat: Mutex::new(snapchat::Held::default()),
+            snapchat: Mutex::default(),
+            whatsapp: Mutex::default(),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             links: linked::run::Links::default(),
@@ -1796,6 +1827,9 @@ impl AppState {
             held.clear();
         }
         if let Ok(mut held) = self.snapchat.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.whatsapp.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -2514,6 +2548,7 @@ pub fn run() {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::whose::Learning::default());
             app.manage(speech::aloud::Aloud::default());
             app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
@@ -2523,6 +2558,7 @@ pub fn run() {
             });
 
             app.manage(AppState::new(None, None, sidecar, None, None));
+            autolock::spawn(handle);
             app.state::<AppState>().set_vault_notice(vault_notice);
 
             // Open the store and its Markdown runtime. A device vault opens with the keychain key; a
@@ -2703,6 +2739,9 @@ pub fn run() {
             // it fires after unlock, when the store is actually open.
             briefing::spawn_briefing_scheduler(handle.clone());
 
+            // Ask how the day was, once a day at the time the person set. Off until they do.
+            mood_reminder::spawn(handle.clone());
+
             // Keep Google Contacts accounts that are kept in sync current: a 60-second tick that
             // reads each account that is due (every 15 minutes while PM is open). Skipped while no
             // store is open or a vCard import is committing; never holds the DB guard across an
@@ -2713,6 +2752,7 @@ pub fn run() {
             // then every fifteen minutes, whether or not a window is there to see.
             connector_schedule::spawn_scheduler(handle.clone());
             file_copies::fetch::spawn_fetcher(handle.clone());
+            pictures::spawn_tidying(handle.clone());
             commands::spawn_edit_sender(handle.clone());
 
             // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
@@ -2776,6 +2816,14 @@ pub fn run() {
             commands::remove_voice,
             commands::install_speakers,
             commands::remove_speakers,
+            commands::install_own_voice,
+            commands::remove_own_voice,
+            commands::begin_learning_voice,
+            commands::end_learning_voice,
+            commands::read_sentence,
+            commands::sentence_read,
+            commands::set_only_my_voice,
+            commands::forget_my_voice,
             commands::try_voice,
             commands::stop_voice,
             commands::set_voice_model,
@@ -2805,11 +2853,14 @@ pub fn run() {
             commands::start_dictation,
             commands::start_talk_turn,
             commands::start_speaking,
+            commands::hear_voice,
             commands::speak,
             commands::end_speaking,
             commands::hush,
             commands::set_voice_aloud,
             commands::voice_online_voices,
+            commands::voice_library,
+            commands::add_library_voice,
             commands::start_mod_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
@@ -2915,6 +2966,10 @@ pub fn run() {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            autolock::set_app_lock_rules,
+            autolock::lock_app,
+            autolock::app_lock_input,
+            autolock::open_without_verifying,
             settings::app_lock_methods,
             settings::set_up_app_lock,
             commands::unlock_app,
@@ -2950,7 +3005,6 @@ pub fn run() {
             commands::list_preferences,
             commands::add_preference,
             commands::update_preference,
-            commands::confirm_preference,
             commands::delete_preference,
             commands::parse_preference_statement,
             commands::import_ai_memory,
@@ -2991,6 +3045,7 @@ pub fn run() {
             commands::set_document_replaced_by,
             commands::list_tags,
             commands::list_milestone_mentions,
+            commands::list_account_mentions,
             commands::review_queue,
             commands::review_queue_count,
             commands::cached_proposals,
@@ -3038,6 +3093,9 @@ pub fn run() {
             commands::change_task_status,
             commands::reorder_tasks,
             commands::delete_task,
+            commands::people_on_tasks,
+            commands::change_people_on_task,
+            commands::open_tasks_of_person,
             commands::import_checklist_tasks,
             commands::list_task_stacks,
             commands::add_task_stack,
@@ -3051,6 +3109,9 @@ pub fn run() {
             commands::restore_people,
             commands::delete_people_now,
             commands::star_people,
+            commands::people_to_reach,
+            commands::keep_in_touch,
+            commands::put_off_reaching,
             commands::people_me_prompt,
             commands::choose_people_me,
             commands::dismiss_people_me_prompt,
@@ -3084,6 +3145,11 @@ pub fn run() {
             commands::add_snapchat_friends,
             commands::add_snapchat_chat,
             commands::discard_snapchat_export,
+            commands::pick_whatsapp_chats,
+            commands::add_whatsapp_chat,
+            commands::discard_whatsapp_chats,
+            commands::read_link,
+            commands::save_link,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
@@ -3101,6 +3167,10 @@ pub fn run() {
             commands::remind_of_event,
             commands::keep_for_new_event,
             commands::due_event_reminders,
+            commands::what_adds_up,
+            commands::put_away_what_adds_up,
+            commands::calendar_birthdays,
+            commands::not_their_birthday,
             commands::expected_guests,
             commands::people_at_meeting,
             commands::dismiss_event_reminder,
@@ -3201,6 +3271,18 @@ pub fn run() {
             commands::preview_health_files,
             commands::import_health_files,
             commands::health_files,
+            commands::mood_days,
+            commands::mood_diary,
+            commands::mood_entries,
+            commands::save_mood,
+            commands::delete_mood,
+            commands::change_mood_choices,
+            commands::take_over_moods,
+            commands::mood_reminder,
+            commands::set_mood_reminder,
+            commands::mood_question,
+            commands::answer_mood_question,
+            commands::close_mood_question,
             commands::remove_health_files,
             commands::kept_health_files,
             commands::read_kept_health_file,
@@ -3214,6 +3296,8 @@ pub fn run() {
             commands::find_sending_server,
             commands::let_server_send,
             commands::list_mail,
+            commands::mail_with_person,
+            commands::show_mail_with_people,
             commands::open_mail,
             commands::mail_page,
             commands::mail_lookalikes,
@@ -3224,6 +3308,8 @@ pub fn run() {
             commands::mark_mail_opened,
             commands::mail_lists,
             commands::put_mail_waiting,
+            commands::mail_today,
+            commands::settle_mail_today,
             commands::make_mail_tag,
             commands::put_mail_tag,
             commands::rename_mail_tag,
@@ -3267,6 +3353,10 @@ pub fn run() {
             commands::turn_on_mod_calendar_sync,
             commands::run_mod_calendar_sync,
             commands::turn_off_mod_calendar_sync,
+            commands::pick_calendar_file,
+            commands::calendar_file_there,
+            commands::bring_in_calendar_file,
+            commands::stop_calendar_file,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]
@@ -3347,6 +3437,7 @@ pub fn run() {
             commands::promote_index_only,
             photos::optional_ocr_status,
             photos::install_optional_ocr,
+            photos::install_photo_describer,
             components::list_storage_components,
             components::remove_storage_component,
             commands::open_source,
@@ -3354,6 +3445,9 @@ pub fn run() {
             commands::document_chunk_spans,
             commands::document_locations,
             commands::read_document_image,
+            commands::read_document_picture,
+            commands::add_document_picture,
+            commands::add_document_picture_file,
             commands::view_document,
             commands::allow_connected_editing,
             commands::link_google_everything,
@@ -3368,6 +3462,14 @@ pub fn run() {
             commands::keep_document_version,
             commands::delete_document_version,
             commands::send_document_edit,
+            commands::look_before_turning,
+            commands::turn_into_document,
+            commands::leave_as_file,
+            commands::follow_original,
+            commands::end_document_link,
+            commands::documents_parted_by,
+            commands::delete_parted_documents,
+            commands::join_document_text,
             commands::file_copies,
             commands::set_file_copies,
             commands::delete_file_copies,
@@ -3418,7 +3520,6 @@ pub fn run() {
             commands::get_daily_briefing,
             commands::refresh_daily_briefing,
             commands::sync_daily_briefing,
-            commands::resolve_flag,
             commands::route_focus_input,
             commands::cost_summary,
             commands::refresh_pricing,
@@ -3604,6 +3705,13 @@ pub fn run() {
             commands::choose_work_log,
             commands::read_work_log,
             commands::stop_work_log,
+            commands::tracked_look,
+            commands::tracked_save,
+            commands::tracked_in,
+            commands::tracked_offers,
+            commands::tracked_read,
+            commands::tracked_stop,
+            commands::tracked_settle,
             commands::watch_list,
             commands::watch_document,
             commands::watch_folder,
@@ -3618,6 +3726,7 @@ pub fn run() {
             commands::set_assistant_small,
             commands::assistant_health,
             commands::set_assistant_health,
+            commands::set_assistant_moods,
             commands::set_assistant_health_company,
             commands::focus_talk,
             commands::ask_in_focus,
@@ -3633,6 +3742,7 @@ pub fn run() {
             commands::retry_lookup,
             commands::words_to_look_up,
             commands::change_from_focus,
+            commands::ask_about_focus_line,
             commands::pick_focus_change,
             commands::assistant_waiting,
             commands::assistant_log,
@@ -3675,6 +3785,10 @@ pub fn run() {
                     api.prevent_exit();
                     mods::suspend::quit(app);
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                open_anywhere::opened(app, urls);
             }
             if let tauri::RunEvent::ExitRequested {
                 code: Some(tauri::RESTART_EXIT_CODE),

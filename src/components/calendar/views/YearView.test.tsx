@@ -92,6 +92,33 @@ const years = () =>
     .filter((t) => /^\d{4}$/.test(t));
 const drawn = () => stream().firstElementChild!.children.length;
 
+it("gives a day its mood's wash and says it in the day's name, in its own month only", () => {
+  const tintOf = (d: Date) =>
+    d.getMonth() === 9 && d.getDate() === 31
+      ? { background: "rgb(1, 2, 3)", words: "Mood 4 of 5" }
+      : undefined;
+  render(
+    <YearView
+      cursor={new Date(2026, 9, 1)}
+      events={[]}
+      onSelectDay={() => {}}
+      onFocusDate={() => {}}
+      tintOf={tintOf}
+    />,
+  );
+  // 31 October 2026 is a Saturday: November's first week draws it too, without its mood.
+  const days = screen
+    .getAllByRole("button", { name: /Mood 4 of 5$/ })
+    .map((b) => b.parentElement as HTMLElement);
+  // Each October that is drawn has it once.
+  expect(days.length).toBeGreaterThan(0);
+  expect(new Set(days.map((d) => d.closest(".absolute"))).size).toBe(days.length);
+  for (const day of days) {
+    expect(day.style.background).toBe("rgb(1, 2, 3)");
+    expect(day.title).toBe("Mood 4 of 5");
+  }
+});
+
 describe("YearView: the stream has no wall", () => {
   it("draws the cursor's month and the rows around it, not the whole stream", () => {
     mountAt(new Date(2026, 9, 1));

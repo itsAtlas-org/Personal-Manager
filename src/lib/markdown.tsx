@@ -21,7 +21,8 @@
 //      element/attribute/URL protocol that slipped through, including `javascript:`/`data:` hrefs.
 //   3. `urlTransform` (`safeUrl`) gates every link URL to an http/https/mailto allowlist as the
 //      hast tree is turned into React elements — i.e. AFTER layer 2, not before it — and gives an
-//      image no source at all, which `MarkdownImage` then renders as its alt text.
+//      image no source at all, which `MarkdownImage` then renders as its alt text. The one exception is a
+//      picture of PM's own in a document that is being read (`picture`), named by its file in the vault.
 //
 // Rendered links carry `target="_blank"`, and the shared `useExternalLinks` hook — mounted by BOTH
 // webview roots (App and PopoverRoot) — routes their clicks to the OS browser through the
@@ -31,6 +32,7 @@
 // allowlist — is the final word on a URL, and it is the only layer that can see the SCHEMELESS case
 // (`//host`), which a protocol allowlist passes for want of a colon.
 
+import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -38,6 +40,7 @@ import rehypeExternalLinks from "rehype-external-links";
 
 import { remarkPlainLines } from "./markdownPlainLines";
 import { remarkTextTags } from "./markdownTags";
+import { altAndWidth, type Picture, pictureAt } from "./pictures";
 import { TARGET_PREFIX } from "./targets";
 import { hexColour, highlightVars, textColourVars } from "./textColour";
 
@@ -124,7 +127,31 @@ export const REMARK_PLUGINS_PLAIN_LINES: RemarkPlugins = [
  * rather than as a broken-image box.
  */
 function MarkdownImage({ alt }: { alt?: string }) {
-  return alt ? <span className="pm-markdown-image">[{alt}]</span> : null;
+  const words = altAndWidth(alt ?? "").alt;
+  return words ? <span className="pm-markdown-image">[{words}]</span> : null;
+}
+
+/** `safeUrl`, which leaves one kind of image its source: a name in the vault's own folder of pictures. It is
+ *  never given to the browser as an address. */
+const withPictures = (url: string, key: string): string =>
+  key === "src" && pictureAt(url) ? url : safeUrl(url, key);
+
+type DrawPicture = React.ComponentType<Picture>;
+
+const drawing = new Map<DrawPicture, React.ComponentType<{ src?: string; alt?: string }>>();
+
+/** An image drawn by `Draw` when it is one of PM's own, and as any other when it isn't. The same component
+ *  each time, or a page that renders again would fetch its pictures again. */
+function imagesWith(Draw: DrawPicture) {
+  let made = drawing.get(Draw);
+  if (!made) {
+    made = function DocumentImage({ src, alt = "" }) {
+      const name = pictureAt(src ?? "");
+      return name ? <Draw name={name} {...altAndWidth(alt)} /> : <MarkdownImage alt={alt} />;
+    };
+    drawing.set(Draw, made);
+  }
+  return made;
 }
 
 /** A link drawn as its text and nothing else: no `href`, no `target`, nothing to click. */
@@ -190,24 +217,30 @@ const COMPONENTS_PM_LINKS = { ...COMPONENTS, a: PmLink };
  * its own voice (a mod's help): a link there would be a button PM seems to vouch for, and a click
  * goes to the OS browser. `links="pm"` keeps those to PM's own things and draws the rest as text: for an
  * answer written from everything PM holds, where an address could carry some of it out with a click.
+ * `picture` draws PM's own pictures, in a document that is being read. Everywhere else they are their words.
  */
 export function Markdown({
   children,
   plainLines = false,
   links = true,
+  picture,
 }: {
   children: string;
   plainLines?: boolean;
   links?: boolean | "pm";
+  picture?: DrawPicture;
 }) {
-  const components =
-    links === "pm" ? COMPONENTS_PM_LINKS : links ? COMPONENTS : COMPONENTS_NO_LINKS;
+  const plain = links === "pm" ? COMPONENTS_PM_LINKS : links ? COMPONENTS : COMPONENTS_NO_LINKS;
+  const components = useMemo(
+    () => (picture ? { ...plain, img: imagesWith(picture) } : plain),
+    [plain, picture],
+  );
   return (
     <div className="pm-markdown">
       <ReactMarkdown
         remarkPlugins={plainLines ? REMARK_PLUGINS_PLAIN_LINES : REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
-        urlTransform={safeUrl}
+        urlTransform={picture ? withPictures : safeUrl}
         components={components}
       >
         {children}

@@ -212,7 +212,7 @@ export class Writer {
   /** The words are over: a space, when they went in right before a word. */
   end(): void {
     // The user may have put the cursor somewhere else since.
-    const behind = this.wrote && this.before().endsWith(this.all);
+    const behind = this.all !== "" && this.before().endsWith(this.all);
     if (behind && /^[\p{L}\p{N}]/u.test(this.after())) this.insert(" ");
   }
 

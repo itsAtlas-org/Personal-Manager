@@ -70,7 +70,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `assistant.things` (things PM's assistant may suggest to move or to pause, `{ "label" }`, [below](#letting-the-assistant-change-your-things)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). PM's assistant may read what is in them, and may use a model in the cloud: begin a key with `private-` to keep it from that. |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -113,7 +113,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `people.pick` | PM's own mods only. Ask the person to pick people in a list PM shows them, and get only the names and the things they tick of each. |
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
-| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
+| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts, body figures and moods. |
 | `trips.share` | PM's own mods only. Leave the days and towns of the person's trips for PM's own Health mod. |
 | `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
@@ -122,13 +122,14 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `places.read`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
-`calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
+`calendar.overlay`, `focus.panel`, `assistant.things`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
 A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
 one that asks for `health.read` may ask for `trips.read` too.
 A mod that asks for `places.read` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `people.places`
 beside it, with the same two contributions: the person's own home is an address like any other.
 A mod that asks for `people.pick` may ask for `storage`, `ui.tab`, `calendar.read`, `ai` and `documents.words` beside it, and have
-`focus.panel` as well as those two.
+`focus.panel` and `assistant.things` as well as those two. What such a mod lists for the assistant may reach a model in
+the cloud, so it must not say who somebody is.
 They hold for later versions as well: an update of a mod that has had one of the five may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
@@ -273,6 +274,11 @@ This PM serves mod API 1.25.
   Pinboard, the one mod whose board is kept the same on both.
 - **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
   `trips.read`, [below](#the-persons-trips)).
+- **1.23** added your mod's things for PM's assistant (`assistant.things` in the manifest, `assistant.things.set` and
+  `assistant.asked`, [below](#letting-the-assistant-change-your-things)), for any mod. An older PM refuses a manifest
+  that names `assistant.things`, so such a mod says `"min": "1.23"`.
+- **1.24** added the person's moods to `health.read` (`moods` and `moodNames`, [below](#the-persons-health)). An older PM's answer has
+  none.
 - **1.25** added the person's own places, for PM's own map (`places.read`, `places.done` and `places.changed`,
   [below](#the-persons-own-places)).
 
@@ -357,6 +363,33 @@ a frame as wide as the panel, with a Close button of PM's.
 - Save as you go. Close waits for you as leaving your tab does, but leaving Focus doesn't.
 - Send your lines again when what was done there changes them.
 
+### Letting the assistant change your things
+
+A mod whose manifest declares `assistant.things` can tell PM's assistant what it holds, so that "move the biology test to
+Friday" or "pause the capital of Peru", typed on Focus, works for it too. List everything with
+`assistant.things.set({ things: [{ id, title, on, next, fixed, paused }] })`. It needs the `storage` permission. What you
+send is the whole list, in place of the one before, and PM refuses it whole when one thing breaks a rule:
+
+- at most 500 things, each with an `id` of your own (one plain line of at most 200 characters, used once);
+- `title`, one plain line of at most 200 characters, in the words the person knows it by;
+- `on`, a day of its own, or `next`, the day it comes up next, as `YYYY-MM-DD`. At most one of them, or none;
+- `fixed: true` if that day can't be changed from here, such as one that comes from a calendar;
+- `paused`, `true` or `false`, if it can be paused. Without it, it can't.
+
+What happens then:
+
+- **The assistant suggests, the person decides.** PM shows the old day and the new one and asks, every time. Nothing
+  reaches your mod before the yes. PM never writes to your data.
+- **The answer holds what the person said yes to:** `{ orders: [{ id, on, next, paused }] }`, each with only what is to
+  change. Make it in your data, then list your things again. That list is how PM knows it is done, so the day must be
+  exactly the one you were asked for. An order comes back in every answer until then, so making it twice must do no harm.
+- **`assistant.asked`** tells your open page that there is an order: list your things again. A page that isn't open finds
+  it when it starts, so send the list at the start and after every change.
+- **Your mod has the last word.** If you list another day than the one PM knew, or the thing is gone, PM drops the order
+  and tells the person that it was changed in your mod meanwhile.
+- **Your titles can go to a model in the cloud,** if the person uses one for the assistant. Leave out what must not.
+- **A pause hides them** from the assistant, and an uninstall deletes them.
+
 #### One line a day instead
 
 With `"shape": "strip"` beside the `label`, your lines are not a panel but a list that PM takes one line a
@@ -401,6 +434,12 @@ What PM holds to, whatever the page does:
   went are shown in PM, to copy.
 - **A box that saves when it is left** hears `focusout` once more when words came into it after that, so nothing
   that was said is missing from what you saved.
+- **What somebody else said stays out of the box,** once PM knows the person's voice and they want that
+  (`checked` in the answer of `voice.start`). A passage is then among the words only once it is over and PM has checked
+  it. Until then it is `saying`, which the kit shows beside the box. One that isn't the person's comes as `another`,
+  to a page that said `others: true` at `voice.start`, and the kit shows that one for them to put in or away. Your page
+  gets these words, so never store them as the person's. For a page that doesn't say `others`, PM shows them itself. An
+  older PM refuses `others`: it answers `voice.status` without it, and the kit looks at that.
 - **`voice.words` is new to a person who has your mod already,** so an update that adds it waits for their yes.
 
 ### Saving before PM takes the page down
@@ -476,6 +515,8 @@ lasting on them yet:
 | `places.done` | `places.read` | Say that your page shows neither those nor anything else private any more, so that PM may stream streets to it again. |
 | `places.changed` (event) | `places.read` | The list changed; ask `places.read` again. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
+| `assistant.things.set` | `storage` | Tell PM's assistant what you hold, and get what the person said yes to ([above](#letting-the-assistant-change-your-things)). |
+| `assistant.asked` (event) | none | The person said yes to a change of one of your things; list them again. |
 | `ui.where` | `storage` | Whether your page stands in its tab or in its panel on Focus ([above](#your-page-inside-the-panel)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
@@ -490,7 +531,7 @@ lasting on them yet:
 | `people.picked` (event) | `people.pick` | The people the person ticked there, with what they ticked of each. |
 | `ui.savePicture` | `pictures.save` | Save a picture your page drew, where the person says. |
 | `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
-| `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
+| `health.read` | `health.read` | The person's steps, sleep, workouts, body figures and moods of some days, up to 800 at once. |
 | `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
 | `trips.set` | `trips.share` | Leave the person's trips, by day and town, in place of the ones before; an empty set takes them away. |
 | `trips.read` | `trips.read` | The trips the person's other mods left. |
@@ -502,7 +543,7 @@ lasting on them yet:
 | `voice.status` | `voice.words` | Whether the Voice mod runs, so whether a box may have a microphone ([above](#speaking-into-a-text-box)). |
 | `voice.start` | `voice.words` | Have PM listen, on the person's own press only. |
 | `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. With `tidy`, say that the sign names who reads the words, so that PM may have them tidied up. |
-| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, a tidied-up text of it all where the person has that on, or why it ended. |
+| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, what is being said and not checked yet, one that was left out because another voice said it (both where the person has that on), a tidied-up text of it all where they have that on, or why it ended. |
 | `voice.changed` (event) | `voice.words` | Voice was turned on, off or paused; ask `voice.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
@@ -856,12 +897,17 @@ For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a str
 For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a strict reader. Health
 (`mods/atlas.health/`) is the one that uses it.
 
-- `health.read({ from, to })` answers `{ first, last, sources, days, sessions }`. `from` is a day (`"2026-03-01"`),
+- `health.read({ from, to })` answers `{ first, last, sources, days, sessions, moods, moodNames }`. `from` is a day (`"2026-03-01"`),
   `to` the day after the last one, and there are 800 days at most in one call. `first` and `last` are the first and
   the last day PM has anything of at all, or `null`.
 - A day is `{ day, figures }`, and a day without a figure isn't there. PM has chosen one source for each figure of
   each day, so nothing is counted twice: don't add anything up yourself.
 - A session is a night, a nap or a workout, with its source. The same workout from two sources comes once.
+- A mood is an entry from an app that logs them: `{ day, time, name, step, activities, title, note, from }`, the newest
+  first. `name` is the person's own word and `step` which of five they said it is, 5 being the best. `time`, `title` and
+  `note` are missing where there is none. Above 2 MB of titles and notes in one answer, the oldest entries come without
+  them. `moodNames` has the person's words for the steps, `{ step, name }`, the one they use most first, of all they have
+  logged and not only of these days. Use no medical words for a mood, and give no score for how steady it is.
 - Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
 - Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
   `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses

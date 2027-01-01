@@ -63,6 +63,7 @@ beforeAll(async () => {
       "ui.where": { on: "tab", line: null },
       "calendar.agenda": { events: [] },
       "focus.panel.set": { count: 1 },
+      "assistant.things.set": { orders: [] },
       "ui.pickPeople": { opened: true },
       "ui.pickDocumentText": { opened: true },
       "ai.complete": { text: JSON.stringify({ questions: [question] }) },
@@ -102,15 +103,20 @@ describe("what the page does is covered by what the manifest asks for", () => {
   it("keeps people under a key PM's assistant doesn't read, and everything for the backup", () => {
     expect(manifest.data.keys).toEqual([
       { key: "sets", class: "content" },
+      { key: "cards-1", class: "content" },
+      { key: "private-recall-1", class: "content" },
       { key: "private-people", class: "content" },
       { key: "settings", class: "content" },
     ]);
     const stored = run.of("storage.set").map((c) => c.args as { key: string; value: unknown });
-    expect(new Set(stored.map(({ key }) => key))).toEqual(new Set(["sets", "private-people"]));
+    expect(new Set(stored.map(({ key }) => key))).toEqual(
+      new Set(["sets", "cards-1", "private-people"]),
+    );
     for (const { key, value } of stored) {
       expect(JSON.stringify(value).includes("Ada Quist")).toBe(key === "private-people");
     }
     expect(JSON.stringify(run.of("ai.complete"))).not.toMatch(/Ada Quist|Fennel/);
+    expect(JSON.stringify(run.of("assistant.things.set"))).not.toMatch(/Ada Quist|Fennel/);
   });
 
   it("has help for every part of the page that points at one, and no other", () => {

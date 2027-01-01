@@ -10,6 +10,7 @@ doesn't show (a typeface, a bookmark, a comment, the end of a section) is still 
 Run: `python sidecar/test_pm_edit.py` (or `just sidecar-test`).
 """
 
+import base64
 import copy
 import importlib.util
 import io
@@ -348,6 +349,56 @@ def scribble(rng, blocks):
         elif what == "list":
             block["li"] = rng.choice([None, {"o": True, "l": 1}, {"o": False, "l": 0}])
 
+    def test_what_a_document_of_pms_cant_hold_is_counted(self):
+        from PIL import Image
+
+        png, bmp = io.BytesIO(), io.BytesIO()
+        Image.new("RGB", (4, 3), "red").save(png, "PNG")
+        Image.new("RGB", (4, 3), "blue").save(bmp, "BMP")
+        drawn = (
+            '<w:r><w:drawing xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<a:blip r:embed="{}"/></w:drawing></w:r>'
+        )
+        body = (
+            p(r("one"), '<w:r><w:footnoteReference w:id="2"/></w:r>', drawn.format("r1")),
+            p(
+                drawn.format("r2"),
+                drawn.format("r3"),
+                '<w:ins w:id="1"><w:r><w:t>x</w:t></w:r></w:ins>',
+            ),
+            "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc><w:tcPr>"
+            f'<w:gridSpan w:val="2"/></w:tcPr>{p(r("wide"))}</w:tc></w:tr></w:tbl>',
+            p(),
+        )
+        kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+        rels = "".join(
+            f'<Relationship Id="r{n}" Type="{kind}" Target="media/{name}"/>'
+            for n, name in enumerate(("a.png", "b.bmp", "c.emf"), 1)
+        )
+        home = "http://schemas.openxmlformats.org/package/2006/relationships"
+        extra = {
+            "word/_rels/document.xml.rels": f'<Relationships xmlns="{home}">{rels}</Relationships>',
+            "word/media/a.png": png.getvalue(),
+            "word/media/b.bmp": bmp.getvalue(),
+            "word/media/c.emf": b"not one PM can read",
+            "word/comments.xml": f'<w:comments xmlns:w="{W}"><w:comment/><w:comment/></w:comments>',
+            "word/header1.xml": f'<w:hdr xmlns:w="{W}">{p(r("Page"))}</w:hdr>',
+            "word/footer1.xml": f'<w:ftr xmlns:w="{W}">{p()}</w:ftr>',
+        }
+        blocks = self.open(*body, extra=extra)
+        said = pm_sidecar.do_edit_holds({"path": self.path, "pictures": True})
+        self.assertEqual(
+            said["holds"],
+            {"notes": 1, "joined": 1, "suggestions": 1, "comments": 2, "margins": 1, "pictures": 1},
+        )
+        first, second = said["pictures"]
+        self.assertEqual(first["at"], blocks[0]["r"][-1]["at"])
+        self.assertEqual(base64.b64decode(first["data"]), png.getvalue())
+        # One in a form PM doesn't keep is the one the reader shows.
+        self.assertNotEqual(base64.b64decode(second["data"]), bmp.getvalue())
+        Image.open(io.BytesIO(base64.b64decode(second["data"]))).load()
+        self.assertEqual(pm_sidecar.do_edit_holds({"path": self.path})["pictures"], [])
+
 
 class GoogleTests(unittest.TestCase):
     """Against a stand-in for Google's own server, `fake_google_docs`."""
@@ -480,6 +531,33 @@ class GoogleTests(unittest.TestCase):
                     self.assertEqual(got.get("s") or "", asked.get("s") or "")
                     li, wish = got.get("li"), asked.get("li")
                     self.assertEqual(li and (li["o"], li["l"]), wish and (wish["o"], wish["l"]))
+
+    def test_what_a_document_of_pms_cant_hold_is_counted(self):
+        doc = fake_google_docs.Doc().text("one").atom("footnoteReference").atom().atom().end()
+        held = doc.json()
+        elements = held["body"]["content"][-1]["paragraph"]["elements"]
+        elements[0]["textRun"]["suggestedInsertionIds"] = ["s1"]
+        pictures = [
+            part["inlineObjectElement"] for part in elements if "inlineObjectElement" in part
+        ]
+        for name, part in zip(("drawn", "photo"), pictures):
+            part["inlineObjectId"] = name
+        address = "https://lh7-rt.googleusercontent.com/docsz/x"
+        about = {"embeddedObject": {"imageProperties": {"contentUri": address}}}
+        held["inlineObjects"] = {
+            "drawn": {"objectId": "drawn", "inlineObjectProperties": {"embeddedObject": {}}},
+            "photo": {"objectId": "photo", "inlineObjectProperties": about},
+        }
+        held["headers"] = {
+            "h": {"content": [{"paragraph": {"elements": [{"textRun": {"content": "x"}}]}}]}
+        }
+        held["footers"] = {
+            "f": {"content": [{"paragraph": {"elements": [{"textRun": {"content": "\n"}}]}}]}
+        }
+        said = pm_sidecar.do_edit_holds({"google": held})
+        self.assertEqual(said["holds"], {"notes": 1, "margins": 1, "suggestions": 1, "pictures": 1})
+        at = G.open_google(held)["blocks"][0]["r"][-1]["at"]
+        self.assertEqual(said["pictures"], [{"at": at, "id": "photo", "from": address}])
 
 
 class AnswerTests(unittest.TestCase):

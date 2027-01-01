@@ -5,43 +5,63 @@
 // so nothing in it is trusted: one thing in it that isn't as written here makes the whole of it "unreadable", and the
 // store then leaves it alone. Dropping only the bad item would lose it at the next save.
 //
-// Three keys: the settings; the sets with their points and dates, which PM's assistant may read; and the people, under a name that
-// begins with `private-`, which it may not (src-tauri/src/assistant/mod_data.rs). Whoever is in a set is known there
-// by the set's id alone.
+// The keys, and why there are several (`keep.ts` puts them together): PM takes at most 1 MiB in one, and an answer should
+// write little.
+// - `sets`: every set, with its day, and how many parts there are.
+// - `cards-1`, `cards-2` and so on: what is in the sets. PM's assistant may read these and the sets.
+// - `private-recall-1` and so on, beside them: when each question comes and how well it sits. Numbers, which would only
+//   take room from what the assistant can use: it reads no key whose name begins with `private-`
+//   (src-tauri/src/assistant/mod_data.rs).
+// - `private-people`: whoever is in a set, known there by the set's id alone.
+// - `settings`.
+// Remember 1.2 and before kept the cards in `sets`, with what was learnt. That is read too, and written in the new way.
 
 import { readPeoplePicked } from "../../../../src/kit/peoplePick";
 import { isoToDate } from "../../../../src/kit/lib/dateField";
 import { tidyLine, tidyText } from "./line";
-import type {
-  Ask,
-  AskKind,
-  Asks,
-  By,
-  DateItem,
-  Deck,
-  EventLink,
-  Person,
-  Point,
-  Trace,
-  When,
+import { gapNumbers } from "./gaps";
+import {
+  waysOf,
+  type Ask,
+  type AskKind,
+  type Asks,
+  type Box,
+  type By,
+  type Deck,
+  type EventLink,
+  type Item,
+  type Person,
+  type Trace,
+  type When,
 } from "./types";
 
 export type Read<T> = { kind: "none" } | { kind: "ok"; value: T } | { kind: "unreadable" };
 
 export const TITLE_MOST = 120;
-/** PM's Focus takes 200 characters, and the longest question has a few words round it. */
-export const FRONT_MOST = 160;
-export const BACK_MOST = 600;
+export const FRONT_MOST = 1000;
+export const BACK_MOST = 4000;
 export const NOTE_MOST = 300;
-/** More than anybody learns at once, and few enough to stay quick. */
-export const ITEMS_MOST = 400;
-export const DECKS_MOST = 200;
+export const HOOK_MOST = 1000;
+export const PLACE_MOST = 120;
+export const STEPS_MOST = 30;
+export const STEP_MOST = 300;
+export const BOXES_MOST = 40;
+/** In one set, and in all of them: enough for the big decks people share, and few enough to stay quick. */
+export const ITEMS_MOST = 10_000;
+export const ALL_MOST = 30_000;
+export const DECKS_MOST = 300;
+/** How many that were never asked come on one day, unless the person says otherwise. */
+export const PER_DAY = 20;
+export const PER_DAY_MOST = 500;
 
-/** A set without its people, as it is stored. */
-export type Shelved = Omit<Deck, "items"> & { items: (Point | DateItem)[] };
+/** A set without what is in it, as it is stored. */
+export type Shelf = Omit<Deck, "items">;
+/** What is in a set, but for the people. */
+export type Kept = Exclude<Item, Person> & { deck: string };
 export type Placed = Person & { deck: string };
 
-const KINDS: readonly AskKind[] = ["who", "name", "birthday", "back", "when"];
+const KIND = /^(?:who|name|birthday|back|front|when|steps|(?:gap|box)-\d{1,3})$/;
+const isKind = (kind: string): kind is AskKind => KIND.test(kind);
 
 type Fields = Record<string, unknown>;
 const isFields = (v: unknown): v is Fields =>
@@ -80,29 +100,29 @@ export const isOn = (v: unknown): v is string =>
   (isoToDate(v) !== null || (/^--\d{2}-\d{2}$/.test(v) && isoToDate(`2000${v.slice(1)}`) !== null));
 
 const traceIn = (v: unknown): Trace => {
-  const { stability, difficulty, last } = fields(v);
+  const { stability, difficulty, last, first } = fields(v);
   return {
     stability: number(stability, 0.001, 36500),
     difficulty: number(difficulty, 1, 10),
     last: time(last),
+    first: time(first ?? last),
   };
 };
 
 const askIn = (v: unknown): Ask => {
-  const { step, due, moved, trace } = fields(v);
+  const { step, due, moved, trace, missed } = fields(v);
   return {
     step: number(step, 0, 9),
     due: time(due),
     moved: orNull(moved, time),
     trace: orNull(trace, traceIn),
+    missed: number(missed ?? 0, 0, 1_000_000),
   };
 };
 
 const asksIn = (v: unknown): Asks =>
   Object.fromEntries(
-    Object.entries(fields(v)).map(([kind, ask]) =>
-      KINDS.some((one) => one === kind) ? [kind, askIn(ask)] : odd(),
-    ),
+    Object.entries(fields(v)).map(([kind, ask]) => (isKind(kind) ? [kind, askIn(ask)] : odd())),
   );
 
 const linkIn = (v: unknown): EventLink => {
@@ -118,45 +138,115 @@ const whenIn = (v: unknown): When => {
 
 const byIn = (v: unknown): By => (v === "person" || v === "assistant" ? v : odd());
 
-const baseIn = ({ id, by, stopped, asks }: Fields) => ({
-  id: idOf(id),
-  by: byIn(by),
-  stopped: flag(stopped),
-  asks: asksIn(asks),
-});
+/** Since when it is there. What is from before this was kept is due since its first question was. */
+const addedIn = (v: unknown, asks: Asks): number =>
+  v === undefined ? Math.min(Date.now(), ...waysOf(asks).map(([, { due }]) => due)) : time(v);
 
-function itemIn(v: unknown): Point | DateItem {
+const baseIn = ({ id, by, stopped, asks, added }: Fields) => {
+  const learnt = asks === undefined ? {} : asksIn(asks);
+  return {
+    id: idOf(id),
+    by: byIn(by),
+    stopped: flag(stopped),
+    added: addedIn(added, learnt),
+    asks: learnt,
+  };
+};
+
+const pictureIn = (v: unknown): string | null => orNull(v ?? null, idOf);
+const maybe = (v: unknown, most: number): string => (v === undefined ? "" : text(v, most));
+
+const share = (v: unknown): number => number(v, 0, 1);
+const boxIn = (v: unknown): Box => {
+  const { n, x, y, w, h, label } = fields(v);
+  return {
+    n: number(n, 1, 999),
+    x: share(x),
+    y: share(y),
+    w: share(w),
+    h: share(h),
+    label: text(label, STEP_MOST),
+  };
+};
+
+const gapsIn = (v: unknown): string => {
+  const said = text(v, BACK_MOST);
+  return gapNumbers(said).length === 0 ? odd() : said;
+};
+
+function itemIn(v: unknown): Exclude<Item, Person> {
   const raw = fields(v);
   const base = baseIn(raw);
-  if (raw.kind === "point") {
-    return {
-      kind: "point",
-      ...base,
-      front: line(raw.front, FRONT_MOST),
-      back: text(raw.back, BACK_MOST),
-    };
+  switch (raw.kind) {
+    case "point": {
+      const point = {
+        kind: "point" as const,
+        ...base,
+        front: text(raw.front, FRONT_MOST),
+        back: text(raw.back, BACK_MOST),
+        both: raw.both === undefined ? false : flag(raw.both),
+        hook: maybe(raw.hook, HOOK_MOST),
+        place: maybe(raw.place, PLACE_MOST),
+        frontPicture: pictureIn(raw.frontPicture),
+        backPicture: pictureIn(raw.backPicture),
+      };
+      return point.front === "" && point.frontPicture === null ? odd() : point;
+    }
+    case "date":
+      return {
+        kind: "date",
+        ...base,
+        what: line(raw.what, FRONT_MOST),
+        on: isOn(raw.on) ? raw.on : odd(),
+        yearly: flag(raw.yearly),
+        link: orNull(raw.link, linkIn),
+        seen: orNull(raw.seen, day),
+      };
+    case "gap":
+      return {
+        kind: "gap",
+        ...base,
+        text: gapsIn(raw.text),
+        hook: text(raw.hook, HOOK_MOST),
+        picture: pictureIn(raw.picture),
+      };
+    case "steps":
+      return {
+        kind: "steps",
+        ...base,
+        front: line(raw.front, FRONT_MOST),
+        steps: list(raw.steps, STEPS_MOST).map((step) => line(step, STEP_MOST)),
+        hook: text(raw.hook, HOOK_MOST),
+      };
+    case "hidden": {
+      const boxes = list(raw.boxes, BOXES_MOST).map(boxIn);
+      oneOfEach(boxes.map(({ n }) => String(n)));
+      return {
+        kind: "hidden",
+        ...base,
+        title: text(raw.title, FRONT_MOST),
+        picture: idOf(raw.picture),
+        boxes,
+        all: flag(raw.all),
+        hook: text(raw.hook, HOOK_MOST),
+      };
+    }
+    default:
+      return odd();
   }
-  if (raw.kind !== "date") return odd();
-  return {
-    kind: "date",
-    ...base,
-    what: line(raw.what, FRONT_MOST),
-    on: isOn(raw.on) ? raw.on : odd(),
-    yearly: flag(raw.yearly),
-    link: orNull(raw.link, linkIn),
-    seen: orNull(raw.seen, day),
-  };
 }
 
-function deckIn(v: unknown): Shelved {
-  const { id, title, when, link, keep, items } = fields(v);
+const keptIn = (v: unknown): Kept => ({ ...itemIn(v), deck: idOf(fields(v).deck) });
+
+function shelfIn(v: unknown): Shelf {
+  const { id, title, when, link, keep, perDay } = fields(v);
   return {
     id: idOf(id),
     title: line(title, TITLE_MOST),
     when: orNull(when, whenIn),
     link: orNull(link, linkIn),
     keep: flag(keep),
-    items: list(items, ITEMS_MOST).map(itemIn),
+    perDay: perDay === undefined ? PER_DAY : number(perDay, 1, PER_DAY_MOST),
   };
 }
 
@@ -180,32 +270,111 @@ const oneOfEach = (ids: readonly string[]): void => {
   if (new Set(ids).size !== ids.length) odd();
 };
 
-/** The list in a stored value, each read by `one`. */
-function read<T>(
-  raw: unknown,
-  most: number,
-  one: (v: unknown) => T,
-  ids: (all: T[]) => string[],
-): Read<T[]> {
+const idsOf = (all: readonly { id: string }[]): string[] => all.map(({ id }) => id);
+
+/** What a stored value holds, read by `one`. */
+function read<T>(raw: unknown, one: (v: Fields) => T): Read<T> {
   if (raw === null) return { kind: "none" };
   try {
-    const { v, items } = fields(raw);
-    if (v !== 1) odd();
-    const value = list(items, most).map(one);
-    oneOfEach(ids(value));
-    return { kind: "ok", value };
+    return { kind: "ok", value: one(fields(raw)) };
   } catch {
     return { kind: "unreadable" };
   }
 }
 
-export const readDecks = (raw: unknown): Read<Shelved[]> =>
-  read(raw, DECKS_MOST, deckIn, (all) =>
-    all.flatMap((deck) => [deck.id, ...deck.items.map((item) => item.id)]),
-  );
+function listIn<T extends { id: string }>(
+  { v, items }: Fields,
+  most: number,
+  one: (v: unknown) => T,
+): T[] {
+  if (v !== 1) odd();
+  const value = list(items, most).map(one);
+  oneOfEach(idsOf(value));
+  return value;
+}
 
+/** The sets, and in how many parts what is in them is kept. */
+export interface Index {
+  parts: number;
+  decks: Shelf[];
+  /** What was kept with the sets before there were parts. */
+  old: Kept[];
+}
+/** As many parts as there can be, each with a key for what is in it and one for what was learnt. */
+export const PARTS_MOST = 200;
+
+function indexIn(raw: Fields): Index {
+  if (raw.v === 1) {
+    const all = list(raw.items, DECKS_MOST);
+    const decks = all.map(shelfIn);
+    const old = all.flatMap((deck, at) =>
+      list(fields(deck).items, ITEMS_MOST).map((item) => ({ ...itemIn(item), deck: decks[at].id })),
+    );
+    oneOfEach([...idsOf(decks), ...idsOf(old)]);
+    return { parts: 0, decks, old };
+  }
+  if (raw.v !== 2) odd();
+  const decks = list(raw.items, DECKS_MOST).map(shelfIn);
+  oneOfEach(idsOf(decks));
+  const parts = number(raw.parts, 0, PARTS_MOST);
+  return Number.isInteger(parts) ? { parts, decks, old: [] } : odd();
+}
+
+export const readIndex = (raw: unknown): Read<Index> => read(raw, indexIn);
+export const readKept = (raw: unknown): Read<Kept[]> =>
+  read(raw, (all) => listIn(all, ITEMS_MOST, keptIn));
 export const readPeople = (raw: unknown): Read<Placed[]> =>
-  read(raw, DECKS_MOST * ITEMS_MOST, personIn, (all) => all.map((person) => person.id));
+  read(raw, (all) => listIn(all, ALL_MOST, personIn));
+
+/** Whether it can be read again once it is kept. For what somebody else's app wrote. */
+export const isKeepable = (item: Item): boolean => {
+  const { id, asks } = item;
+  return (
+    readKept(writeKept([{ ...item, deck: "a" } as Kept])).kind === "ok" &&
+    readLearnt(writeLearnt([{ id, asks }])).kind === "ok"
+  );
+};
+
+/** What was learnt of one thing, by its id. */
+export interface Learnt {
+  id: string;
+  asks: Asks;
+}
+
+/** Times in seconds, so that a part of a thousand things stays small: step, due, put off to, how often it was forgotten,
+ *  and, once it was asked, stability, difficulty, when last and when first. */
+function learntIn(v: unknown): Ask {
+  const [step, due, moved, missed, stability, difficulty, last, first] = list(v, 8);
+  const at = (one: unknown) => number(one, -62_135_596_800, 253_402_300_799) * 1000;
+  return {
+    step: number(step, 0, 9),
+    due: at(due),
+    moved: orNull(moved, at),
+    missed: number(missed, 0, 1_000_000),
+    trace:
+      stability === undefined
+        ? null
+        : {
+            stability: number(stability, 0.001, 36500),
+            difficulty: number(difficulty, 1, 10),
+            last: at(last),
+            first: at(first),
+          },
+  };
+}
+
+export const readLearnt = (raw: unknown): Read<Learnt[]> =>
+  read(raw, ({ v, asks }) => {
+    if (v !== 1) odd();
+    return Object.entries(fields(asks)).map(([id, all]) => ({
+      id: idOf(id),
+      asks: Object.fromEntries(
+        Object.entries(fields(all)).map(([kind, ask]) =>
+          isKind(kind) ? [kind, learntIn(ask)] : odd(),
+        ),
+      ),
+    }));
+  });
 
 export interface Settings {
   choices: boolean;
@@ -225,26 +394,54 @@ const iso = (at: number): string => new Date(at).toISOString();
 
 const asksOut = (asks: Asks) =>
   Object.fromEntries(
-    Object.entries(asks).map(([kind, { step, due, moved, trace }]) => [
+    waysOf(asks).map(([kind, { step, due, moved, trace, missed }]) => [
       kind,
       {
         step,
         due: iso(due),
         moved: moved === null ? null : iso(moved),
-        trace: trace === null ? null : { ...trace, last: iso(trace.last) },
+        missed,
+        trace: trace === null ? null : { ...trace, last: iso(trace.last), first: iso(trace.first) },
       },
     ]),
   );
 
-const itemsOut = <T extends { asks: Asks }>(items: readonly T[]) =>
-  items.map((item) => ({ ...item, asks: asksOut(item.asks) }));
+export const writeIndex = ({ parts, decks }: Index): unknown => ({ v: 2, parts, items: decks });
 
-export const writeDecks = (decks: readonly Shelved[]): unknown => ({
+/** What was learnt stands in the part beside it. */
+const bare = ({ asks, added, ...rest }: Kept) => {
+  void asks;
+  return { ...rest, added: iso(added) };
+};
+export const writeKept = (items: readonly Kept[]): unknown => ({ v: 1, items: items.map(bare) });
+
+const seconds = (at: number): number => Math.round(at / 1000);
+
+const learntOut = ({ step, due, moved, missed, trace }: Ask): unknown[] => [
+  step,
+  seconds(due),
+  moved === null ? null : seconds(moved),
+  missed,
+  ...(trace === null
+    ? []
+    : [trace.stability, trace.difficulty, seconds(trace.last), seconds(trace.first)]),
+];
+
+export const writeLearnt = (learnt: readonly Learnt[]): unknown => ({
   v: 1,
-  items: decks.map((deck) => ({ ...deck, items: itemsOut(deck.items) })),
+  asks: Object.fromEntries(
+    learnt.map(({ id, asks }) => [
+      id,
+      Object.fromEntries(waysOf(asks).map(([kind, ask]) => [kind, learntOut(ask)])),
+    ]),
+  ),
 });
 
 export const writePeople = (people: readonly Placed[]): unknown => ({
   v: 1,
-  items: itemsOut(people),
+  items: people.map((person) => ({
+    ...person,
+    added: iso(person.added),
+    asks: asksOut(person.asks),
+  })),
 });

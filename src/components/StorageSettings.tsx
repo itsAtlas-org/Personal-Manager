@@ -82,12 +82,21 @@ function confirmCopy(c: StorageComponent): { title: string; body: string; danger
       ),
     };
   }
+  if (c.id === "describer") {
+    return {
+      title: say("Remove the model that describes photos?"),
+      danger: true,
+      body: say(
+        "PM won't describe new photos until you download it again, in Settings → Search. The descriptions it has already written stay.",
+      ),
+    };
+  }
   if (c.id === "voice") {
     return {
       title: say("Remove the speech engine and models?"),
       danger: true,
       body: say(
-        "PM can't turn speech into words on this computer until you download them again, in Settings → Voice. The voices PM speaks with go too, so you read its answers until you download one again there, and so does the model that tells voices apart, which you download in Meetings.",
+        "PM can't turn speech into words on this computer until you download them again, in Settings → Voice. The voices PM speaks with go too, so you read its answers until you download one again there. So do the model that tells voices apart, which you download in Meetings, and the one that knows your voice: if PM is set to leave out what others say, it listens to nobody until that one is back.",
       ),
     };
   }

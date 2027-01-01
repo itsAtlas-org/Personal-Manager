@@ -895,7 +895,11 @@ pub(crate) fn run_retrieval_explain(
         found.iter().map(|c| c.chunk.clone()).collect::<Vec<_>>()
     };
     let pools = candidates.iter().map(chunks_of).collect();
-    let pools = crate::connector_text::read_into(app, &state, &gateway, &searches, pools, k)?;
+    let read = |id, pages| {
+        let app = app.clone();
+        async move { crate::commands::live_text_of(&app, id, pages).await }
+    };
+    let pools = crate::connector_text::read_into(&state, &gateway, &searches, pools, k, read)?;
 
     // Rerank and select with production's own functions, off the lock, and keep each score on the way:
     // `k` places of each search, shared as an answer shares them.

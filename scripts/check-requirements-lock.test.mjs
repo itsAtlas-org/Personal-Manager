@@ -380,11 +380,11 @@ describe("scan", () => {
   it("passes on the real tree and parses a plausible number of entries", () => {
     const { failures, entryCount } = scan(root);
     expect(failures).toEqual([]);
-    // Fifty-odd base packages plus both optional components: 80 entries since the Python 3.12
-    // floor collapsed the forked pins (soupsieve, numpy, scipy) to one line each, 85 before. A
+    // Fifty-odd base packages plus both optional components, which bring two each: 58 entries since
+    // the text recognition for photos needs nothing beside its models (#1730), 80 before. A
     // collapse to a handful means the parser broke; this is the same floor `problemsForLock`
     // enforces, asserted end to end.
-    expect(entryCount).toBeGreaterThan(70);
+    expect(entryCount).toBeGreaterThan(50);
   });
 
   it("holds the speech engine's lock to its own requirements file", () => {

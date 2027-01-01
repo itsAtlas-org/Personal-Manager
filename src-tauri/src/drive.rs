@@ -29,11 +29,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::cloud_sync::{convert_downloaded_binary, non_empty, stage_temp};
+use crate::cloud_sync::{convert_downloaded_binary, stage_temp};
 use crate::error::{Error, Result};
 use crate::file_reading::How;
 use crate::google::{self, Token};
 use crate::index_only::{self, ChangeEvent, ItemState};
+use crate::readers::{ReadText, Reader};
 use crate::{connector_sync, secrets, AppState};
 
 const DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
@@ -980,6 +981,32 @@ pub fn account_for_source(conn: &Connection, source_id: &str) -> Result<Option<S
     };
     let owner: Option<String> = conn.query_row(sql, params![id], |r| r.get(0)).optional()?;
     Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(str::to_string)))
+}
+
+/// Every connected account that reaches `source_id`, as `connector_sources` names it: one for a file in
+/// My Drive, any number for what is shared, none once the last was disconnected.
+pub fn accounts_reaching(conn: &Connection, source_id: &str) -> Result<Vec<String>> {
+    let (sql, id) = if let Some(drive_id) = shared_drive_of(source_id) {
+        (
+            "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1",
+            drive_id,
+        )
+    } else if let Some(root_id) = swm_root_of(source_id) {
+        (
+            "SELECT account_id FROM shared_with_me_access WHERE root_id = ?1",
+            root_id,
+        )
+    } else if let Some(email) = account_of(source_id) {
+        (
+            "SELECT id FROM connector_sources WHERE id = ?1",
+            account_id(&email),
+        )
+    } else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![id], |r| r.get(0))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
 /// The address of every connected Drive account, as its row has it.
@@ -1930,7 +1957,7 @@ impl DriveFile {
     pub fn pointer(
         &self,
         source_id: String,
-        body: String,
+        read: ReadText,
         folder_name: Option<String>,
         folder_path: Option<Vec<String>>,
     ) -> index_only::PointerInput {
@@ -1941,7 +1968,8 @@ impl DriveFile {
             external_ref: self.web_view_link.clone(),
             source_modified_at: facts.modified_at,
             source_content_hash: self.content_hash(),
-            body,
+            body: read.text,
+            read_by: Some(read.by),
             source_parent_folder_id: facts.parent_folder_id,
             source_parent_folder_name: facts.parent_folder_name,
             source_folder_path: facts.folder_path,
@@ -3165,22 +3193,23 @@ pub async fn fetch_body(
     token_key: &str,
     file: &DriveFile,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
+    let google = |text: String| ReadText::of(&text, &[Reader::Google]);
     // A link-shared ("Shared with me") item may need its resourceKey replayed on the download/export.
     let keys = resource_key_header(file);
     match fetch_plan(&file.mime_type) {
         FetchPlan::Skip => Ok(None),
         FetchPlan::Export { .. } if how.formatted && file.mime_type == GOOGLE_DOC_MIME => {
             match export_text(token_key, file, "text/markdown").await {
-                Ok(text) => Ok(non_empty(&bare_markdown(&text))),
+                Ok(text) => Ok(google(bare_markdown(&text))),
                 // Not offered for this one: its bare text is better than nothing.
-                Err(e) if e.technical().contains("(400") => Ok(non_empty(
-                    &export_text(token_key, file, "text/plain").await?,
-                )),
+                Err(e) if e.technical().contains("(400") => {
+                    Ok(google(export_text(token_key, file, "text/plain").await?))
+                }
                 Err(e) => Err(e),
             }
         }
-        FetchPlan::Export { mime } => Ok(non_empty(&export_text(token_key, file, mime).await?)),
+        FetchPlan::Export { mime } => Ok(google(export_text(token_key, file, mime).await?)),
         FetchPlan::DownloadText => {
             let url = format!(
                 "{DRIVE_API}/files/{}?alt=media&supportsAllDrives=true",
@@ -3193,7 +3222,10 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await?;
-            Ok(non_empty(&String::from_utf8_lossy(&bytes)))
+            Ok(ReadText::of(
+                &String::from_utf8_lossy(&bytes),
+                &[Reader::Plain],
+            ))
         }
         FetchPlan::DownloadBinary => {
             let url = format!(
@@ -3207,22 +3239,36 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await;
-            convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded, how).await
+            convert_downloaded_binary(
+                state,
+                "pm-drive-",
+                &file.name,
+                &file.mime_type,
+                downloaded,
+                how,
+            )
+            .await
         }
-        FetchPlan::Sheet if how.sheet_rows => {
-            match fetch_sheet_rows(state, token_key, file).await {
-                Ok(Some(rows)) => Ok(Some(rows)),
-                // An empty one, or one Google doesn't write out: too large, or not for this account.
-                Ok(None) => fetch_sheet_metadata(token_key, file).await,
+        FetchPlan::Sheet => {
+            let rows = if how.sheet_rows {
+                fetch_sheet_rows(state, token_key, file).await
+            } else {
+                Ok(None)
+            };
+            match rows {
+                Ok(Some(rows)) => Ok(ReadText::of(&rows, &[Reader::Rows])),
                 Err(e)
-                    if is_item_forbidden_or_missing(&e) || e.to_string().contains("too large") =>
+                    if !is_item_forbidden_or_missing(&e)
+                        && !e.to_string().contains("too large") =>
                 {
-                    fetch_sheet_metadata(token_key, file).await
+                    Err(e)
                 }
-                Err(e) => Err(e),
+                // An empty one, or one Google doesn't write out: too large, or not for this account.
+                _ => Ok(fetch_sheet_metadata(token_key, file)
+                    .await?
+                    .and_then(google)),
             }
         }
-        FetchPlan::Sheet => fetch_sheet_metadata(token_key, file).await,
     }
 }
 
@@ -3386,10 +3432,13 @@ pub async fn text_of(
     mime: &str,
     bytes: Vec<u8>,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
     match fetch_plan(mime) {
-        FetchPlan::DownloadText => Ok(non_empty(&String::from_utf8_lossy(&bytes))),
-        _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes), how).await,
+        FetchPlan::DownloadText => Ok(ReadText::of(
+            &String::from_utf8_lossy(&bytes),
+            &[Reader::Plain],
+        )),
+        _ => convert_downloaded_binary(state, "pm-drive-", name, mime, Ok(bytes), how).await,
     }
 }
 
@@ -5717,6 +5766,11 @@ mod tests {
         ];
         let body = build_sheet_body(&file, "Q2 Budget", &tabs, &headers);
         assert!(body.starts_with("Google Sheet \"Q2 Budget\" (last modified 2026-07-01) — 2 tabs."));
+        assert_eq!(
+            crate::spreadsheets::columns_in(&body),
+            [["Project", "Amount"]],
+            "what it looks like is read back out of this text"
+        );
         assert!(body.contains("Tab \"Summary\" (grid 128x3); columns: Project, Amount."));
         // A tab with no header row shows just its grid dimensions, no "columns:".
         assert!(

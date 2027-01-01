@@ -18,6 +18,7 @@ import {
   type BandInput,
 } from "../lib/calendar-layout";
 import { formatDateLocal, localFormat, weekdayName } from "../lib/format";
+import { sayCommas } from "../lib/words";
 import { cn } from "./cn";
 
 const weekdayNarrow = localFormat({ weekday: "narrow" });
@@ -37,6 +38,8 @@ interface Props {
   isDisabled?: (d: Date) => boolean;
   /** Single-day event marker (soft disc behind the number). */
   hasEvent?: (date: Date) => boolean;
+  /** A wash behind a whole day, and what it says in words: a tooltip, and the end of the day's name. */
+  tintOf?: (date: Date) => { background: string; words: string } | undefined;
   /** Multi-day spans → thin pills behind the run. */
   spans?: MiniSpan[];
   showWeekdays?: boolean;
@@ -58,6 +61,7 @@ export function MiniMonth({
   onSelectDay,
   isDisabled,
   hasEvent,
+  tintOf,
   spans,
   showWeekdays,
   shape = "circle",
@@ -144,6 +148,7 @@ export function MiniMonth({
               const inMonth = date.getMonth() === month;
               const off = !!isDisabled?.(date);
               const marked = !isToday && !isSelected && !!hasEvent?.(date);
+              const tint = inMonth ? tintOf?.(date) : undefined;
               const numberEl = (
                 <span
                   className={cn(
@@ -151,7 +156,9 @@ export function MiniMonth({
                     round,
                     isToday && "bg-accent font-medium text-accent-ink",
                     isSelected && "border border-accent text-accent-text",
-                    !isToday && !isSelected && (inMonth ? "text-ink3" : "text-ink4"),
+                    !isToday &&
+                      !isSelected &&
+                      (tint ? "text-ink" : inMonth ? "text-ink3" : "text-ink4"),
                   )}
                   style={{
                     height: `${badgePx}px`,
@@ -166,7 +173,12 @@ export function MiniMonth({
                 </span>
               );
               return (
-                <div key={key} className="flex items-center justify-center">
+                <div
+                  key={key}
+                  className="flex items-center justify-center"
+                  style={tint && { background: tint.background }}
+                  title={tint?.words}
+                >
                   {onSelectDay ? (
                     <button
                       type="button"
@@ -177,7 +189,11 @@ export function MiniMonth({
                         off ? "cursor-not-allowed opacity-40" : "hover:bg-surface",
                         round,
                       )}
-                      aria-label={`${weekdayName(date)} ${formatDateLocal(date)}`}
+                      aria-label={
+                        tint
+                          ? sayCommas([`${weekdayName(date)} ${formatDateLocal(date)}`, tint.words])
+                          : `${weekdayName(date)} ${formatDateLocal(date)}`
+                      }
                     >
                       {numberEl}
                     </button>

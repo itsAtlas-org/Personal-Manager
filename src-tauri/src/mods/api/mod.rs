@@ -163,6 +163,9 @@ mod task_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+mod thing_calls;
+#[cfg(test)]
+mod thing_tests;
 pub(crate) mod trip_calls;
 #[cfg(test)]
 mod trip_tests;
@@ -189,6 +192,7 @@ pub use pick_calls::hand_events;
 pub use picture_calls::{file_name as picture_name, picture};
 pub use place_calls::show_place;
 pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
+pub use thing_calls::assistant_asked;
 pub use voice_calls::{tell_heard, voice_changed};
 
 #[cfg(test)]

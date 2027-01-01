@@ -28,7 +28,8 @@ use crate::mods::runtime::Audience;
 use crate::mods::voice::{is_on, Switch};
 use crate::speech::dictation::Event;
 
-/// `voice.status()` → `{on}`: whether the Voice mod runs, so that a box offers a microphone at all.
+/// `voice.status()` → `{on, others}`: whether the Voice mod runs, so that a box offers a microphone at all, and
+/// that [`start`] takes `others`, which older ones refuse.
 pub(super) async fn status<H: Host>(
     host: &H,
     auth: &Authorised,
@@ -39,7 +40,7 @@ pub(super) async fn status<H: Host>(
         is_on(cx.conn, Switch::TextBoxes).map_err(calls::internal)
     })
     .await?;
-    Ok(Reply::value(json!({ "on": on })))
+    Ok(Reply::value(json!({ "on": on, "others": true })))
 }
 
 #[derive(Deserialize)]
@@ -48,14 +49,17 @@ struct StartArgs {
     /// The number of one whose words couldn't be fetched, to ask for them once more.
     #[serde(default)]
     again: Option<u64>,
+    /// The page shows the person what another voice said, for them to put in or away. Otherwise PM's own does.
+    #[serde(default)]
+    others: bool,
 }
 
-/// `voice.start({again?})` → `{id, company, live}`: PM listens, and tells this frame alone.
+/// `voice.start({again?, others?})` → `{id, company, live, checked}`: PM listens, and tells this frame alone.
 pub(super) fn start(args: &Value) -> Result<Reply, ModError> {
-    let StartArgs { again } = parse_object(args)?;
+    let StartArgs { again, others } = parse_object(args)?;
     Ok(Reply::Page {
         action: PageAction::VoiceStart,
-        args: json!({ "again": again }),
+        args: json!({ "again": again, "others": others }),
     })
 }
 
