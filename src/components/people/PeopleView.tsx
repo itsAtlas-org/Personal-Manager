@@ -133,6 +133,7 @@ import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
 import { SnapchatDialog } from "./SnapchatDialog";
+import { WrittenToDialog } from "./WrittenToDialog";
 import { LabelChipName } from "./LabelChipName";
 import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -311,6 +312,7 @@ export function PeopleView({
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
   const [snapchat, setSnapchat] = useState(false);
+  const [writtenTo, setWrittenTo] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
@@ -403,6 +405,11 @@ export function PeopleView({
     if (source.opens === "snapchat") {
       importButton.current?.focus();
       setSnapchat(true);
+      return;
+    }
+    if (source.opens === "mail") {
+      importButton.current?.focus();
+      setWrittenTo(true);
       return;
     }
     // Apple has no client to set up first: its Contacts block always offers a link.
@@ -1804,6 +1811,19 @@ export function PeopleView({
         <SnapchatDialog
           sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
           onClose={() => setSnapchat(false)}
+          onReview={() => {
+            dupes.reload();
+            setDupesOpen(true);
+          }}
+        />
+      )}
+      {writtenTo && (
+        <WrittenToDialog
+          sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
+          onLink={
+            onOpenContactsSettings && (() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleMail))
+          }
+          onClose={() => setWrittenTo(false)}
           onReview={() => {
             dupes.reload();
             setDupesOpen(true);

@@ -117,3 +117,39 @@ fn your_own_page_shows_no_mail() {
     people::me::set_me(&conn, Some(mia)).unwrap();
     assert_eq!(found(&conn, mia), 0);
 }
+
+/// Whom the person writes to (#1725): only who isn't in People, and looking leaves nothing behind.
+#[test]
+fn whom_the_person_writes_to_is_worked_out_and_kept_nowhere() {
+    let (conn, _dir) = store();
+    assert!(!written_to(&conn).unwrap().linked);
+    link(&conn);
+    conn.execute_batch(
+        "INSERT INTO mail_folders(id, source_id, path, name, role) \
+         VALUES (2, 'gmail:mia@example.org', 'SENT', 'Sent', 'sent'); \
+         INSERT INTO mail_messages(folder_id, uid, message_id, from_name, from_address, recipients, subject, \
+             received_at, seen, flagged, answered, files, thread) \
+         VALUES (2, 1, 'm', '', 'mia@example.org', \
+             '{\"to\":[{\"name\":\"Ada\",\"address\":\"ada@example.com\"}, \
+                       {\"name\":\"Tom\",\"address\":\"tom@pier4.example\"}],\"cc\":[]}', \
+             'The room', '2026-12-29T09:00:00Z', 1, 0, 0, '[]', 'm')",
+    )
+    .unwrap();
+    person(&conn, "Ada", "ada@example.com");
+    let before = conn.total_changes();
+    let shown = written_to(&conn).unwrap();
+    assert!(shown.linked);
+    let addresses: Vec<&str> = shown.people.iter().map(|p| p.address.as_str()).collect();
+    assert_eq!(addresses, ["tom@pier4.example"]);
+    assert_eq!(conn.total_changes(), before);
+    from_mail::add(
+        &conn,
+        &[Pick {
+            name: "Tom".into(),
+            address: "tom@pier4.example".into(),
+            onto: None,
+        }],
+    )
+    .unwrap();
+    assert!(written_to(&conn).unwrap().people.is_empty());
+}

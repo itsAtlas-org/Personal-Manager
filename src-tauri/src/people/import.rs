@@ -587,8 +587,8 @@ pub fn google_candidates(paired: Option<&HashSet<i64>>, created: &[i64]) -> (Vec
 
 /// What applying a card to a person did.
 #[derive(Default)]
-struct Applied {
-    changed: bool,
+pub(super) struct Applied {
+    pub(super) changed: bool,
     kept: Vec<&'static str>,
     asked: usize,
 }
@@ -675,7 +675,7 @@ fn fill_text(have: &mut String, card: &str, changed: &mut bool, differs: &mut bo
 /// Apply a card to a person already in PM, additively (spec 5.2): blank fields fill, new values
 /// join, a differing single value keeps PM's and is noted. The person is saved only if something
 /// changed, so re-importing a file that matches changes nothing.
-fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
+pub(super) fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
     let person = get_person_core(tx, id)?;
     let mut draft = PersonDraft {
         display_name: person.display_name.clone(),
