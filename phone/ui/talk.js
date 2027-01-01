@@ -772,7 +772,7 @@ M.Plan = (L, S) => {
               `${cost.usd === null ? "PM knows no price for this model." : `About ${usd(cost.usd)} each time.`} This month so far: ${usd(A.spent_usd)}.`,
             )
           : "") +
-        (A.error ? p(`color: ${t.st_due}`, esc(A.error)) : "") +
+        (A.error ? p(`color: ${t.st_due}`, esc(why(A.error))) : "") +
         d(
           "display: flex; align-items: center; justify-content: space-between; gap: 10px",
           sp("font-weight: 600", `From ${hm(A.hour)}`) +
