@@ -474,7 +474,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Who writes down what you say"),
             hint: say("This computer, OpenRouter, OpenAI or ElevenLabs"),
             keywords: sayToFind(
-              "cloud private local openrouter openai elevenlabs scribe key language",
+              "cloud private local openrouter openai elevenlabs scribe key language speech model download nemotron nvidia x-asr chinese german hindi offline remove test speed slow",
             ),
           },
           {
@@ -484,20 +484,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: sayToFind(
               "clean filler words punctuation grammar um background model rewrite",
             ),
-          },
-          {
-            id: "sec-voice-model",
-            label: say("Speech model on this computer"),
-            hint: say("The model that turns speech into words"),
-            keywords: sayToFind(
-              "download nemotron nvidia x-asr chinese german hindi language offline private remove",
-            ),
-          },
-          {
-            id: "sec-voice-try",
-            label: say("Try it on this computer"),
-            hint: say("Whether this computer keeps up"),
-            keywords: sayToFind("test speed slow fast delay memory processor"),
           },
         ],
       },

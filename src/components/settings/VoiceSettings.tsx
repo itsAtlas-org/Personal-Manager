@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, Fragment, type ReactNode } from "react";
 
 import { PageReading } from "./PageReading";
 import { useKeepRead, useLastRead } from "../../lib/kept";
-import { formatBytes, formatDateOnly } from "../../lib/format";
+import { formatBytes } from "../../lib/format";
 import {
   setVoiceLanguage,
   setVoiceModel,
@@ -16,21 +16,10 @@ import {
   removeVoice,
   stopVoice,
   tryVoice,
-  voiceCloudModels,
   voiceStatus,
 } from "../../lib/ipc";
-import type {
-  VoiceBy,
-  VoiceCloudModel,
-  VoiceJob,
-  VoiceModel,
-  VoiceStatus,
-  VoiceTrial,
-} from "../../lib/types";
-import { useDepth } from "../../theme";
-import { IngestProgress } from "../IngestProgress";
+import type { VoiceBy, VoiceModel, VoiceStatus } from "../../lib/types";
 import {
-  Button,
   Callout,
   ConfirmDialog,
   Explain,
@@ -40,19 +29,14 @@ import {
   Select,
   SettingRow,
 } from "../ui";
+import { VoiceCloudModels } from "./VoiceCloudModels";
+import { VoiceHere } from "./VoiceHere";
 import { VoiceKey, useVoiceKey } from "./VoiceKey";
 import { VoiceTidy } from "./VoiceTidy";
 import { say, sayWith } from "../../kit/lib/words";
 
 /** How often the page asks how far a job is. A try shows words as they come, so sooner. */
 const ASK_AGAIN = { install: 500, remove: 500, try: 200 } as const;
-
-const PHASES: Record<VoiceJob["phase"], string> = {
-  engine: say("Setting up the speech engine"),
-  model: say("Downloading the model"),
-  loading: say("Loading the model"),
-  listening: say("Listening to the recording"),
-};
 
 type Company = Exclude<VoiceBy, "here">;
 
@@ -97,18 +81,7 @@ const COMPANIES: Record<Company, { name: string; asks: string }> = {
   },
 };
 
-/** What a try came to, in a sentence. */
-const VERDICTS: Record<VoiceTrial["verdict"], string> = {
-  keeps_up: say("This computer keeps up. Words come as they are said."),
-  barely: say(
-    "This computer only just keeps up. Words may come late while other programs are busy.",
-  ),
-  too_slow: say("This computer is too slow for this model. Words would come later and later."),
-  wrong_words: say("The words came out wrong, so this model doesn't work well on this computer."),
-};
-
-/** Settings → Voice (#1268): who turns speech into words, the speech model on this computer, and whether the
- *  computer keeps up with it.
+/** Settings → Voice (#1268): who turns speech into words, with what belongs to each choice right beneath it.
  *  The jobs are the backend's and go on when this page is left; this asks how far they are. */
 export function VoiceSettings() {
   const [status, setStatus] = useState<VoiceStatus | null>(useLastRead("voice", null));
@@ -188,6 +161,62 @@ export function VoiceSettings() {
     setKeyWanted(false);
   };
 
+  const kept = models.filter((m) => m.here > 0);
+  const hereOpen = status.by === "here" || models.some((m) => m.id === job?.model);
+  const note = (by: VoiceBy) => {
+    if (by === "here" && !hereOpen && kept.length > 0)
+      return say("{names} is still here, {size}. Choose this to use it or remove it.", {
+        names: kept.map((m) => m.name).join(", "),
+        size: formatBytes(kept.reduce((sum, m) => sum + m.here, 0)),
+      });
+    if (by !== "elevenlabs" || !keyWanted || hasKey || status.by === "elevenlabs") return undefined;
+    return status.by === "here"
+      ? say("Save a key below to use it. Until then, this computer writes down what you say.")
+      : say("Save a key below to use it. Until then, {name} writes down what you say.", {
+          name: COMPANIES[status.by].name,
+        });
+  };
+  /** What belongs to a choice, right beneath it. */
+  const panels: Partial<Record<VoiceBy, ReactNode>> = {
+    here: hereOpen && (
+      <VoiceHere
+        status={status}
+        chosen={chosen}
+        onChoose={(id) => run(() => setVoiceModel(id))}
+        onDownload={(id) => run(() => installVoice(id))}
+        onStop={() => run(stopVoice)}
+        onRemove={setRemoving}
+        onTry={() => run(tryVoice)}
+      />
+    ),
+    openrouter: status.by === "openrouter" && (
+      <VoiceCloudModels
+        chosen={status.cloudModel}
+        onChoose={(id) => run(() => setVoiceCloudModel(id))}
+      />
+    ),
+    elevenlabs: (status.by === "elevenlabs" ||
+      keyWanted ||
+      keyRemoved ||
+      (key && key.key !== "absent")) && (
+      <VoiceKey
+        state={key}
+        wanted={keyWanted}
+        onChanged={loadKey}
+        onSaved={() => {
+          setKeyWanted(false);
+          const still = (pressed.current ?? "elevenlabs") === "elevenlabs";
+          if (still && status.by !== "elevenlabs") setAsking("elevenlabs");
+        }}
+        onRemoved={(now) => {
+          setKeyWanted(false);
+          setKeyRemoved(true);
+          setStatus(now);
+        }}
+      />
+    ),
+  };
+
   return (
     <>
       {trouble && (
@@ -203,59 +232,24 @@ export function VoiceSettings() {
         data-help="settings-voice-by"
       >
         <SectionLabel>{say("Who writes down what you say")}</SectionLabel>
-        <div role="radiogroup" aria-label={say("Who writes down what you say")}>
+        <div role="group" aria-label={say("Who writes down what you say")}>
           {CHOICES.map(({ value, label, detail }) => (
-            <RadioChoice
-              key={value}
-              name="voice-by"
-              value={value}
-              // What was pressed, also while its question or its key is open.
-              current={choosing ?? asking ?? (keyWanted ? "elevenlabs" : status.by)}
-              onSelect={press}
-              label={label}
-              detail={detail}
-              note={
-                value === "elevenlabs" && keyWanted && !hasKey && status.by !== "elevenlabs"
-                  ? status.by === "here"
-                    ? say(
-                        "Save a key below to use it. Until then, this computer writes down what you say.",
-                      )
-                    : say(
-                        "Save a key below to use it. Until then, {name} writes down what you say.",
-                        { name: COMPANIES[status.by].name },
-                      )
-                  : undefined
-              }
-              disabled={choosing !== null}
-            />
+            <Fragment key={value}>
+              <RadioChoice
+                name="voice-by"
+                value={value}
+                // What was pressed, also while its question or its key is open.
+                current={choosing ?? asking ?? (keyWanted ? "elevenlabs" : status.by)}
+                onSelect={press}
+                label={label}
+                detail={detail}
+                note={note(value)}
+                disabled={choosing !== null}
+              />
+              {panels[value] && <div className="mb-3 pl-6">{panels[value]}</div>}
+            </Fragment>
           ))}
         </div>
-        {status.by === "openrouter" && (
-          <CloudModel
-            chosen={status.cloudModel}
-            onChoose={(id) => run(() => setVoiceCloudModel(id))}
-          />
-        )}
-        {(status.by === "elevenlabs" ||
-          keyWanted ||
-          keyRemoved ||
-          (key && key.key !== "absent")) && (
-          <VoiceKey
-            state={key}
-            wanted={keyWanted}
-            onChanged={loadKey}
-            onSaved={() => {
-              setKeyWanted(false);
-              const still = (pressed.current ?? "elevenlabs") === "elevenlabs";
-              if (still && status.by !== "elevenlabs") setAsking("elevenlabs");
-            }}
-            onRemoved={(now) => {
-              setKeyWanted(false);
-              setKeyRemoved(true);
-              setStatus(now);
-            }}
-          />
-        )}
         <SettingRow
           label={say("Language")}
           explain={
@@ -293,14 +287,14 @@ export function VoiceSettings() {
         {better && (
           <p className="mt-1 text-xs text-ink3">
             {say(
-              "{name} writes this language down more accurately. It is in the list of speech models below.",
+              "{name} writes this language down more accurately. It is in the list of speech models above.",
               { name: better.name },
             )}
           </p>
         )}
         <SectionInfo title={say("Where does my voice go?")} helpId="settings-voice-by">
           <p>
-            {sayWith("<b>This computer:</b> nowhere. The model below does the work.", {
+            {sayWith("<b>This computer:</b> nowhere. The speech model you chose does the work.", {
               b: (c) => <b>{c}</b>,
             })}
           </p>
@@ -337,61 +331,6 @@ export function VoiceSettings() {
 
       <VoiceTidy on={status.tidy} onChange={(on) => run(() => setVoiceTidy(on))} />
 
-      <div
-        id="sec-voice-model"
-        data-settings-section
-        className="pm-set-section pm-set-rows"
-        data-help="settings-voice-model"
-      >
-        <SectionLabel>{say("Speech model on this computer")}</SectionLabel>
-        {others(job?.model) && (
-          <p role="status" className="text-xs text-ink3">
-            {say(
-              "PM is busy with the model that tells voices apart in Meetings. This waits for it.",
-            )}
-          </p>
-        )}
-        {models.map((m) => (
-          <ModelRow
-            key={m.id}
-            model={m}
-            // The engine can be missing with the model here: Download then fetches only that.
-            ready={m.whole && (m.id !== chosen.id || status.ready)}
-            choice={models.length > 1 ? m.id === chosen.id : null}
-            job={job?.model === m.id && job.kind !== "try" ? job : null}
-            busy={job !== null}
-            onChoose={() => run(() => setVoiceModel(m.id))}
-            onDownload={() => run(() => installVoice(m.id))}
-            onStop={() => run(stopVoice)}
-            onRemove={() => setRemoving(m)}
-          />
-        ))}
-        <SectionInfo title={say("What does Download fetch?")} helpId="settings-voice-model">
-          <p>
-            {say(
-              "The speech engine from PyPI and the model from Hugging Face, once, when you press it. PM tells them nothing about you. The model then runs in a process of its own that PM keeps off the internet.",
-            )}
-          </p>
-        </SectionInfo>
-      </div>
-
-      <div
-        id="sec-voice-try"
-        data-settings-section
-        className="pm-set-section pm-set-rows"
-        data-help="settings-voice-try"
-      >
-        <SectionLabel>{say("Try it on this computer")}</SectionLabel>
-        <Try status={status} onTry={() => run(tryVoice)} onStop={() => run(stopVoice)} />
-        <SectionInfo title={say("What does it measure?")} helpId="settings-voice-try">
-          <p>
-            {say(
-              "PM gives the model a short recording of its own at the speed somebody speaks, twice. It measures how soon the words come, how far behind they fall, and how many are wrong. Your microphone stays off, and you won’t hear anything.",
-            )}
-          </p>
-        </SectionInfo>
-      </div>
-
       <ConfirmDialog
         open={asking !== null}
         title={say("Send your voice to {x}?", { x: asking ? COMPANIES[asking].name : "" })}
@@ -426,267 +365,6 @@ export function VoiceSettings() {
   );
 }
 
-/** OpenRouter's speech models, for whoever wants another than the one PM took. */
-function CloudModel({
-  chosen,
-  onChoose,
-}: {
-  chosen: string | null;
-  onChoose: (id: string) => void;
-}) {
-  const [models, setModels] = useState<VoiceCloudModel[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const load = useCallback(() => {
-    setFailed(null);
-    voiceCloudModels()
-      .then(setModels)
-      .catch((e) => setFailed(String(e)));
-  }, []);
-  useEffect(load, [load]);
-  const known = models?.some((m) => m.id === chosen);
-  return (
-    <>
-      <SettingRow
-        label={say("OpenRouter's model")}
-        explain={
-          <Explain title={say("Which models are listed?")}>
-            <p>
-              {say(
-                "Those OpenRouter offers for speech with zero data retention. They differ in price and in the languages they know: OpenRouter’s own pages say how.",
-              )}
-            </p>
-          </Explain>
-        }
-      >
-        {(a11y) => (
-          <Select
-            {...a11y}
-            compact
-            value={chosen ?? ""}
-            disabled={!models}
-            onChange={(e) => onChoose(e.target.value)}
-          >
-            {!known && (
-              <option value={chosen ?? ""}>
-                {chosen ?? (models || failed ? say("None yet") : say("Loading…"))}
-              </option>
-            )}
-            {models?.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </SettingRow>
-      {failed && (
-        <Callout tone="warning" size="sm" role="alert">
-          {failed}{" "}
-          <Button variant="tertiary" size="xs" onClick={load}>
-            {say("Try again")}
-          </Button>
-        </Callout>
-      )}
-      {models?.length === 0 && (
-        <p className="text-xs text-ink3">
-          {say("OpenRouter offers no speech model with zero data retention right now.")}
-        </p>
-      )}
-    </>
-  );
-}
-
-function ModelRow({
-  model: m,
-  ready,
-  choice,
-  job,
-  busy,
-  onChoose,
-  onDownload,
-  onStop,
-  onRemove,
-}: {
-  model: VoiceModel;
-  ready: boolean;
-  /** Whether it is the chosen one, or null while there is nothing to choose between. */
-  choice: boolean | null;
-  job: VoiceJob | null;
-  busy: boolean;
-  onChoose: () => void;
-  onDownload: () => void;
-  onStop: () => void;
-  onRemove: () => void;
-}) {
-  const { showMeta } = useDepth();
-  const begun = m.here > 0 && !m.whole;
-  return (
-    <div className="mt-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <span className="flex items-center gap-1 text-sm font-medium text-ink">
-            {m.name}
-            <Explain title={say("What is {name}?", { name: m.name })}>
-              <p>
-                {say(
-                  "A speech model by {maker}. {about} It uses about {formatBytes} of memory while it listens, and gives it back a few minutes after you stop.",
-                  {
-                    maker: m.maker,
-                    about: m.about,
-                    formatBytes: formatBytes(m.memoryMb * 1024 * 1024),
-                  },
-                )}
-              </p>
-              <p>
-                <Link href={m.licence.url}>{m.licence.name}</Link>: {m.licence.summary}
-              </p>
-              <p>
-                <Link href={m.page}>{say("{maker}’s own page about it", { maker: m.maker })}</Link>
-              </p>
-            </Explain>
-          </span>
-          <p className="mt-0.5 text-xs text-ink3">
-            {ready ? (
-              <>
-                {sayWith("On this computer, <span>{bytes}</span>", {
-                  span: (c) => <span className="font-num">{c}</span>,
-                  bytes: formatBytes(m.bytes),
-                })}
-              </>
-            ) : begun ? (
-              <>
-                <span className="font-num">
-                  {say("{here} of {bytes}", {
-                    here: formatBytes(m.here),
-                    bytes: formatBytes(m.bytes),
-                  })}
-                </span>{" "}
-                {say("has come")}
-              </>
-            ) : (
-              <>
-                {sayWith("By {maker}, <span>{bytes}</span> to download", {
-                  maker: m.maker,
-                  span: (c) => <span className="font-num">{c}</span>,
-                  bytes: formatBytes(m.bytes),
-                })}
-              </>
-            )}
-            {showMeta && (
-              <>
-                {" · "}
-                <Link href={m.licence.url}>{m.licence.name}</Link>
-                {!m.licence.open ? ` ${say("· its own terms")}` : ""}
-              </>
-            )}
-          </p>
-          {choice !== null && <p className="mt-0.5 max-w-prose text-xs text-ink3">{m.about}</p>}
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          {choice === false && ready && (
-            <Button variant="tertiary" size="sm" disabled={busy} onClick={onChoose}>
-              {say("Use this one")}
-            </Button>
-          )}
-          {choice === true && (
-            <span className="self-center text-xs text-ink3">{say("In use")}</span>
-          )}
-          {job?.kind === "install" ? (
-            <Button variant="secondary" size="sm" disabled={job.stopping} onClick={onStop}>
-              {job.stopping ? say("Stopping…") : say("Stop")}
-            </Button>
-          ) : (
-            <>
-              {!ready && (
-                <Button variant="secondary" size="sm" disabled={busy} onClick={onDownload}>
-                  {begun ? say("Go on") : say("Download")}
-                </Button>
-              )}
-              {m.here > 0 && (
-                <Button variant="tertiary" size="sm" disabled={busy} onClick={onRemove}>
-                  {job?.kind === "remove" ? say("Removing…") : say("Remove")}
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-      {job?.kind === "install" && <JobProgress job={job} />}
-    </div>
-  );
-}
-
-function Try({
-  status,
-  onTry,
-  onStop,
-}: {
-  status: VoiceStatus;
-  onTry: () => void;
-  onStop: () => void;
-}) {
-  const { showMeta } = useDepth();
-  const { ready, trial } = status;
-  const job = status.job?.kind === "try" ? status.job : null;
-  return (
-    <div className="mt-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <p role="status" className="min-w-0 max-w-prose text-sm text-ink2">
-          {job
-            ? say("PM is letting the model listen to a recording.")
-            : !ready
-              ? say("Download the model first.")
-              : trial
-                ? VERDICTS[trial.verdict]
-                : say("See whether this computer keeps up. It takes about half a minute.")}
-        </p>
-        {job ? (
-          <Button variant="secondary" size="sm" disabled={job.stopping} onClick={onStop}>
-            {job.stopping ? say("Stopping…") : say("Stop")}
-          </Button>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!ready || status.job !== null}
-            onClick={onTry}
-          >
-            {trial && ready ? say("Try again") : say("Try it")}
-          </Button>
-        )}
-      </div>
-      {job && (
-        <>
-          <JobProgress job={job} />
-          <p className="mt-2 min-h-12 text-sm text-ink" data-testid="voice-heard">
-            {job.heard}
-          </p>
-        </>
-      )}
-      {!job && ready && trial && showMeta && (
-        <p className="mt-1 text-xs text-ink3" data-testid="voice-figures">
-          {figures(trial)}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function JobProgress({ job }: { job: VoiceJob }) {
-  return (
-    <IngestProgress
-      // A phase that can't say how far it is shimmers, as each new one begins.
-      key={job.phase}
-      mode="percent"
-      processed={job.of > 0 ? Math.floor((100 * job.here) / job.of) : 0}
-      total={job.of > 0 ? 100 : null}
-      label={PHASES[job.phase]}
-      showLabel
-      className="mt-2"
-    />
-  );
-}
-
 function Languages({ of, rough, label }: { of: VoiceModel; rough: boolean; label: string }) {
   const these = of.languages.filter((l) => l.rough === rough);
   if (these.length === 0) return null;
@@ -699,34 +377,4 @@ function Languages({ of, rough, label }: { of: VoiceModel; rough: boolean; label
       ))}
     </optgroup>
   );
-}
-
-function Link({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="underline decoration-dotted underline-offset-2"
-    >
-      {children}
-    </a>
-  );
-}
-
-/** The measurements of a try, for whoever wants them. */
-export function figures(t: VoiceTrial): string {
-  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  return [
-    formatDateOnly(t.day),
-    t.firstWordMs !== null &&
-      say("first word after {firstWordMs}", { firstWordMs: seconds(t.firstWordMs) }),
-    say("at most {longestDelayMs} behind", { longestDelayMs: seconds(t.longestDelayMs) }),
-    say("{x} processor cores", { x: (t.coresTenths / 10).toFixed(1) }),
-    t.memoryBytes !== null &&
-      say("{memoryBytes} of memory", { memoryBytes: formatBytes(t.memoryBytes) }),
-    say("{wordsWrong} of {words} words wrong", { wordsWrong: t.wordsWrong, words: t.words }),
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }

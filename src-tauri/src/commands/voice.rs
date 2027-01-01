@@ -13,6 +13,8 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Webview, Window};
 
+use super::routes;
+
 use crate::daily_limit::{self, LimitView};
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider, KeyPresence, LlmOutcome, Role};
@@ -131,8 +133,8 @@ pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     .await?;
     if by == By::OpenRouter && app.state::<Speech>().cloud_model().is_none() {
         // So that it works from now on; the page lists the others.
-        let models = openrouter::list_speech_models().await?;
-        let first = first_choice(&models).ok_or_else(|| {
+        let models = voice_cloud_models().await?;
+        let first = models.first().ok_or_else(|| {
             Error::Other(
                 "OpenRouter offers no speech model with zero data retention right now.".into(),
             )
@@ -151,27 +153,37 @@ pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     .await
 }
 
-/// The model PM takes when the user hasn't chosen: the first of these that OpenRouter offers with zero
-/// retention, best known first, or whichever comes first in its list.
-fn first_choice(models: &[SpeechModel]) -> Option<&SpeechModel> {
-    const KNOWN: [&str; 6] = [
-        "/gpt-transcribe",
-        "/nova-3",
-        "/scribe",
-        "/voxtral",
-        "/whisper-large-v3",
-        "/chirp",
-    ];
-    KNOWN
-        .iter()
-        .find_map(|known| models.iter().find(|m| m.id.contains(known)))
-        .or(models.first())
+/// OpenRouter's speech models that PM knows to be good at more than English, best first. The first of them that
+/// OpenRouter offers with zero retention is the one PM takes when the user hasn't chosen. Read from public tests on
+/// 2026-12-31 (Artificial Analysis for English, Open ASR for German and Hindi) and OpenRouter's prices.
+const KNOWN: [&str; 9] = [
+    "/mai-transcribe-2.5",
+    "/scribe-v3",
+    "/voxtral-small-transcribe-3",
+    "/voxtral-mini-transcribe-3",
+    "/qwen3-asr-1.7b",
+    "/gpt-transcribe",
+    "/nova-3",
+    "/scribe",
+    "/whisper-large-v3",
+];
+
+/// PM's own order: what it knows first, then the others by their names, and what OpenRouter takes away soon last.
+fn in_order(mut models: Vec<SpeechModel>) -> Vec<SpeechModel> {
+    let place = |m: &SpeechModel| {
+        KNOWN
+            .iter()
+            .position(|known| m.id.contains(known))
+            .unwrap_or(KNOWN.len())
+    };
+    models.sort_by_cached_key(|m| (m.ends.is_some(), place(m), m.name.to_lowercase()));
+    models
 }
 
-/// OpenRouter's speech models that keep nothing of what they are sent.
+/// OpenRouter's speech models that keep nothing of what they are sent. The first is PM's choice.
 #[tauri::command]
 pub async fn voice_cloud_models() -> Result<Vec<SpeechModel>> {
-    openrouter::list_speech_models().await
+    Ok(in_order(openrouter::list_speech_models().await?))
 }
 
 #[tauri::command]
@@ -265,6 +277,10 @@ pub struct TidiedBy {
     model: Option<String>,
     /// Who reads the words for that, or `None` when they stay on this computer.
     sent_to: Option<&'static str>,
+    /// The first of the user's Background models, when another one does it in its place.
+    instead_of: Option<String>,
+    /// It does so because the computer runs on battery.
+    on_battery: bool,
 }
 
 /// Who tidies up, for the switch: PM's Background model, the first that can answer. `None` when none is
@@ -272,18 +288,42 @@ pub struct TidiedBy {
 #[tauri::command]
 pub async fn voice_tidied_by(app: AppHandle) -> Result<Option<TidiedBy>> {
     let asked = app.clone();
-    let plan = crate::blocking::spawn_blocking_result("voice", move || {
-        llm_gateway::resolve_plan(&asked, Role::Background)
+    let (plan, list) = crate::blocking::spawn_blocking_result("voice", move || {
+        let plan = llm_gateway::resolve_plan(&asked, Role::Background)?;
+        let list = routes::route_view(&asked, Role::Background)?.entries;
+        let named = |row: routes::RowView| (row.model, row.name);
+        Ok((plan, list.into_iter().map(named).collect::<Vec<_>>()))
     })
     .await?;
     let Some(plan) = plan else { return Ok(None) };
     let rt = &app.state::<AppState>().local_ai;
     let first = llm_gateway::first_asked(&plan, rt, &[]).await;
     let by = first.filter(|first| first.held_back().is_none());
-    Ok(Some(by.map_or_else(TidiedBy::default, |first| TidiedBy {
-        model: Some(first.model().to_owned()),
-        sent_to: first.sent_to(),
+    Ok(Some(by.map_or_else(TidiedBy::default, |by| {
+        let on_battery = plan.is_power_routed();
+        TidiedBy::new(by.model(), by.sent_to(), on_battery, &list)
     })))
+}
+
+impl TidiedBy {
+    /// `model` is the one that is asked, `list` the user's own order of Background models with their names.
+    fn new(
+        model: &str,
+        sent_to: Option<&'static str>,
+        on_battery: bool,
+        list: &[(String, String)],
+    ) -> Self {
+        let row = list.iter().find(|(id, _)| id == model);
+        let own = list
+            .first()
+            .filter(|(id, name)| id != model && !name.is_empty());
+        Self {
+            model: Some(row.map_or_else(|| model.to_owned(), |(_, name)| name.clone())),
+            sent_to,
+            instead_of: own.map(|(_, name)| name.clone()),
+            on_battery: on_battery && own.is_some(),
+        }
+    }
 }
 
 /// What makes a clean text of what was said, when the user wants one.
@@ -611,22 +651,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_choice_is_one_that_is_offered() {
+    fn the_models_pm_knows_come_first_and_those_that_end_soon_last() {
         let of = |ids: &[&str]| {
-            let models: Vec<_> = ids
-                .iter()
-                .map(|id| SpeechModel {
-                    id: (*id).into(),
-                    name: String::new(),
-                })
-                .collect();
-            first_choice(&models).map(|m| m.id.clone())
+            let models = ids.iter().map(|id| SpeechModel {
+                id: (*id).into(),
+                name: id.to_uppercase(),
+                ends: id.starts_with("old/").then(|| "2030-02-26".into()),
+                ..SpeechModel::default()
+            });
+            let ordered = in_order(models.collect());
+            ordered.into_iter().map(|m| m.id).collect::<Vec<_>>()
         };
-        assert_eq!(of(&[]), None);
-        assert_eq!(of(&["a/unknown", "b/other"]).as_deref(), Some("a/unknown"));
+        assert!(of(&[]).is_empty());
+        assert_eq!(of(&["b/other", "a/unknown"]), ["a/unknown", "b/other"]);
         assert_eq!(
-            of(&["openai/whisper-large-v3-turbo", "deepgram/nova-3"]).as_deref(),
-            Some("deepgram/nova-3")
+            of(&[
+                "old/scribe-v3",
+                "openai/whisper-large-v3-turbo",
+                "a/unknown",
+                "microsoft/mai-transcribe-2.5",
+                "elevenlabs/scribe-v3",
+            ]),
+            [
+                "microsoft/mai-transcribe-2.5",
+                "elevenlabs/scribe-v3",
+                "openai/whisper-large-v3-turbo",
+                "a/unknown",
+                "old/scribe-v3",
+            ]
         );
+    }
+
+    #[test]
+    fn a_backup_that_tidies_up_says_whose_place_it_takes() {
+        let row = |model: &str, name: &str| {
+            serde_json::to_value(TidiedBy::new(
+                "m/backup",
+                Some("OpenRouter"),
+                true,
+                &[(model, name), ("m/backup", "Backup")].map(|(id, name)| (id.into(), name.into())),
+            ))
+            .unwrap()
+        };
+        let by = row("gemma", "Gemma");
+        assert_eq!(by["model"], "Backup");
+        assert_eq!(by["insteadOf"], "Gemma");
+        assert_eq!(by["onBattery"], true);
+        // The first of the list itself, and a first row with no model in it.
+        for (model, name) in [("m/backup", "Backup"), ("", "")] {
+            let by = row(model, name);
+            assert!(
+                by["insteadOf"].is_null() && by["onBattery"] == false,
+                "{by}"
+            );
+        }
+        // One that isn't in the list goes by its id.
+        let other = TidiedBy::new("x/y", None, false, &[]);
+        assert_eq!(other.model.as_deref(), Some("x/y"));
     }
 }

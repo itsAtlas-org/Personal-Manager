@@ -1590,7 +1590,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-tidy": {
     title: say("Tidy up what you said"),
     body: say(
-      "Off until you turn it on. After you stop speaking into a text box, your Background model takes out “um”s and repeated words and mends punctuation and broken sentences. The line under the switch says which model that is, and who reads your words when it is in the cloud. ‘Back to what I said’ beside the box undoes it, and so does Ctrl+Z (⌘Z on a Mac) right after it. Typing on before it is ready leaves your words as they are. Kept on this computer only.",
+      "Off until you turn it on. After you stop speaking into a text box, your Background model takes out “um”s and repeated words and mends punctuation and broken sentences. The line under the switch names that model, says when your backup does it instead, and who reads your words when it is in the cloud. ‘Back to what I said’ beside the box undoes it, and so does Ctrl+Z (⌘Z on a Mac) right after it. Typing on before it is ready leaves your words as they are. Kept on this computer only.",
     ),
   },
   "settings-voice-model": {
@@ -1600,7 +1600,7 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "settings-voice-try": {
-    title: say("Try it on this computer"),
+    title: say("Does this computer keep up?"),
     body: say(
       "PM gives the model a short recording of its own at the speed somebody speaks, twice, and measures how soon the words come, what it asks of your computer, and how many words are wrong. Your microphone stays off and you won't hear anything.",
     ),

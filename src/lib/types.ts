@@ -393,10 +393,16 @@ export interface VoiceKeyState {
   limit: LimitView;
 }
 
-/** One of OpenRouter's speech models that keep nothing. */
+/** One of OpenRouter's speech models that keep nothing (Rust `openrouter::SpeechModel`). PM's choice is the
+ *  first of the list. */
 export interface VoiceCloudModel {
   id: string;
   name: string;
+  maker: string | null;
+  /** In dollars, about. Null when OpenRouter doesn't say it in a way PM knows. */
+  usdPerHour: number | null;
+  /** The day OpenRouter takes it away, `YYYY-MM-DD`. */
+  ends: string | null;
 }
 
 /** Settings → Voice as it stands (Rust `speech::Status`). */
@@ -429,6 +435,10 @@ export interface VoiceTidiedBy {
   model: string | null;
   /** Who reads the words for that, or null when they stay on this computer. */
   sentTo: string | null;
+  /** The first of the user's Background models, when another one does it in its place. */
+  insteadOf: string | null;
+  /** It does so because the computer runs on battery. */
+  onBattery: boolean;
 }
 
 /** Listening that has begun (Rust `commands::voice::Begun`). */
