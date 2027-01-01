@@ -19,9 +19,9 @@ import {
   readHidden,
   readRosterOpen,
   rosterCount,
-  toggleHiddenId,
   writeHidden,
   writeRosterOpen,
+  withShown,
 } from "../lib/calendarPrefs";
 import { localEndpointState, LOCAL_STATE_LABEL, LOCAL_STATE_TOKEN } from "../lib/localStatus";
 import {
@@ -431,8 +431,8 @@ export function Sidebar({
     window.addEventListener("pm:settings-changed", sync);
     return () => window.removeEventListener("pm:settings-changed", sync);
   }, []);
-  function toggleCalendar(id: string) {
-    const next = toggleHiddenId(calHidden, id);
+  function toggleCalendar(ids: readonly string[], shown: boolean) {
+    const next = withShown(calHidden, ids, shown);
     setCalHidden(next);
     writeHidden(next); // announces, so the grid follows
   }

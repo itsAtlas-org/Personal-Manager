@@ -339,7 +339,7 @@ function On({
         </Callout>
       )}
       {view.asks > 0 && (
-        <Callout tone="warning">
+        <Callout live={false}>
           <p>
             {say(
               "{name} no longer has {asks} of these, so PM would delete {asks2}. That is a lot at once, so it waits for you.",

@@ -9,7 +9,7 @@
 
 import { PAUSE_MS, type Clock } from "../map/tiles";
 import { CODE, PmAnswerError, PmError, peoplePlaces, type Place, type PlaceKey } from "./pm";
-import { appLanguage, say, sayCommas, sayCount } from "../../../../src/kit/lib/words";
+import { say, sayCommas, sayCount } from "../../../../src/kit/lib/words";
 
 /** What the person can turn on and off, in the order it is shown. */
 export const KINDS = ["home", "work", "other", "now"] as const;
@@ -151,32 +151,17 @@ export const PRECISION_WORDS = {
   town: say("Pinned to the town, not the address."),
 } as const;
 
-let regionNames: Intl.DisplayNames | null = null;
-
-/** A country's name, or its code where there is none. */
-export function countryName(code: string): string {
-  try {
-    regionNames ??= new Intl.DisplayNames([appLanguage()], { type: "region" });
-    return regionNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** The places PM couldn't put on the map, by the country whose postcode list would help, the largest number
- *  first. The ones no list would help come last, under null. */
+/** The places PM couldn't put on the map: first the ones the world's postcodes would help, with the country
+ *  most of them are in, and then the others, under null. */
 export function unplaced(spots: readonly Spot[]): { country: string | null; spots: Spot[] }[] {
-  const by = new Map<string | null, Spot[]>();
-  for (const spot of spots) {
-    if (spot.position !== null) continue;
-    const list = by.get(spot.needs);
-    if (list) list.push(spot);
-    else by.set(spot.needs, [spot]);
-  }
-  return [...by]
-    .map(([country, list]) => ({ country, spots: list }))
-    .sort(
-      (a, b) =>
-        Number(a.country === null) - Number(b.country === null) || b.spots.length - a.spots.length,
-    );
+  const without = spots.filter(({ position }) => position === null);
+  const helped = without.filter(({ needs }) => needs !== null);
+  const others = without.filter(({ needs }) => needs === null);
+  const count = new Map<string | null, number>();
+  for (const { needs } of helped) count.set(needs, (count.get(needs) ?? 0) + 1);
+  const [most] = [...count].sort((a, b) => b[1] - a[1]);
+  return [
+    { country: most?.[0] ?? null, spots: helped },
+    { country: null, spots: others },
+  ].filter((group) => group.spots.length > 0);
 }

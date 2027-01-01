@@ -46,8 +46,8 @@ area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
 nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
-no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
-`download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
+no nearer than a town, until it shows them no more or you say otherwise), the lists of the world's postcodes and towns, if you press Download for them (from GeoNames,
+`download.geonames.org`, which sees your internet address and that you asked for the whole world's, never a country; PM looks
 addresses up in them on your computer and sends none), the model that reads Hindi in
 pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
 photo stays on your computer), the speech model you press Download for in
@@ -65,7 +65,7 @@ has the drive sees a backup's name and size, and a small file with a random numb
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
 telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
-about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. The report to send has nothing of yours in it: no names, words, files or accounts, nothing you did, and no times of day. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
 It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
@@ -222,7 +222,8 @@ half an hour. An error says what went wrong in PM's words and never quotes Brave
 labels), besides the two sign-in scopes below. With those PM sends Gmail nothing but reads. Only when you press
 **Turn on filing** for an account does it ask for two more: `gmail.messages.modify`, to change the labels of your
 mail, and `gmail.labels.create`, to make a label. None of them can delete a mail for good or send one, though
-leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
+leave to change labels also lets its holder put mail in the bin. PM does that only when you press Delete, and
+Undo takes it out again; it never empties a bin. A stolen
 sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
 from the inbox. When you press **Turn on sending** for an account it asks for `gmail.send`, which can send mail
 as you and read none (see Sending mail below). When you make a rule that runs in Gmail itself it asks once for
@@ -231,6 +232,20 @@ delete or forward mail; a stolen sign-in could. To take filing or rules back, re
 `google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
+
+**Google Health.** Linking a Google account's health data asks Google for three permissions, all of them
+read-only: activity (steps, distance, energy, workouts), sleep, and health metrics (weight, heart rate). PM works
+with the ones you tick, and never asks for routes, heart traces, cycles or symptoms. It is not part of "Link
+everything at once". The sign-in is its own keychain entry, `google_oauth_token_health::<email>`, never the
+database, a backup or a log. What PM reads is in the encrypted database and in your encrypted backups, is given to
+nobody, and no AI model sees it. PM's use of information received from Google Health follows the
+[Google Health API policy](https://developers.google.com/health/policy), its Limited Use requirements included:
+it is used only to show it to you. Removing the account deletes what PM read and the sign-in, and takes PM's access
+back at Google when nothing else in PM uses that account.
+
+**Health files.** An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
+you choose it. PM sends nothing anywhere for it, makes no copy of the file, and keeps its workouts, sleeps and day
+figures, encrypted, after you press **Add to PM**. Routes, notes and Whoop's journal are left out.
 
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay

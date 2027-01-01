@@ -500,6 +500,7 @@ mod tests {
             IndexHolder::Saving,
             IndexHolder::VaultCheck,
             IndexHolder::ConnectorReset,
+            IndexHolder::Disconnect,
         ] {
             let _claim = state.claim_index(holder).unwrap();
             drop(state.hold_vault(HeldFor::Import).unwrap());

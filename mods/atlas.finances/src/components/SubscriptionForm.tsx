@@ -5,7 +5,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { Button, DateField, Dialog, Input, Select } from "../../../../src/kit";
-import { amountText, currencies, currencyText, readAmount } from "../money/amount";
+import { amountText, currencies, currencyText, readAmount } from "../../../../src/kit/lib/money";
 import { nextCharge } from "../money/recur";
 import { CANCEL_MOST, NAME_MOST, NOTE_MOST } from "../money/stored";
 import type { Day, Subscription, SubscriptionDraft, Waiting } from "../money/types";

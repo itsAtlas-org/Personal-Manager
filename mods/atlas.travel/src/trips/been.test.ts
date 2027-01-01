@@ -20,6 +20,20 @@ const newYear = trip({
   stays: [stay({ town: "Kyoto", country: "JP", from: "2025-12-29", to: "2026-01-03" })],
 });
 
+it("trips without exact days have countries and flights but no nights, and without any only in all years", () => {
+  const undated = { stays: [stay({ from: "", to: "" })], journeys: [flight({ day: "" })] };
+  const year = trip({ ...undated, known: "year", from: "2009-01-01", to: "2009-12-31" });
+  expect(years([year], NOWHERE, TODAY)).toEqual([2009]);
+  const found = been([year], NOWHERE, 2009, "GB", TODAY);
+  expect(found).toMatchObject({ countries: ["PT"], nights: 0, flights: 1 });
+  const none = trip({ ...undated, known: "none", from: "", to: "" });
+  expect(years([none], NOWHERE, TODAY)).toEqual([]);
+  expect(been([none], NOWHERE, 2009, "GB", TODAY).countries).toEqual([]);
+  expect(been([none], NOWHERE, null, "GB", TODAY)).toMatchObject({
+    ...{ countries: ["PT"], nights: 0, flights: 1 },
+  });
+});
+
 describe("a year", () => {
   it("has its countries, towns, nights and flights", () => {
     const found = been([lisbon], NOWHERE, 2026, "GB", TODAY);

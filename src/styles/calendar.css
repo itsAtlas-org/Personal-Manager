@@ -518,6 +518,9 @@
   --accent-ink: var(--pp-accent-ink);
   --st-look: var(--pp-st-look);
   --st-due: var(--pp-st-due);
+  --alert: var(--pp-alert);
+  --alert-edge: var(--pp-alert-edge);
+  --alert-ink: var(--pp-alert-ink);
   border-radius: 2px;
   background: var(--pp-bg);
   color: var(--pp-ink);

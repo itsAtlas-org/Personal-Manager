@@ -100,6 +100,11 @@
     ],
     "mail/gmail/odd.rs": ["{words} (label of the person's own)"],
     "map_data/mbtiles.rs": ["Downloaded by PM from OpenFreeMap"],
+    "mods/api/booking_calls.rs": [
+      "A word is at most {WORD_MAX_CHARS} characters.",
+      "At most {HAVE_MAX} that you have already.",
+      "At most {WORDS_MAX} words for a place."
+    ],
     "mods/api/confirm.rs": ["Let the test use \"{value}\"?"],
     "mods/api/doc_storage.rs": [
       "A per-document key is cache: declare it as a cache key, or keep it with storage.set."
@@ -111,6 +116,7 @@
     "mods/api/documents.rs": [
       "Name the fields to list: id, title, homeProject, importance, chunkCount, reviewed, sourceType, tags, ingestedAt."
     ],
+    "mods/api/file_calls.rs": ["A file's name is one line of at most {NAME_MAX_CHARS} characters."],
     "mods/api/handlers.rs": ["A call's arguments are an object.", "This call takes no arguments."],
     "mods/api/layer_calls.rs": [
       "A map layer is its places, its routes and its spots.",
@@ -224,10 +230,7 @@
       "the model reply exceeded the size limit",
       "the model stream sent an oversized line"
     ],
-    "applock.rs": [
-      "biometric app-lock isn't implemented on Linux yet",
-      "biometric app-lock isn't implemented on macOS yet"
-    ],
+    "applock.rs": ["biometric app-lock isn't implemented on macOS yet"],
     "backup/adopt_mods.rs": ["developer mode couldn't be reset ({e})", "{name} is parked: {other}"],
     "backup/destination.rs": ["your backup folder"],
     "backup/folder.rs": [
@@ -643,6 +646,9 @@
       "document engine",
       "document engine is not installed yet — run setup first",
       "speech engine"
+    ],
+    "snapchat.rs": [
+      "There is no Snapchat data in that file that PM can read. In Snapchat, ask for My Data again and switch on Export JSON Files."
     ],
     "speech/microphone.rs": ["it didn't answer"],
     "speech/speakers.rs": ["it answered in a way PM doesn't know"],
