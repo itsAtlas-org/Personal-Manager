@@ -93,7 +93,7 @@ pub fn unanswered(conn: &Connection, since: DateTime<Utc>) -> Result<Vec<Unanswe
         "SELECT from_address, recipients, subject, received_at FROM mail_messages WHERE id = ?1",
     )?;
     let mut out = Vec::new();
-    for (id, waits) in waiting(conn, &stamp(since))? {
+    for Waiter { id, list: waits, .. } in waiting(conn, &stamp(since))? {
         let (from, recipients, subject, at): (String, String, String, String) =
             row.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
         let with = match waits {
