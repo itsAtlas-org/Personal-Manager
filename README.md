@@ -96,7 +96,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   events you can edit (repeating ones and ones with guests included, asking before anyone is
   emailed), give them a Google Meet call, a formatted description, notifications and a colour,
   duplicate them, move the ones you organise to another calendar you own there, make, name, colour
-  and share whole Google calendars, answer
+  and share whole Google calendars, change any calendar's colour there and here at once, answer
   invitations or remove them from your calendar, and change what Google allows on birthdays and
   events from Gmail; on a calendar
   shared with you to view only, PM can open an email asking its owner for edit access. An Outlook

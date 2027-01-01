@@ -69,7 +69,7 @@ export const WRITE_COMMANDS = [
   ["list_waiting_calendar_changes", "listWaitingCalendarChanges"],
   ["answer_waiting_calendar_change", "answerWaitingCalendarChange"],
   ["create_google_calendar", "createGoogleCalendar"],
-  ["change_google_calendar", "changeGoogleCalendar"],
+  ["change_calendar", "changeCalendarItself"],
   ["google_calendar_sharing", "googleCalendarSharing"],
   ["share_google_calendar", "shareGoogleCalendar"],
   ["stop_sharing_google_calendar", "stopSharingGoogleCalendar"],
@@ -106,6 +106,7 @@ const WRITE_REQUESTS = [
   ["calendar_request", OUTLOOK_IO_RS, "src-tauri/src/microsoft.rs", "an Outlook calendar"],
   ["save_to_icloud_calendar", ICLOUD_EVENTS_RS, DAV_CLIENT_RS, "an iCloud calendar"],
   ["move_icloud_event", ICLOUD_EVENTS_RS, DAV_CLIENT_RS, "an iCloud calendar"],
+  ["colour_icloud_calendar", ICLOUD_EVENTS_RS, DAV_CLIENT_RS, "an iCloud calendar"],
 ];
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
@@ -145,7 +146,10 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bcalendar_write::/, "the calendar write core"],
   [/\b(google_io|outlook_io|icloud_events)\b/, "a calendar write sender"],
   [/\bcalendar_request\b/, "Outlook's calendar write request"],
-  [/\b(save_to_icloud_calendar|move_icloud_event)\b/, "iCloud's calendar write request"],
+  [
+    /\b(save_to_icloud_calendar|move_icloud_event|colour_icloud_calendar)\b/,
+    "iCloud's calendar write request",
+  ],
   [/\bCALENDAR_EDIT_SCOPE\b/, "the permission to change an Outlook calendar"],
   [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
   [/googleapis\.com\/calendar|\bCALENDAR_API\b/, "the Google Calendar API"],

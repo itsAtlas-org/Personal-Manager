@@ -136,6 +136,16 @@ pub fn calendars_request() -> String {
     )
 }
 
+/// PROPPATCH on a calendar: another colour, `#rrggbb`, which Apple keeps with its opacity.
+pub fn colour_request(colour: &str) -> String {
+    format!(
+        "{PROLOG}<D:propertyupdate xmlns:D=\"DAV:\" xmlns:A=\"{APPLE_ICAL}\"><D:set><D:prop>\
+         <A:calendar-color symbolic-color=\"custom\">{}FF</A:calendar-color></D:prop></D:set>\
+         </D:propertyupdate>",
+        escape(&colour.to_uppercase())
+    )
+}
+
 /// The calendar-multiget REPORT for `paths`: each object's version and its text.
 pub fn calendar_multiget_request(paths: &[String]) -> String {
     let mut out = format!(

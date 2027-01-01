@@ -63,7 +63,7 @@ const CALENDAR_WRITES = {
     "listWaitingCalendarChanges",
     "answerWaitingCalendarChange",
     "createGoogleCalendar",
-    "changeGoogleCalendar",
+    "changeCalendarItself",
     "googleCalendarSharing",
     "shareGoogleCalendar",
     "stopSharingGoogleCalendar",

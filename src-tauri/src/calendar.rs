@@ -1261,7 +1261,7 @@ pub fn listed_calendar(it: &serde_json::Value) -> Option<RawCalendar> {
         color: it
             .get("backgroundColor")
             .and_then(|v| v.as_str())
-            .map(str::to_string),
+            .and_then(crate::calendar_colours::google),
         facts: calendar_facts(it),
     })
 }
@@ -1950,7 +1950,9 @@ pub fn upsert_calendar(conn: &Connection, cal: &Calendar) -> Result<()> {
         "INSERT INTO calendars(id, source_id, provider, remote_id, name, color, selected, is_primary, \
              quiet, kind, access_role, time_zone, default_reminders, conference_types, data_owner) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) \
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color, \
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, \
+             color = CASE WHEN excluded.remote_id IS NULL \
+                 THEN COALESCE(excluded.color, color) ELSE excluded.color END, \
              remote_id = excluded.remote_id, is_primary = excluded.is_primary, \
              access_role = excluded.access_role, time_zone = excluded.time_zone, \
              default_reminders = excluded.default_reminders, \
@@ -2114,6 +2116,16 @@ pub fn set_calendar_selected(conn: &Connection, calendar_id: &str, on: bool) -> 
     conn.execute(
         "UPDATE calendars SET selected = ?2 WHERE id = ?1",
         params![calendar_id, on as i64],
+    )?;
+    Ok(())
+}
+
+/// The colour a calendar is shown in, `#rrggbb`. For one at a service, only ever what the service says;
+/// a subscription has nobody to say, so the person's own pick stays ([`upsert_calendar`]).
+pub fn set_calendar_color(conn: &Connection, calendar_id: &str, color: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE calendars SET color = ?2 WHERE id = ?1",
+        params![calendar_id, color],
     )?;
     Ok(())
 }

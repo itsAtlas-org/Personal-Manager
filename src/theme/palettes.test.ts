@@ -6,12 +6,15 @@
 // Okabe–Ito CVD set when the axis is on. The semantic status swap is covered in tokens.test.ts.
 
 import { describe, expect, it } from "vitest";
+import { oklabLCH } from "./oklab";
 import { ACCENTS, SYSTEMS, type System } from "./profiles";
 import {
   birthdayColor,
   milestoneColor,
+  calendarColors,
   modColors,
   pinboardColor,
+  serviceColor,
   sourceColors,
   sourcePalette,
   sourceShapeIndex,
@@ -114,6 +117,43 @@ describe("the colour-blind set with PM's own four", () => {
   });
 });
 
+// Each calendar in the colour its service gives it.
+describe("calendarColors", () => {
+  const calendars = [
+    { id: "gcal:a", color: "#039BE5" },
+    { id: "ics:b", color: null },
+    { id: "outlook:c", color: "lightGreen" },
+  ];
+
+  it("is the service's own colour in every look, and PM's hue for a calendar without one", () => {
+    for (const system of SYSTEMS) {
+      const got = calendarColors(calendars, system, "ink");
+      const ours = sourceColors(["gcal:a", "ics:b", "outlook:c"], system, "ink");
+      expect(got.get("gcal:a")).toBe("#039be5");
+      expect(got.get("ics:b")).toBe(ours.get("ics:b"));
+      // A word from before PM kept the shade: the next sync brings that.
+      expect(got.get("outlook:c")).toBe(ours.get("outlook:c"));
+    }
+  });
+
+  it("is PM's own set with the colour-blind palette on", () => {
+    const ids = calendars.map((c) => c.id);
+    expect(calendarColors(calendars, "daybook", "ink", true)).toEqual(
+      sourceColors(ids, "daybook", "ink", true),
+    );
+  });
+
+  it("keeps a colour near black or white in sight, and leaves every other as it is", () => {
+    const light = (hex: string) => oklabLCH(hex).L;
+    expect(light(serviceColor("#000000", "daybook")!)).toBeCloseTo(0.4, 1);
+    expect(light(serviceColor("#ffffff", "daybook")!)).toBeCloseTo(0.88, 1);
+    expect(serviceColor("#f6bf26", "daybook")).toBe("#f6bf26");
+    expect(serviceColor("#616161", "daybook")).toBe("#616161");
+    for (const odd of [null, undefined, "", "red", "#fff", "#12345g", "url(x)"])
+      expect(serviceColor(odd, "daybook"), String(odd)).toBeNull();
+  });
+});
+
 // The colours of the mods that put dates on the Calendar (#1274).
 describe("modColors", () => {
   const axes = SYSTEMS.flatMap((system) =>
@@ -163,6 +203,13 @@ describe("modColors", () => {
     // With every hue taken it is the mod's own place again, and two mods still differ.
     expect(modColors([id], all, "daybook", "ink").get(id)).toBe(free);
     expect(new Set(modColors(ids, all, "daybook", "ink").values()).size).toBe(3);
+  });
+
+  it("keeps away from the colour a service gave a calendar, not only from PM's hues", () => {
+    const id = "mod:acme.habits";
+    const free = modColors([id], [], "daybook", "ink").get(id)!;
+    const near = { id: "gcal:a", color: free, selected: true };
+    expect(modColors([id], [near], "daybook", "ink").get(id)).not.toBe(free);
   });
 
   it("is the same at every start whatever order the mods come in, and past the palette still a colour", () => {

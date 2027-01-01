@@ -24,7 +24,7 @@ use crate::calendar_write::dto::{
 use crate::calendar_write::outlook::event::{settled_zone, Reader};
 use crate::calendar_write::plan::RequestPlan;
 use crate::dav::client::ReqwestTransport;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::outlook_calendar::whose_copy;
 use crate::{google, icloud_editing, outlook_editing};
 
@@ -138,6 +138,17 @@ impl Service {
             Service::Icloud { .. } => answer.words(&mut |text| *text = in_icloud(text)),
         }
         answer
+    }
+}
+
+impl Service {
+    /// An error of a command, in words that name the service it's about ([`Self::say`]).
+    pub fn error(self, error: Error) -> Error {
+        match (self, error) {
+            (Service::Outlook { .. }, Error::Other(text)) => Error::Other(in_outlook(&text)),
+            (Service::Icloud { .. }, Error::Other(text)) => Error::Other(in_icloud(&text)),
+            (_, error) => error,
+        }
     }
 }
 

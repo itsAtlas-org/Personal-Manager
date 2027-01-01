@@ -227,6 +227,38 @@ impl<'a, H: Host, T: Transport> IcloudWire<'a, H, T> {
         place.ok_or_else(|| Box::new(local(NOT_FOUND)))
     }
 
+    // --- a calendar's colour ---
+
+    /// Give the calendar `remote` another colour. What iCloud makes of it is for [`Self::get_colour`] to
+    /// say: its answer to this may hold a no.
+    pub(super) async fn put_colour(&self, remote: &str, colour: &str) -> Sent {
+        let asked = async {
+            let place = self.place(remote)?;
+            let told = self.client()?;
+            let told = told.colour_icloud_calendar(&place.collection, colour).await;
+            self.accepted(told)
+        };
+        match asked.await {
+            Ok(_) => Ok(answer(Verdict::Ok, String::new(), None)),
+            Err(early) => *early,
+        }
+    }
+
+    /// The colour the calendar `remote` has now.
+    pub(super) async fn get_colour(&self, remote: &str) -> Sent {
+        let asked = async {
+            let place = self.place(remote)?;
+            let client = self.client()?;
+            calendar_icloud::colour_at(client, &place.collection)
+                .await
+                .map_err(not_sent)
+        };
+        match asked.await {
+            Ok(colour) => super::colour::now(colour.as_deref(), colour.clone()),
+            Err(early) => *early,
+        }
+    }
+
     // --- reading ---
 
     /// The path of the event `uid`'s file: PM's copy says, and for an event PM made that no sync has

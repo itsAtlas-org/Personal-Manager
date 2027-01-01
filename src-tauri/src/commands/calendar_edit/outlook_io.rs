@@ -36,7 +36,7 @@ use crate::calendar_write::outlook::{html, Refusal};
 use crate::calendar_write::plan::RequestPlan;
 use crate::calendar_write::series::run::Unsent;
 use crate::error::{Error, Result};
-use crate::outlook_calendar::{etag_of, zone_node, SELECT_EVENT};
+use crate::outlook_calendar::{colour_of, etag_of, zone_node, SELECT_EVENT};
 use crate::{google, microsoft};
 
 /// What a change is checked against, beside what a sync reads: the whole description, the
@@ -388,6 +388,35 @@ impl<G: Graph> OutlookWire<G> {
                 error: Error::Other("Outlook sent an answer PM couldn't read.".into()),
                 why: Unsent::Local,
             }))),
+        }
+    }
+
+    // --- a calendar's colour ---
+
+    /// Give `calendar` one of Outlook's colours by name. It is the account's own, like a Google
+    /// calendar's.
+    pub(super) async fn put_colour(&self, calendar: &str, name: &str) -> Sent {
+        let asked = Ask {
+            method: Verb::Patch,
+            url: address(&[calendar], &[]),
+            if_match: None,
+            body: Some(json!({ "color": name })),
+        };
+        match self.ask(&asked).await {
+            Ok(_) => Ok(answer(Verdict::Ok, String::new(), None)),
+            Err(early) => *early,
+        }
+    }
+
+    /// The colour `calendar` has: Outlook's name for it, and the shade it is shown in.
+    pub(super) async fn get_colour(&self, calendar: &str) -> Sent {
+        let url = address(&[calendar], &[("$select", "id,color,hexColor")]);
+        match self.read(url).await {
+            Ok((is, _)) => {
+                let name = is.get("color").and_then(Value::as_str);
+                super::colour::now(name, colour_of(&is))
+            }
+            Err(early) => *early,
         }
     }
 

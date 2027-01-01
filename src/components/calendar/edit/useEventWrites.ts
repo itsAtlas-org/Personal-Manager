@@ -50,7 +50,7 @@ import {
   bringInCalendarFile,
   calendarFileThere,
   cancelCalendarDelete,
-  changeGoogleCalendar,
+  changeCalendarItself,
   createCalendarEvent,
   createGoogleCalendar,
   keepForNewEvent,
@@ -1784,7 +1784,7 @@ export const makeCalendar = (account: string, name: string, colour: string | nul
 
 /** Another name, another colour, or both; null leaves one as it is. */
 export const changeCalendar = (calendarId: string, name: string | null, colour: string | null) =>
-  changeGoogleCalendar(calendarId, name, colour);
+  changeCalendarItself(calendarId, name, colour);
 
 /** Who sees a calendar. */
 export const whoSees = (calendarId: string): Promise<CalendarShared[]> =>

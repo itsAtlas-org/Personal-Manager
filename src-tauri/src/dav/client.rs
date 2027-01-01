@@ -4,12 +4,13 @@
 //! PM's own DAV client, for Apple (iCloud). It reads with PROPFIND, REPORT and GET ([`Client::read`])
 //! and changes one card ([`Client::write_to_icloud`]) or one event file
 //! ([`Client::save_to_icloud_calendar`]) with PUT or DELETE, and puts one event file on another of the
-//! account's calendars with MOVE ([`Client::move_icloud_event`]). There is no PROPPATCH, MKCOL or POST.
+//! account's calendars with MOVE ([`Client::move_icloud_event`]). Of a calendar itself it changes the colour
+//! and nothing else, with PROPPATCH ([`Client::colour_icloud_calendar`]). There is no MKCOL or POST.
 //!
 //! - **A write function for each kind, with one caller each.** They are named apart from the reads so
 //!   the write fences can hold the first to the iCloud contacts sender (`contacts_sync/icloud_io.rs`,
-//!   INVARIANTS.md I-40) and the other two to the iCloud event sender
-//!   (`commands/calendar_edit/icloud_events.rs`, I-22). Every write carries a condition, and there are
+//!   INVARIANTS.md I-40) and the others to the iCloud event sender
+//!   (`commands/calendar_edit/icloud_events.rs`, I-22). Every write of an item carries a condition, and there are
 //!   three ([`Write`]): a new item only where nothing is, and a change or a delete only of the version
 //!   PM has just read. A move has both: only this version, and only where nothing is. No write can say "whatever is there" ([`Version`] can't hold `*`, which iCloud
 //!   has backwards).
@@ -541,6 +542,38 @@ impl<T: Transport> Client<T> {
         Ok(Written {
             status: reply.status,
             version: reply.header("etag").and_then(Version::of),
+        })
+    }
+
+    /// Give the calendar at `url` the colour `#rrggbb`. (INVARIANTS.md I-22: called as
+    /// [`Self::save_to_icloud_calendar`] is.) Nothing else of it is named, so nothing else can change, and
+    /// there is no version to hold it to. Accepted says iCloud answered, not that it took the colour: the
+    /// caller reads it again. Answered as [`Self::put_or_delete`] says.
+    pub async fn colour_icloud_calendar(
+        &self,
+        url: &Url,
+        colour: &str,
+    ) -> Result<Written, DavError> {
+        let body = xml::colour_request(colour);
+        let (reply, _) = self
+            .go(
+                Request {
+                    method: "PROPPATCH",
+                    headers: vec![("content-type", "application/xml; charset=utf-8".to_string())],
+                    body: Some(&body),
+                    max_body: LISTING_CAP,
+                    redirects: &[307, 308],
+                    one_card: true,
+                },
+                url,
+            )
+            .await?;
+        if matches!(reply.status, 301 | 302) {
+            return Err(DavError::BadRedirect);
+        }
+        Ok(Written {
+            status: reply.status,
+            version: None,
         })
     }
 

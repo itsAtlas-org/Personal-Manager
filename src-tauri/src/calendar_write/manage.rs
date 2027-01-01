@@ -23,12 +23,6 @@ pub fn name_of(typed: &str) -> Option<String> {
     (!name.is_empty() && name.chars().count() <= MAX_NAME).then_some(name)
 }
 
-/// `#rrggbb` in lower case, or `None` for anything else.
-pub fn colour_of(text: &str) -> Option<String> {
-    let hex = text.strip_prefix('#')?;
-    (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| text.to_lowercase())
-}
-
 /// Black or white, whichever reads better on `colour` (sRGB's relative luminance, WCAG 2).
 fn words_on(colour: &str) -> &'static str {
     let part = |at: usize| {
@@ -242,10 +236,6 @@ mod tests {
         );
         assert_eq!(name_of(" \t"), None);
         assert!(name_of(&"x".repeat(200)).is_some() && name_of(&"x".repeat(201)).is_none());
-        assert_eq!(colour_of("#0B8043"), Some("#0b8043".into()));
-        for no in ["0b8043", "#0b804", "#0b80433", "#gggggg", "red", "#0b80é"] {
-            assert_eq!(colour_of(no), None, "{no}");
-        }
         assert_eq!(words_on("#000000"), "#ffffff");
         assert_eq!(words_on("#ffffff"), "#000000");
         assert_eq!(words_on("#0b8043"), "#ffffff");

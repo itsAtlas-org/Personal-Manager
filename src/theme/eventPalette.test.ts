@@ -3,11 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 import { eventColour, eventFill, eventHover, inkOn, ownColour, PICKER_ORDER } from "./eventPalette";
-import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
-import { fillLum, labOf, lumOfLab, lumOfSrgb } from "./paint";
+import { contrastRatio, lchHex, oklabLCH, oklchLuminance } from "./oklab";
+import { fillLum, labOf, lumOfLab, lumOfSrgb, srgbOf } from "./paint";
 import { ACCENTS, CONTRASTS, MODES, SYSTEMS } from "./profiles";
 import { themeVars } from "./tokens";
-import { sourcePalette } from "./sourcePalette";
+import { serviceColor, sourcePalette } from "./sourcePalette";
 
 const OWN = Array.from({ length: 11 }, (_, i) => eventColour(String(i + 1))!);
 
@@ -153,6 +153,44 @@ describe("text on an event's own colour", () => {
       const ratio = contrastRatio(lumOfSrgb(hovered(own.ink, f)), lumOfSrgb(hovered(own.hex, f)));
       expect(ratio, own.name).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("text on the tint of a colour some service gave a calendar", () => {
+  // Any colour at all can come: a grid over lightness and hue, the strongest of each, with the greys.
+  const given = [0, 0.2, 0.39, 0.5, 0.65, 0.79, 0.87, 1].flatMap((L) => [
+    lchHex([L, 0, 0]),
+    ...Array.from({ length: 12 }, (_, i) => lchHex([L, 0.3, i * 30])),
+  ]);
+  it("reads at 4.5:1 or better in every look, mode and contrast", () => {
+    for (const system of SYSTEMS)
+      for (const mode of MODES)
+        for (const contrast of CONTRASTS)
+          for (const accent of ACCENTS[system]) {
+            const v = themeVars(system, mode, accent, false, contrast);
+            const ink = lumOfLab(labOf(v["--ink2"]));
+            const mix = (a: number[], share: number, b: number[]) =>
+              a.map((x, i) => x * share + b[i] * (1 - share));
+            for (const hex of given) {
+              const shown = serviceColor(hex, system)!;
+              const tints = [
+                fillLum(labOf(shown), 0.18, labOf(v["--surface"]), true),
+                ...[v["--bg"], v["--panel"]].map((g) =>
+                  fillLum(labOf(shown), 0.22, labOf(g), false),
+                ),
+              ];
+              if (system === "sky")
+                for (const sky of ["--sky0", "--sky1", "--sky2"] as const)
+                  tints.push(
+                    lumOfSrgb(mix([...srgbOf(labOf(shown))], 0.22, [...srgbOf(labOf(v[sky]))])),
+                  );
+              const worst = Math.min(...tints.map((y) => contrastRatio(ink, y)));
+              expect(
+                worst,
+                `${hex} as ${shown}, ${system}/${mode}/${contrast}/${accent}`,
+              ).toBeGreaterThanOrEqual(4.5);
+            }
+          }
   });
 });
 

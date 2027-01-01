@@ -45,6 +45,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{self, CalendarEvent, CalendarFacts, RawCalendarInput};
+use crate::calendar_colours;
 use crate::calendar_history;
 use crate::dav::client::{Client, DavError, Depth, Read, Transport};
 use crate::dav::unread::{self, gave_up, same_etag, Unread};
@@ -226,12 +227,16 @@ pub struct Listing {
     pub complete: bool,
 }
 
-/// iCloud's `#RRGGBBAA` as `#RRGGBB`.
-fn colour(raw: &str) -> Option<String> {
-    let raw = raw.trim();
-    let hex = raw.strip_prefix('#')?;
-    ((hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| raw[..7].to_string())
+/// The colour of the calendar at `collection`, `None` when iCloud names none.
+pub async fn colour_at<T: Transport>(
+    client: &Client<T>,
+    collection: &Url,
+) -> std::result::Result<Option<String>, DavError> {
+    let body = xml::calendars_request();
+    let (found, _) = discover::propfind(client, collection, Depth::Zero, &body).await?;
+    let its_own = found.responses.into_iter().next();
+    let colour = its_own.and_then(|r| r.props.color);
+    Ok(colour.as_deref().and_then(calendar_colours::icloud))
 }
 
 /// The event calendars in `home`: a collection that is a calendar and holds events. A list of
@@ -290,7 +295,7 @@ pub async fn list_calendars<T: Transport>(
                     .display_name
                     .filter(|n| !n.is_empty())
                     .unwrap_or_else(|| "Calendar".to_string()),
-                color: r.props.color.as_deref().and_then(colour),
+                color: r.props.color.as_deref().and_then(calendar_colours::icloud),
                 is_primary: false,
                 facts: CalendarFacts {
                     access_role: Some(role.to_string()),

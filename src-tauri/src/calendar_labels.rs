@@ -20,6 +20,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{Calendar, CalendarEvent};
+use crate::calendar_colours;
 use crate::error::Result;
 use crate::outlook_categories;
 
@@ -33,7 +34,7 @@ pub struct EventLabel {
     pub id: String,
     /// `None` for a label that is only a colour.
     pub name: Option<String>,
-    /// `#rrggbb`, lower case, and nothing else ([`hex_colour`]).
+    /// `#rrggbb`, lower case, and nothing else ([`calendar_colours::hex`]).
     pub color: String,
 }
 
@@ -42,13 +43,6 @@ pub struct EventLabel {
 pub struct ShownLabel {
     pub name: Option<String>,
     pub color: String,
-}
-
-/// `#rrggbb` in lower case, or `None` for anything else: the value becomes a style in the page.
-fn hex_colour(text: &str) -> Option<String> {
-    let digits = text.trim().strip_prefix('#')?;
-    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| format!("#{}", digits.to_ascii_lowercase()))
 }
 
 /// The labels in a `calendars.get` reply. One without an id or a colour PM can take is left out.
@@ -71,7 +65,7 @@ fn parse(reply: &serde_json::Value) -> Vec<EventLabel> {
             Some(EventLabel {
                 id: text("id").filter(|id| !id.is_empty())?.to_string(),
                 name: (!name.trim().is_empty()).then(|| name.trim().to_string()),
-                color: hex_colour(text("backgroundColor")?)?,
+                color: calendar_colours::hex(text("backgroundColor")?)?,
             })
         })
         .take(MAX_LABELS)

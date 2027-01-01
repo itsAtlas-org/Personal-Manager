@@ -42,6 +42,8 @@ struct Kept {
     /// For the next writes, in order.
     faults: VecDeque<Fault>,
     versions: u32,
+    /// The calendar's colour by Outlook's name for it, and whether Outlook names the shade too.
+    colour: (String, bool),
 }
 
 #[derive(Clone, Default)]
@@ -314,6 +316,15 @@ impl Kept {
         let path: Vec<String> = url.path_segments().unwrap().map(part).collect();
         let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        if let ["v1.0", "me", "calendars", CAL] = path.as_slice() {
+            if ask.method == Verb::Patch {
+                let body = ask.body.as_ref().unwrap();
+                assert_eq!(body.as_object().unwrap().len(), 1);
+                self.colour.0 = body["color"].as_str().unwrap().to_string();
+            }
+            let shade = if self.colour.1 { "#5FBE7D" } else { "" };
+            return told(200, json!({ "color": self.colour.0, "hexColor": shade }));
+        }
         let ["v1.0", "me", "calendars", CAL, "events", rest @ ..] = path.as_slice() else {
             panic!("asked for {}", ask.url);
         };
@@ -2068,4 +2079,44 @@ fn outlooks_answers_never_say_google() {
         message: OFFLINE.into(),
     };
     assert_eq!(Service::Google.say(google.clone()), google);
+}
+
+// --- the calendar's colour ---
+
+async fn recolour(mailbox: &Mailbox, host: &TestHost, name: &str) -> Result<()> {
+    colour::change(&mailbox.wire(), host, "cal", CAL, name).await
+}
+
+fn shown(host: &TestHost) -> Option<String> {
+    let cal = host.with_conn(|conn| calendar::calendar_by_id(conn, "cal"));
+    cal.unwrap().unwrap().color
+}
+
+#[tokio::test]
+async fn a_new_colour_is_shown_as_outlook_says_it_is() {
+    let mailbox = Mailbox::holding(vec![]);
+    let host = host_with(&mailbox);
+    recolour(&mailbox, &host, "lightGreen").await.unwrap();
+    assert_eq!(shown(&host).as_deref(), Some("#87d28e"), "near the name's");
+    mailbox.0.lock().unwrap().colour.1 = true;
+    recolour(&mailbox, &host, "lightTeal").await.unwrap();
+    assert_eq!(shown(&host).as_deref(), Some("#5fbe7d"), "Outlook's own");
+    // Only what Outlook has a name for goes out.
+    let sent = mailbox.0.lock().unwrap().sent.len();
+    for odd in ["#039be5", "auto", "teal"] {
+        assert!(recolour(&mailbox, &host, odd).await.is_err());
+    }
+    assert_eq!(mailbox.0.lock().unwrap().sent.len(), sent);
+}
+
+#[tokio::test]
+async fn a_colour_whose_answer_was_lost_or_a_no_is_settled_by_a_look() {
+    let mailbox = Mailbox::holding(vec![]);
+    let host = host_with(&mailbox);
+    mailbox.fail(Fault::MadeThen500);
+    recolour(&mailbox, &host, "lightPink").await.unwrap();
+    assert_eq!(shown(&host).as_deref(), Some("#f08cc0"));
+    mailbox.fail(Fault::Refuse(403, "ErrorAccessDenied"));
+    assert!(recolour(&mailbox, &host, "lightBlue").await.is_err());
+    assert_eq!(shown(&host).as_deref(), Some("#f08cc0"));
 }

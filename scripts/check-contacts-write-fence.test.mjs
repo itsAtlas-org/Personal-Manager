@@ -785,6 +785,17 @@ describe("contacts write fence", () => {
     ]) {
       expect(client(body)).toMatch(/names a method that changes things/);
     }
+    // PROPPATCH is for a calendar's colour, held the same way.
+    const colour = `pub async fn colour_icloud_calendar() { go("PROPPATCH"); }\n`;
+    expect(client(move + colour)).toBe(problems({}));
+    for (const body of [
+      `fn f() { go("PROPPATCH"); }\n${colour}`,
+      `${colour}fn f() { go("PROPPATCH"); }`,
+      `pub async fn colour_icloud_calendar() { go("MKCOL"); }`,
+      `pub async fn move_icloud_event() { go("PROPPATCH"); }`,
+    ]) {
+      expect(client(body)).toMatch(/names a method that changes things/);
+    }
     // Never over whatever is there.
     expect(
       problems({

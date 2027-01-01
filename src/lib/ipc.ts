@@ -3093,12 +3093,13 @@ export const answerWaitingCalendarChange = (id: string, rev: number, answer: Wai
 export const createGoogleCalendar = (account: string, name: string, colour: string | null) =>
   invoke<string>("create_google_calendar", { account, name, colour });
 
-/** Another name or colour (`#rrggbb`) for a Google calendar of the account's own; null leaves it. */
-export const changeGoogleCalendar = (
+/** Another name for a Google calendar of the account's own, or another colour for any calendar (`#rrggbb`,
+ *  or Outlook's name for one of its nine); null leaves it. */
+export const changeCalendarItself = (
   calendarId: string,
   name: string | null,
   colour: string | null,
-) => invoke<void>("change_google_calendar", { calendarId, name, colour });
+) => invoke<void>("change_calendar", { calendarId, name, colour });
 
 /** Who sees a Google calendar of the account's own, as Google has it now. */
 export const googleCalendarSharing = (calendarId: string) =>

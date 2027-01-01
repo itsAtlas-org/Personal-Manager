@@ -45,7 +45,7 @@ import {
   useTheme,
   milestoneColor,
   pinboardColor,
-  sourceColors,
+  calendarColors,
   sourceShapeIndex,
   birthdayColor,
   taskColor,
@@ -448,8 +448,7 @@ export function Sidebar({
   // any plumbing between them.
   const calColorOf = useMemo(() => {
     const calendars = calOverview?.calendars ?? [];
-    const ids = calendars.map((c) => c.id);
-    const map = sourceColors(ids, system, accent, colorblind);
+    const map = calendarColors(calendars, system, accent, colorblind);
     const mods = modColors(
       otherMods(calOverlays).map((o) => o.source),
       calendars,

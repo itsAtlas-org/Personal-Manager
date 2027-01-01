@@ -12,8 +12,11 @@ use serde_json::Value;
 
 use super::google_io::NoAnswer;
 use super::service::Service;
-use super::{failure_message, CalendarTarget, Host, Unsent, Wire, OFFLINE, QUOTA, SERVER_TROUBLE};
+use super::{
+    failure_message, CalendarTarget, Host, Sent, Unsent, Wire, OFFLINE, QUOTA, SERVER_TROUBLE,
+};
 use crate::calendar::{self, RawCalendarInput};
+use crate::calendar_colours;
 use crate::calendar_editing::{self, EditingStatus};
 use crate::calendar_write::classify::Verdict;
 use crate::calendar_write::manage::{self, Access, Shared};
@@ -22,22 +25,23 @@ use crate::error::{Error, Result};
 
 pub(super) const NOT_ALLOWED: &str =
     "PM needs Google's permission for this first. Ask for it, then try again.";
-const ONLY_GOOGLE: &str = "PM can only do this for Google calendars.";
+pub(super) const ONLY_GOOGLE: &str = "PM can only do this for Google calendars.";
 const NOT_YOURS: &str = "Only a calendar's owner can change its name or who sees it.";
 const NO_NAME: &str = "Give the calendar a name of up to 200 characters.";
-const NO_COLOUR: &str = "PM couldn't read that colour.";
+pub(super) const NO_COLOUR: &str = "PM couldn't read that colour.";
 const NO_ADDRESS: &str = "That isn't an email address.";
 const SIGN_IN: &str = "Google wants you to sign in again. Reconnect the account in Settings › \
                        Connectors › Google Calendar.";
 const BUSY: &str = "Google is busy right now. Nothing was changed; try again in a moment.";
 const REFUSED: &str = "Google doesn't let this account do that.";
-const GONE: &str = "Google no longer has this calendar. Refresh, then look again.";
-const UNREADABLE: &str = "Google sent an answer PM couldn't read.";
+pub(super) const GONE: &str = "Google no longer has this calendar. Refresh, then look again.";
+pub(super) const UNREADABLE: &str = "Google sent an answer PM couldn't read.";
 /// Nothing tells whether it was made.
 const MAYBE_MADE: &str =
     "PM lost touch with Google and doesn't know if the calendar was made. Look in \
                           Google Calendar before you try again.";
-const NOT_MADE: &str = "PM lost touch with Google, and nothing was changed. Try again in a moment.";
+pub(super) const NOT_MADE: &str =
+    "PM lost touch with Google, and nothing was changed. Try again in a moment.";
 const CHANGED_MEANWHILE: &str =
     "Who sees this calendar was changed somewhere else meanwhile, so PM left it. Look again, then decide.";
 const FIXED: &str = "PM doesn't change what an owner may do. You can in Google Calendar.";
@@ -45,19 +49,25 @@ const FIXED: &str = "PM doesn't change what an owner may do. You can in Google C
 /// Pages of a list PM reads at most, 250 entries each.
 const PAGES: usize = 8;
 
-fn told<T>(words: &str) -> Result<T> {
+pub(super) fn told<T>(words: &str) -> Result<T> {
     Err(Error::Other(words.into()))
 }
 
-/// Why `target`'s calendar can't be changed itself, if it can't.
-pub(super) fn refused(target: &CalendarTarget, may: bool) -> Option<&'static str> {
+/// Why `target`'s calendar can't be changed itself, if it can't. `only_colour`: that is the account's own, so
+/// a calendar somebody shared with it may have another one too.
+pub(super) fn refused(
+    target: &CalendarTarget,
+    may: bool,
+    only_colour: bool,
+) -> Option<&'static str> {
     if target.service != Service::Google {
         return Some(ONLY_GOOGLE);
     }
     if !may {
         return Some(NOT_ALLOWED);
     }
-    (target.facts.access_role.as_deref() != Some("owner")).then_some(NOT_YOURS)
+    let owner = target.facts.access_role.as_deref() == Some("owner");
+    (!owner && !only_colour).then_some(NOT_YOURS)
 }
 
 /// Whether PM may do any of this on `email`'s account: a keychain read, with no lock held.
@@ -81,7 +91,7 @@ pub(super) fn may<H: Host>(host: &H, email: &str, token_key: &str) -> Result<boo
 }
 
 /// What sending came to.
-enum Came {
+pub(super) enum Came {
     Done(Value),
     /// It may have been made, or not.
     Unsure,
@@ -90,7 +100,12 @@ enum Came {
 }
 
 async fn send<W: Wire>(wire: &W, plan: &RequestPlan) -> Result<Came> {
-    let reply = match wire.send(plan).await {
+    came(wire.send(plan).await)
+}
+
+/// What an answer says, in words for the person where it is a no.
+pub(super) fn came(sent: Sent) -> Result<Came> {
+    let reply = match sent {
         Ok(reply) => reply,
         Err(NoAnswer::Lost { .. }) => return Ok(Came::Unsure),
         Err(NoAnswer::Unsent { why, error }) => {
@@ -253,7 +268,7 @@ async fn found<W: Wire, H: Host>(wire: &W, host: &H, source: &str, name: &str) -
 fn settled(colour: Option<&str>) -> Result<Option<String>> {
     match colour {
         None => Ok(None),
-        Some(typed) => match manage::colour_of(typed) {
+        Some(typed) => match calendar_colours::hex(typed) {
             Some(colour) => Ok(Some(colour)),
             None => told(NO_COLOUR),
         },
@@ -301,8 +316,7 @@ pub(super) async fn change<W: Wire, H: Host>(
         return Ok(());
     }
     let same = now.is_ok_and(|now| {
-        name.is_none_or(|n| now.name == n)
-            && colour.is_none_or(|c| now.color.is_some_and(|k| k.eq_ignore_ascii_case(&c)))
+        name.is_none_or(|n| now.name == n) && colour.is_none_or(|c| now.color == Some(c))
     });
     match same {
         true => Ok(()),

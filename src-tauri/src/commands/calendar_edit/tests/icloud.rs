@@ -1200,3 +1200,62 @@ async fn icloud_answers_in_its_own_name_and_never_with_the_event() {
         assert!(!said.contains("Lunch") && !said.contains("Secret") && !said.contains("Cafe"));
     }
 }
+
+// --- the calendar's colour ---
+
+async fn recolour(server: &Server, host: &TestHost, hex: &str) -> Result<()> {
+    colour::change(&wire(server, host), host, CAL, "home", hex).await
+}
+
+fn shown(host: &TestHost) -> Option<String> {
+    let cal = host.with_conn(|conn| calendar::calendar_by_id(conn, CAL));
+    cal.unwrap().unwrap().color
+}
+
+#[tokio::test]
+async fn a_calendar_gets_another_colour_in_icloud_and_in_pm() {
+    let (server, host) = host_with(&[]).await;
+    assert_eq!(shown(&host).as_deref(), Some("#ff2968"));
+    recolour(&server, &host, "#0B8043").await.unwrap();
+    assert_eq!(
+        server.state.lock().unwrap().calendars["home"].colour,
+        "#0B8043FF"
+    );
+    assert_eq!(shown(&host).as_deref(), Some("#0b8043"));
+    assert!(recolour(&server, &host, "lightGreen").await.is_err());
+}
+
+#[tokio::test]
+async fn pm_shows_the_colour_icloud_kept_and_says_so() {
+    let (server, host) = host_with(&[]).await;
+    server.knob(|k| k.keeps_colours = true);
+    let why = recolour(&server, &host, "#0b8043").await.unwrap_err();
+    assert!(why.to_string().contains("kept another colour"), "{why}");
+    assert_eq!(shown(&host).as_deref(), Some("#ff2968"));
+    server.knob(|k| k.keeps_colours = false);
+    // Made, and the answer lost: the look after it says so.
+    server.knob(|k| k.faults.push_back(Fault::MadeThen(SILENT)));
+    recolour(&server, &host, "#0b8043").await.unwrap();
+    server.knob(|k| k.faults.push_back(Fault::Refuse(403)));
+    assert!(recolour(&server, &host, "#d50000").await.is_err());
+    assert_eq!(shown(&host).as_deref(), Some("#0b8043"));
+}
+
+/// A subscription's colour is PM's alone, so what reads it again leaves it.
+#[test]
+fn the_colour_of_a_subscription_stays() {
+    let host = TestHost::holding(&[]);
+    let feed = calendar::IcsFeed {
+        id: "ics:1".into(),
+        provider: "other".into(),
+        label: "Bin days".into(),
+        url: "https://example.org/bins.ics".into(),
+    };
+    let read = || host.with_conn(|conn| calendar::register_feed_source(conn, &feed));
+    read().unwrap();
+    colour::keep(&*host, "ics:1", "#0B8043").unwrap();
+    assert!(colour::keep(&*host, "ics:1", "green").is_err());
+    read().unwrap();
+    let cal = host.with_conn(|conn| calendar::calendar_by_id(conn, "ics:1"));
+    assert_eq!(cal.unwrap().unwrap().color.as_deref(), Some("#0b8043"));
+}
