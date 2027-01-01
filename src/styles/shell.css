@@ -299,6 +299,36 @@
   font-weight: 700;
   -webkit-text-stroke: 0.035em currentColor;
 }
+/* And an unread mail lies on a paper of its own, as in Gmail: on a pale page the unread are brighter and the read
+ * step back, on a dark one the unread are lifted. A tint over the row's own ground, so the open row, a picked one
+ * and the one pointed at keep theirs. Every ink of a row is measured on these
+ * (scripts/design-tokens.test.mjs reads the shares from here). */
+.pm-mail-row {
+  --row-unread: rgba(255, 255, 255, 0.7);
+  --row-read: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+:root[data-mode="dark"] .pm-mail-row {
+  --row-unread: color-mix(in srgb, var(--ink) 9%, transparent);
+  --row-read: transparent;
+}
+/* A strip is pale paper in one scheme and dark in the next, whatever the mode: light on one, shade on the other. */
+:root[data-system="strip"] .pm-mail-row {
+  --row-unread: rgb(255 255 255 / 9%);
+  --row-read: rgb(0 0 0 / 6%);
+}
+/* The open and the picked row are tinted more than a pale ink can take. */
+.pm-mail-row:is([data-active], [data-picked]) {
+  --ink3: var(--ink2);
+}
+:root .pm-people-row.pm-mail-row:not([data-active], [data-picked], :hover) {
+  background-image: linear-gradient(var(--row-read), var(--row-read));
+}
+:root .pm-people-row.pm-mail-row[data-unread]:not([data-active], [data-picked], :hover) {
+  background-image: linear-gradient(var(--row-unread), var(--row-unread));
+}
+:root[data-system="strip"] .pm-mail-row:not([data-unread], [data-active]) {
+  box-shadow: inset 6px 0 0 var(--ink4);
+}
 :root[data-system="strip"] .pm-people-row > input {
   color-scheme: light;
 }
@@ -337,6 +367,36 @@
   background: var(--glass);
   color: var(--pp-ink);
   box-shadow: var(--glass-shadow);
+}
+/* Mail is read for longer than it is looked at: its panes are nearly solid, white by day and black by night.
+ * The cards' inks are made for glass any part of the sky may show through, which at night leaves the second ink as
+ * bright as the first. This ground is calm enough to let them step back again, so what was read can look read. */
+:root[data-system="sky"] .pm-mail-pane {
+  --mail-into: #fff;
+  --mail-solid: 88%;
+  --surface: color-mix(in srgb, var(--pp-ink) 7%, var(--mail-into));
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--pp-bg) 30%, var(--mail-into)) var(--mail-solid),
+    transparent
+  );
+}
+:root[data-system="sky"][data-mode="dark"] .pm-mail-pane {
+  --mail-into: #04050c;
+  --surface: color-mix(in srgb, var(--pp-ink) 14%, var(--mail-into));
+}
+:root[data-system="sky"]:not([data-contrast="high"]) .pm-mail-pane {
+  --ink2: color-mix(in srgb, var(--pp-ink) 80%, var(--mail-into));
+  --ink3: color-mix(in srgb, var(--pp-ink) 73%, var(--mail-into));
+  --ink4: color-mix(in srgb, var(--pp-ink) 70%, var(--mail-into));
+}
+:root[data-system="sky"][data-contrast="high"] .pm-mail-pane {
+  --mail-solid: 100%;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-system="sky"] .pm-mail-pane {
+    --mail-solid: 100%;
+  }
 }
 :root[data-system="sky"] .pm-people-pane:last-child {
   margin-right: 0.75rem;

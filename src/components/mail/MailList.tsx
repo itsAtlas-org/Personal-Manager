@@ -153,7 +153,8 @@ export function MailList(p: Props) {
         const where = whereWords(m, p.oneAccount ? [] : p.accounts, p.withFolder);
         const mixed = !p.oneAccount && p.accounts.length > 1;
         const color = p.colors.get(m.source_id);
-        // Not every look's font has a real bold, so what was read also steps back.
+        // Not every look's font has a real bold, so what was read also steps back, and so does its ground
+        // (`pm-mail-row`).
         const weight = m.unread ? "pm-mail-unread text-ink" : "text-ink2";
         const marks = marksOf(
           m,
@@ -170,8 +171,10 @@ export function MailList(p: Props) {
             )}
             <div
               data-active={on ? "" : undefined}
+              data-unread={m.unread ? "" : undefined}
+              data-picked={picked ? "" : undefined}
               className={cn(
-                "pm-people-row flex items-start gap-3 border-b border-border py-2.5 pr-4",
+                "pm-people-row pm-mail-row flex items-start gap-3 border-b border-border py-2.5 pr-4",
                 line.under ? "pl-10" : "pl-4",
                 on || picked ? "bg-accent-soft" : "hover:bg-surface",
               )}
@@ -207,7 +210,13 @@ export function MailList(p: Props) {
                 <span className={cn("block truncate text-sm", weight)}>
                   {subjectWords(m.subject)}
                 </span>
-                {m.snippet && <span className="block truncate text-xs text-ink3">{m.snippet}</span>}
+                {m.snippet && (
+                  <span
+                    className={cn("block truncate text-xs", m.unread ? "text-ink2" : "text-ink3")}
+                  >
+                    {m.snippet}
+                  </span>
+                )}
                 {(where || marks || labels.length > 0 || tags.length > 0) && (
                   <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink2">
                     {mixed && color && <AccountDot color={color} />}
