@@ -10,8 +10,8 @@ import {
   homeCurrency,
   moneyText,
   readAmount,
-} from "./amount";
-import { AMERICAN, BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
+} from "./money";
+import { AMERICAN, BRITISH, setRegionLocale } from "./region";
 
 describe("an amount somebody types", () => {
   it("may have a point or a comma for its decimals, and either for its thousands", () => {

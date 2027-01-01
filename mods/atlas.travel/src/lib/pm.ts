@@ -116,6 +116,16 @@ export async function savePicture(name: string, png: string): Promise<boolean> {
   return reply.saved;
 }
 
+/** The most of a file in one call, written as JSON within JSON: PM takes 1 MiB, with its name around it. */
+export const FILE_MOST = 1_000_000;
+
+/** The same for a file of Travel's own data. */
+export async function saveFile(name: string, json: string): Promise<boolean> {
+  const reply = await call("ui.saveFile", { name, json });
+  if (!isRecord(reply) || typeof reply.saved !== "boolean") throw new PmAnswerError("ui.saveFile");
+  return reply.saved;
+}
+
 /** Put these dates on PM's Calendar, in place of the ones sent before. */
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });

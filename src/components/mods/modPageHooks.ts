@@ -216,6 +216,15 @@ export function readPicture(args: unknown): { name: string; png: string } {
   return { name, png };
 }
 
+/** The backend's `ui.saveFile` arguments, read as untrusted: a file's name, and what is in it. */
+export function readFileToSave(args: unknown): { name: string; json: string } {
+  const { name, json } = (args ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || typeof json !== "string") {
+    throw new Error("ui.saveFile: not a file");
+  }
+  return { name, json };
+}
+
 /** The backend's `ui.openTaskEditor` arguments, read as untrusted. */
 export function readTaskEditorRequest(args: unknown): TaskEditorRequest {
   const a = (args ?? {}) as Record<string, unknown>;

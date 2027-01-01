@@ -2,6 +2,10 @@
 
 Finances's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.4
+
+- Nothing you can see: how money is read and written is shared with the Travel mod now.
+
 ## 1.3.3
 
 - In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows

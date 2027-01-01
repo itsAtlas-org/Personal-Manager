@@ -11,6 +11,7 @@ import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BRITISH, setRegionLocale } from "../../kit/lib/region";
+import { __resetStoredPrefs, hydrateStoredPrefs } from "../../lib/storedPrefs";
 import type { BookingHad, MailBooking, MailBookingsLook, ModBooking } from "../../lib/modsTypes";
 import {
   BOOKINGS_MAX,
@@ -30,6 +31,8 @@ const mailHandBookings = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   listTasks: async () => [],
   calendarOverview: async () => ({ accounts: [], calendars: [] }),
+  getPref: async () => null,
+  setPref: async () => undefined,
   modBookings: () => modBookings(),
   modHandBookings: (...args: unknown[]) => modHandBookings(...args),
   mailLookForBookings: (...args: unknown[]) => mailLookForBookings(...args),
@@ -105,6 +108,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  __resetStoredPrefs();
   vi.useRealTimers();
   setRegionLocale(null);
 });
@@ -291,6 +295,27 @@ describe("the person's mail", () => {
     expect(mailHandBookings.mock.calls).toEqual([["session-1", ["rome"], ["4.0"]]]);
     expect(modHandBookings).not.toHaveBeenCalled();
     expect(list()).toBeNull();
+  });
+
+  it("is looked into each time the list opens once they tick that, and no more once they don't", async () => {
+    await hydrateStoredPrefs();
+    mailLookForBookings.mockResolvedValue(look({ found: [ATHENS], looked: 1, of: 1 }));
+    const always = () =>
+      mail().getByRole<HTMLInputElement>("checkbox", { name: /^Look in my mail each time/ });
+    const close = () => press(screen.getByRole("button", { name: "Cancel" }));
+    await ask();
+    expect(always().checked).toBe(false);
+    await press(always());
+    expect(mailLookForBookings).toHaveBeenCalledTimes(1);
+    await close();
+    await ask();
+    expect(always().checked).toBe(true);
+    expect(mailLookForBookings).toHaveBeenCalledTimes(2);
+    expect(titles("Earlier")).toHaveLength(1);
+    await press(always());
+    await close();
+    await ask();
+    expect(mailLookForBookings).toHaveBeenCalledTimes(2);
   });
 
   it("a tick on the calendar's stays when the mail has it as well", async () => {

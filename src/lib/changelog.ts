@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.417.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: trips hold costs, a kind, people and details, can be saved to a file and brought back, and one form adds them all.",
+    ],
+  },
+  {
     version: "3.416.0-alpha",
     date: "2027-01-01",
     highlights: [

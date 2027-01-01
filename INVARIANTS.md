@@ -2319,7 +2319,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
-  that window, and never by itself. It asks the mailbox for the pages of the mails whose subject sounds like a
+  that window, or has ticked there that it should each time the window opens (kept in the encrypted store, `mailPrefs.ts`;
+  a mod can't tick it and isn't told). It asks the mailbox for the pages of the mails whose subject sounds like a
   booking, with nothing but reading, a few at a time, and stops when the window closes. In a page it reads only
   what the sender wrote there for machines (schema.org), with no model and no guessing from the words. What it
   finds is in memory while PM is unlocked and nowhere else. The mod isn't told that PM looked, or what it
