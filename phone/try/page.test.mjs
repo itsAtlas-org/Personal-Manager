@@ -1041,6 +1041,23 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.locked?.scr), "Voice");
   });
 
+  it("closes its own microphone when it goes out of sight", async (t) => {
+    const p = await open(t, { made: { whose: "mine" } });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await p.press("Speak:board");
+    await p.waitForFunction(() => window.voice && window.pm.S.speak.take);
+    await p.evaluate(() => window.voice("piece", "Call Ann"));
+    const quiet = async () => (await p.asked("phone")).filter((a) => a.ask === "quiet").length;
+    await away(p, true);
+    await p.waitForTimeout(100);
+    assert.equal(await quiet(), 1);
+    await away(p, false);
+    await p.waitForSelector("text=PM stopped listening when you left it");
+    assert.match(await p.locator("#sp-w").innerText(), /Call Ann/);
+    await p.press("!spoken:yes");
+    await p.waitForFunction(() => window.pm.S.notes.some((n) => /Call Ann/.test(n.txt)));
+  });
+
   it("locks what lies under a note that is being spoken", async (t) => {
     const p = await open(t, { ui: { on: { lock: 1 } } });
     await p.waitForFunction(() => window.pm.S.scr === "Focus");

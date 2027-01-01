@@ -898,6 +898,18 @@ export function listen(to, quick) {
   };
   setTimeout(tick, 250);
 }
+/**
+ * PM went out of sight, or is back. Android gives it only silence there, so a microphone of PM's own is closed. What
+ * was said stays on the screen.
+ */
+export function outOfSight(hidden) {
+  const s = S.speak;
+  if (!s?.take || s.ending) return;
+  if (!hidden) return s.closed && app.say(s.wrong, { icon: "x" });
+  s.closed = 1;
+  s.wrong = "PM stopped listening when you left it. What you said so far is here";
+  phone("quiet").catch(() => {});
+}
 /** Leaving this screen stops the microphone, whatever way it is left. */
 export function deaf() {
   if (!S.speak) return;
