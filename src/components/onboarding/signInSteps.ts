@@ -97,7 +97,9 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   "outlook-mail": {
     provider: "microsoft",
     name: say("Outlook Mail"),
-    brings: say("PM shows your mail in its Mail tab and only reads it."),
+    brings: say(
+      "PM shows your mail in its Mail tab and only reads it, unless you turn on filing there.",
+    ),
   },
   "apple-mail": {
     provider: "apple",

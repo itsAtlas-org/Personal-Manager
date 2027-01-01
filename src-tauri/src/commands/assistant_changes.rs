@@ -5,8 +5,9 @@
 //! over [`crate::assistant::changes`], which says why each step is safe. For the main window and the small
 //! briefing window, where the Focus box is too. Nothing here calls a model.
 //!
-//! Suggesting and saying yes need the assistant to be on. The log and undo don't: what it did stays the
-//! person's to take back after they switch it off.
+//! Suggesting and saying yes need the assistant to be on, but for two things PM does without it: what the person
+//! typed in the Focus box, and what PM may remember about them ([`changes::without_the_assistant`]). The log and
+//! undo never need it: what it did stays the person's to take back after they switch it off.
 
 use chrono::NaiveDate;
 use rusqlite::Connection;
@@ -105,6 +106,13 @@ pub(super) fn require_on(switches: Switches) -> Result<()> {
     }
 }
 
+fn may_answer(conn: &Connection, ids: &[i64], switches: Switches) -> Result<()> {
+    if changes::without_the_assistant(conn, ids)? {
+        return Ok(());
+    }
+    require_on(switches)
+}
+
 /// What came of changes that a line in the Focus box asked for, for the assistant's log (`own_record::asked`).
 fn log_outcomes(conn: &Connection, outcomes: &[Outcome], done: Step) {
     for outcome in outcomes {
@@ -137,15 +145,13 @@ fn log_entry(conn: &Connection, entry: &Entry, what: Step, said: &str) {
     }
 }
 
-/// What waits for a yes; nothing while the assistant is off.
+/// What waits for a yes; while the assistant is off, only what PM may remember.
 #[tauri::command]
 pub async fn assistant_waiting(window: tauri::Window) -> Result<Vec<Entry>> {
     read(window, |conn, switches| {
-        if switches.on {
-            changes::waiting(conn)
-        } else {
-            Ok(Vec::new())
-        }
+        let mut waits = changes::waiting(conn)?;
+        waits.retain(|entry| switches.on || entry.is_memory());
+        Ok(waits)
     })
     .await
 }
@@ -178,7 +184,7 @@ pub async fn decide_assistant_changes(
     anyway: bool,
 ) -> Result<Vec<Outcome>> {
     write(window, move |conn, switches, now| {
-        require_on(switches)?;
+        may_answer(conn, &ids, switches)?;
         let decided = changes::decide(conn, &ids, yes, anyway, now)?;
         log_outcomes(conn, &decided.0, if yes { Step::Yes } else { Step::No });
         Ok(decided)
@@ -194,7 +200,7 @@ pub async fn revise_assistant_change(
     change: Change,
 ) -> Result<Entry> {
     write(window, move |conn, switches, now| {
-        require_on(switches)?;
+        may_answer(conn, &[id], switches)?;
         let entry = changes::revise(conn, id, change, now)?;
         log_entry(conn, &entry, Step::Edited, &asked::as_data(&entry.change));
         Ok((entry, Aftermath::default()))

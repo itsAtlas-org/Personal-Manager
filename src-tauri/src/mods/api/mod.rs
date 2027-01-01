@@ -163,6 +163,9 @@ mod tests;
 mod thing_calls;
 #[cfg(test)]
 mod thing_tests;
+pub(crate) mod trip_calls;
+#[cfg(test)]
+mod trip_tests;
 mod voice_calls;
 #[cfg(test)]
 mod voice_tests;

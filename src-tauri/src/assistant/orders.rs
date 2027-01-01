@@ -101,7 +101,8 @@ pub fn before(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Before>> {
     let since = now - chrono::Duration::hours(GOES_ON_HOURS);
     let since = since.to_rfc3339_opts(SecondsFormat::Millis, true);
     let last = changes::last_from_focus(conn, &since)?;
-    let Some(first) = last.first() else {
+    // No line here goes on from something PM was told to remember.
+    let Some(first) = last.first().filter(|e| !e.is_memory()) else {
         return Ok(None);
     };
     let Ok(at) = DateTime::parse_from_rfc3339(&first.at) else {
@@ -338,7 +339,7 @@ impl Asked {
         let all = tasks::list(conn, None, &reading.today)?;
 
         let mut could = vec![
-            reading.tasks(&all),
+            reading.tasks(&all, &gather::OnTasks::new()),
             Gathered::new(Kind::Milestones, {
                 let all = reading.milestones(conn, &overviews)?.items;
                 // One that is met is ticked off already.

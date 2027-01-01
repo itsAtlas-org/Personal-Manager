@@ -181,6 +181,7 @@
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
   ],
+  "src/kit/tripData.ts": ["PM's answer to trips.read wasn't in the shape it promises"],
   "src/lib/actions.ts": [
     "{} a new {}",
     "{} new {}",

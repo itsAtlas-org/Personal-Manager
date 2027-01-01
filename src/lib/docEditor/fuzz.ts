@@ -10,16 +10,24 @@
 // still fails (`shrink`).
 
 import { type Node as PMNode, Slice } from "prosemirror-model";
-import { type Command, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import {
+  type Command,
+  type EditorState,
+  NodeSelection,
+  TextSelection,
+  type Transaction,
+} from "prosemirror-state";
 import { CellSelection, isInTable } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
 import { writeChecked } from "./check";
 import { copiedText, pastedSlice, rememberCopy } from "./clipboard";
 import {
+  changePicture,
   COMMANDS,
   editorState,
   type FormatKey,
+  insertPictures,
   linkTarget,
   openLinkPanel,
   removeLink,
@@ -29,6 +37,7 @@ import {
 import { asRead } from "./inline";
 import { openRich } from "./open";
 import { agree, pageSees, type RawText, readerSees, withDefinitions } from "./judge";
+import { isPicture } from "./picture";
 import { type Definitions, indentAt, type Origin, parseMarkdown, type Source } from "./parse";
 import { isCode, docSchema as S } from "./schema";
 import { writeMarkdown } from "./serialize";
@@ -72,6 +81,8 @@ function words(r: Random, n = 1 + upTo(r, 4)): string {
 /** What the page shows as it is written, and the reader draws. */
 const DRAWN = [
   "![cat](cat.png)",
+  "![cat](pictures/0123456789abcdef0123456789abcdef.png)",
+  "![a cat, 1|320](pictures/fedcba9876543210fedcba9876543210.jpg)",
   "[^1]",
   "[ref]",
   "[words][ref]",
@@ -93,7 +104,7 @@ function inline(r: Random, oneLine = false, depth = 0): string {
     if (k < 0.73) return pick(r, ["`code`", "`` a ` b ``", "`*x*`", "` a `", "`a\\|b`"]);
     if (k < 0.79) return `[${inner()}](https://example.org${pick(r, ["", "/a_b", ' "Tip"'])})`;
     if (k < 0.81) return "<https://example.org>";
-    if (k < 0.83) return pick(r, DRAWN);
+    if (k < 0.83) return oneLine ? pick(r, DRAWN).replace(/\|/g, "\\|") : pick(r, DRAWN);
     if (k < 0.85) return pick(r, ["<b>b</b>", "<br>", "<!-- c -->"]);
     if (r() < 0.12) return tagged(r, inner());
     if (oneLine) return words(r);
@@ -306,7 +317,9 @@ export function madeUpEdit(r: Random): Edit {
   if (k < 0.75) return { do: "close", ...where };
   if (k < 0.79) return { do: pick(r, ["link", "unlink"]), ...where, to: r() };
   if (k < 0.85) return { do: "table", arg: pick(r, TABLE_ACTIONS).action, ...where };
-  if (k < 0.86) return { do: "newTable", ...where };
+  if (k < 0.853) return { do: "newTable", ...where };
+  if (k < 0.857) return { do: "picture", ...where };
+  if (k < 0.86) return { do: "pictureAs", arg: pick(r, ["", "a cat"]), ...where };
   if (k < 0.9) return { do: "paste", arg: pick(r, PASTED), ...where };
   if (k < 0.91) return { do: "pastePlain", arg: pick(r, PASTED), ...where };
   if (k < 0.94) return { do: pick(r, ["copy", "cut"]), ...where, to: r() };
@@ -493,6 +506,17 @@ function perform(page: Page, edit: Edit): void {
       return page.run(TABLE_COMMANDS[edit.arg as keyof typeof TABLE_COMMANDS]);
     case "newTable":
       return page.run(insertTable(2, 2));
+    case "picture":
+      return page.run(insertPictures([`${"0".repeat(31)}a.webp`]));
+    case "pictureAs": {
+      const all: number[] = [];
+      page.state.doc.descendants((n, pos) => void (isPicture(n) && all.push(pos)));
+      if (!all.length) return;
+      const { tr, doc } = page.state;
+      const pos = all[Math.floor(edit.block * all.length)];
+      page.dispatch(tr.setSelection(NodeSelection.create(doc, pos)));
+      return page.run(changePicture({ alt: edit.arg, width: edit.at < 0.5 ? null : 240 }));
+    }
     case "paste":
       return page.paste(edit.arg!, false);
     case "pastePlain":

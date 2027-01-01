@@ -315,6 +315,7 @@ describe("the real mods/atlas.map", () => {
     // 1.18 moved it by one: `health.changed` in MOD_EVENTS.
     // 1.20 moved it by five: `ui.pickPeople`, `ui.pickDocumentText` and `ui.where` in PAGE_ACTIONS, `people.picked` and
     // `document.text` in MOD_EVENTS; and by the kit's words for what somebody is to you (src/kit/locales).
+    // 1.21 moved it by one: `storage.changed` in MOD_EVENTS.
     // 1.23 moved it by one: `assistant.asked` in MOD_EVENTS.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
@@ -340,11 +341,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "4827f4f427597a557b73ebccbb5050699ce5be9e99210eceb52e062b7461c06f",
+      "assets/app.js": "e53b07412037a3497e0fd43a1793085c02b7c95d2eeb7678d4409f847a999383",
       "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "224e5a8f8a61fe627c2dd142a642540d1f2d1f3070775b33cc95c54e345155c9",
+      "44fb0efa9573034f6946a3c99da06ff85cf5ff3ec480fb7ae36c25f05c3a4e94",
     );
   }, 60_000);
 

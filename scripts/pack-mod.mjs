@@ -116,6 +116,8 @@ export const PERMISSIONS = [
   "health.read",
   "people.pick",
   "documents.words",
+  "trips.share",
+  "trips.read",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -133,6 +135,8 @@ export const FIRST_PARTY_PERMISSIONS = [
   "health.read",
   "people.pick",
   "documents.words",
+  "trips.share",
+  "trips.read",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
@@ -143,7 +147,7 @@ export const PEOPLE_RELATIONS = "people.relations";
 export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
 /** How the person walked, slept and trained, and its own list, by the same rule. */
 export const HEALTH_READ = "health.read";
-export const BESIDE_HEALTH_READ = ["storage", "ui.tab"];
+export const BESIDE_HEALTH_READ = ["storage", "ui.tab", "trips.read"];
 /** What the person ticks about people in PM's own list, and its own list, by the same rule. */
 export const PEOPLE_PICK = "people.pick";
 export const BESIDE_PEOPLE_PICK = ["storage", "ui.tab", "calendar.read", "ai", "documents.words"];
