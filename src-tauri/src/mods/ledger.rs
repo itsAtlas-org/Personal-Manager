@@ -2319,7 +2319,14 @@ mod tests {
         let health = ["storage", "ui.tab", "health.read"];
         w.install(&asking("1.0.0", &health), Approval::Approved)
             .unwrap();
-        for also in ["links", "ai", "documents.write", "people.relations"] {
+        // Leaving trips for another mod would be a way out too.
+        for also in [
+            "links",
+            "ai",
+            "documents.write",
+            "people.relations",
+            "trips.share",
+        ] {
             let r = w.install(
                 &asking("1.1.0", &["storage", "ui.tab", also]),
                 Approval::Approved,

@@ -2,10 +2,10 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places, diary, costs and booking references, a map and a passport of where you have been, also from your calendar, mail, Google Photos, Timeline and Snapchat.",
-  "version": "1.15.1",
+  "version": "1.16.0",
   "apiVersion": {
-    "min": "1.19",
-    "target": "1.19"
+    "min": "1.22",
+    "target": "1.22"
   },
   "publisher": {
     "tier": "first",
@@ -27,6 +27,10 @@
     {
       "id": "map.share",
       "why": "Lets World Map draw your flights and the places you've been, when you turn that on there."
+    },
+    {
+      "id": "trips.share",
+      "why": "Lets Health show your trips beside your steps and sleep, when you turn that on there. It gets the days and the towns, never an exact place."
     },
     {
       "id": "bookings.pick",
@@ -95,7 +99,7 @@
       {
         "id": "travel-google",
         "title": "Google Photos, Timeline and Snapchat",
-        "body": "Bring in trips reads two kinds of files that Google gives you, and the export of Snapchat, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights. Only the phone has it: Google Takeout on the web makes a Timeline export too, but there is nothing in it.\nFor Snapchat, open accounts.snapchat.com, then My Data, switch on Export JSON Files, and choose the locations and the memories. Choose the zip files as they are. Travel reads only when and where, never a chat or a picture.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights away from home. Travel asks about your homes first, and then shows the trips. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those; nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
+        "body": "Bring in trips reads two kinds of files that Google gives you, and the export of Snapchat, and finds the trips in them. They are read on this computer, and nothing is sent anywhere.\nFor Google Photos, open takeout.google.com, choose only Google Photos, and .zip as the file type. Google takes a while and then offers one or more zip files. Choose them all together, as they are. Travel reads only when and where each photo was taken and never opens a picture. A photo whose place Google doesn't know can't help.\nTimeline is on your phone. On Android, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. It also knows your flights. Only the phone has it: Google Takeout on the web makes a Timeline export too, but there is nothing in it.\nFor Snapchat, open accounts.snapchat.com, then My Data, switch on Export JSON Files, and choose the locations and the memories. Choose the zip files as they are. Travel reads only when and where, never a chat or a picture.\nYou choose what Travel remembers: only the town of each day, or the exact spot as well. To change your mind later, use Keep only the towns, or bring the files in again.\nA trip is one or more nights away from home. Travel asks about your homes first, and then shows the trips. The same files again, or newer ones, add only what is new.\nPM's assistant can see the trips you keep, but not the day by day list. World Map can show the places as hotspots, at the exact spots if you kept those. Health can show your trips and the towns beside your steps and sleep, if you turn that on there, and Travel never sees those. Nothing of it leaves this computer. The towns are from GeoNames (https://www.geonames.org), licensed under CC BY 4.0."
       },
       {
         "id": "travel-homes",

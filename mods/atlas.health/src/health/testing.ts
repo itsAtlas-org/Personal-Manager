@@ -5,6 +5,7 @@
 // before. Ships nowhere.
 
 import type { HealthAnswer, HealthDay, SleepSession } from "../../../../src/kit/healthData";
+import type { TripsOfMod } from "../../../../src/kit/tripData";
 import { addDays } from "./days";
 
 export const TODAY = "2026-03-05";
@@ -120,5 +121,33 @@ export const MONTHS: HealthAnswer = (() => {
         light: (end - from) / 60 - 200,
       };
     }),
+  };
+})();
+
+/** Beside those: a week in Lisbon and Porto that ended three days before TODAY, and a weekend with no trip for it. */
+export const TRIPS: TripsOfMod[] = [
+  {
+    mod: "atlas.travel",
+    trips: [{ name: "Portugal", from: "2026-02-24", to: "2026-03-02" }],
+    towns: [
+      { town: "Leeds", country: "GB", from: "2026-01-10", to: "2026-01-11" },
+      { town: "Lisbon", country: "PT", from: "2026-02-24", to: "2026-02-27" },
+      { town: "Porto", country: "PT", from: "2026-02-28", to: "2026-03-02" },
+    ],
+  },
+];
+
+/** MONTHS with what a holiday does: twice the steps on the trip's days, and bed an hour later. */
+export const HOLIDAY: HealthAnswer = (() => {
+  const [{ from, to }] = TRIPS[0].trips;
+  const away = (d: string) => d >= from && d <= to;
+  return {
+    ...MONTHS,
+    days: MONTHS.days.map((d) => (away(d.day) ? day(d.day, { ...d.figures, steps: 16000 }) : d)),
+    sessions: MONTHS.sessions.map((s) =>
+      s.kind === "sleep" && s.light !== undefined && s.day > from && away(s.day)
+        ? { ...s, start: s.start + 3600, light: s.light - 60 }
+        : s,
+    ),
   };
 })();
