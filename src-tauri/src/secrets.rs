@@ -101,6 +101,14 @@ pub const GOOGLE_TOKEN_CONTACTS_PREFIX: &str = "google_oauth_token_contacts::";
 /// Per-account Gmail token key prefix (`<prefix><email>`), one blob per linked mailbox: apart from the
 /// other services' for the same reasons as Contacts', and as much of a one-way door.
 pub const GOOGLE_TOKEN_MAIL_PREFIX: &str = "google_oauth_token_mail::";
+/// Per-account token key prefix (`<prefix><email>`) for searching a Google account through Google's MCP
+/// servers (`crate::google_live`). Minted by a client of its own ([`GOOGLE_LIVE_CLIENT_ID`]), and as much
+/// of a one-way door as the others.
+pub const GOOGLE_TOKEN_LIVE_PREFIX: &str = "google_oauth_token_live::";
+/// The client (id and secret) those sign-ins are made with: Google wants one that is marked as an AI
+/// agent's, which the client of PM's other connections is not.
+const GOOGLE_LIVE_CLIENT_ID: &str = "google_live_client_id";
+const GOOGLE_LIVE_CLIENT_SECRET: &str = "google_live_client_secret";
 /// Subscribed .ics feed URLs (the no-OAuth calendar path). These are secret bearer
 /// links, so the whole JSON list lives in the keychain, not the DB.
 const CALENDAR_ICS_FEEDS: &str = "calendar_ics_feeds";
@@ -888,6 +896,22 @@ pub fn clear_google_client() -> Result<()> {
     delete(GOOGLE_CLIENT_SECRET)
 }
 
+/// The client for searching Google accounts through Google's MCP servers, or `None` before one is saved.
+pub fn get_google_live_client() -> Result<Option<(String, Secret)>> {
+    let (id, secret) = (get(GOOGLE_LIVE_CLIENT_ID)?, get(GOOGLE_LIVE_CLIENT_SECRET)?);
+    Ok(id.zip(secret.map(Secret::from)))
+}
+
+pub fn set_google_live_client(client_id: &str, client_secret: &str) -> Result<()> {
+    set(GOOGLE_LIVE_CLIENT_ID, client_id)?;
+    set(GOOGLE_LIVE_CLIENT_SECRET, client_secret)
+}
+
+pub fn clear_google_live_client() -> Result<()> {
+    delete(GOOGLE_LIVE_CLIENT_ID)?;
+    delete(GOOGLE_LIVE_CLIENT_SECRET)
+}
+
 /// **Per-account** Google client (id + secret). Most users share the one client above, but a Google
 /// **Advanced Protection** account can't authorize a third-party Cloud project — it must use a client
 /// from a project the account itself owns. So each such account can carry its OWN client, keyed by its
@@ -1036,6 +1060,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "calendar") => GOOGLE_TOKEN_CALENDAR_PREFIX,
         ("google", "contacts") => GOOGLE_TOKEN_CONTACTS_PREFIX,
         ("google", "mail") => GOOGLE_TOKEN_MAIL_PREFIX,
+        ("google", "live") => GOOGLE_TOKEN_LIVE_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
         ("microsoft", "contacts") => MICROSOFT_TOKEN_CONTACTS_PREFIX,
@@ -1317,6 +1342,8 @@ const FIXED_KEYS: &[&str] = &[
     BACKUP_PASSPHRASE,
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
+    GOOGLE_LIVE_CLIENT_ID,
+    GOOGLE_LIVE_CLIENT_SECRET,
     GOOGLE_TOKEN,          // legacy shared token (pre per-service)
     GOOGLE_TOKEN_CALENDAR, // legacy fixed calendar token (pre per-account)
     CALENDAR_ICS_FEEDS,

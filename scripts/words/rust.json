@@ -91,6 +91,7 @@
     "direct_providers.rs": ["PM has no models for {0}"],
     "drive.rs": ["Drive didn't return a change cursor.", "Drive returned no file for that id."],
     "google.rs": ["Google token revocation returned HTTP {0}"],
+    "google_live/drive.rs": ["({0}) and mimeType != 'application/vnd.google-apps.folder'"],
     "llm_gateway.rs": ["PM tried a row of your list it had already passed over."],
     "local_ai.rs": ["Reply with just the word: ready"],
     "localfolder.rs": [

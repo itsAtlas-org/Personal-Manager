@@ -58,6 +58,13 @@ const page = (extra: object = {}) => ({
   fetched_at: "2025-03-04T12:00:00Z",
   ...extra,
 });
+const online = (extra: object = {}) => ({
+  kind: "online",
+  title: "Lease",
+  url: "https://docs.google.com/document/d/F1/edit",
+  place: "Google Drive",
+  ...extra,
+});
 const three = [source(11, "Licences"), source(12, "Decisions"), source(13, "Preferences")];
 
 function reply(content: string, citations: object[] = three) {
@@ -191,6 +198,23 @@ describe("the Sources under an answer", () => {
   ])("counts files, past chats and web pages apart", (citations, words) => {
     mount("No marker here.", citations);
     expect(inside()).toBe(words);
+  });
+
+  it("sends a file that isn't in PM to its page, and says where it is", () => {
+    mount("It is in the lease [1].", [online()]);
+    expect(rows().map((r) => r.textContent)).toEqual(["[1] Lease in Google Drive, not in PM"]);
+    const link = within(rows()[0]).getByRole("link", { name: "Lease" });
+    expect(link.getAttribute("href")).toBe("https://docs.google.com/document/d/F1/edit");
+    // There is no passage of PM's own to learn from.
+    expect(rating()).toBeNull();
+    cleanup();
+
+    mount("It is in the lease [1].", [online({ url: null })]);
+    expect(within(rows()[0]).queryByRole("link")).toBeNull();
+    cleanup();
+
+    mount("No marker here.", [online(), source(1, "a")]);
+    expect(inside()).toBe("Looked through 2 files, none cited.");
   });
 
   it("opens a cited chat at its turn, and a document in the reader", () => {

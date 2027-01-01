@@ -113,6 +113,7 @@ mod future_size_tests;
 // shared dialect, plus the tier probe and the free-key refusal).
 mod gemini_direct;
 mod google;
+mod google_live;
 mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
@@ -3073,6 +3074,11 @@ pub fn run() {
             commands::make_mail_folder,
             commands::expected_mail_folders,
             commands::mail_ready_to_file,
+            commands::google_live_status,
+            commands::set_google_live,
+            commands::link_google_live,
+            commands::check_google_live,
+            commands::unlink_google_live,
             commands::link_google_mail,
             commands::unlink_google_mail,
             commands::link_outlook_mail,

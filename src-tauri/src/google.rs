@@ -99,6 +99,11 @@ pub const GMAIL_FILTERS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.set
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
 
+/// What searching an account live asks for: reading Google Drive, and the address of the account.
+pub fn live_scopes() -> String {
+    [DRIVE_SCOPE, USERINFO_EMAIL_SCOPE, OPENID_SCOPE].join(" ")
+}
+
 /// The scope set of the "Turn on editing" consent: read and write, stated in full. Calendar consents
 /// never ask Google to fold in earlier grants ([`merges_granted_scopes`]), so the read scope the mirror
 /// syncs through has to be asked for again by name.
@@ -312,6 +317,11 @@ fn choose_client(
 /// suffix after `::` in the key (`google_oauth_token_drive::<email>` etc.); the legacy fixed calendar
 /// key has no suffix, so it has no own client.
 fn client_creds_for_token(token_key: &str, token: &Token) -> Result<(String, Secret)> {
+    if token_key.starts_with(secrets::GOOGLE_TOKEN_LIVE_PREFIX) {
+        return secrets::get_google_live_client()?
+            .filter(|(id, _)| token.client_id.as_deref() == Some(id))
+            .ok_or_else(client_gone);
+    }
     let own = match token_key.rsplit_once("::") {
         Some((_, email)) => secrets::get_google_client_for_account(email)?,
         None => None,
@@ -324,11 +334,40 @@ fn client_creds_for_token(token_key: &str, token: &Token) -> Result<(String, Sec
     ) {
         ClientChoice::Own => Ok(own.expect("choose_client only picks Own when one is saved")),
         ClientChoice::Shared => client_creds(),
-        ClientChoice::Gone => Err(Error::Reauth(
-            "The Google Cloud project this account signed in with is no longer saved in PM — \
-             reconnect the account in Settings."
-                .into(),
-        )),
+        ClientChoice::Gone => Err(client_gone()),
+    }
+}
+
+fn client_gone() -> Error {
+    Error::Reauth(
+        "The Google Cloud project this account signed in with is no longer saved in PM — \
+         reconnect the account in Settings."
+            .into(),
+    )
+}
+
+/// The Cloud project a client belongs to: the number its id begins with.
+fn project_of(client_id: &str) -> Option<&str> {
+    let (number, _) = client_id.split_once('-')?;
+    let is_number = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+    is_number.then_some(number)
+}
+
+/// Whether `email`'s sign-in for searching live is at Google one grant with PM's other sign-ins of that
+/// account. Google keeps one for an account and a project, whichever client asked, so revoking either
+/// ends both. Unless the two projects are known to differ, they count as one.
+pub fn live_shares_grant(email: &str) -> bool {
+    let id = |client: Result<Option<(String, Secret)>>| Some(client.ok()??.0);
+    let live = id(secrets::get_google_live_client());
+    let other = id(secrets::get_google_client_for_account(email))
+        .or_else(|| secrets::get_google_client_id().ok().flatten());
+    one_project(live.as_deref(), other.as_deref())
+}
+
+fn one_project(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a.and_then(project_of), b.and_then(project_of)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
     }
 }
 
@@ -487,6 +526,23 @@ pub async fn run_consent_with_client(
         None,
     )
     .await
+}
+
+/// As [`run_consent`], for searching an account through Google's MCP servers: with the client for that,
+/// which is `client` or else the saved one. `email` is the account that is meant, where one is.
+pub async fn run_consent_live(
+    app: &AppHandle,
+    client: Option<(String, String)>,
+    email: Option<&str>,
+    success_label: &str,
+) -> Result<Token> {
+    let client = match client {
+        Some((id, secret)) => (id, Secret::from(secret)),
+        None => secrets::get_google_live_client()?.ok_or_else(|| {
+            Error::Other("Paste the Client ID and the Client secret of your project first.".into())
+        })?,
+    };
+    run_consent_inner(app, &live_scopes(), success_label, client, email).await
 }
 
 async fn run_consent_inner(
@@ -1505,6 +1561,35 @@ mod tests {
             busy.to_string(),
             "Google sign-in failed (503 Service Unavailable): try later"
         );
+    }
+
+    /// Two clients of one project are one grant, and so are two PM can't tell apart.
+    #[test]
+    fn live_search_is_a_grant_of_its_own_only_in_another_project() {
+        let (one, two) = (
+            "111-a.apps.googleusercontent.com",
+            "222-a.apps.googleusercontent.com",
+        );
+        assert!(one_project(
+            Some(one),
+            Some("111-b.apps.googleusercontent.com")
+        ));
+        assert!(!one_project(Some(one), Some(two)));
+        for odd in [None, Some(""), Some("-a"), Some("abc-a"), Some("111")] {
+            assert!(one_project(Some(one), odd), "{odd:?}");
+            assert!(one_project(odd, Some(one)), "{odd:?}");
+        }
+    }
+
+    /// It reads Drive and says whose it is. Google folds no earlier grant into it.
+    #[test]
+    fn live_search_asks_for_reading_only() {
+        assert_eq!(
+            live_scopes(),
+            "https://www.googleapis.com/auth/drive.readonly \
+             https://www.googleapis.com/auth/userinfo.email openid"
+        );
+        assert!(!merges_granted_scopes(&live_scopes()));
     }
 
     #[test]

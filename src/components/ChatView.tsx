@@ -47,7 +47,7 @@ import {
 } from "../lib/ipc";
 import { Button, Collapsible, IconButton, VisuallyHidden } from "./ui";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
-import { SOURCE_LINK, WebSource } from "./WebSource";
+import { OnlineSource, SOURCE_LINK, WebSource } from "./WebSource";
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 interface Props {
@@ -294,12 +294,12 @@ function SourcesFold({
 /** What stands in for the list under an answer that cited nothing: how much PM looked through, so
  *  "none cited" can't be read as "nothing was searched". */
 function uncitedLine(citations: Citation[]): string {
-  const count = (kind: Citation["kind"], words: (n: number) => string) => {
-    const n = citations.filter((c) => c.kind === kind).length;
+  const count = (kinds: Citation["kind"] | Citation["kind"][], words: (n: number) => string) => {
+    const n = citations.filter((c) => [kinds].flat().includes(c.kind)).length;
     return n ? [words(n)] : [];
   };
   const found = [
-    ...count("document", (n) => sayCount(n, "{n} file", "{n} files")),
+    ...count(["document", "online"], (n) => sayCount(n, "{n} file", "{n} files")),
     ...count("chat", (n) => sayCount(n, "{n} chat", "{n} chats")),
     ...count("web", (n) => sayCount(n, "{n} web page", "{n} web pages")),
   ];
@@ -363,7 +363,7 @@ function Sources({
               itemRefs.current[i] = el;
             }}
             title={
-              c.kind === "web"
+              c.kind === "web" || c.kind === "online"
                 ? (c.url ?? undefined)
                 : chat
                   ? say("Open this chat at the cited turn")
@@ -376,6 +376,8 @@ function Sources({
             <span className="font-num text-ink3">[{n}]</span>{" "}
             {c.kind === "web" ? (
               <WebSource source={c} />
+            ) : c.kind === "online" ? (
+              <OnlineSource source={c} />
             ) : chat ? (
               <button type="button" onClick={() => chat.open()} className={SOURCE_LINK}>
                 {say("from {title}{x}", {
@@ -806,7 +808,7 @@ const MessageBlock = memo(function MessageBlock({
   const citations = message.role === "assistant" ? (message.citations ?? []) : [];
   const grounded = atLeast("standard") && citations.length > 0;
   const looked = message.role === "assistant" ? lookedIn : undefined;
-  const ratable = grounded && citations.some((c) => c.kind !== "web");
+  const ratable = grounded && citations.some((c) => c.kind !== "web" && c.kind !== "online");
   const { cited } = useMemo(
     () => readCitations(message.content, citations.length),
     [message.content, citations.length],
