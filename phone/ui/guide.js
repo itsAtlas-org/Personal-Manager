@@ -38,6 +38,13 @@ export const GUIDE = {
       "laptop desktop pair sync devices qr vpn meshnet tailscale connection problem",
     ),
     part(
+      "Saved links",
+      "Links",
+      "The menu, then Saved links",
+      "In YouTube, Instagram or a browser press Share, choose PM, then Save the link, with a word about it if you like. It becomes a document on your computer, under To review, once the two are linked and meet. A link can be pasted under Saved links too.",
+      "share youtube instagram video article link url save bookmark",
+    ),
+    part(
       "Notifications",
       "Notifs",
       "Settings, then Notifications",

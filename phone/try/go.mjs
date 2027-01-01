@@ -427,7 +427,8 @@ const PARTS = {
     await wait(1500);
     const there = await page("window.pm.S.phone.home");
     check("PM knows that it is there", there.today && there.quick, JSON.stringify(there));
-    const from = Date.now() + 36e5;
+    // Late in the evening an hour from now is tomorrow.
+    const from = Math.min(Date.now() + 36e5, new Date().setHours(23, 58, 0, 0));
     const list = [
       ["A walk", from, "#2A7F5B"],
       ["Paint the boat", from + 9e7, "#B4552D"],
@@ -621,7 +622,7 @@ const PARTS = {
       await press("Talk");
       await page(`window.pm.S.as.txt = "What is first on the boat shed?"`);
       await press("!assend", 0);
-      const last = `window.pm.S.as.talk?.[0]`;
+      const last = `window.pm.S.as.talk.exchanges[0]`;
       took("it answers", await until(async () => !!(await page(`${last}?.answer`)), 90));
       check(
         "and is named under the answer",

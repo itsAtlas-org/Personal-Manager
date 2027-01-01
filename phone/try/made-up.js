@@ -9,6 +9,8 @@
   const kept = new Map(Object.entries(start.kept ?? {}));
   const board = new Map((start.cards ?? []).map((x) => [x.id, x]));
   const heard = new Map();
+  const links = start.links ?? [];
+  let linkIds = 0;
   const link = {
     name: "Pixel",
     relay: false,
@@ -819,6 +821,20 @@
     },
     linked_ended_read: () => linkChanged({ ended: null, joined: [] }),
     phone_rest: () => {},
+    phone_links: () => links.map((x) => ({ ...x })),
+    phone_link_keep({ url, title, note }) {
+      if (!/^https?:/.test(url)) throw "There is no link to the web in that.";
+      const at = Math.floor(Date.now() / 1000);
+      const x = { id: `l${++linkIds}`, url, title, note, at, saved: false, trouble: null };
+      links.unshift(x);
+      return x;
+    },
+    phone_link_forget({ id }) {
+      links.splice(
+        links.findIndex((x) => x.id === id),
+        1,
+      );
+    },
     list_all_milestones: () => start.milestones ?? [],
     phone_mail: ({ id }) => (id === "1f" ? 2 : null),
     follow_time_zone: () => ({ outcome: "unchanged" }),

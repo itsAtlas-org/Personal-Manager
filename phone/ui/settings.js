@@ -51,6 +51,7 @@ import { row, draftFor } from "./mail.js";
 import { newNote, noteWords } from "./notes.js";
 import { safe } from "./lock.js";
 import { healthWords } from "./health.js";
+import { keepLink, urlIn } from "./links.js";
 import { linkWords } from "./link.js";
 import { aiWords } from "./ai.js";
 import { chatWords, personRow } from "./contacts.js";
@@ -121,7 +122,12 @@ M.Menu = (L, S) => {
         (out.length
           ? row(Math.min(out.length, 4), out.map((k) => lk(TAB[k][1], k, TAB[k][2])).join(""))
           : "") +
-        row(2, lk("lock", "Lock now", "!lock") + lk("set", "Settings", "Settings")),
+        row(
+          3,
+          lk("lock", "Lock now", "!lock") +
+            lk("doc", "Saved links", "Links") +
+            lk("set", "Settings", "Settings"),
+        ),
     ),
     { above: 1 },
   ];
@@ -1497,7 +1503,7 @@ DO.found = async (id, n) => {
 M.Share = (L, S) => {
   const t = L.t,
     x = S.shared ?? { text: "" };
-  const url = /https?:\/\/\S+/.exec(x.text)?.[0] ?? "",
+  const url = urlIn(x.text),
     title = x.title || x.text.replace(url, "").trim().split("\n")[0] || url;
   const lists = S.notes.filter((n) => n.k === "list").slice(0, 1);
   return [
@@ -1521,10 +1527,21 @@ M.Share = (L, S) => {
           value: esc(S.share ?? ""),
           s: "margin-top: 12px",
         }) +
+        (url
+          ? btn(L, "!shareto:link", "Save the link", {
+              i: "doc",
+              h: 52,
+              s: "margin-top: 14px; width: 100%",
+            }) +
+            p(
+              `margin-top: 6px; font-size: 14px; color: ${t.ink3}`,
+              "It becomes a document on your computer, where PM helps you file it.",
+            )
+          : "") +
         d(
           "margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px",
           [
-            ["note", "New note", 1],
+            ["note", "New note", !url],
             ["check", "New task"],
             ...lists.map((n) => ["list", esc(noteName(n))]),
             ["mail", "New mail"],
@@ -1553,6 +1570,8 @@ DO.shareto = (k) => {
   S.share = "";
   S.shared = null;
   const line = w || x.title || x.text.split("\n")[0];
+  if (k === "link")
+    return void keepLink(urlIn(x.text), x.title, w).catch((e) => app.say(why(e), { icon: "x" }));
   if (k === "mail") return void draftFor("new", { with: { subject: x.title || w, text: all } });
   if (k === "cal") return app.newEvent({ txt: line, note: all });
   if (k === "check") {

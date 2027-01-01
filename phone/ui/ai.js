@@ -122,13 +122,14 @@ function usual(id) {
  *  doesn't answer. `behind` is a company that the person wants asked when their computer isn't there. */
 async function choose(id, model, behind) {
   const mine = id === MINE;
-  const first = { role: "assistant", provider: id, model: mine ? "" : (model ?? usual(id)) };
-  const second = behind && { role: "assistant", provider: behind, model: usual(behind) };
+  const put = (provider, model) => call("promote_entry", { role: "assistant", provider, model });
+  const first = mine ? "" : (model ?? usual(id));
+  const second = behind && usual(behind);
   if (mine) await call("phone_borrow_model", { on: true });
   await call("route_assistant_own", { own: true });
   // The last one put first stands first.
-  if (second) await call("promote_entry", second);
-  let { route } = await call("promote_entry", first);
+  if (second) await put(behind, second);
+  let { route } = await put(id, first);
   while (route.entries.length > (second ? 2 : 1)) {
     const index = route.entries.length - 1;
     ({ route } = await call("route_remove", {

@@ -99,7 +99,7 @@ export const S = {
   aside: [],
   pnew: "",
   signing: null,
-  form: { id: "", secret: "", apple: "", pass: "", ai: "" },
+  form: { id: "", secret: "", apple: "", pass: "", ai: "", link: "" },
   /** PM's assistant: what was asked and answered, what waits for a yes, and its settings (talk.js, ai.js). */
   as: {
     sw: null,

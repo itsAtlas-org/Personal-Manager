@@ -28,6 +28,7 @@ import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
 import { heardOfChats, openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
 import { rest, scans, startLink } from "./link.js";
+import { startLinks } from "./links.js";
 import { tellHome } from "./home.js";
 import { openPile, openRules, openTidy, tidyAgain } from "./tidy.js";
 import { openProject, startStone, startTask } from "./projects.js";
@@ -800,6 +801,7 @@ async function begin() {
   loadLeft();
   remindAll();
   startLink().catch((e) => console.warn(why(e)));
+  startLinks().catch((e) => console.warn(why(e)));
   startAi()
     .then(startTalk)
     .then(soon, (e) => console.warn(why(e)));

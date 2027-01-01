@@ -1187,6 +1187,42 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.evaluate(() => window.pm.S.notes[0].h), "Brass <b>cleats");
   });
 
+  it("keeps a shared link for the computer, and says what became of it", async (t) => {
+    const p = await open(t, {
+      made: { link: { links: [{ link: "aa", stage: "linked", name: "Study", phase: "looking" }] } },
+    });
+    await p.evaluate(() =>
+      window.outside({
+        kind: "share",
+        text: "Look: https://youtu.be/aBc-123_xYz",
+        title: "Brass <b>cleats",
+      }),
+    );
+    await p.waitForSelector("text=Save to PM");
+    await p.fill("#share", "For the shed");
+    await p.tap("text=Save the link");
+    await p.waitForSelector("text=It goes to your computer when the two next meet");
+    assert.deepEqual(await p.asked("phone_link_keep"), [
+      { url: "https://youtu.be/aBc-123_xYz", title: "Brass <b>cleats", note: "For the shed" },
+    ]);
+    await p.press("Links");
+    assert.match(
+      await p.innerText("#base"),
+      /Brass <b>cleats[\s\S]*For the shed[\s\S]*Goes to your computer/,
+    );
+    await p.S(() => {
+      window.pm.S.links[0].saved = true;
+      window.pm.draw();
+    });
+    assert.match(await p.innerText("#base"), /In your computer’s documents/);
+    await p.fill("#link", "https://example.com/boats");
+    await p.tap("#base >> text=Save >> nth=-1");
+    await p.waitForSelector("#base >> text=example.com/boats");
+    await p.press("!linkforget:l2");
+    await p.waitForSelector("#toast >> text=Deleted");
+    assert.equal(await p.S(() => window.pm.S.links.length), 1);
+  });
+
   it("adds a task, ticks it, and takes that back", async (t) => {
     const p = await open(t);
     await p.press("Task");
