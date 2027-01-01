@@ -7073,6 +7073,8 @@ export interface AssistantPart {
 export type WorkLogPart = "waiting" | "working" | "other" | "quiet" | "finished" | "notes";
 
 export interface WorkLog {
+  /** Names the log, for reading it again and for stopping it. */
+  file: string;
   /** Null when the document has left PM. */
   document: { id: number; title: string } | null;
   /** The app that did the work, as the document says. */
@@ -7176,16 +7178,17 @@ export interface EntryDecision {
   project: string | null;
 }
 
-/** What was filed in a project, and what the work log says about it. */
+/** What was filed in a project, and what each work log says about it. */
 export interface EntriesInProject {
   entries: EntryFiling[];
+  /** One for each app that says something about it. */
   work: {
     app: string | null;
     document: number;
     updated: string | null;
     /** `text` is what stands after the name. */
     lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
-  } | null;
+  }[];
   projects: string[];
 }
 

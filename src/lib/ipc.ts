@@ -4712,14 +4712,14 @@ export const noteEventChange = (said: string, title: string, change: EventChange
 export const setEventUndone = (id: number, undone: boolean) =>
   invoke<void>("set_event_undone", { id, undone });
 
-/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
- *  while none is chosen. */
-export const workLogState = () => invoke<WorkLog | null>("work_log_state");
-/** Read the Google document at `link` from now on. PM has to have it already. */
-export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
-export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
-/** Stop reading it, and forget what was read. The document stays where it is. */
-export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
+/** The Developer tab's trial: the documents that say what other AI apps are doing, as PM last read them. Each
+ *  of these answers all of them. */
+export const workLogState = () => invoke<WorkLog[]>("work_log_state");
+/** Read the Google document at `link` from now on, beside the others. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog[]>("choose_work_log", { link });
+export const readWorkLog = (file: string) => invoke<WorkLog[]>("read_work_log", { file });
+/** Stop reading that one, and forget what was read of it. The document stays where it is. */
+export const stopWorkLog = (file: string) => invoke<WorkLog[]>("stop_work_log", { file });
 
 /** The documents and folders PM watches for additions (#1513). */
 export const watchList = () => invoke<Watching>("watch_list");

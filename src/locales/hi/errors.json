@@ -917,6 +917,7 @@
   "PM puts a whole repeating event on another calendar, not this one and the ones after it.": "PM पूरे दोहराने वाले इवेंट को दूसरे कैलेंडर में रखता है, इस बार और इसके बाद वालों को नहीं।",
   "PM puts an event on another calendar only when you own both calendars, as Google Calendar's help describes.": "PM इवेंट को दूसरे कैलेंडर में तभी रखता है जब दोनों कैलेंडर आपके हों, जैसा Google कैलेंडर की मदद में बताया गया है।",
   "PM reads documents from that folder, so it can't keep a map there. Choose another folder.": "PM उस फ़ोल्डर से दस्तावेज़ पढ़ता है, इसलिए वहाँ मैप नहीं रख सकता। कोई और फ़ोल्डर चुनें।",
+  "PM reads {LOGS_MOST} of these at most. Stop one first.": "PM इनमें से ज़्यादा से ज़्यादा {LOGS_MOST} पढ़ता है। पहले किसी एक को बंद करें।",
   "PM records the shortcut itself here.": "यहाँ PM ख़ुद शॉर्टकट दर्ज करता है।",
   "PM removed its own files from this folder but left the folder itself, because it still holds things PM did not put there": "PM ने इस फ़ोल्डर से अपनी फ़ाइलें हटा दीं लेकिन फ़ोल्डर रहने दिया, क्योंकि उसमें ऐसी चीज़ें हैं जो PM ने नहीं रखीं",
   "PM removed the shared vault but couldn't leave a deletion marker ({e}); other accounts will see it as unreachable rather than deleted.": "PM ने साझा वॉल्ट हटा दिया, लेकिन मिटाने का निशान नहीं छोड़ सका ({e}); दूसरे खातों को वह मिटा हुआ नहीं, पहुँच से बाहर दिखेगा।",

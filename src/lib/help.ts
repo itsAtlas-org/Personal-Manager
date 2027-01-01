@@ -2059,7 +2059,7 @@ export const HELP: Record<string, HelpEntry> = {
   "dev-work-log": {
     title: say("Work in other AI apps"),
     body: say(
-      "A trial. Choose a Google document that Claude or another AI app writes its status into, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
+      "A trial. Claude, ChatGPT, Gemini or another AI app writes its status into a Google document, one for each app, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. Copy the prompt into the app, then paste the link to the document it made. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
     ),
   },
   "dev-flights": {
