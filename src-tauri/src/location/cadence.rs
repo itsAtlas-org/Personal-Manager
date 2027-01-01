@@ -408,6 +408,7 @@ pub(crate) enum LocationStatus {
     NotInstalled,
     Timeout,
     NoFix,
+    TooCoarse,
 }
 
 impl From<LocationFault> for LocationStatus {
@@ -419,6 +420,7 @@ impl From<LocationFault> for LocationStatus {
             LocationFault::NotInstalled => LocationStatus::NotInstalled,
             LocationFault::Timeout => LocationStatus::Timeout,
             LocationFault::NoFix => LocationStatus::NoFix,
+            LocationFault::TooCoarse => LocationStatus::TooCoarse,
         }
     }
 }
@@ -765,6 +767,7 @@ mod tests {
             LocationFault::NotInstalled,
             LocationFault::Timeout,
             LocationFault::NoFix,
+            LocationFault::TooCoarse,
         ] {
             assert_eq!(
                 serde_json::to_value(LocationStatus::from(fault)).unwrap(),

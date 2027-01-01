@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { getVersion } from "@tauri-apps/api/app";
+
 import { inEnglish } from "./said";
 import { formatDate } from "./format";
 import type {
@@ -40,23 +42,39 @@ export function isOpaquePhase(phase: BackupPhase | null): boolean {
   return phase === "strip" || phase === "upload" || phase === "download" || phase === "validate";
 }
 
+const ARCHIVE_NAME =
+  /-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-v(\d+\.\d+\.\d+))?\.pmbackup$/;
+
 /**
- * The creation instant encoded in a PM archive name, as an extended-ISO string — or null for a name
- * that isn't ours.
+ * When a PM archive was made, as an extended-ISO string, and by which version of PM, both read from its
+ * name. Null for a name that isn't ours; `version` is null for a backup from before names had one.
  *
- * The backend names archives `pm-backup-<vault-id>-<YYYYMMDDTHHMMSSZ>.pmbackup` (backup/naming.rs),
- * and that shape is load-bearing: it is the retention sort key AND the argument the restore command
- * takes, so it must not be renamed to make the list readable. The list is fixed by READING the
- * stamp instead.
+ * The backend names archives `pm-backup-<vault-id>-<YYYYMMDDTHHMMSSZ>-v<version>.pmbackup`
+ * (backup/naming.rs), and that shape is load-bearing: it is the retention sort key AND the argument the
+ * restore command takes, so it must not be renamed to make the list readable. The list is fixed by READING
+ * the name instead.
  *
  * The stamp must be expanded before it reaches `format.ts`: `new Date("20260801T161659Z")` is
  * `Invalid Date`, because JS parses only extended ISO. Returns null rather than throwing for a
  * foreign `.pmbackup` sitting in the same folder — the listing filters on extension alone, so the
  * caller must still render those rows, just without a parsed date.
  */
-export function archiveStampIso(name: string): string | null {
-  const m = /-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.pmbackup$/.exec(name);
-  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null;
+export function readArchiveName(name: string): { madeAt: string; version: string | null } | null {
+  const m = ARCHIVE_NAME.exec(name);
+  if (!m) return null;
+  return {
+    madeAt: `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`,
+    version: m[7] ?? null,
+  };
+}
+
+/**
+ * The name offered for a backup saved to a file by hand, which the person can still change:
+ * `<base>-<stamp>-v<version>.pmbackup`, with the version left out if PM can't say it.
+ */
+export async function localBackupName(base: string, now?: Date): Promise<string> {
+  const version = /^\d+\.\d+\.\d+/.exec(await getVersion().catch(() => ""))?.[0];
+  return `${base}-${localSaveStamp(now)}${version ? `-v${version}` : ""}.pmbackup`;
 }
 
 /**

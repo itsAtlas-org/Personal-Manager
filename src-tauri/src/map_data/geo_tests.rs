@@ -552,9 +552,21 @@ async fn the_most_exact_answers_and_what_is_missing_is_named() {
     assert_eq!(at(&map, &home), Ok((10.0, 20.0, Precision::Building)));
     // The answer is worked out each time: without the list it isn't there any more.
     home.pin = None;
-    map.delete_list("GB").unwrap();
-    map.delete_list(lists::TOWNS).unwrap();
+    map.delete_lists().unwrap();
     assert_eq!(at(&map, &home), Err(Some("GB")));
+}
+
+/// Once the world's lists are here, only the countries that have a file of their own can still be missing.
+#[tokio::test]
+async fn a_country_the_world_has_no_postcodes_of_isnt_asked_for_again() {
+    let (_dir, map) = with(&[]).await;
+    let (france, uk) = (parts("FR", "75001", &[]), parts("GB", "ZL6 1DR", &[]));
+    assert_eq!(at(&map, &france), Err(Some("FR")));
+    // The world as it is here has Germany and Ireland alone.
+    map.fetch_list(lists::WORLD).await.unwrap();
+    assert_eq!(at(&map, &france), Err(None));
+    assert_eq!(at(&map, &uk), Err(Some("GB")));
+    assert!(at(&map, &parts("DE", "10115", &["Berlin"])).is_ok());
 }
 
 #[test]

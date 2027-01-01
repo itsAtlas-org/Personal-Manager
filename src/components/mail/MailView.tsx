@@ -80,6 +80,7 @@ import { sourceColors } from "../../theme/sourcePalette";
 import {
   Button,
   Callout,
+  cn,
   ConfirmDialog,
   Explain,
   IconButton,
@@ -90,6 +91,7 @@ import {
   VisuallyHidden,
 } from "../ui";
 import { ArchiveIcon, BinIcon, RefreshIcon, StackIcon } from "../ui/ActionIcons";
+import { PANE_LAYER } from "../../lib/streamWindow";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { useUndoShortcut } from "../people/UndoStrip";
 import { AssistantLeave } from "./AssistantLeave";
@@ -118,6 +120,9 @@ const ofOneAccount = (scope: MailScope) =>
   scope.kind === "folder" || (scope.kind === "flagged" && scope.source_id !== undefined);
 /** Long enough that a word typed at speed is one search. */
 const SEARCH_DELAY_MS = 200;
+/** How long the mail that was open stays while the next one comes. PM has most mails at once: an empty pane
+ *  in between is a flash. Longer, and it would look like the mail that was pressed. */
+const KEEP_MS = 400;
 
 /** The folders a mail can be moved out of. */
 const FILED_FROM: readonly MailFolder["role"][] = ["inbox", "archive", "all", "other"];
@@ -309,11 +314,12 @@ export function MailView({
     setSorting(false);
     setOpenId(id);
     setOpenError(null);
-    setOpened((o) => (o?.mail.row.id === id ? o : null));
-    reader.current?.scrollTo?.({ top: 0 });
+    const emptied = () => setOpened((o) => (o?.mail.row.id === id ? o : null));
+    const slow = window.setTimeout(() => n === asked.current && emptied(), KEEP_MS);
     try {
       const mail = await openMail(id);
       if (n !== asked.current) return;
+      reader.current?.scrollTo?.({ top: 0 });
       setOpened(mail);
       setTalk(mail.talk ?? []);
       // A conversation that is one row is read as one, as in Gmail.
@@ -322,7 +328,11 @@ export function MailView({
       data.patch([id, ...also], { unread: false });
       void data.reloadAccounts();
     } catch (e) {
-      if (n === asked.current) setOpenError(String(e));
+      if (n !== asked.current) return;
+      emptied();
+      setOpenError(String(e));
+    } finally {
+      window.clearTimeout(slow);
     }
   }
 
@@ -575,6 +585,8 @@ export function MailView({
     }
   }
 
+  /** The mail that was pressed isn't the one in the pane yet. */
+  const coming = openId !== null && opened?.mail.row.id !== openId && openError === null;
   const status = accounts ? statusLine(accounts) : "";
   const checking =
     accounts?.some((a) => a.live.reading && !a.live.more && !a.live.copying) === true;
@@ -1132,8 +1144,11 @@ export function MailView({
         <section
           ref={reader}
           aria-label={say("Message")}
-          aria-busy={openId !== null && opened === null && openError === null}
-          className="pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto"
+          aria-busy={coming}
+          className={cn(
+            "pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto",
+            PANE_LAYER,
+          )}
         >
           {openError !== null && <Callout className="m-6">{openError}</Callout>}
           {writing.error !== null && <Callout className="m-6">{writing.error}</Callout>}
@@ -1190,7 +1205,11 @@ export function MailView({
             />
           )}
           {prefs.stacked && !sorting && openId !== null && (
-            <MailTalk mails={talk} openId={openId} onOpen={(id) => void open(id)} />
+            <MailTalk
+              mails={talk}
+              openId={talk.some((m) => m.id === openId) ? openId : (opened?.mail.row.id ?? openId)}
+              onOpen={(id) => void open(id)}
+            />
           )}
           {sorting ? (
             <SortRead
@@ -1208,6 +1227,7 @@ export function MailView({
             <MailReader
               key={opened.mail.row.id}
               opened={opened}
+              leaving={coming}
               account={accounts.find((a) => a.source_id === opened.mail.row.source_id)}
               color={colors.get(opened.mail.row.source_id) ?? "currentColor"}
               onWrite={

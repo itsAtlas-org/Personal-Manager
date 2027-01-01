@@ -10,13 +10,14 @@
 //! **Nothing runs by itself until the user has pressed "Plan my day" once.** That first look reads every
 //! project and is the first time the assistant sends anything, so it is theirs to start.
 //!
-//! Four rows of `settings`, each JSON, and one that can't be read counts as not there.
+//! Five rows of `settings`, each JSON, and one that can't be read counts as not there.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
+use super::bundle::{data_line, Gathered, Item, Kind};
 use super::report::Lists;
 use crate::db;
 use crate::error::{Error, Result};
@@ -29,6 +30,7 @@ const CHOICES_KEY: &str = "assistant_plan";
 const REPORT_KEY: &str = "assistant_report";
 const RUNS_KEY: &str = "assistant_plan_runs";
 const SPENT_KEY: &str = "assistant_plan_spent";
+const PUT_AWAY_KEY: &str = "assistant_plan_put_away";
 
 pub const HOUR_DEFAULT: u32 = 5;
 /// The latest hour a day can begin at: a plan of the afternoon isn't a morning's.
@@ -36,6 +38,10 @@ pub const HOUR_LATEST: u32 = 11;
 /// How often PM tries by itself on one day, and how long it waits in between.
 const TRIES_MOST: u32 = 3;
 const TRY_AGAIN_MINUTES: i64 = 60;
+
+/// How long a point that was put away stays away, and how many of them are kept.
+const PUT_AWAY_DAYS: i64 = 30;
+const PUT_AWAY_MOST: usize = 60;
 
 /// What the reply of one request is taken to be, in tokens, when a price is worked out beforehand.
 const PLAN_REPLY_TOKENS: i64 = 900;
@@ -196,6 +202,71 @@ pub fn note_took(conn: &Connection, seconds: u32) -> Result<()> {
         ..runs(conn)?
     };
     store(conn, RUNS_KEY, &runs)
+}
+
+// --- what the user put away ---
+
+/// A point under "Worth knowing" or "Only you can say" that the user wants to hear no more of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PutAway {
+    /// Its [`super::report::Row::key`], which the same point has in the next plan too.
+    pub key: String,
+    /// What it said, for the model: it may make the point again in other words, about other things.
+    pub text: String,
+    pub at: At,
+}
+
+/// What is put away as of `now`, the newest first.
+pub fn put_away(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<PutAway>> {
+    let mut all: Vec<PutAway> = stored(conn, PUT_AWAY_KEY)?.unwrap_or_default();
+    all.retain(|p| now - p.at.0 < Duration::days(PUT_AWAY_DAYS));
+    Ok(all)
+}
+
+/// Put the point `key` of the last plan away. Its words are read from the plan, never taken from a window.
+pub fn put_point_away(conn: &Connection, key: &str, now: DateTime<Utc>) -> Result<()> {
+    let plan = last_plan(conn)?;
+    let text = plan.as_ref().and_then(|plan| {
+        let mut rows = plan.lists.findings.iter().chain(&plan.lists.questions);
+        rows.find(|r| r.key == key).map(|r| r.text.clone())
+    });
+    let Some(text) = text else {
+        return Err(Error::Other(
+            "That point isn't in the plan any more.".into(),
+        ));
+    };
+    let mut all = put_away(conn, now)?;
+    all.retain(|p| p.key != key);
+    all.insert(
+        0,
+        PutAway {
+            key: key.to_owned(),
+            text,
+            at: At(now),
+        },
+    );
+    all.truncate(PUT_AWAY_MOST);
+    store(conn, PUT_AWAY_KEY, &all)
+}
+
+/// Undo: the point shows again.
+pub fn bring_point_back(conn: &Connection, key: &str, now: DateTime<Utc>) -> Result<()> {
+    let mut all = put_away(conn, now)?;
+    all.retain(|p| p.key != key);
+    store(conn, PUT_AWAY_KEY, &all)
+}
+
+/// What the next plan is told of it, or nothing. The words are a model's own of another day, so they go in
+/// as data like every other line.
+pub fn put_away_section(points: &[PutAway]) -> Option<Gathered> {
+    let line = |(at, p): (usize, &PutAway)| {
+        Item::new(u8::try_from(at).unwrap_or(u8::MAX), data_line(&p.text, 200))
+    };
+    let items: Vec<Item> = points.iter().enumerate().map(line).collect();
+    (!items.is_empty()).then(|| Gathered {
+        note: Some("They know. Don't make these points again, in other words either, unless something new has happened"),
+        ..Gathered::new(Kind::PutAway, items)
+    })
 }
 
 /// The day a plan made at `now` is for.

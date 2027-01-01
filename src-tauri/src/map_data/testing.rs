@@ -541,12 +541,21 @@ pub fn town_list() -> String {
     .concat()
 }
 
+/// The world's list, as GeoNames writes it: each country's lines together, and the UK's with half of each code.
+pub fn world_list() -> String {
+    let half = country_line("GB", "ZL6", "Leeds", ["", "", ""], 53.8, -1.6);
+    [de_list(), half, ie_list()]
+        .map(|list| list.trim_end().to_owned())
+        .join("\n")
+}
+
 /// Teach `net` where the lists are: the countries' above, and the towns'.
 pub fn serve_lists(net: &ScriptedHops) {
     net.dns(LISTS, &[WEB]).answer(|seen| {
         let (name, text) = match seen.url.rsplit('/').next().unwrap_or_default() {
             "GB_full.csv.zip" => ("GB_full.txt", gb_list()),
             "DE.zip" => ("DE.txt", de_list()),
+            "allCountries.zip" => ("allCountries.txt", world_list()),
             "US.zip" => ("US.txt", us_list()),
             "IE.zip" => ("IE.txt", ie_list()),
             "BR.zip" => ("BR.txt", br_list()),

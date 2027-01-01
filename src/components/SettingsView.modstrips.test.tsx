@@ -86,7 +86,7 @@ describe("the safety list's notices in Settings", () => {
   it("draws nothing when the list has nothing to say", async () => {
     modsSafetyStatus.mockResolvedValue(safety());
     render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     expect(screen.queryByText(/safety list/)).toBeNull();
   });
 });
@@ -95,7 +95,7 @@ describe("a mod's notice in Settings", () => {
   it("is drawn inside the Settings dialog too, where its scrim hides App's copy", async () => {
     modsSafetyStatus.mockResolvedValue(safety());
     render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     act(() =>
       addNotice(
         { modId: "a.b", name: "Acme", tier: "third" },

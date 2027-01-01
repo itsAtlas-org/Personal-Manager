@@ -19,11 +19,13 @@ import {
   type Seen,
 } from "../exports/seen";
 import { writeOwn } from "../exports/ownFile";
-import { homes } from "../exports/suggest";
+import { HOMES_KEY, homesOn, livedIn, readHomes, writeHomes, type Home } from "../exports/homes";
+import { fold } from "../places/airports";
 import {
   askForBookings,
   askForDocuments,
   FILE_MOST,
+  getStored,
   NOT_THERE,
   openDocument,
   PERMISSION_OFF,
@@ -31,29 +33,48 @@ import {
   saveFile,
   setCalendar,
   setMapLayer,
+  setStored,
 } from "../lib/pm";
 import { reasonOf, shelf, type Queue, type Shelf } from "../lib/shelf";
 import { haveOf } from "../tickets/have";
 import type { Picked } from "../tickets/picked";
 import { calendarEntries } from "./calendar";
+import { tidyLines } from "./line";
 import { mapLayer } from "./mapLayer";
 import { wantedFor, withPapers } from "./papers";
 import { shelves } from "./shelves";
+import { joinTrips, splitTrip } from "./whole";
 import {
   COSTS_MOST,
+  COVER_MOST,
+  coverKey,
+  DAY_MOST,
+  DIARY_MOST,
+  diaryLength,
+  NO_SETTINGS,
   PAPERS_MOST,
   PARTS_MOST,
+  readBudget,
   readCost,
+  readCover,
   readJourney,
   readSettings,
   readStay,
+  readToDo,
   readTripDraft,
+  readWish,
+  readWishes,
+  TODOS_MOST,
   TRIPS_MOST,
+  WISHES_MOST,
+  writeCover,
   writeSettings,
+  writeWishes,
   type Settings,
 } from "./stored";
-import { bareTrip, isExact, tripOf, tripOfStay, widened } from "./trip";
-import type { Day, Ticket, TravelState, TravelStore, Trip } from "./types";
+import { bareTrip, isExact, staysInOrder, tripOf, tripOfStay, widened } from "./trip";
+import type { Day, Ticket, TravelState, TravelStore, Trip, Wish } from "./types";
+import { formatNumber } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
 
 export interface StoreEnv {
@@ -86,6 +107,18 @@ const PAPERS_FULL = say(
 const COSTS_FULL = say("A trip has room for {costsmost} costs. Take one out to add another.", {
   costsmost: COSTS_MOST,
 });
+const DIARY_FULL = say(
+  "The diary of a trip has room for {diarymost} letters. Write a little less, or delete some of another day.",
+  { diarymost: formatNumber(DIARY_MOST) },
+);
+const TODOS_FULL = say("A checklist has room for {todosmost} things. Delete one to add another.", {
+  todosmost: TODOS_MOST,
+});
+const WISHES_FULL = say(
+  "You have {wishesmost} wishes, which is as many as Travel keeps. Delete one to add another.",
+  { wishesmost: WISHES_MOST },
+);
+const PICTURE_LARGE = say("That picture is too large to keep. Choose a smaller one.");
 const PAPER_GONE = say(
   "That document isn't in PM any more, or it has another place there. Remove it from the trip, and add it again if you still have it.",
 );
@@ -102,7 +135,10 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     home: env.likelyHome(),
     homeGuessed: true,
     rates: null,
+    lines: "airports",
     seen: NOWHERE,
+    homes: null,
+    wishes: [],
     locked: false,
     picked: null,
     notice: null,
@@ -153,7 +189,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       leaving = false;
       if (state.locked) return;
       try {
-        await setMapLayer(mapLayer(state.trips, state.seen, env.today()));
+        await setMapLayer(mapLayer(state.trips, state.seen, env.today(), state.lines));
       } catch (error) {
         if (error instanceof PmError && error.code === PERMISSION_OFF) return;
         set({ notice: `${NOT_ON_MAP} ${reasonOf(error)}` });
@@ -162,9 +198,14 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   }
 
   /** Where they live by the days they brought in, or else by their language. */
-  const guessed = (seen: Seen): Pick<TravelState, "home" | "homeGuessed"> => {
+  const guessed = (
+    seen: Seen,
+    homes: readonly Home[] | null = state.homes,
+  ): Pick<TravelState, "home" | "homeGuessed"> => {
     const last = [...seen.keys()].reduce((a, b) => (a > b ? a : b), "");
-    const home = last === "" ? null : (homes(seen, null)(last)?.country ?? null);
+    const lived = last === "" ? [] : homesOn(livedIn(homes, seen, null), last);
+    // Of two at once, the one that was there last.
+    const home = lived.length === 0 ? null : lived[lived.length - 1].country;
     return { home: home ?? env.likelyHome(), homeGuessed: true };
   };
 
@@ -185,17 +226,63 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     key: "settings",
     empty: null,
     read: readSettings,
-    write: (value) => writeSettings(value ?? { home: undefined, rates: null }),
+    write: (value) => writeSettings(value ?? NO_SETTINGS),
     show: (value, problem) =>
       set({
         ...(value?.home === undefined
           ? guessed(state.seen)
           : { home: value.home, homeGuessed: false }),
         rates: value?.rates ?? null,
+        lines: value?.lines ?? "airports",
         ...unsaved(problem),
       }),
     queue,
   });
+
+  const wishes = shelf<readonly Wish[]>({
+    key: "wishes",
+    empty: [],
+    read: readWishes,
+    write: writeWishes,
+    show: (list, problem) => set({ wishes: list ?? [], ...unsaved(problem) }),
+    queue,
+  });
+
+  const homes = shelf<readonly Home[] | null>({
+    key: HOMES_KEY,
+    empty: null,
+    read: readHomes,
+    write: writeHomes,
+    show: (list, problem) =>
+      set({
+        homes: list,
+        ...(state.homeGuessed ? guessed(state.seen, list) : {}),
+        ...unsaved(problem),
+      }),
+    queue,
+  });
+
+  /** The pictures that were read already, by what they are kept under. */
+  const covers = new Map<string, Promise<string | null>>();
+  const coverUnder = (cover: string): Promise<string | null> => {
+    const have = covers.get(cover);
+    if (have) return have;
+    const read = getStored(coverKey(cover)).then(readCover, () => null);
+    covers.set(cover, read);
+    return read;
+  };
+  /** Keep a picture, or ("") let go of it. */
+  const keepCover = (cover: string, jpeg: string): Promise<boolean | null> =>
+    queue(async () => {
+      try {
+        await getStored(coverKey(cover));
+        await setStored(coverKey(cover), writeCover(jpeg));
+        return true;
+      } catch (error) {
+        set(unsaved(reasonOf(error)));
+        return false;
+      }
+    });
 
   /** One value for each year of days, and a list of which there are. The list is written first, so that
    *  no year is ever there that it doesn't name. */
@@ -288,6 +375,8 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     async start() {
       await kept.open();
       await settings.open();
+      await wishes.open();
+      await homes.open();
       await years.open();
       for (const year of [...yearList]) await openYear(year);
       showDays(null);
@@ -324,8 +413,48 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         return { ...trip, ...good, stays };
       });
     },
+    splitTrip(id, stays) {
+      const whole = state.trips.find((t) => t.id === id);
+      if (!whole) return;
+      let left = whole;
+      const fresh: Trip[] = [];
+      // From the last place on, so that each part is cut off what is left.
+      const places = staysInOrder(whole.stays).filter((stay) => stays.includes(stay.id));
+      for (const { id: stay } of places.reverse()) {
+        const cut = splitTrip(left, stay, () => env.newId());
+        if (cut === null) continue;
+        left = cut[0];
+        fresh.push(cut[1]);
+      }
+      if (fresh.length === 0) return;
+      if (state.trips.length + fresh.length > TRIPS_MOST) {
+        set({ notice: FULL });
+        return;
+      }
+      // The new ones first: if PM stops in between, a part is there twice, and not gone.
+      add(fresh);
+      kept.change(id, () => left);
+      changed();
+    },
+    joinTrips(id, other) {
+      const [one, two] = [id, other].map((t) => state.trips.find((trip) => trip.id === t));
+      if (!one || !two || one === two) return null;
+      const both = joinTrips(one, two);
+      if (typeof both === "string") {
+        set({ notice: both });
+        return null;
+      }
+      const gone = both.id === one.id ? two : one;
+      kept.change(both.id, () => both);
+      kept.change(gone.id, () => null);
+      if (gone.cover !== "" && gone.cover !== both.cover) void keepCover(gone.cover, "");
+      changed();
+      return both.id;
+    },
     removeTrip(id) {
+      const cover = state.trips.find((t) => t.id === id)?.cover ?? "";
       kept.change(id, () => null);
+      if (cover !== "") void keepCover(cover, "");
       changed();
     },
     addJourney(id, draft) {
@@ -387,6 +516,84 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     },
     removeCost: (id, cost) =>
       each(id, (trip) => ({ ...trip, costs: trip.costs.filter((c) => c.id !== cost) })),
+    setBudget(id, budget) {
+      const good = budget === null ? null : checked(readBudget(budget));
+      if (budget !== null && good === null) return;
+      each(id, (trip) => ({ ...trip, budget: good }));
+    },
+    writeDay(id, day, text) {
+      const trip = state.trips.find((t) => t.id === id);
+      if (!trip) return;
+      const written = tidyLines(text, DAY_MOST);
+      const others = trip.diary.filter((one) => one.day !== day);
+      if (diaryLength(others) + written.length > DIARY_MOST) {
+        set({ notice: DIARY_FULL });
+        return;
+      }
+      each(id, (t) => {
+        const rest = t.diary.filter((one) => one.day !== day);
+        const diary = written === "" ? rest : [...rest, { day, text: written }];
+        return { ...t, diary: diary.sort((a, b) => (a.day < b.day ? -1 : 1)) };
+      });
+    },
+    addToDo(id, text) {
+      const good = readToDo({ text, done: false });
+      if (!good) return;
+      if ((state.trips.find((t) => t.id === id)?.todos.length ?? 0) >= TODOS_MOST) {
+        set({ notice: TODOS_FULL });
+        return;
+      }
+      const todo = { id: env.newId(), ...good };
+      each(id, (trip) => ({ ...trip, todos: [...trip.todos, todo] }));
+    },
+    tickToDo: (id, todo, done) =>
+      each(id, (trip) => ({
+        ...trip,
+        todos: trip.todos.map((one) => (one.id === todo ? { ...one, done } : one)),
+      })),
+    removeToDo: (id, todo) =>
+      each(id, (trip) => ({ ...trip, todos: trip.todos.filter((one) => one.id !== todo) })),
+    setCover(id, jpeg) {
+      const old = state.trips.find((t) => t.id === id)?.cover ?? "";
+      const letGo = () => {
+        if (old !== "") void keepCover(old, "");
+      };
+      if (jpeg === null) {
+        each(id, (trip) => ({ ...trip, cover: "" }));
+        letGo();
+        return;
+      }
+      if (jpeg.length > COVER_MOST) {
+        set({ notice: PICTURE_LARGE });
+        return;
+      }
+      const cover = env.newId();
+      covers.set(cover, Promise.resolve(jpeg));
+      // The picture first, so that no trip names one that isn't there.
+      void keepCover(cover, jpeg).then((isKept) => {
+        if (isKept !== true) return;
+        each(id, (trip) => ({ ...trip, cover }));
+        letGo();
+      });
+    },
+    async cover(id) {
+      const cover = state.trips.find((t) => t.id === id)?.cover ?? "";
+      return cover === "" ? null : coverUnder(cover);
+    },
+    addWish(draft) {
+      const good = checked(readWish(draft));
+      if (!good) return;
+      const isSame = (one: Wish) =>
+        one.country === good.country && fold(one.town) === fold(good.town);
+      if (state.wishes.some(isSame)) return;
+      if (state.wishes.length >= WISHES_MOST) {
+        set({ notice: WISHES_FULL });
+        return;
+      }
+      const wish = { id: env.newId(), ...good };
+      wishes.change((have) => [...have, wish]);
+    },
+    removeWish: (id) => wishes.change((have) => have.filter((one) => one.id !== id)),
     addSeen(seen) {
       const fresh = byYear(seen);
       changeDays(
@@ -423,6 +630,8 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         return {
           ...trip,
           id,
+          cover: "",
+          todos: numbered(trip.todos),
           stays: numbered(trip.stays),
           journeys: numbered(trip.journeys),
           costs: numbered(trip.costs),
@@ -510,18 +719,25 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         set({ notice: gone ? PAPER_GONE : reasonOf(error) });
       });
     },
+    setHomes: (list) => homes.change(() => list),
     forgetSpots: () =>
       changeDays(
         () => [...days.keys()],
         (seen) => townsOnly(seen),
       ),
-    forgetSeen: () =>
+    forgetSeen() {
+      homes.change(() => null);
       changeDays(
         () => [...days.keys()],
         () => NOWHERE,
-      ),
-    setHome: (home) => settings.change((have) => ({ rates: have?.rates ?? null, home })),
-    setRates: (rates) => settings.change((have) => ({ home: have?.home, rates })),
+      );
+    },
+    setHome: (home) => settings.change((have) => ({ ...(have ?? NO_SETTINGS), home })),
+    setRates: (rates) => settings.change((have) => ({ ...(have ?? NO_SETTINGS), rates })),
+    setLines(lines) {
+      settings.change((have) => ({ ...(have ?? NO_SETTINGS), lines }));
+      sendMap();
+    },
     dismissNotice: () => set({ notice: null }),
     async idle() {
       let last: unknown;

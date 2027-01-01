@@ -18,6 +18,7 @@
 //! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, an area of theirs began, ended, went missing, came back or was deleted, how near PM streams while people are shown changed, or the map's credit did, coalesced (experimental, API 1.2) |
 //! | `people.changed` | `people.places` | `{}` | [`app_people_changed`]: the address book's one announcement of a change (`people/mod.rs`), and a list of postcodes or towns that came or went, coalesced (experimental, API 1.3) |
 //! | `people.relationsChanged` | `people.relations` | `{}` | [`app_people_changed`] too: the same announcement, to the frames that know who knows whom (experimental, API 1.14) |
+//! | `health.changed` | `health.read` | `{}` | [`app_health_changed`]: a reading, a file or a removal changed what PM knows of the person's health, coalesced (experimental, API 1.18) |
 //! | `map.showPlace` | `people.places` | `{person, kind, id}` | [`super::place_calls::show_place`]: the person pressed "Show on map" beside an address, or beside where somebody is, on a record in People; to the one frame of the tab that opens (experimental, API 1.4) |
 //! | `calendar.picked` | `calendar.pick` | `{events: [{uid, title, next, repeat}]}` | [`super::pick_calls::hand_events`]: the person ticked repeating events in PM's own list and pressed the button, to the one frame that asked for the list, or pressed "Add to" on one in the Calendar, to the frame of that mod's tab (experimental, API 1.6) |
 //! | `calendar.syncChanged` | `calendar.sync` | `{}` | [`super::sync_calls::calendar_sync_changed`]: what `calendar.sync.get` answers is another thing now (the person turned it on or off, a change was made in Google or answered, PM met a problem); to every frame of the one mod (experimental, API 1.6) |
@@ -116,6 +117,8 @@ pub const MAP_CHANGED: &str = "map.changed";
 /// Named so because `PEOPLE_CHANGED` is PM's own event, which one file may name (`just people-emit`).
 pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
 pub const MOD_RELATIONS_CHANGED: &str = "people.relationsChanged";
+/// Named so because `CHANGED` in `health/reading.rs` is PM's own event, to its window.
+pub const MOD_HEALTH_CHANGED: &str = "health.changed";
 pub const MAP_SHOW_PLACE: &str = "map.showPlace";
 pub const CALENDAR_PICKED: &str = "calendar.picked";
 pub const BOOKINGS_PICKED: &str = "bookings.picked";
@@ -144,6 +147,7 @@ pub const EVENTS: &[&str] = &[
     MAP_CHANGED,
     MOD_PEOPLE_CHANGED,
     MOD_RELATIONS_CHANGED,
+    MOD_HEALTH_CHANGED,
     MAP_SHOW_PLACE,
     CALENDAR_PICKED,
     BOOKINGS_PICKED,
@@ -315,7 +319,7 @@ struct Raised {
 }
 
 /// What is waiting for its interval to end: the documents that landed, the ids that may have gone,
-/// the task views' bare "something changed", a calendar sync's, the map's and the people's. Managed state (`lib.rs`);
+/// the task views' bare "something changed", a calendar sync's, the map's, the people's and the health data's. Managed state (`lib.rs`);
 /// a test makes its own, with a short interval.
 #[derive(Default)]
 pub struct Hub {
@@ -325,6 +329,7 @@ pub struct Hub {
     calendar: Mutex<Raised>,
     map: Mutex<Raised>,
     people: Mutex<Raised>,
+    health: Mutex<Raised>,
     /// A test's interval, in place of [`limits::EVENT_COALESCE_MS`].
     delay: Option<Duration>,
 }
@@ -428,6 +433,7 @@ enum Which {
     Calendar,
     Map,
     People,
+    Health,
 }
 
 /// Start the timer for one set: when it ends the set is flushed on the blocking pool. The host is
@@ -444,6 +450,7 @@ fn schedule<H: Host>(host: &H, which: Which) {
             Which::Calendar => drop(flush_calendar_synced(&host)),
             Which::Map => drop(flush_map_changed(&host)),
             Which::People => drop(flush_people_changed(&host)),
+            Which::Health => drop(flush_health_changed(&host)),
         })
         .await;
     });
@@ -900,6 +907,42 @@ pub(super) fn flush_people_changed<H: Host>(host: &H) -> Emitted {
         }));
     }
     told
+}
+
+// ---- health.changed -----------------------------------------------------------------------------
+
+/// PM knows something else of the person's health now: tell the frames that hold `health.read`, after the interval,
+/// and not what. A reading says so after every step, so the interval matters here.
+pub fn health_changed<H: Host>(host: &H) {
+    if !host.runtime().any_live() {
+        return;
+    }
+    let epoch = host.store().store_epoch();
+    if Hub::raise(&host.hub().health, epoch) {
+        schedule(host, Which::Health);
+    }
+}
+
+/// [`health_changed`] for the app (`announce` in `health/reading.rs`), as [`app_people_changed`] is.
+pub fn app_health_changed(app: &AppHandle) {
+    if app.try_state::<Hub>().is_some()
+        && app.try_state::<ModRuntime>().is_some()
+        && app.try_state::<AppState>().is_some()
+    {
+        health_changed(app);
+    }
+}
+
+/// The end of the interval: one `health.changed`, if the store is still the one the signal was raised over.
+pub(super) fn flush_health_changed<H: Host>(host: &H) -> Emitted {
+    let (epoch, raised) = Hub::lower(&host.hub().health);
+    if !raised {
+        return Emitted::default();
+    }
+    emit_with(host, MOD_HEALTH_CHANGED, &Audience::Everyone, |_| {
+        stays_over(host, epoch)?;
+        Ok(vec![json!({})])
+    })
 }
 
 // ---- projects.renamed, projects.merged, projects.deleted ---------------------------------------------

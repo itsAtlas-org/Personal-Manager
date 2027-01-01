@@ -607,6 +607,23 @@ describe("A folder or a USB drive", () => {
     expect(await drive.findByText("Moved 1 older backup to the trash.")).toBeTruthy();
   });
 
+  it("says which version of PM made a backup, and lists those that don't say", async () => {
+    chosen();
+    const WITH = "pm-backup-abc-20270102T101010Z-v3.420.0.pmbackup";
+    listFolderBackups.mockResolvedValue({
+      backups: [WITH, NEWEST].map((name) => ({ name, size: 2048 })),
+      own: 2,
+    });
+    await mountPanel();
+    const row = (name: string) => card().getByTitle(name).closest("li")!;
+    await card().findByTitle(WITH);
+    expect(row(WITH).textContent).toContain("· PM 3.420.0");
+    expect(row(NEWEST).textContent).not.toContain("· PM");
+    // The whole name goes back to the restore.
+    fireEvent.click(within(row(WITH)).getByRole("button", { name: "Restore" }));
+    expect(await card().findByText(WITH, { selector: ".break-all" })).toBeTruthy();
+  });
+
   // A copy somebody made is listed, since it can be restored, but Rust knows it isn't one to trim.
   it("offers to delete no more than the backups Rust counts", async () => {
     chosen();

@@ -112,7 +112,7 @@ describe("DownloadedModels — the unserved gating hint", () => {
       <DownloadedModels recs={recs()} configured onPickFolder={noop} onClearFolder={noop} />,
     );
     expect(container.textContent).toContain("None of these can be assigned yet");
-    expect(container.textContent).toContain("Assign roles");
+    expect(container.textContent).toContain("Local model for each job");
     // The model itself still renders — the hint explains the list, it doesn't replace it.
     expect(container.textContent).toContain("gemma-3-4b-it-Q4_K_M");
   });

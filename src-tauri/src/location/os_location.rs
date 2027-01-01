@@ -44,16 +44,20 @@ pub(crate) enum LocationFault {
     /// "Your system's location service didn't answer": no service to reach, a call or the system's
     /// question left unanswered, or a failure with no better name.
     Timeout,
-    /// "Your system's location service answered, but didn't give a position PM could use": it
-    /// accepted `Start()`, and within the wait nothing came that [`super::usable_fix`] accepted
-    /// (no position, one that couldn't be read, too coarse or too old), or the position matched
-    /// no time zone. Which of those it was is logged, never shown.
+    /// "Your system couldn't tell where this computer is": it accepted `Start()`, and within the
+    /// wait nothing came that [`super::usable_fix`] accepted (no position, one that couldn't be
+    /// read, or too old), or the position matched no time zone. Which of those it was is logged.
     NoFix,
+    /// "Your system only found the rough area": a position came, with a circle too wide to tell a
+    /// time zone by ([`super::MAX_ACCURACY_M`]). GeoClue goes by the internet address when the
+    /// Wi-Fi networks around the computer aren't in its service's list, and a VPN moves that one.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    TooCoarse,
 }
 
 /// One read. Blocking: usually well under a second, as long as the person takes to answer the
-/// system's question the first time (up to a minute), and at the very worst about 80 seconds,
-/// against a service that hangs at every step (5 s to set up, 60 s for the question, 10 s for a
+/// system's question the first time (up to a minute), and at the very worst about 90 seconds,
+/// against a service that hangs at every step (5 s to set up, 60 s for the question, 20 s for a
 /// fix, 5 s to clean up). Call it from a blocking thread, never holding the database guard.
 /// `cancelled` is asked before connecting, just before `Start()`, every half second while `Start()`
 /// waits for the system's question, and between polls; `true` stops the read (the person turned
@@ -81,8 +85,8 @@ fn not_yet() -> Result<UsableFix, LocationFault> {
 /// how long to wait, where desktop files live) is a pure function below with its own tests.
 ///
 /// The sequence: check `PM.desktop` is installed (else `not_installed`, before any D-Bus call);
-/// connect to the system bus; `GetClient`; set `DesktopId = "PM"` and `RequestedAccuracyLevel = 5`
-/// (NEIGHBORHOOD); `Start()`; ask for `Location` every 500 ms for up to 10 s, reading each new
+/// connect to the system bus; `GetClient`; set `DesktopId = "PM"` and `RequestedAccuracyLevel = 6`
+/// (STREET); `Start()`; ask for `Location` every 500 ms for up to 20 s, reading each new
 /// Location object's accuracy and timestamp and stopping at the first fix [`usable_fix`] accepts;
 /// then `Stop()` and `DeleteClient`, whatever happened. Polling rather than waiting on the
 /// `LocationUpdated` signal keeps the wait a plain loop with a deadline.
@@ -120,20 +124,23 @@ pub(crate) mod geoclue {
     /// service's agent looks it up to name the app it asks about, and refuses an id it can't find.
     pub(crate) const DESKTOP_ID: &str = "PM";
 
-    /// GeoClue's NEIGHBORHOOD accuracy level (its enum: none 0, country 1, city 4, neighborhood 5,
-    /// street 6, exact 8). City level and coarser can be answered from the IP address alone, which
-    /// a VPN moves to another country (spec 1.5); finer is more than a time zone needs. Whether
-    /// this level really leaves the IP-only source out is a live test (spec 1.8, marked I): the
-    /// 25 km accuracy cap in [`usable_fix`] is the guard either way.
-    const NEIGHBORHOOD: u32 = 5;
+    /// GeoClue's STREET accuracy level (its enum: none 0, country 1, city 4, neighborhood 5, street
+    /// 6, exact 8), and the coarsest one that finds a computer by its Wi-Fi. Below it GeoClue leaves
+    /// the networks out (`gclue_wifi_should_skip_bsss`, `level < STREET`, in 2.8.2), which leaves the
+    /// internet address: a city at best, which a VPN moves to another country (spec 1.5). PM asked
+    /// for NEIGHBORHOOD before, and so never got a usable position on a laptop. A finer position is
+    /// more than a time zone needs, but it stays in this folder either way, and the 25 km cap in
+    /// [`usable_fix`] turns down what comes from the address alone.
+    const STREET: u32 = 6;
 
     /// How often `Location` is asked for while waiting (spec 1.8).
     const POLL_EVERY: Duration = Duration::from_millis(500);
 
     /// How long PM waits for a usable fix once the service has started: the system's
-    /// location-in-use indicator is on for no longer than this (spec 4.3). Each poll's calls are
-    /// held to what is left of it.
-    const WAIT_FOR_FIX: Duration = Duration::from_secs(10);
+    /// location-in-use indicator is on for no longer than this (spec 4.3). A scan for networks and
+    /// the question to the online service come first, and take some seconds each. Each poll's calls
+    /// are held to what is left of it.
+    const WAIT_FOR_FIX: Duration = Duration::from_secs(20);
 
     /// The whole setup (connecting, `GetClient`, the desktop id and the accuracy level): each of
     /// these answers at once from a working service, so this only bounds a hung one.
@@ -214,7 +221,7 @@ pub(crate) mod geoclue {
         bounded(left(setup), async {
             client.set_property("DesktopId", DESKTOP_ID).await?;
             client
-                .set_property("RequestedAccuracyLevel", NEIGHBORHOOD)
+                .set_property("RequestedAccuracyLevel", STREET)
                 .await?;
             Ok::<(), zbus::fdo::Error>(())
         })
@@ -625,10 +632,15 @@ pub(crate) mod geoclue {
             WAIT_FOR_FIX.saturating_sub(now.saturating_duration_since(self.started))
         }
 
-        /// The fix the wait ended with, or `no_fix` when none was usable: the wait starts only
-        /// once the service accepted `Start()`, so it answered, whatever it then gave.
+        /// The fix the wait ended with, or why there is none: a position with too wide a circle, or
+        /// `no_fix`. The wait starts only once the service accepted `Start()`, so it answered,
+        /// whatever it then gave.
         pub(super) fn finish(self) -> Result<UsableFix, LocationFault> {
-            self.best.ok_or(LocationFault::NoFix)
+            self.best.ok_or(if self.seen.coarse_m.is_some() {
+                LocationFault::TooCoarse
+            } else {
+                LocationFault::NoFix
+            })
         }
     }
 
@@ -1000,14 +1012,14 @@ pub(crate) mod geoclue {
         }
 
         #[test]
-        fn the_wait_polls_every_half_second_and_ends_after_ten_seconds_without_a_fix() {
+        fn the_wait_polls_every_half_second_and_ends_after_twenty_seconds_without_a_fix() {
             let t0 = Instant::now();
             let wait = Wait::new(t0);
             assert_eq!(wait.pause(t0), Some(POLL_EVERY));
-            assert_eq!(wait.pause(t0 + Duration::from_secs(9)), Some(POLL_EVERY));
+            assert_eq!(wait.pause(t0 + Duration::from_secs(19)), Some(POLL_EVERY));
             // The last pause stops at the deadline, never past it.
             assert_eq!(
-                wait.pause(t0 + Duration::from_millis(9_800)),
+                wait.pause(t0 + Duration::from_millis(19_800)),
                 Some(Duration::from_millis(200))
             );
             assert_eq!(wait.pause(t0 + WAIT_FOR_FIX), None);
@@ -1015,7 +1027,7 @@ pub(crate) mod geoclue {
             // Each poll's calls get what is left of the wait, never more.
             assert_eq!(wait.left(t0), WAIT_FOR_FIX);
             assert_eq!(
-                wait.left(t0 + Duration::from_millis(9_800)),
+                wait.left(t0 + Duration::from_millis(19_800)),
                 Duration::from_millis(200)
             );
             assert_eq!(wait.left(t0 + Duration::from_secs(60)), Duration::ZERO);
@@ -1037,7 +1049,8 @@ pub(crate) mod geoclue {
         #[test]
         fn unusable_fixes_never_end_the_wait_and_leave_no_fix() {
             // Accuracy -1 (GeoClue's "unknown"), NaN and 0, over 25 km, and a fix whose own
-            // timestamp is more than five minutes old: each yields no fix (spec 1.8).
+            // timestamp is more than five minutes old: each yields no fix (spec 1.8). A real circle that
+            // is too wide is what is said, since it is the one that tells the person something.
             let t0 = Instant::now();
             let mut wait = Wait::new(t0);
             for fix in [
@@ -1054,7 +1067,7 @@ pub(crate) mod geoclue {
                     "still waiting"
                 );
             }
-            assert!(matches!(wait.finish(), Err(LocationFault::NoFix)));
+            assert!(matches!(wait.finish(), Err(LocationFault::TooCoarse)));
         }
 
         #[test]
@@ -1082,7 +1095,13 @@ pub(crate) mod geoclue {
                     wait.unreadable();
                 }
                 let line = wait.seen().verdict();
-                assert!(matches!(wait.finish(), Err(LocationFault::NoFix)), "{line}");
+                let fault = wait.finish().expect_err("no usable fix");
+                let wanted = if line.contains("too coarse") {
+                    LocationFault::TooCoarse
+                } else {
+                    LocationFault::NoFix
+                };
+                assert_eq!(fault, wanted, "{line}");
                 assert!(!line.contains("51.5") && !line.contains("0.12"), "{line}");
                 line
             };

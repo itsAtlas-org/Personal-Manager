@@ -312,6 +312,7 @@ describe("the real mods/atlas.map", () => {
     // 1.14 moved it by one: `people.relationsChanged` in MOD_EVENTS.
     // 1.15 moved it by one: `ui.savePicture` in PAGE_ACTIONS.
     // 1.17 moved it by one: `ui.saveFile` in PAGE_ACTIONS.
+    // 1.18 moved it by one: `health.changed` in MOD_EVENTS.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
@@ -324,7 +325,8 @@ describe("the real mods/atlas.map", () => {
     // and style.css sets Chinese buttons without a break inside a word.
     // Then the kit moved both: the light and a click's mark stay on the page and are only shifted
     // (lib/pointerFeedback, looks.css), and Skylight's sky is the page's own background again (mods/look.css).
-    // Then the kit moved style.css: a real warning is the same red box in every look (looks.css).
+    // Then the kit moved both: Margin is the size of the other looks (looks.css), and the light ends where a
+    // box that holds it does (lib/pointerFeedback).
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -335,11 +337,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "a6bb2b2917903decb7c2cd816e3bb9d460de76d8e318b105f6bcc4e9bcb78e11",
-      "assets/style.css": "00f4714c537e221deaa3814611e8ecf7a5b1c73d654c29c1508c835749d149ce",
+      "assets/app.js": "e5bd91fa523a25ca382746b49b170f25c6c623ecd86829c12bab412637a5f620",
+      "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "7c5c6442c72965db0e59e7a3047068439d5f37be0055ea28b53cea5bbf1f919a",
+      "8b8c52245a58ab0f5374a10d19f20fac98d7945c4a54afbe05aff1339bda0798",
     );
   }, 60_000);
 

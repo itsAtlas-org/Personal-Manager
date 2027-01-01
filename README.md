@@ -372,7 +372,7 @@ if you turn on editing for a Google account), a read of the contacts of a Google
 for People (plus the changes you make in PM, if you turn on sending them for that account), a read of
 the contacts of a Microsoft account you link for People, the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
-area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
+area of it you choose to download, the lists of the world's postcodes and towns, if you choose to download them so that PM can
 place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), the documents there that you edit in PM, and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the

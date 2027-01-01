@@ -202,11 +202,11 @@ describe("the two sections", () => {
 });
 
 describe("pointing at Local AI", () => {
-  it("points at the Local AI tab while it is on, and doesn't mirror its switch", async () => {
+  it("points at AI & Models while it is on, and doesn't mirror its switch", async () => {
     const onNavigate = vi.fn();
     render(view(onNavigate));
-    fireEvent.click(await screen.findByRole("button", { name: "Local AI →" }));
-    expect(onNavigate).toHaveBeenCalledWith("localai");
+    fireEvent.click(await screen.findByRole("button", { name: "AI & Models →" }));
+    expect(onNavigate).toHaveBeenCalledWith("ai");
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
@@ -223,7 +223,6 @@ describe("pointing at Local AI", () => {
     getLocalAiSwitch.mockRejectedValue(new Error("locked"));
     render(view());
     await screen.findByText("Acme Tool");
-    expect(screen.queryByRole("button", { name: "Local AI →" })).toBeNull();
     expect(screen.queryByRole("button", { name: "AI & Models →" })).toBeNull();
   });
 });

@@ -333,7 +333,8 @@ export function Sidebar({
   const tabsMenu = useRef<((e: ReactMouseEvent) => void) | null>(null);
   // Which tabs show, and in what order, is lib/nav's (drawn by SidebarNav): Depth's reveals, the
   // Dev tab's developer mode, and what the user pinned or hid.
-  const { modelsVisible, system, accent, colorblind } = useTheme();
+  const { modelsVisible, setModelsVisible, system, accent, colorblind } = useTheme();
+  const whatsNew = useRef<HTMLButtonElement>(null);
   // The conversation awaiting a delete confirmation (null = no dialog open). Held here so the row's
   // hover trash and the confirm modal stay a local concern; the actual purge is `onDelete` (App owns
   // the mutation + list refresh + reselecting after the active chat is deleted).
@@ -453,9 +454,9 @@ export function Sidebar({
     // The Personal Manager rows take the colours their entries have on the calendar (as
     // CalendarView's `colorOf` does), not the grey fallback for an unknown calendar.
     return (id: string) => {
-      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system);
-      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system);
-      if (id === TASK_CALENDAR_ID) return taskColor(system);
+      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
+      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
+      if (id === TASK_CALENDAR_ID) return taskColor(system, colorblind);
       return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
   }, [calOverview, calOverlays, system, accent, colorblind]);
@@ -474,6 +475,21 @@ export function Sidebar({
       onRename={onRename ? (conv) => onRename(conv.id) : undefined}
     />
   );
+
+  function onModelsMenu(e: ReactMouseEvent) {
+    if (!wantsAppMenu(e)) return;
+    openContextMenu(e, say("Models in use"), [
+      { label: say("Change the models…"), onSelect: onOpenModels },
+      {
+        label: say("Hide"),
+        onSelect: () => {
+          setModelsVisible(false);
+          // They take the keyboard's place with them: it goes to the next row.
+          setTimeout(() => whatsNew.current?.focus(), 0);
+        },
+      },
+    ]);
+  }
 
   return (
     <aside
@@ -794,15 +810,16 @@ export function Sidebar({
           />
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
-            but is a switch of its own in Settings → Look — so you can see which
+            but is a switch of its own in Settings → Look, and on a right-click, so you can see which
             model is answering on Glance, or hide it on Everything. Gate the entire button (not just the
             rows) so no empty, hover-highlighting ghost box is left behind and the divider sits
             directly above "What's New". */}
         {modelsVisible && (
           <button
             onClick={onOpenModels}
+            onContextMenu={onModelsMenu}
             data-help="sidebar-models"
-            title={say("Models in use — click to change")}
+            title={say("Models in use. Click to change, right-click to hide")}
             // A container, so a row with no room for the model's name beside its label puts it below.
             className="@container mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface [@media(max-height:40rem)]:py-0.5"
           >
@@ -841,6 +858,7 @@ export function Sidebar({
           </button>
         )}
         <button
+          ref={whatsNew}
           onClick={onOpenWhatsNew}
           data-help="sidebar-whats-new"
           // A short window takes the footer's padding in, so the models' second lines don't push
