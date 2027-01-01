@@ -912,7 +912,7 @@ Object.assign(DO, {
     app.say("PM is planning your day", { icon: "spark" });
     try {
       S.as.plan = await call("plan_the_day");
-      if (S.as.plan.error) app.say(S.as.plan.error, { icon: "x" });
+      if (S.as.plan.error) app.say(why(S.as.plan.error), { icon: "x" });
     } finally {
       put({ planning: 0 });
     }

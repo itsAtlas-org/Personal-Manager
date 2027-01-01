@@ -489,7 +489,7 @@ const PARTS = {
     await press("!assend", 12000);
     check(
       "it says why there is no answer, and the line is still there",
-      (await A("txt")).includes("first today") && (await A("note")).length > 12,
+      (await A("txt")).includes("first today") && (await A("note")).includes("key isn’t right"),
       `${await A("note")} ${await A("txt")}`,
     );
     picture("talk");

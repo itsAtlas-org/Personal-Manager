@@ -142,7 +142,9 @@ export const scans = (host) =>
     (text) => {
       if (!CODE.test(text)) {
         if (!S.toast)
-          app.say("That isn’t PM’s code. Look for it under Settings, Devices", { icon: "laptop" });
+          app.say("That isn’t PM’s code. Look for it on the Dev tab, under Linked phone", {
+            icon: "laptop",
+          });
         return false;
       }
       phone("buzz").catch(() => {});
@@ -180,7 +182,7 @@ function none(L) {
     ) +
     d(
       "display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px",
-      step(L, 1, "Open PM on your computer, and there Settings, Devices.") +
+      step(L, 1, "Open PM on your computer, and there the Dev tab, “Linked phone”.") +
         step(L, 2, "Press “Link a phone”. It shows a code.") +
         step(L, 3, "Scan it here. Both then show the same six digits."),
     ) +
@@ -320,7 +322,7 @@ V.Scan = (L) =>
             ) +
               p(
                 "text-align: center",
-                "On your computer: Settings, Devices, “Link a phone”. Hold the camera on the code.",
+                "On your computer: the Dev tab, “Link a phone”. Hold the camera on the code.",
               ),
       ) +
       d(

@@ -38,7 +38,19 @@ export async function phone(ask, args = {}, hear) {
   }
 }
 
+/** OpenRouter's refusals come with its own answer in them, as a program reads it. */
+const OPENROUTER = {
+  401: "OpenRouter says your key isn’t right. Put it in again under Settings, PM’s assistant.",
+  402: "Your OpenRouter account has no credit left.",
+  403: "OpenRouter doesn’t let your key use this model.",
+  404: "No company that keeps nothing of yours offers this model. Choose another one.",
+  429: "OpenRouter is busy. Try again in a moment.",
+};
 /** What went wrong, in words. */
-export const why = (e) => (typeof e === "string" ? e : (e?.message ?? "That didn’t work."));
+export function why(e) {
+  const said = typeof e === "string" ? e : (e?.message ?? "That didn’t work.");
+  const code = /^OpenRouter request failed \((\d+)/.exec(said)?.[1];
+  return code ? (OPENROUTER[code] ?? "OpenRouter couldn’t answer. Try again in a moment.") : said;
+}
 
 export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

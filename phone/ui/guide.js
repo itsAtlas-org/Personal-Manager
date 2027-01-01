@@ -34,7 +34,7 @@ export const GUIDE = {
       "Link with your computer",
       "Link",
       "Settings, then your computer",
-      "Scan the code that PM on the computer shows under Settings, Devices, and check that six digits are the same on both. Then the Pinboard, tasks, projects, milestones and health figures are the same on both, encrypted on the way. Always connected keeps the link while PM is out of sight.",
+      "Scan the code that PM on the computer shows on its Dev tab, under Linked phone, and check that six digits are the same on both. Then the Pinboard, tasks, projects, milestones and health figures are the same on both, encrypted on the way. Always connected keeps the link while PM is out of sight.",
       "laptop desktop pair sync devices qr",
     ),
     part(

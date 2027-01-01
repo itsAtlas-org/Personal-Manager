@@ -2866,7 +2866,7 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   Letting another reader in is a decision of its own, for each.
 - **It goes one way between the person's own devices.** `linked/health.rs` hands a month from the phone that reads
   Health Connect to the computer it is linked with, encrypted for that one (I-56), unless the person turned that off
-  in Settings › Devices. Nothing goes back, and nothing a file or Google Health brought is sent.
+  on the Dev tab. Nothing goes back, and nothing a file or Google Health brought is sent.
 
 ---
 
