@@ -831,9 +831,9 @@ own with a dash in front (`bundle::data_line`), for the user message and never t
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
 
-**What another AI app wrote is outside text too.** The document about the user's work in Claude or another app
-(`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
-bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
+**What another AI app wrote is outside text too.** The documents about the user's work in Claude or other apps
+(`assistant/work_log.rs`) were written by models that read other things. Their lines go into the assistant's
+bundle like every other, no chat is given them, and what PM remembers of them is kept as each document's words,
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
 be chosen. The same goes for the entries of a document the person asked PM to watch (`assistant/entries.rs`):
 they are split and compared in code, kept without control or invisible characters, drawn as plain text, and only

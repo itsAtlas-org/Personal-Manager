@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.478.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The trial that reads what goes on in Claude takes ChatGPT, Gemini and other AI apps too, each with its own log. The Developer tab has the prompt to set one up.",
+    ],
+  },
+  {
     version: "3.477.0-alpha",
     date: "2027-01-01",
     highlights: ["Outlook mail can be moved, archived, deleted and marked as read from PM."],

@@ -928,6 +928,7 @@
   "PM puts a whole repeating event on another calendar, not this one and the ones after it.": "PM 只能将整个重复活动移到另一个日历，不能只移动这一次及后续各次。",
   "PM puts an event on another calendar only when you own both calendars, as Google Calendar's help describes.": "只有当两个日历都归你所有时，PM 才会将活动放到另一个日历，如 Google 日历帮助中所述。",
   "PM reads documents from that folder, so it can't keep a map there. Choose another folder.": "PM 会从该文件夹读取文档，因此无法在那里存放地图。请选择其他文件夹。",
+  "PM reads {LOGS_MOST} of these at most. Stop one first.": "PM 最多读取 {LOGS_MOST} 个。请先停止一个。",
   "PM records the shortcut itself here.": "在这里由 PM 自行记录快捷键。",
   "PM removed its own files from this folder but left the folder itself, because it still holds things PM did not put there": "PM 已从此文件夹移除自己的文件，但保留了文件夹本身，因为其中还有不是 PM 放入的内容",
   "PM removed the shared vault but couldn't leave a deletion marker ({e}); other accounts will see it as unreachable rather than deleted.": "PM 已移除共享保险库，但无法留下删除标记（{e}）；其他账户会看到它无法访问，而不是已删除。",

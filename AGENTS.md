@@ -178,9 +178,10 @@ release remain the open post-v1 work.
     reply that is cut off or can't be read never replaces it. While it runs, every window is told how far it is
     (`briefing://planning`, `Telling`). A model's words there are plain text, never
     Markdown.
-    `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
-    the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's
-    own, and each line is a source of its own (`W1`).
+    `assistant/work_log.rs` is a trial from the Developer tab: Google documents in which other AI apps keep
+    the user's work there, a day at a time, one for each app. PM remembers their lines by their words. Nothing in
+    it is one app's own, and each line is a source of its own (`W1`). `src/components/dev/workLogPrompt.ts` is what the
+    person pastes into an app to have it written.
     `assistant/watch.rs` holds the documents and folders the user asked PM to watch (#1513): `entries.rs` splits a
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line

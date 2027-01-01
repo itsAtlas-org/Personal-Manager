@@ -928,6 +928,7 @@
   "PM puts a whole repeating event on another calendar, not this one and the ones after it.": "PM legt eine Terminreihe nur als Ganzes in einen anderen Kalender, nicht diesen Termin und die folgenden.",
   "PM puts an event on another calendar only when you own both calendars, as Google Calendar's help describes.": "PM legt einen Termin nur dann in einen anderen Kalender, wenn dir beide Kalender gehören, wie es die Hilfe von Google Kalender beschreibt.",
   "PM reads documents from that folder, so it can't keep a map there. Choose another folder.": "Aus diesem Ordner liest PM Dokumente, deshalb kann es dort keine Karte ablegen. Wähle einen anderen Ordner.",
+  "PM reads {LOGS_MOST} of these at most. Stop one first.": "PM liest höchstens {LOGS_MOST} davon. Beende zuerst eines.",
   "PM records the shortcut itself here.": "PM zeichnet das Tastenkürzel hier selbst auf.",
   "PM removed its own files from this folder but left the folder itself, because it still holds things PM did not put there": "PM hat seine eigenen Dateien aus diesem Ordner entfernt, den Ordner aber gelassen, weil noch Dinge darin sind, die nicht von PM stammen",
   "PM removed the shared vault but couldn't leave a deletion marker ({e}); other accounts will see it as unreachable rather than deleted.": "PM hat den geteilten Tresor entfernt, konnte das Löschen aber nicht vermerken ({e}). Für andere Konten sieht er nicht gelöscht aus, sondern unerreichbar.",
