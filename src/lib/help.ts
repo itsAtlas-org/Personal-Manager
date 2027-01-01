@@ -922,6 +922,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Drop files or a folder here. PM converts each to Markdown and saves it in your vault on this computer, so you can then delete the original.",
     ),
   },
+  "documents-link": {
+    title: say("Save a link"),
+    body: say(
+      "Paste a link to a video, a post or an article. PM asks the site what it is and saves it as a document under To review, so you can file it and find it again. From YouTube PM gets the title and the channel, from most other pages the text too. Instagram, TikTok, Facebook and X tell PM nothing, so you type the title. Save the same link again and you can add a note to it.",
+    ),
+  },
   "documents-whatsapp": {
     title: say("WhatsApp chats"),
     body: say(
