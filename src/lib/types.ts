@@ -2516,11 +2516,11 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
+  /** Mail in it can be moved to a folder from PM. A Gmail or Outlook account's only once that was turned on, and one at
    *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
-  /** It is told when a mail was read in PM, or marked unread: not an Outlook one, and a Gmail one only once
-   *  filing was turned on. */
+  /** It is told when a mail was read in PM, or marked unread: a Gmail or Outlook one only once filing was
+   *  turned on. */
   can_mark: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;

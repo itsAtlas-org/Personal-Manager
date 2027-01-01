@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.477.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Outlook mail can be moved, archived, deleted and marked as read from PM."],
+  },
+  {
     version: "3.476.0-alpha",
     date: "2027-01-01",
     highlights: [

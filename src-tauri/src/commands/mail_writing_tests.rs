@@ -20,7 +20,7 @@ fn mailbox() -> Mailbox {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"00".repeat(32)).unwrap();
     store::link_gmail(&conn, "sam@example.org", true, true).unwrap();
-    store::link_outlook(&conn, "work@example.org", true).unwrap();
+    store::link_outlook(&conn, "work@example.org", false, true).unwrap();
     conn.execute(
         "INSERT INTO mail_folders(source_id, path, name, role) VALUES (?1, 'INBOX', 'INBOX', ?2)",
         [MINE, Role::Inbox.word()],

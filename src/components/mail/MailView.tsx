@@ -108,6 +108,7 @@ import { MailTidy } from "./MailTidy";
 import { SortRead } from "./SortRead";
 import { TagPick } from "./TagPick";
 import { TurnOnFiling } from "./TurnOnFiling";
+import { asksForEach } from "./allowMail";
 import { useDrafts } from "./useDrafts";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
@@ -666,7 +667,7 @@ export function MailView({
     // What was sent stays there, or goes in the bin.
     if (!movable(row)) return toBin;
     if (!account.can_file)
-      return account.provider === "gmail" && !account.needs_reconnect ? (
+      return asksForEach(account) && !account.needs_reconnect ? (
         <TurnOnFiling key={account.source_id} account={account} />
       ) : null;
     const folder = folderFor(row);
@@ -738,7 +739,7 @@ export function MailView({
           <Explain title={say("What does PM do with mail?")}>
             <p>
               {say(
-                "PM copies your mail to this computer, encrypted. A mail you open or mark unread here is read or unread in your mailbox too. A press on a folder moves the mail there, in your mailbox too. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail you turn all that on first. In Outlook PM can’t move mail or mark it read yet.",
+                "PM copies your mail to this computer, encrypted. A mail you open or mark unread here is read or unread in your mailbox too. A press on a folder moves the mail there, in your mailbox too. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail and Outlook you turn all that on first.",
               )}
             </p>
             <p>

@@ -275,7 +275,7 @@ fn as_it_was(conn: &Connection, source_id: &str, email: &str) -> Result<SignIn> 
     })
 }
 
-/// Google doesn't let PM change this account's labels any more: filing is off until it is turned on again.
+/// Google or Microsoft doesn't let PM move this account's mail any more: filing is off until it is turned on again.
 pub fn stop_filing(conn: &Connection, source_id: &str) -> Result<()> {
     conn.execute(
         "UPDATE connector_sources SET cursor = json_set(cursor, '$.files', json('false')) \
@@ -336,10 +336,11 @@ pub fn put_name(conn: &Connection, source_id: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The same for Outlook.
-pub fn link_outlook(conn: &Connection, email: &str, sends: bool) -> Result<()> {
+/// The same for Outlook. `files` and `sends`: this sign-in may move mail too, and send.
+pub fn link_outlook(conn: &Connection, email: &str, files: bool, sends: bool) -> Result<()> {
     let (id, email) = (outlook_source_id(email), key_of(email));
     let sign_in = SignIn {
+        files,
         sends,
         ..as_it_was(conn, &id, &email)?
     };
@@ -716,7 +717,7 @@ pub fn put_folders(conn: &Connection, source_id: &str, listed: &[Listed]) -> Res
     folders(conn, source_id)
 }
 
-fn folders(conn: &Connection, source_id: &str) -> Result<Vec<Folder>> {
+pub(super) fn folders(conn: &Connection, source_id: &str) -> Result<Vec<Folder>> {
     let mut stmt = conn.prepare(
         "SELECT id, path, role, uid_validity, seen_status FROM mail_folders \
           WHERE source_id = ?1 ORDER BY name COLLATE NOCASE, id",
