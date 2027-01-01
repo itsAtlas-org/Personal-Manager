@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::catalogue::{self, Sound, Voice};
 use super::cloud::By;
+use super::tone::takes_tone;
 use super::{Speech, Trouble};
+use crate::elevenlabs_speech;
 
 /// How much faster or slower than the voice itself, with every way to read aloud.
 pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.7..=1.5;
@@ -131,11 +133,25 @@ impl AloudView {
                 .map(|v| (v.id.clone(), sound(v)))
                 .collect(),
             openrouter: choice.openrouter.clone(),
-            elevenlabs: choice.elevenlabs.clone(),
+            elevenlabs: choice.elevenlabs.clone().map(elevenlabs_speech::of_today),
             speed: choice.speed.filter(|s| SPEEDS.contains(s)).unwrap_or(1.0),
             patience: Patience::from_setting(choice.patience.as_deref()),
             headphones: choice.headphones,
         }
+    }
+
+    /// The voice of a company that reads aloud, or `None` while this computer does.
+    pub fn online(&self) -> Option<&CloudVoice> {
+        match self.by {
+            By::OpenRouter => self.openrouter.as_ref(),
+            By::ElevenLabs => self.elevenlabs.as_ref(),
+            By::Here | By::OpenAi => None,
+        }
+    }
+
+    /// Whether who reads aloud says a sentence in a tone it is told.
+    pub fn takes_tone(&self) -> bool {
+        self.online().is_some_and(|voice| takes_tone(&voice.model))
     }
 }
 
@@ -192,6 +208,14 @@ impl AloudChoice {
 impl Speech {
     pub fn aloud(&self) -> AloudView {
         AloudView::of(&self.settings().aloud)
+    }
+
+    /// The same with `change`, of which nothing is kept: to hear a voice before it is chosen. Who reads aloud
+    /// stays the user's choice.
+    pub fn aloud_with(&self, change: AloudChange) -> Result<AloudView, Trouble> {
+        let mut aloud = self.settings().aloud;
+        aloud.change(AloudChange { by: None, ..change })?;
+        Ok(AloudView::of(&aloud))
     }
 
     /// All of it, or none where a part of it can't be.
@@ -284,6 +308,31 @@ mod tests {
             ..AloudChange::default()
         };
         assert!(choice.change(nobody).is_err());
+    }
+
+    /// One that was chosen with an earlier model goes on with today's, and only some models take a tone.
+    #[test]
+    fn a_voice_of_elevenlabs_has_the_model_of_today() {
+        let view = stored(
+            r#"{"by":"elevenlabs","elevenlabs":{"model":"eleven_flash_v2_5","voice":"a1","name":"Ann",
+                "usdPerThousand":0.01,"speeds":[0.7,1.2]}}"#,
+        );
+        let voice = view.online().unwrap();
+        assert_eq!((voice.voice.as_str(), voice.name.as_str()), ("a1", "Ann"));
+        assert_eq!(voice.model, elevenlabs_speech::ALOUD_MODEL);
+        assert!(voice.speeds.is_none() && voice.usd_per_thousand > Some(0.03));
+        assert!(view.takes_tone());
+
+        let openrouter = |model: &str| {
+            stored(&format!(
+                r#"{{"by":"openrouter","openrouter":{{"model":"{model}","voice":"one"}}}}"#
+            ))
+        };
+        assert!(openrouter("elevenlabs/eleven-v4-turbo").takes_tone());
+        assert!(!openrouter("elevenlabs/eleven-flash-v2.5").takes_tone());
+        assert!(!stored("{}").takes_tone());
+        // Chosen once, and not in use now.
+        assert!(!stored(r#"{"elevenlabs":{"model":"m","voice":"a1"}}"#).takes_tone());
     }
 
     #[test]

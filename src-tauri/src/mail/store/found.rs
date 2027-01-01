@@ -17,7 +17,7 @@ use crate::mail::text::Party;
 
 /// Which accounts may be read.
 pub struct Readable {
-    sources: Vec<String>,
+    pub(super) sources: Vec<String>,
     pub addresses: Vec<String>,
     /// How many there are that may not.
     pub kept: usize,

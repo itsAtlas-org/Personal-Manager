@@ -634,12 +634,7 @@ describe("Microsoft", () => {
     expect(screen.getByText(/asked for admin approval/)).toBeTruthy();
     fireEvent.click(signIn());
     await settle();
-    expect(called("link_outlook_mail")[1].args).toEqual({
-      reconnect: null,
-      sending: false,
-      rules: false,
-      adding: true,
-    });
+    expect(called("link_outlook_mail")[1].args).toEqual({ adding: true });
     expect(screen.getByText(/sam@outlook.example is linked/)).toBeTruthy();
     expect(screen.getByText(/copying your mail now/)).toBeTruthy();
   });

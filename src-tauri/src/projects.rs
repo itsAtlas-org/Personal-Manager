@@ -831,6 +831,8 @@ pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Res
     crate::assistant::changes::rename_project(conn, old, new)?;
     //    And what was filed in the project out of the documents the person watches.
     crate::assistant::entry_filing::rename_project(conn, old, new)?;
+    //    The lists whose rows are milestones in this project, which step 6's cascade would take otherwise.
+    crate::tracked::rename_project(conn, old, new)?;
     //    Calendar events' links too (v70): step 6's cascade would take them otherwise. The project is
     //    in no unique index there, so a merge of two linked projects can't collide. A merge into the
     //    inbox is left to that cascade: the inbox is nobody's project, so the events are free again.

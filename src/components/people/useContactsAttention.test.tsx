@@ -60,9 +60,9 @@ afterEach(() => {
 
 describe("the badge and the dot", () => {
   it("adds the changes to check to the meetings owed for the People badge", () => {
-    expect(peopleBadgeCount(2, 3)).toBe(5);
-    expect(peopleBadgeCount(0, 4)).toBe(4);
-    expect(peopleBadgeCount(1, 0)).toBe(1);
+    expect(peopleBadgeCount(2, 3, 4)).toBe(9);
+    expect(peopleBadgeCount(0, 4, 0)).toBe(4);
+    expect(peopleBadgeCount(1, 0, 0)).toBe(1);
   });
 
   it("adds up every account's changes and names the accounts that were signed out", async () => {

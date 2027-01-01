@@ -12,9 +12,11 @@ import { ContextMenuHost, ErrorBoundary, TitleBar } from "./components/ui";
 import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { DictationHost } from "./components/DictationHost";
+import { AppLockCover } from "./components/AppLockCover";
 import { PowerSign } from "./components/PowerSign";
 import { RecordingSign } from "./components/meetings/RecordingSign";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
+import { watchAppLock } from "./lib/appLock";
 import { recordWindowReady, showMainWindow } from "./lib/ipc";
 import { watchThisWindow } from "./lib/ownRecord";
 import { pointerFeedback } from "./kit/lib/pointerFeedback";
@@ -54,6 +56,8 @@ const App = lazy(() => {
   });
 });
 
+// First of all that listens for keys: while PM is locked it keeps them from the rest.
+watchAppLock();
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
 watchThisWindow(windowKind === null ? "start" : `${windowKind}-window`);
@@ -99,9 +103,11 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 }
               >
                 <RecordingSign />
-                <PowerSign />
+                <span data-under-app-lock className="contents">
+                  <PowerSign />
+                </span>
               </TitleBar>
-              <UnderVaultChangeCover className="min-h-0 flex-1">
+              <UnderVaultChangeCover className="min-h-0 flex-1" data-under-app-lock="">
                 {/* INSIDE the providers (the fallback's Button reads useTheme, which throws without
                     one) and OUTSIDE Suspense, so a failed `./App` chunk load is caught too — today
                     that is a permanently blank, unclosable frameless window. TitleBar stays outside
@@ -130,6 +136,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
               </UnderVaultChangeCover>
             </div>
             <VaultChangeCover canQuit={!isCalendarWindow} />
+            <AppLockCover />
           </CapabilityProvider>
         </UserTimeProvider>
       </ThemeProvider>

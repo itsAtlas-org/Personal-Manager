@@ -62,6 +62,11 @@ pub enum Target {
         document: i64,
         line: String,
     },
+    /// A thing a mod handed to PM's assistant (`mods::things`), by PM's number of it; it opens that mod's tab.
+    Thing {
+        id: i64,
+        r#mod: String,
+    },
 }
 
 impl Target {
@@ -79,6 +84,7 @@ impl Target {
             Target::Mail { .. } => 'L',
             Target::Work { .. } => 'W',
             Target::Online { .. } => 'O',
+            Target::Thing { .. } => 'R',
         }
     }
 
@@ -98,6 +104,7 @@ impl Target {
             Target::Mail { id } => format!("mail/{id}"),
             Target::Work { document, line } => format!("work/{document}/{}", encoded(line)),
             Target::Online { url } => format!("online/{}", encoded(url)),
+            Target::Thing { id, r#mod } => format!("thing/{id}/{}", encoded(r#mod)),
         };
         format!("{SCHEME}{rest}")
     }
@@ -114,7 +121,7 @@ fn encoded(text: &str) -> String {
     each.collect()
 }
 
-const LETTERS: &str = "TPEMDCHSGWLO";
+const LETTERS: &str = "TPEMDCHSGWLOR";
 
 /// One id, what it stands for and what that is called. A label can be a contact's name, so no `Debug`.
 #[derive(Clone)]

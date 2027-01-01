@@ -76,6 +76,11 @@ allow = ["BSD-2-Clause"]
 # (about.toml's clarify) give. Bobby agreed to ship it on 29-11-2026 (travel-check spec, question 2).
 # Scoped to this crate like the ones above, so any other ODbL dependency still trips here and gets
 # its own decision.
+# A small macro under the error type of iroh, the connection to a linked device (link/).
+[[licenses.exceptions]]
+name = "spez"
+allow = ["BSD-2-Clause"]
+
 [[licenses.exceptions]]
 name = "tzf-dist"
 allow = ["ODbL-1.0"]

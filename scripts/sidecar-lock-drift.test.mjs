@@ -210,7 +210,8 @@ const body = (name) => {
   const text = fs.readFileSync(path, "utf8").replace(/\\r\\n/g, "\\n");
   return text.slice(text.search(/^[a-z]/m));
 };
-const uncut = args.includes("--no-deps");
+// The cut call for the photo text recognition has --no-deps too: its packages are all there is.
+const uncut = args.includes("--no-deps") && !args.includes("--exclude-newer");
 let out = uncut
   ? body("requirements") + body("requirements-ocr") + body("requirements-voice")
   : args.includes("sidecar/requirements-voice.txt")

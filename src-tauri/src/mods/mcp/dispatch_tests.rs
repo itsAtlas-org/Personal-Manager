@@ -717,6 +717,28 @@ async fn no_scope_answers_where_people_are() {
         .is_none());
 }
 
+/// The other door a task leaves PM through (INVARIANTS.md I-40; the mods' is in `mods/api/task_tests.rs`): an
+/// app that reads the tasks, with every scope there is, is told nothing of the people on them, not even that
+/// there are some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_is_not_told_who_a_task_is_for() {
+    let (host, _here, app) = app_only(&SCOPES);
+    seed_linked(&host);
+    let before = ok(&host, &app, "tasks", json!({})).await;
+    let ids: Vec<i64> = before["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        host.sql(|c| crate::tasks::put_two_people_on(c, &ids)),
+        2 * ids.len()
+    );
+    assert!(!ids.is_empty());
+    assert_eq!(before, ok(&host, &app, "tasks", json!({})).await);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scope_change_is_seen_by_the_next_request_without_reconnecting() {
     let (host, here, app) = app_only(&["tasks.read"]);

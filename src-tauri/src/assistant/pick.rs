@@ -197,16 +197,16 @@ pub fn shortlist(conn: &Connection, now: DateTime<Utc>, day: NaiveDate) -> Resul
 pub fn written(lines: &[Line]) -> String {
     let mut text = format!("{SOURCE_FENCE}\n## Lines for the top of their screen\n");
     for (at, line) in lines.iter().enumerate() {
-        text.push_str(&format!("[L{}] {}\n", at + 1, line.written()));
+        text.push_str(&format!("[Q{}] {}\n", at + 1, line.written()));
     }
     text.push(SOURCE_FENCE);
     text
 }
 
-/// The place in the list that an answer names: "L3", "[l3]" or "3".
+/// The place in the list that an answer names: "Q3", "[q3]" or "3".
 fn named(lines: &[Line], answer: &str) -> Option<usize> {
     let bare = answer.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-    let digits = bare.trim_start_matches(['L', 'l']);
+    let digits = bare.trim_start_matches(['Q', 'q']);
     let at: usize = digits.parse().ok()?;
     at.checked_sub(1).filter(|at| *at < lines.len())
 }

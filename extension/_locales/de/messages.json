@@ -1,0 +1,17 @@
+{
+  "name": {
+    "message": "In PM speichern"
+  },
+  "description": {
+    "message": "Gibt die Seite, die du gerade ansiehst, an PM auf diesem Computer weiter."
+  },
+  "save": {
+    "message": "In PM speichern"
+  },
+  "save_link": {
+    "message": "Diesen Link in PM speichern"
+  },
+  "not_a_page": {
+    "message": "Nur Seiten im Web können gespeichert werden"
+  }
+}

@@ -14,7 +14,7 @@ import { StrictMode, useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { CalendarEvent } from "../../lib/types";
-import { dragCapability, NO_END, type DragCapability } from "../../lib/calendarDrag";
+import { dragCapability, HOLD_MS, NO_END, type DragCapability } from "../../lib/calendarDrag";
 import { PUT_BACK } from "../../lib/calendarGesture";
 import { formatClock } from "../../lib/format";
 
@@ -611,19 +611,19 @@ describe("useCalendarGesture: putting it back", () => {
 });
 
 describe("useCalendarGesture: presses it leaves alone", () => {
-  it("touch is ignored; a press under a dialog is ignored", () => {
+  it("a finger that moves at once drags nothing; a press under a dialog is ignored", () => {
     const { onCommit } = mount();
-    // Neither is even taken: selecting text still works.
     const selects = () =>
       fireEvent(
         screen.getByTestId("card"),
         new Event("selectstart", { bubbles: true, cancelable: true }),
       );
     press(screen.getByTestId("card"), 200, 480, { pointerType: "touch" });
-    expect(selects()).toBe(true);
     moveTo(600, 520);
+    act(() => void vi.advanceTimersByTime(HOLD_MS));
     fireEvent.pointerUp(document.body, at(600, 520, { buttons: 0, pointerType: "touch" }));
     env.dialog = true;
+    // Not even taken: selecting text still works.
     press(screen.getByTestId("card"));
     expect(selects()).toBe(true);
     moveTo(600, 520);
@@ -1052,7 +1052,7 @@ describe("useCalendarGesture: creating", () => {
     fireEvent.pointerUp(document.body, at(600, 300, { buttons: 0, pointerType: "touch" }));
     expect(onCreate).toHaveBeenCalledTimes(1);
     expect(onCreate.mock.calls[0][0].drag).toBe(false);
-    // Touch never drags.
+    // Moving at once is scrolling, never a drag.
     press(screen.getByTestId("card"), 200, 480, { pointerType: "touch" });
     fireEvent.pointerMove(document.body, at(600, 520, { pointerType: "touch" }));
     frame();
@@ -1463,5 +1463,109 @@ describe("useCalendarGesture: creating where the mouse rests", () => {
     under = screen.getByTestId("col2");
     expect(here(views)).toBe(true);
     expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("useCalendarGesture: a finger holds first (#1493)", () => {
+  const touch = { pointerType: "touch" };
+  const hold = () =>
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS + 20);
+    });
+  const slide = (x: number, y: number) => {
+    fireEvent.pointerMove(document.body, at(x, y, touch));
+    frame();
+  };
+  const lift = (x: number, y: number) =>
+    fireEvent.pointerUp(document.body, at(x, y, { ...touch, buttons: 0 }));
+  /** Whether the finger's next move would scroll. */
+  const scrolls = () =>
+    fireEvent(
+      screen.getByTestId("card"),
+      new Event("touchmove", { bubbles: true, cancelable: true }),
+    );
+  const menuAt = (el: Element) => fireEvent.contextMenu(el, { clientX: 200, clientY: 480 });
+
+  it("held, then moved, an event goes where it is let go, and the calendar doesn't scroll", () => {
+    const { onCommit } = mount();
+    press(screen.getByTestId("card"), 200, 480, touch);
+    expect(scrolls()).toBe(true);
+    expect(screen.queryByTestId("ghost")).toBeNull();
+    hold();
+    // Picked up before it moves: it can be seen.
+    expect(screen.getByTestId("ghost").dataset.kind).toBe("move");
+    expect(scrolls()).toBe(false);
+    slide(600, 520);
+    lift(600, 520);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit.mock.calls[0][0]).toMatchObject({
+      resize: false,
+      to: { start: { day: D2, min: 600 } },
+    });
+    expect(scrolls()).toBe(true);
+  });
+
+  it("an edge is taken from further in than the mouse's strip", () => {
+    const { onCommit } = mount();
+    // 9 px above the card's end, where the mouse would take the body: 500 - 9.
+    press(screen.getByTestId("card"), 200, 491, touch);
+    hold();
+    expect(screen.getByTestId("ghost").dataset.kind).toBe("resize");
+    slide(200, 531);
+    lift(200, 531);
+    expect(onCommit.mock.calls[0][0]).toMatchObject({ resize: true });
+  });
+
+  it("held and let go without moving, nothing moves, however it trembled", () => {
+    const { onCommit } = mount();
+    press(screen.getByTestId("card"), 200, 480, touch);
+    hold();
+    slide(206, 486);
+    lift(206, 486);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("the menu of a long press waits for the finger to go up, and doesn't open after a drag", () => {
+    mount();
+    const card = screen.getByTestId("card");
+    const opened = vi.fn();
+    card.addEventListener("contextmenu", opened);
+    press(card, 200, 480, touch);
+    hold();
+    expect(menuAt(card)).toBe(false);
+    expect(opened).not.toHaveBeenCalled();
+    lift(200, 480);
+    expect(opened).toHaveBeenCalledTimes(1);
+    press(card, 200, 480, touch);
+    hold();
+    menuAt(card);
+    slide(600, 520);
+    lift(600, 520);
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it("empty space: held and drawn out makes that range, held and let go the usual length", () => {
+    const { onCreate } = mount({ createIn: () => "c1" });
+    const col = screen.getByTestId("col2");
+    press(col, 600, 300, touch);
+    hold();
+    slide(600, 380);
+    lift(600, 380);
+    expect(onCreate.mock.calls[0][0].drag).toBe(true);
+    press(col, 600, 300, touch);
+    hold();
+    lift(600, 300);
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(onCreate.mock.calls[1][0].drag).toBe(false);
+  });
+
+  it("the browser taking the finger to scroll ends it", () => {
+    const { onCommit } = mount();
+    press(screen.getByTestId("card"), 200, 480, touch);
+    fireEvent.pointerCancel(document.body, at(200, 500, touch));
+    hold();
+    expect(screen.queryByTestId("ghost")).toBeNull();
+    lift(600, 520);
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

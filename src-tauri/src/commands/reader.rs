@@ -6,11 +6,12 @@
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::ingest;
+use crate::pictures::Added;
 use crate::{pathguard, vault, AppState};
 
 /// What a mail link the mail app didn't open is refused with. The webview matches these words
@@ -175,6 +176,56 @@ fn body_at(state: &AppState, vault_path: &str) -> Result<String> {
     Ok(body.to_string())
 }
 
+/// The person chose the document of `key` in PM's list for a mod to read (`ui.pickDocumentText`): read its text, a
+/// connected file's from where it lives, and tell `session`'s frame, which asked. Answers whether it was told.
+#[tauri::command]
+pub async fn mod_hand_document_text(
+    window: tauri::Window,
+    app: AppHandle,
+    session: String,
+    key: String,
+) -> Result<bool> {
+    if !super::shared::main_window_ok(window.label()) {
+        return Err(Error::Other(
+            "Only PM's main window can hand a document to a mod.".into(),
+        ));
+    }
+    let found = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        crate::document_picks::find(&conn, &key)?
+            .map(|id| {
+                conn.query_row(
+                    "SELECT source_type FROM documents WHERE id = ?1",
+                    params![id],
+                    |r| r.get::<_, String>(0),
+                )
+                .map(|source| (id, source))
+            })
+            .transpose()?
+    };
+    let Some((id, source)) = found else {
+        return Err(Error::Other("That document isn't in PM any more.".into()));
+    };
+    let live = if source == ingest::SOURCE_TYPE_INDEX_ONLY {
+        let read = super::connectors::fetch_index_only_body(app.clone(), id);
+        Some(read.await?.body)
+    } else {
+        None
+    };
+    spawn_blocking_result("the document you chose", move || {
+        let text = match live {
+            Some(text) => text,
+            None => stored_body(&app.state::<AppState>(), id)?,
+        };
+        if text.trim().is_empty() {
+            return Err(Error::Other("There is no text in that document.".into()));
+        }
+        Ok(crate::mods::api::hand_document_text(&app, &session, &key, &text).sent > 0)
+    })
+    .await
+}
+
 /// The chunk spans for a document, ordered by `ordinal` — the boundary overlay's data. Includes both
 /// leaves and their parents (the frontend uses leaves for spans and `parent_id` for the grouping shade).
 #[tauri::command]
@@ -305,6 +356,47 @@ pub fn read_document_image(state: State<'_, AppState>, doc_id: i64) -> Result<Op
         }
     }
     Ok(None)
+}
+
+/// A picture of one of PM's own documents, by the name the document's text gives it. `None` when the vault
+/// has none of that name.
+#[tauri::command]
+pub async fn read_document_picture(app: AppHandle, name: String) -> Result<Option<ImageData>> {
+    use base64::Engine;
+    spawn_blocking_result("picture", move || {
+        let bytes = crate::pictures::read(&app.state::<AppState>(), &name)?;
+        Ok(bytes.map(|bytes| ImageData {
+            base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+            mime: image_mime(&name),
+        }))
+    })
+    .await
+}
+
+/// Keep a picture that was pasted into a document. `base64` is the picture's file.
+#[tauri::command]
+pub async fn add_document_picture(app: AppHandle, base64: String) -> Result<Added> {
+    use base64::Engine;
+    spawn_blocking_result("picture", move || {
+        // (Four characters for three bytes.)
+        if base64.len() as u64 / 4 * 3 > crate::pictures::MAX_BYTES + 3 {
+            return Ok(Added::TooLarge);
+        }
+        match base64::engine::general_purpose::STANDARD.decode(base64) {
+            Ok(bytes) => crate::pictures::add(&app.state::<AppState>(), &bytes),
+            Err(_) => Ok(Added::UnknownKind),
+        }
+    })
+    .await
+}
+
+/// Keep a picture from a file that was chosen or dropped on a document.
+#[tauri::command]
+pub async fn add_document_picture_file(app: AppHandle, path: String) -> Result<Added> {
+    spawn_blocking_result("picture", move || {
+        crate::pictures::add_file(&app.state::<AppState>(), &path)
+    })
+    .await
 }
 
 /// Validate the stored original path before [`read_document_image`] turns it into bytes in the

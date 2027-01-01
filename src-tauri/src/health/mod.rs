@@ -19,6 +19,7 @@
 //! note, the person's own. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod by_month;
 pub mod diary;
 pub mod files;
 pub mod google;
