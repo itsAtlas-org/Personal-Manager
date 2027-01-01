@@ -101,6 +101,8 @@ function element({
         onToggleHideDone: vi.fn(),
         eventKinds: "all",
         onEventKindsChange: vi.fn(),
+        showMoods: null,
+        onToggleMoods: vi.fn(),
       }}
       add={{
         google,

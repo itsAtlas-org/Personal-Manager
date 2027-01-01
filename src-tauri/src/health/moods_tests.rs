@@ -244,3 +244,27 @@ fn a_page_reads_the_days_it_asks_for_the_newest_first_and_the_oldest_notes_give_
         ]
     );
 }
+
+#[test]
+fn the_calendar_gets_each_day_with_the_average_of_its_moods() {
+    let (_dir, conn) = empty_store();
+    assert_eq!(by_day(&conn).unwrap(), []);
+    take(
+        &conn,
+        &[
+            entry("2026-05-02 21:00", "meh", "a note"),
+            entry("2026-05-02 08:00", "good", ""),
+            entry("2026-04-30 22:00", "awful", ""),
+        ],
+        1,
+    );
+    let days = by_day(&conn).unwrap();
+    let told = serde_json::to_value(&days).unwrap();
+    assert_eq!(
+        told,
+        serde_json::json!([
+            { "day": "2026-04-30", "average": 1.0 },
+            { "day": "2026-05-02", "average": 3.5 },
+        ])
+    );
+}

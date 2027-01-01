@@ -3176,6 +3176,7 @@ pub fn run() {
             commands::preview_health_files,
             commands::import_health_files,
             commands::health_files,
+            commands::mood_days,
             commands::remove_health_files,
             commands::kept_health_files,
             commands::read_kept_health_file,

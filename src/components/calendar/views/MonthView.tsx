@@ -53,6 +53,7 @@ import {
   startOfDay,
 } from "../../../lib/calendar-layout";
 import { formatClockIso, localFormat } from "../../../lib/format";
+import type { DayTint, TintOf } from "../../../lib/moodDays";
 import {
   coverSlices,
   focusRow,
@@ -105,6 +106,8 @@ interface Props {
   interaction?: MonthInteraction;
   /** Open a day in the Day view, from the date on its "+N more" list. */
   onSelectDay?: (d: Date) => void;
+  /** The wash behind a day's number for its mood, when Options has that on. */
+  tintOf?: TintOf;
   /** Drawn as text (Options, Show as). */
   text?: boolean;
 }
@@ -173,6 +176,12 @@ function streamBounds(anchor: Date): { gridStart: Date; rows: number } {
     rows: Math.round((endExclusive.getTime() - start.getTime()) / MS_PER_WEEK),
   };
 }
+/** A day's wash, over what the look fills the cell with, and as high as the line of its number. */
+const washOver = (mood: DayTint, high: number): CSSProperties => ({
+  backgroundImage: `linear-gradient(${mood.background}, ${mood.background})`,
+  backgroundSize: `100% ${high}px`,
+  backgroundRepeat: "no-repeat",
+});
 /** The row whose week holds the first of `d`'s month, clamped to a stream of `rows`. */
 function monthRow(gridStart: Date, rows: number, d: Date): number {
   const target = weekStartMonday(firstOfMonth(d));
@@ -190,6 +199,7 @@ export function MonthView({
   onEventClick,
   interaction,
   onSelectDay,
+  tintOf,
   text = false,
 }: Props) {
   const look = (names: string) => !text && names;
@@ -506,6 +516,7 @@ export function MonthView({
                 ghostHere && ghost,
                 week.cells.some((c) => monthKey(c.date) === monthKey(cursor)) && monthKey(cursor),
                 text,
+                tintOf,
               ];
               const drawn = drawnWeeks.current.get(row);
               if (drawn && from.every((v, i) => Object.is(v, drawn.from[i]))) return drawn.week;
@@ -545,6 +556,7 @@ export function MonthView({
                     const dotsHidden = cell.chips.length - dots.length + cell.hiddenBands;
                     const firstOfM = cell.date.getDate() === 1;
                     const tint = (cell.date.getFullYear() * 12 + cell.date.getMonth()) % 2 === 1;
+                    const mood = tintOf?.(cell.date);
                     return (
                       <div
                         key={dayKey(cell.date)}
@@ -559,17 +571,22 @@ export function MonthView({
                         // Not the month the header names: some looks leave these days unfilled.
                         data-outside={monthKey(cell.date) !== monthKey(cursor) ? "" : undefined}
                         data-today={cell.isToday ? "" : undefined}
+                        // Behind the number only: what is written on an event is read on its own colour,
+                        // which a wash under it would change.
+                        style={mood && washOver(mood, heights.pad + heights.num)}
                       >
                         <div
                           className="flex shrink-0 items-start justify-between"
                           style={{ height: `${heights.num}px` }}
+                          title={mood?.words}
                         >
                           <span className="flex items-center gap-1 overflow-hidden">
                             {firstOfM && (
                               <span
                                 className={cn(
                                   look("pm-cal-first"),
-                                  "truncate font-head text-[0.625rem] text-accent-text",
+                                  "truncate font-head text-[0.625rem]",
+                                  mood ? "text-ink" : "text-accent-text",
                                   text && "lowercase",
                                 )}
                                 data-no-create={noCreate}
@@ -592,6 +609,7 @@ export function MonthView({
                             >
                               {cell.date.getDate()}
                             </span>
+                            {mood && <span className="sr-only">{mood.words}</span>}
                           </span>
                           {countUp
                             ? moreButton(
@@ -604,7 +622,10 @@ export function MonthView({
                             : showPower &&
                               cell.chips.length > 0 && (
                                 <span
-                                  className="font-num text-[0.625rem] text-ink3"
+                                  className={cn(
+                                    "font-num text-[0.625rem]",
+                                    mood ? "text-ink2" : "text-ink3",
+                                  )}
                                   data-no-create={noCreate}
                                 >
                                   {cell.chips.length}

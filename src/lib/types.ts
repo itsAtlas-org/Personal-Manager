@@ -2212,6 +2212,13 @@ export interface MoodName {
   said: boolean;
 }
 
+/** A day and the average of its moods, 1 to 5 (Rust `health::moods::DayMood`). */
+export interface MoodDay {
+  /** YYYY-MM-DD, where the person was. */
+  day: string;
+  average: number;
+}
+
 /** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
 export interface HealthFile extends Omit<HealthHeld, "read_at"> {
   /** What PM hasn't got of it, or what it has just taken. */

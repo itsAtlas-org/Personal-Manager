@@ -56,6 +56,8 @@ function element(over: Partial<CalendarOptionsProps> = {}) {
     onToggleHideDone: vi.fn(),
     eventKinds: "all",
     onEventKindsChange: vi.fn(),
+    showMoods: null,
+    onToggleMoods: vi.fn(),
     ...over,
   };
   return <CalendarOptions {...props} />;
@@ -113,6 +115,38 @@ describe("CalendarOptions: the rows of each view", () => {
     options({ agendaMode: "runway", textTable: true });
     open();
     expect(rows()).toEqual(["Layout", "Event kinds", "Show events", "Show done"]);
+  });
+});
+
+describe("CalendarOptions: the colour of a day's mood", () => {
+  const NAME = "Colour days by mood";
+
+  it("is offered in Month and Year, once PM has moods", () => {
+    for (const view of ["month", "year"] as const) {
+      options({ view, showMoods: null });
+      open();
+      expect(tick(NAME)).toBeNull();
+      cleanup();
+      options({ view, showMoods: false });
+      open();
+      expect(tick(NAME)!.checked).toBe(false);
+      cleanup();
+    }
+    for (const view of ["day", "week", "agenda"] as const) {
+      options({ view, showMoods: true });
+      open();
+      expect(tick(NAME)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("hides nothing, so the button has no mark for it", () => {
+    const onToggleMoods = vi.fn();
+    options({ view: "month", showMoods: true, onToggleMoods });
+    expect(trigger().getAttribute("aria-label")).toBeNull();
+    open();
+    fireEvent.click(tick(NAME)!);
+    expect(onToggleMoods).toHaveBeenCalledOnce();
   });
 });
 

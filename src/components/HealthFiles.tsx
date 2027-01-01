@@ -227,7 +227,7 @@ export function HealthFiles() {
               </p>
               <p>
                 {say(
-                  "From Daylio PM takes your moods, activities and notes. Only the Health mod shows them. No search finds them, and no AI model reads them unless you allow the assistant that.",
+                  "From Daylio PM takes your moods, activities and notes. Only the Health mod shows them, and the calendar colours days by them if you turn that on. No search finds them, and no AI model reads them unless you allow the assistant that.",
                 )}
               </p>
             </>

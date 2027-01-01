@@ -58,6 +58,7 @@ import type {
   HealthAccount,
   HealthFile,
   HealthHeld,
+  MoodDay,
   HealthSource,
   KeptHealthFile,
   MailAccount,
@@ -2389,6 +2390,9 @@ export const deleteKeptHealthFile = (id: string) => invoke<void>("delete_kept_he
 
 /** What PM has from such files. */
 export const healthFiles = () => invoke<HealthHeld[]>("health_files");
+
+/** Each day with a mood and the average of them, for the calendar: no name, no note. */
+export const moodDays = () => invoke<MoodDay[]>("mood_days");
 
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
