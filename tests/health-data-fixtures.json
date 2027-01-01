@@ -41,7 +41,12 @@
                   "heart_rate_variability": 48.5,
                   "weight": 70.4,
                   "recovery": 66,
-                  "strain": 9.5
+                  "strain": 9.5,
+                  "breathing_rate": 14.2,
+                  "blood_oxygen": 96,
+                  "skin_temperature": 33.8,
+                  "body_fat": 21.5,
+                  "vo2_max": 44.3
                 }
               },
               { "day": "2026-03-02", "figures": { "steps": 4011 } }

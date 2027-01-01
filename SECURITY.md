@@ -267,7 +267,7 @@ database and in no backup or export. Removing the account deletes the copy and t
 back at Google when nothing else in PM uses that account.
 
 **Google Health.** Linking a Google account's health data asks Google for three permissions, all of them
-read-only: activity (steps, distance, energy, workouts), sleep, and health metrics (weight, heart rate). PM works
+read-only: activity (steps, distance, energy, workouts), sleep, and health metrics (weight, body fat, heart rate, and breathing, blood oxygen and skin temperature asleep). PM works
 with the ones you tick, and never asks for routes, heart traces, cycles or symptoms. It is not part of "Link
 everything at once". The sign-in is its own keychain entry, `google_oauth_token_health::<email>`, never the
 database, a backup or a log. What PM reads is in the encrypted database and in your encrypted backups, is given to
@@ -277,8 +277,12 @@ it is used only to show it to you, and to answer your questions about it once yo
 back at Google when nothing else in PM uses that account.
 
 **Health files.** An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
-you choose it. PM sends nothing anywhere for it, makes no copy of the file, and keeps its workouts, sleeps and day
-figures, encrypted, after you press **Add to PM**. Routes, notes and Whoop's journal are left out.
+you choose it. PM sends nothing anywhere for it and keeps its workouts, sleeps and day figures, encrypted, after you
+press **Add to PM**. Routes, notes and Whoop's journal are left out. Of the file itself PM makes no copy, unless you
+tick **Keep the files in PM too**. Such a file is whole, with the routes and notes that are in it. It lies beside the
+store, encrypted with a key of its own that is only in the store, also when your vault isn't encrypted. It is in every
+encrypted backup, because it may be the last one you have, and in no export. You can save it as an ordinary file or
+delete it in Settings → Connectors, and removing that service's data deletes it too.
 
 **Your health and the assistant.** Off until you switch it on, for each computer, and off again after a restored
 backup. Then a question about your health typed in Focus is answered from the figures that fit it, by a model you run

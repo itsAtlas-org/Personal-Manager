@@ -28,6 +28,8 @@
 //! - **Out unless the user wants them** (`BACKUP_COPIES_KEY`, default off): the copies of cloud files
 //!   (`file_copies`, whose rows hold their keys). The cloud has those files. On, a backup also holds the
 //!   copies themselves (`backup::pack`), encrypted as they are; an export never does.
+//! - **In every backup and in no export:** the health export files the person had PM keep (`health_files`, and the
+//!   files as the copies above). PM's may be the last one there is.
 //! - **Never taken out:** what is only on this computer of an edited document, an edit that wasn't sent yet
 //!   (`document_edits`) and a version that lost to another (`document_versions` of `what = 'lost'`).
 //! - **Never taken out:** the spend of a mod that has been uninstalled keeps the mod's id
@@ -119,13 +121,16 @@ pub(crate) struct Keeps {
     pub mod_data: bool,
     /// The copies of cloud files: here their rows, and [`super::pack`] puts the files beside them.
     pub copies: bool,
+    /// The same for the health export files the person had PM keep (`health::kept`).
+    pub exports: bool,
 }
 
 impl Keeps {
-    /// What mods have saved, and no copies of cloud files.
+    /// What mods have saved, and no files from beside the vault.
     pub(crate) const MODS: Self = Self {
         mod_data: true,
         copies: false,
+        exports: false,
     };
 
     /// What this vault's backups keep.
@@ -133,7 +138,13 @@ impl Keeps {
         Ok(Self {
             mod_data: keep_mod_data(state)?,
             copies: db::get_bool(&*state.conn()?, BACKUP_COPIES_KEY, false)?,
+            exports: true,
         })
+    }
+
+    /// Whether there are files to put beside the vault.
+    pub(crate) fn has_files(self) -> bool {
+        self.copies || self.exports
     }
 }
 
@@ -282,8 +293,8 @@ fn copy_checked(
     let (state, job) = (copying.hold.state, copying.job());
     let dest = folder.join(DB_FILENAME);
     let work = work_path(&dest);
-    let copies = if keeps.copies {
-        crate::file_copies::bytes_of(&*state.conn()?)?
+    let copies = if keeps.has_files() {
+        crate::file_copies::bytes_of(&*state.conn()?, keeps.copies, keeps.exports)?
     } else {
         0
     };
@@ -667,6 +678,9 @@ fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
     if !keeps.copies {
         sql.push_str(" + (SELECT count(*) FROM file_copies)");
     }
+    if !keeps.exports {
+        sql.push_str(" + (SELECT count(*) FROM health_files)");
+    }
     let mut left: i64 = conn.query_row(&sql, [], |r| r.get(0))?;
     // An unsigned, uninstalled mod's rows are all its ledger rows with no signature to keep; a
     // signed one of the same id (a later signed install) is not the strip's.
@@ -846,6 +860,10 @@ fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     // The copies of cloud files stay on this computer, and their keys with them.
     if !keeps.copies {
         tx.execute("DELETE FROM file_copies", [])?;
+    }
+    // A backup has the person's own export files with their rows. What leaves without the files has neither.
+    if !keeps.exports {
+        tx.execute("DELETE FROM health_files", [])?;
     }
     // So do the files of what documents said before an edit. What is only here isn't one of those.
     tx.execute("DELETE FROM document_versions WHERE what = 'before'", [])?;
@@ -1752,12 +1770,14 @@ mod tests {
     }
 
     /// Cloud files' copies are in a backup when the person wants them, and then a restored vault has them on a
-    /// computer that never had them. What is only here of an edited document always is.
+    /// computer that never had them. What is only here of an edited document always is, and so is an export file
+    /// the person had PM keep.
     #[test]
     fn copies_of_cloud_files_go_along_when_they_are_wanted_and_come_back() {
         use crate::backup::pack::{back_up_open_vault, Order};
         use crate::backup::restore::restore;
         use crate::file_copies;
+        use crate::health::kept as health;
         const PASSPHRASE: &str = "a passphrase for the test";
         let key = fresh_key();
         let dir = tempfile::tempdir().unwrap();
@@ -1796,10 +1816,24 @@ mod tests {
         let now = chrono::Utc::now();
         let kept = file_copies::keep(|| state.conn(), &data_dir, file, now).unwrap();
         assert!(format!("{kept:?}") == "Yes");
+        let export = dir.path().join("whoop.csv");
+        std::fs::write(&export, "nights").unwrap();
+        let whoop = [crate::health::store::SourceKind::Whoop];
+        health::keep(|| state.conn(), &data_dir, &export, &whoop, 1).unwrap();
 
-        for wanted in [false, true] {
-            db::set_bool(&state.conn().unwrap(), BACKUP_COPIES_KEY, wanted).unwrap();
-            let archive = dir.path().join(format!("{wanted}.pmbackup"));
+        // The last time the vault has just been restored itself, and its files still lie where that put them.
+        for (wanted, just_here) in [(false, false), (true, false), (true, true)] {
+            {
+                let conn = state.conn().unwrap();
+                db::set_bool(&conn, BACKUP_COPIES_KEY, wanted).unwrap();
+                if just_here {
+                    let ours = file_copies::folder_of(&conn, &data_dir).unwrap().unwrap();
+                    let vault = Path::new(conn.path().unwrap()).parent().unwrap();
+                    std::fs::rename(ours, vault.join(file_copies::IN_A_BACKUP)).unwrap();
+                }
+            }
+            let name = format!("{wanted}-{just_here}");
+            let archive = dir.path().join(format!("{name}.pmbackup"));
             let order = Order {
                 data_dir: data_dir.clone(),
                 dest: Some(archive.clone()),
@@ -1811,15 +1845,22 @@ mod tests {
             back_up_open_vault(&state, order, |_, _| ()).unwrap();
 
             let (target, elsewhere) = (
-                dir.path().join(format!("restored-{wanted}")),
-                dir.path().join(format!("elsewhere-{wanted}")),
+                dir.path().join(format!("restored-{name}")),
+                dir.path().join(format!("elsewhere-{name}")),
             );
             std::fs::create_dir_all(&elsewhere).unwrap();
             let never = std::sync::atomic::AtomicBool::new(false);
             restore(&archive, PASSPHRASE, &target, |_, _| (), &never).unwrap();
             let brought = target.join(file_copies::IN_A_BACKUP);
-            assert_eq!(brought.is_dir(), wanted);
+            let files = std::fs::read_dir(&brought).unwrap().count();
+            assert_eq!(files, if wanted { 2 } else { 1 });
             let conn = db::open(&target.join(DB_FILENAME), &key).unwrap();
+            let id = &health::list(&conn).unwrap()[0].id;
+            let (name, nights) = health::read(|| Ok(&conn), &elsewhere, id).unwrap();
+            assert_eq!(
+                (name.as_str(), nights.as_slice()),
+                ("whoop.csv", &b"nights"[..])
+            );
             let versions: String = conn
                 .query_row("SELECT group_concat(id) FROM document_versions", [], |r| {
                     r.get(0)

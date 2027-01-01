@@ -4,7 +4,8 @@
 // Invented figures for the tests: the week of Monday 2 March 2026, looked at on its Thursday, and a little of the one
 // before. Ships nowhere.
 
-import type { HealthAnswer, HealthDay } from "../../../../src/kit/healthData";
+import type { HealthAnswer, HealthDay, SleepSession } from "../../../../src/kit/healthData";
+import { addDays } from "./days";
 
 export const TODAY = "2026-03-05";
 
@@ -80,3 +81,44 @@ export const ANSWER: HealthAnswer = {
     },
   ],
 };
+
+/** Four months up to TODAY, as even as no watch ever measures: what is usual and what changed can be told by eye. The
+ *  last four weeks have 2,000 steps a day more than the twelve before. */
+export const MONTHS: HealthAnswer = (() => {
+  const all = Array.from({ length: 113 }, (_, i) => addDays(TODAY, i - 112));
+  const wave = (i: number) => [-1, 0, 1][i % 3];
+  return {
+    first: all[0],
+    last: TODAY,
+    sources: ["google"],
+    days: all.map((d, i) =>
+      day(
+        d,
+        d === TODAY
+          ? { steps: 900, resting_heart_rate: 66, breathing_rate: 14, weight: 70 }
+          : {
+              steps: (i < 84 ? 6000 : 8000) + wave(i) * 500,
+              resting_heart_rate: 58 + wave(i) * 2,
+              breathing_rate: 14 + wave(i) * 0.5,
+            },
+      ),
+    ),
+    sessions: all.map((d, i): SleepSession => {
+      const from = at(`${d}T00:00`) + (d === TODAY ? 60 : wave(i) * 15) * 60;
+      const end = at(`${d}T07:00`);
+      return {
+        kind: "sleep",
+        day: d,
+        start: from,
+        end,
+        offset: 0,
+        from: ["google"],
+        nap: false,
+        awake: 20,
+        deep: 80,
+        rem: 100,
+        light: (end - from) / 60 - 200,
+      };
+    }),
+  };
+})();

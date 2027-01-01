@@ -32,5 +32,9 @@ export default defineConfig({
     // would report each of its files as having no suite. check-files-in-place.mjs names that runner.
     exclude: [...configDefaults.exclude, "scripts/provider-checks/**"],
     environment: "node",
+    // Vitest's own limit is 5 s a test. On a slow GitHub machine (#1675, 2027-01-01: the run took 13
+    // minutes instead of 6) five unrelated tests ran into it. The tests that guard speed hold budgets
+    // of their own, which add up to more than 5 s, so that limit cut them off before the budget spoke.
+    testTimeout: 20_000,
   },
 });

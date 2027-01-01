@@ -241,11 +241,11 @@ async fn the_first_pass_reads_all_the_years_and_jumps_over_the_empty_ones() {
     assert_eq!(copy.sessions(), 4);
     assert!(copy.at.whole);
     let asked = person.asked.borrow().len();
-    assert!(asked < 200, "ten empty years are jumped over: {asked}");
+    assert!(asked < 240, "ten empty years are jumped over: {asked}");
 
     // From then on only the last days, and a month back once a day.
     copy.pass(&person, "2026-12-31").await.unwrap();
-    assert!(person.asked.borrow().len() < 12);
+    assert!(person.asked.borrow().len() < 17);
     assert!(person.asked.borrow()[0].ends_with("2026-12-29 2027-01-01"));
     copy.pass(&person, "2027-01-01").await.unwrap();
     assert!(person.asked.borrow()[0].ends_with("2026-12-01 2027-01-02"));
@@ -402,6 +402,80 @@ fn a_night_is_read_from_its_summary_or_else_from_its_stages() {
         "no name, so one of PM's"
     );
     assert!(sleep(&json!({ "sleep": {} })).is_none());
+}
+
+/// In the words of Google's own description of the API.
+#[test]
+fn the_figures_google_keeps_one_of_for_each_day() {
+    let on = parts(day("2026-03-02"));
+    for (figure, point, is) in [
+        (
+            Figure::RestingHeartRate,
+            json!({ "dailyRestingHeartRate": { "date": on, "beatsPerMinute": "57" } }),
+            57.0,
+        ),
+        (
+            Figure::HeartRateVariability,
+            json!({ "dailyHeartRateVariability": {
+                "date": on, "averageHeartRateVariabilityMilliseconds": 48.5 } }),
+            48.5,
+        ),
+        (
+            Figure::BreathingRate,
+            json!({ "dailyRespiratoryRate": { "date": on, "breathsPerMinute": 14.2 } }),
+            14.2,
+        ),
+        (
+            Figure::BloodOxygen,
+            json!({ "dailyOxygenSaturation": {
+                "date": on, "averagePercentage": 96.1, "lowerBoundPercentage": 92.0 } }),
+            96.1,
+        ),
+        (
+            Figure::SkinTemperature,
+            json!({ "dailySleepTemperatureDerivations": {
+                "date": on, "nightlyTemperatureCelsius": 33.8, "baselineTemperatureCelsius": 34.0 } }),
+            33.8,
+        ),
+        (
+            Figure::Vo2Max,
+            json!({ "dailyVo2Max": { "date": on, "vo2Max": 44.3, "estimated": true } }),
+            44.3,
+        ),
+    ] {
+        assert_eq!(daily(figure, &point), Some((day("2026-03-02"), is)));
+    }
+    assert_eq!(daily(Figure::Vo2Max, &json!({ "dailyVo2Max": {} })), None);
+    let fat = json!({ "bodyFat": { "bodyFatPercentageAvg": 21.5 } });
+    assert_eq!(total_of(Figure::BodyFat, &fat), Some(21.5));
+}
+
+#[tokio::test]
+async fn a_night_s_figures_are_asked_for_and_kept() {
+    let mut person = Person::default();
+    let on = day("2026-12-30");
+    let point = json!({ "dailyRespiratoryRate": { "date": parts(on), "breathsPerMinute": 14.2 } });
+    person.points.push((on, "daily-respiratory-rate", point));
+    let mut copy = Copy::new(ALL);
+    copy.pass(&person, "2026-12-31").await.unwrap();
+    let all = Days {
+        from: FIRST,
+        to: day("2100-01-01"),
+    };
+    let kept = store::days(&copy.conn, all).unwrap();
+    assert_eq!(kept[0].figures[&Figure::BreathingRate], 14.2);
+    let asked = person.asked.borrow();
+    for name in [
+        "daily-oxygen-saturation",
+        "daily-sleep-temperature-derivations",
+        "daily-vo2-max",
+        "body-fat",
+    ] {
+        assert!(
+            asked.iter().any(|q| q.contains(&format!("/{name}/"))),
+            "{name}"
+        );
+    }
 }
 
 #[test]

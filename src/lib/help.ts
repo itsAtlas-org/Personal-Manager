@@ -422,13 +422,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-google-health": {
     title: "Google Health",
     body: say(
-      "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
+      "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight, body fat, VO2 max, resting heart rate, heart rate variability, and breathing, blood oxygen and skin temperature asleep, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
     ),
   },
   "settings-health-files": {
     title: say("Health files"),
     body: say(
-      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Remove takes away what PM has from one service's files; the files stay where they are.",
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
     ),
   },
   "settings-outlook-mail": {

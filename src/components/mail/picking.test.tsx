@@ -401,3 +401,24 @@ describe("conversations in one row", () => {
     expect(line().getByText("Mail 2 of 3 in this conversation")).toBeTruthy();
   });
 });
+
+describe("an unread mail", () => {
+  const rowOf = (n: number) =>
+    list().getByText(`Subject ${n}`).closest<HTMLElement>(".pm-mail-row")!;
+
+  // The look's sheet lays another ground under each of these (src/styles/shell.css), which
+  // scripts/design-tokens.test.mjs measures.
+  it("says so on its row until it is opened, and the open and the picked row say theirs", async () => {
+    await show();
+    expect("unread" in rowOf(3).dataset).toBe(true);
+    expect("unread" in rowOf(1).dataset).toBe(false);
+    expect(list().getByText("Subject 3").className).toContain("pm-mail-unread");
+    expect(list().getByText("Subject 1").className).not.toContain("pm-mail-unread");
+    await pick(1);
+    expect("picked" in rowOf(1).dataset).toBe(true);
+    await pick(1);
+    await openRow(3);
+    expect("active" in rowOf(3).dataset).toBe(true);
+    expect("unread" in rowOf(3).dataset).toBe(false);
+  });
+});

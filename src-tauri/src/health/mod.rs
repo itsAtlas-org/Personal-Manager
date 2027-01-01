@@ -9,6 +9,7 @@
 //! - [`together`]: the same walk from a watch, a phone and Strava, shown once. Pure.
 //! - [`google`]: Google Health's client and its pass, only through Google's API. It reads.
 //! - [`files`]: the exports somebody downloaded from Strava, Whoop and Google, read on this computer.
+//! - [`kept`]: those files themselves, when the person wants PM to keep them.
 //! - [`reading`]: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-51). It writes nothing to any service. It keeps no route and no
@@ -17,6 +18,7 @@
 
 pub mod files;
 pub mod google;
+pub mod kept;
 pub mod reading;
 pub mod store;
 pub mod together;
@@ -49,10 +51,20 @@ pub enum Figure {
     Recovery,
     /// Whoop's own, 0 to 21.
     Strain,
+    /// Breaths a minute, asleep.
+    BreathingRate,
+    /// Per cent, asleep.
+    BloodOxygen,
+    /// Degrees Celsius of the skin, asleep.
+    SkinTemperature,
+    /// Per cent of the weight.
+    BodyFat,
+    /// Millilitres of oxygen a minute for each kilogram (VO2 max).
+    Vo2Max,
 }
 
 impl Figure {
-    pub const ALL: [Figure; 9] = [
+    pub const ALL: [Figure; 14] = [
         Figure::Steps,
         Figure::Distance,
         Figure::ActiveMinutes,
@@ -62,6 +74,11 @@ impl Figure {
         Figure::Weight,
         Figure::Recovery,
         Figure::Strain,
+        Figure::BreathingRate,
+        Figure::BloodOxygen,
+        Figure::SkinTemperature,
+        Figure::BodyFat,
+        Figure::Vo2Max,
     ];
 
     pub fn key(self) -> &'static str {
@@ -75,6 +92,11 @@ impl Figure {
             Figure::Weight => "weight",
             Figure::Recovery => "recovery",
             Figure::Strain => "strain",
+            Figure::BreathingRate => "breathing_rate",
+            Figure::BloodOxygen => "blood_oxygen",
+            Figure::SkinTemperature => "skin_temperature",
+            Figure::BodyFat => "body_fat",
+            Figure::Vo2Max => "vo2_max",
         }
     }
 
@@ -102,9 +124,18 @@ impl Figure {
             Figure::Weight => 700.0,
             Figure::Recovery => 100.0,
             Figure::Strain => 21.0,
+            Figure::SkinTemperature => 50.0,
+            Figure::BreathingRate | Figure::BloodOxygen | Figure::BodyFat | Figure::Vo2Max => 100.0,
         };
         let least = match self {
-            Figure::RestingHeartRate | Figure::Weight => 1.0,
+            Figure::RestingHeartRate
+            | Figure::Weight
+            | Figure::BreathingRate
+            | Figure::BodyFat
+            | Figure::Vo2Max => 1.0,
+            // Less is a sensor that lost its place.
+            Figure::BloodOxygen => 50.0,
+            Figure::SkinTemperature => 10.0,
             _ => 0.0,
         };
         value.is_finite() && (least..=most).contains(&value)

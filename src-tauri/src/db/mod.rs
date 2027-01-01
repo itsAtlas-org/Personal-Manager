@@ -1678,6 +1678,7 @@ mod tests {
              DROP TABLE link_me; \
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
+             DROP TABLE health_files; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
@@ -1973,6 +1974,7 @@ mod tests {
              DROP TABLE link_me; \
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
+             DROP TABLE health_files; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
