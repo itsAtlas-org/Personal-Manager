@@ -9,6 +9,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import tableRs from "../../../src-tauri/src/mods/api/table.rs?raw";
 import { HEALTH_CALL } from "../../../src/kit/healthData";
+import { TRIP_CALL } from "../../../src/kit/tripData";
 import manifest from "../manifest.json";
 import { boot } from "./frame/boot";
 import { connectPm } from "./lib/pm";
@@ -53,6 +54,7 @@ beforeAll(async () => {
     answers: {
       "theme.get": { vars: {}, mode: "dark" },
       "health.read": ANSWER,
+      "trips.read": { left: [] },
     },
   });
   await act(async () => {
@@ -63,15 +65,20 @@ beforeAll(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Month" }));
     await run.quiet();
   });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("switch", { name: "Show my trips" }));
+    await run.quiet();
+  });
   act(() => void window.dispatchEvent(new Event("pagehide")));
   connectPm(null);
 });
 
 describe("what the page does is covered by what the manifest asks for", () => {
   it("the calls the source names are the calls a run makes, and these", () => {
-    const all = [HEALTH_CALL.read, "storage.get", "storage.set", "theme.get"].sort();
+    const shared = [HEALTH_CALL.read, TRIP_CALL.read];
+    const all = [...shared, "storage.get", "storage.set", "theme.get"].sort();
     expect(run.methods().sort()).toEqual(all);
-    expect([...new Set([...named, HEALTH_CALL.read])].sort()).toEqual(all);
+    expect([...new Set([...named, ...shared])].sort()).toEqual(all);
     expect(manifest.answersSuspend).toBe(CODE.includes('"lifecycle.suspend"'));
   });
 
@@ -84,12 +91,12 @@ describe("what the page does is covered by what the manifest asks for", () => {
   it("adds a tab and help and nothing else, and keeps how it is looked at alone", () => {
     expect(Object.keys(manifest.contributions).sort()).toEqual(["help", "nav.tab"]);
     expect(manifest.data.keys).toEqual([{ key: "settings", class: "content" }]);
-    expect(run.of("storage.set").map((c) => c.args)).toEqual([
-      expect.objectContaining({
-        key: "settings",
-        value: { span: "month", as: "table", movement: "steps", body: "resting_heart_rate" },
-      }),
-    ]);
+    const value = { span: "month", as: "table", movement: "steps", body: "resting_heart_rate" };
+    expect(run.of("storage.set").map((c) => c.args)).toEqual(
+      [false, true].map((trips) =>
+        expect.objectContaining({ key: "settings", value: { ...value, trips } }),
+      ),
+    );
   });
 
   it("has help for every part of the page that points at one, and no other", () => {

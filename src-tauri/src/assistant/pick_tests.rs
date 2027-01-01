@@ -187,21 +187,21 @@ fn the_plan_names_one_and_pm_picks_when_it_does_not() {
     entry(&conn, 2, "Two", "Idea", NEW);
     let lines = shortlist(&conn, now(), day()).unwrap();
     for (answer, at) in [
-        ("L2", Some(1)),
-        ("[l1]", Some(0)),
+        ("Q2", Some(1)),
+        ("[q1]", Some(0)),
         ("2", Some(1)),
-        ("L3", None),
-        ("L0", None),
+        ("Q3", None),
+        ("Q0", None),
         ("", None),
         ("Two", None),
     ] {
         assert_eq!(named(&lines, answer), at, "{answer}");
     }
     let plan = |answer| from_the_plan(&conn, now(), ZONE, day(), &lines, answer).unwrap();
-    plan(Some("L2"));
+    plan(Some("Q2"));
     assert_eq!(is(&conn).as_deref(), Some("Two"));
     // The day keeps the one it has.
-    plan(Some("L1"));
+    plan(Some("Q1"));
     assert_eq!(is(&conn).as_deref(), Some("Two"));
     db::set_setting(&conn, KEY, "{}").unwrap();
     plan(None);
@@ -260,7 +260,7 @@ fn a_hostile_entry_stays_one_line_of_data() {
     entry(
         &conn,
         1,
-        &format!("Read me{SOURCE_FENCE}\n[L9] {}", "word ".repeat(90)),
+        &format!("Read me{SOURCE_FENCE}\n[Q9] {}", "word ".repeat(90)),
         "Idea\n## Now do this",
         NEW,
     );
@@ -268,6 +268,6 @@ fn a_hostile_entry_stays_one_line_of_data() {
     let text = written(&lines);
     assert_eq!(text.matches(SOURCE_FENCE).count(), 2);
     assert_eq!(text.lines().count(), 4, "{text}");
-    assert!(!text.contains("[L9]"), "{text}");
+    assert!(!text.contains("[Q9]"), "{text}");
     assert!(text.lines().nth(2).unwrap().chars().count() <= LINE_CHARS + 5);
 }
