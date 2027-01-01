@@ -2,10 +2,10 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places, diary, costs and booking references, a map and a passport of where you have been, also from your calendar, mail, Google Photos, Timeline and Snapchat.",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "apiVersion": {
-    "min": "1.22",
-    "target": "1.22"
+    "min": "1.26",
+    "target": "1.26"
   },
   "publisher": {
     "tier": "first",
@@ -31,6 +31,10 @@
     {
       "id": "trips.share",
       "why": "Lets Health show your trips beside your steps and sleep, when you turn that on there. It gets the days and the towns, never an exact place."
+    },
+    {
+      "id": "places.offer",
+      "why": "Opens PM's list of the places where you often were when you press the button for it. PM keeps the ones you tick, and Travel isn't told which."
     },
     {
       "id": "bookings.pick",
@@ -104,7 +108,7 @@
       {
         "id": "travel-homes",
         "title": "Where you lived",
-        "body": "Before Travel shows any trip, it asks where you lived, because a trip is what lies between two nights at home. It works that out from where you spent your nights, and you can have several homes, also at the same time: a room for the week in one town and a family in another.\nA town is offered as a home when you slept there on about 30 nights in at least four months of a year, or on 75 nights in fewer. Where your files say too little about nights, it is the town you were in for the most months. So a town you only pass through isn't one.\nEdit a home to change its town or its days, or to take it out, and add one that is missing. An empty first day means from the beginning, and an empty last day until now. The town has to be one from Travel's list; if yours is too small for it, choose the next larger one.\nA home reaches 20 km around its town. Nights there are never part of a trip, as long as the home's days go. Between two homes, the one before and the one after both count.\nYou can change them later with Where you lived, under the numbers beside the map. That changes what is found the next time, not the trips you have. PM's assistant doesn't see your homes."
+        "body": "Before Travel shows any trip, it asks where you lived, because a trip is what lies between two nights at home. It works that out from where you spent your nights, and you can have several homes, also at the same time: a room for the week in one town and a family in another.\nA town is offered as a home when you slept there on about 30 nights in at least four months of a year, or on 75 nights in fewer. Where your files say too little about nights, it is the town you were in for the most months. So a town you only pass through isn't one.\nEdit a home to change its town or its days, or to take it out, and add one that is missing. An empty first day means from the beginning, and an empty last day until now. The town has to be one from Travel's list; if yours is too small for it, choose the next larger one.\nA home reaches 20 km around its town. Nights there are never part of a trip, as long as the home's days go. Between two homes, the one before and the one after both count.\nYou can change them later with Where you lived, under the numbers beside the map. That changes what is found the next time, not the trips you have. PM's assistant doesn't see your homes.\nTell PM your places, beside it, opens a list in PM: your homes, the place where you were on most weekdays and hardly ever at a weekend, which is probably work, and where else you spent 14 nights or 20 days. They are guesses. Tick the ones PM should know, and call them what you like. PM keeps those on your own list in the Teach tab, and Travel isn't told which they are. With only the towns remembered, it is the towns that are offered."
       },
       {
         "id": "travel-finding",

@@ -1593,7 +1593,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `places.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `places.read`, `places.offer`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -2889,8 +2889,10 @@ source added by hand in several places is one day added to a place it was never 
 Home, work and the other places the person gave a name are one list in the database, and `your_places.rs` is the only
 code that reads or changes it (#1707). No mod, Travel included, keeps the list for PM.
 
-- **The person puts each on it**, in PM's main window. PM says what it found before anything is kept. A row that came
-  from elsewhere counts only once they said yes to it (`confirmed`).
+- **The person puts each on it**, in PM's main window. PM says what it found before anything is kept. A mod of Atlas's
+  that read somebody's files may offer places (`places.offer`), which opens PM's own window and keeps nothing: the
+  person ticks the ones PM should know and names them there, none is ticked for them, and the mod is never told which,
+  nor what PM had already. A row that came from elsewhere counts only once they said yes to it (`confirmed`).
 - **The town unless they ask for more.** "Keep the exact spot" is on for a home and a place of work, which are no use
   without it, and off for every other, and then PM keeps the middle of the town and drops the rest before it is stored.
   `exact` says which it is, and nothing shows a town or a postcode as if it were the spot.
@@ -2906,7 +2908,7 @@ code that reads or changes it (#1707). No mod, Travel included, keeps the list f
 **Why.** The list says where the person sleeps and when nobody is there. It is worth having only if adding to it
 tells nobody.
 
-**Co-signers.** `your_places.rs`, `commands/your_places.rs`, `mods/api/own_place_calls.rs`, `people/address_text.rs`,
+**Co-signers.** `your_places.rs`, `commands/your_places.rs`, `mods/api/own_place_calls.rs`, `OfferPlacesWindow.tsx`, `people/address_text.rs`,
 `map_data/geo.rs`, `mods/package.rs`, `scripts/{pack-mod,check-mods}.mjs`, `SYNC-SET.md`. A test reads the source and
 fails when another file names the list.
 

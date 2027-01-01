@@ -17,15 +17,30 @@
     "documents.words",
     "trips.share",
     "trips.read",
-    "places.read"
+    "places.read",
+    "places.offer"
   ],
-  "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers", "places.read"],
+  "besidePeoplePlaces": [
+    "storage",
+    "ui.tab",
+    "map.tiles",
+    "map.layers",
+    "places.read",
+    "places.offer"
+  ],
   "besidePeopleRelations": ["storage", "ui.tab"],
   "besideHealthRead": ["storage", "ui.tab", "trips.read"],
   "contributionsBesidePeople": ["nav.tab", "help"],
   "besidePeoplePick": ["storage", "ui.tab", "calendar.read", "ai", "documents.words"],
   "contributionsBesidePeoplePick": ["nav.tab", "help", "focus.panel"],
-  "besidePlacesRead": ["storage", "ui.tab", "map.tiles", "map.layers", "people.places"],
+  "besidePlacesRead": [
+    "storage",
+    "ui.tab",
+    "map.tiles",
+    "map.layers",
+    "people.places",
+    "places.offer"
+  ],
   "aLaterPermission": "photos.read",
   "accepted": [
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles"] },
@@ -37,6 +52,8 @@
       "tier": "first",
       "permissions": ["storage", "map.tiles", "people.places", "map.layers", "places.read"]
     },
+    { "tier": "first", "permissions": ["storage", "people.places", "places.read", "places.offer"] },
+    { "tier": "first", "permissions": ["storage", "map.share", "places.offer", "ai"] },
     {
       "tier": "first",
       "permissions": ["places.read", "ui.tab"],
@@ -92,6 +109,16 @@
       "tier": "second",
       "permissions": ["storage", "places.read"],
       "says": "only an Atlas mod may ask for \"places.read\""
+    },
+    {
+      "tier": "second",
+      "permissions": ["storage", "places.offer"],
+      "says": "only an Atlas mod may ask for \"places.offer\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["health.read", "places.offer"],
+      "says": "a mod that asks for \"health.read\" may not ask for \"places.offer\" too"
     },
     {
       "tier": "third",

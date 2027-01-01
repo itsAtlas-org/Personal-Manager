@@ -695,6 +695,7 @@ async fn no_scope_answers_where_people_are() {
         "ui.openContact",
         "health.read",
         "places.done",
+        "places.offer",
         "places.read",
         "trips.read",
         "trips.set",

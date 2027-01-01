@@ -107,6 +107,8 @@ pub enum Method {
     // The person's own places, API 1.25.
     PlacesRead,
     PlacesDone,
+    // The ones a mod offers for that list, API 1.26.
+    PlacesOffer,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -114,7 +116,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 67] = [
+    pub const ALL: [Method; 68] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -182,6 +184,7 @@ impl Method {
         Self::TripsRead,
         Self::PlacesRead,
         Self::PlacesDone,
+        Self::PlacesOffer,
     ];
 
     pub fn name(self) -> &'static str {
@@ -253,6 +256,7 @@ impl Method {
             Self::TripsRead => "trips.read",
             Self::PlacesRead => "places.read",
             Self::PlacesDone => "places.done",
+            Self::PlacesOffer => "places.offer",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -350,6 +354,7 @@ pub(super) async fn run<H: Host>(
         Method::PlacesRead => own_place_calls::read(host, auth, args).await,
         // The same mark as the people's and the layers'.
         Method::PlacesDone => place_calls::done(host, auth, args).await,
+        Method::PlacesOffer => own_place_calls::offer(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

@@ -405,7 +405,7 @@ release remain the open post-v1 work.
     and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `places.read`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `places.read`, `places.offer`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
     first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick`, `places.read` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -424,7 +424,8 @@ release remain the open post-v1 work.
     (`trips.share`) to Health (`trips.read`). `api/own_place_calls.rs` gives World Map the person's own places
     (`places.read`, INVARIANTS.md I-60), and marks it too: the list itself is `your_places.rs`, changed only by
     `commands/your_places.rs` from "Your places" in the Teach tab (`src/components/TeachPlaces.tsx`), which is never told
-    a position. An address becomes a
+    a position. `places.offer` is the way there for what Travel and World Map know from the person's files: PM's own window
+    (`src/components/mods/OfferPlacesWindow.tsx`) lists them, and keeps the ones the person ticks. An address becomes a
     position on this computer: `people/address_text.rs` takes a typed one apart, `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
     lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each), which also says which town a position is in (`geo.rs::towns_at`, for photos).
     "Show on map" on a record in People is

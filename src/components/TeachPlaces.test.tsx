@@ -29,6 +29,8 @@ vi.mock("./mapData/MapDataWindow", () => ({
   ),
 }));
 
+import { ModRowsContext } from "../lib/modRows";
+import type { ModInfo } from "../lib/modsTypes";
 import { LOOK_AFTER_MS, TeachPlaces } from "./TeachPlaces";
 
 const place = (over: Partial<OwnPlace> = {}): OwnPlace => ({
@@ -72,6 +74,23 @@ it("lists each with what it is and how exactly PM knows it, and no position", as
   expect(rows[0]).toContain("Gull StepsHomeLarkhavenThe exact spot");
   expect(rows[1]).toContain("The millWorkFernwickThe area of its postcode");
   expect(rows[2]).toContain("Aunt Rowan'sAnother placeLarkhavenThe town only");
+});
+
+it("says which mod offered one, as long as that is installed", async () => {
+  const by = (source: string, id: number) => place({ id, source });
+  ipc.getOwnPlaces.mockResolvedValue([by("atlas.travel", 1), by("atlas.gone", 2), HOME]);
+  const rows = [{ id: "atlas.travel", name: "Travel" }] as ModInfo[];
+  render(
+    <ModRowsContext.Provider
+      value={{ rows, loaded: true, problem: null, refresh: () => Promise.resolve() }}
+    >
+      <TeachPlaces />
+    </ModRowsContext.Provider>,
+  );
+  await settle();
+  const said = screen.getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(said.map((row) => row?.includes("From "))).toEqual([true, false, false]);
+  expect(said[0]).toContain("The exact spotFrom Travel");
 });
 
 it("a place is added once PM has found it, to the spot for a home and the town for any other", async () => {

@@ -30,7 +30,9 @@ import {
   MAX_TILES_AT_ONCE,
   MAX_ZOOM,
   MIN_ZOOM,
+  OFFER_PERMISSION,
   OWN_PLACES_PERMISSION,
+  readOffered,
   PLACES_PERMISSION,
   PLACES_PER_PAGE,
   SHARE_PERMISSION,
@@ -89,7 +91,8 @@ export type MapPermission =
   | typeof PLACES_PERMISSION
   | typeof SHARE_PERMISSION
   | typeof LAYERS_PERMISSION
-  | typeof OWN_PLACES_PERMISSION;
+  | typeof OWN_PLACES_PERMISSION
+  | typeof OFFER_PERMISSION;
 
 /** One call as the mod made it. */
 export interface FakeCall {
@@ -393,6 +396,10 @@ export class FakeMapData {
         this.fields(given, []);
         this.setShowsPeople(false);
         return { done: true };
+      case MAP_CALL.offerPlaces:
+        this.allowed(OFFER_PERMISSION);
+        if (readOffered(this.fields(given, ["places"])) === null) throw badArgs();
+        return { opened: true };
       default:
         if (this.other) return structuredClone(await this.other(method, given));
         throw refused(MAP_ERROR.unknownMethod, "PM has no call by that name.");

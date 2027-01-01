@@ -18,6 +18,9 @@ import {
 } from "../lib/ipc";
 import type { FoundPlace, OwnPlace, OwnPlaceExact, OwnPlaceKind } from "../lib/types";
 import { MapDataWindow } from "./mapData/MapDataWindow";
+import { modText } from "./mods/modText";
+import { PLACE_KINDS } from "./placeWords";
+import { useModRows } from "../lib/modRows";
 import {
   Button,
   Callout,
@@ -36,12 +39,6 @@ import {
 /** How long the person has to stop typing before PM looks. */
 export const LOOK_AFTER_MS = 400;
 
-const KINDS: Record<OwnPlaceKind, string> = {
-  home: say("Home"),
-  work: say("Work"),
-  other: say("Another place"),
-};
-
 const EXACT: Record<OwnPlaceExact, string> = {
   spot: say("The exact spot"),
   postcode: say("The area of its postcode"),
@@ -51,6 +48,9 @@ const EXACT: Record<OwnPlaceExact, string> = {
 const bold = (c: ReactNode) => <span className="font-medium text-ink2">{c}</span>;
 
 export function TeachPlaces() {
+  const { rows: mods } = useModRows();
+  /** What the mod is called that offered a place. Nothing for one the person added, or once the mod is gone. */
+  const nameOf = (source: string) => modText(mods.find((mod) => mod.id === source)?.name ?? "");
   // null = first load.
   const [places, setPlaces] = useState<OwnPlace[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +94,11 @@ export function TeachPlaces() {
               <p>{say("Home, work and other places you want PM to know by name.")}</p>
               <p>
                 {say(
+                  "Travel can offer the places where you often were, and the World Map the ones you saved in Google Maps. You tick what PM should keep.",
+                )}
+              </p>
+              <p>
+                {say(
                   "PM keeps them in your vault and in your backups. It finds an address with lists on this computer and asks no website.",
                 )}
               </p>
@@ -128,10 +133,13 @@ export function TeachPlaces() {
                   <p className="break-words text-sm text-ink2">{place.name}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink3">
                     <span className="rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 text-accent-text">
-                      {KINDS[place.kind]}
+                      {PLACE_KINDS[place.kind]}
                     </span>
                     {place.town && <span>{place.town}</span>}
                     <span>{EXACT[place.exact]}</span>
+                    {nameOf(place.source) && (
+                      <span>{say("From {place}", { place: nameOf(place.source) })}</span>
+                    )}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
@@ -314,9 +322,9 @@ function PlaceDialog({
                 onChange={(e) => setKind(e.target.value as OwnPlaceKind)}
                 className="w-full"
               >
-                {(Object.keys(KINDS) as OwnPlaceKind[]).map((key) => (
+                {(Object.keys(PLACE_KINDS) as OwnPlaceKind[]).map((key) => (
                   <option key={key} value={key}>
-                    {KINDS[key]}
+                    {PLACE_KINDS[key]}
                   </option>
                 ))}
               </Select>

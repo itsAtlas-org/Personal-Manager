@@ -99,6 +99,7 @@ const WORDS: Record<string, string> = {
   "trips.share": say("Give Health the days and towns of your trips"),
   "trips.read": say("Read the days and towns of your trips that Travel gives it"),
   "places.read": say("Read your own places: their names and where they are"),
+  "places.offer": say("Offer places for your own list, for you to tick"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -145,6 +146,9 @@ const NOTES: Record<string, string> = {
   ),
   "trips.share": say(
     "Only Health can read them, and only if you allow it to. It gets the name of a trip, its days and the towns, never an exact place. Travel gets none of your health figures. PM keeps the trips on this computer and leaves them out of backups.",
+  ),
+  "places.offer": say(
+    "PM shows them in a window of its own and keeps only the ones you tick. It isn't told which those are, or what is on your list already.",
   ),
   "places.read": say(
     "They show where you live, so it has no internet access of its own and no AI: PM refuses that to any mod that asks for this. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

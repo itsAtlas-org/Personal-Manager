@@ -10,7 +10,7 @@
 // own sentence, ready to be shown.
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
-import type { MapLayer } from "../../../../src/kit/mapData";
+import type { MapLayer, PlaceOffered } from "../../../../src/kit/mapData";
 import type { TripsLeft } from "../../../../src/kit/tripData";
 import type { Had } from "../tickets/have";
 import type { Entry } from "../trips/calendar";
@@ -145,6 +145,11 @@ export async function setMapLayer(layer: MapLayer): Promise<void> {
 export async function setTrips(trips: TripsLeft): Promise<void> {
   const reply = await call("trips.set", trips);
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("trips.set");
+}
+
+/** Show these to the person in PM's own window, to tick the ones PM should know. What they tick isn't told. */
+export async function offerPlaces(places: readonly PlaceOffered[]): Promise<void> {
+  await call("places.offer", { places });
 }
 
 export interface ChatMessage {

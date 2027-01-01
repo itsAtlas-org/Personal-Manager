@@ -3,8 +3,10 @@
 
 // The cards of a place the person saved in Google Maps, and of one of their own places in PM.
 
+import { useState } from "react";
 import { Button } from "../../../../src/kit";
 import { say } from "../../../../src/kit/lib/words";
+import { offerSaved } from "../lib/offer";
 import type { OwnPlace } from "../lib/pm";
 import { listName, type SavedPlace } from "../lib/saved";
 import type { MapEngine } from "../map/engine";
@@ -55,6 +57,7 @@ function GoThere({ engine, onGo }: Pick<Around, "engine" | "onGo">) {
 }
 
 export function SavedCard({ place, wish, engine, onGo, onClose }: Around & { place: SavedPlace }) {
+  const [problem, setProblem] = useState<string | null>(null);
   return (
     <Card title={<bdi>{savedName(place)}</bdi>} wish={wish} onClose={onClose}>
       <p className="mt-1 break-words text-sm text-ink2">
@@ -65,7 +68,23 @@ export function SavedCard({ place, wish, engine, onGo, onClose }: Around & { pla
           {say("About here: Google's file says only roughly where it is.")}
         </p>
       )}
-      <GoThere engine={engine} onGo={onGo} />
+      {problem !== null && (
+        <p role="status" className="mt-1 text-xs text-ink2">
+          {problem}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-x-2">
+        <GoThere engine={engine} onGo={onGo} />
+        <Passing engine={engine}>
+          <Button
+            size="sm"
+            className="mt-3"
+            onClick={() => void offerSaved([place]).then(setProblem)}
+          >
+            {say("Tell PM it's yours")}
+          </Button>
+        </Passing>
+      </div>
     </Card>
   );
 }

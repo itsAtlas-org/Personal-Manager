@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `places.read` and `places.done` through the real dispatcher over a real store: the World Map is told the
+//! `places.read`, `places.done` and `places.offer` through the real dispatcher over a real store: the World Map is told the
 //! person's own places, nobody else is, and streets aren't streamed to a page that has read one. Every place here
 //! is invented.
 
 use serde_json::{json, Value};
 
-use super::call_fixtures::{call, code, first, second, unsigned, value};
+use super::call_fixtures::{call, code, first, page, second, unsigned, value};
 use super::grants::{set_decision, Decision};
 use super::test_support::TestHost;
-use super::{events, Code, Host, Reply};
+use super::{events, who_offers, Code, Host, PageAction, Reply};
 use crate::map_data::testing::{gz, serve, square_of};
 use crate::mods::ids::ModId;
 use crate::your_places::{add, Exact, Kind, Whereabouts, BY_HAND};
@@ -149,4 +149,64 @@ async fn the_map_hears_that_the_list_changed_and_not_what() {
     decide(&host, "places.read", Decision::Denied);
     events::places_changed(&host);
     assert_eq!(events::flush_places_changed(&host).sent, 0);
+}
+
+/// An offer opens PM's own window and keeps nothing: the list is as it was, and the mod learns that and no more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_offer_opens_pms_window_and_keeps_nothing() {
+    let fixtures: Value =
+        serde_json::from_str(include_str!("../../../../tests/map-data-fixtures.json")).unwrap();
+    let (host, map) = world(&["places.offer", "places.read"]);
+    let before = read(&host, &map).await;
+    let examples = &fixtures["calls"]["places.offer"];
+    assert_eq!(examples["permission"], "places.offer");
+    for args in examples["args"]["accepted"].as_array().unwrap() {
+        let said = call(&host, &map, "places.offer", args.clone()).await;
+        assert_eq!(page(said), (PageAction::PlacesOffer, args.clone()));
+    }
+    for args in examples["args"]["refused"].as_array().unwrap() {
+        let Reply::Error { error } = call(&host, &map, "places.offer", args.clone()).await else {
+            panic!("took {args}");
+        };
+        assert_eq!(error.code, Code::BadArgs, "{args}");
+        for leak in ["Home", "office", "48", "12.0", "gym", "region"] {
+            assert!(!error.message.contains(leak), "{}", error.message);
+        }
+    }
+    let place = &examples["args"]["accepted"][0]["places"][0];
+    let many = json!({ "places": vec![place.clone(); 501] });
+    let said = code(call(&host, &map, "places.offer", many).await);
+    assert_eq!(said, Code::BadArgs);
+    assert_eq!(read(&host, &map).await, before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_mod_of_atlas_that_may_offers_any() {
+    let args = json!({
+        "places": [{ "name": "Home", "kind": "home", "at": [-12.01, 48.02], "exact": "spot" }]
+    });
+    for (host, session) in [
+        second("acme.map", &["places.offer"]),
+        unsigned("acme.map", "first", &["places.offer"]),
+        first("atlas.other", &["storage", "places.read"]),
+    ] {
+        let said = code(call(&host, &session, "places.offer", args.clone()).await);
+        assert_eq!(said, Code::NotGranted);
+        assert!(who_offers(&host, &session).is_none());
+    }
+}
+
+/// What was ticked is kept in the name of the mod whose frame asked, by PM's own record, and not once the person has
+/// taken its permission away, or closed it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_kept_is_from_the_mod_whose_page_is_open() {
+    let (host, map) = world(&["places.offer"]);
+    assert_eq!(who_offers(&host, &map), ModId::parse(MAP).ok());
+    assert!(who_offers(&host, "nobody").is_none());
+    decide(&host, "places.offer", Decision::Denied);
+    assert!(who_offers(&host, &map).is_none());
+    decide(&host, "places.offer", Decision::Granted);
+    assert!(who_offers(&host, &map).is_some());
+    host.runtime().close(&map);
+    assert!(who_offers(&host, &map).is_none());
 }

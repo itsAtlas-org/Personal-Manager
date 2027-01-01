@@ -98,6 +98,9 @@ import type {
   FoundPlace,
   OwnPlace,
   OwnPlaceKind,
+  OfferedAt,
+  OfferedViews,
+  TickedPlace,
 } from "./types";
 import type {
   Catalogue,
@@ -3847,6 +3850,17 @@ export const joinOwnPlaces = (keep: number, gone: number) =>
   invoke<OwnPlace[]>("join_own_places", { keep, gone });
 
 export const deleteOwnPlace = (id: number) => invoke<OwnPlace[]>("delete_own_place", { id });
+
+/** What PM knows of the places a mod offers: the town each is in, and which of them the person has already. Keeps
+ *  nothing. */
+export const lookAtOfferedPlaces = (places: readonly OfferedAt[]) =>
+  invoke<OfferedViews>("look_at_offered_places", {
+    places: places.map(({ at, exact }) => ({ at, exact })),
+  });
+
+/** Keep the ones the person ticked, as from the mod whose frame `session` is. False when that is gone. */
+export const keepOfferedPlaces = (session: string, places: readonly TickedPlace[]) =>
+  invoke<boolean>("keep_offered_places", { session, places });
 
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");

@@ -126,6 +126,7 @@ export const PAGE_ACTIONS = [
   "ui.saveFile",
   "ui.pickDocumentText",
   "ui.pickPeople",
+  "places.offer",
   "ui.where",
 ] as const;
 

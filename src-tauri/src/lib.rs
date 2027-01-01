@@ -3411,6 +3411,8 @@ pub fn run() {
             commands::save_own_place,
             commands::join_own_places,
             commands::delete_own_place,
+            commands::look_at_offered_places,
+            commands::keep_offered_places,
             commands::stop_place_lists,
             commands::delete_place_lists,
             commands::show_in_main_window,

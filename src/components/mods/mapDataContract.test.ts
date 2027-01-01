@@ -26,6 +26,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   MapAnswerError,
+  OFFER_PERMISSION,
   OWN_PLACES_PERMISSION,
   PLACES_PERMISSION,
   PLACES_PER_PAGE,
@@ -72,6 +73,7 @@ const PERMISSIONS: readonly MapPermission[] = [
   SHARE_PERMISSION,
   LAYERS_PERMISSION,
   OWN_PLACES_PERMISSION,
+  OFFER_PERMISSION,
 ];
 const READERS: Record<string, (value: unknown) => unknown> = {
   [MAP_CALL.status]: readMapStatus,
@@ -88,6 +90,7 @@ const READERS: Record<string, (value: unknown) => unknown> = {
   },
   [MAP_CALL.openMapData]: opened,
   [MAP_CALL.openPerson]: opened,
+  [MAP_CALL.offerPlaces]: opened,
 };
 
 describe("the map contract's examples", () => {
