@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What can be done to the mails that are picked in the list, in the line over it: archive, move to a
-// folder, tag, mark read. Each is one press for all of them. Nothing here is for the mailbox but the first
-// two, which Undo takes back together.
+// What can be done to the mails that are picked in the list, in the line over it: archive, delete, move to
+// a folder, tag, mark read. Each is one press for all of them. Nothing here is for the mailbox but the first
+// three, and Undo takes a press back whole.
 
 import { archiveOf, filingFolders } from "../../lib/mail";
 import { sharedTags } from "../../lib/mailStacks";
 import type { MailAccount, MailExpected, MailFolder, MailRow, MailTag } from "../../lib/types";
 import { Button, IconButton } from "../ui";
-import { ArchiveIcon, ReadIcon, UnreadIcon } from "../ui/ActionIcons";
+import { ArchiveIcon, BinIcon, ReadIcon, UnreadIcon } from "../ui/ActionIcons";
 import { FolderPick, type PickedFolder } from "./FolderPick";
 import { TagPick } from "./TagPick";
 import { say } from "../../kit/lib/words";
@@ -23,10 +23,13 @@ interface Props {
   roleOf: (mail: MailRow) => MailFolder["role"] | undefined;
   /** Whether a mail lies where it can be moved from. */
   movable: (mail: MailRow) => boolean;
+  /** Whether a mail can go to the bin of its account. */
+  binnable: (mail: MailRow) => boolean;
   /** Not all that the list has is picked. */
   onAll?: () => void;
   onNone: () => void;
   onArchive: () => void;
+  onBin: () => void;
   onMove: (folder: PickedFolder) => void;
   onMakeFolder: (sourceId: string, name: string) => Promise<number>;
   onTag: (tag: MailTag, on: boolean) => void;
@@ -53,11 +56,14 @@ export function MailPicked(p: Props) {
   const account = theirs.length === 1 ? theirs[0] : undefined;
   const role = new Set(mails.map(p.roleOf));
   const away = (["junk", "trash", "drafts"] as const).some((r) => role.has(r));
-  const cant = !theirs.every((a) => a.can_file)
-    ? say("PM can’t move mail in every account of these")
-    : !mails.every(p.movable)
-      ? say("Some of these lie where PM doesn’t move mail from")
-      : null;
+  const cantFor = (can: (mail: MailRow) => boolean) =>
+    !theirs.every((a) => a.can_file)
+      ? say("PM can’t move mail in every account of these")
+      : !mails.every(can)
+        ? say("Some of these lie where PM doesn’t move mail from")
+        : null;
+  const cant = cantFor(p.movable);
+  const cantBin = cantFor(p.binnable);
   const archives = role.size === 1 && role.has("inbox") && theirs.every(archiveOf);
   const inbox = role.has("inbox") ? undefined : account?.folders.find((f) => f.role === "inbox");
   const unread = mails.some((m) => m.unread);
@@ -106,6 +112,15 @@ export function MailPicked(p: Props) {
           onClick={p.onArchive}
         >
           <ArchiveIcon />
+        </IconButton>
+        <IconButton
+          data-help="mail-delete"
+          label={say("Delete")}
+          title={cantBin ?? say("Delete: into the bin")}
+          disabled={cantBin !== null}
+          onClick={p.onBin}
+        >
+          <BinIcon />
         </IconButton>
         <span
           title={

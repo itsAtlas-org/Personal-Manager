@@ -211,19 +211,28 @@ export function guessWords(guess: MailGuess): string {
 
 const mails = (n: number) => sayCount(n, "{n} mail", "{n} mails");
 
+/** What a press was for. */
+export type FiledAs = "moved" | "archived" | "binned";
+
 /** What a press did, in a line. `folder` is where to, when it was one folder: by the end of its name, or
  *  `whole`. */
 export function filedWords(
   done: MailFiled,
   to: string | null,
-  archived = false,
+  as: FiledAs = "moved",
   whole = false,
 ): string {
   const folder = to === null || whole ? to : folderEnd(to);
   const said: string[] = [];
   const moved = done.moved.length;
-  if (moved > 0 && archived)
+  if (moved > 0 && as === "archived")
     said.push(moved === 1 ? say("Archived.") : say("Archived {moved}.", { moved: mails(moved) }));
+  else if (moved > 0 && as === "binned")
+    said.push(
+      moved === 1
+        ? say("Moved to the bin.")
+        : say("Moved {moved} to the bin.", { moved: mails(moved) }),
+    );
   else if (moved > 0)
     said.push(
       folder && moved === 1

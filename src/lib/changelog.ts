@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.411.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: delete a mail, or several at once. It goes to your provider's bin, and Undo brings it back.",
+    ],
+  },
+  {
     version: "3.410.0-alpha",
     date: "2027-01-01",
     highlights: [
