@@ -1675,7 +1675,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-app-lock": {
     title: say("App lock"),
     body: say(
-      "Asks for Windows Hello before PM opens; Windows only for now, and off until you turn it on. It takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
+      "Checks that it's you before PM opens: with Windows Hello, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Not on a Mac yet. Off until you turn it on, and it takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
     ),
   },
   "settings-connected-apps": {

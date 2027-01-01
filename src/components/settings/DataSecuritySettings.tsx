@@ -8,14 +8,13 @@ import {
   dataLocations,
   getWipeOnDelete,
   openDataFolder,
-  setAppLock,
   setWipeOnDelete,
 } from "../../lib/ipc";
-import { IS_LINUX } from "../../lib/setupGuide";
 import type { AppLockStatus, DataLocations } from "../../lib/types";
 import { ExportDataDialog } from "../ExportDataDialog";
 import { RemovePmData } from "../RemovePmData";
 import { VaultCard } from "../VaultCard";
+import { AppLockSettings } from "./AppLockSettings";
 import { RecordSettings } from "./RecordSettings";
 import { Button, Callout, Explain, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 import { say, sayWith } from "../../kit/lib/words";
@@ -53,13 +52,11 @@ export function DataSecuritySettings() {
     }
   }
 
-  async function toggleAppLock(next: boolean) {
-    setError(null);
+  async function readAppLock() {
     try {
-      await setAppLock(next);
-      setAppLockState((s) => (s ? { ...s, enabled: next } : s));
-    } catch (e) {
-      setError(String(e));
+      setAppLockState(await appLockStatus());
+    } catch {
+      // As it was: a locked vault can't say.
     }
   }
 
@@ -114,9 +111,11 @@ export function DataSecuritySettings() {
                 ? appLock.enabled
                   ? "On"
                   : say("Off")
-                : appLock.enabled
-                  ? say("On, but this device can’t check it")
-                  : say("Not available on this device")
+                : appLock.why_not === "needs_setup"
+                  ? say("Not set up")
+                  : appLock.enabled
+                    ? say("On, but this device can’t check it")
+                    : say("Not available on this device")
           }
           location={
             where && (
@@ -218,62 +217,7 @@ export function DataSecuritySettings() {
         className="mt-6 border-t border-border pt-4"
         data-help="settings-app-lock"
       >
-        {/* The two "not available" lines say why the switch beside them is dead, so they stay on the
-            page, as the row's `description` (which names them to the switch). Both are <span>s inside
-            the row's one <p>: a nested <p> is invalid. */}
-        <SettingRow
-          label={say("App lock")}
-          emphasis="strong"
-          spacing="none"
-          explain={
-            appLock?.available ? (
-              <Explain title={say("What does app lock do?")}>
-                <p>{say("Asks for Windows Hello (face, fingerprint or PIN) before PM opens.")}</p>
-                <p>
-                  {say(
-                    "It is a convenience lock for the window: your store is encrypted on disk either way. It takes effect the next time you open PM.",
-                  )}
-                </p>
-              </Explain>
-            ) : undefined
-          }
-          description={
-            !appLock?.available ? (
-              <>
-                <span className="block">
-                  {IS_LINUX
-                    ? say("Not available on Linux yet. Your store is always encrypted at rest.")
-                    : say(
-                        "Requires Windows Hello or a configured biometric. Not available on this device yet.",
-                      )}
-                </span>
-                {appLock?.enabled && (
-                  <span className="mt-1 block">
-                    {say(
-                      "App lock is on, but this device can't verify — PM opens without it here. The setting stays saved and re-arms on a device that can verify.",
-                    )}
-                  </span>
-                )}
-              </>
-            ) : undefined
-          }
-        >
-          {(a11y) => (
-            <Toggle
-              {...a11y}
-              checked={appLock?.enabled ?? false}
-              onChange={(v) => void toggleAppLock(v)}
-              disabled={!appLock?.available}
-              title={
-                appLock?.available
-                  ? undefined
-                  : IS_LINUX
-                    ? say("Feature not available on Linux yet")
-                    : say("Not available on this device")
-              }
-            />
-          )}
-        </SettingRow>
+        <AppLockSettings status={appLock} onChanged={readAppLock} onError={setError} />
       </div>
 
       <div
@@ -288,7 +232,13 @@ export function DataSecuritySettings() {
       <ExportDataDialog open={exportOpen} onClose={() => setExportOpen(false)} />
 
       <div id="sec-data-remove" data-settings-section>
-        <RemovePmData biometricAvailable={appLock?.available ?? false} />
+        <RemovePmData
+          // Where only a try shows whether the system can ask (Linux), not before one has: a check that
+          // can't run would keep the person from removing their data.
+          biometricAvailable={
+            appLock !== null && appLock.available && (appLock.enabled || !appLock.prove_first)
+          }
+        />
       </div>
 
       <div

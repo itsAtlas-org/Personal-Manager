@@ -128,6 +128,7 @@ import type {
   LocalReleaseSettings,
   AiProviderStatus,
   AccessAsk,
+  AppLockMethods,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -797,14 +798,22 @@ export const setWipeOnDelete = (enabled: boolean) =>
 /** Whether the app-lock is on, and whether this device can perform an OS verification. */
 export const appLockStatus = () => invoke<AppLockStatus>("app_lock_status");
 
-/** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable. */
+/** What the system takes besides the password to open PM. Null where the system says that itself (Windows). */
+export const appLockMethods = () => invoke<AppLockMethods | null>("app_lock_methods");
+
+/** Linux, when nobody installed PM's question with it (an AppImage): the system asks for an administrator's
+ *  password. Resolves false when that was refused. */
+export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
+
+/** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
+ *  `prove_first` holds. */
 export const setAppLock = async (enabled: boolean) => {
   // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
   if (enabled) await suspendModFrames("locked");
   return invoke<void>("set_app_lock", { enabled });
 };
 
-/** Run the OS verification (Windows Hello / Touch ID) to lift the launch lock.
+/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");

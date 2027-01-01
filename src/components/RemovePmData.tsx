@@ -8,7 +8,7 @@
 //   1. a "Remove PM data" button unlocks the checkboxes (they start locked),
 //   2. the user picks what to remove,
 //   3. an "Are you sure?" step itemises exactly what's selected and each consequence,
-//   4. an optional Windows Hello / Touch ID check (when the OS can verify),
+//   4. an optional check by the OS (Windows Hello, the password window on Linux) (when the OS can verify),
 //   5. a type-to-confirm ("Delete PM Data"),
 //   6. then, and only then, the removal runs.
 //
@@ -46,7 +46,7 @@ import { Button, Callout, Dialog, Explain, Input } from "./ui";
 import { say, sayCommas, sayCountWith, sayWith } from "../kit/lib/words";
 
 interface Props {
-  /** Whether the OS can run a Windows Hello / Touch ID check (from app-lock status). When true, the
+  /** Whether the OS can check who it is (from app-lock status). When true, the
    *  wipe requires a successful verification before the final type-to-confirm gate. */
   biometricAvailable: boolean;
 }

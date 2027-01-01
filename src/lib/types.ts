@@ -520,13 +520,24 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled /
- *  Touch ID) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
+ *  polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
+  /** Why it isn't available, where PM can say (Linux). */
+  why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
+  /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
+  prove_first: boolean;
   /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
   locked: boolean;
+}
+
+/** What a Linux system takes besides the password to open PM (`applock::Methods`). */
+export interface AppLockMethods {
+  /** "not_used": a finger is enrolled, and the system doesn't ask for it in a question like PM's. */
+  fingerprint: "no_reader" | "no_finger" | "not_used" | "ready";
+  face: boolean;
 }
 
 // --- "Remove PM data" teardown (Settings → Data & Security) ---

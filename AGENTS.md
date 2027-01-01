@@ -330,7 +330,8 @@ release remain the open post-v1 work.
     tokens + feed URLs), `openrouter.rs` (streaming SSE + non-streaming `complete()`; the key
     stays in Rust), `reply_shape.rs` (the JSON a background reply must be, sent only to a recent
     Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
-    person wrote), `cost.rs`, `applock.rs` / `lock_session.rs`, `components.rs` (the Storage
+    person wrote), `cost.rs`, `applock.rs` (on Linux through polkit, `applock/linux.rs`, whose
+    questions are in `src-tauri/linux/org.itsatlas.pm.policy`) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
     `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window

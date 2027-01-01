@@ -164,7 +164,8 @@ mod tests {
     }
 }
 
-/// Run the OS verification (Windows Hello / Touch ID) to lift the launch lock. Returns
+/// Run the OS verification (Windows Hello, or polkit on Linux) to lift the launch lock, and to prove that it
+/// works before the lock is turned on (`applock::PROVE_FIRST`). Returns
 /// `true` on success, `false` when the user cancels/fails. The HWND is read on the UI
 /// thread (it's `!Send`) and the blocking WinRT wait runs on a worker thread so the UI
 /// stays responsive while the system prompt is up.
@@ -180,7 +181,7 @@ pub async fn unlock_app(state: State<'_, AppState>, window: tauri::WebviewWindow
         }
         #[cfg(not(target_os = "windows"))]
         {
-            // Unused off Windows (the stubs ignore it), but keep the binding so the
+            // Unused off Windows, but keep the binding so the
             // worker closure is identical across platforms.
             let _ = &window;
             0isize
@@ -189,10 +190,11 @@ pub async fn unlock_app(state: State<'_, AppState>, window: tauri::WebviewWindow
     // Deliberately NOT `blocking::spawn_blocking_result`: this one says "verification task FAILED",
     // not "panicked", and that string reaches the user on the app-unlock path. Converting would be a
     // wording change dressed as a cleanup.
-    let verified =
-        tauri::async_runtime::spawn_blocking(move || applock::verify(raw_handle, "Unlock PM"))
-            .await
-            .map_err(|e| Error::Other(format!("verification task failed: {e}")))??;
+    let verified = tauri::async_runtime::spawn_blocking(move || {
+        applock::verify(raw_handle, applock::Reason::Unlock)
+    })
+    .await
+    .map_err(|e| Error::Other(format!("verification task failed: {e}")))??;
     if verified {
         state
             .app_unlocked
