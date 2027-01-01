@@ -2,6 +2,12 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.5.0
+
+- Your moods from Daylio, beside your sleep and steps: day by day, and month by month in a year.
+- How your moods are spread, and how the weekdays differ, for a month or a year.
+- A day shows what you logged on it, with your activities and notes.
+
 ## 1.4.0
 
 - Show my trips: your trips from Travel beside your figures. It is off until you turn it on.

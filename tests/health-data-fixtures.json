@@ -1,5 +1,5 @@
 {
-  "about": "What a mod that holds health.read may ask for and is told (mod API 1.18). Read by src/components/mods/healthDataContract.test.ts for the kit's reader and by src-tauri/src/mods/api/health_tests.rs for PM's side. Every figure is invented.",
+  "about": "What a mod that holds health.read may ask for and is told (mod API 1.18, its moods 1.24). Read by src/components/mods/healthDataContract.test.ts for the kit's reader and by src-tauri/src/mods/api/health_tests.rs for PM's side. Every figure is invented.",
   "limits": { "days": 800 },
   "calls": {
     "health.read": {
@@ -24,11 +24,11 @@
       },
       "replies": {
         "accepted": [
-          { "first": null, "last": null, "sources": [], "days": [], "sessions": [] },
+          { "first": null, "last": null, "sources": [], "days": [], "sessions": [], "moods": [] },
           {
             "first": "2024-05-01",
             "last": "2026-03-02",
-            "sources": ["google", "strava"],
+            "sources": ["google", "strava", "daylio"],
             "days": [
               {
                 "day": "2026-03-01",
@@ -93,11 +93,49 @@
                 "kind": "workout",
                 "activity": "box_fitness"
               }
+            ],
+            "moods": [
+              {
+                "day": "2026-03-02",
+                "time": "21:30",
+                "name": "pretty good",
+                "step": 4,
+                "activities": ["reading", "garden"],
+                "title": "First warm day",
+                "note": "Sat outside until late.",
+                "from": "daylio"
+              },
+              {
+                "day": "2026-03-01",
+                "name": "meh",
+                "step": 3,
+                "activities": [],
+                "from": "daylio"
+              }
             ]
           }
         ],
         "refused": [
           { "why": "nothing", "reply": null },
+          {
+            "why": "a mood on no step",
+            "reply": {
+              "first": null,
+              "last": null,
+              "sources": [],
+              "days": [],
+              "sessions": [],
+              "moods": [
+                {
+                  "day": "2026-03-01",
+                  "name": "meal",
+                  "step": 6,
+                  "activities": [],
+                  "from": "daylio"
+                }
+              ]
+            }
+          },
           {
             "why": "no list of days",
             "reply": { "first": null, "last": null, "sources": [], "sessions": [] }

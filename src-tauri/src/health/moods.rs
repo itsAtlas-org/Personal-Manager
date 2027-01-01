@@ -11,8 +11,9 @@
 //! and the minute: the file that reaches furthest is right about the days it covers, an older one only adds
 //! what lies before, and the same one again changes nothing.
 //!
-//! Nothing hands these on (INVARIANTS.md I-51): no model, no mod and no other device gets a mood from here. They
-//! are never documents, so no search and no chat finds one.
+//! One page gets them (INVARIANTS.md I-51): the one of Atlas's own that draws the health figures, by
+//! `mods/api/health_calls.rs`. No model and no other device does. They are never documents, so no search and no
+//! chat finds one.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -20,7 +21,8 @@ use chrono::NaiveDate;
 use rusqlite::{params, Connection, Transaction};
 use serde::{Deserialize, Serialize};
 
-use super::store::{Source, Taken};
+use super::store::{Source, SourceKind, Taken};
+use super::Days;
 use crate::error::{Error, Result};
 
 /// The steps a mood can be, from the lowest to the best.
@@ -305,6 +307,60 @@ pub fn count(conn: &Connection, source: &str) -> Result<(i64, Option<String>, Op
         [source],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?)
+}
+
+/// An entry as it is shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Felt {
+    pub day: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<String>,
+    pub name: String,
+    pub step: u8,
+    pub activities: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub from: SourceKind,
+}
+
+/// How much the titles and notes of one answer may come to. Who writes a page a day reaches it in some years.
+pub const WORDS_MOST: usize = 2 << 20;
+
+/// The entries of `days`, the newest first. Once the titles and notes come to `words` bytes, the ones before have
+/// none: every mood is there, and what was written on the last of the days.
+pub fn read(conn: &Connection, days: Days, mut words: usize) -> Result<Vec<Felt>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.day, m.time, m.name, m.step, m.activities, m.title, m.note, s.id, s.kind \
+           FROM mood_entries m JOIN health_sources s ON s.id = m.source \
+          WHERE m.day >= ?1 AND m.day < ?2 ORDER BY m.day DESC, m.time DESC, m.rowid",
+    )?;
+    let mut rows = stmt.query(params![days.from.to_string(), days.to.to_string()])?;
+    let mut all = Vec::new();
+    while let Some(r) = rows.next()? {
+        // A kind from a newer PM: nothing here can say what it is.
+        let Some(source) = Source::from_row(r.get(7)?, &r.get::<_, String>(8)?) else {
+            continue;
+        };
+        let (mut title, mut note): (Option<String>, Option<String>) = (r.get(5)?, r.get(6)?);
+        let long = [&title, &note].into_iter().flatten().map(String::len).sum();
+        match words.checked_sub(long) {
+            Some(left) => words = left,
+            None => (title, note, words) = (None, None, 0),
+        }
+        all.push(Felt {
+            day: r.get(0)?,
+            time: r.get(1)?,
+            name: r.get(2)?,
+            step: r.get(3)?,
+            activities: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
+            title,
+            note,
+            from: source.kind,
+        });
+    }
+    Ok(all)
 }
 
 #[cfg(test)]

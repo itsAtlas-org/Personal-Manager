@@ -32,6 +32,7 @@ import { Figures, type Looked } from "./Figures";
 import { Glance } from "./Glance";
 import { Mark } from "./Icon";
 import { Bedtimes, LastNight } from "./LastNight";
+import { Moods } from "./Moods";
 import { DayMovement } from "./Movement";
 import { Workouts } from "./Workouts";
 
@@ -92,6 +93,7 @@ export function DayView({
           focus={day}
           usualOf={(figure) => usualAtHome(seriesOf(answer, figure, today), day, away)}
         />
+        <Moods look={lately} focus={day} />
         {away && <ThisTrip look={look} away={away} />}
         <Changed look={look} last={goesOn ? addDays(day, -1) : day} />
         <Workouts

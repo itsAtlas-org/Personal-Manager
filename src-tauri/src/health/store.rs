@@ -94,7 +94,7 @@ impl Source {
         }
     }
 
-    fn from_row(id: String, kind: &str) -> Option<Source> {
+    pub(super) fn from_row(id: String, kind: &str) -> Option<Source> {
         let kind = SourceKind::from_key(kind)?;
         Some(Source { kind, id })
     }

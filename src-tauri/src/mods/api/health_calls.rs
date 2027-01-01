@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How the person walked, slept and trained, for a tab of Atlas's own (API 1.18): `health.read`. The shape is
-//! promised in `src/kit/healthData.ts`.
+//! How the person walked, slept and trained (API 1.18) and how they felt (1.24), for a tab of Atlas's own:
+//! `health.read`. The shape is promised in `src/kit/healthData.ts`.
 //!
 //! **This is the only file of the mod API that may name the health data**, and it only reads (INVARIANTS.md I-51; a
 //! test in `health/mod.rs` reads this folder). A mod that may ask can hold no other permission but its storage and
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::handlers::within_call_timeout;
 use super::{blocking, recheck, still_current, Authorised, Host, ModError, Reply};
-use crate::health::{store, Days};
+use crate::health::{moods, store, Days};
 
 /// The most days one answer covers: two years and some, so that a year can stand beside the one before it.
 const MAX_DAYS: i64 = 800;
@@ -47,7 +47,7 @@ fn read_days(args: &Value) -> Result<Days, ModError> {
     }
 }
 
-/// `health.read({from, to})`: the days' figures, their sleeps and workouts, and where PM has them from.
+/// `health.read({from, to})`: the days' figures, their sleeps, workouts and moods, and where PM has them from.
 pub(super) async fn read<H: Host>(
     host: &H,
     auth: &Authorised,
@@ -59,7 +59,7 @@ pub(super) async fn read<H: Host>(
         blocking(move || {
             #[cfg(test)]
             host.at(super::Point::BeforeData);
-            let (held, figures, sessions) = {
+            let (held, figures, sessions, felt) = {
                 let conn = host.store().conn().map_err(|_| ModError::locked())?;
                 recheck(&host, &conn, &auth)?;
                 let all = || -> crate::error::Result<_> {
@@ -67,12 +67,11 @@ pub(super) async fn read<H: Host>(
                         store::held(&conn)?,
                         store::days(&conn, days)?,
                         store::sessions(&conn, days, None)?,
+                        moods::read(&conn, days, moods::WORDS_MOST)?,
                     ))
                 };
                 all().map_err(|_| ModError::internal("the health figures couldn't be read"))?
             };
-            // Moods are in no answer: no mod gets to see them yet.
-            let held: Vec<_> = held.into_iter().filter(|h| !h.kind.is_moods()).collect();
             // An account's address is nobody's business here: the kind of source is enough.
             let mut sources: Vec<_> = held
                 .iter()
@@ -91,6 +90,7 @@ pub(super) async fn read<H: Host>(
                 "sources": sources,
                 "days": figures,
                 "sessions": sessions,
+                "moods": felt,
             }))
         })
     };
