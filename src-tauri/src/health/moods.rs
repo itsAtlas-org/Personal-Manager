@@ -363,6 +363,29 @@ pub fn read(conn: &Connection, days: Days, mut words: usize) -> Result<Vec<Felt>
     Ok(all)
 }
 
+/// What the person calls a step.
+#[derive(Serialize)]
+pub struct Called {
+    pub step: u8,
+    pub name: String,
+}
+
+/// Every name they have for a step, the one they use most first: also for a step none of a page's days has.
+pub fn called(conn: &Connection) -> Result<Vec<Called>> {
+    let mut stmt = conn.prepare(
+        "SELECT n.step, n.name FROM mood_names n \
+           LEFT JOIN mood_entries m ON m.source = n.source AND m.name = n.name \
+          GROUP BY n.source, n.name ORDER BY count(m.id) DESC, n.name",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Called {
+            step: r.get(0)?,
+            name: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 #[cfg(test)]
 #[path = "moods_tests.rs"]
 mod tests;

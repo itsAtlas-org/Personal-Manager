@@ -258,7 +258,7 @@ This PM serves mod API 1.24.
   [below](#a-question-that-stays-on-this-computer)). An older PM refuses a call with it.
 - **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
   `trips.read`, [below](#the-persons-trips)).
-- **1.24** added the person's moods to `health.read` (`moods`, [below](#the-persons-health)). An older PM's answer has
+- **1.24** added the person's moods to `health.read` (`moods` and `moodNames`, [below](#the-persons-health)). An older PM's answer has
   none.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
@@ -761,7 +761,7 @@ For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a str
 For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a strict reader. Health
 (`mods/atlas.health/`) is the one that uses it.
 
-- `health.read({ from, to })` answers `{ first, last, sources, days, sessions, moods }`. `from` is a day (`"2026-03-01"`),
+- `health.read({ from, to })` answers `{ first, last, sources, days, sessions, moods, moodNames }`. `from` is a day (`"2026-03-01"`),
   `to` the day after the last one, and there are 800 days at most in one call. `first` and `last` are the first and
   the last day PM has anything of at all, or `null`.
 - A day is `{ day, figures }`, and a day without a figure isn't there. PM has chosen one source for each figure of
@@ -770,7 +770,8 @@ For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a stric
 - A mood is an entry from an app that logs them: `{ day, time, name, step, activities, title, note, from }`, the newest
   first. `name` is the person's own word and `step` which of five they said it is, 5 being the best. `time`, `title` and
   `note` are missing where there is none. Above 2 MB of titles and notes in one answer, the oldest entries come without
-  them. Use no medical words for a mood, and give no score for how steady it is.
+  them. `moodNames` has the person's words for the steps, `{ step, name }`, the one they use most first, of all they have
+  logged and not only of these days. Use no medical words for a mood, and give no score for how steady it is.
 - Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
 - Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
   `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses

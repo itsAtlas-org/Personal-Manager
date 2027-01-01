@@ -187,6 +187,13 @@ fn a_mood_is_asked_about_once_and_can_be_put_right() {
     let later = [entry("2026-05-04 08:00", "fizzy", "")];
     assert_eq!(did(keep(&later, &fizzy(4)).unwrap()), [1, 2, 0]);
     assert!(there(&conn)[1].contains("fizzy 4"));
+    let called = called(&conn).unwrap();
+    let called: Vec<_> = called.iter().map(|c| (c.step, c.name.as_str())).collect();
+    assert_eq!(
+        called,
+        [(4, "fizzy"), (4, "Good")],
+        "the one used most first"
+    );
 }
 
 #[test]

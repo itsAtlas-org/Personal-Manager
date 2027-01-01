@@ -53,9 +53,9 @@ export function spreadOf(moods: readonly MoodEntry[]): Share[] {
   });
 }
 
-/** What a step is called, in everything PM was asked for: the word the person uses most, null where they use none. */
+/** What a step is called: the word the person uses most, null where they have none. */
 export const wordFor = (answer: HealthAnswer, step: number): string | null =>
-  spreadOf(answer.moods).find((s) => s.step === step)?.names[0] ?? null;
+  answer.moodNames.find((m) => m.step === step)?.name ?? null;
 
 export interface Weekday {
   /** A day of that name, for its name. */
