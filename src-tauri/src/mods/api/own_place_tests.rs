@@ -5,6 +5,8 @@
 //! person's own places, nobody else is, and streets aren't streamed to a page that has read one. Every place here
 //! is invented.
 
+use std::sync::atomic::Ordering;
+
 use serde_json::{json, Value};
 
 use super::call_fixtures::{call, code, first, page, second, unsigned, value};
@@ -208,5 +210,15 @@ async fn what_is_kept_is_from_the_mod_whose_page_is_open() {
     decide(&host, "places.offer", Decision::Granted);
     assert!(who_offers(&host, &map).is_some());
     host.runtime().close(&map);
+    assert!(who_offers(&host, &map).is_none());
+}
+
+/// In a vault somebody shares, the list is theirs: who joined it gets none of it on a map, and adds none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_joined_a_shared_vault_is_told_none_and_adds_none() {
+    let (host, map) = world(&["places.read", "places.offer"]);
+    assert!(read(&host, &map).await["places"].as_array().unwrap().len() > 1);
+    host.0.joined.store(true, Ordering::SeqCst);
+    assert_eq!(read(&host, &map).await, json!({ "places": [] }));
     assert!(who_offers(&host, &map).is_none());
 }

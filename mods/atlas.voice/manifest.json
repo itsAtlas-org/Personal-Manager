@@ -2,7 +2,7 @@
   "id": "atlas.voice",
   "name": "Voice",
   "description": "Speak instead of typing: a microphone on PM's text boxes, and a talk with the assistant that answers you aloud. Hearing and speaking run on your computer unless you choose otherwise.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "apiVersion": { "min": "1.7", "target": "1.7" },
   "publisher": {
     "tier": "first",
@@ -24,7 +24,7 @@
       {
         "id": "voice-talk",
         "title": "Talk with the assistant",
-        "body": "With the assistant on, Focus has a Talk button. Press it and say what you would type. PM notices when you have finished, answers aloud, and listens again, until you say \"Goodbye\" or press End talk. In a loud room, press Done when you have finished.\nBefore it changes anything it tells you what, and you say yes or no.\nDownload a voice first in Settings > Voice, under PM's voice: it speaks on your computer. What you say goes to the assistant's model as if you had typed it, and that model may be in the cloud. With a key for OpenRouter or ElevenLabs you can choose one of their voices there instead. Then what PM says to you goes to that company, and PM asks you about that first.\nWith headphones you can interrupt PM by speaking, once you have said there that you wear them."
+        "body": "With the assistant on, there is an icon for a live talk beside the box on Focus. Press it and say what you would type. PM notices when you have finished, answers aloud, and listens again, until you say \"Goodbye\" or press End talk. In a loud room, press Done when you have finished.\nBefore it changes anything it tells you what, and you say yes or no.\nDownload a voice first in Settings > Voice, under PM's voice: it speaks on your computer. What you say goes to the assistant's model as if you had typed it, and that model may be in the cloud. With a key for OpenRouter or ElevenLabs you can choose one of their voices there instead. Then what PM says to you goes to that company, and PM asks you about that first.\nWith headphones you can interrupt PM by speaking, once you have said there that you wear them."
       },
       {
         "id": "voice-tidy",

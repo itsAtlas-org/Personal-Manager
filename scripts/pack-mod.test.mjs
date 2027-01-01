@@ -488,6 +488,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     "nav.tab": { label: "Dates" },
     "calendar.overlay": { label: "Dates" },
     "focus.panel": { label: "Dates" },
+    "assistant.things": { label: "Dates" },
     "voice.input": {},
     "voice.meetings": {},
     help: [{ id: "dates", title: "Dates", body: "What it shows." }],

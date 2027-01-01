@@ -32,7 +32,7 @@
   "besideHealthRead": ["storage", "ui.tab", "trips.read"],
   "contributionsBesidePeople": ["nav.tab", "help"],
   "besidePeoplePick": ["storage", "ui.tab", "calendar.read", "ai", "documents.words"],
-  "contributionsBesidePeoplePick": ["nav.tab", "help", "focus.panel"],
+  "contributionsBesidePeoplePick": ["nav.tab", "help", "focus.panel", "assistant.things"],
   "besidePlacesRead": [
     "storage",
     "ui.tab",
@@ -78,7 +78,7 @@
     {
       "tier": "first",
       "permissions": ["storage", "ui.tab", "calendar.read", "ai", "people.pick", "documents.words"],
-      "contributions": ["nav.tab", "help", "focus.panel"]
+      "contributions": ["nav.tab", "help", "focus.panel", "assistant.things"]
     },
     { "tier": "first", "permissions": ["documents.words", "internet"] },
     { "tier": "first", "permissions": ["storage", "ui.tab", "health.read", "trips.read"] },

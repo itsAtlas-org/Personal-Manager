@@ -21,6 +21,7 @@ describe("parseMentions", () => {
     expect(parseMentions("ask @Marketing about it")).toEqual(["Marketing"]);
     expect(parseMentions("@Ops first")).toEqual(["Ops"]);
     expect(parseMentions("(@Ops) handled it")).toEqual(["Ops"]);
+    expect(parseMentions("@bob@example.com, please")).toEqual(["bob@example.com"]);
   });
 
   it("does not read an email address as a mention", () => {
@@ -69,6 +70,11 @@ describe("mentionAtCaret", () => {
 
   it("offers nothing for an address", () => {
     expect(mentionAtCaret("bob@exa", 7)).toBeNull();
+    expect(mentionAtCaret("write to bob@exa", 16)).toBeNull();
+  });
+
+  it("follows an account's whole address", () => {
+    expect(mentionAtCaret("ask @bob@exa", 12)).toMatchObject({ start: 4, query: "bob@exa" });
   });
 });
 

@@ -53,6 +53,7 @@ export function TeachPlaces() {
   const nameOf = (source: string) => modText(mods.find((mod) => mod.id === source)?.name ?? "");
   // null = first load.
   const [places, setPlaces] = useState<OwnPlace[] | null>(null);
+  const [isTheirs, setIsTheirs] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<OwnPlace | "new" | null>(null);
@@ -61,7 +62,9 @@ export function TeachPlaces() {
 
   const load = useCallback(async () => {
     try {
-      setPlaces(await getOwnPlaces());
+      const mine = await getOwnPlaces();
+      setIsTheirs(mine === null);
+      setPlaces(mine ?? []);
     } catch (e) {
       setError(String(e));
       setPlaces((was) => was ?? []);
@@ -107,9 +110,11 @@ export function TeachPlaces() {
           </div>
           <p className="mt-0.5 text-sm text-ink3">{say("The places that matter to you.")}</p>
         </div>
-        <Button variant="secondary" onClick={() => setEditing("new")} disabled={busy}>
-          {say("Add a place")}
-        </Button>
+        {!isTheirs && (
+          <Button variant="secondary" onClick={() => setEditing("new")} disabled={busy}>
+            {say("Add a place")}
+          </Button>
+        )}
       </div>
 
       {error && (
@@ -120,6 +125,12 @@ export function TeachPlaces() {
 
       {places == null ? (
         <Skeleton className="mt-4 h-14 w-full" />
+      ) : isTheirs ? (
+        <p className="mt-4 text-sm text-ink3">
+          {say(
+            "In a shared vault, PM keeps the places of whoever set it up, and only they can see them.",
+          )}
+        </p>
       ) : places.length === 0 ? (
         <p className="mt-4 text-sm text-ink3">
           {say("None yet. Start with your home or where you work.")}

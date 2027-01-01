@@ -25,7 +25,13 @@ const LAST_LOOK_MS = 15 * HOUR;
 
 const scheduler = fsrs({ enable_short_term: false, enable_fuzz: false, maximum_interval: 365 });
 
-export const fresh = (now: number): Ask => ({ step: 0, due: now, moved: null, trace: null });
+export const fresh = (now: number): Ask => ({
+  step: 0,
+  due: now,
+  moved: null,
+  trace: null,
+  missed: 0,
+});
 
 const atHour = (day: Date, plus: number, hour: number): number =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + plus, hour).getTime();
@@ -39,7 +45,7 @@ function laterToday(now: number): number {
   return at > atHour(new Date(now), 0, EVENING) ? morningIn(now, 1) : at;
 }
 
-const sameDay = (a: number, b: number): boolean =>
+export const sameDay = (a: number, b: number): boolean =>
   new Date(a).toDateString() === new Date(b).toDateString();
 
 const cardOf = ({ stability, difficulty, last }: Trace): Card => ({
@@ -65,10 +71,13 @@ export function answered(ask: Ask, rating: Rating, now: number): Ask {
       new Date(now),
       GRADES[rating],
     );
-    trace = { stability: card.stability, difficulty: card.difficulty, last: now };
+    const first = trace?.first ?? now;
+    trace = { stability: card.stability, difficulty: card.difficulty, last: now, first };
     days = card.scheduled_days;
   }
-  if (rating === "no") return { step: 0, due: now, moved: null, trace };
+  // What was never known wasn't forgotten.
+  const missed = ask.missed + (rating === "no" && ask.step > 0 ? 1 : 0);
+  if (rating === "no") return { step: 0, due: now, moved: null, trace, missed };
   const step = Math.min(EARLY, rating === "knew" ? ask.step + 1 : Math.max(1, ask.step));
   const due =
     step === 1
@@ -76,7 +85,7 @@ export function answered(ask: Ask, rating: Rating, now: number): Ask {
       : step < EARLY
         ? morningIn(now, 1)
         : morningIn(now, Math.max(1, days));
-  return { step, due, moved: null, trace };
+  return { step, due, moved: null, trace, missed };
 }
 
 /** When it begins. */
@@ -108,6 +117,16 @@ export function dueAt(ask: Ask, deck: Deck, now: number): number {
   const looked = ask.trace !== null && ask.trace.last >= look;
   return looked ? ask.due : Math.min(ask.due, look);
 }
+
+/** How often something is forgotten before Remember says that it needs another shape. Anki says it at the same number. */
+export const MISSED_OFTEN = 8;
+
+/** When it would come next after that answer. */
+export const nextAfter = (ask: Ask, rating: Rating, deck: Deck, now: number): number =>
+  dueAt(answered(ask, rating, now), deck, now);
+
+/** It was never asked, and nobody said when it should be. */
+export const isNew = (ask: Ask): boolean => ask.trace === null && ask.moved === null;
 
 /** It has come through its first looks. */
 export const sticks = (ask: Ask): boolean => ask.step >= EARLY;

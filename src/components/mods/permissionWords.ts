@@ -51,6 +51,8 @@ export function wideningWords(w: string): string {
       return say("Keep a saved key called “{rest}”", { rest: modText(rest) });
     case "contribution":
       if (rest === "focus.panel") return say("Have a panel of its own on Focus");
+      if (rest === "assistant.things")
+        return say("Let PM's assistant read its list and suggest changes to it");
       if (rest === "voice.input")
         return say("Put a microphone on PM's text boxes, and let you talk with the assistant");
       if (rest === "voice.meetings") return say("Add a Meetings tab that records");
@@ -93,7 +95,7 @@ const WORDS: Record<string, string> = {
   ),
   "pictures.save": say("Save pictures it draws, where you say"),
   "files.save": say("Save what it keeps to a file, where you say"),
-  "health.read": say("Read your steps, sleep, workouts and body figures"),
+  "health.read": say("Read your steps, sleep, workouts, body figures and moods"),
   "people.pick": say("Ask you to pick people, and get what you tick of each"),
   "documents.words": say("Ask you to pick a document, and read that one"),
   "trips.share": say("Give Health the days and towns of your trips"),

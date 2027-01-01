@@ -4,9 +4,14 @@
 // Invented figures for the tests: the week of Monday 2 March 2026, looked at on its Thursday, and a little of the one
 // before. Ships nowhere.
 
-import type { HealthAnswer, HealthDay, SleepSession } from "../../../../src/kit/healthData";
+import type {
+  HealthAnswer,
+  HealthDay,
+  MoodEntry,
+  SleepSession,
+} from "../../../../src/kit/healthData";
 import type { TripsOfMod } from "../../../../src/kit/tripData";
-import { addDays } from "./days";
+import { addDays, dateOf } from "./days";
 
 export const TODAY = "2026-03-05";
 
@@ -81,6 +86,8 @@ export const ANSWER: HealthAnswer = {
       activity: "box_fitness",
     },
   ],
+  moods: [],
+  moodNames: [],
 };
 
 /** Four months up to TODAY, as even as no watch ever measures: what is usual and what changed can be told by eye. The
@@ -121,6 +128,8 @@ export const MONTHS: HealthAnswer = (() => {
         light: (end - from) / 60 - 200,
       };
     }),
+    moods: [],
+    moodNames: [],
   };
 })();
 
@@ -149,5 +158,38 @@ export const HOLIDAY: HealthAnswer = (() => {
         ? { ...s, start: s.start + 3600, light: s.light - 60 }
         : s,
     ),
+  };
+})();
+
+/** The same months with moods: a good one on every day but Mondays, which are meh, and TODAY with two entries. */
+export const MOODS: HealthAnswer = (() => {
+  const entry = (day: string, name: string, step: MoodEntry["step"]): MoodEntry => ({
+    day,
+    time: "21:30",
+    name,
+    step,
+    activities: [],
+    from: "daylio",
+  });
+  const moods = MONTHS.days
+    .filter(({ day }) => day !== TODAY)
+    .map(({ day }) =>
+      dateOf(day).getDay() === 1 ? entry(day, "meh", 3) : entry(day, "pretty good", 4),
+    )
+    .reverse();
+  const today: MoodEntry[] = [
+    { ...entry(TODAY, "splendid", 5), time: "20:05", activities: ["reading", "garden"] },
+    { ...entry(TODAY, "low", 1), time: undefined, title: "Rain", note: "It rained.\nAll day." },
+  ];
+  return {
+    ...MONTHS,
+    sources: [...MONTHS.sources, "daylio"],
+    moods: [...today, ...moods],
+    moodNames: [
+      { step: 4, name: "pretty good" },
+      { step: 3, name: "meh" },
+      { step: 1, name: "low" },
+      { step: 5, name: "splendid" },
+    ],
   };
 })();

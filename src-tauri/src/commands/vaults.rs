@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result, VaultFault, VaultFaultCode};
+use crate::identity::{self, What};
 use crate::looks::Looks;
 use crate::vault::answers::{self, is_silent, meta_at_a_glance};
 use crate::{lock_session, pathguard, paths, secrets, vault, AppState, VaultRuntime};
@@ -261,7 +262,7 @@ async fn change_vault(
 }
 
 /// Whether this account is the open vault's owner, as [`require_vault_owner`] reads it.
-pub(super) fn owns_vault(app: &AppHandle) -> bool {
+pub(crate) fn owns_vault(app: &AppHandle) -> bool {
     vault::resolve(app)
         .ok()
         .and_then(|r| vault::load_meta(&r.vault_root).ok().flatten())
@@ -520,6 +521,7 @@ pub async fn create_shareable_vault(
     // I-03: hold the passphrase in a Zeroizing so its plaintext is wiped from memory on return
     // (every derived key is already Zeroizing; the raw passphrase was the gap).
     let passphrase = zeroize::Zeroizing::new(passphrase);
+    identity::confirm(&app, What::OpenVault).await?;
     if passphrase.trim().is_empty() {
         return Err(Error::Other("a passphrase is required".into()));
     }
@@ -585,6 +587,7 @@ pub async fn change_vault_passphrase(
 ) -> Result<VaultOpOutcome> {
     // I-03: wipe the passphrase plaintext from memory on return.
     let new_passphrase = zeroize::Zeroizing::new(new_passphrase);
+    identity::confirm(&app, What::OpenVault).await?;
     if new_passphrase.trim().is_empty() {
         return Err(Error::Other("a passphrase is required".into()));
     }
@@ -647,6 +650,7 @@ fn needs_move_home(vault_root: &std::path::Path, data_dir: &std::path::Path) -> 
 /// neighbouring move-home error already names.
 #[tauri::command]
 pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
+    identity::confirm(&app, What::OpenVault).await?;
     let data_dir = paths::data_dir(&app)?;
     let resolved = vault::resolve(&app)?;
     let meta = vault::load_meta(&resolved.vault_root)?
@@ -726,6 +730,9 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
 /// A shared vault always encrypts (`MigrationPlan::validate`), so there is nothing to choose there.
 #[tauri::command]
 pub async fn set_files_encrypted(app: AppHandle, on: bool) -> Result<VaultOpOutcome> {
+    if !on {
+        identity::confirm(&app, What::OpenVault).await?;
+    }
     let meta = vault::load_meta(&vault::resolve(&app)?.vault_root)?
         .ok_or_else(|| Error::Other("this vault has no metadata".into()))?;
     if meta.key_mode != vault::KeyMode::Device {
@@ -764,6 +771,7 @@ pub async fn set_files_encrypted(app: AppHandle, on: bool) -> Result<VaultOpOutc
 /// holds a DIFFERENT vault (the collision guard in the migration) — join that one instead.
 #[tauri::command]
 pub async fn move_vault(app: AppHandle, folder: String) -> Result<VaultOpOutcome> {
+    identity::confirm(&app, What::OpenVault).await?;
     // L-5: `folder` is a webview-supplied destination — validate its shape and that its containing
     // folder exists before we relocate the whole encrypted store into it.
     pathguard::sanitize_destination(&folder)?;
@@ -947,8 +955,13 @@ pub fn score_passphrase(passphrase: String) -> PassphraseScore {
 /// (encryption is the real protection), so on platforms without support this surfaces
 /// as a clear error the UI can show as a warning.
 #[tauri::command]
-pub fn link_vault_account(app: AppHandle, account: String) -> Result<VaultOpOutcome> {
-    let resolved = vault::resolve(&app)?;
+pub async fn link_vault_account(app: AppHandle, account: String) -> Result<VaultOpOutcome> {
+    identity::confirm(&app, What::OpenVault).await?;
+    spawn_blocking_result("link an account", move || link_account(&app, account)).await
+}
+
+fn link_account(app: &AppHandle, account: String) -> Result<VaultOpOutcome> {
+    let resolved = vault::resolve(app)?;
     let meta = vault::load_meta(&resolved.vault_root)?
         .ok_or_else(|| Error::Other("this vault has no metadata".into()))?;
     if meta.key_mode != vault::KeyMode::Passphrase {
@@ -957,7 +970,7 @@ pub fn link_vault_account(app: AppHandle, account: String) -> Result<VaultOpOutc
                 .into(),
         ));
     }
-    let data_dir = paths::data_dir(&app)?;
+    let data_dir = paths::data_dir(app)?;
     if resolved.vault_root.starts_with(&data_dir) {
         return Err(Error::Other(
             "this vault still lives in your account's private folder, which other accounts \

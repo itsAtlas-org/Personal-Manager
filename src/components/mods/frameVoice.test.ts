@@ -31,15 +31,15 @@ let voice: FrameVoice;
 const frame = document.createElement("iframe");
 const around = document.createElement("button");
 /** Who turns it into words. */
-let hears: { company: string | null; live: boolean };
+let hears: { company: string | null; live: boolean; checked: boolean };
 /** What Rust still tells of the last one once its frame is gone. */
 let late: (event: DictationEvent) => void;
 const after = () => act(async () => {});
 
 beforeEach(() => {
   let id = 0;
-  hears = { company: null, live: true };
-  ipc.startModDictation.mockImplementation((_session, _again, onLeft: typeof late) => {
+  hears = { company: null, live: true, checked: false };
+  ipc.startModDictation.mockImplementation((_session, _again, _others, onLeft: typeof late) => {
     late = onLeft;
     return Promise.resolve({ id: ++id, ...hears });
   });
@@ -64,8 +64,11 @@ afterEach(() => {
 
 describe("listening for a mod's text box", () => {
   it("begins for the frame that asked, and answers its number", async () => {
-    expect(await voice.start({ again: null })).toEqual({ id: 1, company: null, live: true });
-    expect(ipc.startModDictation).toHaveBeenCalledWith("session-1", null, expect.any(Function));
+    expect(await voice.start({ again: null })).toEqual({ id: 1, ...hears });
+    const call = expect.any(Function);
+    expect(ipc.startModDictation).toHaveBeenLastCalledWith("session-1", null, false, call);
+    await voice.start({ others: true });
+    expect(ipc.startModDictation).toHaveBeenLastCalledWith("session-1", null, true, call);
   });
 
   it("never begins by itself: the user must have just pressed something", async () => {
@@ -98,7 +101,12 @@ describe("listening for a mod's text box", () => {
     voice.stop({ id: 2, drop: false, tidy: true });
     expect(ipc.tidyDictation.mock.calls).toEqual([[2]]);
     await voice.start({ again: 2 });
-    expect(ipc.startModDictation).toHaveBeenLastCalledWith("session-1", 2, expect.any(Function));
+    expect(ipc.startModDictation).toHaveBeenLastCalledWith(
+      "session-1",
+      2,
+      false,
+      expect.any(Function),
+    );
     voice.stop({ id: 3, drop: true });
     expect(ipc.dropDictation).toHaveBeenCalledWith(3);
   });
@@ -132,7 +140,7 @@ describe("when the user goes on outside the frame", () => {
     voice.leftFrame();
     voice.leftFrame();
     expect(ipc.dropDictation.mock.calls).toEqual([[1]]);
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await voice.start({});
     voice.leftFrame();
     expect(ipc.stopDictation.mock.calls).toEqual([[2]]);
@@ -140,7 +148,7 @@ describe("when the user goes on outside the frame", () => {
   });
 
   it("lets go of the model that tidies up, as the clean text has no box to go into", async () => {
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await voice.start({});
     voice.stop({ id: 1 });
     voice.stop({ id: 1, tidy: true });
@@ -171,7 +179,7 @@ describe("when the frame goes", () => {
   });
 
   it("shows what a company was still writing down in PM's own page", async () => {
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await voice.start({});
     voice.leftFrame();
     // Still there, and hidden: whatever comes from here on would be seen by nobody.
@@ -189,8 +197,23 @@ describe("when the frame goes", () => {
     expect(ipc.dropDictation).not.toHaveBeenCalled();
   });
 
+  it("shows there what is still to be checked, and what the frame doesn't know how to show", async () => {
+    hears = { company: null, live: true, checked: true };
+    await voice.start({});
+    late({ kind: "another", text: "Turn that down!" });
+    expect(dictation.state()).toMatchObject({ now: null, others: { texts: ["Turn that down!"] } });
+    dictation.thatWasMe();
+    expect(dictation.state()).toMatchObject({ others: null, words: "Turn that down!" });
+    dictation.putAway();
+    voice.goes();
+    await after();
+    late({ kind: "words", done: ["Buy milk."], text: "" });
+    late({ kind: "over", why: null, again: null });
+    expect(dictation.state()).toMatchObject({ now: null, words: "Buy milk." });
+  });
+
   it("lets it be tried again from there when it couldn't be sent", async () => {
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await voice.start({});
     voice.close();
     late({ kind: "over", why: "No connection.", again: 1 });
@@ -204,7 +227,7 @@ describe("when the frame goes", () => {
 
   it("has nothing to show when nothing is to come", async () => {
     ipc.leaveDictation.mockResolvedValue(false);
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await voice.start({});
     voice.goes();
     await after();

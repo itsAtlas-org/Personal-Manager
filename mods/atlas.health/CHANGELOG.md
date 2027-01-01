@@ -2,6 +2,25 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.7.0
+
+- The moods you enter in PM's own Moods tab are here too, beside those from Daylio.
+
+## 1.6.0
+
+- What goes with better days, for a year: the activities from Daylio, and longer nights, whose days had a higher mood
+  than others. It names something only with enough days and when it is more than chance, and never says why.
+
+## 1.5.1
+
+- Its help says where the assistant is allowed to answer about your moods: in Settings, under Assistant.
+
+## 1.5.0
+
+- Your moods from Daylio, beside your sleep and steps: day by day, and month by month in a year.
+- How your moods are spread, and how the weekdays differ, for a month or a year.
+- A day shows what you logged on it, with your activities and notes.
+
 ## 1.4.0
 
 - Show my trips: your trips from Travel beside your figures. It is off until you turn it on.

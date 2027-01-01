@@ -163,6 +163,9 @@ mod task_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+mod thing_calls;
+#[cfg(test)]
+mod thing_tests;
 pub(crate) mod trip_calls;
 #[cfg(test)]
 mod trip_tests;
@@ -190,6 +193,7 @@ pub use pick_calls::hand_events;
 pub use picture_calls::{file_name as picture_name, picture};
 pub use place_calls::show_place;
 pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
+pub use thing_calls::assistant_asked;
 pub use voice_calls::{tell_heard, voice_changed};
 
 #[cfg(test)]
@@ -242,6 +246,8 @@ pub trait Host: Clone + Send + Sync + 'static {
     fn engine_sealed(&self) -> bool;
     /// Whether PM is locked now. An error means the store is closed, which refuses the same way.
     fn app_locked(&self) -> crate::error::Result<bool>;
+    /// Whether this account is the vault's owner, and not one that joined a vault somebody shares.
+    fn owns_vault(&self) -> bool;
 
     /// The network edge `net.fetch` goes through: the real one resolves, screens and pins; a test
     /// scripts it (`netfetch::fake`), so the fetch's rules run with no network.
@@ -360,6 +366,10 @@ impl Host for AppHandle {
 
     fn app_locked(&self) -> crate::error::Result<bool> {
         crate::settings::app_locked_for_mods(self.store())
+    }
+
+    fn owns_vault(&self) -> bool {
+        crate::commands::owns_vault(self)
     }
 
     fn settle(&self, aftermath: Aftermath) {

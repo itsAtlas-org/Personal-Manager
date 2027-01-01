@@ -114,6 +114,27 @@ const stream = () => document.querySelector<HTMLElement>(".overflow-y-auto")!;
 const drawnRows = () => [...stream().firstElementChild!.children] as HTMLElement[];
 
 describe("MonthView", () => {
+  it("draws a day's mood behind its number and says it, and leaves the other days alone", () => {
+    render(
+      <MonthView
+        cursor={new Date(2026, 9, 1)}
+        events={[]}
+        colorOf={() => "#336699"}
+        onFocusDate={() => {}}
+        tintOf={(d) =>
+          d.getMonth() === 9 && d.getDate() === 13
+            ? { background: "rgb(1, 2, 3)", words: "Mood 2.5 of 5" }
+            : undefined
+        }
+      />,
+    );
+    const said = screen.getByText("Mood 2.5 of 5");
+    const cell = said.closest<HTMLElement>("[data-month-cell]")!;
+    expect(cell.style.backgroundImage).toContain("rgb(1, 2, 3)");
+    const washed = [...document.querySelectorAll<HTMLElement>("[data-month-cell]")];
+    expect(washed.filter((c) => c.style.backgroundImage)).toEqual([cell]);
+  });
+
   it("draws a mod's entry that opens nothing as plain words, beside one that opens a tab", () => {
     const day = { start: "2026-10-13", end: null, all_day: true };
     month([

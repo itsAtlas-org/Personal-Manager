@@ -39,6 +39,8 @@
   "mods/atlas.quotes/src/frame/boot.tsx": [
     "Daily quote runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
   ],
+  "mods/atlas.remember/src/anki/cards.ts": ["Anki"],
+  "mods/atlas.remember/src/anki/sqlite.ts": ["SQLite format 3{}"],
   "mods/atlas.remember/src/asking/questions.ts": ["The text:\n\n{}"],
   "mods/atlas.remember/src/frame/boot.tsx": [
     "Remember runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
@@ -176,6 +178,11 @@
     "resize takes a number of pixels",
     "resize takes a finite number of pixels"
   ],
+  "src/kit/lib/htmlTokens.ts": [
+    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plus",
+    "quot 22 QUOT 22 amp 26 AMP 26 apos 27 lt 3c LT 3c gt 3e GT 3e OElig 152 oelig 153 Scaron 1",
+    "address article aside base basefont blockquote body caption center col colgroup dd details"
+  ],
   "src/kit/peoplePick.ts": ["PM's people.picked wasn't in the shape it promises"],
   "src/kit/relationData.ts": ["PM's answer to people.relations wasn't in the shape it promises"],
   "src/kit/taskData.ts": [
@@ -193,11 +200,6 @@
     "start a chat",
     "start a new chat",
     "back up now"
-  ],
-  "src/lib/calendarEdit/descriptionTokens.ts": [
-    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plus",
-    "quot 22 QUOT 22 amp 26 AMP 26 apos 27 lt 3c LT 3c gt 3e GT 3e OElig 152 oelig 153 Scaron 1",
-    "address article aside base basefont blockquote body caption center col colgroup dd details"
   ],
   "src/lib/calendarEdit/editReasons.ts": [
     "PM lost touch with Google and can't tell whether this new event was made. Look for it in G",
@@ -224,7 +226,7 @@
   "src/lib/projectName.ts": ["Unsorted"],
   "src/lib/said.ts": [
     "January February March April May June July August September October November December",
-    "name description why title body navTab calendarOverlay focusPanel"
+    "name description why title body navTab calendarOverlay focusPanel assistantThings"
   ],
   "src/lib/saidRepeat.ts": [
     "Monday",

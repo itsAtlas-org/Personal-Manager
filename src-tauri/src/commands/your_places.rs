@@ -5,7 +5,7 @@
 //! what an address says of where it is comes from the lists on this computer.
 //!
 //! The page is never told a position: it gets the name, the town and how exactly PM knows it. Every command is the
-//! main window's.
+//! main window's, and in a vault somebody shares it is for the one who set that up alone.
 //!
 //! The last two are for what a mod offers (`places.offer`): PM's window has those positions from the mod, and keeps
 //! the ones the person ticks.
@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use super::vaults::owns_vault;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::map_data::Map;
@@ -54,6 +55,19 @@ fn require_main_window(window: &tauri::Window) -> Result<()> {
     }
     Err(Error::Other(
         "Your places can only be changed in PM's main window.".into(),
+    ))
+}
+
+/// The list is the one of whoever set the vault up. An account that joined a shared vault isn't shown it, nor can it
+/// add to it.
+fn require_own_list(window: &tauri::Window, app: &AppHandle) -> Result<()> {
+    require_main_window(window)?;
+    if owns_vault(app) {
+        return Ok(());
+    }
+    Err(Error::Other(
+        "In a shared vault, PM keeps the places of whoever set it up, and only they can see them."
+            .into(),
     ))
 }
 
@@ -118,7 +132,7 @@ async fn on_list(
     app: AppHandle,
     work: impl FnOnce(&AppHandle) -> Result<()> + Send + 'static,
 ) -> Result<Vec<OwnPlaceView>> {
-    require_main_window(&window)?;
+    require_own_list(&window, &app)?;
     spawn_blocking_result("your places", move || {
         work(&app)?;
         events::app_places_changed(&app);
@@ -127,10 +141,17 @@ async fn on_list(
     .await
 }
 
+/// The list, or nothing at all for an account that joined somebody's shared vault.
 #[tauri::command]
-pub async fn get_own_places(window: tauri::Window, app: AppHandle) -> Result<Vec<OwnPlaceView>> {
+pub async fn get_own_places(
+    window: tauri::Window,
+    app: AppHandle,
+) -> Result<Option<Vec<OwnPlaceView>>> {
     require_main_window(&window)?;
-    spawn_blocking_result("your places", move || views(&app)).await
+    spawn_blocking_result("your places", move || {
+        owns_vault(&app).then(|| views(&app)).transpose()
+    })
+    .await
 }
 
 /// What PM makes of `text`, with nothing kept.
@@ -141,7 +162,7 @@ pub async fn find_own_place(
     text: String,
     spot: bool,
 ) -> Result<FoundPlace> {
-    require_main_window(&window)?;
+    require_own_list(&window, &app)?;
     spawn_blocking_result("your places", move || {
         let (found, town) = look_up(&app, &text, spot)?;
         Ok(match found {
@@ -267,7 +288,7 @@ pub async fn look_at_offered_places(
     app: AppHandle,
     places: Vec<OfferedAt>,
 ) -> Result<OfferedViews> {
-    require_main_window(&window)?;
+    require_own_list(&window, &app)?;
     spawn_blocking_result("your places", move || {
         let have = your_places::all(&*app.state::<AppState>().conn()?)?;
         app.state::<Map>().with_lists(|lists| {
@@ -304,7 +325,7 @@ pub async fn keep_offered_places(
     session: String,
     places: Vec<TickedPlace>,
 ) -> Result<bool> {
-    require_main_window(&window)?;
+    require_own_list(&window, &app)?;
     spawn_blocking_result("your places", move || {
         let Some(from) = crate::mods::api::who_offers(&app, &session) else {
             return Ok(false);

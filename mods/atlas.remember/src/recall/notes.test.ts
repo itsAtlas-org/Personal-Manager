@@ -42,7 +42,7 @@ describe("pointsIn", () => {
 
   it("offers each once, and no more or longer than can be kept", () => {
     expect(pointsIn("a\na\n\n  \n")).toEqual([{ front: "a", back: "" }]);
-    const [long] = pointsIn(`# ${"f".repeat(500)}\n${"b".repeat(5000)}\n# two`);
+    const [long] = pointsIn(`# ${"f".repeat(1500)}\n${"b".repeat(5000)}\n# two`);
     expect([long.front.length, long.back.length]).toEqual([FRONT_MOST, BACK_MOST]);
     expect(pointsIn(Array.from({ length: 500 }, (_, n) => `line ${n}`).join("\n"))).toHaveLength(
       DRAFTS_MOST,

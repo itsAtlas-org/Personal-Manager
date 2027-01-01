@@ -15,18 +15,21 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays, dayKey } from "../../lib/calendar-layout";
 import { formatDateLocal, formatDateOnly } from "../../lib/format";
-import type { CalendarEvent, Milestone, Task } from "../../lib/types";
+import type { CalendarEvent, Milestone, PersonRow, Task } from "../../lib/types";
 import { TaskEditor } from "./TaskEditor";
 
 vi.mock("../../lib/ipc", () => ({
   addTask: vi.fn(async () => 42),
   addTaskStack: vi.fn(async () => 9),
+  changePeopleOnTask: vi.fn(async () => {}),
   changeTaskStatus: vi.fn(async () => {}),
   deleteTask: vi.fn(async () => {}),
   listAllCalendarEvents: vi.fn(async () => []),
   listAllMilestones: vi.fn(async () => []),
   listProjects: vi.fn(async () => ["Atlas", "Home"]),
   listTaskStacks: vi.fn(async () => []),
+  peopleOnTasks: vi.fn(async () => ({})),
+  searchPeople: vi.fn(async () => []),
   updateTask: vi.fn(async () => {}),
   updateTaskStack: vi.fn(async () => {}),
   deleteTaskStack: vi.fn(async () => {}),
@@ -130,6 +133,7 @@ beforeEach(() => {
   mocked.listAllMilestones.mockResolvedValue([]);
   mocked.listAllCalendarEvents.mockResolvedValue([]);
   mocked.listTaskStacks.mockResolvedValue([]);
+  mocked.peopleOnTasks.mockResolvedValue({});
 });
 afterEach(cleanup);
 
@@ -671,5 +675,71 @@ describe("a title brought from the palette", () => {
     render(<TaskEditor open defaults={{ title: "Buy milk" }} onClose={() => {}} />);
     enter();
     await waitFor(() => expect(mocked.addTask).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("who a task is for (#1506)", () => {
+  const ada = { id: 1, uid: "a", name: "Ada Example" };
+  const row = (id: number, name: string) =>
+    ({ id, uid: String(id), display_name: name, labels: [] }) as unknown as PersonRow;
+  const field = () => screen.getByRole("group", { name: "People" });
+  /** Look somebody up and pick them. */
+  async function pick(name: string) {
+    fireEvent.click(within(field()).getByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getByLabelText("Add a person to this task"), {
+      target: { value: name },
+    });
+    fireEvent.click(await screen.findByText(name));
+  }
+
+  it("makes a new task with the people chosen for it", async () => {
+    mocked.searchPeople.mockResolvedValue([row(1, "Ada Example"), row(2, "Ben Example")]);
+    render(<TaskEditor open onClose={vi.fn()} defaults={{ title: "Book the hall" }} />);
+    await pick("Ada Example");
+    await pick("Ben Example");
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+    await waitFor(() => expect(mocked.addTask).toHaveBeenCalled());
+    const [input, people] = mocked.addTask.mock.calls[0];
+    expect(people).toEqual([1, 2]);
+    // The task itself has no word of them: it is what a mod's frame and a connected app read.
+    expect(JSON.stringify(input)).not.toMatch(/people|Example/);
+    expect(mocked.changePeopleOnTask).not.toHaveBeenCalled();
+  });
+
+  it("saves who came and who went, and writes nothing when that is nobody", async () => {
+    mocked.peopleOnTasks.mockResolvedValue({ "1": [ada] });
+    mocked.searchPeople.mockResolvedValue([row(1, "Ada Example"), row(2, "Ben Example")]);
+    const first = render(<TaskEditor open task={task()} onClose={vi.fn()} />);
+    await screen.findByText("Ada Example");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocked.updateTask).toHaveBeenCalledTimes(1));
+    expect(mocked.changePeopleOnTask).not.toHaveBeenCalled();
+    first.unmount();
+
+    render(<TaskEditor open task={task()} onClose={vi.fn()} />);
+    await screen.findByText("Ada Example");
+    await pick("Ben Example");
+    fireEvent.click(screen.getByRole("button", { name: "Take Ada Example off this task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocked.changePeopleOnTask).toHaveBeenCalledWith(1, [2], [1]));
+  });
+
+  it("has no such field, and changes nobody, when PM can't say who is on it", async () => {
+    mocked.peopleOnTasks.mockRejectedValue("not from this window");
+    render(<TaskEditor open task={task()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocked.updateTask).toHaveBeenCalled());
+    expect(screen.queryByRole("group", { name: "People" })).toBeNull();
+    expect(mocked.changePeopleOnTask).not.toHaveBeenCalled();
+  });
+
+  it("closes only the search on Escape, not the task", async () => {
+    const onClose = vi.fn();
+    render(<TaskEditor open onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    fireEvent.keyDown(screen.getByLabelText("Add a person to this task"), { key: "Escape" });
+    expect(screen.queryByLabelText("Add a person to this task")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a person" }));
   });
 });

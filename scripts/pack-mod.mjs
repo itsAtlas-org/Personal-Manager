@@ -174,7 +174,12 @@ export const BESIDE_PLACES_READ = [
 ];
 /** The contributions a manifest that asks for one of them may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
-export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = ["nav.tab", "help", "focus.panel"];
+export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = [
+  "nav.tab",
+  "help",
+  "focus.panel",
+  "assistant.things",
+];
 /** package.rs `ABOUT_PEOPLE`: the five, in its order, each with its two lists. */
 export const ABOUT_PEOPLE = [
   [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE],
@@ -717,7 +722,15 @@ export function checkManifest(raw, files) {
       raw.contributions,
       "contributions",
       [],
-      ["nav.tab", "calendar.overlay", "focus.panel", "voice.input", "voice.meetings", "help"],
+      [
+        "nav.tab",
+        "calendar.overlay",
+        "focus.panel",
+        "assistant.things",
+        "voice.input",
+        "voice.meetings",
+        "help",
+      ],
     );
     if ("nav.tab" in c) {
       fields(c["nav.tab"], "nav.tab", ["label"]);
@@ -734,6 +747,10 @@ export function checkManifest(raw, files) {
         manifestError('focus.panel\'s shape must be "panel", "strip" or "page"');
       }
       plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
+    }
+    if ("assistant.things" in c) {
+      fields(c["assistant.things"], "assistant.things", ["label"]);
+      plainText("assistant.things' label", c["assistant.things"].label, 40, false, false);
     }
     for (const voice of ["voice.input", "voice.meetings"])
       if (voice in c) fields(c[voice], voice, []);

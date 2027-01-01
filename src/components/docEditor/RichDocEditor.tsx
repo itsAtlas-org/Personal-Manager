@@ -11,7 +11,13 @@
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import type { Node as PMNode } from "prosemirror-model";
-import { type Command, type EditorState, Selection, TextSelection } from "prosemirror-state";
+import {
+  type Command,
+  type EditorState,
+  NodeSelection,
+  Selection,
+  TextSelection,
+} from "prosemirror-state";
 import { CellSelection, isInTable } from "prosemirror-tables";
 import { EditorView, type NodeView } from "prosemirror-view";
 
@@ -31,8 +37,10 @@ import { isCode } from "../../lib/docEditor/schema";
 import type { DocumentSession } from "../../lib/docEditor/session";
 import { leaveBlock, TABLE_ACTIONS, TABLE_COMMANDS } from "../../lib/docEditor/tables";
 import { openLink } from "../../lib/linkFailure";
+import { picturesPasted } from "../../lib/pictures";
 import { IS_MAC, MOD } from "../../lib/setupGuide";
 import { say } from "../../kit/lib/words";
+import { PictureView } from "./pictureView";
 
 /** A list item. One with a checkbox gets it drawn beside its text; it is not part of the text. */
 class ItemView implements NodeView {
@@ -196,6 +204,8 @@ export interface RichDocHandle {
   apply: (command: Command) => void;
   /** Open the rows-and-columns menu at a button. */
   tableMenu: (button: HTMLElement) => void;
+  /** Put the cursor at this place on the screen, if the text is there. */
+  cursorAt: (x: number, y: number) => void;
 }
 
 interface Props {
@@ -208,6 +218,8 @@ interface Props {
   onToolbar: () => void;
   /** Ctrl or Cmd and K. */
   onLink: () => void;
+  /** Something was pasted that has no words: the pictures in it, if it has any. */
+  onPictures: (pasted: Promise<Blob[]>) => void;
   /** Tell a screen reader about something that only shows. */
   onSay: (words: string) => void;
   ref?: Ref<RichDocHandle>;
@@ -219,12 +231,12 @@ const KEYS_HINT = say(
 );
 
 export function RichDocEditor(props: Props) {
-  const { session, label, autoFocus, onToolbar, onLink, onSay, ref } = props;
+  const { session, label, autoFocus, onToolbar, onLink, onPictures, onSay, ref } = props;
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const latest = useRef({ label, autoFocus, onToolbar, onLink, onSay });
+  const latest = useRef({ label, autoFocus, onToolbar, onLink, onPictures, onSay });
   useLayoutEffect(() => {
-    latest.current = { label, autoFocus, onToolbar, onLink, onSay };
+    latest.current = { label, autoFocus, onToolbar, onLink, onPictures, onSay };
   });
 
   useImperativeHandle(ref, () => ({
@@ -246,6 +258,13 @@ export function RichDocEditor(props: Props) {
       const at = { clientX: left, clientY: bottom + 4, preventDefault: () => {} };
       openContextMenu(at, say("Table"), tableItems(view));
     },
+    cursorAt: (x, y) => {
+      const view = viewRef.current;
+      const hit = view?.posAtCoords({ left: x, top: y });
+      if (!view || !hit) return;
+      const { tr, doc } = view.state;
+      view.dispatch(tr.setSelection(Selection.near(doc.resolve(hit.pos))));
+    },
   }));
 
   useEffect(() => {
@@ -258,6 +277,8 @@ export function RichDocEditor(props: Props) {
     const paste = (view: EditorView, from: DataTransfer | string | null, e: Event) => {
       const plain = shift;
       shift = false;
+      const pictures = typeof from === "string" ? null : picturesPasted(from);
+      if (pictures) return latest.current.onPictures(pictures);
       const { text, html } = typeof from === "string" ? { text: from, html: "" } : pasted(from);
       if (!text) return;
       const { $from } = view.state.selection;
@@ -277,6 +298,11 @@ export function RichDocEditor(props: Props) {
     };
     let pasting: PasteInto = { plain: false, cell: false, among: false };
 
+    // (A view that begins with a picture or a line selected doesn't draw it as selected.)
+    const { state } = session.rich;
+    if (state.selection instanceof NodeSelection) {
+      session.setState(state.apply(state.tr.setSelection(Selection.near(state.selection.$to))));
+    }
     const view = new EditorView(host.current!, {
       state: session.rich.state,
       dispatchTransaction(tr) {
@@ -293,7 +319,10 @@ export function RichDocEditor(props: Props) {
         view.updateState(next);
         session.setState(next);
       },
-      nodeViews: { list_item: (node, v, getPos) => new ItemView(node, v, getPos) },
+      nodeViews: {
+        list_item: (node, v, getPos) => new ItemView(node, v, getPos),
+        picture: (node, v, getPos) => new PictureView(node, v, getPos),
+      },
       attributes: () => ({
         role: "textbox",
         "aria-multiline": "true",

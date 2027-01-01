@@ -453,6 +453,7 @@ mod tests {
                 "people.changed",
                 "map.showPlace",
                 "focus.panel.set",
+                "assistant.things.set",
                 "calendar.picked",
                 "calendar.syncChanged",
                 "voice.heard",
@@ -464,6 +465,7 @@ mod tests {
                 "document.text",
                 "people.picked",
                 "storage.changed",
+                "assistant.asked",
                 "places.changed"
             ]
         );

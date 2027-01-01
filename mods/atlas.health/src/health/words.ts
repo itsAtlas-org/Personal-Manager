@@ -152,5 +152,7 @@ const SOURCES: Record<HealthSourceKind, string> = {
   strava: "Strava",
   whoop: "Whoop",
   google_export: say("Google Fit and Fitbit"),
+  daylio: "Daylio",
+  pm: "PM",
 };
 export const sourceName = (kind: HealthSourceKind): string => SOURCES[kind];

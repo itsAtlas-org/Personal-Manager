@@ -162,6 +162,7 @@ export const MOD_EVENTS = [
   "document.text",
   "people.picked",
   "storage.changed",
+  "assistant.asked",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];

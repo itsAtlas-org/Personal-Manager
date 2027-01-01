@@ -392,3 +392,28 @@ fn an_error_says_nothing_of_the_place() {
         }
     }
 }
+
+/// Every command is the main window's and the list's owner's. Only the first answers an account that joined the vault,
+/// and says no more than that the list isn't theirs.
+#[test]
+fn every_command_is_the_main_windows_and_the_owners() {
+    let source = include_str!("commands/your_places.rs");
+    let commands: Vec<_> = (source.split("#[tauri::command]").skip(1))
+        .map(|chunk| chunk.split("\n}\n").next().unwrap())
+        .collect();
+    assert_eq!(commands.len(), 7);
+    let (asks, others) = commands.split_first().unwrap();
+    assert!(asks.contains("fn get_own_places"));
+    assert!(asks.contains("require_main_window(&window)?;"));
+    assert!(asks.contains("owns_vault(&app).then(|| views(&app))"));
+    for command in others {
+        assert!(
+            command.contains("{\n    require_own_list(&window, &app)?;")
+                || command.contains("{\n    on_list(window, app, "),
+            "{command}"
+        );
+    }
+    let helper = source.split("async fn on_list(").nth(1).unwrap();
+    let helper = helper.split_once("{\n").unwrap().1.trim_start();
+    assert!(helper.starts_with("require_own_list(&window, &app)?;"));
+}

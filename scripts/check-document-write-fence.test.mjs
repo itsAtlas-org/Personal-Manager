@@ -34,15 +34,20 @@ function problems(extra = {}) {
     [`${RS}/lib.rs`]:
       "mod connected_edit;\ncommands::open_connected_document,\ncommands::spawn_edit_sender(app);",
     [`${RS}/commands/mod.rs`]:
-      "mod connected_edit;\npub use connected_edit::*;\nmod kept_edits;\npub use kept_edits::*;",
+      "mod connected_edit;\npub use connected_edit::*;\nmod kept_edits;\npub use kept_edits::*;\nmod linked_documents;",
     [`${RS}/commands/connected_edit.rs`]:
       "use crate::connected_edit::{self, Answer};\n" +
       commandsIn("connected_edit") +
       "fn ask() { google::drive_editing_scopes(); }",
     [`${RS}/commands/kept_edits.rs`]:
-      "use crate::connected_edit::send;\n" +
+      "use crate::connected_edit::send;\nuse super::linked_documents;\n" +
       commandsIn("kept_edits") +
       "pub fn spawn_edit_sender() {}",
+    [`${RS}/commands/linked_documents.rs`]:
+      "fn take_over() { turned::save_from_original(state); }\n" + commandsIn("linked_documents"),
+    [`${RS}/commands/archivist.rs`]:
+      "fn save() { ingest::edit::save_document_text(s); super::linked_documents::written(a, d); }",
+    [`${RS}/ingest/edit/turned.rs`]: "pub(crate) fn save_from_original() {}",
     [`${RS}/connected_edit/mod.rs`]: 'fn open() { engine.ask("edit_open"); }',
     [`${RS}/connected_edit/drive_io.rs`]: 'const DOCS: &str = "https://docs.googleapis.com/v1";',
     [`${RS}/connected_edit/onedrive_io.rs`]: "fn send() { microsoft::file_request(); }",
@@ -53,12 +58,14 @@ function problems(extra = {}) {
       "/// Only `connected_edit::onedrive_io` may name it.\npub(crate) async fn file_request() {}\npub const ONEDRIVE_EDIT_SCOPE: &str = X;",
     [`${RS}/drive.rs`]:
       "fn forget() { crate::connected_edit::set_allowed(conn, &key(email), false)?; }",
-    [`${RS}/ingest/edit.rs`]: "fn policy() { crate::connected_edit::look(conn, id)? }",
+    [`${RS}/ingest/edit.rs`]:
+      "fn policy() { crate::connected_edit::look(conn, id)? }\npub fn save_document_text() {}",
     "src/lib/ipc.ts": wrappers.join(""),
     "src/components/docView/DocumentEdits.tsx":
       "documentVersions(1); viewDocumentVersion(1); keepDocumentVersion(1); deleteDocumentVersion(1); sendDocumentEdit(1);",
     "src/lib/docEditor/connected.ts": "openConnectedDocument(1); saveConnectedDocument(1);",
-    "src/lib/docEditor/shown.ts": "allowConnectedEditing(1);",
+    "src/lib/docEditor/shown.ts":
+      "allowConnectedEditing(1); lookBeforeTurning(1); turnIntoDocument(1); leaveAsFile(1);",
     ...Object.fromEntries(
       Array.from({ length: 10 }, (_, i) => [
         `${RS}/model_${i}.rs`,
@@ -112,6 +119,18 @@ describe("document write fence", () => {
     expect(
       problems({ [`${RS}/drive.rs`]: "crate::connected_edit::set_allowed(conn, &k, true)?;" }),
     ).toContain("drive.rs:1");
+  });
+
+  it("a document's text, which its original follows, is saved by the editor alone", () => {
+    expect(problems({ [`${RS}/chat.rs`]: "ingest::edit::save_document_text(s)" })).toContain(
+      "chat.rs:1",
+    );
+    expect(problems({ [`${RS}/mods/calls.rs`]: "turned::save_from_original(s)" })).toMatch(
+      /mods\/calls\.rs:1 .*a mod's side/,
+    );
+    expect(
+      problems({ [`${RS}/commands/archivist.rs`]: "super::linked_documents::step(a, d)" }),
+    ).toContain("archivist.rs:1");
   });
 
   it("only the editor calls the commands from the page, each through its one wrapper", () => {

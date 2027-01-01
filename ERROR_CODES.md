@@ -65,6 +65,7 @@ who knows whom in the address book (`people.relations`, `ui.openContact`) and it
 the calls for the person's own travels on it (`map.layer.set`, `map.layers`, `map.layersDone`),
 the person's own places (`places.read`, `places.done`), their event (`places.changed`) and the offer of some (`places.offer`),
 the lines on Focus (`focus.panel.set`),
+a mod's things that PM's assistant may suggest to change (`assistant.things.set`) and their event (`assistant.asked`),
 the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
 the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`),
 the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), that of one document with its text (`ui.pickDocumentText`) and its

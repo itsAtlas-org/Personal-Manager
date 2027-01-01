@@ -151,7 +151,7 @@ fn of_days(
     })
 }
 
-fn said(span: Span) -> String {
+pub(super) fn said(span: Span) -> String {
     match span.days() {
         1 => span.from.format("%Y-%m-%d %a").to_string(),
         _ => format!("{} to {}", span.from, span.to),

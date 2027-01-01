@@ -6,7 +6,12 @@
 // switch with its own name. `assistant/health_yes.rs` keeps the answers and holds to them; this only shows them.
 
 import { useEffect, useState } from "react";
-import { assistantHealth, setAssistantHealth, setAssistantHealthCompany } from "../../lib/ipc";
+import {
+  assistantHealth,
+  setAssistantHealth,
+  setAssistantHealthCompany,
+  setAssistantMoods,
+} from "../../lib/ipc";
 import { providerName } from "../../lib/directProviders";
 import { inOllamaCloud, OLLAMA_CLOUD, useServedList } from "../../lib/ollamaCloud";
 import { useRoutes } from "../../lib/useRoutes";
@@ -107,6 +112,28 @@ export function AssistantHealth({ on }: { /** The assistant is on. */ on: boolea
           />
         )}
       </SettingRow>
+      {sees && (
+        <SettingRow
+          label={say("Let it see your moods too")}
+          spacing="none"
+          description={
+            <span className="text-sm text-ink2">
+              {say(
+                "The moods and activities you logged in PM or brought in from Daylio, for a question such as “how was my mood in May?”. Never your notes. Whoever may have your health figures gets them too.",
+              )}
+            </span>
+          }
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={yes?.moods ?? false}
+              disabled={busy}
+              onChange={(next) => void change(setAssistantMoods(next))}
+            />
+          )}
+        </SettingRow>
+      )}
       {sees &&
         companies.map((company) => {
           const name = nameOf(company);

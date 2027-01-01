@@ -17,8 +17,8 @@ use super::{
     file_calls, focus_calls, health_calls, layer_calls, limits, link_calls, map_calls,
     milestone_calls, net_fetch, note_calls, overlay_calls, own_place_calls, people_pick_calls,
     pick_calls, picture_calls, place_calls, project_calls, relation_calls, search_calls, storage,
-    surface, sync_calls, task_calls, trip_calls, voice_calls, Authorised, Host, ModError,
-    PageAction, Reply,
+    surface, sync_calls, task_calls, thing_calls, trip_calls, voice_calls, Authorised, Host,
+    ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +68,8 @@ pub enum Method {
     UiOpenPerson,
     // The panel on Focus, API 1.5.
     FocusPanelSet,
+    // What the mod has that PM's assistant may suggest to change, API 1.23.
+    AssistantThingsSet,
     // The person's own pick of their calendar's repeating events, API 1.6.
     UiPickCalendarEvents,
     // A list for the person's Google Calendar, API 1.6 too.
@@ -116,7 +118,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 68] = [
+    pub const ALL: [Method; 69] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -158,6 +160,7 @@ impl Method {
         Self::PeopleDone,
         Self::UiOpenPerson,
         Self::FocusPanelSet,
+        Self::AssistantThingsSet,
         Self::UiPickCalendarEvents,
         Self::CalendarSyncSet,
         Self::CalendarSyncGet,
@@ -222,6 +225,7 @@ impl Method {
             Self::ShellOpenLink => "shell.openLink",
             Self::CalendarOverlaySet => "calendar.overlay.set",
             Self::FocusPanelSet => "focus.panel.set",
+            Self::AssistantThingsSet => "assistant.things.set",
             Self::DocumentsSearch => "documents.search",
             Self::CalendarAgenda => "calendar.agenda",
             Self::MapStatus => "map.status",
@@ -326,6 +330,7 @@ pub(super) async fn run<H: Host>(
         Method::PeopleDone => place_calls::done(host, auth, args).await,
         Method::UiOpenPerson => place_calls::open_person(args),
         Method::FocusPanelSet => focus_calls::set(host, auth, args).await,
+        Method::AssistantThingsSet => thing_calls::set(host, auth, args).await,
         Method::UiPickCalendarEvents => pick_calls::pick(args),
         Method::CalendarSyncSet => sync_calls::set(host, auth, args).await,
         Method::CalendarSyncGet => sync_calls::get(host, auth, args).await,

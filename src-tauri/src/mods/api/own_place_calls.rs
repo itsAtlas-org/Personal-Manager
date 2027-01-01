@@ -11,7 +11,8 @@
 //! (`package::BESIDE_PLACES_READ`), and whoever asks is marked before one is read as a page that shows people, so
 //! that PM streams it nothing nearer than a town until it says `places.done`.
 //!
-//! Only places the person said yes to are told, and nothing of who offered one.
+//! Only places the person said yes to are told, and nothing of who offered one. In a vault somebody else shares they
+//! are that person's, so a mod is told of none.
 //!
 //! `places.offer` (API 1.26) goes the other way: a mod that was given somebody's places as a file, Travel or the World
 //! Map, says which of them may be worth keeping. **Nothing is kept by the call.** PM's own window lists them
@@ -47,14 +48,16 @@ pub(super) async fn read<H: Host>(
         blocking(move || {
             #[cfg(test)]
             host.at(super::Point::BeforeData);
+            let owns = host.owns_vault();
             let conn = host.store().conn().map_err(|_| ModError::locked())?;
             recheck(&host, &conn, &auth)?;
             people_mark::keep(&conn, &auth.ticket.mod_id)
                 .map_err(|_| ModError::internal("the mark couldn't be written"))?;
             // Again, under the guard: a "done" may have come in between.
             note(&host, &auth, true)?;
-            let places = your_places::all(&conn)
-                .map_err(|_| ModError::internal("the places couldn't be read"))?;
+            let places = (owns.then(|| your_places::all(&conn)).transpose())
+                .map_err(|_| ModError::internal("the places couldn't be read"))?
+                .unwrap_or_default();
             let places: Vec<Value> = (places.iter().filter(|place| place.confirmed))
                 .map(|place| {
                     json!({
@@ -133,10 +136,10 @@ pub(super) fn offer(args: &Value) -> Result<Reply, ModError> {
     }
 }
 
-/// The mod whose frame `session` is, as long as it is open and the mod may offer places. What the person ticked is
-/// kept under its name, and under none that the page says.
+/// The mod whose frame `session` is, as long as it is open, the mod may offer places and the list is this account's.
+/// What the person ticked is kept under its name, and under none that the page says.
 pub fn who_offers<H: Host>(host: &H, session: &str) -> Option<ModId> {
-    if !matches!(host.app_locked(), Ok(false)) {
+    if !matches!(host.app_locked(), Ok(false)) || !host.owns_vault() {
         return None;
     }
     let ticket = host.runtime().begin_call(session).ok()?;

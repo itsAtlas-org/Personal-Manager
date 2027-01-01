@@ -93,6 +93,16 @@ it("says which mod offered one, as long as that is installed", async () => {
   expect(said[0]).toContain("The exact spotFrom Travel");
 });
 
+it("in a vault somebody else shares it says whose list it is, and nothing can be added", async () => {
+  ipc.getOwnPlaces.mockResolvedValue(null);
+  await open();
+  expect(
+    screen.getByText(/^In a shared vault, PM keeps the places of whoever set it up/),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a place" })).toBeNull();
+  expect(screen.queryByText(/^None yet\./)).toBeNull();
+});
+
 it("a place is added once PM has found it, to the spot for a home and the town for any other", async () => {
   ipc.getOwnPlaces.mockResolvedValue([]);
   ipc.findOwnPlace.mockImplementation(async (_: string, spot: boolean): Promise<FoundPlace> => ({

@@ -138,6 +138,8 @@ This is the whole list. Nothing else leaves the machine from PM itself.
   use one, fetches model weights itself.)
 - **The model that reads Hindi in pictures**, once, when photo text recognition is installed and a photo needs
   it, from Hugging Face (`huggingface.co`). The photo stays on your computer.
+- **The model that says what a photo shows**, once, when you press its button in Settings → Search, from Hugging
+  Face (`huggingface.co`) too. It runs on your computer, and no photo leaves it.
 
 ### The AI you chose
 
@@ -161,6 +163,15 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 
 - **A web search**, for each chat message you switch it on for, each line in the Focus box you press "Search
   the web" for, or, if you let PM decide, one it decides needs it ([more](#web-search)).
+- **A link you save**, once, when you press "Look at the link". PM opens the page over HTTPS on the public
+  internet, never an address on this machine or your network, with no cookie and a fixed `PM-link/1` user agent.
+  For a YouTube link it asks only YouTube's public address for a title and a channel
+  (`www.youtube.com/oembed`), and Instagram, TikTok, Facebook, X, Threads and LinkedIn it asks nothing. The site
+  sees your internet address and the link. Saving asks the web nothing. What the page says is kept as a document
+  that somebody else wrote (`src-tauri/src/saved_links/`). A page can also come from the browser on this computer,
+  through the extension in `extension/` and the address `atlas-pm:`. Any website and any program can open such an
+  address, once the browser has asked you, so it only fills in PM's window: nothing is saved and no site is asked
+  before you press a button there.
 - **This project's public list of issues and pull requests** (two fixed addresses on `api.github.com`,
   `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming
   to it, at most once an hour, with nothing you typed and nothing about you in the request.
@@ -178,7 +189,7 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 | **iCloud Mail** | `imap.mail.me.com` | Changes only what you press or a rule you made says: a mail moved to a folder or marked read, a folder made |
 | **Outlook contacts** | Microsoft Graph, `graph.microsoft.com` | Reads, and asks for no permission to change them ([more](#outlook-contacts)) |
 | **Gmail** | `gmail.googleapis.com` | Reads. Once you turn on filing, it also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there ([more](#gmail)) |
-| **Outlook Mail** | Microsoft Graph, `graph.microsoft.com` | Reads, but for the mail you send and, once you allow it, the rules you have PM make there ([more](#outlook-mail)) |
+| **Outlook Mail** | Microsoft Graph, `graph.microsoft.com` | Reads, but for the mail you send and, once you allow it, the mail you file and the rules you have PM make there ([more](#outlook-mail)) |
 | **Other mail** | The one mail server you name or accept. To find it, PM asks the domain of the address you type whether a mail server is there, with no password | Reads, and moves a mail when you say so ([more](#mail-at-other-providers)) |
 | **Mail you send** | The services above, `smtp.mail.me.com` for iCloud, or the server for sending you turned on | Only once sending is on, and only when you press Send ([more](#sending-mail)) |
 | **Google Health** | `health.googleapis.com` | Reads what you tick ([more](#google-health)) |
@@ -260,6 +271,11 @@ notes openable by any tool, not a gap to report.
 If you share a vault with another account on the same PC, **changing its passphrase never transfers ownership
 without an explicit confirmation**. A re-key carries the recorded owner forward, and a takeover is a separate,
 confirmed act that PM records in the vault's tamper-evident metadata.
+
+**Your own places** (home, work and others you named in the Teach tab) are in the encrypted store and in your backups. PM asks nobody
+online where one is, no AI gets any, and of the mods only PM's own World Map, if you allow it. In a shared vault PM shows them to
+the vault's owner alone, but whoever can open a shared vault holds the key to its store, and the places are in that store like
+the rest: don't add your home in a vault you share with somebody who shouldn't know it (INVARIANTS.md I-60).
 
 ### Connected files
 
@@ -368,7 +384,7 @@ ElevenLabs key by opening a connection and sending no sound. The key stays in PM
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
 
-In a talk with the assistant (the Talk button beside the Focus box) what you say goes to the assistant as if you
+In a talk with the assistant (the live talk icon beside the Focus box) what you say goes to the assistant as if you
 had typed it, when you pause or press Done: as words, to the model you chose for it, which may be in the cloud.
 The microphone opens again after each answer, until you pause or end the talk. PM's answer is spoken by a voice you download, on your computer, unless you choose
 a company for that too. That is a question of its own, because an answer can hold anything PM knows, such as your
@@ -377,7 +393,29 @@ are in it only if you also let the assistant send those to that company, which E
 sentence goes, as text and as it is said, to OpenRouter (with zero data retention asked for every time, and only
 models OpenRouter lists as having it) or to ElevenLabs (`api.elevenlabs.io`, with your key and under your account's
 terms, as above). The bar shows the company's name while it speaks. Without a voice, or when a company fails, PM
-is silent and you read the answer. Neither your voice nor PM's is kept.
+is silent and you read the answer. Neither your voice nor PM's is kept as sound.
+
+With a voice that can say a sentence warmly or calmly (ElevenLabs' v4), the assistant's model is asked to put one of
+eleven fixed words for that in front of a sentence. PM takes these words out of the answer before it is shown or
+kept, and gives them only to such a voice. While ElevenLabs reads the answers, PM opens a connection to it
+when a turn of a talk begins, without your key or any words, so that the voice comes sooner.
+
+When you choose a voice of ElevenLabs, PM asks `api.elevenlabs.io`, with your key, for the voices of your account, or
+for those of its library. That request holds your filters and what you typed into the search, and the first one the
+language PM is in. "Use" beside a voice of the library adds it to your account there. A preview is ElevenLabs' own
+recording of the voice. PM fetches it from `elevenlabs.io` or from where ElevenLabs keeps it
+(`storage.googleapis.com`), without your key, and only from there. A voice without a recording says PM's own sample
+instead, which has nothing of yours in it and is charged to your key.
+
+PM can learn your voice, and then leave out what somebody else says into a text box or to the assistant ("Only my
+voice" in Settings, under Voice, off until you read six sentences aloud for it). A small model that you download does
+that inside PM, on your computer, also when a company turns the speech into words. PM keeps numbers that describe
+your voice, and no sound. They are encrypted with a key that only your computer's keychain has, they are in no
+backup and no export, and "Forget my voice" deletes the key and the numbers. Of other voices nothing is kept. This is no
+lock: a recording of you, or a good copy of your voice made by a computer, sounds like you. So your voice never opens
+PM and never allows anything, and while the check is on a change that the assistant suggests in a talk needs the
+button. What was left out is shown to you, because the check is sometimes wrong. With the app lock on, PM asks whether
+it is you before it learns a voice, forgets it or stops checking.
 
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under
@@ -393,7 +431,7 @@ sound makes an ordinary file where you say, which isn't encrypted.
 
 The document of a meeting can say who spoke. A model that you download in Meetings tells the voices apart, always
 on your computer, also when a company turns the speech into words. It calls them Speaker 1, Speaker 2 and so on.
-PM keeps nothing about a voice once the document is there, so it can't recognise anybody in another meeting. The
+PM keeps nothing about these voices once the document is there, so it can't recognise anybody in another meeting. The
 names are yours to give: PM offers the people on the calendar event of that time and whoever said their own name,
 and writes down only what you save.
 
@@ -488,13 +526,21 @@ back at Google when nothing else in PM uses that account.
 
 ### Health files
 
-An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
+An export you downloaded from Strava, Whoop, Google Fit, Fitbit or Daylio is read on this computer, when
 you choose it. PM sends nothing anywhere for it and keeps its workouts, sleeps and day figures, encrypted, after you
-press **Add to PM**. Routes, notes and Whoop's journal are left out. Of the file itself PM makes no copy, unless you
+press **Add to PM**. Routes, notes and Whoop's journal are left out. From Daylio PM takes the moods with their
+activities and notes. Of the file itself PM makes no copy, unless you
 tick **Keep the files in PM too**. Such a file is whole, with the routes and notes that are in it. It lies beside the
 store, encrypted with a key of its own that is only in the store, also when your vault isn't encrypted. It is in every
 encrypted backup, because it may be the last one you have, and in no export. You can save it as an ordinary file or
 delete it in Settings → Connectors, and removing that service's data deletes it too.
+
+### Your moods
+
+What you enter in the Moods tab and what you brought in from Daylio is kept encrypted on this
+computer, is in every encrypted backup, and goes nowhere by itself. Of the mods only PM's own Health mod gets it, which
+has no way to send anything. No search and no chat finds it. The assistant sees the moods and what you did, for a
+question about them, only after a switch of their own beside the one below, and never what you wrote.
 
 ### Your health and the assistant
 
@@ -508,11 +554,13 @@ web searches, mods and connected apps never get them, and PM's log keeps that yo
 
 Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
-signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below), and
-when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
+signed in). When you press **Turn on filing** it asks for `Mail.ReadWrite` in place of `Mail.Read`. Microsoft has no
+smaller one for moving mail: that one would also let an app change what your mails say or delete them, which PM has
+no code for, but somebody who stole the sign-in could do it. When you press **Turn on sending** it asks for
+`Mail.Send` too (see Sending mail below), and when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
 alone: that one also opens settings such as your automatic replies, which PM has no code for. A stolen sign-in
 could change those, or make a rule that forwards your mail. Apart from a
-mail you send and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+mail you send, the mail you file and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
 `microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
 is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
@@ -545,11 +593,16 @@ there.
 ### What the assistant and chats read of your mail
 
 The assistant reads the mail of an account only after you allowed it
-for that account, and only when you ask for something. An account you keep from it is kept from chats too, and a chat
+for that account, and only when you ask for something, but for the daily plan (below). An account you keep from it is kept from chats too, and a chat
 needs a yes of its own besides ("Let this chat see your mail?"). PM works out on your computer which mails fit the
 question, and those go to the model that answers: who wrote, when, the subject and the start of the text. The answer
 names each with a link. No words of a mail go into a web search. What a chat answers is kept in that chat, as
 everything it says is; another chat finds it only if that one may see your mail as well. A project's own chat gets no mail.
+
+Under the assistant's daily plan PM shows how many conversations are new and how many wait, and up to three that have
+waited longest for you, from the accounts you allowed. Your computer works that out. The model that writes the plan is told of
+those three who wrote, since when and the subject, and no word of the mail. To leave mail out of both, switch off "Show mail
+with it" in Settings → Assistant.
 
 ### Help with writing a mail
 
@@ -672,7 +725,7 @@ Microsoft's own list at account.live.com. The contacts are guarded as Google's a
 ### Mail
 
 PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
-A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only
+A Gmail or Outlook mailbox PM can't change at all until you turn on filing for it. A mailbox changes only
 by what you do in the Mail tab: a mail you open is marked read there, or unread when you press that, and PM
 can move a mail to another folder of the same account, undo that,
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
