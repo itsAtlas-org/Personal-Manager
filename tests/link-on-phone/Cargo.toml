@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One end of a link (link/) as a plain program, to try it between a computer and a simulated phone.
+# run.sh says how. Never part of PM.
+
+[package]
+name = "link-on-phone"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+pm-link = { path = "../../link", features = ["trial"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

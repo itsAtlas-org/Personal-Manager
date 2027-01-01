@@ -1,0 +1,43 @@
+name: Link on a phone
+
+# Tries link/ on a simulated Android phone (tests/link-on-phone). Only on its own branch, never released.
+# The phone and the computer meet at a public relay, as two people's devices would; only numbers pass.
+
+on:
+  push:
+    branches: ["claude/link-on-a-phone"]
+    paths: ["link/**", "tests/link-on-phone/**", ".github/workflows/link-on-phone.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: link-on-phone
+  cancel-in-progress: true
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Android toolkit
+        run: |
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "emulator" "platform-tools" "system-images;android-36;google_apis;x86_64" > sdk.log 2>&1 || { tail -c 600 sdk.log; exit 1; }
+          rustup target add x86_64-linux-android
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Build
+        run: |
+          n="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_x86_64_linux_android="$n/x86_64-linux-android31-clang" AR_x86_64_linux_android="$n/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$n/x86_64-linux-android31-clang" CARGO_TARGET_DIR="$PWD/out"
+          (cd link && cargo test --locked --target x86_64-linux-android --features trial --test link --no-run --message-format json) |
+            jq -r 'select(.executable != null) | .executable' | tail -1 > tests.path
+          (cd tests/link-on-phone && cargo build --locked && cargo build --locked --target x86_64-linux-android)
+          test -s tests.path
+      - name: On the phone
+        timeout-minutes: 30
+        run: bash tests/link-on-phone/run.sh "$(cat tests.path)" out/x86_64-linux-android/debug/link-on-phone out/debug/link-on-phone
