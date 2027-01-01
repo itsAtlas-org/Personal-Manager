@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Assign roles says where each job's requests REALLY go — from the backend's own route
+// Local model for each job says where each job's requests REALLY go — from the backend's own route
 // (`effective`), never guessed from the routing alone. The trap these pin is the one every earlier
 // design fell into: a role set to Local with no model was said to "use the cloud", when the gateway
 // gives it nothing to answer with; and "on this computer" was said of a server on someone's LAN.

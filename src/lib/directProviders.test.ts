@@ -1085,7 +1085,9 @@ describe("the Anthropic descriptor", () => {
   });
 
   it("names Fable in the unfolded points and the folded details, and never Mythos", () => {
-    expect(a.points.join(" ")).toMatch(/Claude Fable and Claude Opus 5.6 always need 30-day retention/);
+    expect(a.points.join(" ")).toMatch(
+      /Claude Fable and Claude Opus 5.6 always need 30-day retention/,
+    );
     expect(a.details.join(" ")).toMatch(/Claude Fable 5\.2/);
     expect(wordsOf("anthropic")).not.toMatch(/mythos/i);
   });

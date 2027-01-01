@@ -4396,7 +4396,7 @@ pub(crate) fn local_failure_to_error(failure: &LocalFailure, model: &str) -> Err
         LocalFailKind::Timeout => format!("{who} didn't respond in time"),
         LocalFailKind::ModelLoading => format!("{who} is still loading — try again in a moment"),
         LocalFailKind::ClientError(_) => {
-            "the local endpoint rejected the request — check the model id in Settings → Local AI"
+            "the local endpoint rejected the request — check the model id in Settings → AI & Models"
                 .to_string()
         }
         LocalFailKind::ServerError(_) => format!("{server} returned an error"),

@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
   "catalog_version": 8,
-  "content_hash": "sha256:f2fca88f2d3c28f7b140a82c9f64274009f9480c15a902cbb3d980d9d25284cd",
+  "content_hash": "sha256:b35103171a030215ecd28e6b70c5ae62eaae8896b43989c05cb31bc4214fc6b9",
   "generated_at": "2026-12-31",
   "source": "huggingface-gguf",
   "entries": [

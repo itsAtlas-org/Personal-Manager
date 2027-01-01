@@ -1209,7 +1209,7 @@ export function adoptRoles(view: DirectProviderView | undefined): RoleName[] {
 
 /** The wizard's line beside the role Select when a free key took chat only. */
 export const BACKGROUND_NOT_SET_UP = say(
-  "Background work isn't set up yet. Add a model to Background above, or add an OpenRouter key.",
+  "Background work isn't set up yet. Add a key that covers it too, or a model on this computer.",
 );
 
 /** The sentence under a card or a role when a provider's rows left the lists. A role whose list

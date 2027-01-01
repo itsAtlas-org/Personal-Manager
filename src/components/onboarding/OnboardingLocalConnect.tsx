@@ -10,7 +10,6 @@ import {
   setLocalLlmRoleModel,
 } from "../../lib/ipc";
 import { inOllamaCloud, needsCloudAsk, rememberServed } from "../../lib/ollamaCloud";
-import { placeThisComputer } from "../../lib/routeSteps";
 import { CloudModelDialog, type CloudAsk } from "../localai/CloudModelDialog";
 import { inCloudName } from "../localai/measureWords";
 import { Button, Input, Select } from "../ui";
@@ -70,8 +69,6 @@ export function OnboardingLocalConnect({
     try {
       await setLocalLlmRoleModel("chat", m);
       await setLocalLlmRoleModel("background", m);
-      await placeThisComputer("chat", "local");
-      await placeThisComputer("background", "local");
       onConfigured(true);
     } catch (e) {
       setError(String(e));

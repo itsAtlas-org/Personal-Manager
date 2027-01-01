@@ -1109,7 +1109,7 @@ fn report_third_party_stores(app: &AppHandle, report: &mut WipeReport) {
         if root.exists() {
             report.leave_behind(
                 root.display(),
-                "models you downloaded through PM's Local AI tab, stored by Ollama. They can be \
+                "models you downloaded through PM, stored by Ollama. They can be \
                  many gigabytes, and they belong to Ollama rather than to PM — remove them there \
                  if you no longer want them",
             );

@@ -717,7 +717,7 @@ describe("step 4 — the test", () => {
     localLlmStatus.mockResolvedValue(status({ effective: "local_only", cloud_key: "absent" }));
   };
 
-  it("is the same test as Assign roles' Test it, and neither can start a second", async () => {
+  it("is the same test as Local model for each job' Test it, and neither can start a second", async () => {
     working();
     testLocalLlm.mockReturnValue(new Promise(() => {}));
     await mount();
@@ -760,7 +760,7 @@ describe("step 4 — the test", () => {
     expect(why.className).toContain("text-xs text-ink4");
   });
 
-  it("goes the other way too: Assign roles' Test it takes the step's button away", async () => {
+  it("goes the other way too: Local model for each job' Test it takes the step's button away", async () => {
     working();
     testLocalLlm.mockReturnValue(new Promise(() => {}));
     await mount();

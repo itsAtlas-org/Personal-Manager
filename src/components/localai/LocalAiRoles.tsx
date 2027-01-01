@@ -30,7 +30,7 @@ import { Button, Callout, SectionInfo, SectionLabel, Select } from "../ui";
 import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 /**
- * "Assign roles" — which local model answers chat, which does the unattended work, and proof that
+ * "Local model for each job" — which local model answers chat, which does the unattended work, and proof that
  * the pair actually works.
  *
  * The proof — the test state — is the tab's (`useRoleTests`), handed down as `roleTests`. A test
@@ -326,11 +326,11 @@ export function LocalAiRoles({
         <p>
           {anyCloud
             ? say(
-                "{Row} answers a job only where it is a row in that job's list, and sits wherever you put it. When it is the first row it is tried first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while your battery is low, and it asks you before it first does. A job that is only {row} is never moved.",
+                "{Row} answers a job only where it is a row in that job's list, and sits wherever you put it. When it is the first row it is tried first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while you're on battery, and it asks you before it first does. A job that is only {row} is never moved.",
                 { Row, whenservercant: WHEN_SERVER_CANT, row },
               )
             : say(
-                "{Row} answers a job only where it is a row in that job's list, and sits wherever you put it. When it is the first row it tries local first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while your battery is low, and it asks you before it first does. A job that is only {row} is never moved.",
+                "{Row} answers a job only where it is a row in that job's list, and sits wherever you put it. When it is the first row it tries local first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while you're on battery, and it asks you before it first does. A job that is only {row} is never moved.",
                 { Row, whenservercant: WHEN_SERVER_CANT, row },
               )}
         </p>

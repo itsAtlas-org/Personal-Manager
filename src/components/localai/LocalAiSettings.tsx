@@ -47,13 +47,14 @@ import { recCardId, TUNING_ID, type LocalAiTarget } from "./locate";
 import { defaultModel, inTheCloud, measurable, whyNot } from "./measureWords";
 import { runnerOf, shownPick, steps, type AssignPlan, type ReadinessInput } from "./readiness";
 import { LocateProvider } from "./SectionLink";
+import { TermsDialog } from "./TermsDialog";
 import { useMeasure } from "./useMeasure";
 import { usePull } from "./usePull";
 import { useReleaseSettings } from "./useReleaseSettings";
 import { useRoleTests } from "./useRoleTests";
 import { useServerDetect } from "./useServerDetect";
 import { ResetRow } from "../settings/ResetControls";
-import { ConfirmDialog, SectionLabel } from "../ui";
+import { SectionLabel } from "../ui";
 import { LocalAiSwitchBar } from "./LocalAiSwitchBar";
 import { say } from "../../kit/lib/words";
 
@@ -421,7 +422,7 @@ function LocalAiTab({
   // the user's server). Always, not only once connected: where each job's requests really go is in
   // the status even with no server — a keyed user's jobs go to the cloud, a keyless one's nowhere —
   // and the start card says which. The served-model list rides the same tick once there is a server
-  // to ask: the copy under Assign roles promises "download a model and it appears here", and before
+  // to ask: the copy under Local model for each job promises "download a model and it appears here", and before
   // this the list only refreshed on save/pull — a user following the copy-paste path while sitting on
   // the tab waited forever.
   //
@@ -592,7 +593,7 @@ function LocalAiTab({
     else void assignBoth(plan);
   }
 
-  /** Put one model on both jobs — the writes Assign roles' selects make, model first, then the
+  /** Put one model on both jobs — the writes Local model for each job' selects make, model first, then the
    *  routing of each job the plan switches. Optimistic, like those selects. */
   async function assignBoth(plan: AssignPlan) {
     setAssigning(true);
@@ -803,45 +804,9 @@ function LocalAiTab({
 
       <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
 
-      {/* The licence ask for a restricted model, answered before its download starts. Once, here,
-          because the download it guards is the tab's: whichever control asked for it, there is
-          only ever one question open. */}
-      <ConfirmDialog
-        open={pull.termsFor !== null}
-        title={
-          pull.termsFor
-            ? say("{displayName} is under the {name}", {
-                displayName: pull.termsFor.rec.display_name,
-                name: pull.termsFor.rec.licence.name,
-              })
-            : ""
-        }
-        confirmLabel={say("Accept and download")}
-        onConfirm={() => void pull.acceptTermsAndPull()}
-        onClose={pull.closeTerms}
-      >
-        {pull.termsFor && (
-          <>
-            <p>{pull.termsFor.rec.licence.summary}</p>
-            <p className="mt-2">
-              <a
-                href={pull.termsFor.rec.licence.url}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="underline decoration-dotted underline-offset-2"
-              >
-                {say("Read the full terms")}
-              </a>
-              .
-            </p>
-            <p className="mt-2 text-ink4">
-              {say(
-                "PM doesn't download the weights — your own Ollama fetches them from the publisher, and PM can't enforce these terms either way. Accepting here records that you've read them. PM won't ask again for another model under the same licence.",
-              )}
-            </p>
-          </>
-        )}
-      </ConfirmDialog>
+      {/* Once, here, because the download it guards is the tab's: whichever control asked for it, there
+          is only ever one question open. */}
+      <TermsDialog pull={pull} />
     </LocateProvider>
   );
 }

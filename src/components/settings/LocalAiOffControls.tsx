@@ -19,7 +19,7 @@ import { say, sayWith } from "../../kit/lib/words";
 //
 // - `LocalAiPickPrompt`: Bobby's "tell them to pick a model". A role that was routed to a local
 //   model has nothing to answer it, and is offered the cloud model, which is the only kind there is
-//   to pick while off. It is the one control besides Assign roles that writes routing.
+//   to pick while off. It is the one control besides Local model for each job that writes routing.
 // - `LocalAiOffRow`: the way back on, and "Forget server and token", which switching off keeps
 //   (so switching back on is one click) and which must still be reachable.
 

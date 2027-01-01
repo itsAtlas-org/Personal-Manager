@@ -3,7 +3,7 @@
 
 // Setup: what every new download and every new vault goes through, and what "Run setup again" in Settings
 // opens over a vault already in use (`again`). One question a screen. The first asks how much: setup's own
-// questions alone (how it looks, what to look after, who does the thinking, how files are kept), or with
+// questions alone (how it looks, what to look after, where its AI runs, how files are kept), or with
 // some or all of Settings between them (setupScreens.ts). Then a recap. A vault that already holds projects
 // (run again, or restored on a new computer) also shows them.
 //
@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addLocalFolder,
   aiProviderStatus,
+  getSettings,
   hasOpenRouterKey,
   languageOptions,
   listIcsFeeds,
@@ -37,7 +38,7 @@ import {
   useLocalAiSwitch,
 } from "../../lib/localAiSwitch";
 import { PLATFORM } from "../../lib/setupGuide";
-import { directReady } from "../../lib/directProviders";
+import { directReady, eligibleProviders } from "../../lib/directProviders";
 import { placeThisComputer } from "../../lib/routeSteps";
 import type {
   AiProviderStatus,
@@ -62,6 +63,7 @@ import { appLanguage } from "../../kit/lib/words";
 import { AddStep } from "./AddStep";
 import { foundProjects } from "./foundProjects";
 import { HowMuchStep } from "./HowMuchStep";
+import { ModelsStep } from "./ModelsStep";
 import { ProjectsStep } from "./ProjectsStep";
 import { SettingsStep } from "./SettingsStep";
 import { SetupProgress } from "./SetupProgress";
@@ -79,7 +81,7 @@ import {
 } from "./setupScreens";
 import { SignInGuide } from "./SignInGuide";
 import { addedSince, isWhole, linkedName, SERVICES, SINGLES, type Service } from "./signInSteps";
-import { ThinkStep, type Thinker } from "./ThinkStep";
+import { NOWHERE, ThinkStep, ticked, type Places } from "./ThinkStep";
 import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
 import { say, sayCommas, sayCount } from "../../kit/lib/words";
@@ -111,7 +113,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [projects, setProjects] = useState<ProjectOverview[]>([]);
   const found = foundProjects(projects).length;
   const pendingEdits = useSettingsPending();
-  // The Local AI switch (D7): "This computer" switches it on for a brand-new user.
+  // The Local AI switch (D7): "On this computer" switches it on for a brand-new user.
   const localAi = useLocalAiSwitch();
   const localShown = localAiShown(localAi);
   const apps = useMcpOffered();
@@ -121,6 +123,15 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [level, setLevel] = useState<Level>("quick");
   // Screens this level leaves out that a link led to.
   const [also, setAlso] = useState<readonly string[]>([]);
+  const [places, setPlaces] = useState<Places>(NOWHERE);
+  // Whether the person has pressed a card: until then `again` ticks what matches today.
+  const chose = useRef(false);
+  const [status, setStatus] = useState<AiProviderStatus | null>(null);
+  const today: Places = {
+    cloud: !!status && (status.has_cloud_key || status.background_has_cloud_key),
+    local: !!status && (status.local_configured || status.background_local_configured),
+    later: false,
+  };
   const planFor = (l: Level) =>
     chaptersOf({
       level: l,
@@ -128,6 +139,9 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       projects: again || found > 0,
       vault: !again,
       lock: PLATFORM !== "linux",
+      // Run again, a tick changes nothing by itself, so what is set up counts too.
+      ai: !places.later || (again && (today.cloud || today.local)),
+      both: (places.cloud && places.local) || (again && today.cloud && today.local),
       also,
     });
   const chapters = planFor(level);
@@ -142,13 +156,13 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   const [vaultWritten, setVaultWritten] = useState(false);
   const { system, accent, mode, modePref } = useTheme();
 
-  const [choice, setChoice] = useState<Thinker>("cloud");
-  // Whether the person has pressed a card: until then `again` opens the one that matches today.
-  const chose = useRef(false);
   const [key, setKey] = useState("");
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
-  const [status, setStatus] = useState<AiProviderStatus | null>(null);
   const [localReady, setLocalReady] = useState(false);
+  // The model each job would use on OpenRouter, for the backup that the keys offer.
+  const [models, setModels] = useState<{ chat?: string; background?: string }>({});
+  // Run again: the button that puts the ticked places to work has just done it.
+  const [used, setUsed] = useState(false);
   // Setup switched it on itself, so finishing with another choice switches it back off. A switch that
   // was already on (an existing local user back in setup) is theirs, and left.
   const switchedOnHere = useRef(false);
@@ -190,6 +204,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       } catch {
         /* the question simply isn't shown */
       }
+      try {
+        const d = await getSettings();
+        setModels({ chat: d.chat_models[0], background: d.background_models[0] });
+      } catch {
+        /* the backup then isn't offered */
+      }
       // Best-effort too: a status failure just shows the standard setup.
       try {
         const vs = await vaultStatus();
@@ -218,7 +238,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   // links something closes).
   const { refresh: readAccounts } = signIns;
   useEffect(() => {
-    if (!["add", "projects", "think", "done"].includes(step) || linking !== null) return;
+    if (!["much", "add", "projects", "think", "done"].includes(step) || linking !== null) return;
     if (step === "add" || step === "done") void readAccounts();
     void (async () => {
       try {
@@ -233,7 +253,11 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
         const s = await aiProviderStatus();
         setStatus(s);
         if (!chose.current) {
-          setChoice(s.local_configured ? "local" : s.has_cloud_key ? "cloud" : "none");
+          setPlaces({
+            cloud: s.has_cloud_key || s.background_has_cloud_key,
+            local: s.local_configured || s.background_local_configured,
+            later: false,
+          });
         }
       } catch {
         /* the step says nothing about today then */
@@ -265,13 +289,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
 
   /** Leave this step, writing first what has to be: what is still being typed on a screen of Settings, and
    *  on a first run with such screens the thinking and the vault. A write that fails stays, and says so. */
-  async function leave(then: () => void, who = choice) {
+  async function leave(then: () => void) {
     const tabs = screen?.parts.map((p) => p.tab) ?? [];
     const typed = tabs.some((t) => (pendingEdits?.labelsForTab(t) ?? []).length > 0);
-    const early =
-      !again &&
-      level !== "quick" &&
-      (step === "vault" || (step === "think" && (ready || who === "none")));
+    const early = !again && level !== "quick" && (step === "vault" || (step === "think" && ready));
     if (!typed && !early) {
       then();
       return;
@@ -280,7 +301,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     setError(null);
     try {
       for (const tab of tabs) await pendingEdits?.saveTab(tab);
-      if (early && step === "think") await writeThinking(who);
+      if (early && step === "think") await writeThinking();
       if (early && step === "vault") {
         await writeVault();
         setVaultWritten(true);
@@ -331,7 +352,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     setFolders(await listLocalFolders());
   }
 
-  /** "This computer" switches Local AI on (D7), before the local pane mounts: everything that pane
+  /** "On this computer" switches Local AI on (D7), before the local pane mounts: everything that pane
    *  does (find a server, connect, choose a model) is refused by the backend while it is off. */
   async function turnOnLocal() {
     setError(null);
@@ -347,10 +368,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     }
   }
 
-  function choose(next: Thinker) {
+  function tick(card: keyof Places) {
     chose.current = true;
-    setChoice(next);
-    if (next === "local" && !again) void turnOnLocal();
+    setUsed(false);
+    const next = ticked(places, card);
+    setPlaces(next);
+    if (card === "local" && next.local && !again) void turnOnLocal();
   }
 
   /** One write that a button on the run-again path asked for. */
@@ -373,46 +396,69 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       setKey("");
       setKeyAlreadySet(true);
     });
-  const moveToCloud = () =>
+  // A cloud place is ready with a key (typed or saved), or with a provider the person reaches with
+  // their own: key checked, and BOTH roles on a provider that has one.
+  const hasKey = keyAlreadySet || key.trim().length > 0;
+  const cloudReady = hasKey || directReady(dp.state, hasKey);
+  const someKey = !!dp.state && eligibleProviders(dp.state).length > 0;
+  // One place that works is enough to go on: the other may still be on its way.
+  const ready =
+    again || places.later || (places.cloud && cloudReady) || (places.local && localReady);
+  const waitingFor =
+    !places.cloud && !places.local
+      ? say("Pick one to continue.")
+      : places.cloud && places.local
+        ? say("To continue, add a key or a model on this computer.")
+        : places.cloud
+          ? say("To continue, add a key that works, or pick later.")
+          : say("To continue, get a model on this computer, or pick later.");
+
+  /** Who each job asks, and in which order. With both, a chat goes to the strong models in the cloud, and
+   *  what runs all day stays here; each is there when the other can't answer. */
+  async function place({ cloud, local }: Places) {
+    await placeThisComputer("chat", !local ? "cloud" : cloud ? "cloud-then-local" : "local");
+    await placeThisComputer("background", !local ? "cloud" : cloud ? "local-then-cloud" : "local");
+  }
+  // What `place` was last given on this run. Later pages change the lists, so it isn't done twice.
+  const placed = useRef("");
+  const putToUse = () =>
     pressed(async () => {
-      // A key typed and not yet saved is saved first: without one there is no cloud to move to.
-      if (key.trim()) {
+      if (places.cloud && key.trim()) {
         await setOpenRouterKey(key.trim());
         setKey("");
         setKeyAlreadySet(true);
       }
-      await placeThisComputer("chat", "cloud");
-      await placeThisComputer("background", "cloud");
+      await place(places);
+      setUsed(true);
     });
 
-  // A cloud choice is ready with a key (typed or saved), or with a provider the person reaches with
-  // their own: key checked, and BOTH roles on a provider that has one.
-  const hasKey = keyAlreadySet || key.trim().length > 0;
-  const cloudReady = hasKey || directReady(dp.state, hasKey);
-  const ready = again || choice === "none" || (choice === "cloud" ? cloudReady : localReady);
-  const waitingFor =
-    choice === "cloud"
-      ? say(
-          "To continue, add a key that covers chat and background work, or choose another option.",
-        )
-      : say("Connect a server and pick a model to continue, or choose another option.");
-
   /** The key, and who answers. Asked again it writes only what changed. */
-  async function writeThinking(who = choice) {
-    if (who === "cloud" && key.trim()) {
+  async function writeThinking() {
+    if (places.cloud && key.trim()) {
       await setOpenRouterKey(key.trim());
       setKey("");
       setKeyAlreadySet(true);
     }
-    // Tried "This computer", then finished with something else: hand both roles back to the cloud
-    // (connecting pointed them local) and switch Local AI off again. Routing first, while the switch
-    // is still on; off then empties the local models that connecting chose.
-    if (who !== "local" && switchedOnHere.current) {
-      await placeThisComputer("chat", "cloud");
-      await placeThisComputer("background", "cloud");
-      await setLocalAiEnabled(false);
-      switchedOnHere.current = false;
+    // A place that was ticked and never set up isn't asked for anything.
+    const use = {
+      // With a model here for background work, a key that answers chat alone is of use too.
+      cloud: places.cloud && (cloudReady || (localReady && places.local && someKey)),
+      local: places.local && localReady,
+      later: false,
+    };
+    const now = JSON.stringify(use);
+    if (use.local && now !== placed.current) await place(use);
+    // Tried "On this computer", then finished without it: hand both roles back to the cloud and switch
+    // Local AI off again. Routing first, while the switch is still on; off then empties the local models
+    // that the guide chose.
+    if (!use.local && switchedOnHere.current) {
+      await place(use);
+      if (!places.local) {
+        await setLocalAiEnabled(false);
+        switchedOnHere.current = false;
+      }
     }
+    placed.current = now;
     window.dispatchEvent(new Event("pm:settings-changed"));
   }
 
@@ -482,7 +528,8 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 ? say("Link another account's {name}", { name: linkedName(linking) })
                 : say("Link {service}", { service: linkedName(linking) }),
     projects: found > 0 ? say("What PM has found") : say("Your projects"),
-    think: say("Who should do the thinking?"),
+    think: say("Where should PM's AI run?"),
+    models: say("Which model does what?"),
     vault: joinedVault ? say("What is yours alone here?") : say("How should PM keep your files?"),
     done: again ? say("That's everything") : say("You're set"),
   };
@@ -528,7 +575,13 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
           )
       : step === "look"
         ? say("A choice here applies at once.")
-        : screen?.say;
+        : step === "think"
+          ? say("Pick the cloud, this computer or both, or leave it for later.")
+          : step === "models"
+            ? again
+              ? say("A change counts at once.")
+              : say("PM has filled this in for you. Change it, or press Continue.")
+            : screen?.say;
 
   const recap: { step: OwnStep; name: string; value: string }[] = [
     {
@@ -568,7 +621,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       : []),
     {
       step: "think",
-      name: say("Thinking"),
+      name: say("AI"),
       value: again
         ? sayCommas(
             [
@@ -579,11 +632,14 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               status?.local_configured && say("a model on this computer"),
             ].filter(Boolean),
           ) || say("Unchanged")
-        : choice === "none"
-          ? say("Nobody yet. Settings → AI & Models, any time.")
-          : choice === "local"
-            ? say("A model on this computer")
-            : say("A cloud model"),
+        : places.later || !ready
+          ? say("Later. Settings → AI & Models, any time.")
+          : sayCommas(
+              [
+                places.cloud && cloudReady && say("in the cloud"),
+                places.local && localReady && say("on this computer"),
+              ].filter(Boolean),
+            ),
     },
     ...(again
       ? []
@@ -730,22 +786,35 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
             {step === "think" && (
               <ThinkStep
                 again={again}
-                choice={choice}
-                onChoose={choose}
+                places={places}
+                onTick={tick}
                 apiKey={key}
-                setApiKey={setKey}
+                setApiKey={(next) => {
+                  setUsed(false);
+                  setKey(next);
+                }}
                 keySaved={keyAlreadySet}
-                status={status}
+                models={models}
                 localAi={localAi}
                 localReady={localReady}
                 onLocalReady={setLocalReady}
                 dp={dp}
                 hasKey={hasKey}
+                cloudReady={cloudReady}
                 onError={setError}
                 onSaveKey={() => void saveKey()}
-                onUseCloud={() => void moveToCloud()}
+                onUse={() => void putToUse()}
                 onTurnOnLocal={() => void turnOnLocal()}
+                used={used}
                 busy={saving}
+              />
+            )}
+            {step === "models" && (
+              <ModelsStep
+                dp={dp}
+                openRouterKey={keyAlreadySet}
+                onKeys={() => move("think")}
+                onError={setError}
               />
             )}
             {step === "vault" && vaultWritten && !joinedVault && (
@@ -846,17 +915,6 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               {screen && written && (
                 <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
                   {say("Skip the rest")}
-                </Button>
-              )}
-              {step === "think" && !again && (
-                <Button
-                  variant="tertiary"
-                  onClick={() => {
-                    choose("none");
-                    void leave(() => go(steps[at + 1]), "none");
-                  }}
-                >
-                  {say("Set up AI later")}
                 </Button>
               )}
               {(step === "think" || step === "done") && !ready && (

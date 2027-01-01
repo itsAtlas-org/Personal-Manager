@@ -1415,7 +1415,7 @@ describe("errors are said where they happened", () => {
     expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 
-  it("puts a failed role write under Assign roles", async () => {
+  it("puts a failed role write under Local model for each job", async () => {
     setLocalLlmRoleModel.mockRejectedValue(new Error("vault locked"));
     await loaded();
     fireEvent.change(screen.getByRole("combobox", { name: "Chat model" }), {

@@ -24,7 +24,7 @@ export const LEVEL_NAMES: Record<Level, string> = {
 };
 
 /** Setup's own questions. `much` comes before the count: it decides what there is to count. */
-export type OwnStep = "much" | "look" | "add" | "projects" | "think" | "vault" | "done";
+export type OwnStep = "much" | "look" | "add" | "projects" | "think" | "models" | "vault" | "done";
 
 export interface Screen {
   id: string;
@@ -79,36 +79,13 @@ const CHAPTERS: readonly Chapter[] = [
     name: say("AI"),
     steps: [
       "think",
+      "models",
       {
-        id: "models",
-        from: "everything",
-        title: say("Which model does which job?"),
-        say: say("PM works down each list until one answers."),
-        parts: [{ tab: "ai", sections: ["sec-ai-models"] }],
-      },
-      {
-        id: "keys",
-        from: "everything",
-        title: say("Which keys may PM use?"),
-        say: say("Each stays in this computer’s keychain."),
-        parts: [{ tab: "ai", sections: ["sec-ai-keys", "sec-ai-direct"] }],
-      },
-      {
-        id: "local",
-        from: "everything",
-        title: say("What runs on this computer?"),
-        parts: [
-          {
-            tab: "localai",
-            sections: ["sec-localai-start", "sec-localai-endpoint", "sec-localai-roles"],
-          },
-        ],
-      },
-      {
-        id: "local-room",
-        from: "everything",
-        title: say("How much of this computer may it use?"),
-        parts: [{ tab: "localai", sections: ["sec-localai-power", "sec-localai-lifecycle"] }],
+        id: "battery",
+        from: "detailed",
+        title: say("What should happen on battery?"),
+        say: say("A model on this computer uses a lot of power."),
+        parts: [{ tab: "ai", sections: ["sec-localai-power"] }],
       },
       {
         id: "helpers",
@@ -266,6 +243,9 @@ export const NOT_ASKED: Record<string, string> = {
   // Setup's own questions ask them.
   "sec-general-appearance": "look",
   "sec-general-language": "much",
+  "sec-ai-keys": "think",
+  "sec-ai-computer": "think",
+  "sec-ai-models": "models",
   [CONNECTOR_ANCHORS.google]: "add",
   [CONNECTOR_ANCHORS.microsoft]: "add",
   [CONNECTOR_ANCHORS.apple]: "add",
@@ -288,9 +268,8 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-assistant-log": "a list",
   "sec-assistant-apps": "a list",
   "sec-assistant-try": "a tool",
-  "sec-localai-models": "a list",
-  "sec-localai-downloaded": "a list",
-  "sec-localai-machine": "information",
+  "sec-ai-local-models": "a list",
+  "sec-localai-lifecycle": "a detail",
   "sec-data-remove": "a tool",
   "sec-data-license": "information",
   "sec-backup-save": "a tool",
@@ -319,6 +298,10 @@ export interface Plan {
   projects: boolean;
   /** Not on a second run: the vault is in use. */
   vault: boolean;
+  /** PM has, or is getting, a model to work with. */
+  ai: boolean;
+  /** One in the cloud and one on this computer, so a battery has something to choose between. */
+  both: boolean;
   /** PM can lock itself on this computer. */
   lock: boolean;
   /** Screens a link led to that this level doesn't ask. */
@@ -334,7 +317,9 @@ export function chaptersOf(plan: Plan): { name: string; steps: string[] }[] {
     plan.also.includes(s.id) ||
     (LEVELS.indexOf(plan.level) >= LEVELS.indexOf(s.from) &&
       there(s, plan.features) &&
-      (s.id !== "lock" || plan.lock));
+      (s.id !== "lock" || plan.lock) &&
+      (s.id !== "battery" || plan.both) &&
+      (s.id !== "helpers" || plan.ai));
   return CHAPTERS.map(({ name, steps }) => ({
     name,
     steps: steps
@@ -345,7 +330,9 @@ export function chaptersOf(plan: Plan): { name: string; steps: string[] }[] {
             ? plan.projects
             : s === "vault"
               ? plan.vault
-              : true,
+              : s === "models"
+                ? plan.ai && plan.level !== "quick"
+                : true,
       )
       .map((s) => (isScreen(s) ? s.id : s)),
   })).filter((c) => c.steps.length > 0);
@@ -358,6 +345,7 @@ export const sectionsAt = (part: Screen["parts"][number], level: Level): readonl
 /** The step a link to a page of Settings leads to in setup, or null where there is none. */
 export function stepFor(tab: SettingsTab, features: SettingsFeatures): string | null {
   if (tab === "connectors") return "add";
+  if (tab === "ai") return "think";
   const screen = SCREENS.find((s) => s.parts.some((p) => p.tab === tab) && there(s, features));
   return screen?.id ?? null;
 }
