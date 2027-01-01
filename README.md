@@ -28,6 +28,8 @@ download can be a little behind it. What each version brought is in the app, und
 - **Connects to where your files already are.** Google Drive, OneDrive, folders on your computer
   and iCloud Drive (on a Mac or a PC). PM indexes what is inside and follows changes. It can keep
   encrypted copies, so that cloud files open without the internet too.
+- **Brings your Notion over.** Pages and databases become documents of your own, with their links,
+  lists and tables. PM only reads there.
 - **Opens and edits documents.** Word files, Google Docs, PDFs, slides and sheets look like the
   files they are. Word files, Google Docs and text files can be changed in PM and are saved back
   where they live, once you allow that for the account.

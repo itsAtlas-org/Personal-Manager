@@ -183,6 +183,7 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 | **Mail you send** | The services above, `smtp.mail.me.com` for iCloud, or the server for sending you turned on | Only once sending is on, and only when you press Send ([more](#sending-mail)) |
 | **Google Health** | `health.googleapis.com` | Reads what you tick ([more](#google-health)) |
 | **Google Drive, Google Sheets, OneDrive** | Google and Microsoft | Reads. PM changes something in one case only: you open a document from there for editing, allow it for that account when PM asks, and press Save (`docs.googleapis.com` joins the hosts then) |
+| **Notion** | `api.notion.com`, and the address Notion names for a file in a page | Reads the pages and databases you shared with the key you made there, when you press Look or Bring. PM has no code that changes anything at Notion ([more](#notion)) |
 | **Encrypted backups** | Your own cloud, a folder or a USB drive | One to a folder goes over the network only if you choose a network folder ([more](#backups)) |
 
 **Pictures in a mail** are fetched when you press Show pictures, or for every mail from a sender you said so
@@ -668,6 +669,16 @@ database, a backup or a log, and a reply's body never reaches an error message o
 that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
 Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
 (INVARIANTS.md I-40).
+
+### Notion
+
+You make the key at Notion and choose there which pages it can see. Give it the right to read only: PM asks for
+nothing else, and a stolen key could then read those pages and change none. PM keeps it in the OS keychain
+(`notion_key`), sends it to `api.notion.com` only, and never hands it to the screen, a mod or a log. Pictures and
+files are fetched without it, over https, from the address Notion gives, and never from an address inside your own
+network. What you bring over becomes documents of yours, and PM treats their text as it does every text from
+outside: as data, never as instructions. Disconnecting deletes the key from this computer. To end it at Notion as
+well, delete the connection there.
 
 ### Mail
 

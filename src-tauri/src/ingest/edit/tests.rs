@@ -2290,3 +2290,77 @@ fn the_header_keeps_every_line_but_its_hash() {
 
 mod versions;
 mod written_by;
+
+/// A document that was somewhere else before brings its name and its dates, waits under To review, and is
+/// nobody's words PM could vouch for.
+#[test]
+fn a_document_that_arrives_keeps_its_name_and_its_dates() {
+    let at = |s: &str| {
+        let at = chrono::DateTime::parse_from_rfc3339(s).unwrap();
+        Some(at.with_timezone(&chrono::Utc))
+    };
+    for (vault, world) in World::both() {
+        let uuid = uuid::Uuid::from_u128(7);
+        let arrival = Arrival {
+            uuid,
+            title: "Boat list",
+            text: OLD,
+            created_at: at("2021-03-04T05:06:07.000Z"),
+            last_activity: at("2022-08-09T10:11:12.000Z"),
+        };
+        let arrived = || answer(create_arrived_with(&world.state, &Engine::new(), &arrival));
+        let document = saved(arrived());
+        let id = document.id;
+        assert_eq!(
+            document.source_id,
+            Some(written_source_id(&uuid)),
+            "{vault}"
+        );
+        assert!(world
+            .vault_path(id)
+            .starts_with(&link_to_written(&uuid)[2..]));
+        assert!(!document.reviewed, "{vault}");
+        assert_eq!(
+            WrittenBy::of(&world.conn(), id).unwrap(),
+            WrittenBy::NotKnown
+        );
+        let dates = || {
+            let document = load_document(&world.conn(), id).unwrap();
+            (
+                document.created_at.unwrap(),
+                document.last_activity.unwrap(),
+            )
+        };
+        let (made, worked) = ("2021-03-04T05:06:07.000Z", "2022-08-09T10:11:12.000Z");
+        assert_eq!(dates(), (made.into(), worked.into()), "{vault}");
+
+        // A link in it leads somewhere else now: nobody worked on it.
+        let save = |text: &str, when| {
+            let at = Some(Changed(when));
+            let base = world.base(id);
+            answer(save_as_of(
+                &world.state,
+                &Engine::new(),
+                id,
+                &base,
+                text,
+                None,
+                at,
+            ))
+        };
+        assert!(changed(save(NEW, None)));
+        assert_eq!(dates(), (made.into(), worked.into()), "{vault}");
+        // It was changed where it comes from.
+        let later = "2023-01-02T03:04:05.000Z";
+        assert!(changed(save(OLD, Some(later.into()))));
+        assert_eq!(dates(), (made.into(), later.into()), "{vault}");
+        assert_eq!(world.header(id)["last_activity"], later);
+        let path = world.vault_path(id);
+        world.rebuild(&path, "pass-1");
+        assert_eq!(dates(), (made.into(), later.into()), "{vault}: rebuilt");
+
+        // The same name again makes no second one.
+        failure(arrived());
+        assert_eq!(world.count("documents"), 1, "{vault}");
+    }
+}

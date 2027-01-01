@@ -61,6 +61,8 @@ const ANTHROPIC_KEY: &str = "anthropic_api_key";
 const BRAVE_SEARCH_KEY: &str = "brave_search_api_key";
 /// The person's own ElevenLabs key (#1268), for turning speech into words. No model provider's either.
 const ELEVENLABS_KEY: &str = "elevenlabs_api_key";
+/// The key of the connection the person made for PM at Notion (#1728), which may only read there.
+const NOTION_KEY: &str = "notion_key";
 /// Optional bearer token for a user-configured local OpenAI-compatible endpoint (#297). Most
 /// loopback servers need none; a remote (LAN / Tailscale) one may. Kept in the keychain like every
 /// other credential — never handed to the webview, never in settings.
@@ -839,6 +841,21 @@ pub fn clear_elevenlabs_key() -> Result<()> {
     cache().delete_known(ELEVENLABS_KEY, BUNDLED)
 }
 
+/// The key of the person's connection at Notion, for `notion::api` alone. Like the others it never reaches the
+/// webview (AGENTS rule 5).
+pub fn get_notion_key() -> Result<Option<Secret>> {
+    Ok(present(get(NOTION_KEY)?))
+}
+
+pub fn set_notion_key(value: &str) -> Result<()> {
+    set(NOTION_KEY, value)
+}
+
+/// Forget the Notion key: an error, never a quiet `Ok`, when PM can't tell it is gone (as for OpenAI).
+pub fn clear_notion_key() -> Result<()> {
+    cache().delete_known(NOTION_KEY, BUNDLED)
+}
+
 /// The bearer token for a user-configured local endpoint, if one was set. A blank stored value reads
 /// as absent (matching the OpenRouter keys), so a saved-then-cleared token doesn't send `Bearer `.
 pub fn get_local_llm_endpoint_token() -> Result<Option<Secret>> {
@@ -1358,6 +1375,7 @@ const FIXED_KEYS: &[&str] = &[
     ANTHROPIC_KEY,
     BRAVE_SEARCH_KEY,
     ELEVENLABS_KEY,
+    NOTION_KEY,
     LOCAL_LLM_ENDPOINT_TOKEN,
     DB_KEY,
     BACKUP_PASSPHRASE,
@@ -1605,6 +1623,7 @@ mod tests {
         // would keep working after the person was told the vault was wiped.
         assert!(all_secret_keys(&[], &[], &[]).contains(&OPENAI_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&ELEVENLABS_KEY.to_string()));
+        assert!(all_secret_keys(&[], &[], &[]).contains(&NOTION_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&GEMINI_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&ANTHROPIC_KEY.to_string()));
     }

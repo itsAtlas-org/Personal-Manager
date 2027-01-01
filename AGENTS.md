@@ -225,6 +225,14 @@ release remain the open post-v1 work.
     kinds only) and `commands/chat_access.rs`. A send asks with an `ask_access` event before any
     model call or web search, and the screen sends the message again once it is answered
     (`useChatStream`). A lookup that isn't a person's own chat passes an `Access` of its own.
+  - **Notion** (#1728) — `notion/` brings pages and databases over as the person's own documents, with a key
+    they made at Notion: `api.rs` (everything PM can ask, none of it a change; the speed Notion allows),
+    `list.rs` (what the key can see), `markdown.rs` with `inline.rs` and `rows.rs` (pure: a page's blocks, its
+    formatted text, a database's rows, as the editor's Markdown), `files.rs`, `bring.rs` (a run, which can be
+    stopped and begun again), `record.rs` (the ONE place that says which page is which document, for everything
+    that will work with Notion) and `run.rs` (the connection and the job); `commands/notion.rs`. INVARIANTS.md
+    I-59. The formatting is pinned by `notion/fixtures/`: the Rust tests write it, `notionText.test.tsx` reads
+    it in the real editor. Written again with `PM_WRITE_FIXTURES=1 cargo test notion`.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and

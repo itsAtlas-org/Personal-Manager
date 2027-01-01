@@ -12,8 +12,9 @@
 //! Only the texts say which pictures are used. One that no text in the vault has named for [`KEEP_UNUSED`] is
 //! removed ([`tidy`]); until then Undo, an older copy of a document or a paste still finds it.
 //!
-//! PM never fetches a picture from an address. What is added comes from the clipboard or from a file somebody
-//! chose, and is kept only when its first bytes are those of a kind PM shows.
+//! PM never fetches a picture because a text names its address. What is added comes from the clipboard, from a
+//! file somebody chose, or out of a page of Notion they bring over (`notion/`), and is kept only when its first
+//! bytes are those of a kind PM shows.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;

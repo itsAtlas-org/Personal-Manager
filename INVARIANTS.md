@@ -2877,6 +2877,30 @@ source added by hand in several places is one day added to a place it was never 
 `retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
 (`writtenBy`).
 
+### I-59 · PM only reads Notion, and one record says which page is which document — **Enforced**
+
+- **Nothing PM can ask Notion changes anything there.** `notion::api::Ask` is every question there is, and the
+  client takes nothing else. The person is told to give the key the right to read only, so this is the second
+  lock. Writing, when it comes (#1515), is a type of its own beside `Ask`.
+- **The key goes to Notion and nowhere else.** It is in the keychain, in Rust, and in one header of the questions
+  to `api.notion.com`. No command gives it back, and no error, log or setting holds it. A file of a page is
+  fetched without it, over https, from a public address only, because that address comes out of an answer.
+- **A page is data.** Its text, its title and its file names are somebody's words: they are made into Markdown
+  that can't become more than what they were (`inline::escaped`), and a file name can't leave its folder.
+- **`notion_pages` is the only list of what came from where.** Every feature that works with Notion asks
+  `notion::record`, and writes there what it makes. So a page is never brought in twice, and a link from one page
+  to another finds its document.
+- **What was brought is the person's.** It is an ordinary document. A later run writes into it only while its text
+  is what PM wrote (the hash in the record). One the person has changed stays and is named, and one they deleted
+  comes back only when they ask for it. Ending the connection takes the key and leaves every document.
+- **What couldn't come is said**, by kind and by page. Nothing is left out in silence.
+
+**Why.** Somebody who leaves Notion may delete it there afterwards, on PM's word that everything is here. And two
+features that each kept a list of their own would bring the same page in twice.
+
+**Co-signers.** `notion/`, `commands/notion.rs`, `secrets.rs` (`notion_key`), `ingest/edit.rs`
+(`create_arrived`, `save_arrived`), `NotionConnection.tsx`, `src/lib/documentLinks.ts`.
+
 ## 6. Build tooling and dependencies
 
 ### I-18 · `scripts/` is zero-dependency, and each exception is a recorded decision — **Enforced**

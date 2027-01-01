@@ -144,6 +144,7 @@
     "Register indexed-only",
     "Dev — simulate a source change (observe-and-react)"
   ],
+  "src/components/NotionConnection.tsx": ["ntn_…"],
   "src/components/Sidebar.tsx": ["{}"],
   "src/components/VaultRecovery.tsx": [
     "icacls \"{}\" /grant \"%USERNAME%:(OI)(CI)F\" /T /C",

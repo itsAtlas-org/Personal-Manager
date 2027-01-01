@@ -32,6 +32,9 @@ export const EXPORT_PAGES = {
   takeout: "https://takeout.google.com/",
 } as const;
 
+/** Where somebody makes a connection for PM at Notion, and where they take it away again. */
+export const NOTION_CONNECTIONS_URL = "https://www.notion.so/profile/integrations";
+
 export const MICROSOFT_REGISTER_URL =
   "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade";
 /** Where a personal account gets the directory Microsoft asks for before it lets anyone register an app. */

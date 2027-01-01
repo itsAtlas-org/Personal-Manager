@@ -338,6 +338,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["mod_doc_data"],
     ),
     (
+        Left("which page of Notion is which document; the documents themselves are read"),
+        &["notion_pages"],
+    ),
+    (
         Left("when PM got a picture that is in a document; it sees no pictures"),
         &["pictures"],
     ),

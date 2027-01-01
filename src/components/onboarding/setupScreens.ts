@@ -262,6 +262,7 @@ export const NOT_ASKED: Record<string, string> = {
   // Nobody is asked for it before they look for it.
   [CONNECTOR_ANCHORS.health]: "by itself",
   [CONNECTOR_ANCHORS.healthFiles]: "the same",
+  [CONNECTOR_ANCHORS.notion]: "the same",
   // The same setting as on another page.
   "sec-a11y-text": "reading",
   "sec-a11y-font": "reading",

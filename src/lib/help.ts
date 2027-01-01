@@ -437,6 +437,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
     ),
   },
+  "settings-notion": {
+    title: "Notion",
+    body: say(
+      "Brings the pages and databases you choose out of Notion, each as a document that waits under To review in Documents. PM only reads, with a key you make at Notion, and changes nothing there. A database becomes one table, and its rows with a text of their own get a document each. Links between the pages lead to the documents. Do it again later and PM adds what is new and changes what changed in Notion, but never a document you changed yourself. It says what couldn't come over. Disconnect takes the key away; the documents stay.",
+    ),
+  },
   "settings-outlook-mail": {
     title: say("Outlook Mail"),
     body: say(

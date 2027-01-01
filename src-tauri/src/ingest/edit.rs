@@ -694,6 +694,36 @@ pub fn save_document_text(
     })())
 }
 
+/// [`save_document_text`] for a text that changed somewhere else, at `changed_at`, and comes from there
+/// (`crate::notion`). Without that moment the document keeps the date it has: what changed is PM's doing, a
+/// link that leads to another place now, and nobody worked on it.
+pub fn save_arrived(
+    state: &AppState,
+    id: i64,
+    base_hash: &str,
+    text: &str,
+    title: Option<&str>,
+    changed_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<DocumentWrite> {
+    answer((|| {
+        check_vault_is_ours(state)?;
+        let at = Some(Changed(changed_at.map(iso_of)));
+        save_as_of(state, &engine(state)?, id, base_hash, text, title, at)
+    })())
+}
+
+/// What the editor calls a text ([`DocumentEdit::base_hash`]).
+pub fn hash_of(text: &str) -> String {
+    text_hash(&canonical_text(text))
+}
+
+/// When a text that comes from elsewhere was changed there. `None`: the document's own date stays.
+struct Changed(Option<String>);
+
+fn iso_of(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
 /// [`save_document_text`] by an engine that is given, for tests outside this module: none is set up there.
 #[cfg(test)]
 pub(super) fn save_with_engine(
@@ -797,6 +827,18 @@ fn save_with(
     text: &str,
     title: Option<&str>,
 ) -> Step<DocumentWrite> {
+    save_as_of(state, engine, id, base_hash, text, title, None)
+}
+
+fn save_as_of(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    id: i64,
+    base_hash: &str,
+    text: &str,
+    title: Option<&str>,
+    at: Option<Changed>,
+) -> Step<DocumentWrite> {
     let text = canonical_text(text);
     if text.len() > MAX_TEXT_BYTES {
         return Err(RefusedBecause::TooLong.into());
@@ -845,7 +887,7 @@ fn save_with(
         )
         .into());
     }
-    let document = write_save(state, &mut conn, id, &now, &text, &chunks, &embeddings)?;
+    let document = write_save(state, &mut conn, id, &now, &text, &chunks, &embeddings, at)?;
     // Only once it is committed. The edited document is announced as a note's edit is: a mod keys by id,
     // so it reads the text's new vectors.
     crate::mods::api::events::note_landed(&[id]);
@@ -858,6 +900,7 @@ fn save_with(
 }
 
 /// Write the file, then the rows, or put both back.
+#[allow(clippy::too_many_arguments)]
 fn write_save(
     state: &AppState,
     conn: &mut Connection,
@@ -866,15 +909,17 @@ fn write_save(
     text: &str,
     chunks: &[splitter::Chunk],
     embeddings: &[Vec<f32>],
+    at: Option<Changed>,
 ) -> Result<Document> {
     let (_, cipher) = state.markdown_io(conn)?;
     let now = iso_now(conn)?;
     // New text, or a new title, is activity now. The same text again only puts right an index an earlier
     // save (or a hand edit) left behind, so the row takes the date the file already gives.
-    let activity = if plan.same_text && !plan.renamed {
-        plan.found.header_activity.as_deref()
-    } else {
-        Some(now.as_str())
+    let activity = match &at {
+        Some(Changed(Some(at))) => Some(at.as_str()),
+        Some(Changed(None)) => plan.found.header_activity.as_deref(),
+        None if plan.same_text && !plan.renamed => plan.found.header_activity.as_deref(),
+        None => Some(now.as_str()),
     };
     let title = crate::ingest::yaml_quote(&plan.title);
     let mut lines = vec![("content_hash", plan.content_hash.as_str())];
@@ -917,7 +962,7 @@ fn write_save(
         // The home project only, as every other touch. Unsorted is the inbox, not a project. The activity
         // LOG gets no row: its kinds are a chat, a filing and a milestone, and an edit is none of them
         // (a task edit, which touches and doesn't log, is the precedent).
-        if (!plan.same_text || plan.renamed) && plan.project != UNSORTED {
+        if at.is_none() && (!plan.same_text || plan.renamed) && plan.project != UNSORTED {
             crate::projects::touch(&tx, &plan.project)?;
         }
         // A filing suggested from the old text. The document is still in the queue, so Review asks again.
@@ -976,6 +1021,56 @@ pub fn create_document(
         check_vault_is_ours(state)?;
         create_with(state, &engine(state)?, title, project, text, copy_of)
     })())
+}
+
+/// A document that was somewhere else before (`crate::notion`), and comes with a name that other documents may
+/// have a link to already, and with its own dates: a page from years ago isn't today's work.
+pub struct Arrival<'a> {
+    /// Kept for it beforehand. The lasting name is [`written_source_id`] of it.
+    pub uuid: uuid::Uuid,
+    pub title: &'a str,
+    pub text: &'a str,
+    pub created_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_activity: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// The lasting name (`documents.source_id`) of the document that was written in PM under this id.
+pub fn written_source_id(uuid: &uuid::Uuid) -> String {
+    format!("{WRITTEN_PREFIX}{uuid}")
+}
+
+/// How one document written in PM names another in a link. It is the name of its file in the vault and in an
+/// export, so a link works there as well (`src/lib/documentLinks.ts` opens it in PM).
+pub fn link_to_written(uuid: &uuid::Uuid) -> String {
+    format!("./{}", written_file_name(&uuid.to_string()))
+}
+
+/// [`create_document`] for an [`Arrival`]. It is Unsorted, and waits under To review.
+pub fn create_arrived(state: &AppState, arrival: &Arrival) -> Result<DocumentWrite> {
+    answer((|| {
+        check_vault_is_ours(state)?;
+        create_arrived_with(state, &engine(state)?, arrival)
+    })())
+}
+
+fn create_arrived_with(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    arrival: &Arrival,
+) -> Step<DocumentWrite> {
+    let was = Was {
+        uuid: arrival.uuid,
+        created_at: arrival.created_at.map(iso_of),
+        last_activity: arrival.last_activity.map(iso_of),
+    };
+    create_as(state, engine, arrival.title, "", arrival.text, None, was)
+}
+
+/// What a new document is called and when it was made and changed. Without the dates, now.
+struct Was {
+    uuid: uuid::Uuid,
+    created_at: Option<String>,
+    last_activity: Option<String>,
 }
 
 /// The title a new document is given: the one typed, else its first line of text without the heading
@@ -1051,6 +1146,23 @@ fn create_with(
     text: &str,
     copy_of: Option<i64>,
 ) -> Step<DocumentWrite> {
+    let was = Was {
+        uuid: uuid::Uuid::new_v4(),
+        created_at: None,
+        last_activity: None,
+    };
+    create_as(state, engine, title, project, text, copy_of, was)
+}
+
+fn create_as(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    title: &str,
+    project: &str,
+    text: &str,
+    copy_of: Option<i64>,
+    was: Was,
+) -> Step<DocumentWrite> {
     let text = canonical_text(text);
     if text.len() > MAX_TEXT_BYTES {
         return Err(RefusedBecause::TooLong.into());
@@ -1073,8 +1185,7 @@ fn create_with(
         state.store_epoch()
     };
 
-    let uuid = uuid::Uuid::new_v4().to_string();
-    let source_id = format!("{WRITTEN_PREFIX}{uuid}");
+    let source_id = written_source_id(&was.uuid);
     let content_hash = crate::index_only::pointer_content_hash(&source_id, &text);
     let (chunks, embeddings) = chunk_and_embed(engine, &text, &title, &content_hash)?;
 
@@ -1090,9 +1201,10 @@ fn create_with(
         title,
         project,
         source_id,
-        file_name: written_file_name(&uuid),
+        file_name: written_file_name(&was.uuid.to_string()),
         content_hash,
         copied,
+        was,
     };
     let document = write_new(state, &mut conn, &new, &text, &chunks, &embeddings)?;
     crate::mods::api::events::note_landed(&[document.id]);
@@ -1112,6 +1224,7 @@ struct NewDocument {
     file_name: String,
     content_hash: String,
     copied: Option<Copied>,
+    was: Was,
 }
 
 /// Write a new document's file and rows, or leave neither.
@@ -1135,6 +1248,9 @@ fn write_new(
         ));
     }
     let now = iso_now(conn)?;
+    let created_at = new.was.created_at.clone().unwrap_or_else(|| now.clone());
+    let last_activity = new.was.last_activity.clone();
+    let last_activity = last_activity.unwrap_or_else(|| now.clone());
     let tx = conn.transaction()?;
     let result = (|| -> Result<Document> {
         // The canonical name, as every filing surface writes it (never a variant), made if it is new.
@@ -1153,13 +1269,13 @@ fn write_new(
             source_path: "",
             ext: Some("md"),
             content_hash: &new.content_hash,
-            created_at: &now,
+            created_at: &created_at,
             ingested_at: &now,
             project: &project,
             linked_projects: &[],
             tags: &tags,
             importance: importance.as_deref(),
-            last_activity: &now,
+            last_activity: &last_activity,
             reviewed: filed,
             photo: None,
             spreadsheet: None,
@@ -1179,14 +1295,14 @@ fn write_new(
                 content_hash: new.content_hash.clone(),
                 ext: Some("md".into()),
                 byte_size: Some(text.len() as i64),
-                created_at: Some(now.clone()),
+                created_at: Some(created_at.clone()),
                 ingested_at: now.clone(),
                 project: project.clone(),
                 linked_projects: Vec::new(),
                 tags,
                 importance,
                 reviewed: filed,
-                last_activity: Some(now.clone()),
+                last_activity: Some(last_activity.clone()),
                 source: SourceMeta {
                     source_id: Some(new.source_id.clone()),
                     written_by,

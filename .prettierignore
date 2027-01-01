@@ -41,3 +41,7 @@ mods/atlas.map/src/fixtures/tsne-opentsne.json
 # The starter mod's SDK file: generated from src/kit/host.ts by src/components/mods/modTemplate.test.ts
 # (`vitest -u` rewrites it), so its format is the build's, not ours.
 mod-template/app/pm-host.js
+
+# Written by the Rust tests and compared with what they write (src-tauri/src/notion/inline_tests.rs): one line for
+# each sample.
+src-tauri/src/notion/fixtures/mixtures.json

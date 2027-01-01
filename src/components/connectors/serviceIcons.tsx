@@ -57,6 +57,11 @@ export const PersonGlyph = () => (
     <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
   </Glyph>
 );
+export const PageGlyph = () => (
+  <Glyph>
+    <path d="M5 3.5h14v17H5zM8.5 8h7M8.5 12h7M8.5 16h4" />
+  </Glyph>
+);
 export const FolderGlyph = () => (
   <Glyph>
     <path d="M3 6h6l2 3h10v10H3z" />

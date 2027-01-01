@@ -60,6 +60,7 @@ export const CONNECTOR_ANCHORS = {
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
   otherMail: "sec-connectors-other-mail",
+  notion: "sec-connectors-notion",
   links: "sec-connectors-links",
   // Sorted by kind, the page has these sections, and the ones above are places inside them.
   calendars: "sec-connectors-calendars",
@@ -597,6 +598,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             by: "company",
           },
           {
+            id: CONNECTOR_ANCHORS.notion,
+            label: "Notion",
+            hint: say("Your pages and databases, as documents"),
+            keywords: sayToFind(
+              "notion pages databases notes wiki workspace import export bring move key token",
+            ),
+            by: "company",
+          },
+          {
             id: CONNECTOR_ANCHORS.device,
             label: say("Folders on this computer"),
             hint: say("Files in the folders you choose"),
@@ -631,9 +641,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.files,
             label: say("Files and cloud storage"),
-            hint: say("Drive, OneDrive, iCloud Drive and folders"),
+            hint: say("Drive, OneDrive, iCloud Drive, Notion and folders"),
             keywords: sayToFind(
-              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync",
+              "files cloud storage google drive sheets docs microsoft onedrive apple icloud notion folder folders local device import account sign in sync",
             ),
             by: "kind",
           },

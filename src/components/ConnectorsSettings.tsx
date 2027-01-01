@@ -23,6 +23,7 @@ import { GoogleLiveSearch } from "./GoogleLiveSearch";
 import { GoogleHealthConnection } from "./GoogleHealthConnection";
 import { HealthFiles } from "./HealthFiles";
 import { GoogleMailConnection } from "./GoogleMailConnection";
+import { NotionConnection } from "./NotionConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { ICloudDriveConnection } from "./ICloudDriveConnection";
 import { OutlookContactsConnection } from "./OutlookContactsConnection";
@@ -42,6 +43,7 @@ import {
   FolderGlyph,
   HealthGlyph,
   LinkGlyph,
+  PageGlyph,
   MailGlyph,
   PeopleGlyph,
   KeyGlyph,
@@ -176,6 +178,7 @@ function ByCompany({ said }: { said: Said }) {
           parts: ["health-files"],
           draw: (state) => <FromHealthFiles state={state} />,
         },
+        { key: "notion", parts: ["notion"], draw: (state) => <FromNotion state={state} /> },
         { key: "device", parts: ["folders"], draw: (state) => <ThisDevice state={state} /> },
         {
           key: "links",
@@ -316,13 +319,13 @@ function ByKind({ said }: { said: Said }) {
           {
             key: "files",
             // iCloud Drive is one of the folders.
-            parts: ["google-drive", "microsoft-drive", "folders"],
+            parts: ["google-drive", "microsoft-drive", "folders", "notion"],
             draw: (state) => (
               <ConnectorRow
                 title={say("Files and cloud storage")}
                 foldName={say("Kind: files")}
                 id={CONNECTOR_ANCHORS.files}
-                brings={say("Drive, OneDrive, iCloud Drive and folders")}
+                brings={say("Drive, OneDrive, iCloud Drive, Notion and folders")}
                 icon={<FilesGlyph />}
                 state={state}
               >
@@ -361,6 +364,10 @@ function ByKind({ said }: { said: Said }) {
                 </div>
                 <Divider />
                 <ICloudDriveConnection listedAbove />
+                <Divider />
+                <div id={CONNECTOR_ANCHORS.notion}>
+                  <NotionConnection />
+                </div>
               </ConnectorRow>
             ),
           },
@@ -880,6 +887,22 @@ function FromHealthFiles({ state }: { state: RowState }) {
       state={state}
     >
       <HealthFiles />
+    </ConnectorRow>
+  );
+}
+
+/** Pages and databases, brought over with a key that only reads. */
+function FromNotion({ state }: { state: RowState }) {
+  return (
+    <ConnectorRow
+      title="Notion"
+      id={CONNECTOR_ANCHORS.notion}
+      namesAreEnough
+      brings={say("Your pages and databases, as documents")}
+      icon={<PageGlyph />}
+      state={state}
+    >
+      <NotionConnection />
     </ConnectorRow>
   );
 }

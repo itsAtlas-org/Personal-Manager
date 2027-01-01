@@ -93,6 +93,8 @@ import type {
   Meeting,
   MeetingPill,
   RecordedMeeting,
+  NotionRoot,
+  NotionStatus,
   OpenedMail,
   OwnRecord,
 } from "./types";
@@ -2396,6 +2398,38 @@ export const healthFiles = () => invoke<HealthHeld[]>("health_files");
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
   invoke<void>("remove_health_files", { kind });
+
+/** The connection to Notion, and what PM is doing with it. */
+export const notionStatus = () => invoke<NotionStatus>("notion_status");
+
+/** Check a key with Notion and keep it in the keychain. It goes this way only. */
+export const connectNotion = (key: string) => invoke<void>("connect_notion", { key });
+
+/** Forget the key. The documents stay. */
+export const disconnectNotion = () => invoke<void>("disconnect_notion");
+
+/** Ask Notion what is shared with PM. The status says when the list is there. */
+export const lookAtNotion = () => invoke<void>("look_at_notion");
+
+/** What is shared, by what lies at the top. */
+export const notionPages = () => invoke<NotionRoot[]>("notion_pages");
+
+/** Bring these and everything in them. `again` brings back what was deleted in PM. */
+export const bringFromNotion = (roots: string[], again: boolean) =>
+  invoke<void>("bring_from_notion", { roots, again });
+
+/** End what PM is doing with Notion. What came stays. */
+export const stopNotion = () => invoke<void>("stop_notion");
+
+/** Ask where files go. False: closed without a choice. */
+export const chooseNotionFolder = () => invoke<boolean>("choose_notion_folder");
+
+/** Fires while PM looks at Notion or brings pages over, and when it ends. */
+export const onNotionChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("notion://changed", () => handler());
+
+/** The document behind a link of PM's (`./doc-….md`), by the name in it. Null: it isn't there. */
+export const documentByLink = (name: string) => invoke<number | null>("document_by_link", { name });
 
 /** Fires when PM has read health data, or begins or ends reading it. */
 export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>

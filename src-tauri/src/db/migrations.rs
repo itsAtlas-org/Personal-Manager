@@ -3087,6 +3087,26 @@ const MIGRATIONS: &[&str] = &[
         unused_since  TEXT
     ) WITHOUT ROWID;
     "#,
+    // v109: which page of Notion is which document (`notion/record.rs`, #1728). A new table only, no backfill.
+    // `doc` is documents.source_id without its `doc:`, and no foreign key: it is given before the document is
+    // there, and outlives a Rebuild. No CHECK on the two words either, whose owner is record.rs.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE notion_pages (
+        page       TEXT NOT NULL,                   -- Notion's id, 32 hex digits
+        part       INTEGER NOT NULL,                -- 1, and more for a page too long for one document
+        kind       TEXT NOT NULL,                   -- record::Kind
+        title      TEXT NOT NULL,
+        parent     TEXT,                            -- the page or database it is in, by its id
+        doc        TEXT NOT NULL UNIQUE,
+        how        TEXT NOT NULL,                   -- record::How
+        edited     TEXT,                            -- Notion's last_edited_time of what PM has
+        text       TEXT,                            -- the hash of the text PM wrote
+        brought_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY (page, part)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3205,6 +3225,7 @@ mod tests {
              DROP TABLE sync_aliases;
              DROP TABLE health_files;
              DROP TABLE filing_answers;
+             DROP TABLE notion_pages;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
              ALTER TABLE document_proposals DROP COLUMN known_project;
@@ -3560,7 +3581,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 108,
+            version, 109,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3614,7 +3635,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, pictures in documents v108)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, pictures in documents v108, which page of Notion is which document v109)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7259,6 +7280,27 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_notion_step_only_adds_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE notion_pages"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "ALTER ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
     }
 
     /// What is there reads "not known": nobody can say now which model made an older suggestion.

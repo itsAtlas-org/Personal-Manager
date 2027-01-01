@@ -2265,6 +2265,74 @@ export interface HealthAccount {
   held: HealthHeld | null;
 }
 
+/** A page of Notion named in an outcome (Rust `notion::bring::Named`). */
+export interface NotionNamed {
+  title: string;
+  /** Its document, by its lasting name. */
+  doc: string | null;
+  why: string | null;
+}
+
+/** How far bringing pages over is, and what came of it (Rust `notion::bring::Progress`). */
+export interface NotionProgress {
+  done: number;
+  known: number;
+  now: string | null;
+  added: number;
+  updated: number;
+  same: number;
+  /** Rows that are only in their database's table. */
+  inside: number;
+  deleted: number;
+  pictures: number;
+  files: number;
+  /** Changed on both sides, so PM left its document alone. */
+  kept: NotionNamed[];
+  failed: NotionNamed[];
+  failed_in_all: number;
+  /** What had to stay behind, by kind, and how often. */
+  missed: Record<string, number>;
+  missed_in: NotionNamed[];
+}
+
+/** How the last run ended (Rust `notion::run::Outcome`). */
+export interface NotionOutcome {
+  ended: "done" | "stopped" | "failed" | "closed";
+  at: string;
+  why: string | null;
+  progress: NotionProgress;
+}
+
+/** The connection to Notion (Rust `notion::run::Status`). The key is never in it. */
+export interface NotionStatus {
+  connected: boolean;
+  workspace: string | null;
+  doing: "nothing" | "looking" | "bringing";
+  /** Pages a look has found so far. */
+  found: number;
+  progress: NotionProgress;
+  /** Why the last look ended without a list. */
+  trouble: string | null;
+  listed: boolean;
+  last: NotionOutcome | null;
+  /** Pages that are in PM, and when the last one came. */
+  held: number;
+  held_at: string | null;
+  /** Where files go that aren't pictures. */
+  folder: string | null;
+}
+
+/** Something at the top of what is shared with PM, and how much is in it (Rust `notion::run::RootRow`). */
+export interface NotionRoot {
+  id: string;
+  title: string;
+  database: boolean;
+  pages: number;
+  fresh: number;
+  changed: number;
+  deleted: number;
+}
+
 /** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
 export interface HealthFile extends Omit<HealthHeld, "read_at"> {
   /** What PM hasn't got of it, or what it has just taken. */
