@@ -106,7 +106,7 @@ export function TrackedLists({
                     variant="tertiary"
                     onClick={() => void run(() => trackedSettle(list.id, true))}
                   >
-                    {say("Keep the milestones")}
+                    {say("Keep")}
                   </Button>
                   <Button
                     size="xs"

@@ -156,7 +156,7 @@ export function TrackDialog({ ask, onClose }: { ask: TrackAsk; onClose: () => vo
         )
       }
     >
-      <p className="mt-2 font-medium text-ink [overflow-wrap:anywhere]">{ask.name}</p>
+      <p className="mt-2 text-sm font-medium text-ink [overflow-wrap:anywhere]">{ask.name}</p>
       {taken ? (
         <div role="status" className="mt-2 flex flex-col gap-2 text-sm text-ink2">
           <p>
@@ -246,9 +246,9 @@ export function TrackDialog({ ask, onClose }: { ask: TrackAsk; onClose: () => vo
               {values.length > 0 && (
                 <fieldset>
                   <legend>{say("What each status means")}</legend>
-                  <ul className="mt-1 max-h-52 divide-y divide-rule overflow-y-auto border-y border-rule">
+                  <ul className="mt-1 max-h-80 divide-y divide-rule overflow-y-auto border-y border-rule">
                     {values.map((v) => (
-                      <li key={v.value} className="flex items-center gap-2 py-1">
+                      <li key={v.value} className="flex items-center gap-2 px-1 py-1">
                         <span className="min-w-0 flex-1 text-ink [overflow-wrap:anywhere]">
                           {v.value || say("(empty)")}{" "}
                           <span className="font-num text-xs text-ink3">{v.rows}</span>

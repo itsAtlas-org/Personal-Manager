@@ -214,6 +214,8 @@ pub fn progress(said: &str) -> &'static str {
         "dropped",
         "abandoned",
         "accepted",
+        "offer accepted",
+        "offer declined",
         "signed",
         "won",
         "lost",
