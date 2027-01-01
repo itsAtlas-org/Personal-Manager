@@ -454,12 +454,65 @@ export interface VoiceOnlineChoice {
   speeds: [number, number] | null;
 }
 
+/** One of a company's voices. What kind it is stands in the company's own words, where it says so (Rust
+ *  `openrouter::AloudVoice`). */
+export interface VoiceOnline {
+  id: string;
+  name: string;
+  /** The ones it is at home in, in two letters. */
+  languages: string[];
+  gender: string | null;
+  age: string | null;
+  accent: string | null;
+  style: string | null;
+  goodFor: string | null;
+  about: string | null;
+  /** Where the company keeps a recording of it, which costs nothing to hear. */
+  recording: string | null;
+  /** Who shares it, for one of ElevenLabs' library that isn't among the account's own. */
+  owner: string | null;
+}
+
+/** What kind of voice is looked for in ElevenLabs' library (Rust `elevenlabs_speech::Wanted`). */
+export interface VoiceWanted {
+  search?: string;
+  language?: string;
+  gender?: string;
+  age?: string;
+  accent?: string;
+  style?: string;
+  goodFor?: string;
+  page?: number;
+}
+
+/** A voice that is heard before it is chosen (Rust `commands::voice::Trying`): the company's recording of it,
+ *  or the voice itself. */
+export type VoiceTrying = { recording: string } | { voice: VoiceAloudChange };
+
+/** How a sentence is said, by a voice that can (Rust `speech::tone::Tone`). */
+export type Tone =
+  | "warm"
+  | "cheerful"
+  | "excited"
+  | "calm"
+  | "gentle"
+  | "encouraging"
+  | "serious"
+  | "concerned"
+  | "apologetic"
+  | "curious"
+  | "playful";
+
+/** One more piece of an answer that is being written: words of it, or how those behind it are said (Rust
+ *  `speech::tone::Piece`). */
+export type AnswerPiece = { kind: "words"; text: string } | { kind: "tone"; tone: Tone };
+
 /** A company's model that reads aloud, and its voices (Rust `openrouter::AloudModel`). */
 export interface VoiceOnlineModel {
   id: string;
   name: string;
   maker: string | null;
-  voices: { id: string; name: string; languages: string[] }[];
+  voices: VoiceOnline[];
   languages: string[];
   speeds: [number, number] | null;
   usdPerThousand: number | null;

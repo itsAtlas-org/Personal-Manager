@@ -30,6 +30,7 @@ pub mod online_voice;
 pub mod pauses;
 pub mod reader;
 pub mod recorder;
+pub mod recording;
 mod resample;
 pub mod speakers;
 mod spoken;
@@ -37,6 +38,7 @@ mod spread;
 pub mod system_sound;
 mod tape;
 pub mod tidy;
+pub mod tone;
 pub mod trial;
 
 use std::collections::BTreeSet;

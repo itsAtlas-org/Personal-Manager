@@ -17,6 +17,7 @@ import type { DocumentView, PageDrawn, VersionView } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AnswerPiece,
   CopySettings,
   BackupCopies,
   DocumentCopyHere,
@@ -50,6 +51,7 @@ import type {
   RepairOutcome,
   TimeZoneMode,
   TimeZoneSetting,
+  Tone,
   VaultFault,
   ComparedPlan,
   DictationBegun,
@@ -95,6 +97,9 @@ import type {
   RecordedMeeting,
   OpenedMail,
   OwnRecord,
+  VoiceOnline,
+  VoiceTrying,
+  VoiceWanted,
 } from "./types";
 import type {
   Catalogue,
@@ -3463,7 +3468,7 @@ export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
 
 /** Whether text boxes have a microphone: the Voice mod runs. */
 export const voiceInputOn = () => invoke<boolean>("voice_input_on");
-/** Whether the Focus box has a Talk button: the Voice mod runs, and the assistant is on. */
+/** Whether the Focus box has an icon for a live talk: the Voice mod runs, and the assistant is on. */
 export const talkOn = () => invoke<boolean>("talk_on");
 /** Fires in every window when {@link voiceInputOn} or {@link talkOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3516,8 +3521,9 @@ export const startSpeaking = (language: string, onEvent: (event: SpeakingEvent) 
   const channel = channelTo<SpeakingEvent>("start_speaking", onEvent);
   return invoke<SpeakingBegun>("start_speaking", { language, onEvent: channel });
 };
-/** One more sentence. False when that is over. */
-export const speakSentence = (id: number, text: string) => invoke<boolean>("speak", { id, text });
+/** One more sentence, in `tone` where the voice can. False when that is over. */
+export const speakSentence = (id: number, text: string, tone: Tone | null = null) =>
+  invoke<boolean>("speak", { id, text, tone });
 /** No more come. It is over once they were heard. */
 export const endSpeaking = (id: number) => invoke<void>("end_speaking", { id });
 export const hushSpeaking = (id: number) => invoke<void>("hush", { id });
@@ -3527,6 +3533,23 @@ export const setVoiceAloud = (change: VoiceAloudChange) =>
 /** The voices of a company: OpenRouter's models that keep nothing, or those of the ElevenLabs account. */
 export const voiceOnlineVoices = (by: VoiceBy) =>
   invoke<VoiceOnlineModel[]>("voice_online_voices", { by });
+/** Voices that people share at ElevenLabs, a page at a time. `more`: there is another page. */
+export const voiceLibrary = (wanted: VoiceWanted) =>
+  invoke<{ voices: VoiceOnline[]; more: boolean }>("voice_library", { wanted });
+/** Puts one of those among the voices of the user's account there. Resolves to its id in that account. */
+export const addLibraryVoice = (owner: string, voice: string, name: string) =>
+  invoke<string>("add_library_voice", { owner, voice, name });
+/** Lets the user hear a voice before it is chosen. `sentences` is what it says, each with its tone; a
+ *  recording says its own. Ends as {@link startSpeaking} does. */
+export const hearVoice = (
+  language: string,
+  trying: VoiceTrying,
+  sentences: [Tone | null, string][],
+  onEvent: (event: SpeakingEvent) => void,
+) => {
+  const channel = channelTo<SpeakingEvent>("hear_voice", onEvent);
+  return invoke<SpeakingBegun>("hear_voice", { language, trying, sentences, onEvent: channel });
+};
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----
@@ -3887,14 +3910,14 @@ export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus
 /** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
 export const focusTalk = () => invoke<FocusTalk>("focus_talk");
 
-/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+/** Have the assistant answer one line. `onPiece` gets the words as they come; the answer that is kept has
  *  PM's links in it. Null when it was stopped. `aloud`: it is read to them, so it is asked for that way. */
 export function askInFocus(
   text: string,
-  onWords: (words: string) => void,
+  onPiece: (piece: AnswerPiece) => void,
   aloud = false,
 ): Promise<FocusExchange | null> {
-  const channel = channelTo<string>("ask_in_focus", onWords);
+  const channel = channelTo<AnswerPiece>("ask_in_focus", onPiece);
   return invoke<FocusExchange | null>("ask_in_focus", { text, aloud, onWords: channel });
 }
 

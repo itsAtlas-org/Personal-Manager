@@ -541,6 +541,9 @@ release remain the open post-v1 work.
   pause. PM's voice is `speech/aloud.rs`, one answer at a time for the app, a sentence after the other into
   `loudspeaker.rs`; what makes the sound is a `Voice`: `reader.rs` (the worker above, with a voice from
   `speech_models.json`) or `online_voice.rs` (OpenRouter or ElevenLabs, through the same gateway as listening).
+  Some voices say a sentence in a tone (`speech/tone.rs`: ElevenLabs' v4). Only when such a one reads the answer is the
+  model asked for tones (`assistant/focus.rs`). `Tones` takes them out of what it writes, as it comes, so they go
+  beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
