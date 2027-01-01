@@ -31,6 +31,7 @@ import { PROMPT_GUARD_MS } from "./ModPermissionPrompt";
 import {
   FLOOD_BURST,
   INTERNAL_MESSAGE,
+  FOCUS_HEIGHT,
   MAX_FRAME_HEIGHT,
   MAX_IN_FLIGHT,
   MIN_FRAME_HEIGHT,
@@ -532,6 +533,33 @@ describe("ModFrame", () => {
     expect(await where()).toEqual({ id: 1, ok: true, result: { on: "focus", line: "ada" } });
     // The panel around it says whose it is.
     expect(screen.queryByText("Remember")).toBeNull();
+  });
+
+  it("is as tall on Focus as its page says it needs, within bounds, and is seen whole when it has grown", async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    render(
+      <ModFrame modId="atlas.remember" name="Remember" tier="first" onFocus={{ line: "ada" }} />,
+    );
+    const frame = await theFrame();
+    expect(frame.style.height).toBe(`${FOCUS_HEIGHT.start}px`);
+    const { port } = connect(frame);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    port.postMessage({ resize: 80 });
+    await waitFor(() => expect(frame.style.height).toBe("80px"));
+    port.postMessage({ resize: 212 });
+    await waitFor(() => expect(frame.style.height).toBe("212px"));
+    expect(shown).toHaveBeenCalledTimes(2);
+    // The person is somewhere else on Focus by now: nothing moves under them.
+    clock.mockReturnValue(1_060_000);
+    port.postMessage({ resize: 99_999 });
+    await waitFor(() => expect(frame.style.height).toBe(`${FOCUS_HEIGHT.most}px`));
+    expect(shown).toHaveBeenCalledTimes(2);
+    frame.focus();
+    port.postMessage({ resize: 240 });
+    await waitFor(() => expect(shown).toHaveBeenCalledTimes(3));
+    clock.mockRestore();
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 
   it("saves a mod's picture through the system's own window, one at a time, and says only whether it was", async () => {

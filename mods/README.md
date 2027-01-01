@@ -333,10 +333,13 @@ What you get:
 
 With `"shape": "page"` beside the `label`, a press on a line without an address opens your page in the panel, in place of
 the lines, and not your tab: for something short to do and close, such as a quiz. It is the same page as in your tab, in
-a frame about 320 pixels high and as wide as the panel, with a Close button of PM's.
+a frame as wide as the panel, with a Close button of PM's.
 
 - Ask `ui.where()` when your page starts. It answers `{ on: "tab", line: null }` or `{ on: "focus", line }`, with the `id`
   of the line that was pressed. It needs the `storage` permission.
+- Say how tall your page is with `host.resize(height)`, at the start and whenever that changes: the frame is 160 pixels
+  high until you do, and never more than 480. What needs more scrolls inside your page. Measure what you draw, not the
+  document, which is as tall as the frame.
 - Nothing of your mod runs on Focus before that press. The lines are drawn by PM as ever.
 - Save as you go. Close waits for you as leaving your tab does, but leaving Focus doesn't.
 - Send your lines again when what was done there changes them.
