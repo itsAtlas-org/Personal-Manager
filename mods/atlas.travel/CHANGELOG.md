@@ -2,6 +2,10 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.15.1
+
+- Some words come from PM's own translations now. Nothing looks different.
+
 ## 1.15.0
 
 - Bring in a list of your own: notes, a table or a Notion export. A model makes trips of it. You see each trip with the

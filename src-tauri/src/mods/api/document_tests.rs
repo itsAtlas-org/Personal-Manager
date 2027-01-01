@@ -11,7 +11,7 @@ use rusqlite::params;
 use serde_json::json;
 
 use super::call_fixtures::{call, code, first, page, second, unsigned};
-use super::document_calls::{hand_documents, DOCUMENTS_MAX};
+use super::document_calls::{hand_document_text, hand_documents, DOCUMENTS_MAX};
 use super::test_support::{live_session, TestHost};
 use super::*;
 use crate::document_picks::key_of;
@@ -165,4 +165,50 @@ async fn who_may_not_pick_is_told_nothing_nor_is_anybody_behind_the_lock() {
 fn the_pages_limit_is_this_one() {
     let page = include_str!("../../../../src/components/mods/modPageHooks.ts");
     assert!(page.contains(&format!("export const DOCUMENTS_MAX = {DOCUMENTS_MAX};")));
+}
+
+/// The text of one document: a permission and a list of its own, and nothing stays open after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_text_of_the_one_document_that_was_chosen_goes_to_the_frame_that_asked() {
+    const READER: &str = "atlas.remember";
+    let (host, session) = first(READER, &["storage", "documents.words"]);
+    plant(&host, &["Talk\n notes", "Rent"]);
+    let said = call(&host, &session, "ui.pickDocumentText", json!({})).await;
+    assert_eq!(
+        page(said),
+        (
+            PageAction::UiPickDocumentText,
+            json!({"sure": [], "words": []})
+        )
+    );
+    let said = call(&host, &session, "ui.pickDocuments", json!({})).await;
+    assert_eq!(code(said), Code::NotGranted);
+
+    let heard = Recorder::default();
+    let session = live_session(&host, READER, heard.outbox());
+    let key = key_of(&path(0));
+    let told = hand_document_text(&host, &session, &key, "# Point one\n\"Why\"");
+    assert_eq!(told.sent, 1);
+    let said = serde_json::to_value(&heard.all()[0]).unwrap();
+    assert_eq!(said["name"], json!("document.text"));
+    assert_eq!(
+        said["payload"],
+        json!({"key": key, "title": "Talk notes", "text": "# Point one\n\"Why\"", "cut": false})
+    );
+    assert!(!said.to_string().contains(MARKER));
+    // A long one is cut, and arrives.
+    for long in ["\"\u{1}".repeat(90_000), "\u{1F600}".repeat(90_000)] {
+        let told = hand_document_text(&host, &session, &key, &long);
+        assert_eq!((told.sent, told.dropped), (1, 0));
+        let said = serde_json::to_value(heard.all().last().unwrap()).unwrap();
+        assert_eq!(said["payload"]["cut"], json!(true));
+        assert!(long.starts_with(said["payload"]["text"].as_str().unwrap()));
+    }
+    // One that is gone says nothing.
+    let gone = key_of("gone.md");
+    assert_eq!(hand_document_text(&host, &session, &gone, "x").sent, 0);
+    // Nor is a mod told that may only learn a document's title.
+    let (host, heard, session) = world();
+    assert_eq!(hand_document_text(&host, &session, &key, "x").sent, 0);
+    assert!(heard.all().is_empty());
 }

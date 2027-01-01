@@ -758,3 +758,29 @@ fn the_fingerprint_moves_with_the_facts_and_the_model_and_with_nothing_else() {
     task(&conn, "One more", None, None, FRESH);
     assert_ne!(of(&later, "a"), first);
 }
+
+#[test]
+fn the_plan_is_told_which_document_an_ai_wrote() {
+    let (_d, conn) = store();
+    fill(&conn, "Blue");
+    document(
+        &conn,
+        77,
+        "Bread answer",
+        "Blue project",
+        "",
+        "2026-12-29 09:00:00",
+    );
+    run(
+        &conn,
+        "UPDATE documents SET written_by = 'ai' WHERE id = 77",
+        [],
+    );
+    let part = what_changed(&conn);
+    let marked = line(&part, Kind::Documents, "Bread answer");
+    assert!(
+        marked.contains("written by an AI, not by the user"),
+        "{marked}"
+    );
+    assert_eq!(part.text.matches("written by").count(), 1);
+}

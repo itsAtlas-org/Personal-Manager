@@ -417,7 +417,14 @@ async fn search_hit_has_only_the_allowed_fields() {
         .0;
         let v = search(&host, &s, json!({"query": "rent"})).await;
         let hit = &v["hits"][0];
-        let mut want = BTreeSet::from(["documentId", "title", "heading", "snippet", "indexOnly"]);
+        let mut want = BTreeSet::from([
+            "documentId",
+            "title",
+            "heading",
+            "snippet",
+            "indexOnly",
+            "writtenBy",
+        ]);
         if expect_project {
             want.insert("project");
             assert_eq!(hit["project"], "Alpha");
