@@ -427,6 +427,12 @@ What PM holds to, whatever the page does:
   went are shown in PM, to copy.
 - **A box that saves when it is left** hears `focusout` once more when words came into it after that, so nothing
   that was said is missing from what you saved.
+- **What somebody else said stays out of the box,** once PM knows the person's voice and they want that
+  (`checked` in the answer of `voice.start`). A passage is then among the words only once it is over and PM has checked
+  it. Until then it is `saying`, which the kit shows beside the box. One that isn't the person's comes as `another`,
+  to a page that said `others: true` at `voice.start`, and the kit shows that one for them to put in or away. Your page
+  gets these words, so never store them as the person's. For a page that doesn't say `others`, PM shows them itself. An
+  older PM refuses `others`: it answers `voice.status` without it, and the kit looks at that.
 - **`voice.words` is new to a person who has your mod already,** so an update that adds it waits for their yes.
 
 ### Saving before PM takes the page down
@@ -527,7 +533,7 @@ lasting on them yet:
 | `voice.status` | `voice.words` | Whether the Voice mod runs, so whether a box may have a microphone ([above](#speaking-into-a-text-box)). |
 | `voice.start` | `voice.words` | Have PM listen, on the person's own press only. |
 | `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. With `tidy`, say that the sign names who reads the words, so that PM may have them tidied up. |
-| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, a tidied-up text of it all where the person has that on, or why it ended. |
+| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, what is being said and not checked yet, one that was left out because another voice said it (both where the person has that on), a tidied-up text of it all where they have that on, or why it ended. |
 | `voice.changed` (event) | `voice.words` | Voice was turned on, off or paused; ask `voice.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,

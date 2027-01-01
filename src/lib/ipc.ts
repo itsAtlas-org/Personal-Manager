@@ -417,6 +417,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceOnlineModel,
+  SentenceRead,
   VoiceStatus,
   VoiceTidiedBy,
   FileChoices,
@@ -3593,6 +3594,27 @@ export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice"
 export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
 export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
 
+/** Download the model that knows the user's voice from others. */
+export const installOwnVoice = () => invoke<VoiceStatus>("install_own_voice");
+/** Nobody is told apart after that. Asks first whether it's the user. */
+export const removeOwnVoice = () => invoke<VoiceStatus>("remove_own_voice");
+/** Begin with the first sentence. Asks whether it's the user. What PM has learned before stays until the last
+ *  one is read. */
+export const beginLearningVoice = () => invoke<void>("begin_learning_voice");
+/** Forget the sentences that were read. */
+export const endLearningVoice = () => invoke<void>("end_learning_voice");
+/** Opens the microphone for one sentence. `onEvent` ends with `over`, after {@link stopDictation}. */
+export const readSentence = (onEvent: (event: DictationEvent) => void) => {
+  const channel = channelTo<DictationEvent>("read_sentence", onEvent);
+  return invoke<number>("read_sentence", { onEvent: channel });
+};
+/** How that went. Null when PM has locked since: it begins with the first one again. */
+export const sentenceRead = () => invoke<SentenceRead | null>("sentence_read");
+/** Leave out what others say. Turning it off asks first whether it's the user. */
+export const setOnlyMyVoice = (on: boolean) => invoke<VoiceStatus>("set_only_my_voice", { on });
+/** Delete what PM has learned. Asks first whether it's the user. */
+export const forgetMyVoice = () => invoke<VoiceStatus>("forget_my_voice");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3647,14 +3669,21 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
  *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more.
- *  `onLeft` hears what is still to come after {@link leaveDictation}. */
+ *  `onLeft` hears what is still to come after {@link leaveDictation}, and what sounded like somebody else when
+ *  that page doesn't show the user `others`. */
 export const startModDictation = (
   session: string,
   again: number | null,
+  others: boolean,
   onLeft: (event: DictationEvent) => void,
 ) => {
   const channel = channelTo<DictationEvent>("start_mod_dictation", onLeft);
-  return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
+  return invoke<DictationBegun>("start_mod_dictation", {
+    session,
+    again,
+    others,
+    onLeft: channel,
+  });
 };
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });

@@ -528,6 +528,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             ),
           },
           {
+            id: "sec-voice-own",
+            label: say("Only my voice"),
+            hint: say("PM learns your voice, and leaves out what others say"),
+            keywords: sayToFind(
+              "recognise learn voice match biometrics somebody else stranger other people speaker sentences read aloud teach forget security",
+            ),
+          },
+          {
             id: "sec-voice-tidy",
             label: say("Tidy up what you said"),
             hint: say("No “um”s, and mended sentences"),

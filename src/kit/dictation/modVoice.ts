@@ -15,9 +15,11 @@ import { say } from "../lib/plainWords";
 
 export const VOICE_PERMISSION = "voice.words";
 export const VOICE_CALL = {
-  /** `{on}`: whether the Voice mod runs, which is the person's switch. */
+  /** `{on, others?}`: whether the Voice mod runs, which is the person's switch, and whether `start` takes
+   *  `others`. */
   status: "voice.status",
-  /** `{again?}`, answered `{id, company, live}`. PM refuses it unless the person has just pressed something. */
+  /** `{again?, others?}`, answered `{id, company, live, checked}`. PM refuses it unless the person has just
+   *  pressed something. `others`: this page shows what sounded like somebody else. */
   start: "voice.start",
   /** `{id, drop?, tidy?}`. The last words still come, unless they are dropped. `tidy`, after `tidying` and
    *  once the page shows who reads them for that: go on and tidy them up. PM doesn't without it. */
@@ -51,6 +53,9 @@ function readDictationEvent(v: unknown): DictationEvent | null {
       return Array.isArray(done) && done.every(isText) && isText(text)
         ? { kind, done, text }
         : null;
+    case "saying":
+    case "another":
+      return isText(text) ? { kind, text } : null;
     case "tidying":
       return orNull(isText, sent_to) ? { kind, sent_to } : null;
     case "tidied":
@@ -71,7 +76,8 @@ function readBegun(v: unknown): DictationBegun {
   ) {
     throw new Error(say("PM's answer wasn't what this page expected."));
   }
-  return { id: v.id, company: v.company, live: v.live };
+  // An older PM writes down everybody.
+  return { id: v.id, company: v.company, live: v.live, checked: v.checked === true };
 }
 
 type Hear = (event: DictationEvent) => void;
@@ -106,10 +112,19 @@ export function modVoice(host: ModHost): Voice {
     else if (asking > 0) early.push({ id, event });
   });
 
+  // An older PM refuses what it doesn't know.
+  let knows: Promise<boolean> | null = null;
+  const knowsOthers = () =>
+    (knows ??= host.call(VOICE_CALL.status).then(
+      (v) => isRecord(v) && v.others === true,
+      () => false,
+    ));
+
   const begin = async (args: object, hear: Hear): Promise<DictationBegun> => {
     asking += 1;
     try {
-      const begun = readBegun(await host.call(VOICE_CALL.start, args));
+      const others = (await knowsOthers()) ? { others: true } : {};
+      const begun = readBegun(await host.call(VOICE_CALL.start, { ...args, ...others }));
       hearing.set(begun.id, hear);
       const mine = early.filter(({ id }) => id === begun.id);
       for (const { id, event } of mine) tell(id, event);
