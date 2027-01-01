@@ -120,6 +120,16 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("urgent", "जरूरी|अर्जेंट|तत्काल"),
     ("flagged", "चिह्नित|फ्लैग"),
     ("attention", "ध्यान"),
+    // Health.
+    ("sleep", "नींद"),
+    ("slept", "सोया|सोई|सोए"),
+    ("how many steps", "कितने कदम"),
+    ("daily steps", "मेरे कदम"),
+    ("workouts", "वर्कआउट|कसरत"),
+    ("heart rate", "धड़कन|हार्ट रेट"),
+    ("weight", "वजन|वज़न"),
+    ("calories", "कैलोरी"),
+    ("my health", "मेरी सेहत"),
     // The calendar.
     ("calendar", "कैलेंडर|कैलंडर"),
     ("meeting", "मीटिंग|बैठक|मुलाकात"),

@@ -19,13 +19,15 @@ import {
   hasOpenRouterKey,
   promoteEntry,
   routeAdd,
+  routeMove,
   routeRemove,
   routeStatus,
 } from "./ipc";
 import type { CloudProviderId, RoleName, RouteRow } from "./types";
 
-/** Where a role's answers come from, in the older routing words the Local AI cards still speak. */
-export type Where = "cloud" | "local" | "local-then-cloud";
+/** Where a role's answers come from, in the older routing words the Local AI cards still speak (and the
+ *  one they have no word for: the cloud first, this computer when it can't answer). */
+export type Where = "cloud" | "local" | "local-then-cloud" | "cloud-then-local";
 
 async function rowsOf(role: RoleName): Promise<RouteRow[]> {
   const now = await routeStatus();
@@ -120,7 +122,8 @@ async function cloudBack(role: RoleName): Promise<void> {
  *   the role is never left with nothing and the "pick a model" wait ends);
  * - `local`: this computer answers alone, so every cloud row goes;
  * - `local-then-cloud`: this computer first and the cloud rows behind it (a list that had none
- *   gets one back first).
+ *   gets one back first);
+ * - `cloud-then-local`: the cloud rows first and this computer last.
  * A role that already reads that way is left exactly as it is.
  */
 export async function placeThisComputer(role: RoleName, where: Where): Promise<void> {
@@ -138,6 +141,14 @@ export async function placeThisComputer(role: RoleName, where: Where): Promise<v
     if (at === 0 && hasCloud) return;
     if (!hasCloud) await cloudBack(role);
     if (at !== 0) await promoteEntry(role, "local", "");
+    return;
+  }
+  if (where === "cloud-then-local") {
+    if (!hasCloud) await cloudBack(role);
+    const now = await rowsOf(role);
+    const here = now.findIndex((r) => r.kind === "local");
+    if (here < 0) await routeAdd(role, "local", "", null, null);
+    else if (here !== now.length - 1) await routeMove(role, here, now.length - 1, now[here].key);
     return;
   }
   // "local": this computer first, then no cloud row at all.

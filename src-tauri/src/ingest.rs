@@ -3242,6 +3242,21 @@ pub fn list_documents(conn: &Connection) -> Result<Vec<Document>> {
     Ok(rows)
 }
 
+/// The documents whose `source_id` begins with `whose`, such as those one mod made, newest first.
+pub fn list_documents_of(conn: &Connection, whose: &str) -> Result<Vec<Document>> {
+    let mut stmt = conn.prepare(&format!(
+        // A range, so that the index on it is used and not every document read.
+        "SELECT {DOCUMENT_COLUMNS} FROM documents d \
+         WHERE d.source_id >= ?1 AND d.source_id < ?1 || char(1114111) \
+         ORDER BY d.ingested_at DESC, d.id DESC"
+    ))?;
+    let mut rows = stmt
+        .query_map([whose], row_to_document)?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    attach_memberships(conn, &mut rows)?;
+    Ok(rows)
+}
+
 /// Documents still awaiting the sorting review (`reviewed = 0`), newest first.
 pub fn review_queue(conn: &Connection) -> Result<Vec<Document>> {
     let mut stmt = conn.prepare(&format!(

@@ -3,19 +3,19 @@
 
 import { useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   appLockStatus,
   dataLocations,
   getWipeOnDelete,
   openDataFolder,
-  setAppLock,
   setWipeOnDelete,
 } from "../../lib/ipc";
-import { IS_LINUX } from "../../lib/setupGuide";
 import type { AppLockStatus, DataLocations } from "../../lib/types";
 import { ExportDataDialog } from "../ExportDataDialog";
 import { RemovePmData } from "../RemovePmData";
 import { VaultCard } from "../VaultCard";
+import { AppLockSettings } from "./AppLockSettings";
 import { RecordSettings } from "./RecordSettings";
 import { Button, Callout, Explain, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 import { say, sayWith } from "../../kit/lib/words";
@@ -24,10 +24,13 @@ import { say, sayWith } from "../../kit/lib/words";
  *  actions each persist/run immediately through their own IPC calls, so there's nothing to batch —
  *  errors surface inline here (the StorageSettings pattern), not in a shared footer. */
 export function DataSecuritySettings() {
-  const [appLock, setAppLockState] = useState<AppLockStatus | null>(null);
-  const [where, setWhere] = useState<DataLocations | null>(null);
+  const [appLock, setAppLockState] = useState<AppLockStatus | null>(useLastRead("app-lock", null));
+  useKeepRead("app-lock", appLock);
+  const [where, setWhere] = useState<DataLocations | null>(useLastRead("data-folder", null));
+  useKeepRead("data-folder", where);
   // Unknown until read (a locked vault can't say), and the switch waits for it.
-  const [wipe, setWipe] = useState<boolean | null>(null);
+  const [wipe, setWipe] = useState<boolean | null>(useLastRead("wipe", null));
+  useKeepRead("wipe", wipe);
   const [exportOpen, setExportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,13 +56,11 @@ export function DataSecuritySettings() {
     }
   }
 
-  async function toggleAppLock(next: boolean) {
-    setError(null);
+  async function readAppLock() {
     try {
-      await setAppLock(next);
-      setAppLockState((s) => (s ? { ...s, enabled: next } : s));
-    } catch (e) {
-      setError(String(e));
+      setAppLockState(await appLockStatus());
+    } catch {
+      // As it was: a locked vault can't say.
     }
   }
 
@@ -114,9 +115,11 @@ export function DataSecuritySettings() {
                 ? appLock.enabled
                   ? "On"
                   : say("Off")
-                : appLock.enabled
-                  ? say("On, but this device can’t check it")
-                  : say("Not available on this device")
+                : appLock.why_not === "needs_setup"
+                  ? say("Not set up")
+                  : appLock.enabled
+                    ? say("On, but this device can’t check it")
+                    : say("Not available on this device")
           }
           location={
             where && (
@@ -205,7 +208,12 @@ export function DataSecuritySettings() {
             </p>
             <p>
               {say(
-                "With it off, deleted data can stay in the store until PM happens to reuse the space. PM also writes less to your disk: in a test on a 200 MB store, each tidy wrote about 150 MB.",
+                "With it off, deleted data can stay in the store until PM happens to reuse the space.",
+              )}
+            </p>
+            <p>
+              {say(
+                "It won’t wear out your SSD. It does write a bit more, but only once over what you delete, not in several passes. In a test on a 200 MB store a tidy wrote about 150 MB, so even one every hour, day and night, is under 4 GB a day. A common 1 TB SSD is made for about 600,000 GB.",
               )}
             </p>
           </SectionInfo>
@@ -218,62 +226,7 @@ export function DataSecuritySettings() {
         className="mt-6 border-t border-border pt-4"
         data-help="settings-app-lock"
       >
-        {/* The two "not available" lines say why the switch beside them is dead, so they stay on the
-            page, as the row's `description` (which names them to the switch). Both are <span>s inside
-            the row's one <p>: a nested <p> is invalid. */}
-        <SettingRow
-          label={say("App lock")}
-          emphasis="strong"
-          spacing="none"
-          explain={
-            appLock?.available ? (
-              <Explain title={say("What does app lock do?")}>
-                <p>{say("Asks for Windows Hello (face, fingerprint or PIN) before PM opens.")}</p>
-                <p>
-                  {say(
-                    "It is a convenience lock for the window: your store is encrypted on disk either way. It takes effect the next time you open PM.",
-                  )}
-                </p>
-              </Explain>
-            ) : undefined
-          }
-          description={
-            !appLock?.available ? (
-              <>
-                <span className="block">
-                  {IS_LINUX
-                    ? say("Not available on Linux yet. Your store is always encrypted at rest.")
-                    : say(
-                        "Requires Windows Hello or a configured biometric. Not available on this device yet.",
-                      )}
-                </span>
-                {appLock?.enabled && (
-                  <span className="mt-1 block">
-                    {say(
-                      "App lock is on, but this device can't verify — PM opens without it here. The setting stays saved and re-arms on a device that can verify.",
-                    )}
-                  </span>
-                )}
-              </>
-            ) : undefined
-          }
-        >
-          {(a11y) => (
-            <Toggle
-              {...a11y}
-              checked={appLock?.enabled ?? false}
-              onChange={(v) => void toggleAppLock(v)}
-              disabled={!appLock?.available}
-              title={
-                appLock?.available
-                  ? undefined
-                  : IS_LINUX
-                    ? say("Feature not available on Linux yet")
-                    : say("Not available on this device")
-              }
-            />
-          )}
-        </SettingRow>
+        <AppLockSettings status={appLock} onChanged={readAppLock} onError={setError} />
       </div>
 
       <div
@@ -287,8 +240,14 @@ export function DataSecuritySettings() {
 
       <ExportDataDialog open={exportOpen} onClose={() => setExportOpen(false)} />
 
-      <div id="sec-data-remove" data-settings-section>
-        <RemovePmData biometricAvailable={appLock?.available ?? false} />
+      <div id="sec-data-remove" data-settings-section className="mt-6 border-t border-border pt-4">
+        <RemovePmData
+          // Where only a try shows whether the system can ask (Linux), not before one has: a check that
+          // can't run would keep the person from removing their data.
+          biometricAvailable={
+            appLock !== null && appLock.available && (appLock.enabled || !appLock.prove_first)
+          }
+        />
       </div>
 
       <div

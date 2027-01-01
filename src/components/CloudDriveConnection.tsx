@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   connectDrive,
   connectOneDrive,
@@ -264,7 +265,10 @@ export function CloudDriveConnection({
   onGrantOutcome?: (outcome: GoogleGrantOutcome | null) => void;
 }) {
   const meta = CLOUD_DRIVE_META[provider];
-  const [status, setStatus] = useState<DriveStatus | OneDriveStatus | null>(null);
+  const [status, setStatus] = useState<DriveStatus | OneDriveStatus | null>(
+    useLastRead(`drive.${provider}`, null),
+  );
+  useKeepRead(`drive.${provider}`, status);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
   // The account awaiting a "re-index everything?" confirmation. Its own state, not folded into
   // `confirmEmail`: the two dialogs say opposite things (one forgets an account, the other re-reads

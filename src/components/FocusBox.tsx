@@ -120,6 +120,7 @@ export function FocusBox({
   onResolved,
   onCalendar,
   onMail,
+  assistant = false,
   className = "",
   compact = false,
   replies,
@@ -132,6 +133,8 @@ export function FocusBox({
   onCalendar?: (ask: CalendarAsk) => void;
   /** Take a line that asks for a mail to the Mail tab. Absent where there is none (I-22). */
   onMail?: (text: string) => void;
+  /** The assistant is on, and the line in the empty box says what it can do. */
+  assistant?: boolean;
   className?: string;
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
@@ -160,9 +163,12 @@ export function FocusBox({
     }
   }
 
+  // How often something was sent off: each makes its mark on Go once more.
+  const [sends, setSends] = useState(0);
   async function submit() {
     const line = text.trim();
     if (!line || busy || answering) return;
+    setSends((n) => n + 1);
     set({ note: null, pending: null });
     sent = line;
     let mine: (() => Promise<void>) | null = null;
@@ -347,18 +353,16 @@ export function FocusBox({
           // Not `disabled`, which would take the keyboard out of the box between a question and the next.
           readOnly={busy}
           aria-label={say("Tell PM what changed, or ask")}
-          placeholder={
-            compact
-              ? say("Mark done, or ask…")
-              : say("Mark something done, set a reminder preference, or ask…")
-          }
+          placeholder={hint(assistant, compact)}
           data-help="focus-box-input"
         />
         <Button
           variant="secondary"
+          className="pm-go"
           onClick={() => void submit()}
           disabled={busy || answering || !text.trim()}
         >
+          {sends > 0 && <span key={sends} aria-hidden className="pm-go-mark" />}
           {busy ? "…" : say("Go")}
         </Button>
       </div>
@@ -587,6 +591,15 @@ export function FocusBox({
       {!texting && answers}
     </div>
   );
+}
+
+/** What the empty box says. The small window sends events and mail to PM's own, so it names neither. */
+function hint(assistant: boolean, compact: boolean): string {
+  if (assistant)
+    return compact
+      ? say("Ask, or add a task…")
+      : say("Ask, add a task, move a meeting, write a mail…");
+  return compact ? say("Mark done, or ask…") : say("Ask a question, or say what is done…");
 }
 
 /** Before a line goes to the web: yes or no, and whether to be asked again. */

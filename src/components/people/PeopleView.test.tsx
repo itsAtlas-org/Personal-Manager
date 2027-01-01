@@ -1189,7 +1189,7 @@ describe("Import…", () => {
     expect(button().getAttribute("aria-expanded")).toBe("false");
     await openMenu();
     expect(button().getAttribute("aria-expanded")).toBe("true");
-    expect(choices()).toEqual(["From a vCard file…"]);
+    expect(choices()).toEqual(["From a vCard file…", "From a Snapchat export…"]);
     // Nothing to ask Google about without a way to Settings.
     expect(ipc.driveStatus).not.toHaveBeenCalled();
   });
@@ -1212,6 +1212,7 @@ describe("Import…", () => {
     await openMenu();
     expect(choices()).toEqual([
       "From a vCard file…",
+      "From a Snapchat export…",
       "Link Google Contacts… Opens Settings",
       "Link Apple Contacts… Opens Settings",
       "Link Outlook Contacts… Opens Settings",
@@ -1280,6 +1281,7 @@ describe("Import…", () => {
     await openMenu();
     expect(choices()).toEqual([
       "From a vCard file…",
+      "From a Snapchat export…",
       "Google Contacts settings… Opens Settings",
       "Link Apple Contacts… Opens Settings",
       "Link Outlook Contacts… Opens Settings",

@@ -86,6 +86,13 @@ fn a_place_never_names_the_folder_somebody_builds_in() {
         ),
         "tokio-1.0/src/a.rs:3"
     );
+    let ours = "/home/me/.cargo/git/checkouts/thing-1/abc/src/a.rs";
+    assert_eq!(place(ours, 3), "a.rs:3");
+    assert_eq!(place("C:\\Users\\me\\thing\\b.rs", 3), "b.rs:3");
+    assert_eq!(
+        place("/rustc/0f1e2d/library/core/src/option.rs", 3),
+        "core/src/option.rs:3"
+    );
 }
 
 #[test]
@@ -239,6 +246,48 @@ fn a_report_leaves_out_what_errors_said_unless_it_is_asked_for() {
     // Out of the days asked for.
     let later = report::text(&conn, HERE, 1, PLAIN, NOW + 3 * DAY).unwrap();
     assert!(!later.contains("the_failed"), "{later}");
+}
+
+/// The report anyone can send (Atlas, 31-12-2026): whatever is recorded, it has no word of the person's, nothing
+/// they did, and no time of day. With anything ticked it is another report, and says so.
+#[test]
+fn the_report_to_send_has_nothing_private_in_it() {
+    use super::asked;
+    let (_dir, conn) = open();
+    let mut time = entry(Kind::Time, "calendar", NOW - 100);
+    time.ms = 60_000;
+    let cut = run(NOW - 3 * 3600);
+    let entries = [
+        entry(Kind::Failed, "list_mail", NOW - 3600),
+        entry(Kind::Did, "send_mail", NOW - 200),
+        time,
+    ];
+    put(&conn, &cut, &entries);
+    let closed = run(NOW - 60);
+    put(&conn, &closed, &[]);
+    store::ended(&conn, &closed.token, NOW - 10).unwrap();
+    asked::begin(&conn, HERE, "call Grace", "3.0.0", NOW - 50).unwrap();
+
+    let clock = regex::Regex::new(r"\d\d:\d\d").unwrap();
+    let text = |with| report::text(&conn, HERE, 7, with, NOW).unwrap();
+    let to_send = text(PLAIN);
+    assert!(to_send.contains("SAFE TO SEND") && to_send.contains("list_mail"));
+    assert!(to_send.contains("after 2 h 0 min: failed: 1x  list_mail"));
+    for private in ["Ada", "Grace", "/home", "send_mail", "calendar"] {
+        assert!(!to_send.contains(private), "{private} in {to_send}");
+    }
+    assert!(!clock.is_match(&to_send), "{to_send}");
+
+    let (actions, asked) = (true, true);
+    for with in [
+        FULL,
+        report::With { actions, ..PLAIN },
+        report::With { asked, ..PLAIN },
+    ] {
+        let own = text(with);
+        assert!(own.contains("FOR YOURSELF") && !own.contains("SAFE TO SEND"));
+        assert!(clock.is_match(&own));
+    }
 }
 
 #[test]

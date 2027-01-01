@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Meetings tab (#1271), there while the Meetings mod runs: record a meeting, see the words come, and
-// open the document it becomes. The recording is Rust's and goes on when this page is left; the sign for it
-// is in the title bar (RecordingSign), which also follows it for this page.
+// The Meetings tab (#1271), there while the Meetings mod runs. On the left a recording and the meetings there
+// are; on the right the notes of the one that was chosen, or the words as they come. The recording is Rust's
+// and goes on when this page is left; the sign for it is in the title bar (RecordingSign), which also follows
+// it for this page.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 
 import {
@@ -18,11 +19,22 @@ import {
   writeMeeting,
 } from "../../lib/ipc";
 import { clock, showMeeting, useMeeting } from "../../lib/recording";
-import { useReader } from "../../lib/reader";
+import {
+  readChoicesOpen,
+  readMeetingChoices,
+  untilClosed,
+  writeChoicesOpen,
+  writeMeetingChoices,
+  type MeetingChoices,
+} from "../../lib/meetingPrefs";
+import { DocumentPane } from "../../lib/reader";
+import { useRecordedMeetings } from "../../lib/recordedMeetings";
+import { useWide } from "../../lib/useWide";
 import type { Meeting, VoiceStatus } from "../../lib/types";
 import {
   Button,
   Callout,
+  Collapsible,
   ConfirmDialog,
   Explain,
   Field,
@@ -31,13 +43,17 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { cn } from "../ui/cn";
 import { MeetingLines } from "./MeetingLines";
+import { MeetingList } from "./MeetingList";
 import { PillSwitches } from "./PillSwitches";
 import { SpeakerSwitch } from "./SpeakerSwitch";
-import { say, sayWith } from "../../kit/lib/words";
+import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 /** Words that are this many seconds behind are worth saying. */
 const LATE = 30;
+/** From this width on, in rem, the list and the notes stand beside each other. */
+const BOTH = 42;
 
 const COMPANIES = {
   openrouter: "OpenRouter",
@@ -64,8 +80,35 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
       .finally(() => setBusy(false));
   };
 
+  const { list, error: unread, load } = useRecordedMeetings(meeting);
+  const [shown, setShown] = useState(untilClosed.shown);
+  const show = useCallback((document: number | null) => {
+    untilClosed.shown = document;
+    setShown(document);
+  }, []);
+  const close = useCallback(() => show(null), [show]);
+  const open = list?.find((m) => m.document.id === shown)?.document ?? null;
+
+  const stage = meeting?.stage ?? null;
+  const made = meeting?.document ?? null;
+  const before = useRef(stage);
+  useEffect(() => {
+    const was = before.current;
+    before.current = stage;
+    // A new recording: its words are what there is to see now.
+    if (stage === "recording" && was !== null && was !== stage) show(null);
+    if (stage !== null && stage !== "done") untilClosed.awaited = stage !== "none";
+    // The notes are there, perhaps since somebody was on another tab. Whoever reads others goes on with those.
+    if (stage !== "done" || !untilClosed.awaited || list === null) return;
+    untilClosed.awaited = false;
+    if (made !== null && !open) show(made);
+  }, [stage, made, open, list, show]);
+
+  const live = stage === "recording" || stage === "writing" ? meeting : null;
+  const beside = open !== null || live !== null;
+  const [page, both] = useWide<HTMLDivElement>(BOTH);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={page} className="flex min-h-0 flex-1 flex-col">
       <header className="pm-people-head flex items-center gap-1.5 border-b border-border px-6 py-3">
         <div className="flex items-center gap-1.5" data-help="nav-meetings">
           <h1 className="pm-h1 pm-people-title">{say("Meetings")}</h1>
@@ -88,26 +131,76 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
           </Explain>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        <div className="mx-auto flex max-w-2xl flex-col gap-5">
-          {error && (
-            <Callout tone="danger" size="sm" role="alert">
-              {error}
+      {/* In a narrow window one of the two is there at a time, but for a recording's words. */}
+      <div className={cn("flex min-h-0 flex-1", !both && "flex-col")}>
+        <div
+          className={cn(
+            "pm-people-pane min-h-0 flex-col overflow-y-auto border-border",
+            both
+              ? "flex w-[22rem] flex-none border-r"
+              : open
+                ? "hidden"
+                : live
+                  ? "flex flex-[1.5] border-b"
+                  : "flex flex-1",
+          )}
+        >
+          <div className="flex flex-col gap-5 border-b border-border p-4">
+            {error && (
+              <Callout tone="danger" size="sm" role="alert">
+                {error}
+              </Callout>
+            )}
+            {stage === "recording" && <Recording meeting={meeting!} busy={busy} run={run} />}
+            {meeting && meeting.stage in DOING && <Writing meeting={meeting} run={run} />}
+            {stage === "stuck" && <Stuck meeting={meeting!} busy={busy} run={run} />}
+            {stage === "done" && <Done meeting={meeting!} busy={busy} run={run} />}
+            {live && open && (
+              <Button variant="secondary" size="sm" className="self-start" onClick={close}>
+                {say("Back to this recording")}
+              </Button>
+            )}
+            {(stage === "none" || (stage === "done" && !meeting!.sound)) && (
+              <Begin
+                busy={busy}
+                run={run}
+                backgroundModel={backgroundModel}
+                onOpenVoice={onOpenVoice}
+                // Nothing else is on the page yet, and somebody new should see what there is to choose.
+                unfolded={list !== null && list.length === 0}
+              />
+            )}
+          </div>
+          {unread && (
+            <Callout size="sm" role="alert" className="m-4">
+              {unread}
             </Callout>
           )}
-          {meeting?.stage === "recording" && <Recording meeting={meeting} busy={busy} run={run} />}
-          {meeting && meeting.stage in DOING && <Writing meeting={meeting} run={run} />}
-          {meeting?.stage === "stuck" && <Stuck meeting={meeting} busy={busy} run={run} />}
-          {meeting?.stage === "done" && <Done meeting={meeting} busy={busy} run={run} />}
-          {(meeting?.stage === "none" || (meeting?.stage === "done" && !meeting.sound)) && (
-            <Begin
-              busy={busy}
-              run={run}
-              backgroundModel={backgroundModel}
-              onOpenVoice={onOpenVoice}
-            />
+          {list && list.length > 0 && (
+            <MeetingList meetings={list} shown={shown} onShow={show} onDeleted={load} />
           )}
         </div>
+        <section
+          aria-label={say("Notes")}
+          className={cn(
+            "pm-people-pane min-h-0 min-w-0 flex-1 flex-col",
+            both || beside ? "flex" : "hidden",
+          )}
+        >
+          {open ? (
+            <DocumentPane key={open.id} doc={open} onClose={close} />
+          ) : live ? (
+            <Words meeting={live} />
+          ) : (
+            <p className="p-6 text-sm text-ink3">
+              {stage !== null && stage in DOING
+                ? say("The notes of this meeting appear here once they are ready.")
+                : list && list.length > 0
+                  ? say("Choose a meeting to read its notes.")
+                  : say("Record a meeting, and its notes appear here.")}
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );
@@ -119,14 +212,22 @@ type Run = (what: () => Promise<Meeting>, show?: (meeting: Meeting) => void) => 
 /** What it answers may be older than what PM has told since: the words can be there by then. */
 const toldAnyway = () => {};
 
-function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run: Run } & Props) {
-  const [name, setName] = useState("");
-  const [summary, setSummary] = useState(false);
-  const [keep, setKeep] = useState(false);
-  const [speakers, setSpeakers] = useState(true);
-  const [computer, setComputer] = useState(true);
-  // PM can't tell, and with loudspeakers a wrong yes writes the others down twice.
-  const [headphones, setHeadphones] = useState(false);
+function Begin({
+  busy,
+  run,
+  backgroundModel,
+  onOpenVoice,
+  unfolded,
+}: { busy: boolean; run: Run; unfolded: boolean } & Props) {
+  const [name, setName] = useState(untilClosed.name);
+  const [choices, setChoices] = useState(readMeetingChoices);
+  const choose = (choice: Partial<MeetingChoices>) => {
+    const now = { ...choices, ...choice };
+    setChoices(now);
+    writeMeetingChoices(now);
+  };
+  const { computer, headphones, speakers, summary, keepSound } = choices;
+  const [fold, setFold] = useState(readChoicesOpen);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   useEffect(() => {
     let left = false;
@@ -144,6 +245,19 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
     };
   }, []);
 
+  /** What is on, for as long as the switches are folded away. */
+  const inWords = () => {
+    const on = [
+      computer ? say("both sides of a call") : say("your microphone"),
+      computer && headphones && say("with headphones"),
+      // In one room that takes the model.
+      speakers && (computer || voice?.speakers.whole === true) && say("who spoke"),
+      summary && backgroundModel !== null && say("a summary"),
+      keepSound && say("the sound is kept"),
+    ];
+    return sayCommas(on.filter((word) => word !== false));
+  };
+
   const company = voice && voice.by !== "here" ? COMPANIES[voice.by] : null;
   const missing = voice !== null && voice.by === "here" && !voice.ready;
   return (
@@ -154,13 +268,17 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
         e.preventDefault();
         const as = {
           name,
-          keepSound: keep,
+          keepSound,
           summary: summary && backgroundModel !== null,
           speakers,
           computer,
           headphones: computer && headphones,
         };
-        run(() => startMeeting(as));
+        run(async () => {
+          const meeting = await startMeeting(as);
+          untilClosed.name = "";
+          return meeting;
+        });
       }}
     >
       {missing && (
@@ -168,7 +286,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
           tone="info"
           size="md"
           body="ink"
-          className="flex items-center justify-between gap-3"
+          className="flex flex-wrap items-center justify-between gap-3"
         >
           <span>{say("PM needs a speech model to write a meeting down.")}</span>
           <Button type="button" variant="secondary" size="sm" onClick={onOpenVoice}>
@@ -183,11 +301,36 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
             value={name}
             maxLength={120}
             placeholder={say("The date and time, if you leave this empty")}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              untilClosed.name = e.target.value;
+              setName(e.target.value);
+            }}
           />
         )}
       </Field>
-      <div>
+      <Callout size="md" live={false}>
+        {say("Tell everyone first that you are recording. In many places they have to agree.")}
+      </Callout>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="primary" disabled={busy || missing}>
+          {busy ? say("Opening the microphone…") : say("Record")}
+        </Button>
+        {voice && !missing && (
+          <span className="min-w-0 flex-1 basis-32 text-xs text-ink3">
+            {company
+              ? say("The sound goes to {company}, which writes it down.", { company })
+              : say("It is written down on this computer.")}
+          </span>
+        )}
+      </div>
+      <Collapsible
+        title={say("What to record and write")}
+        open={fold ?? unfolded}
+        onOpenChange={(open) => {
+          setFold(open);
+          writeChoicesOpen(open);
+        }}
+      >
         <SettingRow
           label={say("Record what this computer plays too")}
           description={
@@ -198,7 +341,9 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
                 )
           }
         >
-          {(a11y) => <Toggle {...a11y} checked={computer} onChange={setComputer} />}
+          {(a11y) => (
+            <Toggle {...a11y} checked={computer} onChange={(on) => choose({ computer: on })} />
+          )}
         </SettingRow>
         {computer && (
           <SettingRow
@@ -207,12 +352,18 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
               "Your microphone then stays at full volume. Without headphones it hears the others too, so PM turns it down while they speak.",
             )}
           >
-            {(a11y) => <Toggle {...a11y} checked={headphones} onChange={setHeadphones} />}
+            {(a11y) => (
+              <Toggle
+                {...a11y}
+                checked={headphones}
+                onChange={(on) => choose({ headphones: on })}
+              />
+            )}
           </SettingRow>
         )}
         <SpeakerSwitch
           on={speakers}
-          onChange={setSpeakers}
+          onChange={(on) => choose({ speakers: on })}
           computer={computer}
           voice={voice}
           onVoice={setVoice}
@@ -230,7 +381,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
               {...a11y}
               checked={summary && backgroundModel !== null}
               disabled={backgroundModel === null}
-              onChange={setSummary}
+              onChange={(on) => choose({ summary: on })}
             />
           )}
         </SettingRow>
@@ -238,25 +389,13 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
           label={say("Keep the sound")}
           description={say("Otherwise PM deletes it once the document is there.")}
         >
-          {(a11y) => <Toggle {...a11y} checked={keep} onChange={setKeep} />}
+          {(a11y) => (
+            <Toggle {...a11y} checked={keepSound} onChange={(on) => choose({ keepSound: on })} />
+          )}
         </SettingRow>
         <PillSwitches />
-      </div>
-      <Callout tone="warning" size="md" body="ink">
-        {say("Tell everyone first that you are recording. In many places they have to agree.")}
-      </Callout>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant="primary" disabled={busy || missing}>
-          {busy ? say("Opening the microphone…") : say("Record")}
-        </Button>
-        {voice && !missing && (
-          <span className="text-xs text-ink3">
-            {company
-              ? say("The sound goes to {company}, which writes it down.", { company })
-              : say("It is written down on this computer.")}
-          </span>
-        )}
-      </div>
+      </Collapsible>
+      {!(fold ?? unfolded) && <p className="-mt-3 pl-5 text-xs text-ink3">{inWords()}</p>}
     </form>
   );
 }
@@ -269,10 +408,11 @@ function Recording({ meeting, busy, run }: { meeting: Meeting; busy: boolean; ru
       data-help="meetings-record"
     >
       <h2 className="font-head text-lg text-ink [overflow-wrap:anywhere]">{meeting.title}</h2>
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="font-num text-3xl text-ink">{clock(meeting.seconds)}</span>
         <Meter level={meeting.level} />
-        <span className="flex-1" />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" disabled={busy} onClick={() => run(stopMeeting)}>
           {say("Stop")}
         </Button>
@@ -284,7 +424,6 @@ function Recording({ meeting, busy, run }: { meeting: Meeting; busy: boolean; ru
           {meeting.why}
         </Callout>
       )}
-      <Words meeting={meeting} empty={say("The words appear here as they are said.")} />
       {!meeting.why && meeting.behind > LATE && (
         <p className="text-xs text-ink3">
           {sayWith(
@@ -380,7 +519,6 @@ function Writing({ meeting, run }: { meeting: Meeting; run: Run }) {
           {meeting.why}
         </Callout>
       )}
-      {stage === "writing" && <Words meeting={meeting} />}
     </section>
   );
 }
@@ -411,8 +549,6 @@ function Stuck({ meeting, busy, run }: { meeting: Meeting; busy: boolean; run: R
 }
 
 function Done({ meeting, busy, run }: { meeting: Meeting; busy: boolean; run: Run }) {
-  const { openReaderById } = useReader();
-  const { document } = meeting;
   const saveSound = async () => {
     const path = await saveFileDialog({
       title: say("Save the sound of this meeting"),
@@ -421,22 +557,15 @@ function Done({ meeting, busy, run }: { meeting: Meeting; busy: boolean; run: Ru
     });
     if (path) run(() => saveMeetingSound(path));
   };
+  // Its notes are in the list.
+  if (!meeting.why && !meeting.sound) return null;
   return (
     <section
-      className="flex flex-col gap-3 border-b border-border pb-5"
+      className="flex flex-col gap-3"
       aria-label={say("The last meeting")}
       data-help="meetings-after"
     >
-      {document !== null && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="min-w-0 flex-1 text-sm text-ink [overflow-wrap:anywhere]">
-            {say("“{title}” is a document now.", { title: meeting.title })}
-          </p>
-          <Button variant="secondary" onClick={() => openReaderById(document)}>
-            {say("Open it")}
-          </Button>
-        </div>
-      )}
+      <h2 className="font-head text-lg text-ink [overflow-wrap:anywhere]">{meeting.title}</h2>
       {meeting.why && (
         <Callout tone="warning" size="sm" body="ink" role="status">
           {meeting.why}
@@ -444,7 +573,7 @@ function Done({ meeting, busy, run }: { meeting: Meeting; busy: boolean; run: Ru
       )}
       {meeting.sound && (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm text-ink2">
+          <p className="text-sm text-ink2">
             {sayWith(
               "You kept its sound, <span>{seconds}</span>. Save it as a file, which isn’t encrypted, or delete it.",
               {
@@ -496,13 +625,33 @@ function Delete({ run }: { run: Run }) {
   );
 }
 
-function Words({ meeting, empty }: { meeting: Meeting; empty?: ReactNode }) {
-  if (meeting.words.length === 0 && meeting.saying.length === 0) {
-    return empty ? <p className="text-sm text-ink3">{empty}</p> : null;
-  }
+/** The words as they come. The newest stays in view, but not while somebody reads further up. */
+function Words({ meeting }: { meeting: Meeting }) {
+  const { words, saying, stage } = meeting;
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useLayoutEffect(() => {
+    if (box.current && atEnd.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [words, saying]);
+  const none = words.length === 0 && saying.length === 0;
   return (
-    <div className="flex select-text flex-col gap-2 text-sm text-ink [overflow-wrap:anywhere]">
-      <MeetingLines meeting={meeting} />
+    <div
+      ref={box}
+      // A scroller the keyboard can reach.
+      tabIndex={0}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      }}
+      className="flex min-h-0 flex-1 select-text flex-col gap-2 overflow-y-auto p-6 text-sm text-ink [overflow-wrap:anywhere]"
+    >
+      {!none ? (
+        <MeetingLines meeting={meeting} />
+      ) : (
+        stage === "recording" && (
+          <p className="text-ink3">{say("The words appear here as they are said.")}</p>
+        )
+      )}
     </div>
   );
 }

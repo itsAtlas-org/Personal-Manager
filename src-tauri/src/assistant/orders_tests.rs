@@ -411,3 +411,29 @@ fn an_order_in_german_hindi_or_chinese_gets_its_day() {
         assert!(!plainly_adds(typed), "{typed}");
     }
 }
+
+/// The model that reads a change may be another than the one that answered, so a health answer stays out of it.
+#[test]
+fn a_line_after_a_health_answer_goes_without_its_figures() {
+    let (_dir, conn) = store();
+    let answered = |health: bool| Exchange {
+        id: 1,
+        asked_at: "2026-12-29T11:59:00.000Z".into(),
+        question: "how did I sleep?".into(),
+        answer: "7 h 3 min a night.".into(),
+        model: None,
+        local: true,
+        open: true,
+        about_pm: None,
+        web: None,
+        health,
+    };
+    let text = |health| {
+        let before = Before::answered(&answered(health));
+        let asked = asked(&conn, "add that as a task", Some(before));
+        asked.before.expect("the line leans on it").text
+    };
+    assert!(text(false).contains("7 h 3 min"));
+    assert!(text(true).contains("how did I sleep?"));
+    assert!(!text(true).contains("7 h 3 min"));
+}

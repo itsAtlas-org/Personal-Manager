@@ -19,7 +19,8 @@
 //! `commands/assistant_report.rs`, `assistant_focus.rs`, `assistant_lookup.rs`, `assistant_about_pm.rs` and `mail_writing.rs` do.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
-//! its tab, and its reading of the address book, on with it until it is turned off.
+//! its tab, and its reading of the address book, on with it until it is turned off. Health figures have a yes
+//! of their own, off until it is given ([`health_yes`]).
 //! Turning the assistant on is where the screen says that contacts are read and may go to a cloud model
 //! (Atlas, 29-12-2026), so a later step that calls a model must ask [`Switches::read`] first.
 
@@ -38,6 +39,8 @@ pub mod focus;
 pub mod for_app;
 pub mod for_chat;
 pub mod gather;
+mod health_found;
+pub mod health_yes;
 pub mod letters;
 pub mod lookup;
 mod mail_found;

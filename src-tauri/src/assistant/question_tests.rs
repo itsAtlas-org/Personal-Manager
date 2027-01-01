@@ -290,3 +290,44 @@ fn a_question_in_german_hindi_or_chinese_is_read_as_well() {
         );
     }
 }
+
+/// Only what is plainly of the person's own body: a yes for health narrows who may answer, so a question about
+/// anything else mustn't be taken for one.
+#[test]
+fn a_question_about_ones_own_health_is_told_from_the_others() {
+    let day = NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+    let own = |line: &str| Question::read(line, day).own.contains(&Kind::Health);
+    for line in [
+        "how did I sleep last week?",
+        "How many steps did I take yesterday?",
+        "what's my resting heart rate?",
+        "did I work out this week?",
+        "How far did I run last month?",
+        "how has my weight changed this month?",
+        "Wie habe ich letzte Nacht geschlafen?",
+        "Wie viele Schritte bin ich gestern gegangen?",
+        "मैं कल कितना सोया?",
+        "我昨天走了多少步？",
+        "我昨晚睡得怎么样？",
+    ] {
+        assert!(own(line), "{line}");
+    }
+    for line in [
+        "what are my next steps on Harbour?",
+        "did I run the report?",
+        "I ran into Ana at the fair",
+        "how much sleep do babies need?",
+        "what is the weight of the parcel?",
+        "have I worked out the budget?",
+        "what's on today?",
+        "Was sind meine nächsten Schritte?",
+    ] {
+        assert!(!own(line), "{line}");
+    }
+    // It names a day, and is about nothing on it.
+    let night = Question::read("how did I sleep on Monday?", day);
+    assert_eq!(night.about, [Kind::Health]);
+    // The word still finds a document.
+    let parcel = Question::read("what is the weight of the parcel?", day);
+    assert!(parcel.words.contains(&"weight".to_owned()));
+}

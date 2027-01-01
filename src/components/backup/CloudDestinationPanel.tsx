@@ -13,7 +13,7 @@
 import type { ReactNode } from "react";
 
 import type { BackupEntry, BackupPhase } from "../../lib/types";
-import { archiveStampIso } from "../../lib/backup";
+import { readArchiveName } from "../../lib/backup";
 import { formatBytes, formatDateTime } from "../../lib/format";
 import { Button, Input } from "../ui";
 import { BackupRunProgress } from "./BackupRunProgress";
@@ -161,12 +161,12 @@ export function CloudDestinationPanel({
           <ul className="mt-1 flex flex-col gap-1">
             {backups.map((b) => {
               // WHEN leads, because that is the only thing distinguishing one archive from
-              // another. The backend name is `pm-backup-<vault-id>-<stamp>.pmbackup` — 68
-              // characters with the timestamp LAST, so a truncating span removed precisely the
+              // another. The backend name is `pm-backup-<vault-id>-<stamp>-v<version>.pmbackup`, some 75
+              // characters with the timestamp near the end, so a truncating span removed precisely the
               // date the row exists to convey. The name is load-bearing (retention sort key and
               // the restore argument) and is not renamed; it is read instead, and demoted to the
               // second line where it may truncate harmlessly.
-              const iso = archiveStampIso(b.name);
+              const read = readArchiveName(b.name);
               return (
                 <li
                   key={b.name}
@@ -175,12 +175,15 @@ export function CloudDestinationPanel({
                   <span className="min-w-0 flex-1">
                     {/* A foreign .pmbackup can sit in the same folder (the listing filters on
                         extension alone), so an unparsed name still renders — never drop a row. */}
-                    {iso ? (
+                    {read ? (
                       <>
                         {/* Local wall clock from a UTC stamp: near midnight this can show a
                             different date from the one embedded in the name still visible on
                             hover. Harmless — the transform is monotonic, so newest-first holds. */}
-                        <span className="block text-ink2">{formatDateTime(iso)}</span>
+                        <span className="block text-ink2">
+                          {formatDateTime(read.madeAt)}
+                          {read.version && <span className="text-ink4"> · PM {read.version}</span>}
+                        </span>
                         <span className="block truncate text-ink4" title={b.name}>
                           {formatBytes(b.size)} · {b.name}
                         </span>

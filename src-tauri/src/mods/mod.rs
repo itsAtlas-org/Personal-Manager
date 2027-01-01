@@ -834,19 +834,42 @@ pub async fn mod_hand_documents(
 /// and it is checked again here. `false` when they closed the window.
 #[tauri::command]
 pub async fn mod_save_picture(webview: Webview, name: String, png: String) -> Result<bool> {
-    use tauri_plugin_dialog::DialogExt;
     main_only(&webview)?;
     let (Some(name), Some(png)) = (api::picture_name(&name), api::picture(&png)) else {
         return Err(Error::Other("That is no picture PM can save.".into()));
     };
+    let title = crate::app_language::say("Save the picture");
+    save_where_they_say(&webview, title, name, ("PNG", "png"), png).await
+}
+
+/// The same for a file of a mod's own data (`ui.saveFile`), which is JSON and nothing else.
+#[tauri::command]
+pub async fn mod_save_file(webview: Webview, name: String, json: String) -> Result<bool> {
+    main_only(&webview)?;
+    let (Some(name), Some(json)) = (api::data_name(&name), api::data(json)) else {
+        return Err(Error::Other("That is no file PM can save.".into()));
+    };
+    let title = crate::app_language::say("Save the file");
+    save_where_they_say(&webview, title, name, ("JSON", "json"), json.into_bytes()).await
+}
+
+/// The system's own window for saving, and then the file where the person said.
+async fn save_where_they_say(
+    webview: &Webview,
+    title: String,
+    name: String,
+    (kind, ending): (&'static str, &'static str),
+    bytes: Vec<u8>,
+) -> Result<bool> {
+    use tauri_plugin_dialog::DialogExt;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let picked = app
             .dialog()
             .file()
-            .set_title(crate::app_language::say("Save the picture"))
+            .set_title(title)
             .set_file_name(name)
-            .add_filter("PNG", &["png"])
+            .add_filter(kind, &[ending])
             .blocking_save_file();
         let Some(picked) = picked else {
             return Ok(false);
@@ -854,7 +877,7 @@ pub async fn mod_save_picture(webview: Webview, name: String, png: String) -> Re
         picked
             .into_path()
             .ok()
-            .and_then(|to| crate::vault::write_atomic(&to, &png).ok())
+            .and_then(|to| crate::vault::write_atomic(&to, &bytes).ok())
             .ok_or_else(|| {
                 Error::Other("PM couldn't write the file there. Check that there is room, or pick another folder.".into())
             })?;

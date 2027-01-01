@@ -42,9 +42,13 @@ pub enum Area {
     Learned,
     /// Mail of the accounts the person lets the assistant read, and of no other (#1499).
     Mail,
+    /// Health figures. Not in [`Area::ALL`]: they are for the assistant's own answers in Focus, on a yes of their
+    /// own (`super::health_yes`), so no chat can be given them, whatever is stored for it.
+    Health,
 }
 
 impl Area {
+    /// What a chat can be given.
     pub const ALL: [Area; 7] = [
         Area::Calendar,
         Area::Work,
@@ -66,7 +70,8 @@ impl Area {
             Kind::Pinboard | Kind::Mods => Area::Notes,
             Kind::Preferences => Area::Learned,
             Kind::Mail => Area::Mail,
-            Kind::Notes | Kind::Plan | Kind::Work | Kind::Watched => return None,
+            Kind::Health => Area::Health,
+            Kind::Notes | Kind::Plan | Kind::PutAway | Kind::Work | Kind::Watched => return None,
             Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => return None,
         })
     }
@@ -81,6 +86,7 @@ impl Area {
             Area::Notes => "notes and mods",
             Area::Learned => "what PM learned about the user",
             Area::Mail => "mail",
+            Area::Health => "health figures",
         }
     }
 }

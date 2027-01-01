@@ -7,7 +7,7 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { Button, Callout, Dialog, Input, Select } from "../../../../src/kit";
 import { formatDateOnly, formatNumber } from "../../../../src/kit/lib/format";
-import { currencies, currencyText, moneyText } from "../money/amount";
+import { currencies, currencyText, moneyText } from "../../../../src/kit/lib/money";
 import {
   ABOVE_MOST,
   ACCOUNT_MOST,

@@ -25,6 +25,7 @@
 
 import { useAlone } from "./settings/chosenSection";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   installOptionalOcr,
   listOldVaults,
@@ -98,7 +99,8 @@ function confirmCopy(c: StorageComponent): { title: string; body: string; danger
 }
 
 export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => void }) {
-  const [report, setReport] = useState<StorageReport | null>(null);
+  const [report, setReport] = useState<StorageReport | null>(useLastRead("storage", null));
+  useKeepRead("storage", report);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<StorageComponent | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -112,7 +114,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
   const [oldOpen, setOldOpen] = useRememberedFold("settings.storage.oldVaults", true);
   // Measured on its own: a large one takes longer to go through than the rest of this tab.
   // null until read, so "none" is never said before PM knows; `false` when it couldn't be read.
-  const [oldVaults, setOldVaults] = useState<SizedVault[] | null | false>(null);
+  const [oldVaults, setOldVaults] = useState<SizedVault[] | null | false>(
+    useLastRead("storage.old-vaults", null),
+  );
+  useKeepRead("storage.old-vaults", oldVaults);
   const [mapDataOpen, setMapDataOpen] = useState(false);
   // Once its window has been opened here the row stays while this page does, whatever was turned off in
   // it: the button that opened the window has to be there for focus to come back to.
@@ -304,7 +309,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
           </div>
 
           {/* A pointer, not a mirror of the switch: Local AI's switch and its models live in the
-              Local AI tab, and unknown (the switch hasn't answered) says nothing. */}
+              AI & Models, and unknown (the switch hasn't answered) says nothing. */}
           {localAi !== null && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink3">
               <span>
@@ -314,12 +319,8 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                     )
                   : say("Local AI is off, so PM isn't using a model on this computer.")}
               </span>
-              <button
-                type="button"
-                onClick={() => onNavigate(localAiShown(localAi) ? "localai" : "ai")}
-                className={pill}
-              >
-                {localAiShown(localAi) ? say("Local AI →") : say("AI & Models →")}
+              <button type="button" onClick={() => onNavigate("ai")} className={pill}>
+                {say("AI & Models →")}
               </button>
             </div>
           )}

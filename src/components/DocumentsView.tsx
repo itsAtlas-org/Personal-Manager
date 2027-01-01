@@ -72,7 +72,7 @@ import {
   defaultColumns,
   isSourceFactColumn,
   readColumns,
-  toggleColumn,
+  withColumns,
   writeColumns,
   type DocColumnKey,
 } from "../lib/documentColumns";
@@ -146,6 +146,7 @@ import { useReader } from "../lib/reader";
 import { useModRows } from "../lib/modRows";
 import { useRegionLocale } from "../kit/lib/region";
 import { importanceWord } from "../lib/importance";
+import { keepUnmarked, useTickRun } from "../kit/lib/useTickRun";
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 import { projectName } from "../lib/projectName";
 
@@ -268,6 +269,9 @@ export function DocumentsView({
   const [columnChoice, setColumnChoice] = useState<DocColumnKey[] | null>(readColumns);
   const columns = useMemo(() => columnChoice ?? defaultColumns(depth), [columnChoice, depth]);
   const shows = (key: DocColumnKey) => columns.includes(key);
+  const columnRun = useTickRun(DOC_COLUMN_KEYS, (keys, on) =>
+    setColumns(withColumns(columns, keys, on)),
+  );
   const setColumns = (next: DocColumnKey[] | null) => {
     setColumnChoice(next);
     writeColumns(next);
@@ -1566,12 +1570,13 @@ export function DocumentsView({
                         {DOC_COLUMN_KEYS.map((key) => (
                           <label
                             key={key}
+                            onMouseDown={keepUnmarked}
                             className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-1 py-1 text-sm text-ink2 hover:bg-surface"
                           >
                             <input
                               type="checkbox"
                               checked={shows(key)}
-                              onChange={() => setColumns(toggleColumn(columns, key))}
+                              onChange={(e) => columnRun.tick(e, key, e.target.checked)}
                             />
                             {DOC_COLUMN_LABELS[key]}
                           </label>

@@ -218,7 +218,7 @@ export function UnsignedConsentDialog({
           </p>
         )}
         {stark.reinstall && (
-          <Callout tone="warning" size="md" live={false}>
+          <Callout size="md" live={false}>
             {say(
               "You already installed an unchecked mod with this id. This replaces it as a fresh install: what you allowed and any keys it saved are reset unless you allow them again. What it stored itself is kept.",
             )}

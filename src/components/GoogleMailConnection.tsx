@@ -6,6 +6,7 @@
 // "Turn on everything", which asks for filing, sending and rules together.
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import { linkGoogleMail, mailOverview, onMailChanged, unlinkGoogleMail } from "../lib/ipc";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { gmailApiOff, mailboxState } from "../lib/mail";
@@ -61,7 +62,8 @@ export function GoogleMailConnection({
   grantOutcome: GoogleGrantOutcome | null;
   onGrantOutcome: (outcome: GoogleGrantOutcome | null) => void;
 }) {
-  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(useLastRead("mail.gmail", null));
+  useKeepRead("mail.gmail", accounts);
   const [readError, setReadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const { busy, error, run: runBusy } = useBusyRun();
@@ -214,7 +216,7 @@ export function GoogleMailConnection({
             <>
               <p>
                 {say(
-                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It never deletes anything, and sends only what you write in the Mail tab and press Send on, once you turned sending on there.",
+                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It never deletes mail for good, and sends only what you write in the Mail tab and press Send on, once you turned sending on there.",
                 )}
               </p>
               <p>

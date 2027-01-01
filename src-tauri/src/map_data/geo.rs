@@ -42,7 +42,7 @@ use super::address::{
     area_key, first_half, is_letters, key, letters, list_of, list_with_towns, nation, regions_of,
     state, Wanted,
 };
-use super::lists;
+use super::{lists, source};
 
 /// How exactly a place is known, in the contract's words (`src/kit/mapData.ts`).
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -219,6 +219,13 @@ impl Lists {
         }
     }
 
+    /// Whether there may be a list of that country to get. Once the world's is here, one it has nothing of has
+    /// none.
+    fn is_to_get(&self, country: &str) -> bool {
+        source::WHOLE_ELSEWHERE.contains(&country)
+            || !lists::path_of(&self.data_dir, lists::WORLD).exists()
+    }
+
     fn list(&mut self, name: &'static str) -> Option<&Connection> {
         let path = lists::path_of(&self.data_dir, name);
         self.open
@@ -245,7 +252,7 @@ impl Lists {
             None => wanted
                 .list()
                 .or_else(|| list_with_towns(wanted.country).filter(|_| found.unread))
-                .filter(|country| self.list(country).is_none()),
+                .filter(|country| self.list(country).is_none() && self.is_to_get(country)),
         };
         Found {
             position: found.position,

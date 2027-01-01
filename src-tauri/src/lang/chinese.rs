@@ -159,6 +159,16 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("flagged", "标记的|已标记"),
     ("urgent", "紧急|最急|着急"),
     ("attention", "注意"),
+    // Health.
+    ("sleep", "睡眠"),
+    ("slept", "睡了|睡得"),
+    ("how many steps", "多少步|几步"),
+    ("step count", "步数"),
+    ("workouts", "锻炼|健身"),
+    ("heart rate", "心率"),
+    ("weight", "体重"),
+    ("calories", "卡路里"),
+    ("my health", "我的健康"),
     // The calendar.
     ("calendar", "日历"),
     ("schedule", "日程|日程表|行程|时间表"),

@@ -80,7 +80,7 @@ afterEach(async () => {
 });
 
 const askFocus = async (text: string) => {
-  const box = await screen.findByPlaceholderText(/^Mark something done/);
+  const box = await screen.findByPlaceholderText(/^Ask/);
   fireEvent.change(box, { target: { value: text } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Go" })));
 };
@@ -139,7 +139,7 @@ describe("a question from the Focus box", () => {
 
 describe("a question from the briefing window's Focus box", () => {
   it("is asked in a chat of its own, in the main window", async () => {
-    await screen.findByPlaceholderText(/^Mark something done/);
+    await screen.findByPlaceholderText(/^Ask/);
     await act(async () => m.navigate({ view: "chat", question: "What is due?" }));
     await vi.waitFor(() => expect(m.asked).toHaveLength(1));
     expect(m.asked[0]).toMatchObject({ convId: 7, text: "What is due?" });
@@ -147,7 +147,7 @@ describe("a question from the briefing window's Focus box", () => {
   });
 
   it("waits for a dialog that is open, and is not lost", async () => {
-    await screen.findByPlaceholderText(/^Mark something done/);
+    await screen.findByPlaceholderText(/^Ask/);
     await act(async () => fireEvent.keyDown(window, { key: "k", ctrlKey: true }));
     const palette = await screen.findByRole("dialog");
     await act(async () => m.navigate({ view: "chat", question: "What is due?" }));

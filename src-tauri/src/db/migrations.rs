@@ -2784,7 +2784,41 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_record_asked_steps ON record_asked_steps(asked);
     "#,
-    // v98: the copies of cloud files kept on this computer (`file_copies`, I-53): which file on disk is a
+    // v98: health (`health/store.rs`, I-51): where figures came from, one figure a day and source, and
+    // sleeps and workouts. Three new tables and two indexes, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE health_sources (
+        id       TEXT PRIMARY KEY,              -- 'google:<address>', 'health_connect', 'strava', ...
+        kind     TEXT NOT NULL,                 -- store::SourceKind
+        read_at  INTEGER                        -- unix seconds, when PM last took something from it
+    ) WITHOUT ROWID;
+    CREATE TABLE health_days (
+        source   TEXT NOT NULL REFERENCES health_sources(id) ON DELETE CASCADE,
+        figure   TEXT NOT NULL,                 -- health::Figure, which also says the unit
+        day      TEXT NOT NULL,                 -- YYYY-MM-DD, the person's own date
+        value    REAL NOT NULL,
+        PRIMARY KEY (source, figure, day)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_health_days_day ON health_days(day);
+    CREATE TABLE health_records (
+        id       INTEGER PRIMARY KEY,
+        source   TEXT NOT NULL REFERENCES health_sources(id) ON DELETE CASCADE,
+        ref      TEXT NOT NULL,                 -- the source's own id for it
+        kind     TEXT NOT NULL,                 -- health::Kind
+        day      TEXT NOT NULL,                 -- the person's own date it counts for
+        starts   INTEGER NOT NULL,              -- unix seconds
+        ends     INTEGER NOT NULL,
+        offset   INTEGER NOT NULL,              -- minutes ahead of UTC
+        app      TEXT,                          -- which app wrote it, where a source collects from several
+        changed  INTEGER,                       -- unix seconds, by the source's clock
+        what     TEXT NOT NULL,                 -- JSON: health::What
+        UNIQUE (source, ref)
+    );
+    CREATE INDEX idx_health_records_day ON health_records(kind, day);
+    "#,
+    // v99: the copies of cloud files kept on this computer (`file_copies`, I-53): which file on disk is a
     // document's copy, the key it opens with, and what became of one PM couldn't keep. One new table and an
     // index, no backfill.
     //
@@ -2918,6 +2952,9 @@ mod tests {
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
              DROP TABLE file_copies;
+             DROP TABLE health_records;
+             DROP TABLE health_days;
+             DROP TABLE health_sources;
              DROP TABLE record_asked_steps;
              DROP TABLE record_asked;
              DROP TABLE record_events;
@@ -3259,7 +3296,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 98,
+            version, 99,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3313,7 +3350,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, the copies of cloud files v98)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6820,6 +6857,20 @@ mod tests {
         assert_eq!(sql.matches("ALTER TABLE MAIL_RULES ADD COLUMN").count(), 2);
         assert_eq!(sql.matches(';').count(), 2);
         assert!(sql.contains("AT_PROVIDER INTEGER NOT NULL DEFAULT 0"));
+    }
+
+    #[test]
+    fn the_health_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE health_sources"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 2);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
     }
 
     #[test]

@@ -30,14 +30,17 @@ const LOADING: Viewed = {
   copy: null,
   failed: false,
 };
+const ONLY_TEXT: Viewed = { ...LOADING, state: "none" };
 
 const FAILED = say("PM couldn't show this file with its formatting, so this is its text.");
 
-/** `written` counts PM's own writes to the document: a new number asks again. */
-export function useDocumentView(docId: number, written: number): Viewed {
+/** `written` counts PM's own writes to the document: a new number asks again. Without a `file` behind it there
+ *  is only its text, and nothing is asked or let go of: PM holds one file, and another reader may show it. */
+export function useDocumentView(docId: number, written: number, file = true): Viewed {
   const key = `${docId}:${written}`;
   const [got, setGot] = useState<{ key: string; viewed: Viewed }>({ key: "", viewed: LOADING });
   useEffect(() => {
+    if (!file) return;
     let gone = false;
     const answer = (viewed: Partial<Viewed>) => {
       if (!gone) setGot({ key, viewed: { ...LOADING, state: "none", ...viewed } });
@@ -52,7 +55,10 @@ export function useDocumentView(docId: number, written: number): Viewed {
     return () => {
       gone = true;
     };
-  }, [docId, key]);
-  useEffect(() => () => void closeDocumentView().catch(() => {}), []);
+  }, [docId, key, file]);
+  useEffect(() => {
+    if (file) return () => void closeDocumentView().catch(() => {});
+  }, [file]);
+  if (!file) return ONLY_TEXT;
   return got.key === key ? got.viewed : LOADING;
 }

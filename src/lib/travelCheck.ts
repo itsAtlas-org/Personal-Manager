@@ -711,8 +711,9 @@ export const LOCATION_FAULT_TEXT: Record<LocationFault, string> = {
   not_installed: say("Location needs the installed PM, not the AppImage or a development build"),
   timeout: say("Your system’s location service didn’t answer"),
   no_fix: say(
-    "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+    "Your system couldn’t tell where this computer is. It may not know the Wi-Fi networks around you",
   ),
+  too_coarse: say("Your system only found the rough area, too wide to tell a time zone by"),
 };
 
 /** Whether "Check again" is offered for a location status: after a failed read, unless a second

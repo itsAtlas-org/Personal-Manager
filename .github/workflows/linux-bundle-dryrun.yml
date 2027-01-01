@@ -167,6 +167,10 @@ jobs:
           label=$(rpm -qp --queryformat '%{VERSION}' "$rpm_file")
           echo "rpm Version tag: $label"
           test "$label" = "${version/-/+}"
+          # Both packages bring the question the app lock asks through polkit.
+          policy=usr/share/polkit-1/actions/org.itsatlas.pm.policy
+          rpm -qpl "$rpm_file" | grep -x "/$policy"
+          dpkg-deb --fsys-tarfile "$(find "$base"/deb -name '*.deb' -print -quit)" | tar -t | grep -x -E "(\./)?$policy"
           # --no-sign really skipped the rpm's updater signature (nothing stages one).
           test -z "$(find "$base"/rpm -name '*.rpm.sig' -print -quit)"
           echo "Linux bundle dry-run passed."
