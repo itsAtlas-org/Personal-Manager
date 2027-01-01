@@ -6422,6 +6422,31 @@ export interface PeopleImportOptions {
   label?: string | null;
 }
 
+/** What PM knows of a friend in a Snapchat export (`people::from_snapchat::Known`). */
+export type SnapchatKnown =
+  { is: "already" } | { is: "same_name"; who: { id: number; name: string } } | { is: "new" };
+
+/** What a Snapchat export holds (`commands::snapchat::SnapchatPreview`). A row is named by its place. */
+export interface SnapchatPreview {
+  preview_id: string;
+  friends: { name: string; username: string; known: SnapchatKnown }[];
+  /** Deleted and blocked people and open requests, who are left out. */
+  others: number;
+  /** `fresh` are the messages that aren't in PM yet. `first` and `last` are days, `YYYY-MM-DD`. */
+  chats: { name: string; messages: number; fresh: number; first: string; last: string }[];
+  /** Entries with a place, which the Travel mod reads for itself. */
+  places: number;
+}
+
+/** A ticked friend: which one, and the contact they are, or null for a new person. */
+export interface SnapchatPick {
+  n: number;
+  onto: number | null;
+}
+
+/** What became of one chat (`commands::snapchat::ChatDone`). */
+export type SnapchatChatDone = "added" | "continued" | "nothing_new";
+
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {
   name: string;
