@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.442.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: the open mail no longer disappears for a moment when you go to the next one.",
+    ],
+  },
+  {
     version: "3.441.0-alpha",
     date: "2027-01-01",
     highlights: [

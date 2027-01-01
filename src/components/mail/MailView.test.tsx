@@ -455,6 +455,52 @@ describe("reading", () => {
     const pane = within(screen.getByRole("region", { name: "Message" }));
     expect(pane.getByRole("heading", { name: "Subject 2" })).toBeTruthy();
   });
+
+  it("keeps the open mail until the next one is there, and does nothing more to it", async () => {
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    const region = screen.getByRole("region", { name: "Message" });
+    const pane = within(region);
+    vi.useFakeTimers();
+    try {
+      let come: (m: OpenedMail) => void = () => {};
+      const ask = (subject: RegExp) => {
+        ipc.openMail.mockReturnValueOnce(new Promise((r) => (come = r)));
+        return act(async () => fireEvent.click(list().getByRole("button", { name: subject })));
+      };
+      await ask(/Subject 2/);
+      expect(pane.getByRole("heading", { name: "Subject 1" })).toBeTruthy();
+      expect(region.getAttribute("aria-busy")).toBe("true");
+      ipc.markMailOpened.mockClear();
+      await press("Mark unread");
+      expect(ipc.markMailOpened).not.toHaveBeenCalled();
+
+      await act(async () => come(opened(row(2))));
+      expect(pane.getByRole("heading", { name: "Subject 2" })).toBeTruthy();
+      expect(region.getAttribute("aria-busy")).toBe("false");
+
+      // One that has to be fetched first doesn't leave the old one standing under its name.
+      await ask(/Subject 1/);
+      expect(pane.getByRole("heading", { name: "Subject 2" })).toBeTruthy();
+      await act(async () => vi.advanceTimersByTime(400));
+      expect(pane.queryByRole("heading")).toBeNull();
+      expect(region.getAttribute("aria-busy")).toBe("true");
+      await act(async () => come(opened(row(1))));
+      expect(pane.getByRole("heading", { name: "Subject 1" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't leave the old mail under the reason why the next one didn't open", async () => {
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    ipc.openMail.mockRejectedValueOnce("This mail isn't in PM any more.");
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 2/ })));
+    const pane = within(screen.getByRole("region", { name: "Message" }));
+    expect(pane.getByText("This mail isn't in PM any more.")).toBeTruthy();
+    expect(pane.queryByRole("heading")).toBeNull();
+  });
 });
 
 describe("finding and keeping up", () => {
