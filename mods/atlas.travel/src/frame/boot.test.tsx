@@ -71,6 +71,7 @@ describe("boot", () => {
     const pm = await start();
     let written = () => {};
     pm.answer("storage.set", () => new Promise((done) => (written = () => done({ revision: 2 }))));
+    fireEvent.click(screen.getByRole("button", { name: "Map" }));
     await act(async () => {
       const home = screen.getByLabelText("Where you live, which isn't counted");
       fireEvent.change(home, { target: { value: "NL" } });

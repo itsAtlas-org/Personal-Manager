@@ -90,7 +90,7 @@ describe("Google Health in Settings", () => {
       "steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate",
       "no routes, no heart traces, no cycles, no symptoms",
       "encrypted on this computer",
-      "no AI model sees them",
+      "No AI model sees them, unless you let the assistant",
     ]) {
       expect(said).toContain(words);
       expect(said.indexOf(words)).toBeLessThan(button);

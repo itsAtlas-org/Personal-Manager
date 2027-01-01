@@ -6,7 +6,7 @@
 
 import { perRegion } from "../../../../src/kit/lib/region";
 import { airportsIn, findAirports, findTowns, fold, type Airport, type Town } from "./airports";
-import { largestTowns, reachOf } from "./towns";
+import { largestTowns, reachOf, townsFrom } from "./towns";
 import { countries } from "./world";
 
 /** What a country is called beside its name in English and in the person's language. */
@@ -101,8 +101,9 @@ export function offeredAirports(typed: string, most: number): Airport[] {
 /** The same with towns. */
 export function offeredTowns(typed: string, most: number): Town[] {
   const country = countryNamed(fold(typed));
-  const found = findTowns(typed, most);
+  const key = (t: Town) => `${t.country}:${t.town}`;
+  const found = joined([townsFrom(fold(typed), most), findTowns(typed, most)], key, most);
   if (country === null) return found;
   const exact = found.filter((t) => t.country === country);
-  return joined([exact, largestTowns(country, most), found], (t) => `${t.country}:${t.town}`, most);
+  return joined([exact, largestTowns(country, most), found], key, most);
 }

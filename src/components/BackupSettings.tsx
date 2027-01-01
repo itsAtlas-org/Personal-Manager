@@ -56,7 +56,7 @@ import {
   describeForgetConsequences,
   folderReach,
   gdriveReach,
-  localSaveStamp,
+  localBackupName,
   protonReach,
   prunedNote,
   scheduledDestinations,
@@ -369,8 +369,9 @@ export function BackupSettings() {
         // Stamped like the cloud archives, so a folder of local saves is orderable and a second
         // save doesn't silently offer to overwrite the first. Compact UTC (not the DD-MM-YYYY
         // house format) because a colon-free, lexically sortable name is the whole point here.
-        // Nothing parses this string — the user can still rename it in the dialog.
-        defaultPath: `personal-manager-backup-${localSaveStamp()}.pmbackup`,
+        // It ends in the version of PM that makes it. Nothing parses this string — the user can still
+        // rename it in the dialog.
+        defaultPath: await localBackupName("personal-manager-backup"),
         filters: [{ name: say("PM encrypted backup"), extensions: ["pmbackup"] }],
       });
     } catch (e) {

@@ -72,7 +72,7 @@ const dot = () => screen.queryByRole("status", { name: "A contacts account needs
 describe("the Connectors entry's dot for Contacts", () => {
   it("shows when a contacts account (Google's or Apple's) signed PM out", async () => {
     render(<SettingsView onClose={() => {}} onRunSetup={() => {}} contactsNudge />);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     expect(dot()).toBeTruthy();
     // It sits on the Connectors entry of the rail.
     expect(dot()?.closest("button")?.textContent).toContain("Connectors");
@@ -80,13 +80,13 @@ describe("the Connectors entry's dot for Contacts", () => {
 
   it("is not there otherwise", async () => {
     render(<SettingsView onClose={() => {}} onRunSetup={() => {}} contactsNudge={false} />);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     expect(dot()).toBeNull();
   });
 
   it("gives way to the Sheets nudge, so the entry never carries two", async () => {
     render(<SettingsView onClose={() => {}} onRunSetup={() => {}} contactsNudge sheetsNudge />);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     expect(dot()).toBeNull();
     expect(screen.getByRole("status", { name: /reconnecting to index Sheets/ })).toBeTruthy();
   });

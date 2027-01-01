@@ -181,6 +181,7 @@ impl Runtime {
 
 pub fn announce(app: &AppHandle) {
     let _ = app.emit_to("main", CHANGED, ());
+    crate::mods::api::events::app_health_changed(app);
 }
 
 /// Read every account, or `only` one. Best effort: what stopped a pass is said by the account it is about.

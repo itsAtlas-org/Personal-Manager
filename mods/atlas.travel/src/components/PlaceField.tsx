@@ -6,7 +6,7 @@
 
 import { useId, useState, type KeyboardEvent } from "react";
 import { cn, Input, Select } from "../../../../src/kit";
-import { endOf, fold } from "../places/airports";
+import { endOf, findTowns, fold } from "../places/airports";
 import { offeredAirports, offeredTowns } from "../places/countryNames";
 import { NOTHING, type Typed } from "../places/typed";
 import { countries } from "../places/world";
@@ -75,6 +75,14 @@ export function PlaceField({
       flight ? o.key.toLowerCase() === wanted : fold(o.end.town) === wanted,
     );
     if (same.length === 1) take(same[0]);
+    else if (!flight && same.length > 1) {
+      // Of several towns with one name, the one with an airport is meant, if only one has.
+      const large = findTowns(value.text, same.length + MOST).filter(
+        (t) => fold(t.town) === wanted,
+      );
+      const [only] = same.filter((o) => large.some((t) => t.country === o.end.country));
+      if (large.length === 1 && only) take(only);
+    }
     setOpen(false);
   };
   const press = (event: KeyboardEvent) => {

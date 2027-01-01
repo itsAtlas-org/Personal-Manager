@@ -287,7 +287,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
           </div>
 
           {/* A pointer, not a mirror of the switch: Local AI's switch and its models live in the
-              Local AI tab, and unknown (the switch hasn't answered) says nothing. */}
+              AI & Models, and unknown (the switch hasn't answered) says nothing. */}
           {localAi !== null && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink3">
               <span>
@@ -297,12 +297,8 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                     )
                   : say("Local AI is off, so PM isn't using a model on this computer.")}
               </span>
-              <button
-                type="button"
-                onClick={() => onNavigate(localAiShown(localAi) ? "localai" : "ai")}
-                className={pill}
-              >
-                {localAiShown(localAi) ? say("Local AI →") : say("AI & Models →")}
+              <button type="button" onClick={() => onNavigate("ai")} className={pill}>
+                {say("AI & Models →")}
               </button>
             </div>
           )}

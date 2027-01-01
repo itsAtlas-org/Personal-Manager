@@ -228,7 +228,7 @@ describe("constants agree with package.rs", () => {
     expect([...body.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(pack.PERMISSIONS);
   });
 
-  it("who may ask for first party's own permissions, and what may stand beside the two about people", () => {
+  it("who may ask for first party's own permissions, and what may stand beside the three about people", () => {
     const list = (name) => {
       // rustfmt puts a list that is a little too long on the line below.
       const body = rust(new RegExp(`pub const ${name}: &\\[&str\\] =\\s+&\\[([^\\]]*)\\]`));
@@ -237,9 +237,11 @@ describe("constants agree with package.rs", () => {
     expect(list("FIRST_PARTY_PERMISSIONS")).toEqual(pack.FIRST_PARTY_PERMISSIONS);
     expect(list("BESIDE_PEOPLE_PLACES")).toEqual(pack.BESIDE_PEOPLE_PLACES);
     expect(list("BESIDE_PEOPLE_RELATIONS")).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
+    expect(list("BESIDE_HEALTH_READ")).toEqual(pack.BESIDE_HEALTH_READ);
     expect(list("CONTRIBUTIONS_BESIDE_PEOPLE")).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(rust(/pub const PEOPLE_PLACES: &str = "([^"]+)";/)).toBe(pack.PEOPLE_PLACES);
     expect(rust(/pub const PEOPLE_RELATIONS: &str = "([^"]+)";/)).toBe(pack.PEOPLE_RELATIONS);
+    expect(rust(/pub const HEALTH_READ: &str = "([^"]+)";/)).toBe(pack.HEALTH_READ);
   });
 
   it("the most combining marks one letter may carry", () => {
@@ -500,6 +502,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     expect(RULES.firstPartyOnly).toEqual(pack.FIRST_PARTY_PERMISSIONS);
     expect(RULES.besidePeoplePlaces).toEqual(pack.BESIDE_PEOPLE_PLACES);
     expect(RULES.besidePeopleRelations).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
+    expect(RULES.besideHealthRead).toEqual(pack.BESIDE_HEALTH_READ);
     expect(RULES.contributionsBesidePeople).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(RULES.accepted.length).toBeGreaterThanOrEqual(8);
     expect(RULES.refused.length).toBeGreaterThanOrEqual(8);

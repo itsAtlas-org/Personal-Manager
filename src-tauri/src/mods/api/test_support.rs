@@ -553,6 +553,8 @@ pub struct Sent {
 pub struct FakeModel {
     pub plan: Mutex<PlanSpec>,
     pub class: Mutex<Option<EndpointClass>>,
+    /// The local server hands its model on to a cloud.
+    pub handed_on: AtomicBool,
     pub answer: Mutex<Answer>,
     pub sent: Mutex<Vec<Sent>>,
     pub resolves: std::sync::atomic::AtomicUsize,
@@ -598,6 +600,7 @@ impl Default for FakeModel {
         Self {
             plan: Mutex::new(PlanSpec::None),
             class: Mutex::new(Some(EndpointClass::Loopback)),
+            handed_on: AtomicBool::new(false),
             answer: Mutex::new(Answer::local("ok")),
             sent: Mutex::new(Vec::new()),
             resolves: Default::default(),
@@ -737,6 +740,10 @@ impl ModelEdge for FakeModel {
             std::future::pending::<()>().await;
         }
         *self.class.lock().unwrap()
+    }
+
+    async fn handed_on(&self, _arm: &LocalArm) -> bool {
+        self.handed_on.load(Ordering::SeqCst)
     }
 
     async fn refresh_prices(&self) {

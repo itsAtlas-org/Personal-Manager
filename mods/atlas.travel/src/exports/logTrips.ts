@@ -45,7 +45,7 @@ function goesOn(trip: readonly JourneyDraft[], next: JourneyDraft): boolean {
 export function tripsOfLog(
   log: readonly JourneyDraft[],
   trips: readonly Trip[],
-): Suggestions & { known: number } {
+): Omit<Suggestions, "legs"> & { known: number } {
   const byDay = new Map<string, JourneyDraft[]>();
   for (const journey of trips.flatMap((t) => t.journeys)) {
     byDay.set(journey.day, [...(byDay.get(journey.day) ?? []), journey]);

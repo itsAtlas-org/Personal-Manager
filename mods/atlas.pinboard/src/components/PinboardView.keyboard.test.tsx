@@ -520,7 +520,7 @@ describe("a card's menu from the keyboard", () => {
     // The board's width in squares, which the window decides.
     seed([]);
     const empty = await mount();
-    const right = Number.parseInt(board(empty.container).style.width) / 24 - 3;
+    const right = Math.floor(Number.parseInt(board(empty.container).style.minWidth) / 24) - 3;
     cleanup();
     // Up from A is B's own spot, and the nudge off it has nowhere to go at the right-hand edge.
     seed([folder("a", right, 1), folder("b", right, 0)]);

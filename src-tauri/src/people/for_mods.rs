@@ -16,7 +16,6 @@
 //! live, so nothing here has a `Debug`.
 
 use rusqlite::{params, Connection};
-use serde::Serialize;
 use serde_json::Value;
 
 use super::address_format::{by_code, Number, Shape};
@@ -126,36 +125,6 @@ pub(super) fn places_on(
         id: last.id,
     });
     Ok(Page { places: page, next })
-}
-
-/// How many people have an address or a place that a country's list could help put on the map: one with a
-/// postcode, or with a region that says which town is meant.
-#[derive(Serialize)]
-pub struct InCountry {
-    /// ISO 3166-1, two capitals.
-    code: &'static str,
-    people: u32,
-}
-
-/// The countries whose lists would place somebody, the most people first. For PM's own window, which is
-/// where the person chooses to download one; a mod isn't told.
-pub fn countries(conn: &Connection) -> Result<Vec<InCountry>> {
-    let mut counts: Vec<InCountry> = Vec::new();
-    each_person(conn, None, &today(conn), |_, rows| {
-        let helps = |c: &&Candidate| wanted(c).list_that_may_help();
-        let mut theirs: Vec<_> = rows.iter().filter_map(helps).collect();
-        theirs.sort_unstable();
-        theirs.dedup();
-        for code in theirs {
-            match counts.iter_mut().find(|c| c.code == code) {
-                Some(count) => count.people += 1,
-                None => counts.push(InCountry { code, people: 1 }),
-            }
-        }
-        Ok(true)
-    })?;
-    counts.sort_by(|a, b| b.people.cmp(&a.people).then(a.code.cmp(b.code)));
-    Ok(counts)
 }
 
 struct Who {

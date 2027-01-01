@@ -1,0 +1,79 @@
+{
+  "id": "atlas.health",
+  "name": "Health",
+  "description": "Your steps, sleep, workouts, heart rate and weight by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
+  "version": "1.0.1",
+  "apiVersion": {
+    "min": "1.18",
+    "target": "1.18"
+  },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    {
+      "id": "storage",
+      "why": "Remembers whether you look at weeks, months or years, at charts or tables, and at which figures."
+    },
+    {
+      "id": "ui.tab",
+      "why": "Shows your figures in a tab of its own."
+    },
+    {
+      "id": "health.read",
+      "why": "Draws the steps, sleep, workouts and body figures that PM read from your services and files."
+    }
+  ],
+  "contributions": {
+    "nav.tab": {
+      "label": "Health"
+    },
+    "help": [
+      {
+        "id": "health-short",
+        "title": "Your health in short",
+        "body": "Averages of the days you look at, with the same of the week, month or year before under them. Steps of today don't count in an average, because the day isn't over.\nA figure comes from one source a day. PM never adds up two watches, and shows a run that Strava and your watch both have once.\nHealth stores none of your figures. It can't reach the internet, and no AI model reads this tab. Whether the assistant may answer about your health is in Settings, under Assistant. Where the figures come from is in Settings, under Connectors."
+      },
+      {
+        "id": "health-movement",
+        "title": "Movement",
+        "body": "Steps, active time, distance or energy, one bar for each day. Looking at a year, a bar is a month's average day. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
+      },
+      {
+        "id": "health-sleep",
+        "title": "Sleep",
+        "body": "A night counts for the morning it ended. The bar is the time you were asleep, split into deep, light and REM sleep where your watch tells them apart; a grey bar is a night without stages. Time awake and naps aren't in the bar: point at it to read them."
+      },
+      {
+        "id": "health-body",
+        "title": "Body",
+        "body": "Resting heart rate, heart rate variability, weight, and Whoop's recovery and strain. Each dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots."
+      },
+      {
+        "id": "health-workouts",
+        "title": "Workouts",
+        "body": "Every workout of the days you look at, the newest first, with its time without pauses, distance, heart rate and energy as far as your sources say them. Under each one is where it came from. PM keeps no routes, so there is no map."
+      }
+    ]
+  },
+  "data": {
+    "keys": [
+      {
+        "key": "settings",
+        "class": "content"
+      }
+    ]
+  },
+  "entry": {
+    "page": "app/index.html"
+  },
+  "answersSuspend": true,
+  "engines": {
+    "frame": true
+  }
+}

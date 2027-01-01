@@ -26,8 +26,17 @@ const waiting = vi.hoisted(() => vi.fn<() => Promise<unknown[]>>(async () => [])
 const decide = vi.hoisted(() => vi.fn());
 const undo = vi.hoisted(() => vi.fn());
 let changed: () => void = () => {};
+const putAway = vi.hoisted(() =>
+  vi.fn<(key: string, away: boolean) => Promise<void>>(async () => {}),
+);
+const tasks = vi.hoisted(() => ({ all: [] as { id: number; status: string }[] }));
+const changeTask = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  putPlanPointAway: putAway,
+  listTasks: async () => tasks.all,
+  onTasksChanged: async () => () => {},
+  changeTaskStatus: changeTask,
   assistantWaiting: () => waiting(),
   decideAssistantChanges: (...a: unknown[]) => decide(...a),
   undoAssistantChanges: (...a: unknown[]) => undo(...a),
@@ -41,7 +50,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
-import { useTargetOpener } from "../lib/targets";
+import { useEventShower, useTargetOpener } from "../lib/targets";
 import { Briefing } from "./Briefing";
 
 afterEach(() => {
@@ -50,6 +59,9 @@ afterEach(() => {
   now.briefing = null;
   now.busy = false;
   requestRefresh.mockClear();
+  putAway.mockReset().mockResolvedValue();
+  tasks.all = [];
+  changeTask.mockClear();
 });
 
 const row = (key: string, text: string, more: Partial<DayPlanRow> = {}): DayPlanRow => ({
@@ -164,6 +176,97 @@ describe("the day's plan in the briefing", () => {
     show(null, { briefing: "Due 2031-01-02: [the fair](#pm-open/event/2031-01-02)." });
     expect(screen.getByText(/Due 02-01-2031/)).toBeTruthy();
     expect(screen.getByRole("link").getAttribute("href")).toBe("#pm-open/event/2031-01-02");
+  });
+});
+
+describe("what can be pressed in the briefing", () => {
+  it("opens what a row is about wherever it is pressed, but not at its button", async () => {
+    const opened = vi.fn();
+    renderHook(() => useTargetOpener(opened));
+    tasks.all = [{ id: 1, status: "todo" }];
+    show(plan());
+    fireEvent.click(screen.getByText(/It was due yesterday\./));
+    expect(opened).toHaveBeenCalledExactlyOnceWith("#pm-open/task/1");
+    fireEvent.click(await screen.findByRole("button", { name: /mark as/ }));
+    expect(changeTask).toHaveBeenCalledWith(1, "doing");
+    expect(opened).toHaveBeenCalledOnce();
+  });
+
+  it("strikes out a task that was ticked since the plan was made", async () => {
+    tasks.all = [{ id: 1, status: "done" }];
+    show(plan());
+    await screen.findByRole("button", { name: /^Done: mark as/ });
+    expect(screen.getByText("(done)")).toBeTruthy();
+  });
+
+  it("shows an event in Upcoming where that is there, and opens it otherwise", () => {
+    const opened = vi.fn();
+    const shower = vi.fn((id: string) => id === "near");
+    renderHook(() => useTargetOpener(opened));
+    renderHook(() => useEventShower(shower));
+    const about = (id: string) => [{ href: `#pm-open/event/${id}`, label: id, over: false }];
+    show(
+      plan({
+        focus: [
+          row("1", "Get ready for the call", { about: about("near") }),
+          row("2", "Book the train", { about: about("far") }),
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Get ready for the call" }));
+    expect(shower).toHaveBeenCalledWith("near");
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Book the train" }));
+    expect(opened).toHaveBeenCalledWith("#pm-open/event/far");
+  });
+
+  const two = () =>
+    plan({
+      findings: [
+        row("2", "Garden is quiet", { finding: "quiet" }),
+        row("3", "Two calls at noon", { finding: "clash" }),
+        row("4", "No address yet", { finding: "gap" }),
+      ],
+    });
+  const dismiss = (words: string) =>
+    fireEvent.click(
+      within(screen.getByText(words).closest("li")!).getByRole("button", { name: "Dismiss" }),
+    );
+
+  it("dismisses a point with one press, moves the next one up, and Undo brings it back", async () => {
+    show(two());
+    expect(screen.queryByText("No address yet")).toBeNull();
+    dismiss("Garden is quiet");
+    expect(screen.queryByText("Garden is quiet")).toBeNull();
+    expect(screen.getByText("No address yet")).toBeTruthy();
+    expect(putAway).toHaveBeenCalledWith("2", true);
+    fireEvent.click(await screen.findByRole("button", { name: /Undo/ }));
+    await screen.findByText("Garden is quiet");
+    expect(putAway).toHaveBeenLastCalledWith("2", false);
+  });
+
+  it("brings a point back that couldn't be dismissed, and says why", async () => {
+    putAway.mockRejectedValue("The store is locked.");
+    show(two());
+    dismiss("Garden is quiet");
+    await screen.findByText("The store is locked.");
+    expect(screen.getByText("Garden is quiet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+  });
+
+  it("gives a line of the written briefing the same: pressed anywhere, with a task's tick", async () => {
+    const opened = vi.fn();
+    renderHook(() => useTargetOpener(opened));
+    tasks.all = [{ id: 7, status: "todo" }];
+    show(null, {
+      briefing: "A full day.\n\n### first\n- Send the draft [↗](#pm-open/task/7)\n- Breathe",
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /mark as/ }));
+    expect(changeTask).toHaveBeenCalledWith(7, "doing");
+    fireEvent.click(screen.getByText(/Send the draft/));
+    expect(opened).toHaveBeenCalledExactlyOnceWith("#pm-open/task/7");
+    fireEvent.click(screen.getByText("Breathe"));
+    expect(opened).toHaveBeenCalledOnce();
   });
 });
 

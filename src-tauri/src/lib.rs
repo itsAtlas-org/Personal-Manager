@@ -113,6 +113,7 @@ mod future_size_tests;
 // shared dialect, plus the tier probe and the free-key refusal).
 mod gemini_direct;
 mod google;
+mod google_live;
 mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
@@ -266,6 +267,7 @@ mod speech;
 mod sidecar_seccomp;
 mod sidecar_stage;
 mod smart_app_control;
+mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
@@ -821,6 +823,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
+    /// bound to the store epoch. Locked like `people_import`.
+    pub snapchat: Mutex<snapchat::Held>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1024,6 +1029,8 @@ pub(crate) enum IndexHolder {
     VaultCheck,
     /// "Remove and fetch again" for the connected files.
     ConnectorReset,
+    /// A Google Drive account that is disconnected, and everything PM indexed of it with it.
+    Disconnect,
     /// The shared vault going over to another account that asked for it (`lock_session`).
     HandOff,
 }
@@ -1032,7 +1039,11 @@ impl IndexHolder {
     /// Whether it lets go of the index in a moment, so that waiting for it is better than giving up.
     pub(crate) fn is_passing(self) -> bool {
         match self {
-            Self::Saving | Self::VaultCheck | Self::ConnectorReset | Self::HandOff => true,
+            Self::Saving
+            | Self::VaultCheck
+            | Self::ConnectorReset
+            | Self::Disconnect
+            | Self::HandOff => true,
             Self::Rebuild | Self::VaultChange | Self::VaultChangeFailed => false,
         }
     }
@@ -1052,6 +1063,9 @@ impl IndexHolder {
             Self::VaultCheck => "PM is checking your vault's files. Try again in a moment.",
             Self::ConnectorReset => {
                 "PM is removing your connected files so it can fetch them again. Try again in a moment."
+            }
+            Self::Disconnect => {
+                "PM is removing what it indexed of a disconnected account. Try again in a moment."
             }
             Self::HandOff => {
                 "PM is handing this shared vault over to the other account that asked for it."
@@ -1218,6 +1232,7 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            snapchat: Mutex::new(snapchat::Held::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
@@ -1674,12 +1689,9 @@ impl AppState {
     /// Hand the open store's On battery threshold to the latch (#432). The DB guard is dropped
     /// before the latch's leaf lock is taken, so the two are never held together.
     fn learn_power_threshold(&self) {
-        let threshold = self.conn().ok().and_then(|conn| {
-            db::get_setting(&conn, power::THRESHOLD_KEY)
-                .ok()
-                .map(|v| power::threshold_from(v.as_deref()))
-        });
-        if let Some(t) = threshold {
+        let learned = self.conn().ok().and_then(|conn| power::stored_level(&conn));
+        if let Some((t, wait)) = learned {
+            self.local_ai.power_apply_wait(wait);
             self.local_ai
                 .power_apply_threshold(t, std::time::Instant::now());
         }
@@ -1732,6 +1744,9 @@ impl AppState {
         }
         // A held vCard preview is the same kind of thing: contact values of a store now closed.
         if let Ok(mut held) = self.people_import.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.snapchat.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -2717,6 +2732,7 @@ pub fn run() {
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
+            commands::recorded_meetings,
             commands::meeting_pill,
             commands::set_meeting_pill,
             commands::destroy_meeting_pill,
@@ -2783,6 +2799,7 @@ pub fn run() {
             local_ai::set_local_release_policy,
             local_ai::set_local_power_policy,
             local_ai::keep_local_on_battery,
+            local_ai::answer_battery_move,
             local_ai::set_local_model_rescan_cadence,
             // The tab's "Reset to defaults" footer (#445).
             local_ai::local_ai_settings_are_default,
@@ -2807,6 +2824,7 @@ pub fn run() {
             settings::set_retrieval_confidence_threshold,
             settings::ai_provider_status,
             settings::set_onboarding_done,
+            settings::set_setup_left,
             commands::retrieval_explain,
             commands::retrieval_diagnose,
             settings::language_options,
@@ -2990,6 +3008,10 @@ pub fn run() {
             commands::pick_vcard_and_preview,
             commands::commit_vcard_import,
             commands::discard_vcard_preview,
+            commands::pick_snapchat_export,
+            commands::add_snapchat_friends,
+            commands::add_snapchat_chat,
+            commands::discard_snapchat_export,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
@@ -3083,12 +3105,22 @@ pub fn run() {
             commands::make_mail_folder,
             commands::expected_mail_folders,
             commands::mail_ready_to_file,
+            commands::google_live_status,
+            commands::set_google_live,
+            commands::link_google_live,
+            commands::check_google_live,
+            commands::leave_out_google_live,
+            commands::unlink_google_live,
             commands::link_google_mail,
             commands::unlink_google_mail,
             commands::link_google_health,
             commands::unlink_google_health,
             commands::google_health_accounts,
             commands::sync_google_health,
+            commands::preview_health_files,
+            commands::import_health_files,
+            commands::health_files,
+            commands::remove_health_files,
             commands::link_outlook_mail,
             commands::unlink_outlook_mail,
             commands::find_mail_server,
@@ -3268,6 +3300,8 @@ pub fn run() {
             commands::clear_map_data,
             commands::size_map_area,
             commands::choose_map_folder,
+            commands::use_own_map_folder,
+            commands::open_map_folder,
             commands::download_map_area,
             commands::download_next_map_part,
             commands::stop_map_download,
@@ -3275,9 +3309,8 @@ pub fn run() {
             commands::delete_map_area,
             commands::set_map_town_level,
             commands::download_place_lists,
-            commands::stop_place_list,
-            commands::delete_place_list,
-            commands::people_countries,
+            commands::stop_place_lists,
+            commands::delete_place_lists,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,
@@ -3457,6 +3490,7 @@ pub fn run() {
             commands::assistant_plan,
             commands::set_assistant_plan,
             commands::plan_the_day,
+            commands::put_plan_point_away,
             commands::compare_day_plans,
             commands::work_log_state,
             commands::choose_work_log,
@@ -3474,6 +3508,9 @@ pub fn run() {
             commands::set_watch_sorting,
             commands::entries_in_project,
             commands::set_assistant_small,
+            commands::assistant_health,
+            commands::set_assistant_health,
+            commands::set_assistant_health_company,
             commands::focus_talk,
             commands::ask_in_focus,
             commands::ask_about_pm,

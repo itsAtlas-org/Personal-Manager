@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { formatDate } from "../lib/format";
-import type { WebCitation } from "../lib/types";
+import type { OnlineCitation, WebCitation } from "../lib/types";
 import { webSourceLink } from "../lib/webSearch";
 import { say } from "../kit/lib/words";
 
@@ -34,6 +34,23 @@ export function WebSource({ source }: { source: WebCitation }) {
         {link.host}
         {source.fetched_at ? `, ${formatDate(source.fetched_at)}` : ""}
       </span>
+    </>
+  );
+}
+
+/** A file an answer found at its service and PM doesn't have: its title opens its page there. */
+export function OnlineSource({ source }: { source: OnlineCitation }) {
+  const link = source.url === null ? null : webSourceLink(source.url);
+  return (
+    <>
+      {link ? (
+        <a href={link.href} target="_blank" rel="noreferrer" className={SOURCE_LINK}>
+          {source.title}
+        </a>
+      ) : (
+        source.title
+      )}{" "}
+      <span>{say("in {place}, not in PM", { place: source.place })}</span>
     </>
   );
 }

@@ -426,8 +426,8 @@ fn node_to_entry(n: &RemoteNode) -> Option<BackupEntry> {
     })
 }
 
-/// Filter a `list --json` payload down to PM's archives, newest first. Names are
-/// `pm-backup-<UTC-stamp>.pmbackup`, so a reverse lexical sort is reverse-chronological.
+/// Filter a `list --json` payload down to PM's archives, newest first. Names have
+/// the UTC stamp after the vault ([`naming::archive_name`]), so a reverse lexical sort is reverse-chronological.
 fn parse_backup_listing(stdout: &str) -> Result<Vec<BackupEntry>> {
     let mut entries: Vec<BackupEntry> = parse_nodes(stdout)?
         .iter()

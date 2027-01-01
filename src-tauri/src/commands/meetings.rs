@@ -9,13 +9,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
+use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
-use crate::ingest::{Document, DOCUMENT_LANDED};
+use crate::ingest::{self, Document, DOCUMENT_LANDED};
 use crate::llm_gateway::{self, LlmOutcome, Plan, Role};
 use crate::mods::ids::ModId;
 use crate::mods::tab::device;
@@ -261,6 +262,33 @@ pub async fn meeting_status(app: AppHandle) -> Result<View> {
     .await
 }
 
+/// A meeting that is a document now.
+#[derive(Serialize)]
+pub struct Recorded {
+    began: DateTime<Utc>,
+    document: Document,
+}
+
+fn recorded(conn: &Connection) -> Result<Vec<Recorded>> {
+    let documents = ingest::list_documents_of(conn, minutes::MADE_HERE)?;
+    let with_time = documents.into_iter().filter_map(|document| {
+        let began = minutes::began(document.source_id.as_deref()?)?;
+        Some(Recorded { began, document })
+    });
+    let mut all: Vec<_> = with_time.collect();
+    all.sort_by_key(|r| std::cmp::Reverse(r.began));
+    Ok(all)
+}
+
+/// The meetings PM has written down, the last one first, for the list on the Meetings page.
+#[tauri::command]
+pub async fn recorded_meetings(app: AppHandle) -> Result<Vec<Recorded>> {
+    crate::blocking::spawn_blocking_result("meeting", move || {
+        recorded(&*app.state::<AppState>().conn()?)
+    })
+    .await
+}
+
 /// Open the microphone and record, until [`stop_meeting`]. With `computer` what this computer plays goes in
 /// too: the others in an online call. Unless the user wears `headphones` the microphone hears them as well,
 /// and is turned down meanwhile.
@@ -422,6 +450,29 @@ mod tests {
         assert_eq!(minutes::began(&whose.source_id(&kept.id)), Some(began));
         assert_eq!(minutes::began("mod:atlas.meetings:soon"), None);
         assert_eq!(minutes::began("mod:atlas.other:20260701-090203"), None);
+    }
+
+    #[test]
+    fn the_list_has_the_meetings_and_nothing_else_the_last_one_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(&dir.path().join("pm.sqlite"), &"0".repeat(64)).unwrap();
+        let add = |title: &str, source_id: Option<&str>| {
+            conn.execute(
+                "INSERT INTO documents(vault_path, title, content_hash, source_id) \
+                 VALUES (?1, ?1, ?1, ?2)",
+                [Some(title), source_id],
+            )
+            .unwrap();
+        };
+        add("The garden", Some("mod:atlas.meetings:20260702-090000"));
+        add("The roof", Some("mod:atlas.meetings:20260701-143000"));
+        add("A note", Some("mod:atlas.pinboard:20260703-090000"));
+        add("Not a time", Some("mod:atlas.meetings:soon"));
+        add("A file", None);
+        let all = recorded(&conn).unwrap();
+        let titles: Vec<_> = all.iter().map(|r| r.document.title.as_str()).collect();
+        assert_eq!(titles, ["The garden", "The roof"]);
+        assert_eq!(all[1].began.to_rfc3339(), "2026-07-01T14:30:00+00:00");
     }
 
     /// Two computers with one vault each have a line of their own, and neither says which computer it is.

@@ -17,6 +17,8 @@ import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  HealthCompany,
+  HealthYes,
   AskedLog,
   AskedStep,
   AccountLeft,
@@ -48,6 +50,9 @@ import type {
   DictationEvent,
   DayPlanState,
   HealthAccount,
+  HealthFile,
+  HealthHeld,
+  HealthSource,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -80,6 +85,7 @@ import type {
   MailServerFound,
   Meeting,
   MeetingPill,
+  RecordedMeeting,
   OpenedMail,
   OwnRecord,
 } from "./types";
@@ -222,6 +228,8 @@ import type {
   FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
+  GoogleLivePart,
+  GoogleLiveStatus,
   LinkedContacts,
   IcsFeedInfo,
   FeedDuplicate,
@@ -292,7 +300,6 @@ import type {
   MeetingAnswered,
   MePrompt,
   OwedMeeting,
-  PeopleCountry,
   PeopleGuestMatch,
   ExpectedGuest,
   AtMeeting,
@@ -309,6 +316,9 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
+  SnapchatChatDone,
+  SnapchatPick,
+  SnapchatPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -346,6 +356,7 @@ import type {
   RestoreSummary,
   SwitchOutcome,
   Settings,
+  SetupLeft,
   SharedDrive,
   SwmRoot,
   SidecarStatus,
@@ -524,8 +535,11 @@ export const hasOpenRouterKey = () => invoke<boolean>("has_openrouter_key");
  *  (#295); combine with `lib/aiGate.aiReady`. */
 export const aiProviderStatus = () => invoke<AiProviderStatus>("ai_provider_status");
 
-/** Mark first-run onboarding complete (finished the wizard, or chose "Set up AI later"). */
+/** Mark first-run onboarding complete (finished the wizard, with or without a model). */
 export const setOnboardingDone = () => invoke<void>("set_onboarding_done");
+
+/** Keep where a first set-up is, or forget it at its end (null). */
+export const setSetupLeft = (left: SetupLeft | null) => invoke<void>("set_setup_left", { left });
 
 export const setOpenRouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });
 
@@ -1994,6 +2008,25 @@ export const commitVcardImport = (previewId: string, options: PeopleImportOption
 export const discardVcardPreview = (previewId: string) =>
   invoke<void>("discard_vcard_preview", { previewId });
 
+/** Choose the zip files of a Snapchat export and read what is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_snapchat_export");
+
+/** Bring in the ticked friends, all of them or none. */
+export const addSnapchatFriends = (
+  previewId: string,
+  picks: SnapchatPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
+export const addSnapchatChat = (previewId: string, n: number) =>
+  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+
+/** Forget the export: its window is closed. */
+export const discardSnapchatExport = (previewId: string) =>
+  invoke<void>("discard_snapchat_export", { previewId });
+
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
 export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
@@ -2228,6 +2261,32 @@ export const linkGoogleMail = (o: {
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
+/** The Google accounts answers may search at Google itself, and whether they do. No network. */
+export const googleLiveStatus = () => invoke<GoogleLiveStatus>("google_live_status");
+
+export const setGoogleLive = (on: boolean) => invoke<void>("set_google_live", { on });
+
+/** Link one, after its sign-in in the browser. `parts` is all that may be searched from then on. The Client
+ *  ID and secret are wanted until they are saved. `reconnect` names an account that is linked already.
+ *  Answers with the address. */
+export const linkGoogleLive = (o: {
+  parts: GoogleLivePart[];
+  clientId?: string;
+  clientSecret?: string;
+  reconnect?: string;
+}) => invoke<string>("link_google_live", o);
+
+/** Search one part of the account once: fails with what Google says is missing. */
+export const checkGoogleLive = (email: string, part: GoogleLivePart) =>
+  invoke<void>("check_google_live", { email, part });
+
+/** Stop searching one part of an account, but for the last. */
+export const leaveOutGoogleLive = (email: string, part: GoogleLivePart) =>
+  invoke<void>("leave_out_google_live", { email, part });
+
+export const unlinkGoogleLive = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_live", { email });
+
 /** Read a Google account's Google Health, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused; the project works as in `linkGoogleMail`. Answers with the
  *  address. */
@@ -2247,6 +2306,20 @@ export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health
 
 /** Read one account's Google Health now, or every one's. Answers when it is read. */
 export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
+
+/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+export const previewHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("preview_health_files", { paths });
+
+/** Keep what those files hold. The same again changes nothing. */
+export const importHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("import_health_files", { paths });
+
+/** What PM has from such files. */
+export const healthFiles = () => invoke<HealthHeld[]>("health_files");
+
+export const removeHealthFiles = (kind: HealthSource) =>
+  invoke<void>("remove_health_files", { kind });
 
 /** Fires when PM has read health data, or begins or ends reading it. */
 export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3338,6 +3411,8 @@ export const leaveDictation = (id: number) => invoke<boolean>("leave_dictation",
 /** Whether there is a Meetings tab: the Meetings mod runs. `onVoiceInputChanged` says when to ask again. */
 export const meetingsOn = () => invoke<boolean>("meetings_on");
 export const meetingStatus = () => invoke<Meeting>("meeting_status");
+/** The meetings that are documents now, the last one first. */
+export const recordedMeetings = () => invoke<RecordedMeeting[]>("recorded_meetings");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
@@ -3572,19 +3647,20 @@ export const clearMapData = () => invoke<MapDataInfo>("clear_map_data");
 export const sizeMapArea = (bounds: MapAreaBounds) =>
   invoke<MapAreaSize[]>("size_map_area", { bounds });
 
-/** Have the person choose a folder for map areas in the system's own window. Resolves the folder, to be
- *  shown, or null when they chose none; PM keeps it itself for {@link downloadMapArea}. */
-export const chooseMapFolder = () => invoke<string | null>("choose_map_folder");
+/** Have the person choose, in the system's own window, the folder that downloaded areas go to from now on.
+ *  Resolves how things stand after, or null when they chose none. */
+export const chooseMapFolder = () => invoke<MapDataInfo | null>("choose_map_folder");
 
-/** Download the first part of an area. Only ever from the person's own press on Download. `elsewhere` keeps
- *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun, or waits for the area
- *  that is being downloaded. */
-export const downloadMapArea = (
-  name: string,
-  bounds: MapAreaBounds,
-  maxZoom: MapAreaZoom,
-  elsewhere: boolean,
-) => invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom, elsewhere });
+/** Let downloaded areas go to PM's own folder again, from now on. */
+export const useOwnMapFolder = () => invoke<MapDataInfo>("use_own_map_folder");
+
+/** Show the folder downloaded areas go to in the system's file manager. */
+export const openMapFolder = () => invoke<void>("open_map_folder");
+
+/** Download the first part of an area, into the folder `getMapData` names. Only ever from the person's own
+ *  press on Download. Resolves once it has begun, or waits for the area that is being downloaded. */
+export const downloadMapArea = (name: string, bounds: MapAreaBounds, maxZoom: MapAreaZoom) =>
+  invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom });
 
 /** Download the next part of an area that isn't whole: another press, which waits its turn too. */
 export const downloadNextMapPart = (id: string) =>
@@ -3607,20 +3683,15 @@ export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
  *  turn it on means only that it couldn't be saved, so ask `getMapData` again. */
 export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_town_level", { on });
 
-/** Download these lists, one after another: a country's postcodes by its two capitals, or "towns". Only ever
- *  from the person's own press. Resolves at once; `getMapData` says how far they are. */
-export const downloadPlaceLists = (names: string[]) =>
-  invoke<MapDataInfo>("download_place_lists", { names });
+/** Download the lists of the world's postcodes and towns that aren't here, one after another. Only ever from the
+ *  person's own press. Resolves at once; `getMapData` says how far they are. */
+export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_lists");
 
-/** Take back a list that waits, or stop the download of the one that is on its way. */
-export const stopPlaceList = (name: string) => invoke<MapDataInfo>("stop_place_list", { name });
+/** Stop them, the one that comes and those that wait. The ones that are here stay. */
+export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
 
-/** Delete one of the lists. */
-export const deletePlaceList = (name: string) => invoke<MapDataInfo>("delete_place_list", { name });
-
-/** The countries whose lists would put somebody on the map, the most people first. Counted on this
- *  computer, for PM's own window. */
-export const peopleCountries = () => invoke<PeopleCountry[]>("people_countries");
+/** Delete all of the lists. */
+export const deletePlaceLists = () => invoke<MapDataInfo>("delete_place_lists");
 
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
@@ -4023,16 +4094,19 @@ export const setLocalReleasePolicy = (
 ) => invoke<void>("set_local_release_policy", { policy, idleMinutes, batteryIdleMinutes });
 
 /** Store the On battery policy (#432). Each field left out leaves its stored value alone.
- *  `threshold: 0` is "never switch". `consent` names the roles a yes is about — it is added to any
+ *  `threshold: 0` is "never switch" and 100 is "as soon as it is unplugged", after `wait` seconds.
+ *  `consent` names the roles a yes is about — it is added to any
  *  earlier yes and never covers a role the question didn't name — and `"none"` withdraws every yes.
  *  The backend pings `local-llm://status`, so the status snapshot catches up without a refetch. */
 export const setLocalPowerPolicy = (p: {
   threshold?: number;
+  wait?: number;
   roles?: PowerScope;
   consent?: PowerScope | "none";
 }) =>
   invoke<void>("set_local_power_policy", {
     threshold: p.threshold ?? null,
+    wait: p.wait ?? null,
     roles: p.roles ?? null,
     consent: p.consent ?? null,
   });
@@ -4040,6 +4114,10 @@ export const setLocalPowerPolicy = (p: {
 /** "Keep using local until I quit PM" (#432). Memory only — deliberately not a `set_*` command, so
  *  the Settings "Saved ✓" tick never claims something was saved that a restart forgets. */
 export const keepLocalOnBattery = (on: boolean) => invoke<void>("keep_local_on_battery", { on });
+
+/** "Switch now" (true) or "Stay here" (false), until the plug is back. Memory only, as above. */
+export const answerBatteryMove = (toCloud: boolean) =>
+  invoke<void>("answer_battery_move", { toCloud });
 
 /** The Workbench payload: the hardware scan + the curated catalog scored against this machine +
  *  any models the configured endpoint already serves + any found on disk, sorted best-fit first. */
@@ -4419,6 +4497,9 @@ export const setAssistantPlan = (hour: number, limitUsd: number | null) =>
   invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd });
 /** Have the assistant plan the day now. Rejects with why it couldn't, and then the last plan stays. */
 export const planTheDay = () => invoke<DayPlanState>("plan_the_day");
+/** Put a point of the plan away (or, with Undo, back): it stays away for a month, in the next plans too. */
+export const putPlanPointAway = (key: string, away: boolean) =>
+  invoke<void>("put_plan_point_away", { key, away });
 /** Developer mode: today's bundle to the assistant's model and to this one. Neither answer is kept. */
 export const compareDayPlans = (entry: { provider: string; model: string }) =>
   invoke<ComparedPlan[]>("compare_day_plans", { entry });
@@ -4429,6 +4510,13 @@ export const compareDayPlans = (entry: { provider: string; model: string }) =>
 /** Whether one small change the person asked for is made at once, or PM asks every time. */
 export const setAssistantSmall = (atOnce: boolean) =>
   invoke<AssistantSwitches>("set_assistant_small", { atOnce });
+
+/** Whether the assistant may see the person's health figures, and whose models may. */
+export const assistantHealth = () => invoke<HealthYes>("assistant_health");
+export const setAssistantHealth = (enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_health", { enabled });
+export const setAssistantHealthCompany = (company: HealthCompany, enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_health_company", { company, enabled });
 
 /** What waits for a yes. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");

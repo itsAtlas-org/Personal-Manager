@@ -8,7 +8,8 @@ import { airlineOf } from "../places/airlines";
 import { airport, endOf } from "../places/airports";
 import { distance, type Position } from "../places/world";
 import { addDays, earlier, later } from "./days";
-import { homes, isAway } from "../exports/suggest";
+import { homesOn, livedIn, type Home } from "../exports/homes";
+import { isAway } from "../exports/suggest";
 import type { Seen } from "../exports/seen";
 import { dayOf, hasBegun, isExact, visits } from "./trip";
 import type { Day, End, Place, Trip } from "./types";
@@ -82,6 +83,8 @@ export function been(
   year: number | null,
   home: string | null,
   today: Day,
+  /** Where they said they lived, or null while they haven't. */
+  homes: readonly Home[] | null = null,
 ): Been {
   const first = year === null ? "" : `${year}-01-01`;
   const last = earlier(year === null ? "9999-12-31" : `${year}-12-31`, today);
@@ -139,13 +142,13 @@ export function been(
       ways.set([from.code, to.code].sort().join("-"), { from: from.at, to: to.at });
     }
   }
-  const livedAt = homes(seen, home);
+  const lived = livedIn(homes, seen, home);
   for (const [day, spots] of seen) {
     if (!within(day)) continue;
-    const base = livedAt(day);
+    const now = homesOn(lived, day);
     for (const spot of spots) {
       visited(spot.country, day);
-      if (base === null || !isAway(spot, base.at)) continue;
+      if (now.length === 0 || !isAway(spot, now)) continue;
       const { town, country } = spot;
       const key = `${country}:${town}`;
       if (!towns.has(key)) towns.set(key, { town, country });

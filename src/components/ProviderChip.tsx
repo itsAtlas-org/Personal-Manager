@@ -37,9 +37,9 @@ export function ProviderChip({ status }: { status: LocalLlmStatus | null }) {
           ? composerPowerTitle(status?.power?.chat.local_model ?? null)
           : inCloud
             ? say(
-                "Chat's model runs in Ollama's cloud, through your model server. Manage it in Settings → Local AI",
+                "Chat's model runs in Ollama's cloud, through your model server. Manage it in Settings → AI & Models",
               )
-            : say("Local model endpoint status — manage it in Settings → Local AI")
+            : say("Local model endpoint status — manage it in Settings → AI & Models")
       }
     >
       <span className="opacity-80">

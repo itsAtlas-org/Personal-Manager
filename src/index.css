@@ -217,7 +217,7 @@ body {
  * font-size scales every rem-based size (type AND spacing) together, like the browser's own zoom.
  * Default 1 → the browser's 16px, so nothing changes until the user picks a larger size. */
 html {
-  font-size: calc(100% * var(--font-scale, 1) * var(--look-scale, 1));
+  font-size: calc(100% * var(--font-scale, 1));
 }
 
 body {
