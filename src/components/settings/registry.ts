@@ -306,7 +306,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Region format"),
             hint: say("How times, numbers and money are written"),
             keywords: sayToFind(
-              "region format locale clock 12 24 hour am pm british american uk us numbers money currency month weekday names",
+              "region format locale clock 12 24 hour am pm british american german european french swiss indian chinese lakh uk us numbers money currency month weekday names",
             ),
           },
           {
