@@ -4452,7 +4452,7 @@ export const setLocalPowerPolicy = (p: {
     consent: p.consent ?? null,
   });
 
-/** The person's other devices, a code that waits for one, and how they connect (Settings › Devices). */
+/** The person's other devices, a code that waits for one, and how they connect (the Dev tab). */
 export const linkedDevices = () => invoke<LinkedDevices>("linked_devices");
 /** Make a code for a phone to scan. It comes with {@link linkedDevices}. */
 export const linkedInvite = () => invoke<void>("linked_invite");

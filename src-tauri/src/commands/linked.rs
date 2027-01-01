@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Settings › Devices: link the person's phone with this PM, see how the two are connected, and end it
+//! The Dev tab, "Linked phone": link the person's phone with this PM, see how the two are connected, and end it
 //! again. The work is [`crate::linked`]'s, and INVARIANTS.md I-56 says what may go over a link.
 //!
 //! Every command is the main window's and the vault owner's: a link gives another device what this store
