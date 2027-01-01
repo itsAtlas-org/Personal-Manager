@@ -12,6 +12,7 @@
 // PM keeps the answers to the switches, for this computer only; what shows here is what PM said back.
 
 import { useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   assistantState,
   onAssistantChanged,
@@ -45,7 +46,8 @@ export function AssistantSettings({
   onCalendar?: (ask: CalendarAsk) => void;
 }) {
   const { devMode } = useDevMode();
-  const [switches, setSwitches] = useState<Switches | null>(null);
+  const [switches, setSwitches] = useState<Switches | null>(useLastRead("assistant", null));
+  useKeepRead("assistant", switches);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

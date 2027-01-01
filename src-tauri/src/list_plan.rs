@@ -282,7 +282,11 @@ pub(crate) struct Seat {
 }
 
 pub(crate) struct Inputs<'a> {
+    /// The role whose list this is.
     pub role: Role,
+    /// Who is asking. The same role, except for an assistant that follows Background's list: whether
+    /// it may move to the cloud on battery is its own question, as it reads all of PM.
+    pub asked: Role,
     pub route: &'a RoleRoute,
     pub prefs: &'a RoutingPrefs,
     pub ctx: &'a RuntimeContext,
@@ -414,6 +418,7 @@ pub(crate) fn plan(
 ) -> Result<Option<Plan>> {
     let Inputs {
         role,
+        asked,
         route,
         prefs,
         ctx,
@@ -586,7 +591,7 @@ pub(crate) fn plan(
                 }
         )
     });
-    if head_is_local && ctx.moves(role) {
+    if head_is_local && ctx.moves(asked) {
         if let Some(i) = first_cloud {
             let ok = matches!(&rungs[i], Rung::Cloud(a) if power_ok(a));
             if ok {
@@ -1009,7 +1014,7 @@ mod tests {
         let all_consent = {
             let mut d = DirectConsent::NONE;
             for p in direct_ps {
-                d = d.with(p, PowerScope::Both);
+                d = d.with(p, PowerScope::BOTH);
             }
             d
         };
@@ -1105,8 +1110,8 @@ mod tests {
                                         } else {
                                             RuntimeContext {
                                                 battery_low: true,
-                                                scope: PowerScope::Both,
-                                                consent: Consent::ALL,
+                                                scope: PowerScope::BOTH,
+                                                consent: Consent::BOTH,
                                                 direct_consent: all_consent,
                                                 providers,
                                                 keep_local: false,
@@ -1127,6 +1132,7 @@ mod tests {
                                         let got = plan_text(plan(
                                             Inputs {
                                                 role,
+                                                asked: role,
                                                 route: &route,
                                                 prefs: &prefs,
                                                 ctx: &ctx,
@@ -1207,6 +1213,7 @@ mod tests {
         plan(
             Inputs {
                 role: Role::Chat,
+                asked: Role::Chat,
                 route,
                 prefs: &prefs,
                 ctx,
@@ -1250,7 +1257,7 @@ mod tests {
 
     const INERT: RuntimeContext = RuntimeContext {
         battery_low: false,
-        scope: PowerScope::Both,
+        scope: PowerScope::BOTH,
         consent: Consent::NONE,
         direct_consent: DirectConsent::NONE,
         providers: RoleProviders::OPENROUTER,
@@ -1438,6 +1445,7 @@ mod tests {
         let p = plan(
             Inputs {
                 role: Role::Chat,
+                asked: Role::Chat,
                 route: &route,
                 prefs: &prefs,
                 ctx: &INERT,
@@ -1536,6 +1544,7 @@ mod tests {
         let p = plan(
             Inputs {
                 role: Role::Chat,
+                asked: Role::Chat,
                 route: &route,
                 prefs: &prefs,
                 ctx: &INERT,
@@ -1665,12 +1674,13 @@ mod tests {
         let at = CloudProvider::Anthropic;
         let ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
-            direct_consent: DirectConsent::NONE.with(at, PowerScope::Both),
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
+            direct_consent: DirectConsent::NONE.with(at, PowerScope::BOTH),
             providers: RoleProviders {
                 chat: at,
                 background: at,
+                assistant: at,
             },
             keep_local: false,
         };
@@ -1756,20 +1766,22 @@ mod tests {
         .starts_with("CloudForPower"));
     }
 
-    /// The battery question names Chat and background work, so even a yes to both moves nothing for
-    /// an assistant with a list of its own. And one that may only use this computer has no cloud
-    /// model in its plan at all, whatever is wrong with the local one.
+    /// A yes about Chat and background work moves nothing for the assistant, with a list of its own
+    /// or while it follows Background's: it reads all of PM, so it is asked about by name. And one
+    /// that may only use this computer has no cloud model in its plan at all, whatever is wrong with
+    /// the local one.
     #[test]
     fn an_assistant_with_its_own_list_never_goes_to_a_company_it_was_not_given() {
         let at = CloudProvider::Anthropic;
         let ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
-            direct_consent: DirectConsent::NONE.with(at, PowerScope::Both),
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
+            direct_consent: DirectConsent::NONE.with(at, PowerScope::BOTH),
             providers: RoleProviders {
                 chat: at,
                 background: at,
+                assistant: at,
             },
             keep_local: false,
         };
@@ -1782,6 +1794,7 @@ mod tests {
             let p = plan(
                 Inputs {
                     role: Role::Assistant,
+                    asked: Role::Assistant,
                     route: &stored(entries),
                     prefs,
                     ctx: &ctx,
@@ -1811,6 +1824,52 @@ mod tests {
         prefs.local_ai_on = true;
         prefs.emptied.assistant = true;
         assert_eq!(go(only(), &prefs, None), ("nothing".into(), 0));
+    }
+
+    /// The assistant on battery goes by its own yes, whichever list it uses: following Background's
+    /// it stays while Background moves, and with its own yes it moves by itself.
+    #[test]
+    fn the_assistant_moves_on_battery_by_its_own_yes() {
+        let at = CloudProvider::Anthropic;
+        let ctx = |yes: PowerScope| RuntimeContext {
+            battery_low: true,
+            scope: PowerScope::ALL,
+            consent: Consent::NONE,
+            direct_consent: DirectConsent::NONE.with(at, yes),
+            providers: RoleProviders {
+                chat: at,
+                background: at,
+                assistant: at,
+            },
+            keep_local: false,
+        };
+        let prefs = llm_gateway::RoutingPrefs::uniform(llm_gateway::ProviderPref::LocalThenCloud);
+        let route = stored(vec![Entry::Local, direct(at)]);
+        let go = |role: Role, asked: Role, ctx: &RuntimeContext| {
+            let p = plan(
+                Inputs {
+                    role,
+                    asked,
+                    route: &route,
+                    prefs: &prefs,
+                    ctx,
+                    local: Some(local_arm()),
+                },
+                Mode::Person,
+                &mut all_keyed,
+                &|_| true,
+            )
+            .unwrap();
+            shape(&p).starts_with("CloudForPower[")
+        };
+        let work = ctx(PowerScope::BACKGROUND);
+        assert!(go(Role::Background, Role::Background, &work));
+        assert!(!go(Role::Background, Role::Assistant, &work));
+        assert!(!go(Role::Assistant, Role::Assistant, &work));
+        let mine = ctx(PowerScope::ASSISTANT);
+        assert!(!go(Role::Background, Role::Background, &mine));
+        assert!(go(Role::Background, Role::Assistant, &mine));
+        assert!(go(Role::Assistant, Role::Assistant, &mine));
     }
 
     /// The plan answers for the models it may use (the cost logger) and for whether it needs Local AI.

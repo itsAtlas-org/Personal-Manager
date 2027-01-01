@@ -174,6 +174,52 @@ describe("an export", () => {
     );
   });
 
+  it("says when Google Takeout made an empty Timeline", async () => {
+    const empty = {
+      "Takeout/Timeline/Settings.json": { hasReportedLocations: false },
+      "Takeout/Timeline/Tombstones.csv": "",
+    };
+    await expect(readExport([await zip(empty)], quiet)).rejects.toThrow(/only your phone does/);
+    const photos = { "Takeout/Google Photos/a.jpg.json": photo(38.71, -9.14) };
+    const both = await readExport([await zip({ ...empty, ...photos })], quiet);
+    expect(both).toMatchObject({ photos: 1, hollow: true });
+    // The phone's own file beside it is all that was missing.
+    expect(await readExport([await zip(photos)], quiet)).toMatchObject({ hollow: false });
+  });
+
+  it("reads only the places of a Snapchat export, never its chats", async () => {
+    const places = {
+      "json/location_history.json": {
+        "Location History": [["2026/03/03 12:00:00 UTC", "38.71 ± 12.5, -9.14 ± 12.5"]],
+      },
+      "json/memories_history.json": {
+        "Saved Media": [
+          { Date: "2026-03-04 12:00:00 UTC", Location: "Latitude, Longitude: 48.85, 2.35" },
+          { Date: "2026-03-05 12:00:00 UTC", Location: "Latitude, Longitude: 0.0, 0.0" },
+        ],
+      },
+    };
+    const progress: string[] = [];
+    const all = { ...places, "json/chat_history.json": {}, "json/friends.json": {} };
+    const found = await readExport([await zip(all, {}, "mydata~1.zip")], {
+      onProgress: (done, of) => progress.push(`${done}/${of}`),
+      stopped: () => false,
+    });
+    expect(progress).toEqual(["0/2", "2/2"]);
+    expect(found?.photos).toBe(2);
+    expect(found?.moments.map((m) => m.day).sort()).toEqual(["2026-03-03", "2026-03-04"]);
+    // The file by itself, without its zip.
+    const alone = new File(
+      [JSON.stringify(places["json/location_history.json"])],
+      "location_history.json",
+    );
+    expect((await readExport([alone], quiet))?.moments).toHaveLength(1);
+    const empty = { "json/location_history.json": { "Location History": [] } };
+    await expect(readExport([await zip(empty)], quiet)).rejects.toThrow(
+      /no places in that Snapchat/,
+    );
+  });
+
   it("stops when it is told to", async () => {
     const file = await zip({ "a.json": photo(1, 1) });
     expect(await readExport([file], { ...quiet, stopped: () => true })).toBeNull();

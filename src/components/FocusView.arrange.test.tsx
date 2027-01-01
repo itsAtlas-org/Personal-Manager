@@ -92,7 +92,6 @@ describe("Focus's sections", () => {
       "left:lead",
       "left:briefing",
       "left:today",
-      "left:actions",
       "right:upcoming",
       "right:projects",
     ]);
@@ -127,7 +126,6 @@ describe("Focus's sections", () => {
     expect(order()).toEqual([
       "left:briefing",
       "left:today",
-      "left:actions",
       "right:lead",
       "right:upcoming",
       "right:projects",
@@ -169,7 +167,7 @@ describe("Focus's sections", () => {
     fireEvent.click(screen.getByRole("button", { name: /Panels/ }));
     row("Projects").focus();
     fireEvent.keyDown(row("Projects"), { key: "ArrowUp", altKey: true });
-    expect(order().slice(4)).toEqual(["right:projects", "right:upcoming"]);
+    expect(order().slice(3)).toEqual(["right:projects", "right:upcoming"]);
     expect(document.activeElement).toBe(row("Projects"));
     fireEvent.keyDown(row("Projects"), { key: "ArrowLeft", altKey: true });
     expect(order()[0]).toBe("left:projects");
@@ -190,6 +188,25 @@ describe("Focus's sections", () => {
       if (item && "onSelect" in item) item.onSelect();
     });
     expect(order()[0]).toBe("left:upcoming");
+  });
+
+  it("keep the Focus box in the briefing's window, and either without the other", async () => {
+    await mount();
+    const box = () => screen.queryByRole("textbox", { name: "Tell PM what changed, or ask" });
+    expect(section("briefing").contains(box())).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Panels/ }));
+    fireEvent.click(row("Today's briefing"));
+    expect(document.querySelector(".pm-briefing")).toBeNull();
+    expect(section("briefing").contains(box())).toBe(true);
+    // The two move together.
+    fireEvent.keyDown(row("Focus box"), { key: "ArrowRight", altKey: true });
+    expect(order()).toContain("right:briefing");
+    fireEvent.click(row("Focus box"));
+    expect(box()).toBeNull();
+    expect(order()).not.toContain("right:briefing");
+    fireEvent.click(row("Today's briefing"));
+    expect(document.querySelector(".pm-briefing")).not.toBeNull();
+    expect(box()).toBeNull();
   });
 
   it("keep a place of their own at Everything", async () => {

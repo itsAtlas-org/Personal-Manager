@@ -11,6 +11,7 @@
     "documents.pick",
     "people.relations",
     "pictures.save",
+    "files.save",
     "health.read"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],

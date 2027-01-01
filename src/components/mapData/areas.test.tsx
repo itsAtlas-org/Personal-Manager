@@ -17,9 +17,10 @@ const ipc = vi.hoisted(() => ({
   getMapData: vi.fn(),
   setMapStreaming: vi.fn(),
   clearMapData: vi.fn(),
-  peopleCountries: vi.fn(),
   sizeMapArea: vi.fn(),
   chooseMapFolder: vi.fn(),
+  useOwnMapFolder: vi.fn(),
+  openMapFolder: vi.fn(),
   downloadMapArea: vi.fn(),
   downloadNextMapPart: vi.fn(),
   stopMapDownload: vi.fn(),
@@ -106,9 +107,10 @@ beforeEach(() => {
     lists: [],
     listsComing: [],
     listsMissed: [],
-    listCountries: ["FR", "GB", "NL"],
+    listsToGet: ["towns", "world", "GB", "NL", "CA"],
+    folder: "/home/pm/map/areas",
+    folderIsOwn: true,
   };
-  ipc.peopleCountries.mockResolvedValue([]);
   ipc.getMapData.mockImplementation(async () => now);
   ipc.sizeMapArea.mockImplementation(async () => sizes);
   ipc.downloadMapArea.mockImplementation(async () => stands(going));
@@ -135,7 +137,7 @@ describe("Download this area", () => {
         "at it afterwards asks nobody. With streaming on, PM still asks for what the area doesn't have.",
     );
     expect(text).toContain(
-      "Anyone who can open a folder you choose can read the area there, and see which place interested you.",
+      "Anyone who can open a folder you choose can read the areas there, and see which places interested you.",
     );
     await wait(60_000);
     expect(ipc.downloadMapArea).not.toHaveBeenCalled();
@@ -206,7 +208,7 @@ describe("Download this area", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Canals" } });
     fireEvent.click(screen.getByRole("radio", { name: /^Streets(?! and)/ }));
     await press(button("Download"));
-    expect(ipc.downloadMapArea.mock.calls).toEqual([["Canals", asked.bounds, 13, false]]);
+    expect(ipc.downloadMapArea.mock.calls).toEqual([["Canals", asked.bounds, 13]]);
     expect(ipc.setMapStreaming).not.toHaveBeenCalled();
     // The form went with the press: another area is another request.
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
@@ -227,39 +229,15 @@ describe("Download this area", () => {
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
   });
 
-  it("keeps it in a folder chosen in the system's window, until PM's own is chosen again", async () => {
+  it("shows which folder it goes to, and leaves the choice of it to one place for all areas", async () => {
     await open([], asked);
     expect(screen.getByTestId("map-area-folder").textContent).toContain("PM's own folder");
-    // Closing the system's window chooses nothing.
-    ipc.chooseMapFolder.mockResolvedValue(null);
-    await press(button("Keep it in…"));
-    expect(screen.getByTestId("map-area-folder").textContent).toContain("PM's own folder");
-    ipc.chooseMapFolder.mockResolvedValue("/media/maps");
-    await press(button("Keep it in…"));
-    expect(screen.getByTestId("map-area-folder").textContent).toBe("/media/maps");
-    // A folder PM can't use says why, and the one chosen before stays.
-    ipc.chooseMapFolder.mockRejectedValue("That's inside your vault.");
-    await press(button("Keep it in…"));
-    expect(screen.getByRole("alert").textContent).toContain("inside your vault");
-    expect(screen.getByTestId("map-area-folder").textContent).toBe("/media/maps");
     await press(button("Download"));
-    expect(ipc.downloadMapArea).toHaveBeenLastCalledWith("Amsterdam", asked.bounds, 14, true);
+    expect(ipc.downloadMapArea).toHaveBeenLastCalledWith("Amsterdam", asked.bounds, 14);
     cleanup();
-    ipc.chooseMapFolder.mockResolvedValue("/media/maps");
+    now = { ...now, folder: "/media/maps", folderIsOwn: false };
     await open([], asked);
-    await press(button("Keep it in…"));
-    // Said to a screen reader, both ways.
-    const folder = screen.getByTestId("map-area-folder");
-    expect(folder.getAttribute("role")).toBe("status");
-    const undo = button("Use PM's own folder");
-    undo.focus();
-    await press(undo);
-    expect(screen.getByTestId("map-area-folder")).toBe(folder);
-    expect(folder.textContent).toContain("PM's own folder");
-    // Its button went, and the keyboard is on the one beside it.
-    expect(document.activeElement).toBe(button("Keep it in…"));
-    await press(button("Download"));
-    expect(ipc.downloadMapArea).toHaveBeenLastCalledWith("Amsterdam", asked.bounds, 14, false);
+    expect(screen.getByTestId("map-area-folder").textContent).toBe("/media/maps");
   });
 
   it("keeps the form, and says why, when the download couldn't begin", async () => {
@@ -570,5 +548,53 @@ describe("Map areas", () => {
       expect(said()).toContain(words);
       expect(said()).not.toContain("None yet");
     }
+  });
+});
+
+describe("Where areas are kept", () => {
+  const folder = () => screen.getByTestId("map-folder");
+
+  it("is PM's own folder until the person chooses one, which then stays for every area", async () => {
+    await open([]);
+    expect(folder().textContent).toBe("In PM's own folder on this computer/home/pm/map/areas");
+    expect(said()).toContain("It isn't in your vault, so your backups don't grow with it");
+    expect(screen.queryByRole("button", { name: "Use PM's own folder" })).toBeNull();
+    // Closing the system's window chooses nothing.
+    ipc.chooseMapFolder.mockResolvedValue(null);
+    await press(button("Choose another folder…"));
+    expect(folder().textContent).toContain("PM's own folder");
+    ipc.chooseMapFolder.mockImplementation(
+      async () => (now = { ...now, folder: "/media/maps", folderIsOwn: false }),
+    );
+    await press(button("Choose another folder…"));
+    expect(folder().textContent).toBe("In the folder you chose/media/maps");
+    expect(said()).toContain("The ones you had stay where they are.");
+    // Said to a screen reader, both ways, and the keyboard is on the button beside the one that went.
+    const status = folder();
+    expect(status.getAttribute("role")).toBe("status");
+    ipc.useOwnMapFolder.mockImplementation(
+      async () => (now = { ...now, folder: "/home/pm/map/areas", folderIsOwn: true }),
+    );
+    const undo = button("Use PM's own folder");
+    undo.focus();
+    await press(undo);
+    expect(folder()).toBe(status);
+    expect(status.textContent).toContain("PM's own folder");
+    expect(document.activeElement).toBe(button("Choose another folder…"));
+  });
+
+  it("opens it, and says why when it can't or when a folder can't be used", async () => {
+    await open([]);
+    ipc.openMapFolder.mockResolvedValue(undefined);
+    await press(button("Open folder"));
+    expect(ipc.openMapFolder).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    ipc.openMapFolder.mockRejectedValue("That folder isn't there now.");
+    await press(button("Open folder"));
+    expect(screen.getByRole("alert").textContent).toContain("isn't there now");
+    ipc.chooseMapFolder.mockRejectedValue("That's inside your vault.");
+    await press(button("Choose another folder…"));
+    expect(screen.getByRole("alert").textContent).toContain("inside your vault");
+    expect(folder().textContent).toContain("PM's own folder");
   });
 });

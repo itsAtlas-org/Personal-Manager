@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   getSettings,
   languageOptions,
@@ -34,8 +35,12 @@ export function SearchSettings() {
   // The out-of-the-box default (from the backend's single defaults source) — drives the per-option
   // "Reset". Re-ranking defaults on.
   const [rerankingDefault, setRerankingDefault] = useState(true);
-  const [langOpts, setLangOpts] = useState<LanguageOptions | null>(null);
-  const [embedderId, setEmbedderId] = useState("");
+  const [langOpts, setLangOpts] = useState<LanguageOptions | null>(
+    useLastRead("search.languages", null),
+  );
+  useKeepRead("search.languages", langOpts);
+  const [embedderId, setEmbedderId] = useState(useLastRead("search.embedder", ""));
+  useKeepRead("search.embedder", embedderId);
   // The pending confirm target, the in-flight switch (drives the guided re-index modal: { to, from }),
   // and any error from the switch itself.
   const [switchTarget, setSwitchTarget] = useState<string | null>(null);

@@ -23,7 +23,7 @@ import { Collapsible } from "./ui";
 import { say } from "../kit/lib/words";
 
 export const NO_ROOM_COPY = say(
-  "Answered without thinking: this conversation is too long to leave your model room to think. Compress it, or give your model a longer context in Settings › Local AI.",
+  "Answered without thinking: this conversation is too long to leave your model room to think. Compress it, or give your model a longer context in Settings › AI & Models.",
 );
 
 /** How close to its own bottom the body has to be to count as following the thought. */

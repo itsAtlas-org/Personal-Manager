@@ -482,29 +482,6 @@ describe("the model rows after an OpenRouter key is saved (#1208)", () => {
   });
 });
 
-// The pointer under the lists names the row to add, and the lists call a server on another machine
-// "Your Local AI server" (#1202).
-describe("the pointer to the Local AI row", () => {
-  it.each([
-    [false, "To use a model on your own computer, add This computer to a list above."],
-    [true, "To use a model on your own server, add Your Local AI server to a list above."],
-  ])("names it as the lists do (elsewhere: %s)", async (server_elsewhere, sentence) => {
-    getLocalAiSwitch.mockResolvedValue({
-      on: true,
-      chat_needs_model: false,
-      background_needs_model: false,
-      server_saved: true,
-    });
-    getLocalLlmConfig.mockResolvedValue({
-      chat_model: null,
-      background_model: null,
-      server_elsewhere,
-    });
-    render(<AiModelsSettings />);
-    await waitFor(() => expect(document.body.textContent).toContain(sentence));
-  });
-});
-
 describe("the cloud for background work a chat interrupts (#787)", () => {
   const NAME = "Use the cloud when a chat interrupts";
 

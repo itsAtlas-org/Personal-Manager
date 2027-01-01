@@ -81,6 +81,7 @@ import { createPortal } from "react-dom";
 
 import {
   modCall,
+  modSaveFile,
   modSavePicture,
   modConfirm,
   modEventsAck,
@@ -111,7 +112,9 @@ import {
   readNotice,
   readPerson,
   readSecretAsk,
+  readBookingsHad,
   readDocumentsWanted,
+  readFileToSave,
   readPicture,
   readTaskEditorRequest,
   type ModPageHooks,
@@ -266,8 +269,8 @@ interface PageContext {
   onEngineMissing: () => void;
 }
 
-/** Whether the system's window for saving a mod's picture is open. */
-let savingPicture = false;
+/** Whether the system's window for saving something of a mod's is open. */
+let saving = false;
 
 /** What the page answers for an action the backend authorised, or a promise of it. The arguments are the
  *  backend's (it checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
@@ -368,11 +371,12 @@ function performPageAction(
       return { opened: true };
     }
     case "ui.pickBookings": {
-      // As above: PM's own list, and what is ticked in it goes from the backend to this session's frame.
+      // As above: PM's own list, and what is ticked in it goes from the backend to this session's frame. What
+      // the mod has already goes to that list alone.
       if (!ctx.hooks.pickBookings) {
         throw new Error("ui.pickBookings: nothing to open the list with");
       }
-      if (!ctx.hooks.pickBookings(ctx.source, session)) {
+      if (!ctx.hooks.pickBookings(ctx.source, session, readBookingsHad(args))) {
         throw new PageRefusal(
           "rateLimited",
           say("PM can't open the list of flights and stays now: something else is open."),
@@ -396,24 +400,33 @@ function performPageAction(
     case "ui.savePicture": {
       // The system's own window for saving, one at a time. The frame hears how it ended, not where the picture went.
       const { name, png } = readPicture(args);
-      if (savingPicture) {
-        throw new PageRefusal("rateLimited", say("Another picture is being saved."));
-      }
-      savingPicture = true;
-      return modSavePicture(name, png)
-        .then(
-          (saved) => ({ saved }),
-          (e: unknown) => {
-            throw new PageRefusal("internal", String(e));
-          },
-        )
-        .finally(() => (savingPicture = false));
+      return saveOne(() => modSavePicture(name, png));
+    }
+    case "ui.saveFile": {
+      const { name, json } = readFileToSave(args);
+      return saveOne(() => modSaveFile(name, json));
     }
     case "voice.start":
       return voice.start(args);
     case "voice.stop":
       return voice.stop(args);
   }
+}
+
+/** Have the system ask where something goes, unless it is asking already. */
+function saveOne(save: () => Promise<boolean>): Promise<{ saved: boolean }> {
+  if (saving) {
+    throw new PageRefusal("rateLimited", say("Something else is being saved. Finish that first."));
+  }
+  saving = true;
+  return save()
+    .then(
+      (saved) => ({ saved }),
+      (e: unknown) => {
+        throw new PageRefusal("internal", String(e));
+      },
+    )
+    .finally(() => (saving = false));
 }
 
 /** Send the frame the backend's answer to call `id`, performing it first when it is a page action. */

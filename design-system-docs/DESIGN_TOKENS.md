@@ -222,6 +222,7 @@ Components read only `var(--…)` or the Tailwind utilities mapped to them in `s
 | Accent | `--accent --accent-text --accent-ink --accent-soft` |
 | Hot | `--hot --hot-ink --hot-text --hot-soft` |
 | Status | `--st-due --st-blocked --st-quick --st-look --st-part --st-track` |
+| Warning box | `--alert --alert-edge --alert-ink` |
 | Grounds | `--pp-* --mn-* --hc-*` |
 | Look extras | `--block0..4 --block0..4-ink --sky0..2 --ruled --margin-line --hole` |
 | Type and shape | `--head --ui --mono --num --radius --radius-sm --radius-page` |
@@ -309,6 +310,10 @@ recede to `--border2`. Cards, dialogs and popovers are not controls and keep `--
   Primary is an accent fill with `--accent-ink`; secondary has the control edge; tertiary is text
   only; danger is a `--st-due` tint. Disabled swaps colour (`--surface`, `--faint`) with no opacity.
   `bar` matches a segmented control's height beside it. Some looks redraw primary (ink, or a block).
+- **Callout.** `danger` is the same red box in every look, scheme and palette (`--alert`, its edge and its
+  words), light or dark with the ground it is on. It is for what matters: something failed, can't be
+  undone, loses data, or goes out of this computer. `warning` and `info` are calm tints of `--st-look` and
+  `--accent`, for what is only worth knowing.
 - **Switch.** On: `--accent` track, `--accent-ink` knob. Off: `--surface` track, `--ink4` knob. The
   outline is an inset shadow of `--ink4` in both states, never a border, which would shrink the
   knob's surround. A part whose ground changes with state picks its token with it.

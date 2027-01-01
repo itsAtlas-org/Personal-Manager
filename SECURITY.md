@@ -34,6 +34,9 @@ a read of the contacts of a Microsoft account you link for People (from Microsof
 `graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
 you turn on filing for that account; then PM also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there),
+a search of your Google Drive, Gmail and Google Calendar for a question you ask, if you link an account for searching
+live and tick them (from Google's own servers for AI tools, `drivemcp.googleapis.com`, `gmailmcp.googleapis.com` and
+`calendarmcp.googleapis.com`, only ever read; see "Searching Google live" below),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever
 read but for the mail you send and, once you allow it, the rules you have PM make there),
 the mail of a mailbox you link under Other email (from the one mail server you name or accept there, only ever read; to
@@ -46,8 +49,8 @@ area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
 nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
-no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
-`download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
+no nearer than a town, until it shows them no more or you say otherwise), the lists of the world's postcodes and towns, if you press Download for them (from GeoNames,
+`download.geonames.org`, which sees your internet address and that you asked for the whole world's, never a country; PM looks
 addresses up in them on your computer and sends none), the model that reads Hindi in
 pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
 photo stays on your computer), the speech model you press Download for in
@@ -65,7 +68,7 @@ has the drive sees a backup's name and size, and a small file with a random numb
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
 telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
-about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. The report to send has nothing of yours in it: no names, words, files or accounts, nothing you did, and no times of day. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
 It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
@@ -217,12 +220,31 @@ failed, so that sending the message again doesn't search, and charge you, twice;
 sooner when the message is answered, its chat is deleted or the vault closes, and always within about
 half an hour. An error says what went wrong in PM's words and never quotes Brave's reply.
 
+**Searching Google live.** Off until you link an account for it, and then only what you tick: Google Drive, Gmail,
+Google Calendar. For a question that isn't asked in a project's chat, PM sends Google's MCP servers for those
+(`drivemcp.googleapis.com`, `gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`) the words of that question that name
+something (with those of the one before, where it goes on from that) and the days it names. Drive is asked where the answer may see your files, and up to two of the files found are
+read. Gmail is asked where it may see your mail, which a chat asks you for first, when the question is about mail or has two
+such words; up to three of the conversations found are read. Google Calendar is asked where it may see your calendar and
+the question is about it. PM calls six tools that search, list and read, and has no code for the others, which write, send,
+share or delete. The sign-in asks for `drive.readonly`, `gmail.readonly`, and `calendar.events.readonly` with
+`calendar.calendarlist.readonly`, each only if ticked, and the two sign-in scopes below, with a client you make for this.
+Both are in the OS keychain (`google_oauth_token_live::<email>`, `google_live_client_id`, `google_live_client_secret`).
+What comes back is given to the model inside the same fences as your documents and dropped with the answer: nothing of it
+is filed, indexed or turned into vectors. The title and the link of a file that was a source stay with the answer,
+encrypted. Only links to Google's own pages for these three are kept or opened. Each search has six seconds, after which the
+answer goes ahead without it. Google's refusals are logged as codes, never in its words. Disconnecting the account deletes
+its sign-in and takes PM's access back at Google, unless another of PM's connections to that account uses the same Cloud
+project; the last account takes the client with it. Taking a tick away stops PM from asking; Google's permission for it ends
+with the next sign-in or the disconnect.
+
 **Gmail.** Linking a Google account's mail asks Google for `gmail.readonly`'s narrower part,
 `gmail.messages.readonly` (your messages, not your mail settings), and `gmail.labels.readonly` (the names of your
 labels), besides the two sign-in scopes below. With those PM sends Gmail nothing but reads. Only when you press
 **Turn on filing** for an account does it ask for two more: `gmail.messages.modify`, to change the labels of your
 mail, and `gmail.labels.create`, to make a label. None of them can delete a mail for good or send one, though
-leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
+leave to change labels also lets its holder put mail in the bin. PM does that only when you press Delete, and
+Undo takes it out again; it never empties a bin. A stolen
 sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
 from the inbox. When you press **Turn on sending** for an account it asks for `gmail.send`, which can send mail
 as you and read none (see Sending mail below). When you make a rule that runs in Gmail itself it asks once for

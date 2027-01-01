@@ -7,11 +7,14 @@ import { describe, expect, it } from "vitest";
 import type { Position } from "../places/world";
 import { addDays } from "../trips/days";
 import { flight as sample, trip } from "../testing";
-import type { Moment } from "./moments";
+import type { Flown, Moment } from "./moments";
 import { byYear, merged, NOWHERE, readSeen, seenFrom, townsOnly, writeSeen } from "./seen";
+import { proposeHomes, type Home } from "./homes";
+import { nightsOf } from "./nights";
 import { suggest } from "./suggest";
 
-const suggestTrips = (...of: Parameters<typeof suggest>) => suggest(...of).trips;
+const ENGLAND: Home[] = [{ town: "London", country: "GB", from: "", to: "" }];
+const only = (flights: readonly Flown[] = []) => ({ flights: [...flights] });
 
 const LONDON: Position = [-0.12, 51.5];
 const LISBON: Position = [-9.14, 38.71];
@@ -103,12 +106,8 @@ describe("the trips they add up to", () => {
   it("have the places in order, and the flights", () => {
     const back = { ...flight, day: "2026-06-17", time: "", from: PORTO, to: flight.from };
     const seen = seenFrom([...atHome, ...week], false);
-    const [one, ...others] = suggestTrips(
-      seen,
-      [flight, { ...back, from: [-8.68, 41.24] }],
-      [],
-      "GB",
-    );
+    const ways = only([flight, { ...back, from: [-8.68, 41.24] }]);
+    const [one, ...others] = suggest(seen, ways, [], ENGLAND).trips;
     expect(others).toEqual([]);
     expect(one).toMatchObject({ from: "2026-06-10", to: "2026-06-17" });
     expect(one.stays.map((s) => [s.town, s.from, s.to])).toEqual([
@@ -123,7 +122,7 @@ describe("the trips they add up to", () => {
 
   it("begin and end at home, and are two when a long time lies between", () => {
     const seen = seenFrom([...atHome, ...week, ...days("2026-08-05", 3, PORTO)], false);
-    expect(suggestTrips(seen, [], [], "GB").map((t) => [t.from, t.to])).toEqual([
+    expect(suggest(seen, only(), [], ENGLAND).trips.map((t) => [t.from, t.to])).toEqual([
       ["2026-08-05", "2026-08-07"],
       ["2026-06-10", "2026-06-16"],
     ]);
@@ -131,24 +130,26 @@ describe("the trips they add up to", () => {
 
   it("leave out a day out, and a trip that is written down already", () => {
     const out = seenFrom([...atHome, moment("2026-06-10", LISBON)], false);
-    expect(suggestTrips(out, [], [], "GB")).toEqual([]);
+    expect(suggest(out, only(), [], ENGLAND).trips).toEqual([]);
     const seen = seenFrom([...atHome, ...week], false);
     const known = trip({ from: "2026-06-12", to: "2026-06-13" });
-    expect(suggestTrips(seen, [], [known], "GB")).toEqual([]);
+    expect(suggest(seen, only(), [known], ENGLAND).trips).toEqual([]);
   });
 
   it("leave the flights of a trip that is written down without them to be ticked", () => {
     const seen = seenFrom([...atHome, ...week], false);
     const known = trip({ from: "2026-06-10", to: "2026-06-16" });
-    expect(suggest(seen, [flight], [known], "GB").flights.map((f) => f.day)).toEqual([
+    expect(suggest(seen, only([flight]), [known], ENGLAND).flights.map((f) => f.day)).toEqual([
       "2026-06-10",
     ]);
     const full = { ...known, journeys: [sample({ day: "2026-06-10" })] };
-    expect(suggest(seen, [flight], [full], "GB").flights).toEqual([]);
+    expect(suggest(seen, only([flight]), [full], ENGLAND).flights).toEqual([]);
   });
 
   it("know home by its months, not by a long holiday's many days", () => {
     const seen = seenFrom([...atHome, ...days("2026-06-05", 25, LISBON)], false);
-    expect(suggestTrips(seen, [], [], null).map((t) => t.stays[0].town)).toEqual(["Lisbon"]);
+    const homes = proposeHomes(nightsOf(seen), seen);
+    expect(homes.map(({ town, from, to }) => [town, from, to])).toEqual([["London", "", ""]]);
+    expect(suggest(seen, only(), [], homes).trips.map((t) => t.stays[0].town)).toEqual(["Lisbon"]);
   });
 });

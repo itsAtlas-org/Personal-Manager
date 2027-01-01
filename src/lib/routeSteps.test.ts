@@ -44,11 +44,18 @@ vi.mock("./ipc", () => ({
     if (swallowAdd.on) return Promise.resolve();
     const list = lists[role];
     list.splice(at ?? list.length, 0, {
-      kind: "cloud",
+      kind: provider === "local" ? "local" : "cloud",
       provider,
       model,
-      key: `${provider}:${model}`,
+      key: provider === "local" ? "local" : `${provider}:${model}`,
     });
+    return Promise.resolve();
+  },
+  routeMove: (role: RoleName, from: number, to: number, key: string) => {
+    calls.push(`move ${role} ${key} to ${to}`);
+    const list = lists[role] as RouteRow[];
+    if (list[from]?.key !== key) return Promise.reject(new Error("refused"));
+    list.splice(to, 0, ...list.splice(from, 1));
     return Promise.resolve();
   },
   routeRemove: (role: RoleName, index: number, key: string) => {
@@ -245,6 +252,21 @@ describe("placeThisComputer", () => {
     await placeThisComputer("chat", "local-then-cloud");
     expect(keys("chat")).toEqual(["local", "openrouter:inclusionai/ling-2.6-flash"]);
     expect(calls.some((c) => c.startsWith("promote"))).toBe(false);
+  });
+
+  it("cloud-then-local: this computer goes last, added, moved or given a cloud row to follow", async () => {
+    lists.chat = [orRow("a/one"), orRow("a/two")];
+    lists.background = [localRow(), orRow("a/one"), orRow("a/two")];
+    await placeThisComputer("chat", "cloud-then-local");
+    await placeThisComputer("background", "cloud-then-local");
+    expect(keys("chat")).toEqual(["openrouter:a/one", "openrouter:a/two", "local"]);
+    expect(keys("background")).toEqual(keys("chat"));
+    lists.chat = [localRow()];
+    await placeThisComputer("chat", "cloud-then-local");
+    expect(keys("chat")).toEqual(["openrouter:inclusionai/ling-2.6-flash", "local"]);
+    calls.length = 0;
+    await placeThisComputer("chat", "cloud-then-local");
+    expect(calls).toEqual([]);
   });
 
   it("cloud: a role this computer is not in is left exactly as it is", async () => {

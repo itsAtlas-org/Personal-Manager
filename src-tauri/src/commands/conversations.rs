@@ -980,6 +980,36 @@ pub(crate) fn chat_exclusion(document_id: Option<i64>, floor: Option<i64>) -> Op
     }
 }
 
+/// What a chat's files search may go on from: the person's own messages in `earlier`, the newest last.
+/// That search leaves out every turn of the chat itself (`document_id`), because it repeats their words.
+/// A pin is for the message it was written in, so one in there is only taken out of the words.
+pub(crate) fn asked_before(
+    conn: &Connection,
+    earlier: &[openrouter::ChatMessage],
+    document_id: Option<i64>,
+) -> Result<Option<retrieval::Before>> {
+    let said = earlier.iter().rev().filter(|m| m.role == "user");
+    let said: Vec<&str> = said.map(|m| m.content.as_str()).collect();
+    went_before(conn, said, chat_exclusion(document_id, Some(0)))
+}
+
+/// [`retrieval::Before`] of these questions, the newest first, without their pins.
+pub(super) fn went_before<'a>(
+    conn: &Connection,
+    newest_first: impl IntoIterator<Item = &'a str>,
+    exclude_chat: Option<(i64, i64)>,
+) -> Result<Option<retrieval::Before>> {
+    let plain = |said: &str| -> Result<String> {
+        let pins = crate::tags::resolve_mentions(conn, &crate::tags::parse_mentions(said))?;
+        Ok(crate::tags::strip_mentions(said, &pins))
+    };
+    let said: Vec<String> = newest_first.into_iter().map(plain).collect::<Result<_>>()?;
+    Ok(retrieval::Before::of(
+        said.iter().map(String::as_str),
+        exclude_chat,
+    ))
+}
+
 /// The milestones `content` reached with `@`, by title or by naming their project: untrusted DATA for
 /// the user-role context message. Best-effort — grounding is additive, so a hiccup omits it rather than
 /// failing the user's message.
@@ -1134,6 +1164,8 @@ struct TurnContext {
     milestones: Option<String>,
     summary: Option<String>,
     exclude_chat: Option<(i64, i64)>,
+    /// What the person asked just before, which a short message may go on from.
+    before: Option<retrieval::Before>,
     /// Other chats that were told of mail, where this one may not see it: what they wrote isn't for it either.
     told_of_mail: HashSet<i64>,
 }
@@ -1238,6 +1270,11 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
     // the cursor so the window floor is exact and older in-session turns (covered by the summary) stay
     // retrievable; a not-yet-summarised chat keeps today's behaviour (no dedup).
     let exclude_chat = chat_exclusion(document_id, window_floor);
+    let before = asked_before(
+        conn,
+        &history[..history.len().saturating_sub(1)],
+        document_id,
+    )?;
 
     // What this chat may see of PM (#1442). Small talk needs none of it.
     let answers = Answers::read(conn, Some(conversation_id))?;
@@ -1322,6 +1359,7 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
         milestones,
         summary,
         exclude_chat,
+        before,
         told_of_mail,
     })
 }
@@ -1546,12 +1584,13 @@ fn fit_looked_up(
     })
 }
 
-/// The chunks a reaction to this answer can be about: the person's own. A web page's ids are stand-ins,
-/// and recorded they would name nothing, or one day somebody else's chunk.
+/// The chunks a reaction to this answer can be about: those in PM. The ids of a web page, and of a file
+/// found at its service, are stand-ins, and recorded they would name nothing, or one day somebody else's
+/// chunk.
 fn file_chunk_ids(retrieved: &[RetrievedChunk]) -> Vec<i64> {
     retrieved
         .iter()
-        .filter(|c| !c.is_web())
+        .filter(|c| c.has_row())
         .map(|c| c.chunk_id)
         .collect()
 }
@@ -1719,7 +1758,7 @@ pub(super) async fn send(
     // same number.
     // Which computer this is, for the yes that is kept per computer. Unknown reads as no.
     let device = crate::location::commands::this_device(&app).ok();
-    let (turn, web_on, web_auto, last_search, epoch, power_hint) = {
+    let (mut turn, web_on, web_auto, last_search, epoch, power_hint) = {
         // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
         // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
         let _hold = state.hold_vault_async().await?;
@@ -1730,7 +1769,7 @@ pub(super) async fn send(
         let turn = gather_turn(&conn, conversation_id, content.clone())?;
         let last_search = last_own_search(&conn, conversation_id, epoch, &state.web_links)?;
         // How a power-routed turn that fails names the way back.
-        let power_hint = llm_gateway::power_hint(&conn, &plan)?;
+        let power_hint = llm_gateway::power_hint(&plan);
         (turn, web_on, web_auto, last_search, epoch, power_hint)
     };
 
@@ -1747,6 +1786,8 @@ pub(super) async fn send(
             turn.scope.clone(),
             turn.pinned_tags.clone(),
             turn.exclude_chat,
+            // A chat that went on from a question about files was asked about them then.
+            None,
             Connected::NotRead,
         ))
         .await
@@ -1838,11 +1879,19 @@ pub(super) async fn send(
             turn.scope.clone(),
             turn.pinned_tags.clone(),
             turn.exclude_chat,
+            turn.before.clone(),
             Connected::Read,
         )
         .await
         .without_chats(&turn.told_of_mail)
     };
+    // The person's mail and calendar at Google, where they turned that on and this chat may see them.
+    let at_google = Box::pin(async {
+        let wanted = turn.looked_up.as_ref().map(|found| &found.at_google)?;
+        Some(crate::google_live::look_in_own(|| state.conn(), wanted).await)
+    });
+    let grounding = ground_turn(&turn, search, &state.web_unanswered, chat, files);
+    let (grounding, at_google) = tokio::join!(grounding, at_google);
     let Grounding {
         mut retrieved,
         top_score,
@@ -1850,7 +1899,14 @@ pub(super) async fn send(
         web_note,
         web,
         own_search,
-    } = ground_turn(&turn, search, &state.web_unanswered, chat, files).await;
+    } = grounding;
+    if let Some((found, own)) = turn.looked_up.as_mut().zip(at_google) {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        if found.add_from_google(&conn, &own).is_err() {
+            eprintln!("chat: what Google found couldn't be added; answering without it");
+        }
+    }
     if let Some(note) = web_note {
         // Focus says that the answer is from the web, so without a page there is none. The line waits in the
         // chat as after any reply that failed, and so does a search that was paid for.
@@ -1890,7 +1946,11 @@ pub(super) async fn send(
     if !parts.is_empty() {
         let mails = turn.looked_up.as_ref().map(for_chat::Found::mails);
         let mails = mails.unwrap_or_default();
-        if !mails.is_empty() {
+        if turn
+            .looked_up
+            .as_ref()
+            .is_some_and(for_chat::Found::tells_of_mail)
+        {
             // Before a word of the answer is kept.
             let conn = state.conn()?;
             state.check_same_vault(epoch)?;
@@ -2744,6 +2804,19 @@ impl FilesFound {
     }
 }
 
+/// What `join` adds goes among the passages of the last search, the one that says most. Without it they
+/// all stay as they are.
+fn join_last<P: Default>(
+    pools: &mut Vec<P>,
+    join: Option<impl FnOnce(P) -> Result<P>>,
+) -> Result<()> {
+    if let Some(join) = join {
+        let pool = pools.pop().unwrap_or_default();
+        pools.push(join(pool)?);
+    }
+    Ok(())
+}
+
 /// Retrieve grounding chunks for a chat query — best-effort. Returns an empty
 /// list (so chat falls back to ungrounded answering) if there are no documents
 /// or the document engine isn't ready yet, and says which; never errors out the chat. Runs the
@@ -2757,6 +2830,8 @@ pub(crate) async fn retrieve_grounding(
     // resolved against the registry by the caller, so an unrecognised `@word` never gets here.
     pinned_tags: Vec<crate::tags::PinnedTag>,
     exclude_chat: Option<(i64, i64)>,
+    // What was asked just before, for a message that only makes sense after it.
+    before: Option<retrieval::Before>,
     connected: Connected,
 ) -> FilesFound {
     let app = app.clone();
@@ -2771,14 +2846,26 @@ pub(crate) async fn retrieve_grounding(
             let conn = state.conn()?;
             conn.query_row("SELECT EXISTS(SELECT 1 FROM documents)", [], |r| r.get(0))?
         };
-        if !has_docs {
+        // The person's Google Drive itself is asked too, where they turned that on: for an answer, and not
+        // for one that keeps to a project or to what wears a tag.
+        let may_ask = connected == Connected::Read && project.is_none() && pinned_tags.is_empty();
+        let ready = matches!(state.sidecar.status(), SidecarStatus::Ready);
+        let looking = match may_ask && ready {
+            // The search that says most: with the question before it, where the message goes on from one.
+            true => match retrieval::searches_for(&query, before.as_ref(), None).pop() {
+                Some(search) => crate::google_live::begin(&*state.conn()?, &search.text)?,
+                None => None,
+            },
+            false => None,
+        };
+        if !has_docs && looking.is_none() {
             return Ok(FilesFound {
                 searched: true,
                 ..FilesFound::default()
             });
         }
         // Don't trigger a slow first-run install mid-chat — only embed if ready.
-        if !matches!(state.sidecar.status(), SidecarStatus::Ready) {
+        if !ready {
             return Ok(FilesFound::default());
         }
 
@@ -2801,42 +2888,59 @@ pub(crate) async fn retrieve_grounding(
         // the FTS MATCH, quietly turning a scope into a relevance boost. Scope-not-boost is the
         // settled decision (a boost waits on #566's feedback corpus to calibrate it).
         let query = crate::tags::strip_mentions(&query, &pinned_tags);
-        let embeddings = gateway.embed_query(std::slice::from_ref(&query))?;
-        let Some(query_vec) = embeddings.into_iter().next() else {
+        let searches = retrieval::searches_for(&query, before.as_ref(), exclude_chat);
+        let texts: Vec<String> = searches.iter().map(|s| s.text.clone()).collect();
+        let embeddings = gateway.embed_query(&texts)?;
+        if embeddings.len() != searches.len() {
             return Ok(FilesFound::default());
-        };
+        }
 
-        let q = retrieval::RetrieveQuery {
-            text: &query,
-            embedding: &query_vec,
-            k,
-            filters: retrieval::Filters {
-                project: project.clone(),
-                pinned_tags: pinned_tags.clone(),
-                exclude_chat,
-                drop_echoes: true,
-                ..Default::default()
-            },
-            strategy: retrieval::Strategy::HybridRrf,
-        };
         // Fuse under the lock, then drop it before reranking — the cross-encoder is a sidecar
         // call that can block on a model download. `rerank_and_select` reranks the whole pool then
         // truncates to the top-k grounding set; reranking off (toggle) falls back to fused order.
-        let pool = {
+        let pools = {
             let conn = state.conn()?;
-            retrieval::retrieve_fused(&conn, &q)?
+            searches
+                .iter()
+                .zip(&embeddings)
+                .map(|(search, embedding)| {
+                    let q = retrieval::RetrieveQuery {
+                        text: &search.text,
+                        embedding,
+                        k,
+                        filters: retrieval::Filters {
+                            project: project.clone(),
+                            pinned_tags: pinned_tags.clone(),
+                            exclude_chat: search.exclude_chat,
+                            echoes_of: search.echoes_of.clone(),
+                            ..Default::default()
+                        },
+                        strategy: retrieval::Strategy::HybridRrf,
+                    };
+                    retrieval::retrieve_fused(&conn, &q)
+                })
+                .collect::<Result<Vec<_>>>()?
         };
         // A connected file has only a summary here; the best of them are read for this answer.
-        let pool = match connected {
+        let mut pools = match connected {
             Connected::Read => {
-                crate::connector_text::read_into(&app, &state, &gateway, &query, pool, k)?
+                crate::connector_text::read_into(&app, &state, &gateway, &searches, pools, k)?
             }
-            Connected::NotRead => pool,
+            Connected::NotRead => pools,
         };
+        let join = looking.zip(searches.last()).map(|(looking, search)| {
+            |pool| looking.join(|| state.conn(), &gateway, &search.text, pool, k)
+        });
+        join_last(&mut pools, join)?;
         let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
         // Keep the TOP rerank score (over the whole pool) alongside the selected chunks — the
         // confidence-gate signal.
-        let (chunks, top_score) = retrieval::rerank_and_select(reranker, &query, pool, k)?;
+        let found = searches
+            .iter()
+            .zip(pools)
+            .map(|(search, pool)| retrieval::rerank_and_select(reranker, &search.text, pool, k))
+            .collect::<Result<Vec<_>>>()?;
+        let (chunks, top_score) = retrieval::select_together(found, k);
         Ok(FilesFound {
             chunks,
             top_score,
@@ -2986,6 +3090,19 @@ mod tests {
             token: None,
             waited_for: false,
         }
+    }
+
+    #[test]
+    fn a_live_search_joins_the_last_search_and_without_one_every_passage_stays() {
+        let add = |mut pool: Vec<u8>| {
+            pool.push(9);
+            Ok(pool)
+        };
+        let mut pools = vec![vec![1], vec![2, 3]];
+        join_last(&mut pools, false.then_some(add)).unwrap();
+        assert_eq!(pools, [vec![1], vec![2, 3]]);
+        join_last(&mut pools, Some(add)).unwrap();
+        assert_eq!(pools, [vec![1], vec![2, 3, 9]]);
     }
 
     /// What the card is told failed: a typed cloud failure carries its own class, billing, provider
@@ -4180,9 +4297,7 @@ mod tests {
                 "The model stopped before it wrote an answer, so PM didn't save this reply — {hint}"
             ))
         );
-        assert!(
-            message("", true, true).is_some_and(|m| m.contains("Keep using local until I quit PM"))
-        );
+        assert!(message("", true, true).is_some_and(|m| m.contains("Move back now")));
         assert_eq!(message("hi", false, true), None);
         assert_eq!(message("hi", true, true), None);
     }
@@ -4681,6 +4796,50 @@ mod tests {
         .unwrap();
         answers(&conn, id);
         gather_turn(&conn, id, typed.to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_short_question_brings_the_one_before_it_along_and_leaves_the_chat_itself_out() {
+        let (_dir, conn) = temp_db();
+        conn.execute("INSERT INTO conversations DEFAULT VALUES", [])
+            .unwrap();
+        let id = conn.last_insert_rowid();
+        let lease = "When does the lease on the boat shed end?";
+        let first = gather_turn(&conn, id, lease.into()).unwrap();
+        assert_eq!(first.before, None);
+        conn.execute(
+            "INSERT INTO messages(conversation_id, role, content) VALUES (?1, 'assistant', 'In May.')",
+            params![id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO documents(vault_path, title, content_hash, source_type) \
+             VALUES ('chat.md', 'Chat', 'h', 'chat')",
+            [],
+        )
+        .unwrap();
+        let document = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO chat_sessions(conversation_id, scope, document_id) \
+             VALUES (?1, 'general', ?2)",
+            params![id, document],
+        )
+        .unwrap();
+
+        let typed = "and the deposit?";
+        let turn = gather_turn(&conn, id, typed.into()).unwrap();
+        assert_eq!(turn.exclude_chat, None);
+        let searches = retrieval::searches_for(typed, turn.before.as_ref(), turn.exclude_chat);
+        let texts: Vec<&str> = searches.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, [typed, &format!("{lease} {typed}")]);
+        assert_eq!(searches[1].exclude_chat, Some((document, 0)));
+
+        // The panel under the chat explains the same two searches, asked about that question, and goes on
+        // from it when asked about another.
+        let explained = |asked| crate::commands_dev::as_asked_in(&conn, id, asked, &[]).unwrap();
+        assert_eq!(explained(typed), searches);
+        let next = explained("who keeps it?");
+        assert_eq!(next[1].text, format!("{lease} {typed} who keeps it?"));
     }
 
     fn text_of(turn: &TurnContext) -> String {

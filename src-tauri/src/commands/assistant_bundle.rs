@@ -7,7 +7,7 @@
 
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::assistant::bundle::{Part, Room};
 use crate::assistant::gather::{self, Ask, Mode};
@@ -93,10 +93,14 @@ pub async fn assistant_state(window: tauri::Window) -> Result<Switches> {
 
 #[tauri::command]
 pub async fn set_assistant_on(window: tauri::Window, enabled: bool) -> Result<Switches> {
-    on_the_store(window, move |conn, device| {
+    let app: AppHandle = window.app_handle().clone();
+    let now = on_the_store(window, move |conn, device| {
         switch(conn, device, ASSISTANT, enabled)
     })
-    .await
+    .await?;
+    // Its plan takes the briefing's place or gives it back, and the Focus box says what it can do.
+    let _ = app.emit(crate::briefing::BRIEFING_UPDATED_EVENT, ());
+    Ok(now)
 }
 
 #[tauri::command]

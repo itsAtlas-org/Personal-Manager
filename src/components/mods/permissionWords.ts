@@ -91,6 +91,7 @@ const WORDS: Record<string, string> = {
     "Read the names and labels in your address book, and who is related to whom",
   ),
   "pictures.save": say("Save pictures it draws, where you say"),
+  "files.save": say("Save what it keeps to a file, where you say"),
   "health.read": say("Read your steps, sleep, workouts and body figures"),
 };
 
@@ -129,6 +130,9 @@ const NOTES: Record<string, string> = {
   ),
   "pictures.save": say(
     "Your system asks you each time where the picture goes, and nothing is saved if you close its window. The mod learns only whether it was saved.",
+  ),
+  "files.save": say(
+    "Your system asks you each time where the file goes, and nothing is saved if you close its window. The mod learns only whether it was saved. The file isn't encrypted, so keep it somewhere safe.",
   ),
   "health.read": say(
     "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",

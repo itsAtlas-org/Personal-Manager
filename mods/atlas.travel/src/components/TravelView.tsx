@@ -1,48 +1,105 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The page: the trips to come, and where somebody has been, year by year.
+// The page: the trips, each with a page of its own, and the map, the passport and the costs of all of them.
 
-import { useId, useMemo, useState } from "react";
-import { Button, Callout, ConfirmDialog, Select } from "../../../../src/kit";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, Callout, ConfirmDialog, SegmentedControl } from "../../../../src/kit";
 import { todayIso } from "../../../../src/kit/lib/dateField";
-import { formatNumber } from "../../../../src/kit/lib/format";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
-import { byContinent, continentName, shareOfWorld } from "../places/continents";
-import { countries, countryName } from "../places/world";
-import { been, isIn, years } from "../trips/been";
-import { tripName } from "../trips/trip";
-import type { Seen } from "../exports/seen";
-import type { Day, TravelStore, Trip } from "../trips/types";
-import { Field } from "./Field";
+import { besides, isCuttable, tripName } from "../trips/trip";
+import type { TravelStore, Trip } from "../trips/types";
+import { AddForm } from "./AddForm";
+import { BudgetForm, CostForm, RatesForm } from "./CostForm";
+import { CostsTab } from "./CostsTab";
 import { ImportDialog } from "./ImportDialog";
+import { DayForm } from "./Itinerary";
 import { JourneyForm, StayForm, TripForm } from "./forms";
-import { PictureDialog } from "./PictureDialog";
-import { Section } from "./Section";
+import { MapTab } from "./MapTab";
+import { PassportTab } from "./PassportTab";
 import { TicketsDialog } from "./TicketsDialog";
-import { TripRow, type Opened } from "./TripRow";
+import { CutDialog } from "./CutDialog";
+import { TripPage, type Opened } from "./TripPage";
+import { TripsTab } from "./TripsTab";
 import { useTravel } from "./useTravel";
-import { countText, dayText, distanceText, endText, hoursText } from "./words";
-import { WorldPicture } from "./WorldPicture";
-import { say, sayCommas, sayCount } from "../../../../src/kit/lib/words";
+import type { Chosen } from "./WorldMap";
+import { say } from "../../../../src/kit/lib/words";
 
 const LOCKED = say(
   "Travel couldn't read your trips, so it has left them as they are. Open this tab again, or update Travel, to try again.",
 );
 
-type Open = Opened | { form: "new trip" } | { form: "new journey" } | { form: "import" };
+type Tab = "trips" | "map" | "passport" | "costs";
+const NAMES: Readonly<Record<Tab, string>> = {
+  trips: say("Trips"),
+  map: say("Map"),
+  passport: say("Passport"),
+  costs: say("Costs"),
+};
+/** What the way back from a trip says. */
+const BACK: Readonly<Record<Tab, string>> = {
+  trips: say("All trips"),
+  map: say("Back to the map"),
+  passport: say("Back to the passport"),
+  costs: say("Back to the costs"),
+};
+const TABS = (Object.keys(NAMES) as Tab[]).map((value) => ({ value, label: NAMES[value] }));
+
+type Open = Opened | { form: "new" } | { form: "import" };
 
 export function TravelView({ store }: { store: TravelStore }) {
-  const { ready, trips, seen, home, picked, locked } = useTravel(store);
+  const { ready, trips, seen, homes, wishes, home, rates, lines, picked, locked } =
+    useTravel(store);
   const today = todayIso(useNowTick());
   const [open, setOpen] = useState<Open | null>(null);
   const [deleting, setDeleting] = useState<Trip | null>(null);
+  const [tab, setTab] = useState<Tab>("trips");
+  /** The trip whose page is open, and the part of the page that the way back leads to. */
+  const [openTrip, setOpenTrip] = useState<string | null>(null);
+  const [cameFrom, setCameFrom] = useState<Tab>("trips");
+  /** What is chosen on the map. */
+  const [chosen, setChosen] = useState<Chosen | null>(null);
 
-  const ahead = trips
-    .filter((t) => t.to >= today)
-    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  const scroller = useRef<HTMLDivElement>(null);
+  const shown = openTrip === null ? undefined : trips.find(({ id }) => id === openTrip);
 
-  const page = () => {
+  /** To another part of the page, from its top. */
+  const go = (next: Tab, trip: string | null = null) => {
+    setTab(next);
+    setOpenTrip(trip);
+    if (scroller.current) scroller.current.scrollTop = 0;
+  };
+  const toTrip = (id: string) => {
+    setCameFrom(tab);
+    go("trips", id);
+  };
+
+  /** Add something, and go to the page of the trip it is in now. */
+  const adding = (put: () => void) => {
+    const before = new Map(store.get().trips.map((trip) => [trip.id, trip]));
+    put();
+    close();
+    const into = store.get().trips.find((trip) => before.get(trip.id) !== trip);
+    if (into) toTrip(into.id);
+  };
+
+  const add = (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="primary" onClick={() => setOpen({ form: "new" })}>
+        {say("Add a trip")}
+      </Button>
+      <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
+        {say("Bring in trips")}
+      </Button>
+      {trips.length > 0 && (
+        <Button variant="tertiary" data-help="travel-file" onClick={() => void store.saveToFile()}>
+          {say("Save all trips to a file")}
+        </Button>
+      )}
+    </div>
+  );
+
+  const page = (): ReactNode => {
     if (!ready) return <p className="text-sm text-ink3">{say("Opening your trips…")}</p>;
     if (locked) {
       return (
@@ -51,25 +108,9 @@ export function TravelView({ store }: { store: TravelStore }) {
         </Callout>
       );
     }
-    const add = (
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => setOpen({ form: "new trip" })}>
-          {say("Add a trip")}
-        </Button>
-        <Button onClick={() => setOpen({ form: "new journey" })}>
-          {say("Add a flight or journey")}
-        </Button>
-        <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
-          {say("Bring in past trips")}
-        </Button>
-        <Button data-help="travel-tickets" onClick={store.askForTickets}>
-          {say("Bring in tickets")}
-        </Button>
-      </div>
-    );
-    if (trips.length === 0 && seen.size === 0) {
+    if (empty) {
       return (
-        <div data-help="travel-trips" className="space-y-4">
+        <div data-help="travel-trips" className="mx-auto max-w-[46rem] space-y-4">
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("No trips yet")}</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
             {say(
@@ -80,32 +121,46 @@ export function TravelView({ store }: { store: TravelStore }) {
         </div>
       );
     }
-    return (
-      <div className="space-y-10">
-        {add}
-        <Section title={say("Coming up")} help="travel-trips">
-          {ahead.length === 0 ? (
-            <p className="py-4 text-sm text-ink3">{say("Nothing planned at the moment.")}</p>
-          ) : (
-            <ul className="divide-y divide-rule">
-              {ahead.map((trip) => (
-                <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={setOpen} />
-              ))}
-            </ul>
-          )}
-        </Section>
-        <WhereYouHaveBeen
-          trips={trips}
-          seen={seen}
-          store={store}
-          home={home}
-          today={today}
-          onHome={store.setHome}
-          onOpen={setOpen}
-        />
-      </div>
-    );
+    switch (tab) {
+      case "passport":
+        return (
+          <PassportTab
+            {...{ trips, seen, homes, wishes, home, today, store }}
+            onShow={(next) => {
+              setChosen(next);
+              go("map");
+            }}
+          />
+        );
+      case "costs":
+        return (
+          <CostsTab
+            trips={trips}
+            rates={rates}
+            onTrip={toTrip}
+            onRates={() => setOpen({ form: "rates" })}
+          />
+        );
+      default:
+        return shown ? (
+          <TripPage
+            key={shown.id}
+            trip={shown}
+            canCut={isCuttable(shown) || besides(trips, shown).length > 0}
+            today={today}
+            rates={rates}
+            store={store}
+            onOpen={setOpen}
+            back={BACK[cameFrom]}
+            onBack={() => go(cameFrom)}
+          />
+        ) : (
+          <TripsTab trips={trips} today={today} rates={rates} store={store} onOpen={toTrip} />
+        );
+    }
   };
+  const usable = ready && !locked;
+  const empty = trips.length === 0 && seen.size === 0 && wishes.length === 0;
 
   const close = () => setOpen(null);
   const form = () => {
@@ -113,29 +168,91 @@ export function TravelView({ store }: { store: TravelStore }) {
     switch (open.form) {
       case "import":
         return <ImportDialog store={store} onClose={close} />;
-      case "new trip":
+      case "new":
         return (
-          <TripForm
-            trip={null}
+          <AddForm
             onClose={close}
-            onSave={(draft, place) => {
-              if (place) store.addTrip(draft, place);
+            onTrip={(draft, place, journeys) => {
+              adding(() => store.addTrip(draft, place, journeys));
+            }}
+            onJourney={(draft) => {
+              adding(() => store.addJourney(null, draft));
+            }}
+          />
+        );
+      case "rates":
+        return (
+          <RatesForm
+            trips={trips}
+            rates={rates}
+            onClose={close}
+            onSave={(next) => {
+              store.setRates(next);
               close();
             }}
           />
         );
-      case "new journey":
+      case "cost": {
+        const { trip, cost } = open;
         return (
-          <JourneyForm
-            journey={null}
-            start=""
+          <CostForm
+            cost={cost}
+            trip={trip}
+            rates={rates}
             onClose={close}
             onSave={(draft) => {
-              store.addJourney(null, draft);
+              if (cost) store.changeCost(trip.id, cost.id, draft);
+              else store.addCost(trip.id, draft);
+              close();
+            }}
+            onDelete={
+              cost
+                ? () => {
+                    store.removeCost(trip.id, cost.id);
+                    close();
+                  }
+                : undefined
+            }
+          />
+        );
+      }
+      case "budget": {
+        const { trip } = open;
+        return (
+          <BudgetForm
+            budget={trip.budget}
+            trip={trip}
+            rates={rates}
+            onClose={close}
+            onSave={(budget) => {
+              store.setBudget(trip.id, budget);
+              close();
+            }}
+            onDelete={
+              trip.budget
+                ? () => {
+                    store.setBudget(trip.id, null);
+                    close();
+                  }
+                : undefined
+            }
+          />
+        );
+      }
+      case "day": {
+        const { trip, day } = open;
+        return (
+          <DayForm
+            day={day}
+            diary={trip.diary}
+            onClose={close}
+            onSave={(on, text) => {
+              store.writeDay(trip.id, on, text);
               close();
             }}
           />
         );
+      }
       case "trip":
         return (
           <TripForm
@@ -151,12 +268,26 @@ export function TravelView({ store }: { store: TravelStore }) {
             }}
           />
         );
+      case "cut":
+        return (
+          <CutDialog
+            trip={open.trip}
+            trips={trips}
+            store={store}
+            onJoined={(id) => {
+              setOpenTrip(id);
+              close();
+            }}
+            onClose={close}
+          />
+        );
       case "journey": {
         const { trip, journey } = open;
         return (
           <JourneyForm
             journey={journey}
-            start={trip.from}
+            start={trip.known === "day" ? trip.from : ""}
+            dayNeeded={trip.known === "day"}
             onClose={close}
             onSave={(draft) => {
               if (journey) store.changeJourney(trip.id, journey.id, draft);
@@ -201,11 +332,32 @@ export function TravelView({ store }: { store: TravelStore }) {
   };
 
   return (
-    <main
-      aria-label={say("Travel")}
-      className="pm-page pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-    >
-      <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">{page()}</div>
+    <main aria-label={say("Travel")} className="pm-page flex min-h-0 flex-1 flex-col">
+      {usable && !empty && (
+        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-rule px-4 py-3 sm:px-6">
+          <SegmentedControl
+            ariaLabel={say("Parts of Travel")}
+            options={TABS}
+            value={tab}
+            onChange={(next) => go(next)}
+          />
+          {add}
+        </header>
+      )}
+      {usable && !empty && tab === "map" ? (
+        <MapTab
+          {...{ trips, seen, homes, wishes, home, today, lines, store, chosen }}
+          onChoose={setChosen}
+          onTrip={toTrip}
+        />
+      ) : (
+        <div
+          ref={scroller}
+          className="pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        >
+          <div className="mx-auto max-w-[110rem] px-4 pb-12 pt-5 sm:px-6">{page()}</div>
+        </div>
+      )}
       {form()}
       {picked !== null && ready && !locked && (
         <TicketsDialog
@@ -223,271 +375,12 @@ export function TravelView({ store }: { store: TravelStore }) {
         onClose={() => setDeleting(null)}
         onConfirm={() => {
           if (deleting) store.removeTrip(deleting.id);
+          setOpenTrip(null);
           setDeleting(null);
         }}
       >
         {say("The trip goes for good, with its journeys and places. Its documents stay in PM.")}
       </ConfirmDialog>
     </main>
-  );
-}
-
-const ALL = "all";
-
-function WhereYouHaveBeen({
-  trips,
-  seen,
-  store,
-  home,
-  today,
-  onHome,
-  onOpen,
-}: {
-  trips: readonly Trip[];
-  seen: Seen;
-  store: TravelStore;
-  home: string | null;
-  today: Day;
-  onHome: (country: string | null) => void;
-  onOpen: (opened: Opened) => void;
-}) {
-  const offered = years(trips, seen, today);
-  /** Null is every year. */
-  const [chosen, setChosen] = useState<number | null | undefined>(undefined);
-  const [picturing, setPicturing] = useState(false);
-  const newest = offered.length > 0 ? offered[0] : null;
-  const year =
-    chosen === undefined || (chosen !== null && !offered.includes(chosen)) ? newest : chosen;
-  const found = useMemo(
-    () => been(trips, seen, year, home, today),
-    [trips, seen, year, home, today],
-  );
-  if (newest === null) return null;
-
-  const past = trips
-    .filter((t) => t.to < today && isIn(t, year, today))
-    .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
-  const numbers: [string, string][] = [
-    [say("Countries"), formatNumber(found.countries.length)],
-    [say("Of the world"), say("{n}%", { n: formatNumber(shareOfWorld(found.countries)) })],
-    [say("Towns"), formatNumber(found.towns.length)],
-    [say("Nights away"), formatNumber(found.nights)],
-    [say("Flights"), formatNumber(found.flights)],
-    [say("Flown"), distanceText(found.flown)],
-    [say("In the air"), hoursText(found.hours)],
-  ];
-  return (
-    <Section
-      title={say("Where you've been")}
-      help="travel-been"
-      beside={
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => setPicturing(true)}>
-            {say("Make a picture")}
-          </Button>
-          <Select
-            compact
-            aria-label={say("Year")}
-            value={year ?? ALL}
-            onChange={(e) => setChosen(e.target.value === ALL ? null : Number(e.target.value))}
-          >
-            {offered.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-            <option value={ALL}>{say("All years")}</option>
-          </Select>
-        </div>
-      }
-    >
-      <dl className="flex flex-wrap gap-x-10 gap-y-3 py-4">
-        {numbers.map(([name, value]) => (
-          <div key={name}>
-            <dt className="text-xs text-ink3">{name}</dt>
-            <dd className="font-num text-2xl font-semibold text-ink">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <WorldPicture been={found} />
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        {found.countries.length === 0 ? (
-          <p className="min-w-0 flex-1 basis-56 text-sm text-ink2">{say("No other countries.")}</p>
-        ) : (
-          <dl className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
-            {byContinent(found.countries).map(({ continent, countries: here, counted, of }) => (
-              <div key={continent}>
-                <dt className="text-xs text-ink3">
-                  {counted === 0
-                    ? continentName(continent)
-                    : say("{continent}, {n} of {of}", {
-                        continent: continentName(continent),
-                        n: formatNumber(counted),
-                        of: formatNumber(of),
-                      })}
-                </dt>
-                <dd className="text-ink2">{sayCommas(here.map(countryName))}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <Field label={say("Where you live, which isn't counted")}>
-          {(field) => (
-            <Select
-              {...field}
-              compact
-              value={home ?? ""}
-              onChange={(e) => onHome(e.target.value === "" ? null : e.target.value)}
-            >
-              <option value="">{say("Count every country")}</option>
-              {countries().map(({ code, name }) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      </div>
-      {found.flights > 0 && (
-        // Another year's lists begin short again.
-        <div
-          key={year ?? ALL}
-          className="mt-4 flex flex-wrap gap-x-10 gap-y-4 border-t border-rule pt-4"
-        >
-          <Most
-            one="airport"
-            rows={found.airports.map(({ what, flights }) => [endText(what), flights])}
-          />
-          <Most
-            one="airline"
-            rows={found.airlines.map(({ what, flights }) => [what, flights])}
-            note={
-              found.unnamed > 0
-                ? sayCount(
-                    found.unnamed,
-                    "{n} flight without a flight number.",
-                    "{n} flights without a flight number.",
-                    { n: formatNumber(found.unnamed) },
-                  )
-                : undefined
-            }
-          />
-        </div>
-      )}
-      {seen.size > 0 && <Kept seen={seen} store={store} />}
-      {past.length > 0 && (
-        <ul
-          aria-label={say("Past trips")}
-          className="mt-4 divide-y divide-rule border-t border-rule"
-        >
-          {past.map((trip) => (
-            <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={onOpen} />
-          ))}
-        </ul>
-      )}
-      {picturing && (
-        <PictureDialog
-          year={year}
-          been={found}
-          numbers={numbers}
-          onClose={() => setPicturing(false)}
-        />
-      )}
-    </Section>
-  );
-}
-
-/** How many of a list show before the person asks for the rest. */
-const FIRST = 5;
-
-/** The airports or the airlines, by how many flights they had. */
-function Most({
-  one,
-  rows,
-  note,
-}: {
-  one: "airport" | "airline";
-  rows: readonly (readonly [string, number])[];
-  note?: string;
-}) {
-  const [all, setAll] = useState(false);
-  const id = useId();
-  if (rows.length === 0 && note === undefined) return null;
-  return (
-    <div className="min-w-0 flex-1 basis-64">
-      <h3 id={id} className="text-xs text-ink3">
-        {rows.length === 0 ? say("Airlines") : countText(rows.length, one)}
-      </h3>
-      <ul aria-labelledby={id} className="mt-1 text-sm">
-        {(all ? rows : rows.slice(0, FIRST)).map(([name, flights]) => (
-          <li key={name} className="flex items-baseline justify-between gap-4 py-0.5">
-            <span className="min-w-0 break-words text-ink">{name}</span>
-            <span className="shrink-0 text-ink3">{countText(flights, "flight")}</span>
-          </li>
-        ))}
-      </ul>
-      {rows.length > FIRST && (
-        <Button size="sm" variant="tertiary" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? say("Show fewer") : say("Show all {n}", { n: formatNumber(rows.length) })}
-        </Button>
-      )}
-      {note !== undefined && <p className="mt-1 text-xs text-ink3">{note}</p>}
-    </div>
-  );
-}
-
-/** What was brought in from Google, and the way to be rid of it. */
-function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
-  const [asked, setAsked] = useState<"spots" | "all" | null>(null);
-  const days = [...seen.keys()].sort();
-  const exact = [...seen.values()].some((spots) => spots.some((s) => s.at !== null));
-  return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-ink3">
-      <p className="min-w-0 flex-1 basis-56">
-        {exact
-          ? say("From Google: {n}, {dayText} to {dayText2}, with the exact spots.", {
-              n: countText(days.length, "day"),
-              dayText: dayText(days[0]),
-              dayText2: dayText(days[days.length - 1]),
-            })
-          : say("From Google: {n}, {dayText} to {dayText2}, only the towns.", {
-              n: countText(days.length, "day"),
-              dayText: dayText(days[0]),
-              dayText2: dayText(days[days.length - 1]),
-            })}
-      </p>
-      <div className="flex flex-wrap gap-1">
-        {exact && (
-          <Button size="sm" variant="tertiary" onClick={() => setAsked("spots")}>
-            {say("Keep only the towns")}
-          </Button>
-        )}
-        <Button size="sm" variant="tertiary" onClick={() => setAsked("all")}>
-          {say("Delete these days")}
-        </Button>
-      </div>
-      <ConfirmDialog
-        open={asked !== null}
-        title={
-          asked === "spots" ? say("Forget the exact spots?") : say("Delete the days from Google?")
-        }
-        confirmLabel={asked === "spots" ? say("Forget them") : say("Delete")}
-        danger
-        initialFocus="cancel"
-        onClose={() => setAsked(null)}
-        onConfirm={() => {
-          if (asked === "spots") store.forgetSpots();
-          else store.forgetSeen();
-          setAsked(null);
-        }}
-      >
-        {asked === "spots"
-          ? say(
-              "Travel keeps the day and the town. To have the spots again, bring the export in again.",
-            )
-          : say("Your trips stay. To have the days again, bring the export in again.")}
-      </ConfirmDialog>
-    </div>
   );
 }

@@ -651,11 +651,14 @@ pub fn passages(found: &[RetrievedChunk]) -> Option<Gathered> {
                 line.push_str(" (a summary)");
             }
             line.push_str(&format!(": {}", c.content));
+            let item = Item::new(u8::try_from(n).unwrap_or(u8::MAX), line);
             let target = match c.conversation_id {
+                // Not in PM, so there is nothing to open here.
+                _ if c.is_online() => return item,
                 Some(id) => Target::Chat { id },
                 None => Target::Document { id: c.document_id },
             };
-            Item::new(u8::try_from(n).unwrap_or(u8::MAX), line).about(target, c.title.clone())
+            item.about(target, c.title.clone())
         });
     let items: Vec<Item> = each.collect();
     (!items.is_empty()).then(|| Gathered::new(Kind::Passages, items))

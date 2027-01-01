@@ -91,6 +91,8 @@ Every file carries the private Python runtime for the document features, so ther
 
 **Your data outlives any uninstall.** Removing PM (either format, or deleting the AppImage) leaves your vault, your downloaded mods and the regenerable `runtime/` (Python venv + models) under `~/.local/share/Personal Manager`. Clear it from **Settings → Storage**, or from **Settings → Data & Security → Remove PM data**, before uninstalling — or delete that folder by hand.
 
+**App lock.** PM can ask who you are before it opens (Settings → Data & Security → App lock), in your desktop's own password window. The packages bring what that needs; the AppImage has a **Set it up** button there, which asks for an administrator's password once and adds `/usr/share/polkit-1/actions/org.itsatlas.pm.policy`.
+
 **Secrets need a running keychain.** PM stores its encryption keys in the freedesktop Secret Service — KWallet (KDE) or GNOME Keyring — over D-Bus. Every mainstream desktop provides one, so expect a one-time wallet/keyring prompt on first launch. On a minimal window-manager setup you must run one yourself, or PM can't store the key that protects its database.
 
 ## Third-party

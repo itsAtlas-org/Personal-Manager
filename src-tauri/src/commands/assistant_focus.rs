@@ -28,6 +28,7 @@ use crate::assistant::{access, cite, daily, for_chat, lookup, watch_lines, Switc
 use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
+use crate::google_live;
 use crate::llm_gateway::{self, ChatDelta, LlmOutcome, LocalArm, Plan, Provider, Role};
 use crate::openai_compat;
 use crate::own_record::asked::{self, Step};
@@ -38,7 +39,7 @@ use crate::{chat, db, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
 use super::assistant_lookup::LookingUp;
-use super::conversations::{retrieve_grounding, web_sources, Connected};
+use super::conversations::{retrieve_grounding, web_sources, went_before, Connected};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 use super::web_search::plain_words;
@@ -274,7 +275,7 @@ async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked>
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
         .while_somebody_waits();
 
-    let (pinned, about_health, yes) = {
+    let (pinned, before, about_health, yes) = {
         let conn = state.conn()?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
@@ -284,8 +285,11 @@ async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked>
         }
         let today = crate::clock::today_in_at(resolve_zone(&conn), now);
         let earlier = focus::earlier(&conn, now)?;
+        // A question that was answered from health figures goes along with no other search.
+        let others = earlier.iter().rev().filter(|e| !e.health);
         (
             tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
+            went_before(&conn, others.map(|e| e.question.as_str()), None)?,
             focus::is_about_health(typed, &earlier, today),
             HealthYes::read(&conn, &device)?,
         )
@@ -306,6 +310,7 @@ async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked>
         None,
         pinned.clone(),
         None,
+        before,
         Connected::Read,
     );
     let look = {
@@ -318,6 +323,20 @@ async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked>
         spawn_blocking_result("the Focus box", move || {
             read(&app, &device, &typed, &pinned, may, now)
         })
+    };
+    let epoch = state.store_epoch();
+    let look = async {
+        let mut read = look.await?;
+        // Words that go to a search are made without what lies at Google, as without mail.
+        if may.mail {
+            let own = google_live::look_in_own(|| state.conn(), &read.found.at_google).await;
+            let conn = state.conn()?;
+            state.check_same_vault(epoch)?;
+            if read.found.add_from_google(&conn, &own).is_err() {
+                eprintln!("focus: what Google found couldn't be added; answering without it");
+            }
+        }
+        Ok::<_, Error>(read)
     };
     let (files, read) = tokio::join!(files, look);
     let read = read?;
