@@ -642,6 +642,7 @@ pub(crate) fn import_text(
         ext: Some("md".into()),
         title: title.into(),
         markdown: text.trim().into(),
+        read_by: readers::line(&[Reader::Plain]),
         content_hash: hex_digest(text.trim().as_bytes()),
         byte_size: None,
         created_at: now.clone(),
