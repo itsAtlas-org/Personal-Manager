@@ -1,6 +1,6 @@
 PM **v3.408.1-alpha** brings your files, mail, calendar and notes together in one app, on your own computer.
 
-**Already have PM?** You don't need this page. Open PM and press **Restart now** when it offers the update.
+**Already have PM?** You don't need to download it again. PM tells you when there is an update, and how to get it.
 
 ## Download
 
@@ -26,24 +26,24 @@ If **Smart App Control** blocks PM, PM can't be installed on that computer yet. 
 <details>
 <summary><b>Mac: the first start, and older Macs</b></summary>
 
-1. Open the file and drag **PM** to **Applications**. If PM is already there, choose **Replace**: everything you have is kept.
+1. Open the file and drag **PM** to **Applications**.
 2. Open PM. macOS blocks it the first time.
 3. Go to **System Settings › Privacy & Security**, scroll down to **Security** and press **Open Anyway**.
 
 If macOS says **PM is damaged** and there is no **Open Anyway**, that is the missing signature too. This command in Terminal lifts the block for PM alone: `xattr -dr com.apple.quarantine /Applications/PM.app`
 
-**macOS 13 or older:** update macOS first, then PM. **Intel Macs** keep the PM they have and get no new versions. [More about older Macs](https://github.com/itsAtlas-org/Personal-Manager#installing-on-macos)
+**macOS 13 or older:** update macOS first. PM no longer comes out for **Intel Macs**. [More about older Macs](https://github.com/itsAtlas-org/Personal-Manager#installing-on-macos)
 
 </details>
 
 <details>
-<summary><b>Linux: install and update</b></summary>
+<summary><b>Linux: how to install</b></summary>
 
-| File | Install | Update |
-| --- | --- | --- |
-| AppImage | `chmod +x PM_*.AppImage`, then `./PM_*.AppImage` | By itself |
-| rpm | `sudo dnf install ./PM-*.rpm` | Download the new one and install it the same way |
-| deb | `sudo apt install ./PM_*.deb` | Download the new one and install it the same way |
+| File | Install |
+| --- | --- |
+| AppImage | `chmod +x PM_*.AppImage`, then `./PM_*.AppImage` |
+| rpm | `sudo dnf install ./PM-*.rpm` |
+| deb | `sudo apt install ./PM_*.deb` |
 
 Keep the AppImage in a folder of your own, such as `~/Applications`, and don't delete it: that file is the app. [More about Linux](https://github.com/itsAtlas-org/Personal-Manager#installing-on-linux), such as what to do when it mentions FUSE.
 
@@ -60,9 +60,9 @@ Keep the AppImage in a folder of your own, such as `~/Applications`, and don't d
 
 The full list is in PM, under **What's New**.
 
-**Good to know before you update**
+**Good to know**
 
-- Update PM on every computer and account that shares your vault or your backups. An older PM can't open them afterwards.
+- Have the same PM on every computer and account that shares your vault or your backups. An older one can't open what this version has used.
 - The Review tab moved: new files now wait in **Documents**, under **To review**.
 - PM now notes its own failures, on your computer only. It notes what you do only if you say yes.
 

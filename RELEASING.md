@@ -150,7 +150,9 @@ which live in **two places**, both part of this PR:
     in each download link; `scripts/release-notes.test.mjs` fails on a link that names another one.
   - **What's new**: at most six lines of one or two short sentences, for what most people will
     notice. The rest goes in `changelog.ts`, which PM shows under What's New.
-  - **Good to know before you update**: only what somebody has to do, or would be surprised by.
+  - **Good to know**: only what somebody has to do, or would be surprised by.
+  - **How to update isn't on the page.** PM's update banner says it, for each system
+    (`src/components/UpdateBanner.tsx`), and links here. Change it there.
   - **Everything else stays as it is** unless installing or updating changes. Details belong in
     `README.md` (Installing on macOS, Installing on Linux, Third-party software), which the page
     links to. Never tell people to switch off a protection of their system, and keep "Is it the

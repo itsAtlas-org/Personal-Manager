@@ -4,7 +4,29 @@
 import { PLATFORM, type SetupPlatform } from "../lib/setupGuide";
 import type { AppUpdate } from "../lib/useUpdater";
 import { Button } from "./ui";
-import { say } from "../kit/lib/words";
+import { say, sayWith } from "../kit/lib/words";
+
+const linkLook =
+  "whitespace-nowrap font-medium text-ink underline underline-offset-2 hover:text-ink2";
+
+/** What to do with the file from the release page. The page itself only says how to install PM for the
+ *  first time, so how to put it over the one that is there is said here. */
+function byHand(platform: SetupPlatform): string {
+  switch (platform) {
+    case "windows":
+      return say(
+        "To do it by hand, download PM and run the file. It replaces this version, and everything you have is kept.",
+      );
+    case "mac":
+      return say(
+        "To do it by hand, download PM, drag it to Applications and choose Replace. Everything you have is kept. If macOS blocks it, press Open Anyway in System Settings › Privacy & Security.",
+      );
+    case "linux":
+      return say(
+        "To do it by hand, download the AppImage, allow it to run and put it where the old one is. Everything you have is kept.",
+      );
+  }
+}
 
 /**
  * Slim banner shown once a new version has been downloaded in the background.
@@ -85,12 +107,7 @@ export function UpdateBanner({
       return (
         <div className="flex items-center justify-end gap-2 border-b border-border bg-accent-soft px-4 py-1 text-xs text-ink3">
           <span>{say("{label} available — reinstall to update", { label })}</span>
-          <a
-            href={update.releasesUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
-          >
+          <a href={update.releasesUrl} target="_blank" rel="noreferrer" className={linkLook}>
             {say("Get it")}
           </a>
         </div>
@@ -99,18 +116,16 @@ export function UpdateBanner({
     return (
       <div className={shell}>
         <span>
-          {say(
-            "{label} is available. PM was installed from a package, so it can't update itself — download the new package and reinstall to update.",
-            { label },
+          {sayWith(
+            "{label} is available. PM was installed from a package, so it can't update itself. Download the new package and install it over this one: <c>sudo dnf install ./PM-*.rpm</c> on Fedora, <c>sudo apt install ./PM_*.deb</c> on Ubuntu, Debian and Mint. Everything you have is kept.",
+            {
+              label,
+              c: (command) => <code className="select-text whitespace-nowrap font-mono text-xs">{command}</code>,
+            },
           )}
         </span>
         <span className={actions}>
-          <a
-            href={update.releasesUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
-          >
+          <a href={update.releasesUrl} target="_blank" rel="noreferrer" className={linkLook}>
             {say("Get the update")}
           </a>
           <Button variant="tertiary" size="sm" onClick={update.dismiss}>
@@ -151,12 +166,7 @@ export function UpdateBanner({
             {sacBlocked ? say("Try again") : say("Restart to update")}
           </Button>
         ) : (
-          <a
-            href={update.releasesUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
-          >
+          <a href={update.releasesUrl} target="_blank" rel="noreferrer" className={linkLook}>
             {say("Get it")}
           </a>
         )}
@@ -207,15 +217,11 @@ export function UpdateBanner({
               ? say(
                   "Couldn't install the update automatically. Close PM and open it again to retry, or download it from the releases page.",
                 )
-              : say("Couldn't install the update automatically.")}
+              : say("Couldn't install the update automatically.")}{" "}
+          {byHand(platform)}
         </span>
         <span className={actions}>
-          <a
-            href={update.releasesUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-ink underline underline-offset-2 hover:text-ink2"
-          >
+          <a href={update.releasesUrl} target="_blank" rel="noreferrer" className={linkLook}>
             {say("Download it manually")}
           </a>
           {retryable ? (
@@ -234,8 +240,16 @@ export function UpdateBanner({
 
   return (
     <div className={shell}>
-      <span>{say("{label} is ready to install.", { label })}</span>
+      <span>
+        {say(
+          "{label} is ready. Restart now closes PM, installs it and opens PM again. Everything you have is kept.",
+          { label },
+        )}
+      </span>
       <span className={actions}>
+        <a href={update.releasesUrl} target="_blank" rel="noreferrer" className={linkLook}>
+          {say("What's new")}
+        </a>
         <Button variant="primary" size="sm" onClick={update.restart}>
           {say("Restart now")}
         </Button>
