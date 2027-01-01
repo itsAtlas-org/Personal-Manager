@@ -379,6 +379,28 @@ describe("boot", () => {
     expect(document.body.textContent).toContain("Atlas 2");
   });
 
+  it("the board changed on the person's phone while the page is open: it is read again", async () => {
+    const pm = await memoryPm({ seed: { board: BOARD }, answers });
+    await start(pm);
+    await act(async () => void (await pm.settle()));
+    pm.storage.set("board", {
+      value: {
+        version: 1,
+        widgets: [BOARD.widgets[0], { ...BOARD.widgets[1], project: "Harbour" }],
+      },
+      revision: 2,
+    });
+    await act(async () => {
+      pm.emit("storage.changed", {});
+      await pm.settle();
+    });
+    await act(async () => void (await pm.settle()));
+    expect(
+      pm.of("storage.get").filter((c) => (c.args as { key: string }).key === "board"),
+    ).toHaveLength(2);
+    expect(document.body.textContent).toContain("Harbour");
+  });
+
   it("says why when it is not inside PM", async () => {
     document.body.innerHTML = '<div id="root"></div>';
     const up = await boot({

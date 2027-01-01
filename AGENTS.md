@@ -137,8 +137,10 @@ release remain the open post-v1 work.
     I-28); `vault/` (the Markdown vault
     + its crypto / KDF / ACL / pointer / migration).
   - **For a second device** — `marks/` (one id on every device for each task, stack, project, milestone and
-    Pinboard card, and when each of its fields changed; written by triggers, INVARIANTS.md I-54). Nothing is
-    sent yet.
+    Pinboard card, and when each of its fields changed; written by triggers, INVARIANTS.md I-54), `linked/` +
+    `commands/linked.rs` (what two devices tell each other and how two changes meet: I-56; `run.rs` keeps the
+    connections, `tests.rs` breaks them off at any point), and the crate `link/` (the encrypted connection, which
+    knows nothing of PM; `link/README.md`).
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
     the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md

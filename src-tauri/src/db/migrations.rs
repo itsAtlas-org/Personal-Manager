@@ -2974,6 +2974,59 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE mod_focus_lines ADD COLUMN shows_from TEXT;
     ALTER TABLE mod_focus_lines ADD COLUMN shows_until TEXT;
     "#,
+    // v105: another device of the person's that this one tells of its changes (`linked/mod.rs`, I-56): which
+    // ones, how far each has been told and has told us, what lost when both had changed the same, and ids that
+    // turned out to be one thing. `via` is the device a mark came from. Five new tables and a column, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE sync_marks ADD COLUMN via TEXT;     -- link_kinds.device; NULL is a change made here
+
+    CREATE TABLE sync_aliases (
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,                     -- no longer used
+        means    TEXT NOT NULL,                     -- the uid of the same thing
+        PRIMARY KEY (kind, uid)
+    ) WITHOUT ROWID;
+    CREATE TABLE sync_clashes (
+        id       TEXT PRIMARY KEY,                  -- the same on every device that saw it
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        field    TEXT NOT NULL,
+        kept     TEXT,                              -- JSON
+        lost     TEXT,                              -- JSON
+        lost_by  TEXT NOT NULL,                     -- the name of the device it was typed on
+        at       TEXT NOT NULL                      -- when it was typed
+    );
+    CREATE TABLE link_me (
+        one      INTEGER PRIMARY KEY CHECK (one = 1),
+        device   TEXT NOT NULL                      -- random, this store's name among the person's devices
+    );
+    CREATE TABLE link_peers (
+        link      TEXT PRIMARY KEY,                 -- pm_link::LinkId
+        peer      TEXT NOT NULL,                    -- JSON: how to find it and know it again, no secret
+        name      TEXT NOT NULL,
+        device    TEXT,                             -- its link_me, once it has said so
+        paired_at TEXT NOT NULL,
+        met_at    TEXT
+    );
+    CREATE TABLE link_kinds (
+        device   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        takes    TEXT NOT NULL,                     -- JSON: the fields it knows
+        sent     INTEGER NOT NULL DEFAULT 0,        -- the last turn of ours it has
+        had      INTEGER NOT NULL DEFAULT 0,        -- the last turn of its that we have
+        PRIMARY KEY (device, kind)
+    ) WITHOUT ROWID;
+    CREATE TABLE link_asks (                        -- what the device has to send whole
+        device   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        than     TEXT NOT NULL,                     -- when it was deleted here, or empty
+        PRIMARY KEY (device, kind, uid)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3083,6 +3136,12 @@ mod tests {
              DROP TABLE mail_tidy_left;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
+             DROP TABLE link_asks;
+             DROP TABLE link_kinds;
+             DROP TABLE link_peers;
+             DROP TABLE link_me;
+             DROP TABLE sync_clashes;
+             DROP TABLE sync_aliases;
              DROP TABLE health_files;
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
@@ -3433,7 +3492,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 104,
+            version, 105,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3487,7 +3546,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.462.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings has a page for linking PM on your phone, for when PM for Android is there.",
+    ],
+  },
+  {
     version: "3.461.0-alpha",
     date: "2027-01-01",
     highlights: [
