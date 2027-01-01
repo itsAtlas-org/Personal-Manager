@@ -115,7 +115,9 @@ describe("health files in Settings", () => {
     await press("Choose files…");
     expect(ipc.previewHealthFiles).not.toHaveBeenCalled();
     pick.mockResolvedValue(["/home/mia/holiday.zip"]);
-    ipc.previewHealthFiles.mockRejectedValue("PM found no steps, sleep, workouts or moods in there.");
+    ipc.previewHealthFiles.mockRejectedValue(
+      "PM found no steps, sleep, workouts or moods in there.",
+    );
     await press("Choose files…");
     expect(text()).toContain("PM found no steps, sleep, workouts or moods in there.");
   });
