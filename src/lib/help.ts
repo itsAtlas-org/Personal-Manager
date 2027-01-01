@@ -1303,7 +1303,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-view": {
     title: say("Your calendar"),
     body: say(
-      "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for an account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event. Events PM can't move say why.",
+      "Your connected calendars in one place. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for an account (Settings → Connectors), drag an event to move it or an edge to change its times. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks which occurrences and whether to email guests; for a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. On a touchscreen, hold first, then drag. Click or drag on empty time to make an event. Events PM can't move say why.",
     ),
   },
   "calendar-day-list": {
@@ -1408,7 +1408,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-description-format": {
     title: say("Format the description"),
     body: say(
-      "Buttons for bold, italic, underline, bulleted and numbered lists, a link, and remove formatting: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+K and Ctrl+\\ (⌘ instead of Ctrl on a Mac). Pasted or dropped text comes in as words only. Ctrl+click (⌘-click on a Mac) opens a link. If a description has formatting PM can't edit, such as a table, you can replace it with plain text. Nothing changes in your calendar until you save.",
+      "Buttons for bold, italic, underline, bulleted and numbered lists, a link, and remove formatting: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+K and Ctrl+\\ (⌘ instead of Ctrl on a Mac). Pasted or dropped text comes in as words only. Click a link to open, change or remove it beside its words; Ctrl+click (⌘-click on a Mac) opens it at once. If a description has formatting PM can't edit, such as a table, you can replace it with plain text. Nothing changes in your calendar until you save.",
     ),
   },
 
