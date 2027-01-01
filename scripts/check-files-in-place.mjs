@@ -118,6 +118,7 @@ const ALLOWED_ROOT = new Set([
   "eslint.config.js",
   "index.html",
   "justfile",
+  "link", // the encrypted connection to a linked device (INVARIANTS.md I-56): a crate of its own, without PM
   "mods", // first-party mods' source (Mods spec §7); built output is git-ignored, never tracked
   "mod-template", // the starter folder a mod author copies (Mods spec 1.15, PR C3)
   "package-lock.json",

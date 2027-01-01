@@ -100,6 +100,8 @@ fn of_pm(line: pick::Line) -> StripLine {
             text: line.text,
             detail: Some(line.says).filter(|s| !s.is_empty()),
             site: line.link.as_deref().and_then(site_of),
+            from: None,
+            until: None,
         },
         key: line.key,
         pick: Some(Details {

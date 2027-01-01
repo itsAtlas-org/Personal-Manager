@@ -190,6 +190,11 @@ for, from wherever the sender keeps them, over https, with no cookie and nothing
 sees your internet address and that the picture was fetched, which can tell the sender that you opened the
 mail.
 
+### A phone you link
+
+**What your computer and your phone tell each other**, once you link the two. It goes straight from one to the
+other; to find each other they ask a public relay, `*.relay.n0.iroh.link` ([more](#a-linked-phone)).
+
 ### Maps and mods
 
 - **The websites a mod declares and you allow.** A mod reaches only those exact hostnames, over HTTPS on the
@@ -230,8 +235,10 @@ Two components do reporting of their own. Beyond WebView2's crash dumps, PM can'
 
 ### What can reach PM
 
-Two things. While a sign-in is open in your browser, PM waits on this computer for its answer. And an AI app on
-the same computer can ask PM, if you connect one ([more](#connected-apps-the-one-standing-inbound-surface)).
+Three things. While a sign-in is open in your browser, PM waits on this computer for its answer. An AI app on
+the same computer can ask PM, if you connect one
+([more](#connected-apps-the-one-standing-way-in-for-other-programs)). And a phone you linked can reach PM over
+the network, for which PM keeps a port open while the link exists ([more](#a-linked-phone)).
 
 ## Where things are kept
 
@@ -676,7 +683,9 @@ of the mailbox when you open it and is not stored. PM never gives a sender's pag
 from a short list of elements and styles, with no script, form or frame in it. Pictures from the web stay off until
 you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
 sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
-files are only named. Mail is in no backup and no export, and no mod or connected app
+files are only named. PM compares the letters of each link's site, and of the sender's, with a list of well-known sites and with those you
+have mail with, and says so when one is written to be taken for another (`paypa1.com`). It does that on this computer and asks nobody, it can
+be wrong either way, and it blocks nothing. Mail is in no backup and no export, and no mod or connected app
 gets any of it, but for one thing: when one of PM's own mods (Travel) asks for your flights, trains and stays, PM can look for them
 in your mail too, once you press the button for that in PM's own window. It asks the mailbox for the mails that sound like a booking,
 reads what the airline, hotel or booking site wrote in them for machines, on this computer and with no AI, and gives the mod only the bookings
@@ -684,9 +693,30 @@ you tick: what was booked, where, when, its number and its reference, not the ma
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 
-### Connected apps: the one standing inbound surface
+### A linked phone
 
-Everything above is traffic PM sends. PM can also
+Off until you link one under Settings → Devices. This computer shows a code, the phone scans
+it, and both show six digits that are the same only if nobody sits between them; nothing of yours is sent before
+you said on both that they are. The code works once, for one day. From then on tasks, projects, milestones and the Pinboard go both ways, and
+the health figures your phone reads come here, unless you turn that off. No password, key, mail, calendar, file,
+chat or spend is ever sent, and the other side can ask for nothing else. Each link has keys of its own, in the OS
+keychain (`link_key::<link>`) and in no backup, so a copied or restored store is linked with nothing.
+It is encrypted from one device to the other (TLS 1.3 in QUIC, X25519 with ML-KEM-768). The relays are run by the makers
+of iroh, the library underneath (`link/`). One sees your devices' internet addresses, that the two talk, when and how much,
+never what. It carries only the first greeting: content waits for a direct way, and while that
+is open PM cuts the line to the relay (`link/src/valve.rs`). Without a direct way nothing is sent, unless you
+allow it on **both** devices; then the relay passes on what it can't read. While a link exists, PM has a network
+port open for it, may ask your router to let the phone through (UPnP, PCP or NAT-PMP), and hangs up on whoever
+can't prove that they hold the other device's key. "Remove" on this computer ends the link at once. The
+phone then deletes everything it has in common with this computer, as soon as the two can reach each other (PM waits 90 days for that), and only
+then the key goes; what was written on the phone and never came over stays there. Another device that is linked
+with this computer says when a new one joins. "Remove" on the phone ends the link and deletes nothing. It guards against somebody on the network, the relay, and a stranger with a code
+that was used or has run out. It does not guard against somebody who holds your unlocked phone and keeps it offline.
+No outsider has reviewed the protocol yet.
+
+### Connected apps: the one standing way in for other programs
+
+Everything above is traffic PM sends, or a device you linked. PM can also
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network
 port; Linux and macOS only for now, Windows has no version of it yet). It is **off by default, per
 device and per vault**: a restored backup, a copied database or a shared vault never switches it

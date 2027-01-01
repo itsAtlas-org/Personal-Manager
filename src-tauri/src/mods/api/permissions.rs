@@ -9,7 +9,7 @@
 //! directions. The first sixteen are API 1.0's. Then two, `map.tiles` and `people.places`, are
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
-//! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
+//! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`, 1.20's `people.pick` and `documents.words`,
 //! 1.15's `pictures.save`, 1.17's `files.save` and 1.18's `health.read`.
 
 use crate::mods::ids::{self, ModId, Tier};
@@ -237,6 +237,11 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 ///
 /// **`health.read` is first party's alone** (A24). It is how the person walked, slept and trained, so it is held as
 /// `people.relations` is (`package::BESIDE_HEALTH_READ`).
+///
+/// **`people.pick` is first party's alone** (I-40). PM shows the people at an event and what it knows of each, and the
+/// mod gets what the person ticked (`people_pick_calls`). That is little, and given by hand, but it is about people, so
+/// what may stand beside it is a list as well (`package::BESIDE_PEOPLE_PICK`). **`documents.words`** is the text of one
+/// document at a time, which the person chooses in PM's list each time (`document_calls`).
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -273,6 +278,8 @@ pub const POLICIES: &[Policy] = &[
     row("pictures.save", Local, Install, Never, Never),
     row("files.save", Local, Install, Never, Never),
     row("health.read", Read, Install, Never, Never),
+    row("people.pick", Read, Install, Never, Never),
+    row("documents.words", Read, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -449,6 +456,8 @@ mod tests {
         assert_eq!(cell("pictures.save"), (Local, Install, Never, Never));
         assert_eq!(cell("files.save"), (Local, Install, Never, Never));
         assert_eq!(cell("health.read"), (Read, Install, Never, Never));
+        assert_eq!(cell("people.pick"), (Read, Install, Never, Never));
+        assert_eq!(cell("documents.words"), (Read, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {
