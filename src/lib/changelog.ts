@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.443.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Right-click the AI models in the sidebar to hide them, and right-click the sidebar to bring them back.",
+      "PM's assistant knows how to hide them.",
+    ],
+  },
+  {
     version: "3.442.0-alpha",
     date: "2027-01-01",
     highlights: [

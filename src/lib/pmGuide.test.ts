@@ -61,6 +61,14 @@ describe("what the assistant is told about PM", () => {
     expect(pmGuide("min", true).tabs).toContain("Dev");
   });
 
+  // Asked "how do I stop showing which AI models I use", PM found nothing and took it for an idea.
+  it("tells how to hide the models in the sidebar in the words somebody asks with", () => {
+    const part = pmGuide("standard").parts.find((p) => p.name === "Models in the sidebar");
+    expect(part?.way).toBe("Settings → Look → How much shows");
+    for (const word of ["stop showing", "which AI models you are using", "sidebar", "Hiding"])
+      expect(part?.text).toContain(word);
+  });
+
   it("still finds the files to review from a link to the tab they had", () => {
     expect(readPlace("tab/review")).toEqual({ kind: "tab", view: "documents" });
     expect(wayTo("tab/review")).toBe("Documents tab");

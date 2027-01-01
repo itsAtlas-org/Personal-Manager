@@ -21,9 +21,17 @@ vi.mock("../lib/ipc", () => ({
   },
   onAssistantChanged: async () => () => {},
 }));
+const setModelsVisible = vi.hoisted(() => vi.fn());
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: gates.depth }),
+  useTheme: () => ({
+    system: "daybook",
+    mode: "dark",
+    accent: "ink",
+    depth: gates.depth,
+    modelsVisible: true,
+    setModelsVisible,
+  }),
 }));
 vi.mock("../lib/capabilities", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -261,6 +269,18 @@ describe("SidebarNav", () => {
     rightClick(screen.getByRole("button", { name: "Focus" }));
     const menu = screen.getByRole("menu", { name: "Focus tab" });
     expect(within(menu).queryByRole("menuitem", { name: "Hide" })).toBeNull();
+  });
+
+  it("ticks the models at the bottom of the sidebar too, in the menu that stays open", () => {
+    renderNav();
+    rightClick(screen.getByRole("button", { name: "Focus" }));
+    const box = () => screen.getByRole("menuitemcheckbox", { name: "Models in use" });
+    expect(box().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(box());
+    expect(setModelsVisible).toHaveBeenLastCalledWith(false);
+    expect(box().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(box());
+    expect(setModelsVisible).toHaveBeenLastCalledWith(true);
   });
 
   it("on Minimal, leaves Teach out until shown, which pins", () => {

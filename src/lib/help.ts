@@ -668,7 +668,7 @@ export const HELP: Record<string, HelpEntry> = {
   "sidebar-models": {
     title: say("Models in use"),
     body: say(
-      "Which models are answering your Chat and doing PM's Background work. Click to change them in Settings. 'pick a model' means a local model is needed and none is set, so nothing answers. '+N' means N backups. 'on battery' means PM switched to your cloud model; 'kept local' and 'not moved' mean it stayed as you asked. 'Ollama's cloud' runs on Ollama's servers, not this computer. 'Local' or 'Ollama' shows your model server's connection.",
+      "Which models are answering your Chat and doing PM's Background work. Click to change them in Settings. 'pick a model' means a local model is needed and none is set, so nothing answers. '+N' means N backups. 'on battery' means PM switched to your cloud model; 'kept local' and 'not moved' mean it stayed as you asked. 'Ollama's cloud' runs on Ollama's servers, not this computer. 'Local' or 'Ollama' shows your model server's connection. To hide them, right-click them, or switch off 'Models in the sidebar' in Settings → Look.",
     ),
   },
   "sidebar-search": {
@@ -832,9 +832,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "settings-models-footer": {
-    title: say("Models in use"),
+    title: say("Models in the sidebar"),
     body: say(
-      "Show or hide the model names at the bottom of the sidebar. By default they show at Day and Everything, not Glance. Hiding them doesn't change which models run.",
+      "Switch this off to stop showing which AI models you are using, at the bottom of the sidebar. Until you choose, they show at Day and Everything, not at Glance. Hiding them doesn't change which models run. A right-click on the sidebar shows or hides them too.",
     ),
   },
 
