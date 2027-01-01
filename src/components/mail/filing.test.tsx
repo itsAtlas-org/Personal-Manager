@@ -14,6 +14,7 @@ const ipc = vi.hoisted(() => ({
   listMail: vi.fn(),
   openMail: vi.fn(),
   mailPage: vi.fn(async (): Promise<unknown> => null),
+  mailLookalikes: vi.fn(async (): Promise<Record<string, string>> => ({})),
   mailWebPicture: vi.fn(),
   showPicturesFrom: vi.fn(),
   markMailOpened: vi.fn(),

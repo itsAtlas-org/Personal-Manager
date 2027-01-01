@@ -38,6 +38,7 @@ const ipc = vi.hoisted(() => ({
   discardMailDraft: vi.fn(async () => {}),
   peopleGuestMatches: vi.fn(async () => []),
   mailPeople: vi.fn(async () => []),
+  mailLookalikes: vi.fn(async (): Promise<Record<string, string>> => ({})),
   mailReadyToFile: vi.fn(async () => []),
   mailTidyMoves: vi.fn(),
   mailTidyPiles: vi.fn(async () => ({ piles: [], rest: 0 })),
