@@ -151,6 +151,18 @@ pub fn set_person(
     Ok(())
 }
 
+/// `person` has nothing to do with `ev`, any time it repeats: the "no" to a question PM asked. Kept against
+/// no "yes", unlike [`set_person`]'s, so that PM knows it was answered.
+pub fn never_on(conn: &Connection, ev: &CalendarEvent, person: i64) -> Result<()> {
+    let (uid, start, _) = target_of(ev, Reach::Every)?;
+    conn.execute(
+        "INSERT INTO event_people(event_uid, event_start, person_id, coming) VALUES (?1, ?2, ?3, 0) \
+         ON CONFLICT(event_uid, event_start, person_id) DO UPDATE SET coming = 0",
+        params![uid, start, person],
+    )?;
+    Ok(())
+}
+
 /// What a new event was made with, before the calendar has shown PM a row of it: `uid` is what the
 /// service gave it. Everybody is put on every time it repeats.
 pub fn keep_new(conn: &Connection, uid: &str, people: &[i64], days: Option<i64>) -> Result<()> {

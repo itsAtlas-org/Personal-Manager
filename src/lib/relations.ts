@@ -5,6 +5,7 @@
 // value is one of the words below, in small letters, or the user's own word. No IPC, no React.
 
 import { foldName } from "./people";
+import { SHOWN, toYouWord } from "../kit/lib/toYouWords";
 import { say } from "../kit/lib/words";
 
 /** The words PM offers, in the groups the picker draws. */
@@ -47,38 +48,8 @@ const OFFERED = new Set(RELATION_GROUPS.flatMap((g) => g.values));
 
 export const isOffered = (value: string) => OFFERED.has(value);
 
-/** How PM's own words read; what is stored stays in English. */
-const SHOWN: Record<string, string> = {
-  partner: say("Partner"),
-  mum: say("Mum"),
-  dad: say("Dad"),
-  parent: say("Parent"),
-  brother: say("Brother"),
-  sister: say("Sister"),
-  sibling: say("Sibling"),
-  son: say("Son"),
-  daughter: say("Daughter"),
-  child: say("Child"),
-  grandma: say("Grandma"),
-  grandad: say("Grandad"),
-  grandparent: say("Grandparent"),
-  aunt: say("Aunt"),
-  uncle: say("Uncle"),
-  cousin: say("Cousin"),
-  niece: say("Niece"),
-  nephew: say("Nephew"),
-  "in-law": say("In-law"),
-  "extended family": say("Extended family"),
-  friend: say("Friend"),
-  "close friend": say("Close friend"),
-  flatmate: say("Flatmate"),
-  classmate: say("Classmate"),
-  colleague: say("Colleague"),
-  neighbour: say("Neighbour"),
-};
-
 /** How a stored value reads: "close friend" is "Close friend", an own word is as typed. */
-export const relationWord = (value: string) => SHOWN[value] ?? value;
+export const relationWord = toYouWord;
 
 /** "Friend · Colleague"; empty with none. */
 export const relationWords = (values: readonly string[]) => values.map(relationWord).join(" · ");

@@ -5,6 +5,7 @@
 
 import type { HealthAnswer, HealthFigure } from "../../../../src/kit/healthData";
 import { say } from "../../../../src/kit/lib/words";
+import { usualAtHome, isNightAway, type Away } from "./away";
 import { addDays } from "./days";
 import {
   BODY,
@@ -16,7 +17,7 @@ import {
   stepOf,
   type Night,
 } from "./figures";
-import { placeOf, usualOn, type Place, type Usual } from "./usual";
+import { placeOf, type Place, type Usual } from "./usual";
 import { figureName, figureText, timeText } from "./words";
 
 export interface Row {
@@ -32,18 +33,19 @@ export interface Row {
 }
 
 /** Asleep first, then what was measured, then what was done. Of a day that goes on, what is still counted is left
- *  out: a morning has fewer steps than a day. */
+ *  out: a morning has fewer steps than a day. What is usual goes by the days at home, where the trips are known. */
 export function rowsOf(
   answer: HealthAnswer,
   night: Night | null,
   day: string,
   today: string,
+  away: Away | null = null,
 ): Row[] {
   const row = (figure: HealthFigure): Row | null => {
     const all = seriesOf(answer, figure, today);
     const has = latestOn(all, figure, day, addDays(day, -LASTS_DAYS));
     if (!has) return null;
-    const usual = usualOn(all, has.day);
+    const usual = usualAtHome(all, has.day, away);
     return {
       key: figure,
       name: figureName(figure),
@@ -54,7 +56,7 @@ export function rowsOf(
       text: (value) => figureText(figure, value),
     };
   };
-  const usual = usualOn(sleepSeries(answer), day);
+  const usual = usualAtHome(sleepSeries(answer), day, away, isNightAway);
   const slept: Row | null = night && {
     key: "sleep",
     name: say("Time asleep"),

@@ -228,7 +228,7 @@ describe("constants agree with package.rs", () => {
     expect([...body.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(pack.PERMISSIONS);
   });
 
-  it("who may ask for first party's own permissions, and what may stand beside the three about people", () => {
+  it("who may ask for first party's own permissions, and what may stand beside the four about people", () => {
     const list = (name) => {
       // rustfmt puts a list that is a little too long on the line below.
       const body = rust(new RegExp(`pub const ${name}: &\\[&str\\] =\\s+&\\[([^\\]]*)\\]`));
@@ -238,7 +238,10 @@ describe("constants agree with package.rs", () => {
     expect(list("BESIDE_PEOPLE_PLACES")).toEqual(pack.BESIDE_PEOPLE_PLACES);
     expect(list("BESIDE_PEOPLE_RELATIONS")).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
     expect(list("BESIDE_HEALTH_READ")).toEqual(pack.BESIDE_HEALTH_READ);
+    expect(list("BESIDE_PEOPLE_PICK")).toEqual(pack.BESIDE_PEOPLE_PICK);
     expect(list("CONTRIBUTIONS_BESIDE_PEOPLE")).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
+    expect(list("CONTRIBUTIONS_BESIDE_PEOPLE_PICK")).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE_PICK);
+    expect(rust(/pub const PEOPLE_PICK: &str = "([^"]+)";/)).toBe(pack.PEOPLE_PICK);
     expect(rust(/pub const PEOPLE_PLACES: &str = "([^"]+)";/)).toBe(pack.PEOPLE_PLACES);
     expect(rust(/pub const PEOPLE_RELATIONS: &str = "([^"]+)";/)).toBe(pack.PEOPLE_RELATIONS);
     expect(rust(/pub const HEALTH_READ: &str = "([^"]+)";/)).toBe(pack.HEALTH_READ);
@@ -483,6 +486,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     "nav.tab": { label: "Dates" },
     "calendar.overlay": { label: "Dates" },
     "focus.panel": { label: "Dates" },
+    "assistant.things": { label: "Dates" },
     "voice.input": {},
     "voice.meetings": {},
     help: [{ id: "dates", title: "Dates", body: "What it shows." }],
@@ -503,7 +507,9 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     expect(RULES.besidePeoplePlaces).toEqual(pack.BESIDE_PEOPLE_PLACES);
     expect(RULES.besidePeopleRelations).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
     expect(RULES.besideHealthRead).toEqual(pack.BESIDE_HEALTH_READ);
+    expect(RULES.besidePeoplePick).toEqual(pack.BESIDE_PEOPLE_PICK);
     expect(RULES.contributionsBesidePeople).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
+    expect(RULES.contributionsBesidePeoplePick).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE_PICK);
     expect(RULES.accepted.length).toBeGreaterThanOrEqual(8);
     expect(RULES.refused.length).toBeGreaterThanOrEqual(8);
     for (const c of RULES.accepted) {

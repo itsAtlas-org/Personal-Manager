@@ -490,10 +490,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             id: "sec-search-files",
             label: say("Your files"),
             hint: say(
-              "Search language, scanned PDFs, Google Sheets, and what PM keeps of your files",
+              "Search language, scanned PDFs, photos, Google Sheets, and what PM keeps of your files",
             ),
             keywords: sayToFind(
-              "search language english multilingual embeddings rerank reindex index files scan scanned pdf ocr google sheets rows keep words text copy connected privacy",
+              "search language english multilingual embeddings rerank reindex index files scan scanned pdf photo picture ocr google sheets rows keep words text copy connected privacy",
             ),
           },
           {
@@ -528,6 +528,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             ),
           },
           {
+            id: "sec-voice-own",
+            label: say("Only my voice"),
+            hint: say("PM learns your voice, and leaves out what others say"),
+            keywords: sayToFind(
+              "recognise learn voice match biometrics somebody else stranger other people speaker sentences read aloud teach forget security",
+            ),
+          },
+          {
             id: "sec-voice-tidy",
             label: say("Tidy up what you said"),
             hint: say("No “um”s, and mended sentences"),
@@ -554,7 +562,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Google",
             hint: say("Calendar, Contacts, Drive, Gmail and Health"),
             keywords: sayToFind(
-              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync",
+              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync copies offline documents",
             ),
             by: "company",
           },
@@ -563,7 +571,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Microsoft",
             hint: say("Calendar, Contacts, OneDrive and Mail"),
             keywords: sayToFind(
-              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync copies offline documents",
             ),
             by: "company",
           },
@@ -631,7 +639,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Files and cloud storage"),
             hint: say("Drive, OneDrive, iCloud Drive and folders"),
             keywords: sayToFind(
-              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync",
+              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync copies offline documents",
             ),
             by: "kind",
           },

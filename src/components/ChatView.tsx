@@ -46,11 +46,14 @@ import {
   setRetrievalConfidenceThreshold,
 } from "../lib/ipc";
 import { Button, Collapsible, IconButton, VisuallyHidden } from "./ui";
+import { useWaitingChanges, WaitingChanges } from "./assistant/WaitingChanges";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
 import { OnlineSource, SOURCE_LINK, WebSource } from "./WebSource";
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 interface Props {
+  /** The conversation on screen, for what PM picked up in it and asks about (#1713). */
+  conversationId?: number | null;
   messages: Message[];
   /** Live assistant text while a reply streams in; null when idle. */
   streaming: string | null;
@@ -965,7 +968,32 @@ const MessageBlock = memo(function MessageBlock({
   );
 });
 
+/** What PM picked up in this chat and would like to remember (#1713), at its end, with a yes or a no for each. */
+function PickedUp({ conversation, onMore }: { conversation: number; onMore: () => void }) {
+  const changes = useWaitingChanges(
+    true,
+    ({ origin }) => origin.from === "chat" && origin.conversation === conversation,
+  );
+  const many = changes.entries.length;
+  const more = useRef(onMore);
+  more.current = onMore;
+  useEffect(() => {
+    if (many > 0) more.current();
+  }, [many]);
+  if (many === 0) return null;
+  return (
+    <ul
+      className="flex flex-col gap-2"
+      aria-label={say("What PM picked up in this chat")}
+      data-help="chat-picked-up"
+    >
+      <WaitingChanges {...changes} />
+    </ul>
+  );
+}
+
 export function ChatView({
+  conversationId,
   messages,
   streaming,
   unsavedReply,
@@ -1180,6 +1208,18 @@ export function ChatView({
           </div>
         )}
         <StreamAnnouncer streaming={streaming} />
+        {conversationId != null && (
+          <PickedUp
+            key={conversationId}
+            conversation={conversationId}
+            onMore={() => {
+              // In sight for who is at the end of the chat, and nobody is pulled there from further up.
+              const el = scrollRef.current;
+              if (el && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight / 2)
+                endRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+            }}
+          />
+        )}
         <div ref={endRef} />
       </div>
     </div>

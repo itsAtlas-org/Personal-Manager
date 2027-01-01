@@ -36,6 +36,7 @@ export function Chart({
   scale,
   area,
   band = null,
+  averages = [],
   focus,
 }: {
   name: string;
@@ -50,6 +51,9 @@ export function Chart({
   scale?: { at: readonly number[]; text: (line: number) => string };
   /** What is usual, as a band behind it all, in the unit of the lines. */
   band?: { from: number; to: number } | null;
+  /** The average of what the chart shows, in the unit of the lines: a dotted line each, with what it is called at
+   *  its end. Of one place alone there is none. */
+  averages?: readonly { value: number; text: string }[];
   /** The day the page is about: the others step back behind it. */
   focus?: string;
 }) {
@@ -65,6 +69,8 @@ export function Chart({
   /** How far up a value stands. Time goes down a chart of spans. */
   const height = (value: number) => (kind === "spans" ? 100 - share(value) : share(value));
   const colour = colourOf(area);
+  const dotted = known.length < 2 ? [] : averages;
+  const widest = dotted.reduce((w, { text }) => (text.length > w.length ? text : w), "");
   const back = (day: string, i: number) =>
     focus !== undefined && day !== focus && at !== i ? 0.45 : undefined;
   const pointed = at === null ? undefined : places[at];
@@ -81,7 +87,7 @@ export function Chart({
   };
 
   return (
-    <div className="space-y-2">
+    <div className="group/chart space-y-2" data-dotted={dotted.length > 0 || undefined}>
       <div
         aria-live="polite"
         className={`text-sm text-ink2 ${rows === 3 ? "min-h-14" : "min-h-10"}`}
@@ -183,7 +189,20 @@ export function Chart({
                 </div>
               ))}
             </div>
+            {dotted.map(({ value }, i) => (
+              <div
+                key={i}
+                aria-hidden
+                data-average={value}
+                // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
+                className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
+                style={{ top: `${100 - height(value)}%` }}
+              >
+                <div className="border-t-2 border-dotted border-ink" />
+              </div>
+            ))}
           </div>
+          <Trips places={places} />
           <div aria-hidden className="mt-1 flex text-xs text-ink3">
             {places.map(({ step }, i) => (
               <span
@@ -195,10 +214,72 @@ export function Chart({
             ))}
           </div>
         </div>
+        {dotted.length > 0 && (
+          <div
+            aria-hidden
+            className="relative h-44 shrink-0 whitespace-nowrap font-num text-xs font-medium text-ink"
+          >
+            <span className="invisible">{widest}</span>
+            {dotted.map(({ value, text }, i) => (
+              <span
+                key={i}
+                className="absolute left-0 -translate-y-1/2 leading-none"
+                style={{ top: `${100 - height(value)}%` }}
+              >
+                {text}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
+
+/** Under the days that were spent away, one line for each trip, with its name where there is room for it. The day that
+ *  is pointed at says the town (`Step.name`), so nothing here is read out. */
+function Trips({ places }: { places: readonly Place[] }) {
+  const trips: { name: string; at: number; days: number }[] = [];
+  places.forEach(({ step: { away } }, i) => {
+    const last = trips[trips.length - 1] as (typeof trips)[number] | undefined;
+    if (away === undefined) return;
+    if (last?.name === away && last.at + last.days === i) last.days += 1;
+    else trips.push({ name: away, at: i, days: 1 });
+  });
+  if (trips.length === 0) return null;
+  const part = (n: number) => `${(n / places.length) * 100}%`;
+  return (
+    <div aria-hidden className="relative mt-1 h-5">
+      {trips.map(({ name, at, days }) => (
+        <div
+          key={at}
+          data-trip={name}
+          className="absolute inset-y-0 px-px"
+          style={{ left: part(at), width: part(days) }}
+        >
+          <div
+            title={name}
+            className="h-full overflow-hidden text-ellipsis whitespace-nowrap rounded-[4px] border-l-[3px] px-1 text-[0.6875rem] leading-5 text-ink"
+            style={{ borderColor: colourOf("away"), background: washOf("away", 20) }}
+          >
+            {days * 24 >= places.length ? name : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What the dotted line of a chart is called, above it, with a piece of it where the chart has one. */
+export const Dotted = ({ children }: { children: string }) => (
+  <p className="flex items-center gap-1.5 text-xs text-ink3">
+    <span
+      aria-hidden
+      className="hidden w-4 shrink-0 group-data-[dotted]/chart:block border-t-2 border-dotted border-ink"
+    />
+    {children}
+  </p>
+);
 
 /** From one known value to the next, with a dot on each: what lies between two dots wasn't measured. */
 function Line({

@@ -11,10 +11,12 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
+use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::identity::What;
 use crate::llm_gateway::{CloudProvider, Role};
 use crate::location::opt_in;
-use crate::{applock, db, AppState};
+use crate::{applock, autolock, db, identity, AppState};
 
 /// Fallback model when the user hasn't chosen one, for BOTH roles. Swappable in
 /// Settings and stored as a plain string (spec §6 — never locked into a model).
@@ -1169,6 +1171,8 @@ pub struct AppLockStatus {
     /// Turning it on is refused until the person has verified once in this session (`unlock_app`).
     pub prove_first: bool,
     pub locked: bool,
+    /// When PM locks itself while it runs.
+    pub rules: autolock::Rules,
 }
 
 /// Read the app-lock preference, whether the OS can verify, and whether the UI should be
@@ -1177,9 +1181,12 @@ pub struct AppLockStatus {
 /// Off the main thread: the OS probe can take a moment.
 #[tauri::command(async)]
 pub fn app_lock_status(state: State<'_, AppState>) -> Result<AppLockStatus> {
-    let enabled = {
+    let (enabled, rules) = {
         let conn = state.conn()?;
-        db::get_bool(&conn, APP_LOCK_ENABLED_KEY, false)?
+        (
+            db::get_bool(&conn, APP_LOCK_ENABLED_KEY, false)?,
+            autolock::Rules::read(&conn)?,
+        )
     };
     let verified = state
         .app_unlocked
@@ -1191,6 +1198,7 @@ pub fn app_lock_status(state: State<'_, AppState>) -> Result<AppLockStatus> {
         why_not: if available { None } else { applock::why_not() },
         prove_first: applock::PROVE_FIRST && !verified,
         locked: applock::should_lock(enabled, available, verified),
+        rules,
     })
 }
 
@@ -1210,21 +1218,50 @@ pub fn app_locked_for_mods(state: &AppState) -> Result<bool> {
     Ok(enabled && applock::should_lock(enabled, applock::available_remembered(), verified))
 }
 
+/// Whether the lock is on and works here, locked or not.
+pub fn app_lock_on(state: &AppState) -> Result<bool> {
+    let enabled = db::get_bool(&*state.conn()?, APP_LOCK_ENABLED_KEY, false)?;
+    Ok(enabled && applock::available_remembered())
+}
+
+/// Whether PM is open and could lock itself (`autolock`).
+pub fn app_lock_armed(state: &AppState) -> Result<bool> {
+    let open = state
+        .app_unlocked
+        .load(std::sync::atomic::Ordering::Relaxed);
+    Ok(open && app_lock_on(state)?)
+}
+
+/// What guards PM isn't changed while PM is locked.
+pub fn refuse_while_locked(state: &AppState) -> Result<()> {
+    if app_locked_for_mods(state)? {
+        return Err(Error::Other("PM is locked.".into()));
+    }
+    Ok(())
+}
+
 /// Turn the soft app-lock on or off. Enabling is refused when the OS can't verify, so a
 /// user can't strand themselves behind a gate that will never open (e.g. no Hello
-/// enrolled, or macOS where it isn't implemented yet). On Linux the OS can't say that for sure, so
+/// enrolled). On Linux and a Mac the OS can't say that for sure, so
 /// there the person has to have verified once first (`applock::PROVE_FIRST`).
 ///
-/// Turning it on can lock PM at once (`applock::should_lock`: on, and not verified this session), so
-/// every mod call already in flight is stopped (Mods spec §1.8): the frame sessions move to a new
-/// generation, and the dispatcher refuses their next calls while the lock holds.
-/// Off the main thread, as [`app_lock_status`].
-#[tauri::command(async)]
-pub fn set_app_lock(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    enabled: bool,
-) -> Result<()> {
+/// Turning it on doesn't lock PM: whoever does it has PM open before them. From then on it can lock
+/// itself (`autolock`). Refused while PM is locked, or "on" from a page would be a way to open it.
+/// Turning it off needs the person (`identity`).
+#[tauri::command]
+pub async fn set_app_lock(app: tauri::AppHandle, enabled: bool) -> Result<()> {
+    if !enabled {
+        identity::confirm(&app, What::LoosenLock).await?;
+    }
+    // Off the main thread, as [`app_lock_status`].
+    spawn_blocking_result("app lock", move || {
+        turn_app_lock(&app.state::<AppState>(), enabled)
+    })
+    .await
+}
+
+fn turn_app_lock(state: &AppState, enabled: bool) -> Result<()> {
+    refuse_while_locked(state)?;
     if enabled && !applock::available() {
         return Err(Error::Other(
             "this device can't perform a biometric/Windows Hello check, so the app-lock can't be enabled".into(),
@@ -1245,14 +1282,11 @@ pub fn set_app_lock(
         db::set_bool(&conn, APP_LOCK_ENABLED_KEY, enabled)?;
     }
     if enabled {
-        use tauri::Manager;
-        if let Some(runtime) = app.try_state::<crate::mods::runtime::ModRuntime>() {
-            runtime.bump_all();
-        }
-        // A connected app's open connections end too (every request is refused while PM is locked
-        // either way; this is the eager half).
-        crate::mods::mcp::supervisor::on_lock(&app);
+        state
+            .app_unlocked
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    state.autolock.look_again();
     Ok(())
 }
 

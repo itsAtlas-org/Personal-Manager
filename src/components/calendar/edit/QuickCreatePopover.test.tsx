@@ -2248,3 +2248,40 @@ describe("QuickCreatePopover Event | Task", () => {
     }
   });
 });
+
+describe("QuickCreatePopover: a description (#1493)", () => {
+  const box = () => screen.getByRole("textbox", { name: "Description" });
+  const type = (words: string) => {
+    box().replaceChildren(words);
+    fireEvent.input(box());
+  };
+
+  it("is asked for, takes the keyboard, and goes with the event", async () => {
+    createEvent.mockResolvedValue(saved);
+    const { onClose } = open();
+    expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add description" }));
+    expect(document.activeElement).toBe(box());
+    type("Bring the forms");
+    fireEvent.change(title(), { target: { value: "Dentist" } });
+    fireEvent.keyDown(title(), { key: "Enter" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+    expect(createEvent.mock.calls[0][1].description).toBe("Bring the forms");
+  });
+
+  it("keeps the box open without a title, and goes on to More options", () => {
+    const { onClose, onMore } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Add description" }));
+    type("Bring the forms");
+    fireEvent.mouseDown(document.body);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    expect(onMore.mock.calls[0][0].draft.description).toBe("Bring the forms");
+  });
+
+  it("isn't a task's", () => {
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Task" }));
+    expect(screen.queryByRole("button", { name: "Add description" })).toBeNull();
+  });
+});

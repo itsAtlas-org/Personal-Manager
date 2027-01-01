@@ -16,17 +16,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
   type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { openLink } from "../../lib/linkFailure";
-import { knownTag, linkOf, misleads, propsOf } from "../../lib/mailPage";
+import { knownTag, linkOf, propsOf } from "../../lib/mailPage";
 import type { MailNode } from "../../lib/types";
 import { cn } from "../ui";
 import { say } from "../../kit/lib/words";
 import { linkAddress } from "../../kit/lib/linkAddress";
-import { openLinkMenu } from "./linkMenu";
+import { linkWarning, openLinkMenu } from "./linkMenu";
+import { LookalikesHere } from "./useLookalikes";
 
 /** The pictures there are so far, by number. Read by each picture itself, so that one more doesn't draw
  *  a long mail again. */
@@ -91,7 +93,8 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
   const [root, setRoot] = useState<ShadowRoot | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
   const paper = useRef<HTMLDivElement>(null);
-  const [link, setLink] = useState<{ to: string; odd: boolean } | null>(null);
+  const [link, setLink] = useState<{ to: string; words: string } | null>(null);
+  const found = useContext(LookalikesHere);
   const drawn = useMemo(() => draw(nodes), [nodes]);
 
   const host = useCallback((el: HTMLDivElement | null) => {
@@ -129,7 +132,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
   const pointed = (e: SyntheticEvent) => {
     const a = under(e);
     const to = linkOf(a?.getAttribute("href"));
-    setLink(a && to ? { to, odd: misleads(a.textContent ?? "", to) } : null);
+    setLink(a && to ? { to, words: a.textContent ?? "" } : null);
   };
   const open = (e: SyntheticEvent) => {
     const a = under(e);
@@ -140,7 +143,10 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
     if (to) openLink(to);
   };
 
+  const menu = (e: MouseEvent) => openLinkMenu(e, found);
+
   const at = link && linkAddress(link.to);
+  const warning = link && linkWarning(link.words, link.to, found);
   return (
     <div>
       <div
@@ -148,7 +154,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
         role="document"
         aria-label={say("The mail")}
         data-testid="mail-page"
-        onContextMenu={openLinkMenu}
+        onContextMenu={menu}
         className="relative isolate overflow-x-auto overflow-y-hidden rounded-lg border border-ink4 bg-white"
         // What a mail asks for on a phone goes by the width of this box ("@container", mail/page.rs).
         style={{ contain: "content", containerType: "inline-size" }}
@@ -164,7 +170,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
                 className="pm-mail-paper"
                 onClick={open}
                 onAuxClick={(e) => (e.button === 1 ? open(e) : undefined)}
-                onContextMenu={openLinkMenu}
+                onContextMenu={menu}
                 onMouseOver={pointed}
                 onMouseLeave={() => setLink(null)}
                 onFocus={pointed}
@@ -182,7 +188,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
       >
         {link && (
           <>
-            {link.odd && <strong className="text-ink">{say("Not where it says:")} </strong>}
+            {warning && <strong className="text-ink">{warning} </strong>}
             {at ? (
               <>
                 <strong className="font-semibold text-ink">{at.host}</strong>
