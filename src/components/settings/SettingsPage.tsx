@@ -35,6 +35,9 @@ export interface SettingsPageProps {
   onOpenTeach?: () => void;
   onCalendar?: (ask: CalendarAsk) => void;
   onBetterFitChange?: () => void;
+  /** Drawn in setup, where a pointer to another page of Settings has no place: that page's choices have a
+   *  step of their own. */
+  inSetup?: boolean;
 }
 
 export function SettingsPage({
@@ -48,10 +51,13 @@ export function SettingsPage({
   onOpenTeach,
   onCalendar,
   onBetterFitChange,
+  inSetup = false,
 }: SettingsPageProps) {
   switch (tab) {
     case "look":
-      return <LookSettings onOpenAccessibility={() => onTab("accessibility")} />;
+      return (
+        <LookSettings onOpenAccessibility={inSetup ? undefined : () => onTab("accessibility")} />
+      );
     case "general":
       return <GeneralSettings onRunSetup={onRunSetup} />;
     case "accessibility":
