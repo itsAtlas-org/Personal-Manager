@@ -235,7 +235,10 @@ release remain the open post-v1 work.
     Documents (`people/from_chat.rs` says who in one may be a contact). What such imports share is
     `held_export.rs` (the chosen file, in memory while its window is open), `chat_documents.rs` +
     `commands/chat_documents.rs` (a chat as a document that a later export goes on in) and, in the page,
-    `src/components/imports/`. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
+    `src/components/imports/`. A link saved from the web (`saved_links/` + `commands/saved_links.rs`) is a
+    document written by the same code: `saved_links/link.rs` brings a link's many addresses down to one,
+    `look.rs` says which sites PM may ask and asks them through `mods/netfetch.rs`, `page.rs` reads an ordinary
+    page. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
     mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web

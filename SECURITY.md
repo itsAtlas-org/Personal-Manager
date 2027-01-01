@@ -161,6 +161,12 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 
 - **A web search**, for each chat message you switch it on for, each line in the Focus box you press "Search
   the web" for, or, if you let PM decide, one it decides needs it ([more](#web-search)).
+- **A link you save**, once, when you press "Look at the link". PM opens the page over HTTPS on the public
+  internet, never an address on this machine or your network, with no cookie and a fixed `PM-link/1` user agent.
+  For a YouTube link it asks only YouTube's public address for a title and a channel
+  (`www.youtube.com/oembed`), and Instagram, TikTok, Facebook, X, Threads and LinkedIn it asks nothing. The site
+  sees your internet address and the link. Saving asks the web nothing. What the page says is kept as a document
+  that somebody else wrote (`src-tauri/src/saved_links/`).
 - **This project's public list of issues and pull requests** (two fixed addresses on `api.github.com`,
   `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming
   to it, at most once an hour, with nothing you typed and nothing about you in the request.

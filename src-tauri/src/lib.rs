@@ -258,6 +258,7 @@ mod review;
 // The ordered list of models a role tries: the type, the strict stored shape and the read, and (in
 // `route/edit.rs`) every way a list is written.
 mod route;
+mod saved_links;
 mod secret;
 mod secrets;
 mod settings;
@@ -3093,6 +3094,8 @@ pub fn run() {
             commands::pick_whatsapp_chats,
             commands::add_whatsapp_chat,
             commands::discard_whatsapp_chats,
+            commands::read_link,
+            commands::save_link,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
