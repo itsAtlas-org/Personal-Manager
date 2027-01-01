@@ -123,10 +123,14 @@ function edges(l, opts) {
     color = mix(color, "#10121e", 0.45);
     if (!opts.above) below = view.wide ? mix(below, "#10121e", 0.45) : l.P.t.bg;
   }
-  const now = color + below;
+  // With a lock, Android's list of open apps shows no picture of PM.
+  const cover = guarded();
+  const now = color + below + cover;
   if (now === bars) return;
   bars = now;
-  phone("bars", { color, light: light(color), below, lightBelow: light(below) }).catch(() => {});
+  phone("bars", { color, light: light(color), below, lightBelow: light(below), cover }).catch(
+    () => {},
+  );
 }
 
 // --- drawing --------------------------------------------------------------------------------------

@@ -28,6 +28,7 @@ import android.provider.Settings
 import android.speech.SpeechRecognizer
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResult
 import androidx.browser.customtabs.CustomTabsIntent
@@ -521,14 +522,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
   /**
    * The colours around the page: `color` behind the clock, `below` behind the home bar. `light` and
-   * `lightBelow` say that they are light, so that what Android draws there is dark.
+   * `lightBelow` say that they are light, so that what Android draws there is dark. `cover` keeps PM's
+   * picture out of the list of open apps; before Android 13 that takes screenshots away with it.
    */
   @Command
   fun bars(invoke: Invoke) {
     val args = invoke.getArgs()
     val above = Color.parseColor(args.getString("color"))
     val below = Color.parseColor(args.getString("below"))
+    val cover = args.optBoolean("cover")
     activity.runOnUiThread {
+      if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(!cover)
+      else if (cover) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
       // The page covers the middle, where one turns into the other.
       activity.findViewById<View>(android.R.id.content).background =
         GradientDrawable().apply {

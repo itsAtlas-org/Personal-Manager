@@ -492,6 +492,11 @@ const PARTS = {
     sh("input keyevent 66");
     await wait(3000);
     check("PM asks by itself, and the PIN opens it", (await S("scr")) !== "Unlock", await S("scr"));
+    sh("input keyevent KEYCODE_APP_SWITCH");
+    await wait(2500);
+    picture("open-apps");
+    sh(START);
+    await wait(1500);
     await press("Security", 800);
     await tap(`document.querySelector('[data-tg="lock"]')`);
     await wait(900);

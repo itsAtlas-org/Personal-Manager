@@ -636,6 +636,17 @@ describe("the page", { concurrency: 4 }, () => {
     await p.waitForFunction(() => window.pm.S.scr === "Focus");
   });
 
+  it("keeps PM out of the pictures of open apps while it has a lock", async (t) => {
+    const p = await open(t);
+    const last = async () =>
+      (await p.asked("phone")).filter((x) => x.ask === "bars").at(-1).args.cover;
+    assert.equal(await last(), false);
+    await p.press("Security");
+    await p.tap('[data-tg="lock"]');
+    await p.waitForTimeout(200);
+    assert.equal(await last(), true);
+  });
+
   it("doesn’t ask by itself after “Lock now”", async (t) => {
     const p = await open(t, { ui: { on: { lock: 1 } } });
     await p.waitForFunction(() => window.pm.S.scr === "Focus");
