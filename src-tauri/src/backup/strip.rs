@@ -804,6 +804,12 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     if !keep_content {
         tx.execute("DELETE FROM mod_kv", [])?;
         tx.execute("DELETE FROM mod_focus_lines", [])?;
+        // When each of the Pinboard's cards changed (I-54). A board that comes back is looked at anew.
+        tx.execute(
+            "DELETE FROM sync_marks WHERE kind = ?1",
+            [crate::marks::CARD],
+        )?;
+        tx.execute("DELETE FROM sync_ids WHERE kind = ?1", [crate::marks::CARD])?;
         // Their lists for Google Calendar say what those rows say.
         tx.execute(
             &format!(
@@ -1517,6 +1523,11 @@ mod tests {
                 [FOCUS_LINE],
             )
             .unwrap();
+        const MARK: &str = "INSERT INTO sync_ids(kind, key, uid) \
+                            VALUES ('card', 'n1', 'n1'), ('task', '9000', 'n2'); \
+                            INSERT INTO sync_marks(kind, uid, field, at, turn) \
+                            VALUES ('card', 'n1', '', 'now', 9000), ('task', 'n2', '', 'now', 9000);";
+        state.conn().unwrap().execute_batch(MARK).unwrap();
         for keep in [true, false] {
             let (_d, dest) = snapshot_dir();
             leave(&state, &dest, keep).unwrap();
@@ -1532,6 +1543,18 @@ mod tests {
                 .query_row("SELECT count(*) FROM mod_kv", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(kv, if keep { 1 } else { 0 });
+            for table in ["sync_ids", "sync_marks"] {
+                let marked = |kind: &str| -> bool {
+                    conn.query_row(
+                        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE kind = ?1)"),
+                        [kind],
+                        |r| r.get(0),
+                    )
+                    .unwrap()
+                };
+                assert_eq!(marked("card"), keep, "{table}, keep_content = {keep}");
+                assert!(marked("task"), "{table}");
+            }
             assert_eq!(contains(&bytes, FOCUS_LINE), keep);
         }
     }

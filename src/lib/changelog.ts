@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.445.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM keeps when each part of a task, project or Pinboard card last changed, as groundwork for linking two devices.",
+    ],
+  },
+  {
     version: "3.444.0-alpha",
     date: "2027-01-01",
     highlights: [
