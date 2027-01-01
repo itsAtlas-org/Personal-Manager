@@ -8,6 +8,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  AnswerPiece,
   AssistantProposed,
   CalendarEvent,
   FocusExchange,
@@ -47,7 +48,7 @@ const m = vi.hoisted(() => ({
   again: vi.fn(),
   /** What the assistant's log hears of the person's presses. */
   note: vi.fn(),
-  /** Whether there is a Talk button, and what it opens. */
+  /** Whether there is an icon for a live talk, and what it opens. */
   talkOn: false,
   modsChanged: null as null | (() => void),
   headphones: false,
@@ -66,9 +67,10 @@ vi.mock("../lib/ipc", () => ({
   getPref: async () => null,
   setPref: async () => {},
   focusTalk: async () => m.talk,
-  askInFocus: (text: string, words: (w: string) => void, aloud: boolean) =>
+  askInFocus: (text: string, piece: (p: AnswerPiece) => void, aloud: boolean) =>
     new Promise((end, fail) => {
       if (aloud) m.spoken(text);
+      const words = (each: string) => piece({ kind: "words", text: each });
       m.asked = { text, words, end, fail };
     }),
   talkOn: async () => m.talkOn,
@@ -885,7 +887,7 @@ describe("a talk", () => {
   const talk = async () => {
     m.talkOn = true;
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Live talk" }));
     await screen.findByRole("group", { name: "The talk with the assistant" });
     await vi.waitFor(() => expect(m.ear).not.toBeNull());
     await act(async () => m.ear!({ kind: "open" }));
@@ -913,7 +915,7 @@ describe("a talk", () => {
   it("has a button only with the Voice mod and the assistant on", async () => {
     show();
     await act(async () => {});
-    expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Live talk" })).toBeNull();
   });
 
   it("answers what was said aloud, and listens again", async () => {
@@ -1005,11 +1007,11 @@ describe("a talk", () => {
     const turns = m.listening;
     m.talkOn = false;
     await act(async () => m.modsChanged!());
-    expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Live talk" })).toBeNull();
     expect(m.ear).toBeNull();
     m.talkOn = true;
     await act(async () => m.modsChanged!());
-    await screen.findByRole("button", { name: "Talk" });
+    await screen.findByRole("button", { name: "Live talk" });
     await act(async () => {});
     expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
     expect(m.listening).toBe(turns);
@@ -1017,10 +1019,10 @@ describe("a talk", () => {
 
   it("is over with the button, and with Escape", async () => {
     await talk();
-    await press("Talk");
+    await press("Live talk");
     expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
     expect(m.ear).toBeNull();
-    await press("Talk");
+    await press("Live talk");
     await vi.waitFor(() => expect(m.ear).not.toBeNull());
     fireEvent.keyDown(line(), { key: "Escape" });
     expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();

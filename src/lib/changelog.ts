@@ -24,6 +24,99 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.474.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A project page shows the people on it, and you can add or remove them there."],
+  },
+  {
+    version: "3.473.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents you write in PM can have pictures in them."],
+  },
+  {
+    version: "3.472.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health can show your trips beside your steps and sleep, and the assistant can answer about a trip.",
+    ],
+  },
+  {
+    version: "3.471.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents can bring in chats you exported from WhatsApp."],
+  },
+  {
+    version: "3.470.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM locks itself after a while, when your computer sleeps or locks, and with 'Lock PM'. On a Mac it takes Touch ID.",
+    ],
+  },
+  {
+    version: "3.469.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant speaks with expression through ElevenLabs v4 Turbo, and Settings, Voice has filters and previews for choosing a voice.",
+    ],
+  },
+  {
+    version: "3.468.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Answers you save from a chat now say that an AI wrote them."],
+  },
+  {
+    version: "3.467.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Small changes to what PM writes in its own log."],
+  },
+  {
+    version: "3.466.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember's quiz on Focus is only as tall as it needs to be, and you can pick the answer from a few choices.",
+    ],
+  },
+  {
+    version: "3.465.0-alpha",
+    date: "2027-01-01",
+    highlights: ["PM now keeps count of how often its filing suggestions are right."],
+  },
+  {
+    version: "3.464.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM's pages on GitHub are up to date, with forms for reporting a bug or suggesting an idea.",
+    ],
+  },
+  {
+    version: "3.463.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM warns when a link or a sender's address looks like a well-known site but isn't.",
+    ],
+  },
+  {
+    version: "3.462.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings has a page for linking PM on your phone, for when PM for Android is there.",
+    ],
+  },
+  {
+    version: "3.461.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "New mod: Remember. It helps you remember people, birthdays, what is in a test and what you want to say in a talk, with a short quiz on Focus.",
+    ],
+  },
+  {
+    version: "3.460.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The download page is shorter, with a link for each system, and the update banner says how the update goes in.",
+    ],
+  },
+  {
     version: "3.459.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -6,7 +6,7 @@
 import type { HealthAnswer } from "../../../../src/kit/healthData";
 import { say, sayCommas } from "../../../../src/kit/lib/words";
 import { minutesOf, MOVEMENT, seriesOf, workoutsIn, type Movement } from "../health/figures";
-import { usualOn } from "../health/usual";
+import { usualAtHome, type Away } from "../health/away";
 import type { Row } from "../health/usualDay";
 import { activityName, figureName, figureText, timeText } from "../health/words";
 import { Card } from "./Card";
@@ -22,13 +22,17 @@ interface Done {
   usual: number | null;
 }
 
-const doneOn = (answer: HealthAnswer, day: string, today: string): Done[] => {
+const doneOn = (answer: HealthAnswer, day: string, today: string, away: Away | null): Done[] => {
   const figures = answer.days.find((d) => d.day === day)?.figures ?? {};
   return MOVEMENT.flatMap((figure) => {
     const value = figures[figure];
     if (value === undefined) return [];
     return [
-      { figure, value, usual: usualOn(seriesOf(answer, figure, today), day)?.average ?? null },
+      {
+        figure,
+        value,
+        usual: usualAtHome(seriesOf(answer, figure, today), day, away)?.average ?? null,
+      },
     ];
   });
 };
@@ -39,9 +43,9 @@ const usualText = ({ figure, usual }: Done): string | null =>
     : say("usually {value} in a whole day", { value: figureText(figure, usual) });
 
 export function DayMovement({ look, rows }: { look: Looked; rows: readonly Row[] }) {
-  const { answer, of, today } = look;
+  const { answer, of, today, away } = look;
   const goesOn = of.from === today;
-  const [first, ...others] = doneOn(answer, of.from, today);
+  const [first, ...others] = doneOn(answer, of.from, today, away);
   const workouts = workoutsIn(answer, of);
   const place = rows.find(({ key }) => key === first?.figure)?.place;
   return (

@@ -1106,18 +1106,26 @@ fn checked(conn: &Connection, draft: Draft, now: &Now) -> Result<Option<Kept>> {
 }
 
 /// Write `kept` as one batch that waits, in the caller's transaction. Answers the ids of its rows.
-fn put_down(tx: &Connection, origin: Origin, said: &str, kept: &[Kept]) -> Result<Vec<i64>> {
+/// `model` is the one that thought of them, where one did.
+fn put_down(
+    tx: &Connection,
+    origin: Origin,
+    said: &str,
+    kept: &[Kept],
+    model: Option<&str>,
+) -> Result<Vec<i64>> {
     if kept.is_empty() {
         return Ok(Vec::new());
     }
     tx.execute(
-        "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said) \
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said, model) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             origin.from.word(),
             origin.conversation,
             origin.message,
-            line(said, REASON_MAX)
+            line(said, REASON_MAX),
+            model
         ],
     )?;
     let batch = tx.last_insert_rowid();
@@ -1188,7 +1196,7 @@ pub fn left_by_app(conn: &Connection, app: &str, draft: Draft, now: &Now) -> Res
         tx.execute("DELETE FROM assistant_changes WHERE id = ?1", [old.id])?;
     }
     tidy(&tx)?;
-    put_down(&tx, Origin::of(From::App), &app, &[new])?;
+    put_down(&tx, Origin::of(From::App), &app, &[new], None)?;
     tx.commit()?;
     Ok(Left::Waits)
 }
@@ -1199,6 +1207,8 @@ pub fn left_by_app(conn: &Connection, app: &str, draft: Draft, now: &Now) -> Res
 /// the assistant thought of that the person said no to before.
 ///
 /// With [`super::Small::AtOnce`] a lone small change the person asked for is made here.
+///
+/// `model` is the one that wrote the drafts, as it was served; `None` where PM's own code did.
 pub fn propose(
     conn: &Connection,
     origin: Origin,
@@ -1206,6 +1216,7 @@ pub fn propose(
     drafts: Vec<Draft>,
     choice: Small,
     now: &Now,
+    model: Option<&str>,
 ) -> Result<Proposed> {
     let given = drafts.len();
     let mut kept: Vec<Kept> = Vec::new();
@@ -1229,7 +1240,7 @@ pub fn propose(
         params![PROPOSED, origin.from.word()],
     )?;
     tidy(&tx)?;
-    let ids = put_down(&tx, origin, said, &kept)?;
+    let ids = put_down(&tx, origin, said, &kept, model)?;
     tx.commit()?;
 
     let mut after = Aftermath::default();
@@ -1280,7 +1291,7 @@ pub fn record(
         }
     }
     let tx = conn.unchecked_transaction()?;
-    let ids = put_down(&tx, origin, app, &kept)?;
+    let ids = put_down(&tx, origin, app, &kept, None)?;
     let mut all = Aftermath::default();
     for (Kept { change, .. }, id) in kept.iter().zip(&ids) {
         let thing = change.target().0;
@@ -1605,6 +1616,12 @@ pub fn revise(conn: &Connection, id: i64, change: Change, now: &Now) -> Result<E
         return Err(Error::Other("That wouldn't change anything.".into()));
     }
     replan(conn, id, &change, now)?;
+    if serde_json::to_string(&change).ok() != serde_json::to_string(&row.change).ok() {
+        conn.execute(
+            "UPDATE assistant_changes SET revised = 1 WHERE id = ?1",
+            [id],
+        )?;
+    }
     entries(conn, &[id])?
         .pop()
         .ok_or_else(|| Error::Other("That isn't waiting any more.".into()))

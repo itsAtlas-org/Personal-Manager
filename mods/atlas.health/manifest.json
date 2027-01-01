@@ -1,11 +1,11 @@
 {
   "id": "atlas.health",
   "name": "Health",
-  "description": "Your night and your day beside what is usual for you, and your steps, sleep, workouts and body figures by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
-  "version": "1.3.0",
+  "description": "Your night and your day beside what is usual for you, and your steps, sleep, workouts and body figures by week, month and year, from the services and files you linked in Settings, and beside your trips if you want. It shows what they say and changes nothing.",
+  "version": "1.4.0",
   "apiVersion": {
-    "min": "1.18",
-    "target": "1.18"
+    "min": "1.22",
+    "target": "1.22"
   },
   "publisher": {
     "tier": "first",
@@ -27,6 +27,10 @@
     {
       "id": "health.read",
       "why": "Draws the steps, sleep, workouts and body figures that PM read from your services and files."
+    },
+    {
+      "id": "trips.read",
+      "why": "Shows your trips from Travel beside your figures, once you turn that on. Travel never gets your figures."
     }
   ],
   "contributions": {
@@ -57,12 +61,17 @@
       {
         "id": "health-usual",
         "title": "Beside your usual",
-        "body": "The figures of the day that lie outside your usual range. That range is where the middle 80 per cent of your own 30 days before lie, and it needs 7 days with that figure. Tables lists all of them.\nPM compares you with nobody else, and above or below isn't good or bad in itself: a late meal, a cold or a hard workout moves these figures.\nThis is no medical advice."
+        "body": "The figures of the day that lie outside your usual range. That range is where the middle 80 per cent of your own 30 days before lie, and it needs 7 days with that figure. With Show my trips on, it is made of your days at home, where there are at least 7 of those. Tables lists all of them.\nPM compares you with nobody else, and above or below isn't good or bad in itself: a late meal, a cold or a hard workout moves these figures.\nThis is no medical advice."
       },
       {
         "id": "health-change",
         "title": "What changed",
-        "body": "Your averages of the last 4 weeks beside the 12 weeks before them. A figure is named only when it moved by more than your days differ from each other anyway, and when PM knows enough days of both."
+        "body": "Your averages of the last 4 weeks beside the 12 weeks before them. A figure is named only when it moved by more than your days differ from each other anyway, and when PM knows enough days of both. With Show my trips on, it also says how many of those days you were away."
+      },
+      {
+        "id": "health-trips",
+        "title": "Your trips",
+        "body": "Show my trips puts your trips from Travel beside your figures. It is off until you turn it on.\nUnder the charts, a line marks the days you were away. Point at a day to read the town. Away and at home compares an average day away with one at home in the days you look at. It needs at least 3 days away and 7 at home with that figure. On a day of a trip, it is the trip so far beside your days at home in the month before. Press a trip to look at its first week.\nA night counts as away when you were away the evening before, too.\nHealth reads the names, days and towns that Travel left and keeps no copy of them. Travel never gets your figures. PM says what was more or less, and not why."
       },
       {
         "id": "health-movement",

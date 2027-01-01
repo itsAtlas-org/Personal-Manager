@@ -21,6 +21,7 @@ import { hexColour, shownColour } from "../textColour";
 import { canOpenLink } from "./links";
 import { hasHeavyBlock } from "./open";
 import { TABLE_ROWS } from "./parse";
+import { isPicture } from "./picture";
 import { docSchema as S } from "./schema";
 
 /** More than this is read as words alone. A long report with its styles is a tenth of it. */
@@ -334,7 +335,8 @@ export function oneLine(blocks: Fragment): PMNode[] {
     if (!node.isTextblock) return true;
     if (out.length && node.content.size) text(" ");
     node.forEach((child) => {
-      if (!child.isText) text(" ");
+      if (isPicture(child)) out.push(child);
+      else if (!child.isText) text(" ");
       else {
         // A line end kept in a `src` mark is not a line end here.
         const marks = child.marks.filter((m) => m.type !== S.marks.src);

@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::mod_data;
+use super::sources::{self, Place};
 use super::work_log;
 use crate::app_language::{self, AppLanguage};
 use crate::briefing::{self, SnapshotFacts};
@@ -40,6 +41,7 @@ use crate::project_activity::heat;
 use crate::projects::{self, ProjectOverview, ProjectStatus};
 use crate::retag::PROMPT_TITLE_CHARS;
 use crate::tasks::{self, Task};
+use crate::written_by::WrittenBy;
 
 /// How far the calendar looks: every event this near, and beyond it only what is new or moved.
 const NEAR_DAYS: u64 = 14;
@@ -91,11 +93,21 @@ pub struct Gathering {
 
 impl Gathering {
     pub fn parts(&self, mode: Mode, room: Room) -> Vec<Part> {
-        let (opening, sections) = (&self.opening, &self.sections);
         match mode {
-            Mode::WhatChanged => vec![bundle::what_changed(opening, sections, room)],
-            Mode::Everything => bundle::everything(opening, &self.projects, sections.clone(), room),
+            Mode::WhatChanged => vec![self.whole(room)],
+            Mode::Everything => {
+                bundle::everything(&self.opening, &self.projects, self.for_the_plan(), room)
+            }
         }
+    }
+
+    /// All of it as one text.
+    pub fn whole(&self, room: Room) -> Part {
+        bundle::what_changed(&self.opening, &self.for_the_plan(), room)
+    }
+
+    fn for_the_plan(&self) -> Vec<Gathered> {
+        sources::only(Place::Plan, self.sections.clone())
     }
 }
 
@@ -154,27 +166,36 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
             .items
             .retain(|i| i.about.as_ref().is_none_or(|a| a.target != log));
     }
-    let mut sections = vec![
-        reading.flags(conn, &projects, true)?,
-        reading.calendar(&events),
-        reading.tasks(&all_tasks),
-        reading.milestones(conn, &projects)?,
-        reading.projects(conn, &projects)?,
-        reading.chats(conn)?,
-        documents,
-        reading.people(conn, &events, &names)?,
-        pinboard(conn)?,
-        reading.mods(conn, mod_data::LINES_MOST)?,
-        preferences(conn)?,
-        Gathered {
-            note: Some("Mail is looked up for a question only, and isn't in this picture"),
-            ..Gathered::new(Kind::Mail, Vec::new())
-        },
-    ];
-    if let Some((_, work)) = work {
-        let after = sections.iter().position(|s| s.kind == Kind::Documents);
-        sections.insert(after.map_or(sections.len(), |at| at + 1), work);
+    let mut kinds: Vec<Kind> = sources::EVERY.into();
+    kinds.retain(|kind| sources::is_for(*kind, Place::Plan));
+    kinds.sort_unstable();
+    let (mut documents, mut work) = (Some(documents), work.map(|(_, work)| work));
+    let mut sections = Vec::new();
+    for kind in kinds {
+        sections.extend(match kind {
+            Kind::Flags => Some(reading.flags(conn, &projects, true)?),
+            Kind::Calendar => Some(reading.calendar(&events)),
+            Kind::Tasks => Some(reading.tasks(&all_tasks)),
+            Kind::Milestones => Some(reading.milestones(conn, &projects)?),
+            Kind::Projects => Some(reading.projects(conn, &projects)?),
+            Kind::Chats => Some(reading.chats(conn)?),
+            Kind::Documents => documents.take(),
+            Kind::Work => work.take(),
+            Kind::People => Some(reading.people(conn, &events, &names)?),
+            Kind::Pinboard => Some(pinboard(conn)?),
+            Kind::Mods => Some(reading.mods(conn, mod_data::LINES_MOST)?),
+            Kind::Preferences => Some(preferences(conn)?),
+            // The assistant's own, which the plan's two calls add themselves.
+            Kind::Notes | Kind::PutAway => None,
+            // Not in this picture. Whoever puts one on the list for the plan reads it here.
+            Kind::Plan | Kind::Passages | Kind::Watched | Kind::Mail | Kind::Health => None,
+            Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => None,
+        });
     }
+    sections.push(Gathered {
+        note: Some("Mail is looked up for a question only, and isn't in this picture"),
+        ..Gathered::new(Kind::Mail, Vec::new())
+    });
     cite::number(&mut sections);
     Ok(Gathering {
         opening: reading.opening(),
@@ -785,14 +806,14 @@ impl Reading {
             .as_deref()
             .filter(|_| self.mode == Mode::WhatChanged);
         let mut stmt = conn.prepare(
-            "WITH d AS (SELECT id, title, project, ext, source_type, stored_summary, ingested_at, \
+            "WITH d AS (SELECT id, title, project, ext, source_type, stored_summary, ingested_at, written_by, \
                                max(ingested_at, COALESCE(pm_refreshed_at, ''), \
                                    COALESCE(last_activity, '')) AS moved \
                           FROM documents \
                          WHERE source_type <> 'chat' AND importance IS NOT 'archive' \
                            AND project NOT IN (SELECT name FROM projects \
                                                 WHERE archived_at IS NOT NULL)) \
-             SELECT id, title, project, ext, source_type, stored_summary, ingested_at, moved FROM d \
+             SELECT id, title, project, ext, source_type, stored_summary, ingested_at, moved, written_by FROM d \
               WHERE ?1 IS NULL OR moved >= ?1 ORDER BY moved DESC, id DESC",
         )?;
         let mut rows = stmt.query([since])?;
@@ -831,6 +852,7 @@ impl Reading {
                 Fresh::Changed => "changed".to_owned(),
                 Fresh::No => format!("last changed {}", moved.get(..10).unwrap_or(&moved)),
             }];
+            said.extend(row.get::<_, WrittenBy>(8)?.says().map(str::to_owned));
             if kept_elsewhere {
                 said.push("the text stays where the file is".into());
             }
