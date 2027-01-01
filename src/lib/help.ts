@@ -794,9 +794,9 @@ export const HELP: Record<string, HelpEntry> = {
     body: say("The first day PM should use it. Leave empty for from now on."),
   },
   "teach-pref-asked": {
-    title: say("What PM would like to remember"),
+    title: say("What PM picked up"),
     body: say(
-      "What PM picked up in your chats, or from a profile or another AI's memory you gave it. None of it is used before your yes. Edit one first if it isn't quite right; after a No, PM doesn't ask about it again.",
+      "What PM picked up in your chats and the Focus box, or from a profile or another AI's memory you gave it. “Saved in PM” is kept already: Undo takes it back, Close only puts the note away. The rest isn't used before your yes; after a No, PM doesn't ask about it again.",
     ),
   },
   "teach-pref-nl": {
@@ -1240,7 +1240,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-picked-up": {
     title: say("What PM picked up in this chat"),
     body: say(
-      "Something you said that PM could remember. It is only kept and used after your yes, and it waits in Teach too. After a yes, Undo takes it back.",
+      "Something you said that will still matter later. “Saved in PM” is kept already: Undo takes it back, and “That isn't about me” tells PM it got it wrong. Where PM isn't sure it asks, and keeps nothing before your yes. All of it is in Teach too.",
     ),
   },
   "chat-looked-in": {

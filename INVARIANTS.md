@@ -2897,8 +2897,8 @@ What changes stored data, and how each asks:
 | What | How |
 |---|---|
 | Whatever the assistant thinks of: tasks, milestones, reminders; a connected app's suggestion | The prompt (`changes::propose`, `left_by_app`) |
-| What PM may remember: from a chat, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
-| Something new the person typed about themselves in Focus (I-61) | At once; the prompt says it is saved, with Undo and "That isn't about me" |
+| What PM may remember: from another AI's memory, the old profile, and what it isn't sure of in a chat or the Focus box | The prompt (`changes::suggest`, `changes::notice`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| Something new the person typed about themselves, in Focus as an order to remember, or in a chat or the Focus box where PM is sure of it (I-61) | At once; the prompt says it is saved, with Undo and "That isn't about me", and stands where it was typed and in Teach until the person puts it away, for 14 days at most |
 | Something that goes against what PM remembers, from anywhere | The prompt, every time, with the old beside the new. The old one holds until the yes, and is kept with its dates after it |
 | "… is done" about a reminder, in Focus | The prompt |
 | A line in Focus about the calendar | The same frame, then the Calendar's own editor, which writes (I-22) |
@@ -2922,8 +2922,19 @@ said in. Teach lists all of them. It is never a model's weights, and never an in
   or not on it is refused, by the code and by the table, and the query for a prompt names the sources it trusts
   (`trusted`) rather than those it doesn't.
 - **What they typed in Focus is used at once**, in their own words: where a model put it in others, the line itself is
-  kept. Whatever else PM thinks it noticed waits for a yes, and silence isn't one. So does what was heard and not
-  typed.
+  kept. What was heard and not typed waits for a yes, and silence isn't one.
+- **What PM notices by itself is a whole sentence of theirs** (#1715, `assistant/noticed.rs`, `chat_prefs.rs`). Once a
+  conversation has been quiet for ten minutes, its new lines are read, each once, and only the person's side. PM's code
+  cuts them into sentences, leaves out questions, quotes, code and pasted letters, and numbers the rest. A model only
+  says what each number is; it can add no word. It is kept at once only where a second answer agrees, nothing in
+  the code finds it doubtful (a story or a joke before it, a plan something follows on, a liking behind a remark,
+  which may be irony, an end whose day the sentence doesn't name, a very long message, a colon that hands over), it goes against nothing PM holds, and the model told PM's own control sentences, which are plainly
+  no notes, from real ones in that same request. Everything else is asked about or left out. A wrong memory is worse
+  than a missed one, so a new rule here may turn a "kept" into an "asked" and never the other way without a trial on
+  `noticed_talks.json`.
+- **Chats are read by the Background model, the Focus box by the assistant's own only,** because the two may belong to
+  different companies. Of Focus PM reads only what it knows was typed: nothing said aloud, and nothing about health
+  figures. A chat made from Focus counts as read.
 - **Against something PM holds it asks, every time** (`assistant/against.rs`). A model only says which one a line goes
   against; the yes is the person's. Where that can't be asked, PM asks the person. The old one ends the day before
   the new one begins, and an undo gives it its end back.
@@ -2935,7 +2946,7 @@ said in. Teach lists all of them. It is never a model's weights, and never an in
 - **A memory outlives the chat it was said in**, without the link. PM says how many there are before a chat is
   deleted, and deletes them with it when the person ticks that.
 
-**Co-signers.** `preferences.rs`, `assistant/{memories,against,changes}.rs`, `chat_prefs.rs`,
+**Co-signers.** `preferences.rs`, `assistant/{memories,against,changes,noticed}.rs`, `chat_prefs.rs`,
 `assistant/memories_tests.rs`, which lists who may write the table. A new way in names its source, and adds itself to
 both lists.
 

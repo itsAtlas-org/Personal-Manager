@@ -54,7 +54,7 @@ export function ChangePrompt({
   proposed: AssistantProposed;
   /** How it stands after each press, for a host that has to show it again later. */
   onNow?: (now: AssistantProposed) => void;
-  /** The person says yes. Called first, for a host that lists what waits: these stop waiting. */
+  /** The person says yes, or takes it back. Called first, for a host that lists them: they leave its list. */
   onYes?: () => void;
   /** The person said no, or put away what is done: the strip can go. */
   onDone: () => void;
@@ -113,7 +113,7 @@ export function ChangePrompt({
 
   const act = (action: Held["action"], ids: number[], anyway = false) =>
     run(async () => {
-      if (action === "yes") onYes?.();
+      onYes?.();
       const outcomes =
         action === "yes"
           ? await decideAssistantChanges(ids, true, anyway)
@@ -155,6 +155,7 @@ export function ChangePrompt({
     });
   const notMe = (entry: AssistantEntry) =>
     run(async () => {
+      onYes?.();
       const outcome = (await notAboutMe(entry.id))[0];
       if (outcome?.result !== "done") {
         if (outcome) setHeld({ [entry.id]: { action: "undo", outcome } });

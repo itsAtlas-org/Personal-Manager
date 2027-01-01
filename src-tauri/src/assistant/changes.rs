@@ -74,11 +74,13 @@ pub enum From {
     Import,
     /// What PM had learned before it kept single preferences.
     Profile,
+    /// What the Archivist noticed in what the person typed, in a chat or the Focus box (#1715): a sentence of theirs.
+    Noticed,
     Elsewhere,
 }
 
 impl From {
-    const KNOWN: [From; 8] = [
+    const KNOWN: [From; 9] = [
         From::Focus,
         From::Report,
         From::Notice,
@@ -87,6 +89,7 @@ impl From {
         From::Pick,
         From::Import,
         From::Profile,
+        From::Noticed,
     ];
 
     fn word(self) -> &'static str {
@@ -99,6 +102,7 @@ impl From {
             From::Pick => "pick",
             From::Import => "import",
             From::Profile => "profile",
+            From::Noticed => "noticed",
             From::Elsewhere => "elsewhere",
         }
     }
@@ -118,7 +122,7 @@ impl From {
         match self {
             From::Chat => preferences::SOURCE_CHAT,
             From::Import => preferences::SOURCE_IMPORTED,
-            From::Focus => preferences::SOURCE_USER,
+            From::Focus | From::Noticed => preferences::SOURCE_USER,
             _ => preferences::SOURCE_INFERRED,
         }
     }
@@ -1674,11 +1678,27 @@ pub fn suggest(
     model: Option<&str>,
     also: impl FnOnce(&Connection) -> Result<()>,
 ) -> Result<usize> {
+    let drafts = drafts.into_iter().map(|draft| (draft, false)).collect();
+    notice(conn, origin, drafts, now, model, also)
+}
+
+/// [`suggest`] for what the Archivist noticed: each draft with whether it may be kept without asking. Such a one is
+/// made at once and shown as saved until the person has seen it ([`unseen`]). Where it can't be, it waits like the
+/// others. Answers how many are new.
+pub fn notice(
+    conn: &Connection,
+    origin: Origin,
+    drafts: Vec<(Draft, bool)>,
+    now: &Now,
+    model: Option<&str>,
+    also: impl FnOnce(&Connection) -> Result<()>,
+) -> Result<usize> {
     let waiting = rows(conn, "WHERE c.state = ?1", params![PROPOSED])?;
     let full = waiting_from(conn, origin.from)?;
     let mut kept: Vec<Kept> = Vec::new();
     let mut old: Vec<i64> = Vec::new();
-    for draft in drafts {
+    let mut at_once: Vec<bool> = Vec::new();
+    for (draft, sure) in drafts {
         let Some(new) = checked(conn, draft, origin.from, now)? else {
             continue;
         };
@@ -1703,16 +1723,48 @@ pub fn suggest(
             continue;
         }
         kept.push(new);
+        at_once.push(sure);
     }
     let tx = conn.unchecked_transaction()?;
     for id in &old {
         tx.execute("DELETE FROM assistant_changes WHERE id = ?1", [id])?;
     }
     tidy(&tx)?;
-    put_down(&tx, origin, "", &kept, model)?;
+    let ids = put_down(&tx, origin, "", &kept, model)?;
     also(&tx)?;
     tx.commit()?;
+    for (id, _) in ids.into_iter().zip(at_once).filter(|(_, sure)| *sure) {
+        // What PM remembers leaves nothing to do afterwards.
+        let _ = decide(conn, &[id], true, false, now)?;
+        conn.execute(
+            "UPDATE assistant_changes SET unseen = 1 WHERE id = ?1 AND state = ?2",
+            params![id, APPLIED],
+        )?;
+    }
     Ok(kept.len() - old.len())
+}
+
+/// How long what was saved without asking is shown where it was said. In Teach it stays.
+const SHOWN_DAYS: &str = "-14 days";
+
+/// What PM saved without asking and the person hasn't put away yet.
+pub fn unseen(conn: &Connection) -> Result<Vec<Entry>> {
+    let made = rows(
+        conn,
+        "WHERE c.unseen = 1 AND c.state = ?1 \
+           AND c.decided_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now', ?2) ORDER BY c.batch_id, c.id",
+        params![APPLIED, SHOWN_DAYS],
+    )?;
+    made.into_iter().map(|row| row.entry(conn)).collect()
+}
+
+/// The person has seen it.
+pub fn saw(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE assistant_changes SET unseen = 0 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
 }
 
 /// What PM may remember that waits, of what was said in this chat.

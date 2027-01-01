@@ -291,7 +291,9 @@ release remain the open post-v1 work.
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
     run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
-    indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
+    indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`
+    (reads what the person typed once a conversation is quiet, for what is worth remembering; what counts is in
+    `assistant/noticed.rs`, INVARIANTS.md I-61),
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's
     Web toggle on searches for exactly the text the person typed, or, if they let PM decide when to
     search, for words the chat's model wrote from what they typed (`web_decide.rs`), and the pages found

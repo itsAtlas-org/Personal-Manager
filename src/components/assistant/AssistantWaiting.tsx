@@ -33,7 +33,8 @@ export function AssistantWaiting() {
 
   const read = useCallback(async () => {
     try {
-      setEntries(await assistantWaiting());
+      // What PM saved by itself stands in the log under it.
+      setEntries((await assistantWaiting()).filter((e) => e.state === "proposed"));
       setError(null);
     } catch (e) {
       setError(String(e));

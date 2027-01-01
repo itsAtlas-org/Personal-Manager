@@ -5,7 +5,7 @@
     "windows_zones\\.rs$",
     "^people/address_format",
     "^mods/engine",
-    "^assistant/(?:for_app|for_chat|bundle|gather|health_found|mail_found|about_pm|watch_lines|letters_)",
+    "^assistant/(?:for_app|for_chat|bundle|gather|health_found|mail_found|about_pm|noticed|watch_lines|letters_)",
     "^speech/(?:minutes|spoken|tidy)",
     "^mods/mcp/",
     "^briefing",

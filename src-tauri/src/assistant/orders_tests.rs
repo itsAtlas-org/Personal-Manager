@@ -427,6 +427,7 @@ fn a_line_after_a_health_answer_goes_without_its_figures() {
         about_pm: None,
         web: None,
         health,
+        typed: false,
     };
     let text = |health| {
         let before = Before::answered(&answered(health));

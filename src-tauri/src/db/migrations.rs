@@ -3108,6 +3108,10 @@ const MIGRATIONS: &[&str] = &[
      WHERE type = 'table' AND name = 'preferences';
     PRAGMA writable_schema = OFF;
     "#,
+    // v109: whether the person has seen what PM saved without asking (`changes::unseen`, #1715). Truth.
+    r#"
+    ALTER TABLE assistant_changes ADD COLUMN unseen INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3590,7 +3594,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 108,
+            version, 109,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3644,7 +3648,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, and what a memory says beside its words v108)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, and what a memory says beside its words v108, what was saved and not seen yet v109)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

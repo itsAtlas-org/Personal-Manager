@@ -333,6 +333,7 @@ async fn find(app: &AppHandle, one: &Looking) -> Result<Exchange> {
             about_pm: None,
             web: Some(&FromWeb { both: false, ..web }),
             health: false,
+            typed: false,
         },
         Utc::now(),
     )

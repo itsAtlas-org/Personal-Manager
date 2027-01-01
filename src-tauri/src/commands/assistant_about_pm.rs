@@ -86,6 +86,7 @@ async fn answer(app: &AppHandle, typed: &str, guide: &Guide, idea: bool) -> Resu
                 about_pm: Some(&offer),
                 web: None,
                 health: false,
+                typed: false,
             },
             Utc::now(),
         )

@@ -36,6 +36,7 @@ fn say(conn: &Connection, question: &str, answer: &str, hours_ago: i64) -> i64 {
         about_pm: None,
         web: None,
         health: false,
+        typed: false,
     };
     keep(conn, &new, now()).unwrap().id
 }
@@ -62,6 +63,7 @@ fn what_an_answer_about_pm_offers_comes_back_with_it() {
         about_pm: Some(&offer),
         web: None,
         health: false,
+        typed: false,
     };
     assert!(keep(&conn, &new, now()).unwrap().about_pm == Some(offer));
     say(&conn, "what's on today?", "Nothing.", 0);
@@ -123,6 +125,7 @@ fn what_the_web_said_steers_nothing() {
         about_pm: None,
         web: Some(&web),
         health: false,
+        typed: false,
     };
     let last = keep(&conn, &new, now()).unwrap();
     assert!(last.web == Some(web));
@@ -565,6 +568,7 @@ fn an_answer_with_health_figures_goes_nowhere_else() {
         about_pm: None,
         web: None,
         health: true,
+        typed: false,
     };
     let health = keep(&conn, &new, now()).unwrap();
     assert!(health.health);

@@ -215,7 +215,7 @@ impl Completion {
     ///   * it returned nothing at all.
     ///
     /// Both arrive as HTTP 200 with text attached. Every structured parser here is deliberately
-    /// defensive — `parse_chat_preferences`, `parse_assignments`, `parse_vocabulary`, `parse_batch`
+    /// defensive — `parse_pref_array`, `parse_assignments`, `parse_vocabulary`, `parse_batch`
     /// all degrade to an empty result rather than raise — which is right against a reliable model
     /// and wrong against an unreliable one, because the callers then write that empty result down as
     /// a real finding and advance a cursor past the turns it came from. Two outcomes PM could not

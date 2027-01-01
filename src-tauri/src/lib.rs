@@ -2727,7 +2727,7 @@ pub fn run() {
             // Capture preferences a user STATED in chat (board card 7F) as suggested Teach records: a
             // launch pass scans turns added while the app was closed (the eager per-conversation nudge
             // fires from `send_message`). Background, best-effort, explicit-only — never inferred.
-            chat_prefs::spawn_prefs_scheduler(handle.clone(), std::time::Duration::from_secs(90));
+            chat_prefs::spawn_archivist(handle.clone(), std::time::Duration::from_secs(90));
 
             // Watch every tracked local folder (board card 6, PR2) for live changes: a debounced
             // filesystem watcher that re-embeds a saved file within seconds and keeps deletes/renames
@@ -3625,6 +3625,7 @@ pub fn run() {
             commands::ask_about_focus_line,
             commands::pick_focus_change,
             commands::assistant_waiting,
+            commands::saw_assistant_change,
             commands::assistant_log,
             commands::record_from_page,
             commands::record_window_ready,
