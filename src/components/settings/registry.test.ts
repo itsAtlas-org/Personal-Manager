@@ -19,6 +19,14 @@ const ids = (groups: ReturnType<typeof visibleGroups>) =>
   groups.flatMap((g) => g.tabs.map((t) => t.id));
 
 describe("the Settings rail and the Local AI switch", () => {
+  it("begins with General, then Look, then Accessibility", () => {
+    expect(SETTINGS_TABS.slice(0, 3).map((t) => t.id)).toEqual([
+      "general",
+      "look",
+      "accessibility",
+    ]);
+  });
+
   it("shows every tab, in order, while Local AI is on", () => {
     expect(ids(visibleGroups(SETTINGS_GROUPS, { localAi: true, apps: true, voice: true }))).toEqual(
       SETTINGS_TABS.map((t) => t.id),

@@ -259,12 +259,12 @@ export default function App() {
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
-    languageFrom === "settings" ? "general" : languageFrom === "developer" ? "developer" : "look",
+    languageFrom === "developer" ? "developer" : "general",
   );
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
   const [settingsSection, setSettingsSection] = useState<string | null>(languageSection);
-  const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
+  const openSettings = (tab: SettingsTab = "general", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);
     setShowSettings(true);

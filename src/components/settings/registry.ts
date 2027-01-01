@@ -161,6 +161,73 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
     header: say("Look and feel"),
     tabs: [
       {
+        id: "general",
+        label: say("General"),
+        Icon: GeneralIcon,
+        hint: say("Focus, opening PM, time zone, region format, help and setup"),
+        keywords: "preferences",
+        sections: [
+          {
+            id: "sec-general-language",
+            label: say("Language"),
+            hint: say("The language PM is shown in"),
+            withMoreLanguages: true,
+            keywords:
+              "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation",
+          },
+          {
+            id: "sec-general-focus",
+            label: say("Focus"),
+            hint: say("Where the daily briefing shows"),
+            keywords: sayToFind(
+              "briefing floating sidebar always on top tray menu bar icon dashboard today",
+            ),
+          },
+          {
+            id: "sec-general-open",
+            label: say("Open from anywhere"),
+            hint: say("A keyboard shortcut that opens PM"),
+            keywords: sayToFind("hotkey shortcut global key copilot quick open desktop"),
+          },
+          {
+            id: "sec-general-nav",
+            label: say("Sidebar and calendar"),
+            hint: say("Sidebar tabs and how the calendar opens"),
+            keywords: sayToFind(
+              "tabs pin hide order navigation calendar swipe scroll arrow keys days opens where you left it mods notice",
+            ),
+          },
+          {
+            id: "sec-general-timezone",
+            label: say("Time zone"),
+            hint: say("Which day counts as today"),
+            keywords: sayToFind("timezone time zone travel location clock region today"),
+          },
+          {
+            id: "sec-general-region",
+            label: say("Region format"),
+            hint: say("How times, numbers and money are written"),
+            keywords: sayToFind(
+              "region format locale clock 12 24 hour am pm british american uk us numbers money currency month weekday names",
+            ),
+          },
+          {
+            id: "sec-general-help",
+            label: say("Help mode"),
+            hint: say("Hover to see what things do"),
+            keywords: sayToFind("help explain tips tooltips hints"),
+          },
+          {
+            id: "sec-general-setup",
+            label: say("Run setup again"),
+            hint: say("The setup steps again, or every setting in turn"),
+            keywords: sayToFind(
+              "onboarding setup wizard first run start again tour welcome all settings",
+            ),
+          },
+        ],
+      },
+      {
         id: "look",
         label: say("Look"),
         Icon: LookIcon,
@@ -257,73 +324,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Keyboard"),
             hint: say("Single-key shortcuts"),
             keywords: sayToFind("keyboard shortcuts keys hotkeys speech input"),
-          },
-        ],
-      },
-      {
-        id: "general",
-        label: say("General"),
-        Icon: GeneralIcon,
-        hint: say("Focus, opening PM, time zone, region format, help and setup"),
-        keywords: "preferences",
-        sections: [
-          {
-            id: "sec-general-language",
-            label: say("Language"),
-            hint: say("The language PM is shown in"),
-            withMoreLanguages: true,
-            keywords:
-              "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation",
-          },
-          {
-            id: "sec-general-focus",
-            label: say("Focus"),
-            hint: say("Where the daily briefing shows"),
-            keywords: sayToFind(
-              "briefing floating sidebar always on top tray menu bar icon dashboard today",
-            ),
-          },
-          {
-            id: "sec-general-open",
-            label: say("Open from anywhere"),
-            hint: say("A keyboard shortcut that opens PM"),
-            keywords: sayToFind("hotkey shortcut global key copilot quick open desktop"),
-          },
-          {
-            id: "sec-general-nav",
-            label: say("Sidebar and calendar"),
-            hint: say("Sidebar tabs and how the calendar opens"),
-            keywords: sayToFind(
-              "tabs pin hide order navigation calendar swipe scroll arrow keys days opens where you left it mods notice",
-            ),
-          },
-          {
-            id: "sec-general-timezone",
-            label: say("Time zone"),
-            hint: say("Which day counts as today"),
-            keywords: sayToFind("timezone time zone travel location clock region today"),
-          },
-          {
-            id: "sec-general-region",
-            label: say("Region format"),
-            hint: say("How times, numbers and money are written"),
-            keywords: sayToFind(
-              "region format locale clock 12 24 hour am pm british american uk us numbers money currency month weekday names",
-            ),
-          },
-          {
-            id: "sec-general-help",
-            label: say("Help mode"),
-            hint: say("Hover to see what things do"),
-            keywords: sayToFind("help explain tips tooltips hints"),
-          },
-          {
-            id: "sec-general-setup",
-            label: say("Run setup again"),
-            hint: say("The setup steps again, or every setting in turn"),
-            keywords: sayToFind(
-              "onboarding setup wizard first run start again tour welcome all settings",
-            ),
           },
         ],
       },

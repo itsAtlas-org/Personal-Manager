@@ -131,6 +131,8 @@ describe("the two axes", () => {
     await waitFor(() => expect(disabled(pick(/^export…$/i))).toBe(false));
     fireEvent.click(pick(/^export…$/i));
     await waitFor(() => expect(createLocalBackup).toHaveBeenCalledWith("D:\\out.zip", PASS));
+    const { defaultPath } = saveFileDialog.mock.calls[0][0] as { defaultPath: string };
+    expect(defaultPath).toMatch(/^personal-manager-backup-\d{8}T\d{6}Z.*\.pmbackup$/);
     expect(exportAllData).not.toHaveBeenCalled();
     // It is there by now, so that is what it says.
     expect(await screen.findByText("Backup saved to D:\\out.zip")).toBeTruthy();
