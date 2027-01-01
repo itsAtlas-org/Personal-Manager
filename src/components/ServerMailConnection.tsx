@@ -186,7 +186,7 @@ export function ServerMailConnection() {
             <>
               <p>
                 {say(
-                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It moves a mail when you press a folder, if the mailbox’s server can do that in one step, and sends what you press Send on, once you turn on sending. It never deletes mail there.",
+                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It moves a mail when you press a folder, if the mailbox’s server can do that in one step, and sends what you press Send on, once you turn on sending. Delete puts a mail in the mailbox’s own bin, and PM never deletes any for good.",
                 )}
               </p>
               <p>

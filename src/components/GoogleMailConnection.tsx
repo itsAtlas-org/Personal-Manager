@@ -216,7 +216,7 @@ export function GoogleMailConnection({
             <>
               <p>
                 {say(
-                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It never deletes anything, and sends only what you write in the Mail tab and press Send on, once you turned sending on there.",
+                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It never deletes mail for good, and sends only what you write in the Mail tab and press Send on, once you turned sending on there.",
                 )}
               </p>
               <p>

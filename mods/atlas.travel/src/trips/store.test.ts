@@ -199,7 +199,7 @@ describe("tickets from the calendar", () => {
     const pm = await open();
     store.askForTickets();
     await settled(pm);
-    expect(pm.of("ui.pickBookings").map((c) => c.args)).toEqual([{}]);
+    expect(pm.of("ui.pickBookings").map((c) => c.args)).toEqual([{ have: [] }]);
     const one = { kind: "flight", title: "A", place: "", from: "2026-06-01", to: "2026-06-01" };
     const [a, b] = [one, { ...one, title: "B" }].map((p) => ({ ...p, time: "" }) as Picked);
     store.bringIn({ picked: [a], last: false });

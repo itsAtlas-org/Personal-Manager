@@ -30,6 +30,7 @@ import {
   setMapLayer,
 } from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue, type Shelf } from "../lib/shelf";
+import { haveOf } from "../tickets/have";
 import type { Picked } from "../tickets/picked";
 import { calendarEntries } from "./calendar";
 import { mapLayer } from "./mapLayer";
@@ -380,7 +381,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     askForTickets() {
       coming = [];
       set({ notice: null });
-      void askForBookings().catch((error: unknown) => {
+      void askForBookings(haveOf(state.trips)).catch((error: unknown) => {
         if (!closed) set({ notice: reasonOf(error) });
       });
     },
