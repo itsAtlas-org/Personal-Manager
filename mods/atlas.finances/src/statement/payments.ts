@@ -4,7 +4,7 @@
 // The payments that came in from statements. The same payment can be in two files that overlap, and two real
 // payments can look alike, so each file is counted: what it has more of than there is already is new.
 
-import { AMOUNT_MOST, isCurrency } from "../money/amount";
+import { AMOUNT_MOST, isCurrency } from "../../../../src/kit/lib/money";
 import { isDay } from "../money/recur";
 import type { Read } from "../money/stored";
 import type { Day } from "../money/types";

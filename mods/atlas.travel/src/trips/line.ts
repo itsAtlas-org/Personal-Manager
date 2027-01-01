@@ -19,3 +19,16 @@ function tidy(text: string): string {
 export const tidyLine = (text: string, most: number): string =>
   // Tidied again, because the cut may land after a space or inside an emoji.
   tidy(Array.from(tidy(text)).slice(0, most).join(""));
+
+/** Several lines, each tidied, without empty ones at the ends and never two of them together. */
+export function tidyLines(text: string, most: number): string {
+  const lines = Array.from(text)
+    .slice(0, most)
+    .join("")
+    .split(/\r\n?|[\n\u2028\u2029]/u)
+    .map((line) => tidy(line));
+  return lines
+    .join("\n")
+    .replace(/\n{3,}/gu, "\n\n")
+    .replace(/^\n+|\n+$/gu, "");
+}

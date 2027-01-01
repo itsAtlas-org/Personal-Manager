@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // PM's own list of the flights, trains and stays in the person's calendars, and in their mail once they press
-// the button for it, for a mod that asked for it (`ui.pickBookings`). The person ticks some and presses the button, and only then is the mod told, of the
+// the button for it or tick that it always should, for a mod that asked for it (`ui.pickBookings`). The person ticks some and presses the button, and only then is the mod told, of the
 // ticked ones alone. It is told nothing when the window is closed.
 //
 // As with the repeating events (PickEventsWindow.tsx), the mod's frame never sees any of this: PM reads the
@@ -278,7 +278,7 @@ function Rows({
 
 /** The button for the mail, how far PM is, and what came of it. */
 function FromMail({
-  mail: { look, looking, stopped, wrong, start, stop },
+  mail: { look, looking, stopped, wrong, always, start, stop, setAlways },
 }: {
   mail: MailBookings;
 }) {
@@ -304,6 +304,15 @@ function FromMail({
         )}
         <span role="status">{progress(look, looking)}</span>
       </div>
+      <label className="flex w-fit cursor-pointer items-center gap-2">
+        <input
+          type="checkbox"
+          checked={always}
+          onChange={(e) => setAlways(e.target.checked)}
+          className="accent-[var(--accent)]"
+        />
+        {say("Look in my mail each time this list opens")}
+      </label>
       {wrong !== null && <Callout tone="danger">{wrong}</Callout>}
       {stopped.map(({ source, account, why }) => (
         <Callout key={source} tone="warning">

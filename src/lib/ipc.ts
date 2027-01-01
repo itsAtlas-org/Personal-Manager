@@ -4217,6 +4217,10 @@ export const modHandDocuments = (session: string, keys: string[]) =>
 export const modSavePicture = (name: string, png: string) =>
   invoke<boolean>("mod_save_picture", { name, png });
 
+/** The same for a file of the mod's own data (`ui.saveFile`), written as JSON. */
+export const modSaveFile = (name: string, json: string) =>
+  invoke<boolean>("mod_save_file", { name, json });
+
 /** Look for bookings in the next few mails that may hold one, when the person asked for it. It leaves out the
  *  accounts of `without`, which didn't answer before. */
 export const mailLookForBookings = (without: string[]) =>

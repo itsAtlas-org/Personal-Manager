@@ -11,7 +11,7 @@ import { connectWith, type ModHost } from "../../../src/kit/host";
 import { fakePm, type FakePm, type Handler } from "../../../src/kit/fakePm";
 import { connectPm } from "./lib/pm";
 import { airport, endOf } from "./places/airports";
-import type { End, Journey, Stay, Trip } from "./trips/types";
+import type { Cost, End, Journey, Stay, Trip } from "./trips/types";
 
 /** A refusal PM would answer a call with. */
 export interface Refusal {
@@ -98,7 +98,7 @@ export async function memoryPm(
       result = { opened: true };
     } else if (method === "ui.openPickedDocument" && !(method in table)) {
       result = null;
-    } else if (method === "ui.savePicture" && !(method in table)) {
+    } else if ((method === "ui.savePicture" || method === "ui.saveFile") && !(method in table)) {
       result = { saved: true };
     } else if (method in table) {
       const answer = table[method];
@@ -168,16 +168,30 @@ export const stay = (change: Partial<Stay> = {}): Stay => ({
   ...change,
 });
 
+export const cost = (change: Partial<Cost> = {}): Cost => ({
+  id: "c1",
+  category: "accommodation",
+  amount: 12950,
+  currency: "EUR",
+  what: "Example Inn",
+  ...change,
+});
+
 /** An invented trip of a week, with nothing in it unless the change says otherwise. */
 export const trip = (change: Partial<Trip> = {}): Trip => ({
   id: "t1",
   name: "",
   from: "2026-03-03",
   to: "2026-03-10",
+  known: "day",
+  kind: "",
+  people: null,
   note: "",
+  details: [],
   stays: [],
   journeys: [],
   papers: [],
+  costs: [],
   ...change,
 });
 

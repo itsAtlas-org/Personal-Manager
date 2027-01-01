@@ -34,7 +34,7 @@ const some = (text: string): string | null => (text === "" ? null : text);
 export function haveOf(trips: readonly Trip[]): Had[] {
   const all = trips.flatMap(({ journeys, stays }): Had[] => [
     ...journeys.flatMap(({ by, day, time, number, from, to }): Had[] =>
-      by === "flight" || by === "train"
+      day !== "" && (by === "flight" || by === "train")
         ? [
             {
               ...{ kind: by, from: day, to: day, time: some(time), number: some(number) },
@@ -45,10 +45,16 @@ export function haveOf(trips: readonly Trip[]): Had[] {
           ]
         : [],
     ),
-    ...stays.map(({ from, to, town, where }): Had => ({
-      ...{ kind: "stay", from, to, time: null, number: null, start: [] },
-      end: [town, ...(where === "" ? [] : [where])],
-    })),
+    ...stays.flatMap(({ from, to, town, where }): Had[] =>
+      from === "" || to === ""
+        ? []
+        : [
+            {
+              ...{ kind: "stay", from, to, time: null, number: null, start: [] },
+              end: [town, ...(where === "" ? [] : [where])],
+            },
+          ],
+    ),
   ]);
   all.sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
   const encoder = new TextEncoder();
