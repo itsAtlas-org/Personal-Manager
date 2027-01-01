@@ -373,6 +373,11 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],
+  [
+    "src-tauri/src/commands/whatsapp.rs",
+    "the WhatsApp import: who in a chat may be a contact, and the ones the person ticked: their name in the document and an entry on their timeline",
+  ],
+  ["src-tauri/src/commands/whatsapp_tests.rs", "its tests, which make a contact up"],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
   [
     "src-tauri/src/commands/icloud.rs",

@@ -325,9 +325,11 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
-  SnapchatChatDone,
   SnapchatPick,
   SnapchatPreview,
+  ImportedChat,
+  WhatsappOrder,
+  WhatsappPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -2075,11 +2077,28 @@ export const addSnapchatFriends = (
 
 /** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
 export const addSnapchatChat = (previewId: string, n: number) =>
-  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+  invoke<ImportedChat>("add_snapchat_chat", { previewId, n });
 
 /** Forget the export: its window is closed. */
 export const discardSnapchatExport = (previewId: string) =>
   invoke<void>("discard_snapchat_export", { previewId });
+
+/** Choose chats exported from WhatsApp and read what is in them, writing nothing. PM opens the picker.
+ *  Resolves to `null` when it was closed without a choice. */
+export const pickWhatsappChats = () => invoke<WhatsappPreview | null>("pick_whatsapp_chats");
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. `people` are the
+ *  places of those in it whom the person said to be the contact PM offered. */
+export const addWhatsappChat = (
+  previewId: string,
+  n: number,
+  order: WhatsappOrder,
+  people: number[],
+) => invoke<ImportedChat>("add_whatsapp_chat", { previewId, n, order, people });
+
+/** Forget the chosen chats: their window is closed. */
+export const discardWhatsappChats = (previewId: string) =>
+  invoke<void>("discard_whatsapp_chats", { previewId });
 
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */

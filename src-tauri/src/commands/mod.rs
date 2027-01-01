@@ -28,6 +28,7 @@ mod calendar_repeat;
 mod calendars;
 mod canon;
 mod chat_access;
+mod chat_documents;
 mod connected_edit;
 mod connectors;
 mod contacts_google;
@@ -86,6 +87,7 @@ mod vaults;
 mod voice;
 mod watch;
 mod web_search;
+mod whatsapp;
 mod windows;
 mod work_log;
 
@@ -158,6 +160,7 @@ pub use vaults::*;
 pub use voice::*;
 pub use watch::*;
 pub use web_search::*;
+pub use whatsapp::*;
 pub use windows::*;
 pub use work_log::*;
 
