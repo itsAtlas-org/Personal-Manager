@@ -59,21 +59,10 @@ impl Area {
         Area::Mail,
     ];
 
-    /// The area a part of the bundle belongs to. None for the assistant's own notes and plan, which are drawn from everything, what other AI apps say of
-    /// their work, and the entries of watched documents: no chat sees them.
+    /// The area a part of the bundle belongs to, from the list of sources. None for what no chat sees: the
+    /// assistant's own notes and plan, what other AI apps say of their work, the entries of watched documents.
     pub fn of(kind: Kind) -> Option<Area> {
-        Some(match kind {
-            Kind::Calendar => Area::Calendar,
-            Kind::Tasks | Kind::Milestones | Kind::Projects | Kind::Flags => Area::Work,
-            Kind::Chats | Kind::Documents | Kind::Passages => Area::Files,
-            Kind::People => Area::People,
-            Kind::Pinboard | Kind::Mods => Area::Notes,
-            Kind::Preferences => Area::Learned,
-            Kind::Mail => Area::Mail,
-            Kind::Health => Area::Health,
-            Kind::Notes | Kind::Plan | Kind::PutAway | Kind::Work | Kind::Watched => return None,
-            Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => return None,
-        })
+        super::sources::of(kind).yes
     }
 
     /// Its name for the model, as the screen words it.

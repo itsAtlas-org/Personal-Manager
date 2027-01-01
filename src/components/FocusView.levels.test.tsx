@@ -36,6 +36,7 @@ vi.mock("../lib/ipc", () => {
       accounts: [{}],
     })),
     listCalendarEvents: vi.fn(async () => [event]),
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     checkGoogleCalendars: vi.fn(async () => {}),
     checkIcloudCalendars: vi.fn(async () => {}),
   };

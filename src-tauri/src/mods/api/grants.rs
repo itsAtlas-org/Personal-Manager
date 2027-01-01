@@ -32,10 +32,12 @@ use serde_json::Value;
 
 use super::error::{Code, ModError};
 use super::permissions::{self, Class, Origin, Policy, PolicyTier, When};
-use super::{layer_calls, people_mark};
+use super::{layer_calls, people_mark, trip_calls};
 use crate::mods::ids::ModId;
 use crate::mods::own_key;
-use crate::mods::package::{not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES};
+use crate::mods::package::{
+    not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES, TRIPS_SHARE,
+};
 use crate::mods::store;
 
 /// A stored decision.
@@ -590,6 +592,9 @@ pub fn set_decision(
         if decision == Decision::Denied && policy.id == MAP_SHARE {
             layer_calls::drop_it(conn, id)?;
         }
+        if decision == Decision::Denied && policy.id == TRIPS_SHARE {
+            trip_calls::drop_it(conn, id)?;
+        }
         Ok(())
     })
 }
@@ -601,6 +606,7 @@ mod tests {
     use crate::mods::api::test_support::{insert_mod, manifest, store, ModRow};
     use crate::mods::package::{
         ABOUT_PEOPLE, BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE, FIRST_PARTY_PERMISSIONS,
+        PEOPLE_PICK,
     };
     use PolicyTier::{First, Second, Unsigned};
 
@@ -778,19 +784,28 @@ mod tests {
             "pictures.save",
             "files.save",
             "health.read",
+            "people.pick",
+            "documents.words",
+            "trips.share",
+            "trips.read",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
-        // The three about people stand beside short lists only, so no one mod may hold all of them.
+        // The four about people stand beside short lists only, so no one mod may hold all of them.
         let people_asks = ["storage", "people.relations"];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.people-map", "first", &people_asks),
         );
-        let health_asks = ["storage", "health.read"];
+        let health_asks = ["storage", "health.read", "trips.read"];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.health", "first", &health_asks),
+        );
+        let pick_asks = ["storage", "people.pick", "documents.words"];
+        insert_mod(
+            &conn,
+            &ModRow::signed("atlas.remember", "first", &pick_asks),
         );
         let map_asks = ["storage", "map.tiles", "people.places", "map.layers"];
         let list_asks = [
@@ -802,6 +817,7 @@ mod tests {
             "documents.pick",
             "pictures.save",
             "files.save",
+            "trips.share",
         ];
         insert_mod(
             &conn,
@@ -850,6 +866,7 @@ mod tests {
             ("atlas.finances", &list_asks[..]),
             ("atlas.people-map", &people_asks[..]),
             ("atlas.health", &health_asks[..]),
+            ("atlas.remember", &pick_asks[..]),
         ] {
             let m = id(m);
             let facts = read_mod(&conn, &m).unwrap().unwrap();
@@ -943,7 +960,7 @@ mod tests {
     fn people_relations_is_refused_beside_anything_its_shorter_list_does_not_name() {
         let set = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
         let none = BTreeSet::new();
-        for (about, beside) in ABOUT_PEOPLE {
+        for (about, beside, drawn) in ABOUT_PEOPLE {
             for p in POLICIES.iter().map(|p| p.id).filter(|p| p != about) {
                 let declared: BTreeSet<String> = set(&[about, p]);
                 assert_eq!(
@@ -952,17 +969,17 @@ mod tests {
                     "{about} beside {p}"
                 );
                 // It is only ever the permission about people that is refused.
-                if ABOUT_PEOPLE.iter().all(|(a, _)| *a != p) {
+                if ABOUT_PEOPLE.iter().all(|(a, ..)| *a != p) {
                     assert!(!crowded(p, &declared, &none), "{p}");
                 }
             }
             let declared = set(&[about]);
-            assert!(!crowded(
-                about,
-                &declared,
-                &set(CONTRIBUTIONS_BESIDE_PEOPLE)
-            ));
-            assert!(crowded(about, &declared, &set(&["focus.panel"])));
+            assert!(!crowded(about, &declared, &set(drawn)));
+            assert_eq!(
+                crowded(about, &declared, &set(&["focus.panel"])),
+                *about != PEOPLE_PICK
+            );
+            assert!(crowded(about, &declared, &set(&["calendar.overlay"])));
         }
     }
 

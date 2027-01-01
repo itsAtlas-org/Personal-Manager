@@ -90,6 +90,7 @@ fn a_task_of_it_waits_for_a_yes() {
         vec![task_of(line())],
         Small::AtOnce,
         &now,
+        None,
     )
     .unwrap();
     assert_eq!(told.entries.len(), 1);

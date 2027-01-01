@@ -30,7 +30,7 @@ import {
 import { groupEventsEachDay } from "../../../lib/agendaDays";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { useDepth } from "../../../theme";
-import { eventColour } from "../../../theme/eventPalette";
+import { ownColour } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
 import { say } from "../../../kit/lib/words";
 
@@ -296,7 +296,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
                       <span
                         aria-hidden
                         style={{
-                          color: eventColour(ev.color_id)?.hex ?? colorOf(drawnSource(ev)),
+                          color: ownColour(ev)?.hex ?? colorOf(drawnSource(ev)),
                         }}
                       >
                         ●

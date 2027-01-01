@@ -37,6 +37,7 @@ import {
   RedoIcon,
   RuleIcon,
   SideIcon,
+  PictureIcon,
   TableIcon,
   TextColourIcon,
   UndoIcon,
@@ -46,7 +47,7 @@ import { say, sayAs } from "../../kit/lib/words";
 
 /** The buttons that open a menu of choices. */
 export type ToolbarMenu = "styles" | "colour" | "highlight" | "side";
-export type ToolbarKey = FormatKey | ToolbarMenu | "link" | "table" | "find";
+export type ToolbarKey = FormatKey | ToolbarMenu | "link" | "table" | "picture" | "find";
 const MENUS = new Set<ToolbarKey>(["styles", "colour", "highlight", "side"]);
 
 interface ToolbarButton {
@@ -212,6 +213,7 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
     { key: "quote", label: say("Quote"), icon: <QuoteIcon />, toggle: true },
     { key: "codeBlock", label: say("Code block"), icon: <CodeBlockIcon />, toggle: true },
     { key: "table", label: say("Table"), icon: <TableIcon /> },
+    { key: "picture", label: say("Picture"), icon: <PictureIcon /> },
     { key: "rule", label: say("Line across"), icon: <RuleIcon /> },
   ],
   [{ key: "find", label: say("Find and replace"), icon: <FindIcon />, ...mod("F") }],
@@ -226,6 +228,8 @@ const CAN: Record<ToolbarMenu, FormatKey> = {
 /** What there is to press in a file that can't have formatting. */
 const WORDS_ONLY = GROUPS.filter(([first]) => first.key === "undo" || first.key === "find");
 
+const WITHOUT_PICTURES = GROUPS.map((group) => group.filter((b) => b.key !== "picture"));
+
 export interface ToolbarHandle {
   focus: () => void;
 }
@@ -233,6 +237,8 @@ export interface ToolbarHandle {
 interface Props {
   /** A plain text file: nothing in it is formatting. */
   onlyText: boolean;
+  /** The document can hold pictures. */
+  pictures: boolean;
   /** What the place the cursor is in has, and what can be done there. */
   now: FormatState;
   /** The link panel is open. */
@@ -248,8 +254,8 @@ interface Props {
 }
 
 export function EditorToolbar(props: Props) {
-  const { onlyText, now, linking, finding, onPress, onTable, onLeave, ref } = props;
-  const groups = onlyText ? WORDS_ONLY : GROUPS;
+  const { onlyText, pictures, now, linking, finding, onPress, onTable, onLeave, ref } = props;
+  const groups = onlyText ? WORDS_ONLY : pictures ? GROUPS : WITHOUT_PICTURES;
   const [sizing, setSizing] = useState(false);
   const [stop, setStop] = useState<ToolbarKey>("undo");
   const buttons = useRef(new Map<ToolbarKey, HTMLButtonElement>());
@@ -312,7 +318,7 @@ export function EditorToolbar(props: Props) {
             // An open link panel can be put away wherever the cursor is.
             const off = isLink
               ? !now.canLink && !linking
-              : isTable || isFind
+              : isTable || isFind || b.key === "picture"
                 ? false
                 : !now.enabled[CAN[b.key as ToolbarMenu] ?? (b.key as FormatKey)];
             const label = isTable && now.inTable ? say("Table: rows and columns") : b.label;
