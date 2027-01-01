@@ -74,7 +74,11 @@ describe("the kit's ContextMenuHost", () => {
     render(<ContextMenuHost openUrl={openUrl} />);
     fireEvent.contextMenu(screen.getByText("a link"));
     const labels = screen.getAllByRole("menuitem").map((i) => i.textContent);
-    expect(labels).toEqual(["Open link", "Copy link"]);
+    // The row says where the link goes. Its name stays its own, and the address is heard after it.
+    expect(labels).toEqual(["Open linkexample.com/x", "Copy link"]);
+    const open = screen.getByRole("menuitem", { name: "Open link" });
+    const about = document.getElementById(open.getAttribute("aria-describedby") ?? "");
+    expect(about?.textContent).toBe("example.com/x");
     fireEvent.click(screen.getByRole("menuitem", { name: "Open link" }));
     expect(openUrl).toHaveBeenCalledWith("https://example.com/x");
   });
@@ -86,7 +90,7 @@ describe("the kit's ContextMenuHost", () => {
     act(() => {
       screen.getByText("a link").dispatchEvent(ev);
     });
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copy link"]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.ariaLabel)).toEqual(["Copy link"]);
     expect(ev.defaultPrevented).toBe(true);
   });
 });
@@ -215,7 +219,7 @@ describe("opening the menu from the keyboard", () => {
     const link = screen.getByRole("link");
     link.focus();
     expect(fireEvent.keyDown(link, { key: "ContextMenu" })).toBe(false);
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copy link"]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.ariaLabel)).toEqual(["Copy link"]);
   });
 
   // An engine may send its own contextmenu at key-up; opened on top of ours it is the system menu.

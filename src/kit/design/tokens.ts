@@ -69,6 +69,8 @@ export interface A11yTheme {
   ripples: boolean;
   /** The soft light that follows the pointer (`lib/pointerFeedback`), while `motion` is "full". */
   glow: boolean;
+  /** Skylight's menus show what is behind them, blurred. Left out, they do. */
+  clearGlass?: boolean;
   font: FontChoice;
   corners: Corners;
   /** The dots on Daybook's page. Other looks have none and ignore it. */
@@ -388,6 +390,9 @@ function statusesOn(
   });
 }
 
+/** Skylight's menus without the blur, which is the one dear thing in its glass: the same shapes, solid. */
+const SOLID_GLASS = { "--glass-behind": "none", "--glass-float": "var(--mn-bg)" } as const;
+
 // Apply the computed properties to a root element and stamp the data-* hooks the looks' stylesheet
 // (looks.css) keys on. Call with document.documentElement so var(--…) resolves app-wide, including
 // portals/overlays mounted outside the React root.
@@ -432,6 +437,11 @@ export function applyTheme(
     // Variables, not stamps: a mod's page is given every one of PM's variables, so these reach it too.
     el.style.setProperty("--pm-ripples", a11y.ripples ? "on" : "off");
     el.style.setProperty("--pm-light", a11y.glow ? "on" : "off");
+    // Over the stylesheet's own (looks.css), and as variables for the same reason.
+    for (const [name, solid] of Object.entries(SOLID_GLASS)) {
+      if (a11y.clearGlass === false && system === "sky") el.style.setProperty(name, solid);
+      else el.style.removeProperty(name);
+    }
     if (a11y.motion === "off") el.dataset.reducedMotion = "on";
     else delete el.dataset.reducedMotion;
     el.dataset.density = a11y.density;

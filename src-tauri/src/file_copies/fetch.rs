@@ -123,12 +123,14 @@ async fn take_turn(
     Ok((fetch_one(app, epoch, next).await?, swept))
 }
 
-/// Whether the computer has settled on its battery.
+/// Whether only files that were opened are copied now: the computer has settled on its battery, or power is
+/// being saved on files.
 pub fn on_battery(state: &AppState) -> bool {
-    state
-        .local_ai
-        .power_on_battery_for(Instant::now())
-        .is_some()
+    crate::power_saving::on(crate::power_saving::Save::Files)
+        || state
+            .local_ai
+            .power_on_battery_for(Instant::now())
+            .is_some()
 }
 
 /// What an error from the source says of the file, and whether the account is better left alone for a while.

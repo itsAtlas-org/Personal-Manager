@@ -80,6 +80,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::calendar_fresh::backoff;
 use crate::error::{Error, Result};
 use crate::icloud_accounts;
+use crate::power_saving::between_looks;
 use crate::secret::Secret;
 use crate::AppState;
 use copying::{Copying, Progress};
@@ -211,8 +212,8 @@ impl Look {
 pub enum Trigger {
     /// The scheduler's tick: on its cadence.
     Tick,
-    /// The same while PM is on screen: this long after the last pass.
-    OnScreen(Duration),
+    /// The tick with a rhythm of its own: this long after the last pass.
+    Every(Duration),
     /// The Mail tab opened or the window came back: ahead of the cadence, never through a wait.
     Poke,
     /// The person asked: through a wait too.
@@ -227,7 +228,7 @@ impl AccountRun {
             Trigger::Manual => true,
             Trigger::Poke => !waits(self.not_before),
             Trigger::Tick => !waits(self.not_before) && !waits(self.next_due),
-            Trigger::OnScreen(every) => {
+            Trigger::Every(every) => {
                 let due = self.next_due.map(|t| t - long(CADENCE) + long(every));
                 !waits(self.not_before) && !waits(due)
             }
@@ -691,7 +692,9 @@ fn look(app: &AppHandle, trigger: Trigger) -> Option<()> {
     let seen = trigger == Trigger::Tick && on_screen(app);
     for account in accounts {
         let trigger = if seen {
-            Trigger::OnScreen(on_screen_every(account.provider))
+            Trigger::Every(between_looks(on_screen_every(account.provider)))
+        } else if trigger == Trigger::Tick {
+            Trigger::Every(between_looks(CADENCE))
         } else {
             trigger
         };
@@ -964,13 +967,13 @@ mod tests {
         run.record(Ok(done.clone()), now);
         assert!(!run.may_run(soon, Trigger::Tick) && run.may_run(soon, Trigger::Poke));
         // While PM is on screen it is due sooner.
-        let minute = Trigger::OnScreen(ON_SCREEN);
+        let minute = Trigger::Every(ON_SCREEN);
         assert!(!run.may_run(soon, minute));
         assert!(run.may_run(now + chrono::Duration::seconds(60), minute));
         assert!(!run.may_run(now + chrono::Duration::seconds(60), Trigger::Tick));
         assert!(!run.may_run(
             now + chrono::Duration::seconds(60),
-            Trigger::OnScreen(on_screen_every(Provider::Icloud))
+            Trigger::Every(on_screen_every(Provider::Icloud))
         ));
         // More to read, or offline: the next tick goes on.
         run.record(
@@ -986,7 +989,7 @@ mod tests {
         // Busy: only the person's own press goes through.
         run.record(Err(MailError::Busy), now);
         assert!(!run.may_run(soon, Trigger::Tick) && !run.may_run(soon, Trigger::Poke));
-        assert!(!run.may_run(soon, Trigger::OnScreen(Duration::ZERO)));
+        assert!(!run.may_run(soon, Trigger::Every(Duration::ZERO)));
         assert!(run.may_run(soon, Trigger::Manual));
         let first = run.not_before;
         run.record(Err(MailError::Busy), now);

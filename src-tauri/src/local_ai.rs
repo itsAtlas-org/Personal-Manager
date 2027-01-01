@@ -796,8 +796,7 @@ pub fn reset_local_ai_settings(app: AppHandle) -> Result<()> {
     // The On battery latch keeps the threshold it was last told until it is told another. Absent is
     // the default, and a raised threshold still reaches the cloud only through the latch's settle —
     // and now only after the consent question, since the consent went with the rest.
-    local.power_apply_threshold(power::threshold_from(None), std::time::Instant::now());
-    local.power_apply_wait(power::wait_from(None));
+    state.learn_power_threshold();
     // "Keep using local until I quit PM" was an answer to the On battery policy just taken back.
     local.set_keep_local(false);
     // The extra folder is gone, so the cached crawl that included it goes too.
@@ -2212,6 +2211,7 @@ async fn release_tick(app: &AppHandle) {
         // The SETTLED latch, never a raw reading: a cable wiggle must not release a model.
         on_battery_for: state.local_ai.power_on_battery_for(now),
         battery_idle_after: cfg.battery_idle_after,
+        saving: crate::power_saving::on(crate::power_saving::Save::Models),
     };
     if !residency::should_release(&inputs) {
         return;
@@ -2274,25 +2274,39 @@ fn stored_release_config(conn: &rusqlite::Connection) -> residency::ReleaseConfi
 /// must not stall with it. Reads FIRST, so an install unplugged at launch has a reading at once. No
 /// shutdown path: `process::exit` ends it, like every other scheduler.
 ///
-/// Parked while Local AI is switched off (D7): the policy only ever moves a local role, and with the
-/// switch off there is none. It reads first on waking too, so switching on takes a reading at once.
-/// A latch left unwatched while parked reads as mains once it goes stale (`PowerTracker::stale`),
-/// the side that sends nothing to the cloud.
+/// It feeds two latches: the one that moves models (`LocalRuntime::power_*`) and power saving's
+/// ([`crate::power_saving`]). The copies of connected files ask the first one too, so it runs with
+/// Local AI off as well. Only a computer without a battery parks then: there is nothing to see. A latch
+/// left unwatched while parked reads as mains once it goes stale (`PowerTracker::stale`), the side that
+/// sends nothing to the cloud.
 pub fn spawn_power_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let Some(state) = app.try_state::<AppState>() else {
             return;
         };
         loop {
-            state.local_ai.wait_local_ai_on().await;
             let local = &state.local_ai;
+            let next_look = || {
+                let now = std::time::Instant::now();
+                // With Local AI off there is no model to move, so its latch has no hurry.
+                let models = if local.local_ai_on() {
+                    local.power_next_look(now)
+                } else {
+                    power::Look::Full(power::POLL)
+                };
+                crate::power_saving::sooner(models, state.saver.next_look(now))
+            };
             // Taken before the reading, so a plug pulled between the two still shows as a change.
-            let seen = match local.power_next_look(std::time::Instant::now()) {
+            let seen = match next_look() {
                 power::Look::Plug(_) => look_at_plug(local).await,
                 power::Look::Full(_) => None,
             };
             power_tick(&app).await;
-            match local.power_next_look(std::time::Instant::now()) {
+            let last = local.power_snapshot(std::time::Instant::now()).reading;
+            if last.source == power::PowerSource::Ac && !last.has_battery {
+                local.wait_local_ai_on().await;
+            }
+            match next_look() {
                 power::Look::Full(nap) => {
                     local.power_nap(nap).await;
                 }
@@ -2347,6 +2361,10 @@ async fn power_tick(app: &AppHandle) {
     let changed = state
         .local_ai
         .power_observe(reading, level.map(|(t, _)| t), now);
+    state
+        .saver
+        .observe(reading, std::time::SystemTime::now(), now);
+    crate::power_saving::settle(app);
     // A count that began or ended is a change too: the strip shows it and counts by itself.
     let counts = state.local_ai.power_snapshot(now).moves_in.is_some();
     if changed || woke || counts != counting {
@@ -2969,6 +2987,7 @@ pub fn set_local_power_policy(
                 power::THRESHOLD_KEY,
                 &power::clamp_threshold(t).to_string(),
             )?;
+            crate::power_saving::follow_models(&conn, power::clamp_threshold(t))?;
         }
         if let Some(w) = wait {
             db::set_setting(&conn, power::WAIT_KEY, &w.min(power::MAX_WAIT).to_string())?;
@@ -2999,7 +3018,7 @@ pub fn set_local_power_policy(
             }
         }
         (
-            power::threshold_from(db::get_setting(&conn, power::THRESHOLD_KEY)?.as_deref()),
+            crate::power_saving::level_of_models(&conn)?,
             power::wait_from(db::get_setting(&conn, power::WAIT_KEY)?.as_deref()),
         )
     };
@@ -3008,6 +3027,9 @@ pub fn set_local_power_policy(
         .power_apply_threshold(thr, std::time::Instant::now());
     state.local_ai.power_apply_wait(wait);
     llm_gateway::ping_status(&app);
+    // Power saving shares "how soon".
+    state.learn_power_saving();
+    crate::power_saving::settle(&app);
     Ok(())
 }
 

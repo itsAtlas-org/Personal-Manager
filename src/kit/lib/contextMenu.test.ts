@@ -114,6 +114,17 @@ describe("fallbackItems", () => {
     // With the words a screen reader hears afterwards, since the menu closes with nothing to see.
     expect(copy).toHaveBeenCalledWith("https://example.com/x", "Link copied");
   });
+  it("says on the first row where the link goes, and what is wrong with it", () => {
+    const a = el('<a data-t href="https://bank.example@evil.example/x">bank.example</a>');
+    const goes = { host: "evil.example", rest: "/x" };
+    const first = (actions: Parameters<typeof fallbackItems>[2], warning?: string) =>
+      fallbackItems(a, "", actions, warning)[0];
+    expect(first(actions(), "Careful:")).toMatchObject({
+      label: "Open link",
+      goes: { ...goes, warning: "Careful:" },
+    });
+    expect(first({ copy: vi.fn() })).toMatchObject({ label: "Copy link", goes });
+  });
   it("offers nothing for a click on nothing in particular, or for a link that isn't a web address", () => {
     expect(fallbackItems(el("<p data-t>hi</p>"), "  ", actions())).toEqual([]);
     expect(fallbackItems(el('<a data-t href="javascript:void 0">x</a>'), "", actions())).toEqual(

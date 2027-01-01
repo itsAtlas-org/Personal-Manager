@@ -24,6 +24,51 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.459.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health's charts show your average as a dotted line, and when you went to bed and got up by week, month and year.",
+    ],
+  },
+  {
+    version: "3.458.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Right-click a link to see where it really goes before you open it."],
+  },
+  {
+    version: "3.457.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health has a new design: your night and your day at a glance, and a tile for each body figure.",
+    ],
+  },
+  {
+    version: "3.456.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Right-click a link in a mail to open it or copy its address."],
+  },
+  {
+    version: "3.455.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A new page in Settings, Power: power saving by hand, or by itself when a laptop is unplugged, with a tick for each thing it saves on.",
+    ],
+  },
+  {
+    version: "3.454.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health opens with your day beside what is usual for you, and can keep the export files you add, encrypted.",
+    ],
+  },
+  {
+    version: "3.453.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Unread mail stands out clearly from read mail in every look, and Mail in Skylight has a calmer background: near white in light mode, near black in dark mode.",
+    ],
+  },
+  {
     version: "3.452.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -25,6 +25,8 @@ import { knownTag, linkOf, misleads, propsOf } from "../../lib/mailPage";
 import type { MailNode } from "../../lib/types";
 import { cn } from "../ui";
 import { say } from "../../kit/lib/words";
+import { linkAddress } from "../../kit/lib/linkAddress";
+import { openLinkMenu } from "./linkMenu";
 
 /** The pictures there are so far, by number. Read by each picture itself, so that one more doesn't draw
  *  a long mail again. */
@@ -138,6 +140,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
     if (to) openLink(to);
   };
 
+  const at = link && linkAddress(link.to);
   return (
     <div>
       <div
@@ -145,6 +148,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
         role="document"
         aria-label={say("The mail")}
         data-testid="mail-page"
+        onContextMenu={openLinkMenu}
         className="relative isolate overflow-x-auto overflow-y-hidden rounded-lg border border-ink4 bg-white"
         // What a mail asks for on a phone goes by the width of this box ("@container", mail/page.rs).
         style={{ contain: "content", containerType: "inline-size" }}
@@ -160,6 +164,7 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
                 className="pm-mail-paper"
                 onClick={open}
                 onAuxClick={(e) => (e.button === 1 ? open(e) : undefined)}
+                onContextMenu={openLinkMenu}
                 onMouseOver={pointed}
                 onMouseLeave={() => setLink(null)}
                 onFocus={pointed}
@@ -178,7 +183,14 @@ export function MailPage({ nodes, sheet, pictures }: Props) {
         {link && (
           <>
             {link.odd && <strong className="text-ink">{say("Not where it says:")} </strong>}
-            {link.to}
+            {at ? (
+              <>
+                <strong className="font-semibold text-ink">{at.host}</strong>
+                {at.rest}
+              </>
+            ) : (
+              link.to
+            )}
           </>
         )}
       </p>

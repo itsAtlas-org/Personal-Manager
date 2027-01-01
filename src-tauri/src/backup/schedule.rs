@@ -35,7 +35,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::backup::destination::BackupDestination;
 use crate::backup::missed::{self, Missed, Moment, OfFolder, Why};
 use crate::backup::{folder, folder_choice};
-use crate::{db, secrets, AppState};
+use crate::{db, power_saving, secrets, AppState};
 
 /// Cadence setting key (`off` | `daily` | `weekly` | `monthly`).
 pub const BACKUP_FREQUENCY_KEY: &str = "backup_frequency";
@@ -354,7 +354,13 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
         held_off: held_off.is_some(),
     });
     let clouds = proton_ticked || gdrive_ticked;
-    let (to_clouds, to_folder) = match due_now(freq, last_at, clouds, folder_clock, Utc::now()) {
+    // While power is being saved, one that came due waits for the plug, but not for ever. A first one doesn't.
+    let now = if power_saving::on(power_saving::Save::Backups) {
+        Utc::now() - power_saving::BACKUP_WAITS
+    } else {
+        Utc::now()
+    };
+    let (to_clouds, to_folder) = match due_now(freq, last_at, clouds, folder_clock, now) {
         Due::Nothing => return,
         Due::All => (true, true),
         Due::CloudsAlone => (true, false),
