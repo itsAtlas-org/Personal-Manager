@@ -397,17 +397,26 @@ fn parse_intelligence_index(benchmarks: Option<&serde_json::Value>) -> Option<f6
 /// **uncallable** rather than merely less private — so this is the set PM can actually serve.
 /// Public/unauthenticated, like the catalogue. Match key is `model_id`.
 async fn fetch_zdr_model_ids() -> Result<HashSet<String>> {
+    let endpoints = fetch_zdr_endpoints(ZDR_ENDPOINT).await?;
+    Ok(endpoints.into_iter().map(|e| e.model_id).collect())
+}
+
+/// One company that serves a model and keeps nothing, and its price as OpenRouter writes it.
+#[derive(Deserialize)]
+struct ZdrEndpoint {
+    model_id: String,
+    #[serde(default)]
+    pricing: serde_json::Value,
+}
+
+async fn fetch_zdr_endpoints(url: &str) -> Result<Vec<ZdrEndpoint>> {
     #[derive(Deserialize)]
     struct Resp {
-        data: Vec<RawEndpoint>,
-    }
-    #[derive(Deserialize)]
-    struct RawEndpoint {
-        model_id: String,
+        data: Vec<ZdrEndpoint>,
     }
 
     let response = cloud_openai::http()
-        .get(ZDR_ENDPOINT)
+        .get(url)
         .timeout(std::time::Duration::from_secs(30))
         .send()
         .await?;
@@ -421,7 +430,7 @@ async fn fetch_zdr_model_ids() -> Result<HashSet<String>> {
     }
 
     let parsed: Resp = response.json().await?;
-    Ok(parsed.data.into_iter().map(|e| e.model_id).collect())
+    Ok(parsed.data)
 }
 
 /// True when a model id is one of OpenRouter's **router pseudo-models** (`openrouter/free`,
@@ -480,23 +489,99 @@ pub async fn list_models() -> Result<Vec<ModelInfo>> {
 }
 
 /// A speech-to-text model, as Settings lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SpeechModel {
     pub id: String,
     pub name: String,
+    /// Who made it, where OpenRouter's name for it says so.
+    pub maker: Option<String>,
+    /// What an hour of speech costs, about, in dollars ([`usd_per_hour`]).
+    pub usd_per_hour: Option<f64>,
+    /// The day OpenRouter takes it away, as `YYYY-MM-DD`.
+    pub ends: Option<String>,
 }
 
 /// The speech-to-text models that have an endpoint with zero data retention. Like [`list_models`], it
 /// fails rather than list one that PM's own pin would refuse.
 pub async fn list_speech_models() -> Result<Vec<SpeechModel>> {
-    let (models, zdr_ids) = tokio::try_join!(
+    let (models, zdr, more) = tokio::try_join!(
         fetch_speech_models(SPEECH_MODELS_ENDPOINT),
-        fetch_zdr_model_ids()
+        fetch_zdr_endpoints(ZDR_ENDPOINT),
+        // The list does without this.
+        async { Ok(fetch_speech_catalogue().await.unwrap_or_default()) }
     )?;
-    Ok(models
+    Ok(servable_speech(models, &zdr, &more))
+}
+
+/// What OpenRouter's catalogue adds to its list of speech models.
+#[derive(Deserialize)]
+struct SpeechListing {
+    id: String,
+    /// Its name with a date, which another of OpenRouter's lists may go by.
+    #[serde(default)]
+    canonical_slug: Option<String>,
+    #[serde(default)]
+    expiration_date: Option<String>,
+}
+
+/// The ones that a company serves which keeps nothing, with the price of the dearest of those: which of them
+/// takes a request is OpenRouter's to say.
+fn servable_speech(
+    models: Vec<SpeechModel>,
+    zdr: &[ZdrEndpoint],
+    more: &[SpeechListing],
+) -> Vec<SpeechModel> {
+    models
         .into_iter()
-        .filter(|m| zdr_ids.contains(&m.id))
-        .collect())
+        .filter_map(|model| {
+            let listing = more.iter().find(|l| l.id == model.id);
+            let dated = listing.and_then(|l| l.canonical_slug.as_deref());
+            let mut served = zdr
+                .iter()
+                .filter(|e| e.model_id == model.id || Some(e.model_id.as_str()) == dated)
+                .peekable();
+            served.peek()?;
+            Some(SpeechModel {
+                usd_per_hour: served
+                    .filter_map(|e| usd_per_hour(&e.pricing))
+                    .reduce(f64::max),
+                ends: listing.and_then(|l| l.expiration_date.clone()),
+                ..model
+            })
+        })
+        .collect()
+}
+
+/// What an hour of speech costs. OpenRouter writes a price without its unit: for most speech models it is
+/// that of a second, for Microsoft's that of an hour. One that charges for the words too counts tokens, and
+/// how many of those an hour has isn't known beforehand.
+fn usd_per_hour(pricing: &serde_json::Value) -> Option<f64> {
+    let price = |key: &str| match &pricing[key] {
+        serde_json::Value::String(text) => text.parse::<f64>().ok(),
+        other => other.as_f64(),
+    };
+    if price("completion").is_some_and(|words| words != 0.0) {
+        return None;
+    }
+    let sound = price("prompt")?;
+    let hour = if sound >= 0.01 { sound } else { sound * 3600.0 };
+    (0.005..10.0).contains(&hour).then_some(hour)
+}
+
+async fn fetch_speech_catalogue() -> Result<Vec<SpeechListing>> {
+    #[derive(Deserialize)]
+    struct Resp {
+        data: Vec<SpeechListing>,
+    }
+    let response = cloud_openai::http()
+        .get(MODELS_ENDPOINT)
+        .query(&[("output_modalities", "transcription")])
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(response.json::<Resp>().await?.data)
 }
 
 async fn fetch_speech_models(url: &str) -> Result<Vec<SpeechModel>> {
@@ -526,13 +611,19 @@ async fn fetch_speech_models(url: &str) -> Result<Vec<SpeechModel>> {
     Ok(parsed
         .data
         .into_iter()
-        .map(|m| SpeechModel {
-            name: if m.name.trim().is_empty() {
-                m.id.clone()
-            } else {
-                m.name
-            },
-            id: m.id,
+        .map(|m| {
+            // "Maker: Name".
+            let (maker, name) = match m.name.split_once(": ") {
+                Some((maker, name)) => (Some(maker.trim().to_owned()), name.trim().to_owned()),
+                None if m.name.trim().is_empty() => (None, m.id.clone()),
+                None => (None, m.name),
+            };
+            SpeechModel {
+                id: m.id,
+                name,
+                maker,
+                ..SpeechModel::default()
+            }
         })
         .collect())
 }
@@ -1439,13 +1530,64 @@ mod tests {
     async fn the_list_of_speech_models_reads_whatever_else_is_in_it() {
         let (url, _asked) = answers(
             "200 OK",
-            r#"{"data":[{"id":"a/one","name":"One","endpoints":[],"created":1},{"id":"a/two"}]}"#,
+            r#"{"data":[{"id":"a/one","name":"One","endpoints":[],"created":1},{"id":"a/two"},{"id":"c/x","name":"C: X 2"}]}"#,
         );
         let models = fetch_speech_models(&url).await.unwrap();
         let names: Vec<_> = models
             .iter()
-            .map(|m| (m.id.as_str(), m.name.as_str()))
+            .map(|m| (m.id.as_str(), m.maker.as_deref(), m.name.as_str()))
             .collect();
-        assert_eq!(names, [("a/one", "One"), ("a/two", "a/two")]);
+        assert_eq!(
+            names,
+            [
+                ("a/one", None, "One"),
+                ("a/two", None, "a/two"),
+                ("c/x", Some("C"), "X 2")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_speech_model_is_listed_only_where_somebody_keeps_nothing_at_the_dearest_price() {
+        let of = |id: &str| SpeechModel {
+            id: id.into(),
+            ..SpeechModel::default()
+        };
+        let zdr: Vec<ZdrEndpoint> = serde_json::from_value(serde_json::json!([
+            { "model_id": "a/one", "pricing": { "prompt": "0.000003", "completion": "0" } },
+            { "model_id": "a/one", "pricing": { "prompt": "0.000011", "completion": "0" } },
+            { "model_id": "a/two-20260101" },
+        ]))
+        .unwrap();
+        let more: Vec<SpeechListing> = serde_json::from_value(serde_json::json!([
+            { "id": "a/two", "canonical_slug": "a/two-20260101", "expiration_date": "2030-02-26" },
+            { "id": "a/one" },
+        ]))
+        .unwrap();
+        let all = vec![of("a/one"), of("a/two"), of("a/kept")];
+        let listed = servable_speech(all.clone(), &zdr, &more);
+        let ids: Vec<_> = listed.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["a/one", "a/two"]);
+        assert!((listed[0].usd_per_hour.unwrap() - 0.0396).abs() < 1e-9);
+        assert_eq!(listed[1].usd_per_hour, None);
+        assert_eq!(listed[1].ends.as_deref(), Some("2030-02-26"));
+        // Without the catalogue it goes by the plain names.
+        assert_eq!(servable_speech(all, &zdr, &[]).len(), 1);
+    }
+
+    #[test]
+    fn an_hours_price_is_told_only_where_the_unit_is_known() {
+        let of = |prompt: serde_json::Value, completion: &str| {
+            usd_per_hour(&serde_json::json!({ "prompt": prompt, "completion": completion }))
+        };
+        // A second's, an hour's, and tokens.
+        assert!((of("0.000056".into(), "0").unwrap() - 0.2016).abs() < 1e-9);
+        assert_eq!(of("0.1".into(), "0"), Some(0.1));
+        assert_eq!(of("0.000002".into(), "0.000012"), None);
+        for unknown in ["0", "-1", "", "x", "40"] {
+            assert_eq!(of(unknown.into(), "0"), None, "{unknown}");
+        }
+        assert!(of(0.0001.into(), "0").is_some());
+        assert_eq!(usd_per_hour(&serde_json::Value::Null), None);
     }
 }

@@ -252,8 +252,7 @@ struct Inner {
     settings: Mutex<Option<Settings>>,
     job: Mutex<Option<Arc<Job>>>,
     job_ended: Condvar,
-    /// How the last job went wrong, until the next one begins.
-    /// The model of the last job, and why it failed.
+    /// The model of the last job, and why it failed, until the next one begins.
     went_wrong: Mutex<Option<(&'static str, String)>>,
     listening: Mutex<Listening>,
 }

@@ -144,7 +144,7 @@ const CHAPTERS: readonly Chapter[] = [
         parts: [
           {
             tab: "voice",
-            sections: ["sec-voice-by", "sec-voice-tidy", "sec-voice-model", "sec-voice-try"],
+            sections: ["sec-voice-by", "sec-voice-tidy"],
           },
         ],
       },
