@@ -19,7 +19,7 @@ PM isn't signed for Windows or Mac yet, so those warn you the first time. Press 
 1. Run the file you downloaded.
 2. If a blue box says **Windows protected your PC**, press **More info**, then **Run anyway**.
 
-If **Smart App Control** blocks PM, PM can't be installed on that computer yet. Smart App Control only runs apps it knows or that are signed, and it has no exceptions. We suggest you leave it on and wait for a signed PM.
+If **Smart App Control** blocks PM: it only runs apps that are signed or that it knows, and it can't make an exception for one app. To use PM, turn it off in **Windows Security › App & browser control**. That turns it off for every app, so if you'd rather keep it, wait until PM is signed.
 
 </details>
 
