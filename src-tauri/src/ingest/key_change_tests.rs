@@ -323,7 +323,7 @@ fn import(state: &AppState, path: &Path) -> Result<Document> {
     let opts = IngestOpts {
         copy_photos_to_vault: true,
     };
-    match ingest_one(&hold, &gateway, path, opts)? {
+    match ingest_one(&hold, &gateway, path, opts, &Taken::At)? {
         Outcome::Indexed { document, warning } => {
             assert_eq!(warning, None);
             Ok(document)
@@ -549,7 +549,7 @@ fn the_rest_of_an_import_is_not_begun_once_the_vault_is_closed() {
         copy_photos_to_vault: true,
     };
     for name in ["plan.txt", "walrus.png", "budget.csv"] {
-        let refused = ingest_one(&hold, &gateway, &world.file(name), opts);
+        let refused = ingest_one(&hold, &gateway, &world.file(name), opts, &Taken::At);
         assert!(refused
             .map(drop)
             .unwrap_err()

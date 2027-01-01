@@ -109,7 +109,7 @@ describe("Postcodes and towns", () => {
     expect(within(section()).queryByRole("combobox")).toBeNull();
     const text = section().textContent;
     expect(text).toContain(
-      "PM needs these lists to put people's pins on the map, also while you stream the map. They cover the whole world, and they're no map themselves.",
+      "PM needs these lists to put people's pins on the map, also while you stream the map. They also tell PM which town a photo was taken in, so you can ask for it by the town. They cover the whole world, and they're no map themselves.",
     );
     expect(text).toContain("sends the address to nobody");
     expect(text).toContain("not at the door");

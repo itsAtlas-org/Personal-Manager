@@ -3820,6 +3820,9 @@ export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_tow
  *  person's own press. Resolves at once; `getMapData` says how far they are. */
 export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_lists");
 
+/** Whether some photos know where they were taken, and PM lacks the list that would name the town. */
+export const photosWantTowns = () => invoke<boolean>("photos_want_towns");
+
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
 

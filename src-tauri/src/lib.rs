@@ -2613,6 +2613,8 @@ pub fn run() {
             // Stagger them: the index sweep runs first, the other three at +30 / +60 / +90s after unlock.
             chat_index::spawn_launch_sweep(handle.clone());
             chat_index::spawn_idle_indexer(handle.clone());
+            // Photos that were here before PM's list of the world's towns get the name of their town.
+            ingest::photo_towns::spawn(handle.clone());
 
             // Keep each long chat's rolling summary (board card 7C) caught up in the background: a launch
             // pass folds any backlog that grew while the app was closed, then an idle backstop reconciles
@@ -3401,6 +3403,7 @@ pub fn run() {
             commands::delete_map_area,
             commands::set_map_town_level,
             commands::download_place_lists,
+            commands::photos_want_towns,
             commands::stop_place_lists,
             commands::delete_place_lists,
             commands::show_in_main_window,

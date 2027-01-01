@@ -142,6 +142,7 @@ import { IngestProgress } from "./IngestProgress";
 import { DocumentEngineGuide } from "./DocumentEngineGuide";
 import { DuplicatesPanel } from "./DuplicatesPanel";
 import { LongRows, leavesRowsOut } from "./LongRows";
+import { PhotoTownsOffer } from "./PhotoTownsOffer";
 import { useReader } from "../lib/reader";
 import { useModRows } from "../lib/modRows";
 import { useRegionLocale } from "../kit/lib/region";
@@ -1282,6 +1283,8 @@ export function DocumentsView({
               </p>
             </Explain>
           </div>
+
+          <PhotoTownsOffer busy={busy} />
 
           {/* TEST HARNESS — writes synthetic state, so it is build-time gated (tree-shaken from
               release) AND respects the runtime devMode toggle (the master developer switch). See

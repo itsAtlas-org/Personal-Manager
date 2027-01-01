@@ -24,7 +24,7 @@ use crate::error::{at, io_at, Error, Result};
 use crate::file_reading::How;
 use crate::kept_text::Choices;
 use crate::model_gateway::{IndexEngine, ModelGateway};
-use crate::photos::{self, PhotoRecord, PhotoSourceType};
+use crate::photos::{self, PhotoRecord, PhotoSourceType, Taken};
 use crate::registry::{self, ModelEntry};
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
@@ -36,6 +36,7 @@ use crate::AppState;
 pub mod edit;
 #[cfg(test)]
 mod key_change_tests;
+pub(crate) mod photo_towns;
 
 /// Extensions MarkItDown handles well. Anything else is skipped (still findable
 /// on disk, just not ingested). Lower-case, no dot. Spreadsheet types (`xlsx`/`csv`) are
@@ -444,6 +445,9 @@ pub fn run(
     // stamped where it is inserted (`insert_document_row` → `db::stamp_new_store`), whichever path
     // brought it, and a store that already held documents keeps its stamp until a Rebuild.
 
+    let map = app.state::<crate::map_data::Map>();
+    let taken_at = |lat, lon| map.with_lists(|lists| Taken::by(lists, lat, lon));
+
     let (mut ingested, mut skipped, mut failed) = (0usize, 0usize, 0usize);
     for path in files {
         let name = file_name(&path);
@@ -452,7 +456,7 @@ pub fn run(
             name,
         });
 
-        match ingest_one(&hold, &gateway, &path, opts) {
+        match ingest_one(&hold, &gateway, &path, opts, &taken_at) {
             Ok(Outcome::Indexed { document, warning }) => {
                 ingested += 1;
                 // The same arrival the connectors announce, for the drag-and-drop path. The channel
@@ -535,13 +539,14 @@ fn ingest_one(
     gateway: &ModelGateway<'_>,
     path: &Path,
     opts: IngestOpts,
+    taken_at: &dyn Fn(f64, f64) -> Taken,
 ) -> Result<Outcome> {
     hold.check_open()?;
     let state = hold.state;
     let ext = extension(path);
     // Images go through the photo pipeline (OCR + EXIF + a `photos` row), not MarkItDown.
     if matches!(&ext, Some(e) if PHOTO_EXTS.contains(&e.as_str())) {
-        return ingest_photo(hold, gateway, path, ext.as_deref(), opts);
+        return ingest_photo(hold, gateway, path, ext.as_deref(), opts, taken_at);
     }
     // Spreadsheets go through the dedicated processor (values-only parse + a `spreadsheets` row + the
     // synthetic sheet body), not MarkItDown — same bypass shape as photos.
@@ -745,7 +750,8 @@ fn file_birth_time(path: &Path) -> Option<String> {
 /// document, via a synthetic Markdown body (a metadata chunk + the OCR text). The image's bytes are
 /// the identity (SHA-256 = both the dedupe `content_hash` and `photos.file_hash`), so a moved/renamed
 /// file still dedupes. OCR is requested only when the optional component is installed; declining it
-/// still ingests the photo with its EXIF metadata chunk. With `copy_photos_to_vault`, the original is
+/// still ingests the photo with its EXIF metadata chunk. `taken_at` says in words where a position is
+/// ([`Taken`]). With `copy_photos_to_vault`, the original is
 /// copied into `vault/photos/` (following the vault cipher) and recorded on the `photos` row — this
 /// also applies on a dedupe hit (a re-drop with the opt-in newly checked saves the copy without
 /// re-indexing). On the fresh path that copy happens **after** the index commits and cannot fail the
@@ -756,6 +762,7 @@ fn ingest_photo(
     path: &Path,
     ext: Option<&str>,
     opts: IngestOpts,
+    taken_at: &dyn Fn(f64, f64) -> Taken,
 ) -> Result<Outcome> {
     let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // The image bytes are read once: they are the identity hash, the dedupe key, and (if opted in)
@@ -816,8 +823,7 @@ fn ingest_photo(
     let body = photos::photo_markdown(
         source_type,
         &capture_date,
-        analysis.lat,
-        analysis.lon,
+        &(analysis.lat.zip(analysis.lon)).map_or(Taken::Unsaid, |(lat, lon)| taken_at(lat, lon)),
         ocr_text.as_deref().unwrap_or(""),
     );
 
@@ -7146,8 +7152,7 @@ mod tests {
         let body = photos::photo_markdown(
             rec.source_type,
             &rec.capture_date,
-            rec.lat,
-            rec.lon,
+            &Taken::At(55.95, -3.19),
             rec.ocr_text.as_deref().unwrap_or(""),
         );
         let title = photos::photo_title(rec.source_type, &rec.capture_date);
@@ -7460,8 +7465,12 @@ mod tests {
             lat: None,
             lon: None,
         };
-        let body =
-            photos::photo_markdown(rec.source_type, &rec.capture_date, None, None, "Total due");
+        let body = photos::photo_markdown(
+            rec.source_type,
+            &rec.capture_date,
+            &Taken::Unsaid,
+            "Total due",
+        );
         let title = photos::photo_title(rec.source_type, &rec.capture_date);
         let front = Frontmatter {
             title: &title,
