@@ -2,6 +2,10 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.5.1
+
+- Its help says where the assistant is allowed to answer about your moods: in Settings, under Assistant.
+
 ## 1.5.0
 
 - Your moods from Daylio, beside your sleep and steps: day by day, and month by month in a year.

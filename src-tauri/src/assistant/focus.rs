@@ -278,6 +278,8 @@ pub struct Sees {
     pub mail: bool,
     /// Their health figures, once they said so and with a model that may have them ([`super::health_yes`]).
     pub health: bool,
+    /// And the moods they logged, for the same readers.
+    pub moods: bool,
 }
 
 /// Look up what the line is about, in everything the person lets the assistant read.
@@ -295,7 +297,9 @@ pub fn look_up(
         Area::Mail => sees.mail,
         _ => true,
     });
-    let access = Access::of(all.chain(sees.health.then_some(Area::Health)));
+    let of_health = sees.health.then_some(Area::Health);
+    let moods = (sees.health && sees.moods).then_some(Area::Mood);
+    let access = Access::of(all.chain(of_health).chain(moods));
     let last = earlier.last();
     // What the web said picks nothing in PM.
     let answer = last
@@ -317,8 +321,9 @@ pub fn look_up(
     )
 }
 
-/// Whether the line asks after the person's own health figures, by itself or by what it goes on from.
-pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate) -> bool {
+/// Whether the line asks after the person's own health figures, by itself or by what it goes on from. `moods`: they
+/// let the assistant see those too, so a question about them narrows who may answer as well.
+pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate, moods: bool) -> bool {
     let read = |line: &str| super::question::Question::read(line, today);
     let question = read(typed);
     let question = match earlier
@@ -328,7 +333,7 @@ pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate) -> b
         Some(before) => question.after(read(&before.question)),
         None => question,
     };
-    question.own.contains(&Kind::Health)
+    question.own.contains(&Kind::Health) || (moods && question.own.contains(&Kind::Mood))
 }
 
 /// Whether the line plainly asks after something of the person's own, by its words and the names in PM.

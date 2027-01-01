@@ -38,7 +38,7 @@ use super::cite::{self, Target};
 use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
 use super::sources::{self, Look, Place};
-use super::{health_found, mail_found, mod_data, trip_days};
+use super::{health_found, mail_found, mod_data, mood_found, trip_days};
 use crate::briefing;
 use crate::calendar::{self, AgendaEvent, Attendee, CalendarEvent};
 use crate::clock;
@@ -172,7 +172,7 @@ pub fn needs(conn: &Connection, ask: &Ask<'_>) -> Result<Vec<Area>> {
         areas.retain(|a| *a != Area::Mail);
     }
     if ask.reader == Reader::Chat {
-        areas.retain(|a| *a != Area::Health);
+        areas.retain(|a| !matches!(a, Area::Health | Area::Mood));
     }
     areas.sort_unstable();
     areas.dedup();
@@ -508,6 +508,9 @@ impl Picker<'_> {
         if self.reads(Kind::Health) && self.question.asks(Kind::Health) {
             sections.push(Some(self.health()?));
         }
+        if self.reads(Kind::Mood) && self.question.asks(Kind::Mood) {
+            sections.push(Some(self.moods()?));
+        }
         let counted = self.those_days(&all_tasks);
         let bare = self.question.words.is_empty() && !self.question.everything;
         let then = match self.question.span {
@@ -569,6 +572,7 @@ impl Picker<'_> {
         }
         text.push_str(&self.on_mail()?);
         text.push_str(self.on_health());
+        text.push_str(self.on_moods());
         text.push_str(
             "\nPM can't read at all: passwords, photo libraries, other apps and devices, or anything \
              else that isn't named here.",
@@ -594,6 +598,20 @@ impl Picker<'_> {
                  models they let see them can't be used now. Both are in Settings, under Assistant. In a talk \
                  there is one reason more: a company reads the answers aloud that may not have them. A voice on \
                  this computer, in Settings under Voice, can read them."
+            }
+        }
+    }
+
+    /// The same of a question about their moods.
+    fn on_moods(&self) -> &'static str {
+        if self.may(Area::Mood) || !self.question.asks(Kind::Mood) {
+            return "";
+        }
+        match self.ask.reader {
+            Reader::Chat => "\nThe moods the user logged are for PM's assistant in Focus, and no chat sees them.",
+            Reader::Assistant => {
+                "\nThe moods the user logged weren't looked at: they haven't let the assistant see them, or the \
+                 models they let see their health can't be used now. Both are in Settings, under Assistant."
             }
         }
     }
@@ -1335,6 +1353,17 @@ impl Picker<'_> {
             note: Some(found.note),
             asked: true,
             ..Gathered::new(Kind::Health, found.items)
+        })
+    }
+
+    fn moods(&mut self) -> Result<Gathered> {
+        let found = mood_found::look(self.conn, self.question.span, self.reading.date)?;
+        self.looked.push(Kind::Mood);
+        Ok(Gathered {
+            unread: found.others,
+            note: Some(found.note),
+            asked: true,
+            ..Gathered::new(Kind::Mood, found.items)
         })
     }
 

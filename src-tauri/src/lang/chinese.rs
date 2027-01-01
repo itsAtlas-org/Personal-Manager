@@ -169,6 +169,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("weight", "体重"),
     ("calories", "卡路里"),
     ("my health", "我的健康"),
+    ("mood", "心情|情绪"),
     // The calendar.
     ("calendar", "日历"),
     ("schedule", "日程|日程表|行程|时间表"),

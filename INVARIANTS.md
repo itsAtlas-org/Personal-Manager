@@ -2770,9 +2770,11 @@ PM keeps steps, sleep, workouts, a few body figures and the moods of an app that
   of them read-only (`google::health_scopes`), and a test names them.
 - **Moods stay where they are.** An entry of `health/moods.rs` has the person's own word for the mood, the step from
   1 to 5 they said it is, their activities and their note, and when PM first had it beside when it was felt. The
-  page that draws the health figures, below, gets them too, with the notes. Nothing else does: no model, no other mod,
-  no other device. They are never documents, so no search and no chat finds one, and a yes to the health figures for
-  the assistant is no yes to them. They are in every backup and in the export. PM gives no score for how
+  page that draws the health figures, below, gets them too, with the notes. No other mod and
+  no other device does. They are never documents, so no search and no chat finds one. The assistant sees them on a yes
+  of their own (`HealthYes::moods`), which only the yes to the figures makes possible and which goes with it. Then
+  `assistant/mood_found.rs` tells the same readers the name, the step and the activities, for a question about them in
+  Focus and nothing else, and never what the person wrote. They are in every backup and in the export. PM gives no score for how
   steady somebody's mood is, uses no medical words for it and scolds nobody.
 - **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
   `dailyRollUp`, a question that needs a body. It signs in under a key of its own
@@ -2782,9 +2784,9 @@ PM keeps steps, sleep, workouts, a few body figures and the moods of an app that
 - **Figures of two sources are never added up.** A day's figure is one source's and a run that two have is shown
   once (`health/together.rs`). The rows stay apart, so taking one source out leaves what the others said.
 - **No figure reaches an error or a log.** What stopped a pass is a `Trouble`, whose words are fixed.
-- **Two files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
+- **Three files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
   `mods/` or `mcp` reads `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`, and
-  `assistant/health_found.rs`, below.
+  `assistant/health_found.rs` and `assistant/mood_found.rs`, for the moods.
 - **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage`,
   `ui.tab` and `trips.read`, below (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws
   the figures has no way to send them on. It is told the kind of source, never the account, and `health.changed` says

@@ -245,6 +245,7 @@ struct Looked {
 struct May {
     mail: bool,
     health: bool,
+    moods: bool,
 }
 
 /// Whether an Ollama says that it hands this model on to its cloud, or to another computer. A server that doesn't
@@ -307,6 +308,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
 
     let (pinned, before, about_health, yes) = {
         let conn = state.conn()?;
+        let yes = HealthYes::read(&conn, &device)?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
                 "The assistant is off on this computer. Turn it on in Settings, under Assistant."
@@ -320,8 +322,8 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
         (
             tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
             went_before(&conn, others.map(|e| e.question.as_str()), None)?,
-            focus::is_about_health(typed, &earlier, today),
-            HealthYes::read(&conn, &device)?,
+            focus::is_about_health(typed, &earlier, today, yes.moods),
+            yes,
         )
     };
     let about_health = about_health && what_for.lets_health(&yes);
@@ -333,6 +335,7 @@ async fn look(app: &AppHandle, typed: &str, what_for: Use) -> Result<Looked> {
     let may = May {
         mail: !matches!(what_for, Use::Web),
         health,
+        moods: health && yes.moods,
     };
     let files = retrieve_grounding(
         app,
@@ -530,6 +533,7 @@ fn read(
         contacts: switches.contacts,
         mail: may.mail,
         health: may.health,
+        moods: may.moods,
     };
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
@@ -699,6 +703,7 @@ mod tests {
         };
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let goes = |model: &str, about: bool, yes: &HealthYes| {
@@ -721,6 +726,7 @@ mod tests {
         use crate::assistant::health_yes::Company;
         let yes = |on: bool, companies: &[Company]| HealthYes {
             on,
+            moods: false,
             companies: companies.to_vec(),
         };
         let by = |voice: Option<CloudProvider>| Use::Answer { voice };

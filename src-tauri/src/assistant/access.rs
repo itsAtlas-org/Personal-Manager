@@ -45,6 +45,8 @@ pub enum Area {
     /// Health figures. Not in [`Area::ALL`]: they are for the assistant's own answers in Focus, on a yes of their
     /// own (`super::health_yes`), so no chat can be given them, whatever is stored for it.
     Health,
+    /// The moods they logged in an app, on a yes of its own beside that one. No chat's either.
+    Mood,
 }
 
 impl Area {
@@ -76,6 +78,7 @@ impl Area {
             Area::Learned => "what PM learned about the user",
             Area::Mail => "mail",
             Area::Health => "health figures",
+            Area::Mood => "moods",
         }
     }
 }
