@@ -89,6 +89,19 @@ export function Chart({
     return undefined;
   };
 
+  const lineOfAverages = dotted.map(({ value }, i) => (
+              <div
+                key={i}
+                aria-hidden
+                data-average={value}
+                // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
+                className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
+                style={{ top: `${100 - height(value)}%` }}
+              >
+                <div className="border-t-2 border-dotted border-ink" />
+              </div>
+            ));
+
   return (
     <div className="group/chart space-y-2" data-dotted={dotted.length > 0 || undefined}>
       <div
@@ -154,6 +167,8 @@ export function Chart({
                 style={{ top: `${100 - height(line)}%` }}
               />
             ))}
+            {/* Under the line, which runs close to its average and would be hidden by it. */}
+            {kind === "line" && lineOfAverages}
             {kind === "line" && <Line places={places} height={height} at={at} colour={colour} />}
             <div className="absolute inset-0 flex items-stretch">
               {places.map(({ step, value, from, parts }, i) => (
@@ -192,18 +207,7 @@ export function Chart({
                 </div>
               ))}
             </div>
-            {dotted.map(({ value }, i) => (
-              <div
-                key={i}
-                aria-hidden
-                data-average={value}
-                // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
-                className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
-                style={{ top: `${100 - height(value)}%` }}
-              >
-                <div className="border-t-2 border-dotted border-ink" />
-              </div>
-            ))}
+            {kind !== "line" && lineOfAverages}
           </div>
           <Trips places={places} />
           <div aria-hidden className="mt-1 flex text-xs text-ink3">

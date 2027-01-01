@@ -59,7 +59,7 @@ pub(super) async fn read<H: Host>(
         blocking(move || {
             #[cfg(test)]
             host.at(super::Point::BeforeData);
-            let (held, figures, sessions, felt) = {
+            let (held, figures, sessions, felt, called) = {
                 let conn = host.store().conn().map_err(|_| ModError::locked())?;
                 recheck(&host, &conn, &auth)?;
                 let all = || -> crate::error::Result<_> {
@@ -68,6 +68,7 @@ pub(super) async fn read<H: Host>(
                         store::days(&conn, days)?,
                         store::sessions(&conn, days, None)?,
                         moods::read(&conn, days, moods::WORDS_MOST)?,
+                        moods::called(&conn)?,
                     ))
                 };
                 all().map_err(|_| ModError::internal("the health figures couldn't be read"))?
@@ -91,6 +92,7 @@ pub(super) async fn read<H: Host>(
                 "days": figures,
                 "sessions": sessions,
                 "moods": felt,
+                "moodNames": called,
             }))
         })
     };

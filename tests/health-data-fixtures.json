@@ -24,7 +24,7 @@
       },
       "replies": {
         "accepted": [
-          { "first": null, "last": null, "sources": [], "days": [], "sessions": [], "moods": [] },
+          { "first": null, "last": null, "sources": [], "days": [], "sessions": [], "moods": [], "moodNames": [] },
           {
             "first": "2024-05-01",
             "last": "2026-03-02",
@@ -112,6 +112,10 @@
                 "activities": [],
                 "from": "daylio"
               }
+            ],
+            "moodNames": [
+              { "step": 3, "name": "meh" },
+              { "step": 4, "name": "pretty good" }
             ]
           }
         ],
