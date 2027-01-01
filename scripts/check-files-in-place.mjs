@@ -117,6 +117,7 @@ const ALLOWED_ROOT = new Set([
   "eslint.config.js",
   "index.html",
   "justfile",
+  "link", // the connection between two devices, a crate of its own; see its README
   "mods", // first-party mods' source (Mods spec §7); built output is git-ignored, never tracked
   "mod-template", // the starter folder a mod author copies (Mods spec 1.15, PR C3)
   "package-lock.json",
@@ -167,6 +168,10 @@ const COLLECTED = [
     by: "just provider-checks-offline (node --test, excluded from vitest)",
   },
   { re: /^sidecar\/test_.+\.py$/, by: "just sidecar-test" },
+  {
+    re: /^tests\/link-trial\/page\/src\/.+\.test\.ts$/,
+    by: "link-trial.yml (tests/link-trial/page, vitest)",
+  },
 ];
 for (const f of tracked) {
   const looksLikeATest = /(^|\/)(test_[^/]+\.py|[^/]+\.test\.[^/]+)$/.test(f);

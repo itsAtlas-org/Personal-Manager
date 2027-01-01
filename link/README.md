@@ -1,0 +1,41 @@
+# pm-link
+
+One encrypted connection between two devices. It is what PM's links will stand on: phone and laptop, and
+later two people who share documents. It knows nothing of documents or of PM. Nothing in PM uses it yet;
+[the trial](../tests/link-trial/README.md) is its first user.
+
+```rust
+let (link, invite, mut events) = Link::invite(config, relay).await?;   // show `invite` to the other person
+let (link, mut events) = Link::join(config, invite).await?;            // on the other device
+link.send(Channel::Live, bytes).await?;                                // refused unless the link is open
+```
+
+## What it promises
+
+- **Direct only, unless both say otherwise.** Two devices need a helper to find each other (a relay). With
+  `Policy::DirectOnly`, which is the default, content moves only on a path straight from device to device.
+  When that path goes, nothing is sent, and the link keeps trying. `Policy::RelayAllowed` counts only if both
+  devices chose it.
+- **The relay is cut off, not just unused.** iroh has no way of telling it to stop using a relay, so every byte
+  for a relay goes through a small proxy of ours on this device (`valve.rs`). While a link is open it is shut,
+  and no line to the relay exists. `Stats::relay_while_open` counts what got through: it has to be zero.
+- **Encrypted from end to end** (TLS 1.3 in QUIC, X25519 with ML-KEM-768). A relay sees which two keys talk,
+  when, and how much; never what.
+- **An invite works once**, for a day, and proves itself bound to the encrypted session. Both devices then show
+  the same six digits, for people who want to check that nobody sits in between.
+- **A key of its own for every link**, made from the device's key, so that two people can't find out that they
+  both know this device. The caller hands the device's key in, because keys live in the system's key store.
+- **It always says why.** `Status` holds a reason for every moment in which nothing moves.
+
+## For a phone
+
+`pause`, `resume` and `network_changed` are there for a system that puts apps to sleep, `Net::keep_alive`
+sets how often an idle link makes a sound, and everything builds without cmake or aws-lc.
+
+## Tests
+
+`cargo test --features trial` runs two links and a relay on this computer. The feature adds messages that may
+pass the relay before a link opens; PM must never switch it on. The simulated homes, the cut path and the
+relay's own count are in [the trial](../tests/link-trial/net).
+
+Not proven yet: an outside review of the protocol, IPv6, and a build for Android.

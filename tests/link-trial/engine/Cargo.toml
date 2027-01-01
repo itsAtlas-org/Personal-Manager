@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The connection trial's engine: joins two computers with link/ and with WebRTC, and measures both.
+# Never part of PM; ../README.md says what it is for.
+
+[package]
+name = "pm-link-trial"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+bytes = "1"
+iroh = { version = "1.7", default-features = false }
+pm-link = { path = "../../../link", features = ["trial"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+webrtc = "0.21"
+
+# The two servers of the simulated network, for the headless program only.
+iroh-relay = { version = "1.7", features = ["server", "test-utils"], optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+rcgen = { version = "0.14", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
+
+[features]
+headless = ["dep:iroh-relay", "dep:tracing-subscriber", "dep:rcgen", "dep:rustls"]
+
+[[bin]]
+name = "headless"
+required-features = ["headless"]

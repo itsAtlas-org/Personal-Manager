@@ -369,6 +369,10 @@ export default tseslint.config(
       // The sealed-frame regression app's build output (its own crate, tests/sealed-frame).
       "tests/sealed-frame/src-tauri/target",
       "tests/sealed-frame/src-tauri/gen",
+      // The link trial's build output (tests/link-trial, never part of PM).
+      "tests/link-trial/page/dist",
+      "tests/link-trial/src-tauri/target",
+      "tests/link-trial/src-tauri/gen",
       // A mod's built stage dir (mods/<id>/dist: Vite's bundle, not source). Rooted strings, so the
       // bare "dist" above does not reach a nested one.
       "mods/*/dist",

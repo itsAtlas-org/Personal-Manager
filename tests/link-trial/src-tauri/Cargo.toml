@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The connection trial's app: a window for ../engine and ../page. Never part of PM, and never in its
+# release; ../README.md says what it is for.
+
+[package]
+name = "pm-link-test"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+pm-link = { path = "../../../link", features = ["trial"] }
+pm-link-trial = { path = "../engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["sync"] }
+
+[features]
+# What `tauri build` turns on: the page from the app itself, not from a server.
+custom-protocol = ["tauri/custom-protocol"]
+# Against servers on this computer (../engine/src/local.rs). Not in the app that people get.
+local = ["pm-link-trial/headless"]
+
+[profile.release]
+lto = "thin"
+strip = true

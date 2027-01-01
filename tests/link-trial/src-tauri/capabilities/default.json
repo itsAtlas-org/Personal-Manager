@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The trial's one window. Its own commands need no entry here.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

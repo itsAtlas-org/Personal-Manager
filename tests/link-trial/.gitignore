@@ -1,0 +1,6 @@
+# Build output of the three parts.
+/engine/target/
+/src-tauri/target/
+/src-tauri/gen/
+/page/node_modules/
+/page/dist/

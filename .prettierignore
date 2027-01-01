@@ -7,6 +7,10 @@ src-tauri/target
 src-tauri/gen
 tests/sealed-frame/src-tauri/target
 tests/sealed-frame/src-tauri/gen
+link/target
+tests/link-trial/engine/target
+tests/link-trial/src-tauri/target
+tests/link-trial/src-tauri/gen
 
 # Generated / vendored — not ours to reformat
 package-lock.json

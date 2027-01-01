@@ -1,0 +1,213 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The link trial (tests/link-trial): the tests of link/ and of the trial, the app for three systems as
+# files to download, and a run over the real internet between two of GitHub's computers, which find each
+# other through the public relays exactly as two people's would. Never released.
+#
+# The run over the internet hands its invite from one job to the other as an artifact, which anybody can
+# read. It works once, for a link that carries random bytes and ends with the job.
+#
+# SECURITY: the token is read-only and no step reads a secret. Actions are SHA-pinned.
+name: Link trial
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/project-thread-olqltz"]
+    paths:
+      - "link/**"
+      - "tests/link-trial/**"
+      - ".github/workflows/link-trial.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: link-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - name: The page
+        working-directory: tests/link-trial/page
+        run: npm ci && npm test && npm run build
+      - name: The link
+        working-directory: link
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --features trial -- -D warnings
+          cargo test --locked --features trial
+      - name: The engine
+        working-directory: tests/link-trial/engine
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --features headless -- -D warnings
+          cargo test --locked --features headless
+      - name: Two simulated homes, with the direct path cut for 25 seconds
+        working-directory: tests/link-trial
+        run: |
+          cargo build --locked --manifest-path engine/Cargo.toml --features headless
+          sudo env TRIAL_WAYS=iroh net/try.sh ci home 50 | tee out
+          grep -q "relay during the cut: 0 bytes" out
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: "--target universal-apple-darwin --bundles app"
+          - os: windows-latest
+            args: "--no-bundle"
+          # Not -latest: the runner's glibc is the oldest that the files run on (see release.yml).
+          - os: ubuntu-22.04
+            args: "--bundles appimage,deb,rpm"
+    name: app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: tests/link-trial
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
+        with:
+          toolchain: stable
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Install what the Linux window needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libfuse2
+      - name: Build
+        run: |
+          (cd page && npm ci)
+          cd src-tauri
+          ../page/node_modules/.bin/tauri build ${{ matrix.args }} -- --locked
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          NO_STRIP: "true"
+      - name: Gather the files
+        run: |
+          mkdir out
+          built=src-tauri/target/release
+          case $RUNNER_OS in
+            # An artifact loses what makes a file a program, so the app goes in as an archive of its own.
+            macOS) ditto -c -k --keepParent "src-tauri/target/universal-apple-darwin/release/bundle/macos/PM link test.app" "out/PM link test (Mac).zip" ;;
+            Windows) cp $built/pm-link-test.exe "out/PM link test.exe" ;;
+            Linux) cp $built/bundle/appimage/*.AppImage $built/bundle/deb/*.deb $built/bundle/rpm/*.rpm out/ ;;
+          esac
+          ls -la out
+      - name: It starts
+        # The window opens, its page loads, and it is still there ten seconds later.
+        if: runner.os != 'Linux'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            codesign --verify --deep --verbose "src-tauri/target/universal-apple-darwin/release/bundle/macos/PM link test.app"
+            bin="src-tauri/target/universal-apple-darwin/release/bundle/macos/PM link test.app/Contents/MacOS/pm-link-test"
+          else
+            bin="out/PM link test.exe"
+          fi
+          "$bin" & pid=$!
+          sleep 10
+          kill -0 $pid
+          kill $pid || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pm-link-test-${{ runner.os }}
+          path: tests/link-trial/out/
+          if-no-files-found: error
+
+  internet:
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [mac, windows]
+        side: [host, join]
+    name: real internet, Linux and ${{ matrix.pair }} (${{ matrix.side }})
+    runs-on: ${{ matrix.side == 'host' && 'ubuntu-latest' || (matrix.pair == 'mac' && 'macos-latest' || 'windows-latest') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # to fetch the other job's invite
+    defaults:
+      run:
+        shell: bash
+        working-directory: tests/link-trial/engine
+    env:
+      PAIR: ${{ matrix.pair }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
+        with:
+          toolchain: stable
+      - run: cargo build --locked --features headless
+      - name: Make an invite
+        if: matrix.side == 'host'
+        run: |
+          mkdir trial
+          nohup target/debug/headless host trial >trial/report.json 2>trial/log </dev/null &
+          for _ in $(seq 60); do [ -s trial/code ] && break; sleep 1; done
+          test -s trial/code || { cat trial/log; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.side == 'host'
+        with:
+          name: invite-${{ matrix.pair }}
+          path: tests/link-trial/engine/trial/code
+          retention-days: 1
+      - name: Fetch the invite and join
+        if: matrix.side == 'join'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir trial
+          for _ in $(seq 90); do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "invite-$PAIR" -D trial 2>/dev/null && break
+            sleep 10
+          done
+          target/debug/headless join trial >trial/report.json 2>trial/log || { cat trial/log; exit 1; }
+          cat trial/report.json
+      - name: Wait for the report
+        if: matrix.side == 'host'
+        run: |
+          for _ in $(seq 110); do
+            grep -q '"held"' trial/report.json && break
+            pgrep headless >/dev/null || break
+            sleep 10
+          done
+          cat trial/log trial/report.json
+          grep -q '"ways"' trial/report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-${{ matrix.pair }}-${{ matrix.side }}
+          path: |
+            tests/link-trial/engine/trial/report.json
+            tests/link-trial/engine/trial/log

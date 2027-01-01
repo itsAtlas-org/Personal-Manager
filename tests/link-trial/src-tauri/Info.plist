@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Bobby Yu -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Merged by Tauri into the app's own Info.plist. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- What macOS shows when it asks: the app talks to the router to open a direct way. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>PM link test asks your router for a direct way to the other person's computer.</string>
+</dict>
+</plist>
