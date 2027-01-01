@@ -8,7 +8,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostError } from "../../../../src/kit/host";
-import { ANSWER } from "../health/testing";
+import { ANSWER, MONTHS } from "../health/testing";
 import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, type Answers, type MemoryPm } from "../testing";
 import { boot, NO_ANSWER, NOT_FRAMED } from "./boot";
@@ -25,10 +25,14 @@ afterEach(() => {
 
 const EMPTY = { first: null, last: null, sources: [], days: [], sessions: [] };
 
-async function open(settings?: unknown, answers: Answers = {}): Promise<MemoryPm> {
+/** The page with a week on it, unless `settings` say something else. */
+async function open(
+  settings: unknown = { span: "week" },
+  answers: Answers = {},
+): Promise<MemoryPm> {
   document.body.innerHTML = '<div id="root"></div>';
   const pm = await memoryPm({
-    seed: settings === undefined ? {} : { settings },
+    seed: settings === null ? {} : { settings },
     answers: {
       "theme.get": { vars: { "--pm-region": "en-GB" }, mode: "dark" },
       "health.read": ANSWER,
@@ -113,7 +117,7 @@ describe("the page", () => {
   });
 
   it("says all of it as tables", async () => {
-    await open({ as: "table" });
+    await open({ span: "week", as: "table" });
     const rows = card("Sleep")
       .getAllByRole("row")
       .map((row) => Array.from(row.children).map((c) => c.textContent));
@@ -149,6 +153,106 @@ describe("the page", () => {
     await open({ span: "year" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("2026");
     expect(bars("Movement")).toEqual(["2026-02-01", "2026-03-01"]);
+  });
+});
+
+describe("one day", () => {
+  const months = { "health.read": MONTHS };
+  const tiles = () =>
+    Array.from(document.querySelectorAll('[data-help="health-day"] > div')).map((d) =>
+      Array.from(d.children).map((c) => c.textContent),
+    );
+  const row = (key: string) =>
+    Array.from(document.querySelectorAll(`[data-row="${key}"] p`)).map((p) => p.textContent);
+
+  it("is what the page opens with: the night, and what is done so far", async () => {
+    await open(null, months);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Thursday, 5 March 2026");
+    expect(tiles()).toEqual([
+      ["Asleep", "5 h 40 min", "Below your usual range"],
+      // A day that goes on isn't compared: how much a whole one has is said instead.
+      ["Steps", "900so far", "usually 7,867 in a whole day"],
+      ["Active time", "Nothing known"],
+      ["Workouts", "Nothing known"],
+    ]);
+    const night = card("The night");
+    expect(night.getByText("01:00 to 07:00")).toBeTruthy();
+    expect(night.getByText("Asleep 5 h 40 min, awake 20 min")).toBeTruthy();
+    expect(
+      Array.from(document.querySelectorAll("[data-stage]")).map((s) =>
+        s.getAttribute("data-stage"),
+      ),
+    ).toEqual(["deep", "light", "rem"]);
+  });
+
+  it("puts each figure beside the person's own usual, and one without a usual alone", async () => {
+    await open(null, months);
+    expect(row("resting_heart_rate")).toEqual([
+      "Resting heart rate",
+      "66 bpm",
+      "Above your usual range",
+      "Usually 56 bpm to 60 bpm",
+    ]);
+    expect(row("breathing_rate")).toEqual([
+      "Breathing rate",
+      "14 a minute",
+      "In your usual range",
+      "Usually 13.5 a minute to 14.5 a minute",
+    ]);
+    expect(row("weight").filter(Boolean)).toEqual(["Weight", "70 kg"]);
+    // What is still being counted has no place among them.
+    expect(row("steps")).toEqual([]);
+    expect(screen.queryByText(/once it knows 7 days/)).toBeNull();
+  });
+
+  it("says what changed, and when the person slept", async () => {
+    await open(null, months);
+    expect(
+      Array.from(document.querySelectorAll("[data-change]")).map((c) => c.textContent),
+    ).toEqual(["Steps went up7,982 on average, 6,000 before"]);
+    expect(document.querySelectorAll("[data-span]")).toHaveLength(14);
+    expect(card("When you slept").getByText("00:00 to 07:00")).toBeTruthy();
+    act(
+      () =>
+        void fireEvent.pointerEnter(
+          screen
+            .getByRole("region", { name: "When you slept" })
+            .querySelector('[data-place="2026-03-05"]') as Element,
+        ),
+    );
+    expect(card("When you slept").getByText("01:00 to 07:00")).toBeTruthy();
+  });
+
+  it("compares a day that is over whole", async () => {
+    const pm = await open(null, months);
+    await press("Earlier");
+    await act(() => pm.quiet());
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Wednesday, 4 March 2026");
+    expect(tiles()[1]).toEqual(["Steps", "7,500", "In your usual range"]);
+    expect(row("steps")[1]).toBe("7,500");
+  });
+
+  it("says all of it as tables too", async () => {
+    await open({ as: "table" }, months);
+    const cells = (name: string) =>
+      card(name)
+        .getAllByRole("row")
+        .map((r) => Array.from(r.children).map((c) => c.textContent));
+    expect(cells("Beside your usual").slice(0, 3)).toEqual([
+      ["Figure", "This day", "Your usual range"],
+      ["Time asleep", "5 h 40 min", "6 h 25 min to 6 h 55 min"],
+      ["Resting heart rate", "66 bpm", "56 bpm to 60 bpm"],
+    ]);
+    expect(cells("When you slept").pop()?.slice(1)).toEqual(["01:00", "07:00"]);
+    expect(document.querySelectorAll("[data-bar], [data-span], [data-value]")).toHaveLength(0);
+  });
+
+  it("knows no usual yet of a few days, and says so", async () => {
+    await open(null);
+    expect(screen.getByText(/once it knows 7 days of a figure/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
+    // Weight isn't measured every day: the last one stands, with its day.
+    expect(row("weight").filter(Boolean)).toEqual(["Weight", "70.4 kg, Mon 2 Mar"]);
   });
 });
 

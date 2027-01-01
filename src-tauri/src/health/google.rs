@@ -98,10 +98,11 @@ pub fn token_key(email: &str) -> String {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Parts {
-    /// Steps, distance, active minutes, energy and workouts.
+    /// Steps, distance, active minutes, energy, workouts and VO2 max.
     pub activity: bool,
     pub sleep: bool,
-    /// Weight, resting heart rate and how it varies.
+    /// Weight, body fat, resting heart rate and how it varies; breathing, blood oxygen and the skin's warmth
+    /// asleep.
     pub body: bool,
 }
 
@@ -272,13 +273,22 @@ async fn stretch(ask: &impl Ask, parts: Parts, days: Days) -> Answer<Batch> {
         }
         rest_alone(&mut batch);
         sessions(ask, Kind::Workout, days, &mut batch).await?;
+        dailies(ask, Figure::Vo2Max, days, &mut batch).await?;
     }
     if parts.sleep {
         sessions(ask, Kind::Sleep, days, &mut batch).await?;
     }
     if parts.body {
-        totals(ask, Figure::Weight, days, &mut batch).await?;
-        for figure in [Figure::RestingHeartRate, Figure::HeartRateVariability] {
+        for figure in [Figure::Weight, Figure::BodyFat] {
+            totals(ask, figure, days, &mut batch).await?;
+        }
+        for figure in [
+            Figure::RestingHeartRate,
+            Figure::HeartRateVariability,
+            Figure::BreathingRate,
+            Figure::BloodOxygen,
+            Figure::SkinTemperature,
+        ] {
             dailies(ask, figure, days, &mut batch).await?;
         }
     }
@@ -308,6 +318,11 @@ fn data_type(figure: Figure) -> &'static str {
         Figure::Weight => "weight",
         Figure::RestingHeartRate => "daily-resting-heart-rate",
         Figure::HeartRateVariability => "daily-heart-rate-variability",
+        Figure::BreathingRate => "daily-respiratory-rate",
+        Figure::BloodOxygen => "daily-oxygen-saturation",
+        Figure::SkinTemperature => "daily-sleep-temperature-derivations",
+        Figure::BodyFat => "body-fat",
+        Figure::Vo2Max => "daily-vo2-max",
         Figure::Recovery | Figure::Strain => unreachable!("Whoop's own figures"),
     }
 }
@@ -367,6 +382,7 @@ fn total_of(figure: Figure, point: &Value) -> Option<f64> {
         Figure::Distance => some(num(&point["distance"]["millimetersSum"])? / 1000.0),
         Figure::Energy => some(num(&point["totalCalories"]["kcalSum"])?),
         Figure::Weight => some(num(&point["weight"]["weightGramsAvg"])? / 1000.0),
+        Figure::BodyFat => some(num(&point["bodyFat"]["bodyFatPercentageAvg"])?),
         Figure::ActiveMinutes => {
             let levels = list(
                 &point["activeMinutes"],
@@ -391,18 +407,7 @@ async fn dailies(ask: &impl Ask, figure: Figure, days: Days, batch: &mut Batch) 
     let name = data_type(figure);
     let filter = between(&format!("{}.date", name.replace('-', "_")), days);
     for point in points(ask, name, &filter, None).await? {
-        let (day, value) = match figure {
-            Figure::RestingHeartRate => {
-                let said = &point["dailyRestingHeartRate"];
-                (date(&said["date"]), num(&said["beatsPerMinute"]))
-            }
-            _ => {
-                let said = &point["dailyHeartRateVariability"];
-                let average = &said["averageHeartRateVariabilityMilliseconds"];
-                (date(&said["date"]), num(average))
-            }
-        };
-        if let (Some(day), Some(value)) = (day, value) {
+        if let Some((day, value)) = daily(figure, &point) {
             batch.days.push(DayFigure {
                 day,
                 figure,
@@ -412,6 +417,26 @@ async fn dailies(ask: &impl Ask, figure: Figure, days: Days, batch: &mut Batch) 
     }
     batch.whole_figures.push((figure, days));
     Ok(())
+}
+
+fn daily(figure: Figure, point: &Value) -> Option<(NaiveDate, f64)> {
+    let (of, value) = match figure {
+        Figure::RestingHeartRate => ("dailyRestingHeartRate", "beatsPerMinute"),
+        Figure::HeartRateVariability => (
+            "dailyHeartRateVariability",
+            "averageHeartRateVariabilityMilliseconds",
+        ),
+        Figure::BreathingRate => ("dailyRespiratoryRate", "breathsPerMinute"),
+        Figure::BloodOxygen => ("dailyOxygenSaturation", "averagePercentage"),
+        Figure::SkinTemperature => (
+            "dailySleepTemperatureDerivations",
+            "nightlyTemperatureCelsius",
+        ),
+        Figure::Vo2Max => ("dailyVo2Max", "vo2Max"),
+        _ => return None,
+    };
+    let said = &point[of];
+    Some((date(&said["date"])?, num(&said[value])?))
 }
 
 async fn sessions(ask: &impl Ask, kind: Kind, days: Days, batch: &mut Batch) -> Answer<()> {

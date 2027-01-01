@@ -49,6 +49,10 @@ impl SourceKind {
         }
     }
 
+    pub fn from_key(key: &str) -> Option<SourceKind> {
+        SourceKind::ALL.into_iter().find(|k| k.key() == key)
+    }
+
     /// Whether it came from a file the person chose, and not from an account or the phone.
     pub fn is_file(self) -> bool {
         matches!(
@@ -82,7 +86,7 @@ impl Source {
     }
 
     fn from_row(id: String, kind: &str) -> Option<Source> {
-        let kind = SourceKind::ALL.into_iter().find(|k| k.key() == kind)?;
+        let kind = SourceKind::from_key(kind)?;
         Some(Source { kind, id })
     }
 }

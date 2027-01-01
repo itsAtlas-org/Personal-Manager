@@ -2949,6 +2949,22 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_document_versions_document ON document_versions(document_id);
     "#,
+    // v103: the health export files the person had PM keep (`health::kept`, I-51): which file beside the
+    // copies of cloud files is which, and the key it opens with. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE health_files (
+        file     TEXT PRIMARY KEY,              -- its random name in copies/
+        name     TEXT NOT NULL,                 -- what the person's file was called
+        kinds    TEXT NOT NULL,                 -- store::SourceKind, with commas between them
+        kept_at  INTEGER NOT NULL,              -- unix seconds
+        mark     TEXT NOT NULL UNIQUE,          -- names what is in it, so that one file is kept once
+        key      BLOB NOT NULL,
+        packed   INTEGER NOT NULL,
+        size     INTEGER NOT NULL               -- of the person's file
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3058,6 +3074,7 @@ mod tests {
              DROP TABLE mail_tidy_left;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
+             DROP TABLE health_files;
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
              DROP TABLE file_copies;
@@ -3407,7 +3424,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 102,
+            version, 103,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3461,7 +3478,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

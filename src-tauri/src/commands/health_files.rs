@@ -5,21 +5,23 @@
 //! keep it, take it out again. The reading is [`crate::health::files`]'.
 //!
 //! Choosing files only reads them: the person sees what is in them before anything is kept. PM holds nothing
-//! in between, so keeping them reads them once more. The files stay where they are, and PM makes no copy of
-//! one. Every command is the main window's and the vault owner's.
+//! in between, so keeping them reads them once more. The files stay where they are. PM keeps one of its own only
+//! when the person ticked that, encrypted ([`kept`]). Every command is the main window's and the vault owner's.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
-use crate::health::files::{self, Found};
+use crate::health::files::{self, Found, Trouble, Useful};
+use crate::health::kept::{self, KeptFile};
 use crate::health::store::{self, Source, SourceKind, Taken};
 use crate::health::{reading, Kind};
-use crate::AppState;
+use crate::{paths, AppState};
 
 use super::health::require_main_window;
 use super::vaults::require_vault_owner;
@@ -59,12 +61,16 @@ fn about(found: &Found, taken: Taken) -> HealthFile {
     }
 }
 
-async fn open(paths: Vec<String>) -> Result<Vec<Found>> {
+fn in_words(why: Trouble) -> Error {
+    Error::Other(why.words().into())
+}
+
+async fn open(paths: Vec<String>) -> Result<(Vec<Found>, Useful)> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    tauri::async_runtime::spawn_blocking(move || files::open(&paths, &files::here))
-        .await
-        .map_err(|e| Error::Other(e.to_string()))?
-        .map_err(|why| Error::Other(why.words().into()))
+    spawn_blocking_result("health files", move || {
+        files::open_each(&paths, &files::here).map_err(in_words)
+    })
+    .await
 }
 
 /// What is in the chosen files. Nothing is kept.
@@ -76,7 +82,7 @@ pub async fn preview_health_files(
 ) -> Result<Vec<HealthFile>> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
-    let found = open(paths).await?;
+    let (found, _) = open(paths).await?;
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     found
@@ -93,32 +99,120 @@ fn would_take(conn: &rusqlite::Connection, found: &Found) -> Result<Taken> {
     Ok(taken)
 }
 
-/// Keep what the files hold.
+/// Keep what the files hold, and with `keep_files` the files themselves too.
 #[tauri::command]
 pub async fn import_health_files(
     window: tauri::Window,
     app: AppHandle,
     paths: Vec<String>,
+    keep_files: bool,
 ) -> Result<Vec<HealthFile>> {
     require_main_window(&window)?;
     require_vault_owner(&app)?;
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
-    let found = open(paths).await?;
+    let (found, useful) = open(paths).await?;
     let now = chrono::Utc::now().timestamp();
-    let kept = {
-        let conn = state.conn()?;
-        state.check_same_vault(epoch)?;
-        found
-            .iter()
-            .map(|f| {
-                let taken = store::take(&conn, &Source::only(f.kind), &f.batch, now)?;
-                Ok(about(f, taken))
-            })
-            .collect::<Result<Vec<_>>>()?
-    };
+    let taken = take(&state, epoch, &found, now);
     reading::announce(&app);
-    Ok(kept)
+    let taken = taken?;
+    if keep_files {
+        let app = app.clone();
+        spawn_blocking_result("keep health files", move || {
+            let state = app.state::<AppState>();
+            let data_dir = paths::data_dir(&app)?;
+            let conn = || {
+                state.check_same_vault(epoch)?;
+                state.conn()
+            };
+            for (path, kinds) in &useful {
+                kept::keep(conn, &data_dir, path, kinds, now)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|why| {
+            Error::Other(format!(
+                "What is in your files is added, but PM couldn't keep the files themselves: {why}"
+            ))
+        })?;
+    }
+    Ok(taken)
+}
+
+fn take(state: &AppState, epoch: u64, found: &[Found], now: i64) -> Result<Vec<HealthFile>> {
+    let conn = state.conn()?;
+    state.check_same_vault(epoch)?;
+    found
+        .iter()
+        .map(|f| {
+            let taken = store::take(&conn, &Source::only(f.kind), &f.batch, now)?;
+            Ok(about(f, taken))
+        })
+        .collect()
+}
+
+/// The export files PM keeps.
+#[tauri::command]
+pub fn kept_health_files(app: AppHandle) -> Result<Vec<KeptFile>> {
+    let state = app.state::<AppState>();
+    let kept = kept::list(&*state.conn()?);
+    kept
+}
+
+/// Read a kept file once more, for what a newer PM finds in it or after its data was removed.
+#[tauri::command]
+pub async fn read_kept_health_file(
+    window: tauri::Window,
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<HealthFile>> {
+    require_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let worker = app.clone();
+    let taken = spawn_blocking_result("read a kept health file", move || {
+        let state = worker.state::<AppState>();
+        let epoch = state.store_epoch();
+        let data_dir = paths::data_dir(&worker)?;
+        let (name, bytes) = kept::read(|| state.conn(), &data_dir, &id)?;
+        let found = files::open_held(&name, &bytes, &files::here).map_err(in_words)?;
+        take(&state, epoch, &found, chrono::Utc::now().timestamp())
+    })
+    .await?;
+    reading::announce(&app);
+    Ok(taken)
+}
+
+/// Save a kept file as the ordinary file `path`, which the person chose.
+#[tauri::command]
+pub async fn save_kept_health_file(
+    window: tauri::Window,
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> Result<()> {
+    require_main_window(&window)?;
+    require_vault_owner(&app)?;
+    spawn_blocking_result("save a kept health file", move || {
+        let state = app.state::<AppState>();
+        kept::save_as(
+            || state.conn(),
+            &paths::data_dir(&app)?,
+            &id,
+            Path::new(&path),
+        )
+    })
+    .await
+}
+
+/// Delete a kept file. What was read from it stays.
+#[tauri::command]
+pub fn delete_kept_health_file(window: tauri::Window, app: AppHandle, id: String) -> Result<()> {
+    require_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let state = app.state::<AppState>();
+    let gone = kept::forget(&*state.conn()?, &paths::data_dir(&app)?, &id);
+    gone
 }
 
 /// What PM has from files, by service.
@@ -129,7 +223,8 @@ pub fn health_files(app: AppHandle) -> Result<Vec<store::Held>> {
     Ok(held.into_iter().filter(|h| h.kind.is_file()).collect())
 }
 
-/// Everything from one service's files out of PM. The files themselves stay where they are.
+/// Everything from one service's files out of PM, and the files PM kept of it. The person's own stay where they
+/// are.
 #[tauri::command]
 pub fn remove_health_files(window: tauri::Window, app: AppHandle, kind: SourceKind) -> Result<()> {
     require_main_window(&window)?;
@@ -138,7 +233,11 @@ pub fn remove_health_files(window: tauri::Window, app: AppHandle, kind: SourceKi
         return Err(Error::Other("That didn't come from a file.".into()));
     }
     let state = app.state::<AppState>();
-    store::forget(&*state.conn()?, &Source::only(kind))?;
+    {
+        let conn = state.conn()?;
+        store::forget(&conn, &Source::only(kind))?;
+        kept::forget_all_of(&conn, &paths::data_dir(&app)?, kind)?;
+    }
     reading::announce(&app);
     Ok(())
 }

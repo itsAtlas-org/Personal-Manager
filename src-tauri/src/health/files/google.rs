@@ -21,15 +21,43 @@ pub enum Table {
     FitDays,
     /// Steps by the minute, by device.
     Steps,
-    RestingHeartRate,
-    HeartRateVariability,
+    /// One figure for each day, and the column it is in.
+    Daily(Figure, &'static str),
     Weight,
     Sleeps,
     Stages,
     Exercises,
 }
 
-const VARIABILITY: &str = "average heart rate variability milliseconds";
+/// The tables of one figure for each day: how their names begin, and the column. The same column stands in
+/// others that go by the minute.
+const DAILY: [(&str, Figure, &str); 5] = [
+    (
+        "daily_resting_heart_rate",
+        Figure::RestingHeartRate,
+        "beats per minute",
+    ),
+    (
+        "daily_",
+        Figure::HeartRateVariability,
+        "average heart rate variability milliseconds",
+    ),
+    (
+        "daily_respiratory_rate",
+        Figure::BreathingRate,
+        "breaths per minute",
+    ),
+    (
+        "daily_oxygen_saturation",
+        Figure::BloodOxygen,
+        "average percentage",
+    ),
+    (
+        "daily_sleep_temperature",
+        Figure::SkinTemperature,
+        "nightly temperature celsius",
+    ),
+];
 
 pub fn table(name: &str, head: &[Vec<String>]) -> Option<Table> {
     let names = Names::of(head.first()?);
@@ -49,14 +77,13 @@ pub fn table(name: &str, head: &[Vec<String>]) -> Option<Table> {
         return None;
     }
     if names.has("steps") {
-        Some(Table::Steps)
-    } else if names.has("beats per minute") && name.starts_with("daily_resting_heart_rate") {
-        Some(Table::RestingHeartRate)
-    } else if names.has(VARIABILITY) && name.starts_with("daily_") {
-        Some(Table::HeartRateVariability)
-    } else {
-        names.has("weight grams").then_some(Table::Weight)
+        return Some(Table::Steps);
     }
+    DAILY
+        .into_iter()
+        .find(|(begins, _, column)| name.starts_with(begins) && names.has(column))
+        .map(|(_, figure, column)| Table::Daily(figure, column))
+        .or_else(|| names.has("weight grams").then_some(Table::Weight))
 }
 
 pub fn read_table(table: Table, lines: &[Vec<String>], zone: Zone, pile: &mut Pile) {
@@ -72,16 +99,7 @@ pub fn read_table(table: Table, lines: &[Vec<String>], zone: Zone, pile: &mut Pi
         match table {
             Table::FitDays => fit_day(&row, pile),
             Table::Steps => steps(&row, zone, pile),
-            Table::RestingHeartRate => one_of_a_day(
-                &row,
-                Figure::RestingHeartRate,
-                "beats per minute",
-                1.0,
-                pile,
-            ),
-            Table::HeartRateVariability => {
-                one_of_a_day(&row, Figure::HeartRateVariability, VARIABILITY, 1.0, pile)
-            }
+            Table::Daily(figure, column) => one_of_a_day(&row, figure, column, pile),
             Table::Weight => weight(&row, zone, pile),
             Table::Sleeps => pile.add(sleep(&row, zone)),
             Table::Stages => stage(&row, pile),
@@ -149,12 +167,12 @@ fn steps(row: &Row, zone: Zone, pile: &mut Pile) {
 }
 
 /// A figure there is one of for a day, whose time of day says nothing.
-fn one_of_a_day(row: &Row, figure: Figure, name: &str, times: f64, pile: &mut Pile) {
+fn one_of_a_day(row: &Row, figure: Figure, name: &str, pile: &mut Pile) {
     let day = row
         .text("timestamp")
         .and_then(|said| when::day(said.get(..10)?));
     match (day, row.num(name)) {
-        (Some(day), Some(value)) => pile.figure(figure, day, value * times),
+        (Some(day), Some(value)) => pile.figure(figure, day, value),
         _ => pile.unread += 1,
     }
 }

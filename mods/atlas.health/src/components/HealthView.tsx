@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The page: which days, then what was known of them in numbers, and a card each for movement, sleep, workouts and
-// what was measured. Only what there is something of.
+// The page: which days, then one day beside what is usual (DayView.tsx), or a week, month or year in numbers and a card
+// each for movement, sleep, workouts and what was measured. Only what there is something of.
 
 import { useSyncExternalStore } from "react";
 import { Button, SegmentedControl } from "../../../../src/kit";
@@ -21,6 +21,7 @@ import {
 } from "../health/figures";
 import type { HealthStore } from "../health/store";
 import { figureName, figureText, sourceName, timeText } from "../health/words";
+import { DayView } from "./DayView";
 import { Figures, type Looked } from "./Figures";
 import { Sleep } from "./Sleep";
 import { Tile } from "./Tile";
@@ -108,6 +109,7 @@ export function HealthView({ store }: { store: HealthStore }) {
           ariaLabel={say("How much at once")}
           value={span}
           options={[
+            { value: "day", label: say("Day") },
             { value: "week", label: say("Week") },
             { value: "month", label: say("Month") },
             { value: "year", label: say("Year") },
@@ -157,7 +159,13 @@ export function HealthView({ store }: { store: HealthStore }) {
         </p>
       )}
       <div className="pm-scrollbars min-h-0 flex-1 overflow-y-auto p-4">
-        {hasAnything(said, of) ? (
+        {hasAnything(said, of) && answer.span === "day" ? (
+          <DayView
+            look={look}
+            movement={movement}
+            onMovement={(movement) => store.change({ movement })}
+          />
+        ) : hasAnything(said, of) ? (
           <div className="mx-auto max-w-6xl space-y-4">
             <dl
               aria-label={say("In short")}

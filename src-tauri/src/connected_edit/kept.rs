@@ -381,7 +381,7 @@ pub(crate) fn keep_before<G: std::ops::Deref<Target = Connection>>(
         return Ok(());
     }
     let (form, bytes) = bytes_of(fresh.version)?;
-    copies::set_aside(&conn, data_dir, bytes, |conn, aside| {
+    copies::set_aside(&conn, data_dir, bytes.as_slice(), |conn, aside| {
         let written = conn.execute(
             INSERT,
             params![
@@ -454,6 +454,7 @@ pub(crate) fn read<G: std::ops::Deref<Target = Connection>>(
                             key: zeroize::Zeroizing::new(r.get(6)?),
                             packed: r.get(7)?,
                             size: r.get(8)?,
+                            mark: String::new(),
                         }),
                         None => None,
                     };

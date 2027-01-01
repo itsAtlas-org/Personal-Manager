@@ -14,7 +14,7 @@ export function Tile({
   name: string;
   value: string | null;
   more?: string;
-  /** "6,900 the week before". */
+  /** "6,900 the week before", or how it lies beside what is usual. */
   before: string | null;
 }) {
   return (
