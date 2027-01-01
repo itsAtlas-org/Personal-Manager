@@ -79,6 +79,11 @@ export function pointerFeedback(win: Window & typeof globalThis): () => void {
       light.style.height = `${box.height}px`;
       size = now;
     }
+    // The light lies over the page, so a panel that runs out of a small window in it (setup's example) has to
+    // say where that ends.
+    const edge = over.closest("[data-holds-light]")?.getBoundingClientRect().bottom ?? box.bottom;
+    const clip = box.bottom > edge ? `inset(0px 0px ${box.bottom - edge}px)` : "";
+    if (light.style.clipPath !== clip) light.style.clipPath = clip;
     if (over !== on) {
       const { borderRadius } = win.getComputedStyle(over);
       if (light.style.borderRadius !== borderRadius) light.style.borderRadius = borderRadius;

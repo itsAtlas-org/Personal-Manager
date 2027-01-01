@@ -521,7 +521,7 @@ export const hasOpenRouterKey = () => invoke<boolean>("has_openrouter_key");
  *  (#295); combine with `lib/aiGate.aiReady`. */
 export const aiProviderStatus = () => invoke<AiProviderStatus>("ai_provider_status");
 
-/** Mark first-run onboarding complete (finished the wizard, or chose "Set up AI later"). */
+/** Mark first-run onboarding complete (finished the wizard, with or without a model). */
 export const setOnboardingDone = () => invoke<void>("set_onboarding_done");
 
 export const setOpenRouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });

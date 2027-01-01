@@ -48,6 +48,70 @@ describe("colour-blind categorical palettes", () => {
   });
 });
 
+// PM's milestones, Pinboard and tasks lie on the same grid as the calendars.
+describe("the colour-blind set with PM's own three", () => {
+  type Rgb = readonly [number, number, number];
+  // Machado, Oliveira and Fernandes (2009), at full strength, on linear light.
+  const EYES: Record<string, readonly Rgb[]> = {
+    any: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+    "red-blind": [
+      [0.152286, 1.052583, -0.204868],
+      [0.114503, 0.786281, 0.099216],
+      [-0.003882, -0.048116, 1.051998],
+    ],
+    "green-blind": [
+      [0.367322, 0.860646, -0.227968],
+      [0.280085, 0.672501, 0.047413],
+      [-0.01182, 0.04294, 0.968881],
+    ],
+  };
+  const light = (hex: string): Rgb => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return [r, g, b];
+  };
+  const seen = (hex: string, eye: readonly Rgb[]): Rgb => {
+    const from = light(hex);
+    const [r, g, b] = eye.map((row) =>
+      Math.max(
+        0,
+        row.reduce((sum, share, i) => sum + share * from[i], 0),
+      ),
+    );
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  };
+
+  it("keeps all nine apart for every one of those eyes", () => {
+    const all = [
+      ...sourcePalette("daybook", "ink", true),
+      milestoneColor("daybook", true),
+      pinboardColor("daybook", true),
+      taskColor("daybook", true),
+    ];
+    for (const [who, eye] of Object.entries(EYES))
+      all.forEach((a, i) =>
+        all.slice(i + 1).forEach((b) => {
+          const [p, q] = [seen(a, eye), seen(b, eye)];
+          const apart = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+          expect(apart, `${a} and ${b}, ${who}`).toBeGreaterThan(0.07);
+        }),
+      );
+  });
+});
+
 // The colours of the mods that put dates on the Calendar (#1274).
 describe("modColors", () => {
   const axes = SYSTEMS.flatMap((system) =>
@@ -55,10 +119,10 @@ describe("modColors", () => {
       [false, true].map((cvd) => ({ system, accent, cvd })),
     ),
   );
-  const own = (system: System) => [
-    milestoneColor(system),
-    pinboardColor(system),
-    taskColor(system),
+  const own = (system: System, cvd: boolean) => [
+    milestoneColor(system, cvd),
+    pinboardColor(system, cvd),
+    taskColor(system, cvd),
   ];
   const ids = ["mod:acme.a", "mod:acme.b", "mod:acme.c"];
 
@@ -69,7 +133,7 @@ describe("modColors", () => {
       expect(new Set(got).size, where).toBe(3);
       for (const hue of got) {
         expect(sourcePalette(system, accent, cvd), where).toContain(hue);
-        expect(own(system), where).not.toContain(hue);
+        expect(own(system, cvd), where).not.toContain(hue);
       }
     }
   });

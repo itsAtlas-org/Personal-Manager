@@ -245,18 +245,23 @@ describe("the list", () => {
       {
         title: "Calendar",
         offers: [
-          "Add a calendar link",
           "Link Google Calendar",
-          "Link Outlook Calendar",
           "Link iCloud Calendar",
+          "Link Outlook Calendar",
+          "Add a calendar link",
         ],
       },
       {
         title: "Contacts",
-        offers: ["Link Google Contacts", "Link Outlook Contacts", "Link iCloud Contacts"],
+        offers: [
+          "Link Google Contacts",
+          "Link iCloud Contacts",
+          "Link Outlook Contacts",
+          "Import a contacts file",
+        ],
       },
-      { title: "Mail", offers: ["Link Gmail", "Link Outlook Mail", "Link iCloud Mail"] },
-      { title: "Files", offers: ["Choose a folder", "Link Google Drive", "Link OneDrive"] },
+      { title: "Mail", offers: ["Link Gmail", "Link iCloud Mail", "Link Outlook Mail"] },
+      { title: "Files", offers: ["Link Google Drive", "Link OneDrive", "Choose a folder"] },
     ]);
   });
 
@@ -297,9 +302,9 @@ describe("the list", () => {
     ).map((li) => li.querySelector(".font-medium")!.textContent);
     expect(rows).toEqual([
       "Outlook Calendar",
-      "A calendar link",
       "Google Calendar",
       "iCloud Calendar",
+      "A calendar link",
     ]);
   });
 
@@ -348,6 +353,26 @@ describe("the list", () => {
 });
 
 describe("Google", () => {
+  it("reads nothing of a drive it has just linked until that is chosen", async () => {
+    world.google = true;
+    await openList();
+    await press("Link Google Drive");
+    await press("Done, next");
+    fireEvent.click(
+      screen
+        .getAllByRole("button", { name: /Sign in with Google/ })
+        .find((b) => !b.hasAttribute("aria-expanded"))!,
+    );
+    await settle();
+    expect(screen.getByRole("heading", { name: "What should PM read of it?" })).toBeTruthy();
+    expect(called("set_drive_scope").map((c) => c.args)).toEqual([
+      { email: "sam@example.com", scope: { my_drive: false } },
+    ]);
+    expect(called("sync_drive")).toEqual([]);
+    // Continue goes on from here, now that it is linked.
+    expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false);
+  });
+
   it("goes through the whole setup once, and is short for the next service", async () => {
     await openList();
     await press("Link Google Calendar");
@@ -392,7 +417,7 @@ describe("Google", () => {
     fireEvent.click(signIn());
     await settle();
     expect(called("link_google_contacts")[0].args.mode).toBe("live");
-    await press("Back to the list");
+    await press("Back");
     expect(screen.queryByRole("button", { name: "Link Google Contacts" })).toBeNull();
     expect(screen.getByRole("button", { name: "Link Google Drive" })).toBeTruthy();
   });
@@ -402,7 +427,7 @@ describe("Google", () => {
     await press("Link Google Calendar");
     await press("More than one");
     await press("Done, next");
-    await press("Back to the list");
+    await press("Back");
     await press("Link Google Drive");
     expect(steps().slice(0, 3)).toEqual([
       "✓How many Google accounts will you link?",
@@ -477,7 +502,7 @@ describe("Google", () => {
     await press("Link Gmail");
     // The APIs are on already.
     expect(steps()[0]).toBe("✓Turn on the Gmail API");
-    await press("Back to the list");
+    await press("Back");
     expect(screen.queryByRole("button", { name: "Link everything from Google" })).toBeNull();
     expect(screen.getByRole("button", { name: "Link everything from Microsoft" })).toBeTruthy();
   });
@@ -532,7 +557,7 @@ describe("Google", () => {
     await press("Link another account's Google Calendar");
     expect(screen.getByText("✓ work@example.com, club@example.com are linked.")).toBeTruthy();
     expect(called("connect_google_calendar_account").every((c) => c.args.adding)).toBe(true);
-    await press("Back to the list");
+    await press("Back");
     expect(screen.getByText("sam@example.com, work@example.com, club@example.com")).toBeTruthy();
   });
 
@@ -592,7 +617,7 @@ describe("Microsoft", () => {
     await press("Done, next");
     type("Application (client) ID", "made-up-id");
     await press("Save");
-    await press("Back to the list");
+    await press("Back");
     await press("Link Outlook Calendar");
     expect(steps()).toEqual(["Sign in with Microsoft"]);
   });
@@ -685,7 +710,7 @@ describe("Apple", () => {
   it("adds another Apple account, and not the same one again", async () => {
     await openList();
     await linkCalendar();
-    await press("Back to the list");
+    await press("Back");
     await press("Link another account's iCloud Calendar");
     expect(steps()).toEqual(["Make a password for PM", "Link your Apple account"]);
     await press("Done, next");
@@ -708,13 +733,13 @@ describe("Apple", () => {
     ];
     await openList();
     await linkCalendar();
-    await press("Back to the list");
+    await press("Back");
     await press("Link another account's iCloud Contacts");
     expect(steps()).toEqual(["Add your contacts"]);
     await press("Use another Apple account");
     expect(steps()).toEqual(["Make a password for PM", "Link your Apple account"]);
     // Only for this once.
-    await press("Back to the list");
+    await press("Back");
     await press("Link another account's iCloud Contacts");
     expect(steps()).toEqual(["Add your contacts"]);
   });

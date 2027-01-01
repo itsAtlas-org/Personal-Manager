@@ -53,22 +53,25 @@ import { useMcpOffered } from "../../lib/mcpOffered";
 import { SettingsPendingProvider, useSettingsPending } from "../../lib/settingsPending";
 import { useMeetingsOn, useVoiceInputOn } from "../../lib/dictation/on";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import { LOOK_NAMES, MODE_WORDS, accentName, useTheme } from "../../theme";
+import { LOOK_NAMES, accentName, schemeSwatch, useTheme } from "../../theme";
 import { IcsFeedSubscription } from "../IcsFeedSubscription";
-import { ExampleFocus } from "../look/ExampleFocus";
-import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
+import { LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
 import type { SettingsTab } from "../settings/registry";
 import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
 import { appLanguage } from "../../kit/lib/words";
 import { AddStep } from "./AddStep";
+import { DoneStep, type Chosen } from "./DoneStep";
 import { foundProjects } from "./foundProjects";
 import { HowMuchStep } from "./HowMuchStep";
+import { LookExample } from "./LookExample";
 import { ModelsStep } from "./ModelsStep";
 import { ProjectsStep } from "./ProjectsStep";
+import { SeesStep } from "./SeesStep";
 import { SettingsStep } from "./SettingsStep";
 import { SetupProgress } from "./SetupProgress";
 import { suggestedSearch } from "./suggestedSearch";
+import { useChoices } from "./useChoices";
 import {
   chaptersOf,
   LEVEL_NAMES,
@@ -76,6 +79,7 @@ import {
   screenOf,
   screenWith,
   stepFor,
+  WITH_EXAMPLE,
   writePlace,
   type Level,
   type OwnStep,
@@ -144,7 +148,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     chaptersOf({
       level: l,
       features,
-      projects: again || found > 0,
+      projects: found > 0,
       vault: !again,
       lock: PLATFORM !== "linux",
       // Run again, a tick changes nothing by itself, so what is set up counts too.
@@ -164,6 +168,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   // Written on the way, on a first run with Settings' screens in it.
   const [vaultWritten, setVaultWritten] = useState(false);
   const { system, accent, mode, modePref } = useTheme();
+  const choices = useChoices(step === "done");
 
   const [key, setKey] = useState("");
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
@@ -520,9 +525,7 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
   }
 
   const title: Record<OwnStep, string> = {
-    much: again
-      ? say("How much do you want to go through?")
-      : say("How much do you want to set up?"),
+    much: again ? say("How much should PM go through?") : say("How much should PM ask you?"),
     look: say("How should PM look?"),
     add:
       linking === null
@@ -536,11 +539,12 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               : had.length > 0
                 ? say("Link another account's {name}", { name: linkedName(linking) })
                 : say("Link {service}", { service: linkedName(linking) }),
-    projects: found > 0 ? say("What PM has found") : say("Your projects"),
+    projects: say("What has PM found?"),
     think: say("Where should PM's AI run?"),
     models: say("Which model does what?"),
     vault: joinedVault ? say("What is yours alone here?") : say("How should PM keep your files?"),
-    done: again ? say("That's everything") : say("You're set"),
+    sees: say("What can your assistant see?"),
+    done: say("This is your PM"),
   };
 
   const linkedNames = SINGLES.filter((s) => signIns.state.linked[s].length > 0).map(
@@ -590,88 +594,140 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
             ? again
               ? say("A change counts at once.")
               : say("PM has filled this in for you. Change it, or press Continue.")
-            : screen?.say;
+            : step === "add" && linking === null
+              ? again || vaultWritten
+                ? say("Link as many as you like, or none. What is linked already stays as it is.")
+                : say("Link as many as you like, or none. You can add more later in Settings.")
+              : step === "sees"
+                ? say("Nothing to choose here. This is all of it.")
+                : step === "done"
+                  ? again
+                    ? say("Everything you chose, in one place. Press a part to change it.")
+                    : say(
+                        "Everything you chose, in one place. Press a part to change it, now or later in Settings.",
+                      )
+                  : screen?.say;
 
-  const recap: { step: OwnStep; name: string; value: string }[] = [
-    {
-      step: "much",
-      name: say("Setup"),
-      value: say("{level}, {n} steps", { level: LEVEL_NAMES[level], n: steps.length }),
-    },
+  const things = sayCommas(
+    [
+      ...linkedNames,
+      pending.length + folders.length > 0 &&
+        sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
+      feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
+    ].filter(Boolean),
+  );
+  const thinking = again
+    ? sayCommas(
+        [
+          // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+          keyAlreadySet
+            ? say("OpenRouter key saved")
+            : status?.has_cloud_key && say("a cloud model"),
+          status?.local_configured && say("a model on this computer"),
+        ].filter(Boolean),
+      ) || say("Unchanged")
+    : places.later || !ready
+      ? say("Later")
+      : places.cloud && cloudReady
+        ? places.local && localReady
+          ? say("In the cloud and on this computer")
+          : say("In the cloud")
+        : say("On this computer");
+  const chosen: Chosen[] = [
     {
       step: "look",
+      icon: "screen",
       name: say("Look"),
-      value: sayCommas([LOOK_NAMES[system].name, accentName(accent), MODE_NAMES[modePref]]),
+      value: LOOK_NAMES[system].name,
+      more: sayCommas([accentName(accent), MODE_NAMES[modePref]]),
+      swatch: schemeSwatch(system, mode, accent),
     },
+    ...choices.reading.map((c) => ({ ...c, step: "reading" })),
+    ...choices.feel.map((c) => ({ ...c, step: "feel" })),
     {
       step: "add",
+      icon: "folder",
       name: say("Your things"),
-      value:
-        sayCommas(
-          [
-            ...linkedNames,
-            pending.length + folders.length > 0 &&
-              sayCount(pending.length + folders.length, "{n} folder", "{n} folders"),
-            feeds.length > 0 && sayCount(feeds.length, "{n} calendar link", "{n} calendar links"),
-            signIns.loaded &&
-              !SINGLES.every(signIns.known) &&
-              say("PM couldn’t check every account"),
-          ].filter(Boolean),
-        ) || say("Nothing yet. Settings → Connectors, any time."),
+      value: things || say("Nothing yet"),
+      more:
+        signIns.loaded && !SINGLES.every(signIns.known)
+          ? say("PM couldn’t check every account")
+          : things
+            ? undefined
+            : say("Settings → Connectors, any time."),
     },
-    ...(steps.includes("projects")
-      ? [
-          {
-            step: "projects" as const,
-            name: say("Projects"),
-            value: found > 0 ? say("{found} found", { found }) : say("None yet"),
-          },
-        ]
-      : []),
+    {
+      step: "projects",
+      icon: "layers",
+      name: say("Projects"),
+      value: found > 0 ? say("{found} found", { found }) : say("None yet"),
+      look: true,
+    },
     {
       step: "think",
+      icon: "computer",
       name: say("AI"),
-      value: again
-        ? sayCommas(
-            [
-              // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
-              keyAlreadySet
-                ? say("OpenRouter key saved")
-                : status?.has_cloud_key && say("a cloud model"),
-              status?.local_configured && say("a model on this computer"),
-            ].filter(Boolean),
-          ) || say("Unchanged")
-        : places.later || !ready
-          ? say("Later. Settings → AI & Models, any time.")
-          : sayCommas(
-              [
-                places.cloud && cloudReady && say("in the cloud"),
-                places.local && localReady && say("on this computer"),
-              ].filter(Boolean),
-            ),
+      value: thinking,
+      more:
+        !again && (places.later || !ready) ? say("Settings → AI & Models, any time.") : undefined,
     },
-    ...(again
-      ? []
-      : [
-          {
-            step: "vault" as const,
-            name: say("Your vault"),
-            value: vaultWords,
-          },
-        ]),
-  ];
+    { step: "vault", icon: "key", name: say("Your vault"), value: vaultWords },
+    ...choices.assistant.map((c) => ({ ...c, step: "assistant" })),
+    ...choices.day.map((c) => ({ ...c, step: "day" })),
+    ...choices.lock.map((c) => ({ ...c, step: "lock" })),
+    {
+      step: "much",
+      icon: "sliders",
+      name: say("Setup"),
+      value: LEVEL_NAMES[level],
+      more: sayCount(steps.length, "{n} step", "{n} steps"),
+    },
+  ].filter((c) => c.step === "much" || steps.includes(c.step)) as Chosen[];
 
-  // Every step begins at the same edge; the look has a page to show and takes more room. Words keep to a
-  // readable line.
-  const wide = step === "look" ? "max-w-[88rem]" : "max-w-5xl min-[90rem]:max-w-6xl";
-  const words = linking !== null || step === "projects" || step === "vault" || step === "done";
+  // Every page has the same frame, and its options end at the frame's right edge, over Continue. What there
+  // is to choose stands beside its title in a column; cards and lists of their own fill the width under it;
+  // and a picture of PM stands beside whatever changes how PM looks.
+  const layout =
+    WITH_EXAMPLE.includes(step) || step === "done"
+      ? "example"
+      : ["much", "think", "models"].includes(step) ||
+          (step === "add" && linking === null) ||
+          screen?.wide
+        ? "full"
+        : "beside";
+  const next = steps[at + 1];
+  // A page that links one thing goes back to the list, and on from there once there is something linked.
+  const back =
+    linking !== null
+      ? () => openLinking(null)
+      : at >= 0
+        ? () => move(steps[at - 1] ?? "much")
+        : null;
+  const forward =
+    linking !== null
+      ? {
+          words: say("Continue"),
+          go: () => openLinking(null),
+          off: !nowLinked && !(linking === "link" && feeds.length > 0),
+        }
+      : step === "done"
+        ? {
+            words: again ? say("Done") : say("Open PM"),
+            go: () => void finish(),
+            off: saving || !ready,
+          }
+        : {
+            words: say("Continue"),
+            go: () => move(next),
+            off: saving || (step === "think" && !ready),
+          };
 
   return (
     <div className="pm-page flex h-full flex-col">
       {/* App draws its own under setup, or not yet: a sign-in started here is followed here. */}
       <SignInStrip />
       <header className="shrink-0">
-        <div className="mx-auto w-full max-w-[88rem] px-6 pt-4">
+        <div className="setup-frame pt-4">
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-head text-sm font-semibold text-ink">
@@ -710,14 +766,17 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
         </div>
       </header>
       <main ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`setup-page mx-auto w-full px-6 pb-6 ${wide}`}>
-          {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
-          <div ref={heading} tabIndex={-1}>
-            <h1 className="pm-h1">{screen ? screen.title : title[step as OwnStep]}</h1>
+        <div className="setup-frame setup-page" data-layout={layout}>
+          <div className="setup-head">
+            {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
+            <div ref={heading} tabIndex={-1}>
+              <h1 className="pm-h1">{screen ? screen.title : title[step as OwnStep]}</h1>
+            </div>
+            {saying && <p className="mt-2 text-sm text-ink3">{saying}</p>}
           </div>
-          {saying && <p className="mt-2 text-sm text-ink3">{saying}</p>}
+          {layout === "example" && <LookExample />}
 
-          <div className={words ? "mt-5 max-w-3xl" : "mt-5"}>
+          <div className="setup-body min-w-0">
             {step === "much" && (
               <HowMuchStep
                 again={again}
@@ -739,27 +798,10 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
               />
             )}
             {step === "look" && (
-              <div className="setup-look">
-                <div className="min-w-0 space-y-5">
-                  <LookPicker />
-                  <SchemePicker />
-                  <ModeCards />
-                </div>
-                <figure className="min-w-0">
-                  <ExampleFocus
-                    label={say("An example Focus page in {name}, {accent}, {mode}", {
-                      name: LOOK_NAMES[system].name,
-                      accent: accentName(accent),
-                      mode: MODE_WORDS[mode],
-                    })}
-                  />
-                  <figcaption className="mt-3 flex flex-wrap items-baseline gap-x-2 px-1">
-                    <span className="font-head font-semibold text-ink">
-                      {LOOK_NAMES[system].name}
-                    </span>
-                    <LookAbout />
-                  </figcaption>
-                </figure>
+              <div className="space-y-5">
+                <LookPicker />
+                <SchemePicker />
+                <ModeCards />
               </div>
             )}
             {step === "add" && linking === null && (
@@ -787,7 +829,6 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 service={linking}
                 had={had}
                 signIns={signIns}
-                again={again}
                 onOpen={openLinking}
               />
             )}
@@ -845,92 +886,49 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
                 setLanguage={setEmbedderId}
               />
             )}
-            {step === "done" && (
-              <dl className="divide-y divide-rule border-y border-rule">
-                {recap.map((r) => (
-                  <div key={r.step} className="flex items-center gap-3 py-3">
-                    <dt className="w-28 shrink-0 text-sm text-ink3">{r.name}</dt>
-                    <dd className="min-w-0 flex-1 text-sm text-ink">{r.value}</dd>
-                    <dd>
-                      <Button
-                        variant="tertiary"
-                        size="sm"
-                        aria-label={
-                          r.step === "projects"
-                            ? say("See {name}", { name: r.name.toLowerCase() })
-                            : say("Change {name}", { name: r.name.toLowerCase() })
-                        }
-                        onClick={() => move(r.step)}
-                        disabled={saving}
-                      >
-                        {r.step === "projects" ? say("See") : say("Change")}
-                      </Button>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {step === "sees" && <SeesStep />}
+            {step === "done" && <DoneStep chosen={chosen} disabled={saving} onGo={move} />}
           </div>
         </div>
       </main>
 
       <footer className="shrink-0 border-t border-rule">
-        <div className={`mx-auto w-full px-6 py-3 ${wide}`}>
+        <div className="setup-frame py-3">
           {error && (
             <Callout as="p" size="md" className="mb-3 break-words">
               {error}
             </Callout>
           )}
-          {linking !== null ? (
-            // One way out, whether it was linked or left for later: a sign-in still waiting goes on.
-            <Button variant={nowLinked ? "primary" : "secondary"} onClick={() => openLinking(null)}>
-              {say("Back to the list")}
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              {at >= 0 && (
+          <div className="setup-foot">
+            {step === "add" && linking === null && !again && nothingAdded && (
+              <Button variant="tertiary" onClick={() => go(next)}>
+                {say("Skip for now")}
+              </Button>
+            )}
+            {screen && written && (
+              <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
+                {say("Skip the rest")}
+              </Button>
+            )}
+            {(step === "think" || step === "done") && !ready && (
+              <p className="min-w-0 text-sm text-ink3">{waitingFor}</p>
+            )}
+            <div className="setup-foot-go">
+              {back && (
                 <Button
-                  variant="tertiary"
-                  onClick={() => move(steps[at - 1] ?? "much")}
-                  disabled={saving}
+                  variant="secondary"
+                  size="lg"
+                  onClick={back}
+                  disabled={saving && linking === null}
                 >
                   {say("Back")}
                 </Button>
               )}
-              {step === "done" ? (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={() => void finish()}
-                  disabled={saving || !ready}
-                >
-                  {saving ? say("Saving…") : again ? say("Done") : say("Open PM")}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={() => move(steps[at + 1])}
-                  disabled={saving || (step === "think" && !ready)}
-                >
-                  {saving ? say("Saving…") : say("Continue")}
-                </Button>
-              )}
-              {step === "add" && !again && nothingAdded && (
-                <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
-                  {say("Skip for now")}
-                </Button>
-              )}
-              {screen && written && (
-                <Button variant="tertiary" onClick={() => move("done")} disabled={saving}>
-                  {say("Skip the rest")}
-                </Button>
-              )}
-              {(step === "think" || step === "done") && !ready && (
-                <p className="text-sm text-ink3">{waitingFor}</p>
-              )}
+              <Button variant="primary" size="lg" onClick={forward.go} disabled={forward.off}>
+                {saving && linking === null ? say("Saving…") : forward.words}
+              </Button>
             </div>
-          )}
+          </div>
         </div>
       </footer>
     </div>
