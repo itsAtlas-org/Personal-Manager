@@ -2396,14 +2396,15 @@ export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("health-changed", () => handler());
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
- *  `rules` to let it make rules there. Answers with the address. */
-export const linkOutlookMail = (
-  reconnect: string | null,
-  sending = false,
-  rules = false,
-  adding?: boolean,
-) => invoke<string>("link_outlook_mail", { reconnect, sending, rules, adding });
+ *  knows, so signing in as another is refused. `filing` asks Microsoft to let PM move its mail too, `sending`
+ *  to send from it, and `rules` to make rules there. Answers with the address. */
+export const linkOutlookMail = (o: {
+  reconnect?: string;
+  filing?: boolean;
+  sending?: boolean;
+  rules?: boolean;
+  adding?: boolean;
+}) => invoke<string>("link_outlook_mail", o);
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });

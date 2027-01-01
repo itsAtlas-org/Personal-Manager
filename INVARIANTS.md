@@ -2252,8 +2252,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   or PM is closed. `mail/read_marks.rs` has it told, by `filing::tell_marks` and with no other word than read or
   unread. But for a rule (below), nothing marks a mail by itself: no sync, model, mod or connected app. And a mail that PM reads by itself, for its copy, an
   answer or the bookings, stays unread. `filed::can_mark` says in one place which mailboxes are told: iCloud and a
-  server the person named, a Gmail account only once they turned filing on, and an Outlook account not, since
-  `Mail.Read` writes nothing. What can't be told stays in PM, and PM says so.
+  server the person named, and a Gmail or Outlook account only once they turned filing on. What can't be told
+  stays in PM, and PM says so.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
   out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
@@ -2265,17 +2265,24 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
-  `Mail.Read`, which writes nothing, for `Mail.Send` once the person turned sending on, and for
-  `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
-  other verb or permission outside `send.rs` and `rules.rs`.
+  `Mail.Read`, which writes nothing, for `Mail.ReadWrite` in its place once the person turned filing on, for
+  `Mail.Send` once they turned sending on, and for `MailboxSettings.ReadWrite` once they had a rule run in
+  Outlook. A test reads the folder and fails on any other verb or permission outside `change.rs`, `send.rs` and
+  `rules.rs`.
+- **Filing in Outlook has four words** (`microsoft::FilingStep`, #1709): ask which folder a mail lies in, move it,
+  mark it read or unread, and make a folder. Microsoft has no permission for moving alone: `Mail.ReadWrite` would
+  also let PM change what a mail says or delete it, so the limit is PM's own. `microsoft::authorized_filing` takes
+  these four and builds the addresses itself, `mail/outlook/change.rs` alone calls it, and it refuses the hidden
+  folder behind the bin, from where a mail is soon gone for good. PM asks where a mail lies before it moves it: one
+  the person has put somewhere else meanwhile stays there.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read or unread, and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule,
   `mail/tidy.rs` for a pile the person said yes to and `mail/read_marks.rs` for what they read, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
-  place which accounts can be filed in: a Gmail account only once the person turned that on, one on a server the
-  person named only where that server says it can move a mail in one step (`MOVE`, asked with every pass), and an
-  Outlook account not yet. On such a server a new folder goes where the others are, and is put on the list other
-  mail programs show (`ShowFolder`).
+  place which accounts can be filed in: a Gmail or Outlook account only once the person turned that on, and one on
+  a server the person named only where that server says it can move a mail in one step (`MOVE`, asked with every
+  pass). On such a server a new folder goes where the others are, and is put on the list other mail programs show
+  (`ShowFolder`).
 - **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
   their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
   mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
@@ -2418,8 +2425,8 @@ instructions.
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
-(`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
+(`authorized_read`, `authorized_read_file`, `authorized_filing`, `authorized_send_mail`), `backup/strip.rs`.
+Anything that comes to change a mailbox in another way (sending later) or lets a
 model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
 
 ---

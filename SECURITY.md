@@ -38,7 +38,7 @@ a search of your Google Drive, Gmail and Google Calendar for a question you ask,
 live and tick them (from Google's own servers for AI tools, `drivemcp.googleapis.com`, `gmailmcp.googleapis.com` and
 `calendarmcp.googleapis.com`, only ever read; see "Searching Google live" below),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever
-read but for the mail you send and, once you allow it, the rules you have PM make there),
+read but for the mail you send and, once you allow it, the mail you file and the rules you have PM make there),
 the mail of a mailbox you link under Other email (from the one mail server you name or accept there, only ever read; to
 find it PM asks the domain of the address you type whether a mail server is there, with no password),
 the web pictures of a mail when you press Show pictures, or of every mail from a sender you said so for (from
@@ -292,11 +292,13 @@ web searches, mods and connected apps never get them, and PM's log keeps that yo
 
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
-signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below), and
-when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
+signed in). When you press **Turn on filing** it asks for `Mail.ReadWrite` in place of `Mail.Read`. Microsoft has no
+smaller one for moving mail: that one would also let an app change what your mails say or delete them, which PM has
+no code for, but somebody who stole the sign-in could do it. When you press **Turn on sending** it asks for
+`Mail.Send` too (see Sending mail below), and when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
 alone: that one also opens settings such as your automatic replies, which PM has no code for. A stolen sign-in
 could change those, or make a rule that forwards your mail. Apart from a
-mail you send and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+mail you send, the mail you file and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
 `microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
 is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
@@ -433,7 +435,7 @@ that lets PM give a permission back: Stop syncing and Copy once delete PM's copy
 Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
 (INVARIANTS.md I-40).
 **Mail.** PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
-A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only
+A Gmail or Outlook mailbox PM can't change at all until you turn on filing for it. A mailbox changes only
 by what you do in the Mail tab: a mail you open is marked read there, or unread when you press that, and PM
 can move a mail to another folder of the same account, undo that,
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your

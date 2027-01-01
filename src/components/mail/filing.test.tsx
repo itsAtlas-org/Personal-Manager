@@ -30,6 +30,7 @@ const ipc = vi.hoisted(() => ({
   mailTidyMoves: vi.fn(async () => []),
   mailLists: vi.fn(async () => ({ you: 0, others: 0, newsletters: 0, tags: [], coming: false })),
   linkGoogleMail: vi.fn(),
+  linkOutlookMail: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ({
   ...ipc,
@@ -499,6 +500,31 @@ describe("everything that was read", () => {
     await openRow(1);
     expect(pane().getByText("Hello.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /folder|^Move|filing/ })).toBeNull();
+  });
+});
+
+describe("Filing in Outlook", () => {
+  it("offers to turn it on, asks Microsoft, and says when Microsoft didn't allow it", async () => {
+    const outlook = { ...account(SAM, 1), provider: "outlook" as const, can_file: false };
+    ipc.mailOverview.mockResolvedValue([outlook]);
+    ipc.expectedMailFolders.mockResolvedValue({});
+    ipc.linkOutlookMail.mockRejectedValueOnce("Microsoft didn't give PM permission.");
+    await show();
+    await openRow(1);
+    expect(pane().getByText(/Outlook’s own bin.*Microsoft asks you/)).toBeTruthy();
+    await press("Turn on filing", pane());
+    expect(ipc.linkOutlookMail).toHaveBeenCalledWith({ reconnect: SAM, filing: true });
+    expect(ipc.linkGoogleMail).not.toHaveBeenCalled();
+    expect(pane().getByText("Microsoft didn't give PM permission.")).toBeTruthy();
+  });
+
+  it("isn't offered in an account PM is signed out of", async () => {
+    const outlook = { ...account(SAM, 1), provider: "outlook" as const, can_file: false };
+    ipc.mailOverview.mockResolvedValue([{ ...outlook, needs_reconnect: true }]);
+    ipc.expectedMailFolders.mockResolvedValue({});
+    await show();
+    await openRow(1);
+    expect(pane().queryByRole("button", { name: "Turn on filing" })).toBeNull();
   });
 });
 
