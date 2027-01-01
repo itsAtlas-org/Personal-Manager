@@ -101,6 +101,8 @@ mod file_copies;
 // How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
 // again when the person chooses otherwise.
 mod file_reading;
+// One look through the person's files for an answer: search, read the connected ones, rerank, choose.
+mod file_search;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -252,6 +254,10 @@ mod review;
 // `route/edit.rs`) every way a list is written.
 mod route;
 mod secret;
+// The test bench for search (#1708): PM's own search with its real models over made-up files, by hand
+// with `just search-bench` (test-only).
+#[cfg(test)]
+mod search_bench;
 mod secrets;
 mod settings;
 mod shared_http;

@@ -134,6 +134,12 @@ build-fixture:
 fetch-python:
     node scripts/fetch-python.mjs
 
+# How often PM's search finds the right passage, in four languages (#1708). By hand, never in `check`: it
+# downloads the search models and takes its time. tests/search-bench/README.md says how to use it.
+[positional-arguments]
+search-bench *args:
+    node scripts/search-bench.mjs "$@"
+
 # Refresh the curated local-model catalog (#296) from Hugging Face into
 # src-tauri/local_models.json. Dev-only + network-bound, so deliberately NOT part of
 # `check` (it must never make the PR gate flaky). Uses the @huggingface/gguf

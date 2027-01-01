@@ -623,6 +623,30 @@ struct ImportedText {
     source: SourceMeta,
 }
 
+/// A Markdown file of this title and text, added as [`ingest_one`] does from where it has the text.
+#[cfg(test)]
+pub(crate) fn import_text(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    title: &str,
+    text: &str,
+) -> Result<i64> {
+    let hold = state.hold_vault(HeldFor::Import)?;
+    let now = iso_now(&*state.conn()?)?;
+    let import = ImportedText {
+        source_path: format!("/home/someone/Documents/{title}.md"),
+        ext: Some("md".into()),
+        title: title.into(),
+        markdown: text.trim().into(),
+        content_hash: hex_digest(text.trim().as_bytes()),
+        byte_size: None,
+        created_at: now.clone(),
+        ingested_at: now,
+        source: SourceMeta::default(),
+    };
+    Ok(write_and_index_import(&hold, engine, import)?.id)
+}
+
 /// Embed an imported file's text, write its vault file, then its rows: [`ingest_one`] from the point
 /// where nothing more is asked of the sidecar but the embedding. Over an [`IndexEngine`], so the tests
 /// import a file with this very code.
