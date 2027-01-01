@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.449.0-alpha",
+    date: "2027-01-01",
+    highlights: ["On Linux, the sidebar and Mail's columns no longer disappear for a moment."],
+  },
+  {
     version: "3.448.0-alpha",
     date: "2027-01-01",
     highlights: [
