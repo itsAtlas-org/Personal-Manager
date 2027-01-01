@@ -98,7 +98,7 @@ impl Choices {
 /// Of 100 questions, for how many the right passage was among the six an answer is given, for each way
 /// to choose: `[scans][sheet_rows][keep]`. Measured as `retrieval::MIN_DECAY` says, on made-up files of
 /// every kind, so on a person's own files it is an estimate and no more, and Settings says so.
-const FOUND: [[[u8; 3]; 2]; 2] = [[[85, 88, 89], [86, 90, 90]], [[91, 95, 95], [92, 96, 96]]];
+const FOUND: [[[u8; 3]; 2]; 2] = [[[85, 88, 89], [87, 90, 90]], [[91, 95, 96], [93, 96, 96]]];
 
 pub fn estimates() -> [[[u8; 3]; 2]; 2] {
     FOUND

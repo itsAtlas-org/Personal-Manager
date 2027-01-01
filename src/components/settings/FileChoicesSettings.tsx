@@ -87,8 +87,10 @@ export function FileChoicesSettings() {
 
   if (!state) return error ? <Callout className="mt-3">{error}</Callout> : null;
   const { choices, unset, reading_again: again } = state;
+  // Without its text recognition PM reads no scans, whatever was chosen.
+  const now = { ...choices, scans: choices.scans && state.can_read_scans };
   const about = (part: Partial<FileReadingChoices>) =>
-    say("about {n} of 100", { n: foundWith(state, { ...choices, ...part }) });
+    say("about {n} of 100", { n: foundWith(state, { ...now, ...part }) });
   const keepNames: Record<KeepOfFiles, string> = {
     nothing: say("Only a summary"),
     words: say("The words"),
@@ -215,12 +217,12 @@ export function FileChoicesSettings() {
       <div className="mt-3 rounded-[var(--radius-sm)] border border-rule p-3">
         <p role="status" className="text-sm text-ink2">
           {say("With these choices PM finds the right passage for about {n} of 100 questions.", {
-            n: foundWith(state, choices),
+            n: foundWith(state, now),
           })}
         </p>
         <ul className="mt-1 space-y-0.5 text-xs text-ink3">
           <li>
-            {choices.scans
+            {now.scans
               ? say("Without scanned PDFs: {found}", { found: about({ scans: false }) })
               : say("With scanned PDFs: {found}", { found: about({ scans: true }) })}
           </li>

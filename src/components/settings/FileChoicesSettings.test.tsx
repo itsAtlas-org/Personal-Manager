@@ -110,7 +110,10 @@ describe("Settings > Search > Your files: reading and keeping", () => {
   it("offers the text recognition only where scans are to be read without it", async () => {
     state = { ...state, can_read_scans: false };
     await open();
+    expect(words()).toContain("about 21 of 100 questions");
+    expect(words()).toContain("With scanned PDFs: about 41 of 100");
     await press("button", "Download");
+    expect(words()).toContain("about 41 of 100 questions");
     expect(ipc.installOptionalOcr).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
 
