@@ -33,6 +33,7 @@ import { VoiceAloud } from "./VoiceAloud";
 import { VoiceCloudModels } from "./VoiceCloudModels";
 import { VoiceHere } from "./VoiceHere";
 import { VoiceKey, useVoiceKey } from "./VoiceKey";
+import { VoiceOwn } from "./VoiceOwn";
 import { VoiceTidy } from "./VoiceTidy";
 import { say, sayWith } from "../../kit/lib/words";
 
@@ -91,6 +92,8 @@ export function VoiceSettings() {
   const [error, setError] = useState<string | null>(null);
   /** The same of PM's own voice, which is shown where that is chosen. */
   const [aloudError, setAloudError] = useState<string | null>(null);
+  /** And of the user's own. */
+  const [ownError, setOwnError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<VoiceWeights | null>(null);
   /** The company that was pressed, until the user has said yes to it. */
   const [asked, setAsking] = useState<Company | null>(null);
@@ -162,8 +165,10 @@ export function VoiceSettings() {
       ? models.find(isGoodAt)
       : undefined;
   const isVoice = (id: string | null) => status.voices.some((v) => v.id === id);
+  const isOwn = status.troubleWith === status.ownVoice.id;
   // The model that tells voices apart is Meetings' matter.
-  const elsewhere = isVoice(status.troubleWith) || status.troubleWith === status.speakers.id;
+  const elsewhere =
+    isVoice(status.troubleWith) || isOwn || status.troubleWith === status.speakers.id;
   const trouble = error ?? (elsewhere ? null : status.trouble);
   const aloudTrouble = aloudError ?? (isVoice(status.troubleWith) ? status.trouble : null);
   const hasKey = key?.key === "present";
@@ -367,6 +372,12 @@ export function VoiceSettings() {
         onDownload={(id) => runAloud(() => installVoice(id))}
         onStop={() => runAloud(stopVoice)}
         onRemove={setRemoving}
+      />
+
+      <VoiceOwn
+        status={status}
+        run={(what, then) => run(what, then, setOwnError)}
+        trouble={ownError ?? (isOwn ? status.trouble : null)}
       />
 
       <VoiceTidy on={status.tidy} onChange={(on) => run(() => setVoiceTidy(on))} />

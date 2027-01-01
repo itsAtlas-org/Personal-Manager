@@ -175,7 +175,7 @@ are in it only if you also let the assistant send those to that company, which E
 sentence goes, as text and as it is said, to OpenRouter (with zero data retention asked for every time, and only
 models OpenRouter lists as having it) or to ElevenLabs (`api.elevenlabs.io`, with your key and under your account's
 terms, as above). The bar shows the company's name while it speaks. Without a voice, or when a company fails, PM
-is silent and you read the answer. Neither your voice nor PM's is kept.
+is silent and you read the answer. Neither your voice nor PM's is kept as sound.
 
 With a voice that can say a sentence warmly or calmly (ElevenLabs' v4), the assistant's model is asked to put one of
 eleven fixed words for that in front of a sentence. PM takes these words out of the answer before it is shown or
@@ -188,6 +188,16 @@ language PM is in. "Use" beside a voice of the library adds it to your account t
 recording of the voice. PM fetches it from `elevenlabs.io` or from where ElevenLabs keeps it
 (`storage.googleapis.com`), without your key, and only from there. A voice without a recording says PM's own sample
 instead, which has nothing of yours in it and is charged to your key.
+
+PM can learn your voice, and then leave out what somebody else says into a text box or to the assistant ("Only my
+voice" in Settings, under Voice, off until you read six sentences aloud for it). A small model that you download does
+that inside PM, on your computer, also when a company turns the speech into words. PM keeps numbers that describe
+your voice, and no sound. They are encrypted with a key that only your computer's keychain has, they are in no
+backup and no export, and "Forget my voice" deletes the key and the numbers. Of other voices nothing is kept. This is no
+lock: a recording of you, or a good copy of your voice made by a computer, sounds like you. So your voice never opens
+PM and never allows anything, and while the check is on a change that the assistant suggests in a talk needs the
+button. What was left out is shown to you, because the check is sometimes wrong. With the app lock on, PM asks whether
+it is you before it learns a voice, forgets it or stops checking.
 
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under
@@ -203,7 +213,7 @@ sound makes an ordinary file where you say, which isn't encrypted.
 
 The document of a meeting can say who spoke. A model that you download in Meetings tells the voices apart, always
 on your computer, also when a company turns the speech into words. It calls them Speaker 1, Speaker 2 and so on.
-PM keeps nothing about a voice once the document is there, so it can't recognise anybody in another meeting. The
+PM keeps nothing about these voices once the document is there, so it can't recognise anybody in another meeting. The
 names are yours to give: PM offers the people on the calendar event of that time and whoever said their own name,
 and writes down only what you save.
 

@@ -122,7 +122,7 @@ export const HELP: Record<string, HelpEntry> = {
   "meeting-names": {
     title: say("Who spoke"),
     body: say(
-      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nobody's voice: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
+      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nothing of these voices: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
     ),
   },
   "nav-calendar": {
@@ -1603,6 +1603,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("ElevenLabs API key"),
     body: say(
       "ElevenLabs turns speech into words and reads aloud, and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
+    ),
+  },
+  "settings-voice-own": {
+    title: say("Only my voice"),
+    body: say(
+      "PM can learn your voice from six sentences you read aloud, and then leave out what somebody else says into a text box or to the assistant. What it left out is shown, with ‘That was me’ for when PM was wrong. It is no lock: a recording of you sounds like you, so your voice never opens PM and never allows anything. In a talk a spoken yes changes nothing while this is on, and you press the button. PM keeps numbers that describe your voice, encrypted on this computer only, and no sound. Where the app lock is on, PM asks whether it’s you before it learns a voice, forgets it or turns this off.",
     ),
   },
   "settings-voice-tidy": {

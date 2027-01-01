@@ -16,6 +16,9 @@ manifest := "src-tauri/Cargo.toml"
 # formatting is gated here; .github/workflows/sealed-frame.yml builds and runs it on three OSes.
 sealed_frame := "tests/sealed-frame/src-tauri/Cargo.toml"
 
+# Whether a voice is the one this device has learned: its own crate and lock, without PM in it.
+voiceprint := "voiceprint/Cargo.toml"
+
 # Default: show the recipe list.
 default:
     @just --list
@@ -42,6 +45,7 @@ fmt:
     npx eslint . --fix || true
     cargo fmt --manifest-path {{manifest}}
     cargo fmt --manifest-path {{sealed_frame}}
+    cargo fmt --manifest-path {{voiceprint}}
     ruff check --fix sidecar
     ruff format sidecar
 
@@ -153,15 +157,18 @@ generate-local-catalog:
 cargo-fmt:
     cargo fmt --check --manifest-path {{manifest}}
     cargo fmt --check --manifest-path {{sealed_frame}}
+    cargo fmt --check --manifest-path {{voiceprint}}
 
 clippy: fetch-python
     cargo clippy --all-targets --all-features --manifest-path {{manifest}} -- -D warnings
+    cargo clippy --all-targets --target-dir src-tauri/target/voiceprint --manifest-path {{voiceprint}} -- -D warnings
 
 cargo-check: fetch-python
     cargo check --all-targets --tests --manifest-path {{manifest}}
 
 rust-test: fetch-python
     cargo test --manifest-path {{manifest}}
+    cargo test --target-dir src-tauri/target/voiceprint --manifest-path {{voiceprint}}
 
 # Local-only test coverage for spotting blind spots (needs `cargo install cargo-llvm-cov`).
 # Deliberately NOT in `check` and never gated on a percentage — visibility, not a bar (T1-11).

@@ -551,6 +551,11 @@ export interface VoiceStatus {
   model: string;
   /** The one that tells a meeting's voices apart. */
   speakers: VoiceWeights;
+  /** The one that knows the user's voice from others, whether PM has learned that voice here, and whether it
+   *  leaves out what others say into a text box or in a talk. */
+  ownVoice: VoiceWeights;
+  knowsVoice: boolean;
+  onlyMe: boolean;
   language: string;
   /** Who turns speech into words. */
   by: VoiceBy;
@@ -588,7 +593,15 @@ export interface DictationBegun {
   company: string | null;
   /** Whether words come while the user speaks, or only after. */
   live: boolean;
+  /** PM writes down only the user's own voice: a passage is among the words once it is over, and nobody
+   *  else's. */
+  checked: boolean;
 }
+
+/** How it went with a sentence that was read aloud, so that PM learns the voice (Rust `speech::whose::Read`):
+ *  on to the next one, too little of it was heard, PM knows the voice, or not all were read by one person. After
+ *  the last two it is over. */
+export type SentenceRead = "next" | "short" | "learned" | "mixed";
 
 /** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
 export type DictationEvent =
@@ -597,6 +610,10 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
+  /** What is being said now, where PM can't tell before it is over whose voice it is. Not among the words. */
+  | { kind: "saying"; text: string }
+  /** A passage that isn't among the words, because it sounded like somebody else. */
+  | { kind: "another"; text: string }
   /** The last words are out, and a model tidies them up. Who reads them for that, or null when they stay on
    *  this computer. */
   | { kind: "tidying"; sent_to: string | null }

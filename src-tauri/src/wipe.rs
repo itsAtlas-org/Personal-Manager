@@ -1705,6 +1705,19 @@ pub async fn wipe_pm_data(
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
         report.freed_bytes += remove_restore_staging(&data_dir);
         report.freed_bytes += remove_recordings(&data_dir);
+        if crate::voice_profile::forget(&data_dir).is_err() {
+            report.leave_behind(
+                data_dir.join(crate::voice_profile::FILENAME).display(),
+                "what PM has learned of your voice, encrypted. PM could not delete it, or its key in your \
+                 keychain",
+            );
+        } else {
+            // Whoever speaks to PM next isn't known to it, and nothing says that anybody should be.
+            let speech = app.state::<crate::speech::Speech>();
+            if speech.only_me() {
+                let _ = speech.choose_only_me(false);
+            }
+        }
         report.freed_bytes += remove_file_copies(&data_dir, &mut report);
         let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
         erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);

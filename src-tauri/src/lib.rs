@@ -290,6 +290,7 @@ mod update_delivery;
 mod usage_keys;
 mod vault;
 mod versions;
+mod voice_profile;
 mod web_decide;
 mod web_picture;
 mod websearch;
@@ -2509,6 +2510,7 @@ pub fn run() {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::whose::Learning::default());
             app.manage(speech::aloud::Aloud::default());
             app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
@@ -2767,6 +2769,14 @@ pub fn run() {
             commands::remove_voice,
             commands::install_speakers,
             commands::remove_speakers,
+            commands::install_own_voice,
+            commands::remove_own_voice,
+            commands::begin_learning_voice,
+            commands::end_learning_voice,
+            commands::read_sentence,
+            commands::sentence_read,
+            commands::set_only_my_voice,
+            commands::forget_my_voice,
             commands::try_voice,
             commands::stop_voice,
             commands::set_voice_model,
