@@ -3099,7 +3099,7 @@ mod tests {
             Ok(pool)
         };
         let mut pools = vec![vec![1], vec![2, 3]];
-        join_last(&mut pools, Some(add).filter(|_| false)).unwrap();
+        join_last(&mut pools, false.then_some(add)).unwrap();
         assert_eq!(pools, [vec![1], vec![2, 3]]);
         join_last(&mut pools, Some(add)).unwrap();
         assert_eq!(pools, [vec![1], vec![2, 3, 9]]);
