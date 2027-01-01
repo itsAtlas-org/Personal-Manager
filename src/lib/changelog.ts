@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.463.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM warns when a link or a sender's address looks like a well-known site but isn't.",
+    ],
+  },
+  {
     version: "3.462.0-alpha",
     date: "2027-01-01",
     highlights: [

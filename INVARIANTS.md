@@ -2421,6 +2421,10 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   root and a box that cuts off what hangs over its edge. A link opens in the browser and nowhere else, and PM says
   where it goes when it is pointed at. The pages of the last few mails are in memory while PM is unlocked, and
   nowhere else.
+- **PM warns of sites made to look like another, and asks nobody about them.** `lookalike.rs` compares letters with
+  the lists in the program and with the sites the person has mail with (`mail/own_sites.rs`, in memory while PM is
+  unlocked). No lookup online, no model, no record of what was found. It is a hint: nothing is blocked or taken out
+  of a mail for it. `commands/mail_lookalikes.rs` is the one answer that every such warning in the Mail tab comes from.
 - **No picture is fetched from the web before the person asks**, since fetching one can tell the sender that the
   mail was opened. They ask by a press for one mail, or once for a sender (`mail_pictures_from`, in the encrypted
   store and in no backup); for Spam, not at all. The window names a mail and the number of a picture, never an
@@ -2431,7 +2435,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
 `assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`

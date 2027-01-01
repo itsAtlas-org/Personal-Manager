@@ -281,6 +281,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on; the ⋯ beside the mail's buttons takes it back. In Spam they stay off. Tiny pictures that only report back are left out.",
     ),
   },
+  "mail-warnings": {
+    title: say("Look twice"),
+    body: say(
+      "An address in this mail is written so that it can be taken for another: a 1 for an l, a letter too many, or a real name in front of somebody else's. PM compares it with well-known sites and with those you have mail with, on this computer and without asking anybody. It can be wrong, and it stops nothing. If the mail wants a password or money, open the real site yourself instead of pressing the link.",
+    ),
+  },
   "nav-people": {
     title: say("People"),
     body: say(
