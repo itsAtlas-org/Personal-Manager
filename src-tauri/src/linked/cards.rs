@@ -271,21 +271,18 @@ impl Board {
             };
         }
         for list in HOLDS {
-            match changes.get(list) {
-                // No list any more, if nothing is left in it.
-                Some(None) => {
-                    if let Some(it) = Self::find_mut(&mut self.root["widgets"], id) {
-                        if it
-                            .get(list)
-                            .and_then(Value::as_array)
-                            .is_some_and(Vec::is_empty)
-                        {
-                            it.remove(list);
-                            self.changed = true;
-                        }
+            // No list any more, if nothing is left in it.
+            if let Some(None) = changes.get(list) {
+                if let Some(it) = Self::find_mut(&mut self.root["widgets"], id) {
+                    if it
+                        .get(list)
+                        .and_then(Value::as_array)
+                        .is_some_and(Vec::is_empty)
+                    {
+                        it.remove(list);
+                        self.changed = true;
                     }
                 }
-                _ => {}
             }
         }
         if let Some(held_by) = changes.get(HELD_BY) {

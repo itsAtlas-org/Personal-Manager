@@ -91,6 +91,22 @@ export function DevicesSettings() {
         </Callout>
       )}
 
+      {all?.joined.map(({ name, with: other }) => (
+        <Callout key={`${name} ${other}`} tone="info" body="ink" className="mt-2">
+          <div className="flex items-center justify-between gap-4">
+            <span>
+              {say(
+                "A new device, {name}, was linked with {device}. If that wasn’t you, remove it there.",
+                { name, device: other },
+              )}
+            </span>
+            <Button size="sm" onClick={() => void run(linkedEndedRead)}>
+              {say("OK")}
+            </Button>
+          </div>
+        </Callout>
+      ))}
+
       <div id="sec-devices-linked" data-settings-section className="pm-set-section">
         <SectionLabel
           explain={
@@ -247,7 +263,7 @@ export function DevicesSettings() {
       >
         <p>
           {say(
-            "The link ends at once, and nothing more is sent either way. What came over it stays on both. To link the two again, scan a new code.",
+            "The link ends at once, and what came from the phone stays here. The phone deletes what it has from this computer, now or when it is next online. To link the two again, scan a new code.",
           )}
         </p>
       </ConfirmDialog>

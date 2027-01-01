@@ -499,20 +499,24 @@ both are load-bearing:
 Anything proven this way is folded without asking (one document, many locations). Anything short of
 proof stays in `duplicates.rs`, which only ever reports.
 
-### I-08 · Device identity has no single owner yet — **Forward**
+### I-08 · A device is who `linked/keep.rs` says it is
 
-PM currently holds two unrelated device notions: the OS device id baked into a local-folder file
-key (`localfolder.rs`), and the vault's per-device metadata (`vault::ensure_device_meta`). Neither
-is a general "which machine is this" identity, and neither should be borrowed as one.
+**To a linked device, a store is its `link_me`**: a random id and a name, made when the store is opened and in no
+copy of it, so a restored backup is a device of its own (I-56). What proves it to the other side is a key for that
+one link, which is in the keychain and nowhere else: without the key a store that was carried to another computer
+says "linked on another computer" and connects to nothing.
 
-**Co-signers.** The first work that genuinely needs a device identity (pairing, sync, per-device
-settings) introduces **one** module that owns it, and migrates or explicitly leaves alone the two
-existing notions — with a written reason. Do not grow a third.
+Two older notions stay as they are, and neither may be borrowed for this: the OS device id in a local-folder file
+key (`localfolder.rs`) tells two disks apart, and the vault's per-device metadata (`vault::ensure_device_meta`)
+belongs to the vault, which several computers may share.
+
+**Co-signers.** Whatever needs to know another device of the person's (sharing with somebody else, a setting for
+one device) asks `linked/keep.rs`. Do not grow another.
 
 **For "is this the same computer" in a settings row, that module is `mods::tab::device`** (a random id
 per data folder, and only a one-way `credential` of it in any row, under the record's own domain). The
 speed measurements (#1305) reuse it under `pm-speed-measure-v1`, as the travel check does under its own.
-It names a data folder on a computer and nothing more, so pairing and sync still have to decide.
+It names a data folder on a computer and nothing more, so a link doesn't use it.
 
 ---
 
@@ -2652,7 +2656,11 @@ Two devices of one person, each with a PM and a store of its own, tell each othe
 the main one. Each works alone for as long as it likes, and both are the same again once they have met.
 
 - **Off until the person links a device**, by a code that one shows and the other scans, and six digits that are the
-  same on both. Nothing of PM listens for another device before that, and a device that is removed is told nothing more.
+  same on both. Nothing of PM listens for another device before that. The devices that were linked before are told
+  the new one's name (`keep::joined`).
+- **A phone that is removed on the computer gives back what it has in common with it** (`linked/leave.rs`), at once or
+  when it is next online, and is told nothing else. What only the phone has stays, and none of it is ever told to
+  anybody as a deletion. A computer never deletes because a phone says so.
 - **Straight from one to the other.** What is sent is encrypted for the other device's key alone. Without a direct way
   nothing is sent, unless the person allowed a relay, which then passes on what it can't read.
 - **Only what `marks::KINDS` and the Pinboard hold, and the health figures of I-51.** No password, no key, no mail, no
@@ -2814,6 +2822,9 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   (`commands/assistant_focus.rs`, `Use`). Only a question typed or said in Focus can ask for them: no chat, no connected
   app, no web search, no daily plan. Such an exchange can't go on in a chat, and the record keeps no answer.
   Letting another reader in is a decision of its own, for each.
+- **It goes one way between the person's own devices.** `linked/health.rs` hands a month from the phone that reads
+  Health Connect to the computer it is linked with, encrypted for that one (I-56), unless the person turned that off
+  in Settings › Devices. Nothing goes back, and nothing a file or Google Health brought is sent.
 
 ## 6. Build tooling and dependencies
 

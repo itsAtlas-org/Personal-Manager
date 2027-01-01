@@ -19,11 +19,35 @@ pub(crate) const RELAY: &str = "link_relay";
 /// What a device was called that ended the link itself, until the person has read that.
 pub(crate) const ENDED: &str = "link_ended_there";
 
+/// Devices that another one was linked with, until the person has read that.
+pub(crate) const JOINED: &str = "link_joined_there";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Joined {
+    /// The new device.
+    pub name: String,
+    /// The one it was linked with.
+    pub with: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Kept {
     pub peer: Peer,
     /// The person saw the same six digits on both. Nothing is told before that.
     pub agreed: bool,
+    /// The person removed the device here, and it hasn't heard of that yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_at: Option<String>,
+    /// Devices that were linked with this one since, and that it hasn't heard of yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<String>,
+}
+
+impl Kept {
+    /// Whether the two still tell each other things.
+    pub fn is_on(&self) -> bool {
+        self.agreed && self.left_at.is_none()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +102,75 @@ pub(crate) fn met(conn: &Connection, link: &str) -> Result<()> {
         [link],
     )?;
     Ok(())
+}
+
+fn change(conn: &Connection, link: &str, how: impl FnOnce(&mut Kept)) -> Result<()> {
+    if let Some(mut row) = rows(conn)?.into_iter().find(|r| r.link == link) {
+        how(&mut row.kept);
+        save(conn, link, &row.kept)?;
+    }
+    Ok(())
+}
+
+/// The person removed the device. It is told when the two next meet, and until then only its row is left.
+pub(crate) fn leave(conn: &Connection, link: &str) -> Result<()> {
+    let now = conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+        r.get(0)
+    })?;
+    change(conn, link, |kept| {
+        kept.left_at = Some(now);
+        kept.news.clear();
+    })
+}
+
+/// A device that never came back for so long won't.
+pub(crate) fn waited_enough(conn: &Connection, kept: &Kept) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(julianday('now') - julianday(?1) > 90, 0)",
+        [&kept.left_at],
+        |r| r.get(0),
+    )?)
+}
+
+/// A device was linked. The others are told, and it is no longer one that was removed.
+pub(super) fn joined(conn: &Connection, link: &str, device: &str, name: &str) -> Result<()> {
+    for row in rows(conn)?.into_iter().filter(|r| r.link != link) {
+        let same: bool = conn.query_row(
+            "SELECT COALESCE(device = ?2, 0) FROM link_peers WHERE link = ?1",
+            [&row.link, device],
+            |r| r.get(0),
+        )?;
+        if same && row.kept.left_at.is_some() {
+            conn.execute("DELETE FROM link_peers WHERE link = ?1", [&row.link])?;
+        } else if !same && row.kept.is_on() {
+            change(conn, &row.link, |kept| kept.news.push(name.to_owned()))?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn news(conn: &Connection, link: &str) -> Result<Vec<String>> {
+    let row = rows(conn)?.into_iter().find(|r| r.link == link);
+    Ok(row.map(|r| r.kept.news).unwrap_or_default())
+}
+
+pub(super) fn news_heard(conn: &Connection, link: &str, name: &str) -> Result<()> {
+    change(conn, link, |kept| kept.news.retain(|n| n != name))
+}
+
+/// What the person is to be told of devices that were linked elsewhere ([`JOINED`]).
+pub(crate) fn joined_there(conn: &Connection) -> Result<Vec<Joined>> {
+    let kept = crate::db::get_setting(conn, JOINED)?.unwrap_or_default();
+    Ok(serde_json::from_str(&kept).unwrap_or_default())
+}
+
+pub(super) fn say_joined(conn: &Connection, joined: Joined) -> Result<()> {
+    let mut all = joined_there(conn)?;
+    if !all.contains(&joined) {
+        all.push(joined);
+    }
+    let all = serde_json::to_string(&all).map_err(|e| Error::Other(e.to_string()))?;
+    crate::db::set_setting(conn, JOINED, &all)
 }
 
 /// Know nothing of this link any more. What came over it stays.

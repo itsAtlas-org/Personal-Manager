@@ -28,8 +28,21 @@ pub(super) enum Say {
     Have(Have),
     Want(Want),
     Month(TheMonth),
-    /// The person ended the link on the speaker's device.
-    Bye,
+    /// The person ended the link on the speaker's device. With `give_back`, the other one deletes what the two
+    /// had in common ([`super::leave`]) and says so.
+    Bye {
+        #[serde(default)]
+        give_back: bool,
+    },
+    GaveBack,
+    /// Another device was linked with the speaker, by this name.
+    Joined {
+        name: String,
+    },
+    /// The person will be told of it.
+    Heard {
+        name: String,
+    },
     /// Something a newer device says. Nobody answers it.
     #[serde(other)]
     Unknown,

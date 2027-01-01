@@ -1560,7 +1560,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-devices": {
     title: say("Devices"),
     body: say(
-      "Link PM on your phone with this computer. Link a phone shows a code: scan it in PM on the phone, and check that both show the same six digits. Then tasks, projects and the Pinboard are the same on both within seconds, wherever the two are online, and your phone’s health data comes here. Mail and calendars are not sent, and passwords never are. What changed while the two were apart is told when they next meet; if both changed the same thing, the later change stays and the other one is kept under Changed on both. Remove ends a link at once. PM for Android is still being tested and can’t be downloaded yet.",
+      "Link PM on your phone with this computer. Link a phone shows a code: scan it in PM on the phone, and check that both show the same six digits. Then tasks, projects and the Pinboard are the same on both within seconds, wherever the two are online, and your phone’s health data comes here. Mail and calendars are not sent, and passwords never are. What changed while the two were apart is told when they next meet; if both changed the same thing, the later change stays and the other one is kept under Changed on both. Remove ends a link at once, and the phone deletes what it has from this computer. PM for Android is still being tested and can’t be downloaded yet.",
     ),
   },
   "settings-power": {

@@ -16,6 +16,7 @@ mod cards;
 pub(crate) mod differ;
 mod health;
 pub(crate) mod keep;
+mod leave;
 pub(crate) mod run;
 mod say;
 mod store;

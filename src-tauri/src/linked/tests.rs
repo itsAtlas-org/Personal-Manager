@@ -22,6 +22,8 @@ struct Side {
     /// It is the phone that reads Health Connect.
     reads_health: bool,
     talk: Option<Talk>,
+    /// Which of several links it talks over.
+    over: Option<&'static str>,
 }
 
 impl Side {
@@ -42,6 +44,7 @@ impl Side {
             name,
             reads_health: false,
             talk: None,
+            over: None,
         };
         side.pair("one");
         side
@@ -58,7 +61,10 @@ impl Side {
     }
 
     fn link(&self) -> String {
-        self.text("SELECT link FROM link_peers")
+        match self.over {
+            Some(link) => link.to_owned(),
+            None => self.text("SELECT link FROM link_peers"),
+        }
     }
 
     fn text(&self, sql: &str) -> String {
@@ -703,6 +709,7 @@ fn a_store_from_a_backup_catches_up() {
         name: "Laptop",
         reads_health: false,
         talk: None,
+        over: None,
     };
     back.pair("two");
     b.pair("two");
@@ -977,7 +984,7 @@ fn something(side: &Side, dice: &mut Dice, n: usize) {
             }
         }
         9 => {
-            if let Some(name) = project.filter(|_| any % 3 == 0) {
+            if let Some(name) = project.filter(|_| any.is_multiple_of(3)) {
                 crate::projects::delete_project_satellites(c, &name).unwrap();
             }
         }
@@ -1013,11 +1020,11 @@ fn something(side: &Side, dice: &mut Dice, n: usize) {
         }
         13 => cards(&|all| {
             let mut card = note(&word, &word);
-            if any % 3 == 0 {
+            if any.is_multiple_of(3) {
                 card = json!({ "id": word, "kind": "folder", "rect": { "x": 1, "y": 1, "w": 3, "h": 3 }, "children": [] });
             }
             match all.iter_mut().find(|w| w["kind"] == "folder") {
-                Some(folder) if any % 2 == 0 && card["kind"] == "note" => {
+                Some(folder) if any.is_multiple_of(2) && card["kind"] == "note" => {
                     folder["children"].as_array_mut().unwrap().push(card)
                 }
                 _ => all.push(card),
@@ -1058,7 +1065,7 @@ fn something(side: &Side, dice: &mut Dice, n: usize) {
             }
             let card = all.remove(any % all.len());
             // Deleted, or filed in a folder.
-            if any % 2 == 0 && card["kind"] == "note" {
+            if any.is_multiple_of(2) && card["kind"] == "note" {
                 if let Some(folder) = all.iter_mut().find(|w| w["kind"] == "folder") {
                     folder["children"].as_array_mut().unwrap().push(card);
                 }
@@ -1105,4 +1112,93 @@ fn whatever_happens_both_end_up_the_same() {
             assert_eq!(broken, 0, "seed {seed}");
         }
     }
+}
+
+fn no_link(side: &Side) -> bool {
+    side.count(
+        "SELECT (SELECT count(*) FROM link_peers) + (SELECT count(*) FROM link_me) \
+              + (SELECT count(*) FROM link_kinds) + (SELECT count(*) FROM link_asks)",
+    ) == 0
+}
+
+#[test]
+fn a_removed_phone_gives_back_what_it_has_from_the_laptop() {
+    let (mut a, mut b) = two();
+    a.task("Water the ferns", Some("Garden"));
+    b.task("Ring the bakery", None);
+    a.save(json!([note("n", "milk")]));
+    sync(&mut a, &mut b);
+    // Written on the phone since, and nobody else has it.
+    b.task("Only here", None);
+    b.run("UPDATE tasks SET title = 'Ring the baker' WHERE title = 'Ring the bakery'");
+
+    let changed = leave::give_back(&b.conn, "one", &mut no_names).unwrap();
+    assert!(changed.tasks && changed.projects && changed.board);
+    assert_eq!(b.titles(), ["Only here", "Ring the baker"]);
+    assert_eq!(b.board()["widgets"], json!([]));
+    assert!(!entities_has(&b, "Garden"));
+    assert!(no_link(&b));
+    assert_eq!(a.titles(), ["Ring the bakery", "Water the ferns"]);
+
+    // Linked anew, the laptop loses nothing by it, and the phone has everything again.
+    a.pair("two");
+    b.pair("two");
+    sync(&mut a, &mut b);
+    assert_eq!(
+        a.titles(),
+        ["Only here", "Ring the baker", "Water the ferns"]
+    );
+    assert_eq!(a.board()["widgets"][0]["text"], "milk");
+}
+
+#[test]
+fn a_phone_with_another_laptop_keeps_everything() {
+    let (mut a, mut b) = two();
+    a.task("Water the ferns", None);
+    sync(&mut a, &mut b);
+    b.run("INSERT INTO link_peers(link, peer, name, paired_at) VALUES ('two', '{}', '', '')");
+    let changed = leave::give_back(&b.conn, "one", &mut no_names).unwrap();
+    assert!(!changed.tasks);
+    assert_eq!(b.titles(), ["Water the ferns"]);
+    assert_eq!(b.link(), "two");
+}
+
+#[test]
+fn a_new_device_is_named_to_those_that_were_there() {
+    let (mut a, mut b) = two();
+    let mut c = Side::new("Tablet");
+    let peer = json!({
+        "peer": {
+            "link": vec![0u8; 16], "key": vec![0u8; 32], "host": true,
+            "relay": null, "check_number": "104 812",
+        },
+        "agreed": true,
+    });
+    sync(&mut a, &mut b);
+    a.conn
+        .execute("UPDATE link_peers SET peer = ?1", [peer.to_string()])
+        .unwrap();
+    assert_eq!(
+        keep::rows(&a.conn).unwrap().len(),
+        1,
+        "a peer as it is kept"
+    );
+    a.run("UPDATE link_peers SET link = 'kept'");
+    a.conn
+        .execute(
+            "INSERT INTO link_peers(link, peer, name, paired_at) VALUES ('new', '{}', '', '')",
+            [],
+        )
+        .unwrap();
+    c.pair("new");
+    a.over = Some("new");
+    sync(&mut a, &mut c);
+    assert_eq!(keep::news(&a.conn, "kept").unwrap(), ["Tablet"]);
+    b.pair("kept");
+    a.over = Some("kept");
+    sync(&mut a, &mut b);
+    assert!(keep::news(&a.conn, "kept").unwrap().is_empty());
+    let told = keep::joined_there(&b.conn).unwrap();
+    assert_eq!((&*told[0].name, &*told[0].with), ("Tablet", "Laptop"));
+    assert!(keep::joined_there(&c.conn).unwrap().is_empty());
 }

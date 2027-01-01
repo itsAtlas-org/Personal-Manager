@@ -1,8 +1,8 @@
 # pm-link
 
 One encrypted connection between two devices. It is what PM's links will stand on: phone and laptop, and
-later two people who share documents. It knows nothing of documents or of PM. Nothing in PM uses it yet;
-[the trial](../tests/link-trial/README.md) is its first user.
+later two people who share documents. It knows nothing of documents or of PM. `src-tauri/src/linked/run.rs` is
+what uses it.
 
 ```rust
 let (link, invite, mut events) = Link::invite(config, relay).await?;   // show `invite` to the other person
@@ -43,8 +43,7 @@ is lost. Whoever syncs has to wait for the other side's answer.
 ## Tests
 
 `cargo test --features trial` runs two links and a relay on this computer. The feature adds messages that may
-pass the relay before a link opens; PM must never switch it on. The simulated homes, the cut path and the
-relay's own count are in [the trial](../tests/link-trial/net).
+pass the relay before a link opens; PM must never switch it on.
 
 It builds for Android as it is. Android doesn't tell iroh of a change of network, so the app has to call
 `network_changed`, and the link belongs in the process that has PM's window: iroh reads the name servers through
@@ -52,6 +51,7 @@ it.
 
 Whether a direct path is found depends on both networks, and on the door that a router happens to give out. So
 two devices that met and found none try again after 15 seconds with a new socket each, then after 30, 60 and
-120. `.github/workflows/link-trial-internet.yml` tries it between pairs of GitHub's computers.
+120.
 
-Not proven yet: an outside review of the protocol, IPv6, and a run on a phone.
+Tried besides: simulated homes with a path that is cut, pairs of computers on the internet, and a simulated
+phone. Not yet: an outside review of the protocol, IPv6, and a mobile network.

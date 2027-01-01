@@ -37,6 +37,8 @@ pub struct LinkedDevices {
     takes_health: bool,
     /// What a device was called that ended the link itself.
     ended: Option<String>,
+    /// Devices that another one of the person's was linked with.
+    joined: Vec<keep::Joined>,
     links: Vec<run::View>,
 }
 
@@ -49,6 +51,7 @@ pub fn linked_devices(state: State<'_, AppState>) -> Result<LinkedDevices> {
         relay: db::get_bool(&conn, keep::RELAY, false)?,
         takes_health: db::get_bool(&conn, TAKES_HEALTH, true)?,
         ended: db::get_setting(&conn, keep::ENDED)?,
+        joined: keep::joined_there(&conn)?,
         links,
     })
 }
@@ -88,7 +91,7 @@ pub fn linked_agree(
     Ok(())
 }
 
-/// End a link. What came over it stays on both devices.
+/// End a link. What came over it stays here; a phone gives back what it has.
 #[tauri::command(async)]
 pub fn linked_remove(window: tauri::Window, app: AppHandle, link: String) -> Result<()> {
     allowed(&window, &app)?;
@@ -126,10 +129,14 @@ pub fn linked_settings(
     Ok(())
 }
 
-/// The person read that a device ended the link.
+/// The person read that a device ended the link, or that another one joined.
 #[tauri::command]
 pub fn linked_ended_read(state: State<'_, AppState>, app: AppHandle) -> Result<()> {
-    db::delete_setting(&*state.conn()?, keep::ENDED)?;
+    {
+        let conn = state.conn()?;
+        db::delete_setting(&conn, keep::ENDED)?;
+        db::delete_setting(&conn, keep::JOINED)?;
+    }
     let _ = app.emit(run::CHANGED, ());
     Ok(())
 }

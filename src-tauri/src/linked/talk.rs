@@ -9,14 +9,14 @@
 //! off at any point costs nothing but the round that was on its way: the first word on the next connection
 //! says what arrived ([`Hello::had`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::cards;
 use super::say::{Again, Hello, Part, Say, Thing, Took, Upto, PART, VERSION};
 use super::take::{self, Changed};
-use super::{health, store, tell};
+use super::{health, keep, store, tell};
 use crate::error::{Error, Result};
 use crate::marks::{self, CARD};
 
@@ -43,6 +43,8 @@ pub(crate) struct Talk {
     /// Whether this is the phone that reads Health Connect. Another device takes it from there.
     reads_health: bool,
     health: health::Said,
+    /// New devices that were named on this connection.
+    named: BTreeSet<String>,
 }
 
 struct Other {
@@ -51,11 +53,19 @@ struct Other {
     takes: BTreeMap<String, Vec<String>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LastWord {
+    Bye { give_back: bool },
+    GaveBack,
+}
+
 /// What came of a message.
 #[derive(Debug, Default)]
 pub(crate) struct Heard {
     pub answers: Vec<Vec<u8>>,
     pub changed: Changed,
+    /// It named a device that was linked with it since.
+    pub joined: bool,
 }
 
 impl Talk {
@@ -121,17 +131,27 @@ impl Talk {
             asked: BTreeMap::new(),
             reads_health,
             health: health::Said::default(),
+            named: BTreeSet::new(),
         };
         Ok((talk, bytes(&hello)?))
     }
 
     /// The last word, when the person ends the link on this device.
-    pub fn goodbye() -> Vec<u8> {
-        bytes(&Say::Bye).unwrap_or_default()
+    pub fn goodbye(give_back: bool) -> Vec<u8> {
+        bytes(&Say::Bye { give_back }).unwrap_or_default()
     }
 
-    pub fn is_goodbye(message: &[u8]) -> bool {
-        matches!(serde_json::from_slice(message), Ok(Say::Bye))
+    pub fn gave_back() -> Vec<u8> {
+        bytes(&Say::GaveBack).unwrap_or_default()
+    }
+
+    /// Whether it is the last word of the other device, or its answer to one.
+    pub fn last_word(message: &[u8]) -> Option<LastWord> {
+        match serde_json::from_slice(message) {
+            Ok(Say::Bye { give_back }) => Some(LastWord::Bye { give_back }),
+            Ok(Say::GaveBack) => Some(LastWord::GaveBack),
+            _ => None,
+        }
     }
 
     /// Whether everything that was sent is known to have arrived.
@@ -182,7 +202,19 @@ impl Talk {
             Say::Month(month) => {
                 heard.changed.health = self.takes_health(&tx)? && health::take(&tx, month, now())?;
             }
-            Say::Bye | Say::Unknown => {}
+            Say::Joined { name } => {
+                if let Some(other) = &self.other {
+                    let joined = keep::Joined {
+                        name: name.chars().take(NAME).collect(),
+                        with: other.name.clone(),
+                    };
+                    keep::say_joined(&tx, joined)?;
+                    heard.joined = true;
+                    answers.push(Say::Heard { name });
+                }
+            }
+            Say::Heard { name } => keep::news_heard(&tx, &self.link, &name)?,
+            Say::Bye { .. } | Say::GaveBack | Say::Unknown => {}
         }
         for answer in &answers {
             heard.answers.push(bytes(answer)?);
@@ -201,6 +233,13 @@ impl Talk {
         if self.reads_health && self.other.as_ref().is_some_and(wants) {
             all.extend(health::have(conn, &mut self.health)?.map(Say::Have));
         }
+        if self.other.is_some() {
+            for name in keep::news(conn, &self.link)? {
+                if self.named.insert(name.clone()) {
+                    all.push(Say::Joined { name });
+                }
+            }
+        }
         all.iter().map(bytes).collect()
     }
 
@@ -218,6 +257,14 @@ impl Talk {
             return Err(Error::Other("this is the same store".into()));
         }
         let name: String = hello.name.trim().chars().take(NAME).collect();
+        let new: bool = conn.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM link_peers WHERE link = ?1 AND device IS NOT NULL)",
+            [&self.link],
+            |r| r.get(0),
+        )?;
+        if new {
+            keep::joined(conn, &self.link, &hello.device, &name)?;
+        }
         conn.execute(
             "UPDATE link_peers SET device = ?2, name = ?3, \
                  met_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE link = ?1",

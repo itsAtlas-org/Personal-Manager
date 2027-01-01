@@ -2221,6 +2221,8 @@ export interface LinkedDevices {
   takes_health: boolean;
   /** What a device was called that ended the link itself. */
   ended: string | null;
+  /** Devices that another one of the person's was linked with. */
+  joined: { name: string; with: string }[];
   links: LinkedDevice[];
 }
 

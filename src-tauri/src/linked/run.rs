@@ -20,7 +20,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, Notify};
 
 use super::keep::{self, Kept};
-use super::talk::Talk;
+use super::leave;
+use super::talk::{LastWord, Talk};
 use crate::error::{Error, Result};
 use crate::AppState;
 
@@ -122,6 +123,8 @@ enum Do {
     End {
         goodbye: bool,
     },
+    /// The person removed the device. End it once the other one knows.
+    Leave,
 }
 
 struct Running {
@@ -201,6 +204,11 @@ impl Links {
 pub(crate) fn views(state: &AppState) -> Result<Vec<View>> {
     let rows = keep::rows(&*state.conn()?)?;
     let inner = state.links.inner();
+    // A device that was removed and doesn't know it yet is nobody's business any more.
+    let gone = |link: &String| {
+        let row = rows.iter().find(|r| r.link == *link);
+        row.is_some_and(|r| r.kept.left_at.is_some())
+    };
     let now = |link: &str| {
         let running = inner.links.get(link)?;
         Some(
@@ -213,6 +221,7 @@ pub(crate) fn views(state: &AppState) -> Result<Vec<View>> {
     };
     let mut all: Vec<View> = rows
         .iter()
+        .filter(|row| !gone(&row.link))
         .map(|row| {
             let mut view = View::of(row);
             if let Some(now) = now(&row.link) {
@@ -297,9 +306,21 @@ pub(crate) fn drop_waiting(app: &AppHandle) {
     let _ = app.emit(CHANGED, ());
 }
 
-/// End a link for good. What came over it stays.
+/// End a link for good. What came over it stays here. A phone that is removed on the computer gives back what
+/// it has from it ([`leave`]), at once or when it is next online; a computer that is removed on the phone
+/// keeps what it has.
 pub(crate) fn remove(app: &AppHandle, link: &str) -> Result<()> {
     let state = app.state::<AppState>();
+    let agreed = with(app, None, keep::rows)?
+        .1
+        .iter()
+        .any(|r| r.link == link && r.kept.agreed);
+    if agreed && cfg!(not(mobile)) {
+        with(app, None, |conn| keep::leave(conn, link))?;
+        state.links.tell(link, Do::Leave);
+        let _ = app.emit(CHANGED, ());
+        return Ok(());
+    }
     state.links.tell(link, Do::End { goodbye: true });
     let forgotten = state.conn().and_then(|conn| keep::forget(&conn, link));
     state.links.inner().links.remove(link);
@@ -340,9 +361,23 @@ fn look(app: &AppHandle) {
         if its != epoch || !(waits || rows.iter().any(|r| r.link == link)) {
             state.links.tell(&link, Do::End { goodbye: false });
             state.links.inner().links.remove(&link);
+            if its == epoch && !waits {
+                // Its row went with a newer link to the same device.
+                let _ = crate::secrets::delete_link_key(&link);
+            }
         }
     }
     for row in rows {
+        if row.kept.left_at.is_some() {
+            let late = with(app, Some(epoch), |conn| {
+                keep::waited_enough(conn, &row.kept)
+            });
+            if matches!(late, Ok((_, true))) {
+                state.links.tell(&row.link, Do::End { goodbye: false });
+                finish(app, epoch, &row.link);
+                continue;
+            }
+        }
         if state.links.inner().links.contains_key(&row.link) {
             continue;
         }
@@ -360,6 +395,18 @@ fn look(app: &AppHandle) {
             }
         }
     }
+}
+
+/// Take away the last of a link.
+fn finish(app: &AppHandle, epoch: u64, link: &str) {
+    let done = with(app, Some(epoch), |conn| keep::forget(conn, link))
+        .and_then(|_| crate::secrets::delete_link_key(link));
+    if let Err(e) = done {
+        eprintln!("[link] {e}");
+    }
+    let state = app.state::<AppState>();
+    state.links.inner().links.remove(link);
+    let _ = app.emit(CHANGED, ());
 }
 
 type Begun = (Link, mpsc::Receiver<Event>);
@@ -446,6 +493,8 @@ enum End {
     Told { goodbye: bool },
     /// The other device ended the link.
     Theirs,
+    /// The other device knows that it was removed here.
+    Left,
     /// The connection can't go on. It is made again.
     Broke,
 }
@@ -471,7 +520,7 @@ impl Task {
             }
             let end = self.serve(&link, events, &mut dos).await;
             if let End::Told { goodbye: true } = end {
-                let _ = link.send(WAY, Talk::goodbye().into()).await;
+                let _ = link.send(WAY, Talk::goodbye(false).into()).await;
                 // A close at once would overtake it.
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
@@ -479,6 +528,7 @@ impl Task {
             match end {
                 End::Told { .. } => return,
                 End::Theirs => return self.ended_there(),
+                End::Left => return finish(&self.app, self.epoch, &self.link),
                 End::Broke => {}
             }
             // A code is good for one connection. Its page says what happened.
@@ -508,6 +558,7 @@ impl Task {
                         }
                     }
                     Some(Do::Agreed) => self.agreed(),
+                    Some(Do::Leave) => self.leave(),
                     Some(Do::Relay(_)) => {}
                 }
             }
@@ -543,10 +594,18 @@ impl Task {
                     Some(Event::Status(status)) => self.status(link, status).await,
                     Some(Event::Paired(peer)) => self.paired(peer),
                     Some(Event::Message(_, bytes)) => {
-                        if Talk::is_goodbye(&bytes) {
-                            return End::Theirs;
+                        match Talk::last_word(&bytes) {
+                            Some(LastWord::GaveBack) if self.is_leaving() => return End::Left,
+                            Some(LastWord::GaveBack) => Ok(()),
+                            Some(LastWord::Bye { .. }) if self.is_leaving() => return End::Left,
+                            Some(LastWord::Bye { give_back }) => {
+                                match self.bye(link, give_back).await {
+                                    Ok(()) => return End::Theirs,
+                                    e => e,
+                                }
+                            }
+                            None => self.heard(link, bytes.to_vec()).await,
                         }
-                        self.heard(link, bytes.to_vec()).await
                     }
                 },
                 _ = next.tick() => self.tell(link).await,
@@ -568,6 +627,10 @@ impl Task {
                     Some(Do::Agreed) => {
                         self.agreed();
                         self.begin_talk(link).await
+                    }
+                    Some(Do::Leave) => {
+                        self.leave();
+                        self.say_goodbye(link).await
                     }
                 },
             };
@@ -601,15 +664,70 @@ impl Task {
             }
         });
         match opened {
+            true if self.is_leaving() => self.say_goodbye(link).await,
             true => self.begin_talk(link).await,
             false => Ok(()),
         }
+    }
+
+    fn is_leaving(&self) -> bool {
+        self.kept.as_ref().is_some_and(|k| k.left_at.is_some())
+    }
+
+    /// The person removed the other device. It is in the store already.
+    fn leave(&mut self) {
+        (self.talk, self.early) = (None, None);
+        if let Some(kept) = &mut self.kept {
+            kept.left_at = Some(String::new());
+        }
+    }
+
+    /// Say that it was removed. It answers once it gave back what it had.
+    async fn say_goodbye(&self, link: &Link) -> Result<()> {
+        match self.status.map(|s| s.phase) == Some(Phase::Open) {
+            true => send(link, vec![Talk::goodbye(true)]).await,
+            false => Ok(()),
+        }
+    }
+
+    /// The other device ended the link. A phone gives back what it has from there, before it says so.
+    async fn bye(&mut self, link: &Link, give_back: bool) -> Result<()> {
+        if !give_back || cfg!(not(mobile)) {
+            return Ok(());
+        }
+        self.talk = None;
+        let (app, epoch, id) = (self.app.clone(), self.epoch, self.link.clone());
+        let changed = aside(move || {
+            let state = app.state::<AppState>();
+            let mut written = false;
+            let done = with(&app, Some(epoch), |conn| {
+                let name = name_of(conn, &id)?;
+                let changed = leave::give_back(conn, &id, &mut |tx| {
+                    written = true;
+                    write_names(&state, tx)
+                })?;
+                crate::db::set_setting(conn, keep::ENDED, &name)?;
+                Ok(changed)
+            });
+            if done.is_err() && written {
+                state.sync_entity_rules();
+            }
+            Ok(done?.1)
+        })
+        .await?;
+        super::announce(&self.app, changed);
+        send(link, vec![Talk::gave_back()]).await?;
+        // A close at once would overtake it.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        Ok(())
     }
 
     fn paired(&mut self, peer: Peer) -> Result<()> {
         let kept = Kept {
             peer,
             agreed: false,
+            left_at: None,
+            news: Vec::new(),
         };
         keep::save_key(&self.link, &self.key)?;
         let id = self.link.clone();
@@ -642,7 +760,7 @@ impl Task {
 
     async fn begin_talk(&mut self, link: &Link) -> Result<()> {
         let open = self.status.map(|s| s.phase) == Some(Phase::Open);
-        if !open || self.talk.is_some() || !self.kept.as_ref().is_some_and(|k| k.agreed) {
+        if !open || self.talk.is_some() || !self.kept.as_ref().is_some_and(Kept::is_on) {
             return Ok(());
         }
         let (app, epoch, id) = (self.app.clone(), self.epoch, self.link.clone());
@@ -687,6 +805,9 @@ impl Task {
         self.talk = Some(talk);
         send(link, heard.answers).await?;
         super::announce(&self.app, heard.changed);
+        if heard.joined {
+            let _ = self.app.emit(CHANGED, ());
+        }
         self.settled();
         Ok(())
     }
@@ -723,12 +844,10 @@ impl Task {
     fn ended_there(self) {
         let id = self.link.clone();
         let done = with(&self.app, Some(self.epoch), |conn| {
-            let name = keep::rows(conn)?
-                .into_iter()
-                .find(|r| r.link == id)
-                .map(|r| r.name)
-                .unwrap_or_default();
-            crate::db::set_setting(conn, keep::ENDED, &name)?;
+            // A phone that gave everything back has said so and forgotten the link.
+            if keep::rows(conn)?.iter().any(|r| r.link == id) {
+                crate::db::set_setting(conn, keep::ENDED, &name_of(conn, &id)?)?;
+            }
             keep::forget(conn, &id)
         });
         let done = done.and_then(|_| crate::secrets::delete_link_key(&self.link));
@@ -739,6 +858,11 @@ impl Task {
         state.links.inner().links.remove(&self.link);
         let _ = self.app.emit(CHANGED, ());
     }
+}
+
+fn name_of(conn: &rusqlite::Connection, link: &str) -> Result<String> {
+    let row = keep::rows(conn)?.into_iter().find(|r| r.link == link);
+    Ok(row.map(|r| r.name).unwrap_or_default())
 }
 
 async fn send(link: &Link, all: Vec<Vec<u8>>) -> Result<()> {
