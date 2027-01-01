@@ -18,11 +18,11 @@ use crate::mail::store::{MailRow, Role, Scope, Wanted};
 use crate::microsoft::GraphReply;
 
 const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-const SOURCE: &str = "outlookmail:mia@example.org";
+pub(in crate::mail) const SOURCE: &str = "outlookmail:mia@example.org";
 const GRAPH: &str = "https://graph.microsoft.com/v1.0/me/";
 
-struct TestStore {
-    conn: Connection,
+pub(in crate::mail) struct TestStore {
+    pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
     copied: RefCell<Vec<Progress>>,
     _dir: tempfile::TempDir,
@@ -40,10 +40,10 @@ impl Store for TestStore {
     }
 }
 
-fn a_store() -> TestStore {
+pub(in crate::mail) fn a_store() -> TestStore {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
-    store::link_outlook(&conn, "Mia@example.org", false).unwrap();
+    store::link_outlook(&conn, "Mia@example.org", false, false).unwrap();
     TestStore {
         conn,
         told: Cell::new(0),
@@ -57,11 +57,11 @@ fn now() -> DateTime<Utc> {
 }
 
 #[derive(Clone)]
-struct Letter {
-    folder: String,
+pub(in crate::mail) struct Letter {
+    pub(in crate::mail) folder: String,
     day: String,
     subject: String,
-    read: bool,
+    pub(in crate::mail) read: bool,
     flagged: bool,
     draft: bool,
     file: bool,
@@ -77,17 +77,17 @@ type Refuse = (String, usize, u16, Option<u64>);
 
 /// A mailbox at Microsoft. Every change is written to the list of the folder it happened in.
 #[derive(Default)]
-struct Outlook {
+pub(in crate::mail) struct Outlook {
     /// Id, name, the folder it is in.
-    folders: RefCell<Vec<(String, String, Option<String>)>>,
-    letters: RefCell<BTreeMap<String, Letter>>,
+    pub(in crate::mail) folders: RefCell<Vec<(String, String, Option<String>)>>,
+    pub(in crate::mail) letters: RefCell<BTreeMap<String, Letter>>,
     /// What happened, in order: the folder, and the change as Graph writes it.
     happened: RefCell<Vec<(String, Value)>>,
     /// Places before this one are forgotten.
     forgotten: Cell<usize>,
-    asked: RefCell<Vec<String>>,
+    pub(in crate::mail) asked: RefCell<Vec<String>>,
     /// Answer the question that holds these words this many times with this status and wait.
-    refuse: RefCell<Option<Refuse>>,
+    pub(in crate::mail) refuse: RefCell<Option<Refuse>>,
 }
 
 impl Outlook {
@@ -107,13 +107,13 @@ impl Outlook {
         mailbox
     }
 
-    fn folder(&self, id: &str, name: &str, inside: Option<&str>) {
+    pub(in crate::mail) fn folder(&self, id: &str, name: &str, inside: Option<&str>) {
         self.folders
             .borrow_mut()
             .push((id.into(), name.into(), inside.map(str::to_string)));
     }
 
-    fn letter(&self, id: &str, folder: &str, day: &str, subject: &str) {
+    pub(in crate::mail) fn letter(&self, id: &str, folder: &str, day: &str, subject: &str) {
         let letter = Letter {
             folder: folder.into(),
             day: day.into(),
@@ -137,13 +137,13 @@ impl Outlook {
     }
 
     /// Read or unread, at Microsoft: the change names only that.
-    fn mark_read(&self, id: &str, read: bool) {
+    pub(in crate::mail) fn mark_read(&self, id: &str, read: bool) {
         self.change(id, |l| l.read = read);
         let folder = self.letters.borrow()[id].folder.clone();
         self.write(&folder, json!({"id": id, "isRead": read}));
     }
 
-    fn move_to(&self, id: &str, folder: &str) {
+    pub(in crate::mail) fn move_to(&self, id: &str, folder: &str) {
         let from = self.letters.borrow()[id].folder.clone();
         self.change(id, |l| l.folder = folder.into());
         self.write(&from, json!({"id": id, "@removed": {"reason": "deleted"}}));
@@ -151,7 +151,7 @@ impl Outlook {
         self.write(folder, all);
     }
 
-    fn delete(&self, id: &str) {
+    pub(in crate::mail) fn delete(&self, id: &str) {
         let l = self.letters.borrow_mut().remove(id).unwrap();
         self.write(
             &l.folder,
@@ -159,7 +159,7 @@ impl Outlook {
         );
     }
 
-    fn headers(&self, id: &str) -> Value {
+    pub(in crate::mail) fn headers(&self, id: &str) -> Value {
         let l = self.letters.borrow()[id].clone();
         json!({
             "@odata.etag": "W/\"x\"", "id": id, "subject": l.subject,
@@ -376,12 +376,12 @@ impl Ask for &Outlook {
     }
 }
 
-async fn read(store: &TestStore, outlook: &Outlook) -> Step<Report> {
+pub(in crate::mail) async fn read(store: &TestStore, outlook: &Outlook) -> Step<Report> {
     outlook.asked.borrow_mut().clear();
     pass(store, &Client::new(outlook), SOURCE, now()).await
 }
 
-fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
+pub(in crate::mail) fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
     let wanted = Wanted {
         scope,
         words: String::new(),
@@ -392,17 +392,17 @@ fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
     store::list(&store.conn, &wanted).unwrap().rows
 }
 
-fn subjects(store: &TestStore, scope: Scope) -> Vec<String> {
+pub(in crate::mail) fn subjects(store: &TestStore, scope: Scope) -> Vec<String> {
     rows(store, scope).into_iter().map(|r| r.subject).collect()
 }
 
-fn folder(store: &TestStore, name: &str) -> Scope {
+pub(in crate::mail) fn folder(store: &TestStore, name: &str) -> Scope {
     let folders = store::folder_rows(&store.conn).unwrap();
     let id = folders[SOURCE].iter().find(|f| f.name == name).unwrap().id;
     Scope::Folder { id }
 }
 
-fn a_mailbox() -> Outlook {
+pub(in crate::mail) fn a_mailbox() -> Outlook {
     let o = Outlook::new();
     o.folder("trips", "Trips", None);
     o.folder("porto", "Porto", Some("trips"));

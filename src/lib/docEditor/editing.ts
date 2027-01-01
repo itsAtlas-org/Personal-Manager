@@ -15,6 +15,7 @@ import {
 import {
   type Command,
   EditorState,
+  NodeSelection,
   Plugin,
   PluginKey,
   Selection,
@@ -35,7 +36,7 @@ import { history, redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { InputRule, inputRules, undoInputRule } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
 import { wrapInList } from "prosemirror-schema-list";
-import { isInTable, selectedRect, tableEditing } from "prosemirror-tables";
+import { CellSelection, isInTable, selectedRect, tableEditing } from "prosemirror-tables";
 import type { Node as PMNode } from "prosemirror-model";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
@@ -56,6 +57,7 @@ import {
   toggleTick,
 } from "./lists";
 import { linkedWords } from "./parse";
+import { isPicture } from "./picture";
 import { canTakeSide, onlySayable } from "./sayable";
 import { type CellParagraph, docSchema as S, isCode } from "./schema";
 import { alignsOf, rawOf } from "./shape";
@@ -508,7 +510,7 @@ const linkPanel: Plugin<LinkTarget | null> = new Plugin<LinkTarget | null>({
 export const linkTarget = (state: EditorState): LinkTarget | null =>
   linkPanel.getState(state) ?? null;
 
-/** A piece of Markdown shown as text. */
+/** A piece of Markdown shown as text, or a picture. */
 interface RawPiece {
   from: number;
   to: number;
@@ -528,8 +530,10 @@ function rawIn(doc: PMNode, from: number, to: number): RawPiece[] {
     while (raw && rawOf(all[next])?.eq(raw)) next++;
     const kids = all.slice(i, next);
     const end = kids.reduce((at, k) => at + k.nodeSize, pos);
-    if (raw && pos < to && end > from) {
-      out.push({ from: pos, to: end, kids, text: kids.map((k) => k.text ?? "\n").join("") });
+    const picture = isPicture(all[i]);
+    if ((raw || picture) && pos < to && end > from) {
+      const text = picture ? all[i].textContent : kids.map((k) => k.text ?? "\n").join("");
+      out.push({ from: pos, to: end, kids, text });
     }
     pos = end;
     i = next;
@@ -539,7 +543,7 @@ function rawIn(doc: PMNode, from: number, to: number): RawPiece[] {
 
 /** A link by reference (`[words][name]`). One to an image is an image, which can be in a link. */
 const isReference = ({ kids, text }: RawPiece): boolean =>
-  rawOf(kids[0])!.attrs.kind === "ref" && !text.startsWith("!");
+  rawOf(kids[0])?.attrs.kind === "ref" && !text.startsWith("!");
 
 /** The references among them, each with the words it is on. */
 function referencesIn(doc: PMNode, from: number, to: number) {
@@ -633,7 +637,7 @@ export function setLink(words: string, href: string): Command {
       const kept = marks.filter((m) => !["link", "src", "raw"].includes(m.type.name));
       const nodes: PMNode[] = [];
       let left = text;
-      // An image or a footnote mark that is still among the words is still one.
+      // A picture or a footnote mark that is still among the words is still one.
       for (const piece of from < to ? rawIn(state.doc, from, to) : []) {
         const at = left.indexOf(piece.text);
         if (at < 0 || isReference(piece)) continue;
@@ -977,6 +981,73 @@ const sides: Plugin<DecorationSet> = new Plugin({
   props: { decorations: (state) => sides.getState(state) },
 });
 
+// --- pictures --------------------------------------------------------------------------------------------
+
+/** Put pictures of the vault's where the cursor is, or under the code it is in. */
+export function insertPictures(names: readonly string[]): Command {
+  return (state, dispatch) => {
+    if (!names.length) return false;
+    if (!dispatch) return true;
+    const nodes = names.map((name) => S.nodes.picture.create({ name }));
+    const { tr, selection } = state;
+    const { $from, $to } = selection;
+    const text = (at: ResolvedPos) => at.parent.isTextblock && !isCode(at.parent);
+    let at: number;
+    if (
+      text($from) &&
+      text($to) &&
+      ($from.sameParent($to) || !isInTable(state)) &&
+      !(selection instanceof CellSelection)
+    ) {
+      if (!selection.empty) tr.deleteSelection();
+      at = tr.selection.from;
+      tr.insert(at, nodes);
+    } else {
+      // Under the code, the line across or the cells that are chosen, not in their place.
+      const under = isInTable(state)
+        ? afterTable($to)
+        : $to.parent.isTextblock
+          ? $to.after()
+          : selection.to;
+      tr.insert(under, S.nodes.paragraph.create(null, nodes));
+      at = under + 1;
+    }
+    tr.setSelection(TextSelection.create(tr.doc, at + nodes.length));
+    dispatch(tr.scrollIntoView());
+    return true;
+  };
+}
+
+function afterTable($pos: ResolvedPos): number {
+  for (let d = $pos.depth; d > 0; d--)
+    if ($pos.node(d).type === S.nodes.table) return $pos.after(d);
+  return $pos.pos;
+}
+
+/** The picture that is selected, and where. */
+export function pictureSelected(state: EditorState): { pos: number; node: PMNode } | null {
+  const { selection } = state;
+  return selection instanceof NodeSelection && isPicture(selection.node)
+    ? { pos: selection.from, node: selection.node }
+    : null;
+}
+
+/** Change what the selected picture is drawn like or said to show. `more` of the same change goes back with
+ *  the last one in a single Undo: a description that is being typed. */
+export function changePicture(to: { alt?: string; width?: number | null }, more = false): Command {
+  return (state, dispatch) => {
+    const at = pictureSelected(state);
+    if (!at) return false;
+    if (!dispatch) return true;
+    const { tr } = state;
+    for (const [name, value] of Object.entries(to)) tr.setNodeAttribute(at.pos, name, value);
+    tr.setSelection(NodeSelection.create(tr.doc, at.pos));
+    if (more) tr.setMeta("addToHistory", false);
+    dispatch(tr);
+    return true;
+  };
+}
+
 /** The page of a file that isn't saved as Markdown, and so can hold what that can't say. What the file's
  *  own kind has no way to say is `without`. */
 export interface PageKind {
@@ -992,6 +1063,13 @@ const cantSay = (state: EditorState, key: FormatKey): boolean =>
 const anything = (without: readonly FormatKey[]) =>
   new Plugin({ key: pageKind, state: { init: () => ({ without }), apply: (_tr, was) => was } });
 
+/** With the words that say what a picture shows in the place of each: those are PM's own, and the file is
+ *  another app's. */
+function withoutPictures(n: PMNode): PMNode {
+  if (isPicture(n)) return S.text(n.textContent, n.marks);
+  return n.isLeaf ? n : n.copy(Fragment.from(n.children.map(withoutPictures)));
+}
+
 /** What is pasted, as the page's own kind of file can hold it. A quote there is only its words, code is
  *  lines of it, a line across the page is left out, and each cell has its own side, not the column. */
 export function fitting(state: EditorState, slice: Slice): Slice {
@@ -1006,8 +1084,8 @@ export function fitting(state: EditorState, slice: Slice): Slice {
           .split("\n")
           .map((line) => S.nodes.paragraph.create(null, line ? S.text(line, code) : null));
       }
-      if (n.type === S.nodes.table) return [sidesInCells(n)];
-      if (n.isTextblock || n.isLeaf) return [n];
+      if (n.type === S.nodes.table) return [withoutPictures(sidesInCells(n))];
+      if (n.isTextblock || n.isLeaf || n.isText) return [withoutPictures(n)];
       const inside = fit(n.content);
       return [n.copy(Fragment.from(inside.length ? inside : S.nodes.paragraph.create()))];
     });

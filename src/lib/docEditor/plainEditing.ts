@@ -14,6 +14,7 @@ import {
   type TextTag,
   type TextTagName,
 } from "../markdownTags";
+import { pictureMarkdown } from "../pictures";
 import type { FormatKey, FormatState } from "./editing";
 import type { ListKind } from "./lists";
 
@@ -849,6 +850,13 @@ export const removePlainLink = (at: PlainLink): PlainEdit => ({
   insert: at.text,
   select: [at.from, at.from + at.text.length],
 });
+
+/** Pictures of the vault's, in the place of what is chosen. */
+export function plainPictures(from: number, to: number, names: readonly string[]): PlainEdit {
+  const insert = names.map((name) => pictureMarkdown({ name, alt: "", width: null })).join("");
+  const end = from + insert.length;
+  return { from, to, insert, select: [end, end] };
+}
 
 // --- keys ----------------------------------------------------------------------------------------
 

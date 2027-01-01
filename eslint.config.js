@@ -93,10 +93,10 @@ const CONTACTS_WRITES = {
 
 // Nothing in the page parses HTML or writes an HTML string into it (C19, #884; INVARIANTS.md I-23).
 // CodeQL reads each of these as an XSS sink, and its highs block merges. Google's formatted
-// descriptions are read by src/lib/calendarEdit/descriptionTokens.ts and drawn as React elements or
+// descriptions are read by src/kit/lib/htmlTokens.ts and drawn as React elements or
 // DOM nodes made one by one. The selectors catch the computed forms (`el["innerHTML"]`) and an
 // assignment through an object (`Object.assign(el, { innerHTML })`) too.
-const HTML_SINK = "Never parse HTML or write it into the page: see descriptionTokens.ts (C19).";
+const HTML_SINK = "Never parse HTML or write it into the page: see htmlTokens.ts (C19).";
 const HTML_SINKS = [
   { selector: "NewExpression[callee.name='DOMParser']", message: HTML_SINK },
   { selector: "NewExpression[callee.property.name='DOMParser']", message: HTML_SINK },
@@ -349,6 +349,14 @@ const MODS_SYNTAX = [
     message: "A mod imports files by name: no import.meta.glob (it reads files in bulk).",
   },
 ];
+const NO_FILE_BY_URL = {
+  // `new Worker(new URL("../lib/ipc.ts", import.meta.url))` makes the bundler build a core file
+  // as a worker bundle: the closure rule above reads only import statements and cannot see it.
+  selector:
+    "NewExpression[callee.name='URL'] > MemberExpression[object.type='MetaProperty'][property.name='url']",
+  message:
+    "The kit reaches no file by `new URL(…, import.meta.url)` (a worker or asset URL would pull a file from outside the kit into a mod's bundle): import it, or take a blob URL (spawnWorker).",
+};
 const MODS_RULES = {
   "no-restricted-imports": ["error", { patterns: MODS_TAURI }],
   "no-restricted-syntax": ["error", ...MODS_SYNTAX],
@@ -476,21 +484,6 @@ export default tseslint.config(
       ],
     },
   },
-  // The description tokenizer names "iframe" as data (an element whose content it skips); it makes no
-  // element, and every other fence still holds there.
-  {
-    files: ["src/lib/calendarEdit/descriptionTokens.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        ...HTML_SINKS,
-        ...FRAME_SINKS,
-        ...NO_IFRAME_ELEMENT,
-        ...IPC_DYNAMIC,
-        ...REGION_FORMAT,
-      ],
-    },
-  },
   // The mod kit (src/kit/**, Mods spec D14): code that is bundled INTO a mod's page, so it runs in a
   // sealed frame where there is no Tauri API and no ipc.ts, and a mod's own bans (the HTML and frame
   // sinks, dynamic import, import.meta.glob: MODS_SYNTAX) hold for it too. A rule's options replace
@@ -515,17 +508,18 @@ export default tseslint.config(
           ],
         },
       ],
+      "no-restricted-syntax": ["error", ...MODS_SYNTAX, NO_FILE_BY_URL],
+    },
+  },
+  // The HTML tokenizer names "iframe" as data (an element whose content it skips); it makes no element,
+  // and every other fence of the kit still holds there.
+  {
+    files: ["src/kit/lib/htmlTokens.ts"],
+    rules: {
       "no-restricted-syntax": [
         "error",
-        ...MODS_SYNTAX,
-        {
-          // `new Worker(new URL("../lib/ipc.ts", import.meta.url))` makes the bundler build a core file
-          // as a worker bundle: the closure rule above reads only import statements and cannot see it.
-          selector:
-            "NewExpression[callee.name='URL'] > MemberExpression[object.type='MetaProperty'][property.name='url']",
-          message:
-            "The kit reaches no file by `new URL(…, import.meta.url)` (a worker or asset URL would pull a file from outside the kit into a mod's bundle): import it, or take a blob URL (spawnWorker).",
-        },
+        ...MODS_SYNTAX.filter((rule) => !NO_IFRAME_NAME.includes(rule)),
+        NO_FILE_BY_URL,
       ],
     },
   },

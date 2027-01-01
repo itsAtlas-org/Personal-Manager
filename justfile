@@ -15,6 +15,9 @@ manifest := "src-tauri/Cargo.toml"
 # The sealed-frame regression app (Mods spec §1.4): its own crate and lock, never built into PM. Only
 # formatting is gated here; .github/workflows/sealed-frame.yml builds and runs it on three OSes.
 sealed_frame := "tests/sealed-frame/src-tauri/Cargo.toml"
+# The connection to a linked device: its own crate and lock, without PM in it. Its tests run two devices and a
+# relay on this computer.
+link := "link/Cargo.toml"
 
 # Default: show the recipe list.
 default:
@@ -42,6 +45,7 @@ fmt:
     npx eslint . --fix || true
     cargo fmt --manifest-path {{manifest}}
     cargo fmt --manifest-path {{sealed_frame}}
+    cargo fmt --manifest-path {{link}}
     ruff check --fix sidecar
     ruff format sidecar
 
@@ -153,15 +157,18 @@ generate-local-catalog:
 cargo-fmt:
     cargo fmt --check --manifest-path {{manifest}}
     cargo fmt --check --manifest-path {{sealed_frame}}
+    cargo fmt --check --manifest-path {{link}}
 
 clippy: fetch-python
     cargo clippy --all-targets --all-features --manifest-path {{manifest}} -- -D warnings
+    cargo clippy --all-targets --all-features --target-dir src-tauri/target/link --manifest-path {{link}} -- -D warnings
 
 cargo-check: fetch-python
     cargo check --all-targets --tests --manifest-path {{manifest}}
 
 rust-test: fetch-python
     cargo test --manifest-path {{manifest}}
+    cargo test --features trial --target-dir src-tauri/target/link --manifest-path {{link}}
 
 # Local-only test coverage for spotting blind spots (needs `cargo install cargo-llvm-cov`).
 # Deliberately NOT in `check` and never gated on a percentage — visibility, not a bar (T1-11).
