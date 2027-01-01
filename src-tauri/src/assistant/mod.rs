@@ -27,6 +27,7 @@
 
 pub mod about_pm;
 pub mod access;
+pub mod against;
 pub mod bundle;
 pub mod changes;
 pub mod cite;
@@ -45,6 +46,7 @@ pub mod health_yes;
 pub mod letters;
 pub mod lookup;
 mod mail_found;
+pub mod memories;
 mod mod_data;
 pub mod orders;
 pub mod pick;

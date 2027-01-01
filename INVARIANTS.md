@@ -1859,8 +1859,8 @@ module that builds a model's context without calling a gateway can't slip past t
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
 is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
-`assistant/gather.rs` has the assistant's read, `assistant/for_chat.rs` a chat's and `assistant/letters.rs`
-a mail's, next.)
+`assistant/gather.rs` has the assistant's read, `assistant/for_chat.rs` a chat's, `assistant/letters.rs`
+a mail's and `assistant/memories.rs` a memory's, next.)
 
 **The assistant reads the address book in one place, and has no way to change it.** `for_assistant::who_matters`
 (#1441) gives those who matter now: the guests of the next days' events and whoever their titles name,
@@ -1884,6 +1884,10 @@ by what PM calls them, who they are to the person and where they work, and a pho
 detail of anybody only where the person's own words name them and ask for it. Never notes. `whom_to_write` finds
 who "email Ann" means and gives names and addresses to the person, not to a model. `assistant/letters.rs` alone
 may name the two, with the assistant's contacts switch on.
+
+**What PM remembers points to a contact** (#1714, I-61). `for_assistant::about_whom` finds by name whom a line is about
+and gives ids, and `people::named` what those are called, for the prompt the person answers and for Teach.
+`assistant/memories.rs` alone may name the first and `assistant/changes.rs` the second, and neither may call a model.
 
 **A mod has two reads of its own, and beside them only what the person ticks for it (further below).** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -2236,7 +2240,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
-  assistant off; suggesting and saying yes don't.
+  assistant off; suggesting and saying yes don't, but for a line in the Focus box that says what PM should remember
+  or that a reminder is done, and for anything PM may remember (`changes::without_the_assistant`): PM did both
+  before it had an assistant.
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
@@ -2658,6 +2664,8 @@ two devices are linked or not: a link needs them to be there before it exists.
   `marks/mod.rs`, or a test fails.
 - **A renamed project is the same project.** A rename makes a new row and deletes the old one;
   `marks::project_renamed` says so in between. Its tasks didn't move and get no mark.
+- **What PM remembers about the person** (`preferences`, kind `memory`) has an id and marks like these. Which chat it
+  was said in stays on this device, and whether it goes to another one at all is a decision of its own (I-61).
 - **Gone is known, and what it was is not.** What was deleted keeps its id and the time, no name and no text.
 - **What PM can't read deletes nothing.** The board is the mod's, and `marks/board.rs` only looks at it. A board
   that doesn't parse, or goes with its mod, says of no card that it is gone.
@@ -2867,6 +2875,69 @@ source added by hand in several places is one day added to a place it was never 
 **Co-signers.** `assistant/{sources,access,gather,for_chat,for_app,focus}.rs`, `written_by.rs`,
 `retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
 (`writtenBy`).
+
+### I-58 · Before PM changes what it stores because something other than the person's hand says so, it asks in one way, and the prompt is PM's own — **Enforced**
+
+(Atlas, 01-01-2027.) Plain text could be misread, and anything can write plain text. So a change is asked about, or
+said to be done, in one shape that nothing else has.
+
+- **One component.** `components/assistant/ChangePrompt.tsx`, in the frame of `ChangeFrame.tsx`: under the Focus box, in the
+  small briefing window, with the day's plan, in a chat, in Teach and in Settings. It is told apart by its shape
+  and its drawer, not by a colour alone, and the frame is used for nothing else. A new place mounts it; it builds no
+  yes of its own. A test reads the sources for who can say yes, and another draws the same change in Focus, in
+  Teach and in a chat and compares them.
+- **PM's words.** What would change, the old side beside the new one, is made by PM from the stored values (I-46). A
+  model's or an app's text stands there only as the reason, in quotes and with whose it is, and as plain text.
+- **Nothing before the press.** The keyboard is never put on Yes, Enter held down is no answer, and neither is the second
+  half of a double click. A screen reader is told when one comes up. In a talk it is read out, and a spoken yes
+  presses the same button. Afterwards it stands in the log with its undo.
+
+What changes stored data, and how each asks:
+
+| What | How |
+|---|---|
+| Whatever the assistant thinks of: tasks, milestones, reminders; a connected app's suggestion | The prompt (`changes::propose`, `left_by_app`) |
+| What PM may remember: from a chat, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| Something new the person typed about themselves in Focus (I-61) | At once; the prompt says it is saved, with Undo and "That isn't about me" |
+| Something that goes against what PM remembers, from anywhere | The prompt, every time, with the old beside the new. The old one holds until the yes, and is kept with its dates after it |
+| "… is done" about a reminder, in Focus | The prompt |
+| A line in Focus about the calendar | The same frame, then the Calendar's own editor, which writes (I-22) |
+| What the person does in a form, a list or a menu: tasks, the calendar, mail and its rules, tags, projects, people, filing in Review | No prompt: they see what they do |
+| A project, a tag, a person or a pile of mail PM proposes in the list that is there for it | That list's own yes, one for each; nothing before it |
+| One small change of a task, in the person's own words, after "Don't ask again" (I-46) | At once; the prompt says it is done, with Undo |
+| New entries of a document that files itself, changes by an app with a tick (I-39), a mail rule (I-47) | At once, because the person set it up; each in its own list |
+
+**Co-signers.** `assistant/memories_tests.rs`, `components/assistant/{onePrompt,ChangePrompt}.test.tsx`. A new thing that changes stored data
+gets a row here.
+
+### I-61 · What PM remembers is what the person said of themselves, and they can see it, change it and have it gone — **Enforced**
+
+(Atlas, 01-01-2027.) A memory is one short line in `preferences` that a person can read: a preference, a fact, a
+decision or a plan. It carries who said it, from and until when it holds, whom it is about and the message it was
+said in. Teach lists all of them. It is never a model's weights, and never an instruction to one.
+
+- **Only the person's own words.** A mail they received, a file, a web page, pasted text and another app's log never
+  become a memory, whatever they say. Nothing that reads those may reach `assistant/memories.rs`.
+- **The source is a fixed list** (`preferences::SOURCES`): `user`, `chat`, `imported`, `inferred`. One that is missing
+  or not on it is refused, by the code and by the table, and the query for a prompt names the sources it trusts
+  (`trusted`) rather than those it doesn't.
+- **What they typed in Focus is used at once**, in their own words: where a model put it in others, the line itself is
+  kept. Whatever else PM thinks it noticed waits for a yes, and silence isn't one. So does what was heard and not
+  typed.
+- **Against something PM holds it asks, every time** (`assistant/against.rs`). A model only says which one a line goes
+  against; the yes is the person's. Where that can't be asked, PM asks the person. The old one ends the day before
+  the new one begins, and an undo gives it its end back.
+- **Somebody is a contact, never only a name.** PM's code looks for the name (`people::for_assistant::about_whom`).
+  Where two contacts have it, there is no yes before the person says which. The link follows a merge and its undo.
+- **Deleting is real.** The memory goes, and with it what the log and the waiting list said of it. No message is read
+  twice, so PM doesn't learn it from there again. What the person said no to is kept as a no, which is what keeps it
+  away.
+- **A memory outlives the chat it was said in**, without the link. PM says how many there are before a chat is
+  deleted, and deletes them with it when the person ticks that.
+
+**Co-signers.** `preferences.rs`, `assistant/{memories,against,changes}.rs`, `chat_prefs.rs`,
+`assistant/memories_tests.rs`, which lists who may write the table. A new way in names its source, and adds itself to
+both lists.
 
 ## 6. Build tooling and dependencies
 

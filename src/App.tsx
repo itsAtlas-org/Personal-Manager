@@ -1109,9 +1109,9 @@ export default function App() {
 
   // Delete a global conversation for good (card 7G). If it's the one on screen, drop back to a blank
   // new chat; then refresh the sidebar list. The sidebar confirms before calling this.
-  async function handleDeleteConversation(id: number) {
+  async function handleDeleteConversation(id: number, memoriesToo: boolean) {
     try {
-      await deleteConversation(id);
+      await deleteConversation(id, memoriesToo);
     } catch (e) {
       chat.setError(String(e));
       return;
@@ -1665,7 +1665,10 @@ export default function App() {
                   </main>
                 ) : view === "teach" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    <TeachView onOpenDocuments={() => setView("documents")} />
+                    <TeachView
+                      onOpenDocuments={() => setView("documents")}
+                      onOpenChat={openChatCitation}
+                    />
                   </main>
                 ) : view === "dev" ? (
                   <main className="flex h-full flex-1 flex-col">
@@ -1712,6 +1715,7 @@ export default function App() {
                     <h1 className="sr-only">{say("Chats")}</h1>
                     <ChatView
                       messages={chat.messages}
+                      conversationId={activeId}
                       prompts={chat.prompts}
                       confidences={chat.confidences}
                       providers={chat.providers}

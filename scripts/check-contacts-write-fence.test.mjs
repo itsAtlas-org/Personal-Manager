@@ -309,6 +309,23 @@ describe("contacts write fence", () => {
       }
     });
 
+    it("lets what PM remembers find whom it is about, and call no model", () => {
+      const MEMORIES = "src-tauri/src/assistant/memories.rs";
+      const own = `fn f() { crate::people::for_assistant::about_whom(&conn, text); }\n`;
+      expect(problems({ [MEMORIES]: own })).toBe("");
+      expect(problems({ [MEMORIES]: `${own}use crate::openrouter::complete;` })).toMatch(
+        /memories\.rs:2 calls a model/,
+      );
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_assistant::who_matters(&conn, &now);",
+      ]) {
+        expect(problems({ [MEMORIES]: `${own}fn g() { ${more} }` }), more).toMatch(
+          /memories\.rs:2 names the address book/,
+        );
+      }
+    });
+
     it("refuses every other path to a model, a mod, the MCP server and the rest of PM", () => {
       const asked = `use crate::openrouter::complete;\n${names}`;
       for (const path of ["briefing.rs", "chat.rs", "assistant/bundle.rs", "assistant/ask.rs"]) {

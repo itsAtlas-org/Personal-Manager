@@ -796,9 +796,26 @@ fn set_conversation_project_inner(
 /// typed records the user may have confirmed in Teach, with their own lifecycle. The vault dir is asked
 /// for under the DB guard, which is held until the file is gone, so it is the folder the row's path is in.
 #[tauri::command]
-pub fn delete_conversation(state: State<'_, AppState>, conversation_id: i64) -> Result<()> {
-    let conn = state.conn()?;
-    forget_conversation(&state, &conn, conversation_id)
+pub fn delete_conversation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    conversation_id: i64,
+    memories_too: bool,
+) -> Result<()> {
+    {
+        let conn = state.conn()?;
+        if memories_too {
+            // Before the chat, whose going takes the link to it away.
+            let tx = conn.unchecked_transaction()?;
+            crate::assistant::memories::delete_from_chat(&tx, conversation_id)?;
+            tx.commit()?;
+        }
+        forget_conversation(&state, &conn, conversation_id)?;
+    }
+    if memories_too {
+        let _ = tauri::Emitter::emit(&app, super::ASSISTANT_CHANGED, ());
+    }
+    Ok(())
 }
 
 pub(super) fn forget_conversation(

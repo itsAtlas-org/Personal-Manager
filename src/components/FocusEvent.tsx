@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the Focus box shows for a line about the calendar (#1447): a new event, or one at another time. A press
-// hands it to the Calendar tab, which makes the change through its own editor and asks what it always asks
+// (in the frame of every change, #1713) hands it to the Calendar tab, which makes the change through its own editor and asks what it always asks
 // (which of a repeating event, whether to email guests). Nothing here can change a calendar (INVARIANTS.md I-22).
 
 import { useState, type ReactNode } from "react";
@@ -20,6 +20,7 @@ import {
 import { DEFAULT_LENGTH_MIN, ghostEvent, type Timing } from "../lib/calendarDrag";
 import { whenText } from "./calendar/parts/whenText";
 import { dayKey } from "../lib/calendar-layout";
+import { ChangeFrame } from "./assistant/ChangeFrame";
 import { ConfirmRow } from "./ConfirmRow";
 import { Button } from "./ui";
 import { say, sayWith } from "../kit/lib/words";
@@ -40,6 +41,24 @@ function ZoneLost({ at }: { at: EventAt }) {
 /** A new event as the calendar would write it, to say when it is. */
 function newWhen(to: Timing): string {
   return whenText(ghostEvent({ start: "", end: null, all_day: true } as never, to));
+}
+
+function OfCalendar({
+  title,
+  name,
+  children,
+}: {
+  title: string;
+  name: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="mt-2">
+      <ChangeFrame title={title} name={name}>
+        <div className="-mt-2">{children}</div>
+      </ChangeFrame>
+    </div>
+  );
 }
 
 export function FocusEvent({
@@ -72,27 +91,29 @@ export function FocusEvent({
     const zone = zoneOf(asked.at);
     const span = (c: ReactNode) => <span className="font-medium text-ink2">{c}</span>;
     return (
-      <ConfirmRow
-        prompt={
-          <>
-            {zone !== null && own !== when
-              ? sayWith(
-                  "New event <span>{title}</span>, {when} in {place}. For you that is {own}. You check it in the Calendar before it is saved.",
-                  { span, title: asked.title, when, place: placeOf(zone), own },
-                )
-              : sayWith(
-                  "New event <span>{title}</span>, {when}. You check it in the Calendar before it is saved.",
-                  { span, title: asked.title, when },
-                )}
-            <ZoneLost at={asked.at} />
-          </>
-        }
-        yes={{ label: say("Open in Calendar") }}
-        no={{ label: say("No") }}
-        onYes={() => onGo({ kind: "add", title: asked.title, at: asked.at, said })}
-        onNo={onNo}
-        compact={compact}
-      />
+      <OfCalendar title={say("Add to your calendar?")} name={asked.title}>
+        <ConfirmRow
+          prompt={
+            <>
+              {zone !== null && own !== when
+                ? sayWith(
+                    "New event <span>{title}</span>, {when} in {place}. For you that is {own}. You check it in the Calendar before it is saved.",
+                    { span, title: asked.title, when, place: placeOf(zone), own },
+                  )
+                : sayWith(
+                    "New event <span>{title}</span>, {when}. You check it in the Calendar before it is saved.",
+                    { span, title: asked.title, when },
+                  )}
+              <ZoneLost at={asked.at} />
+            </>
+          }
+          yes={{ label: say("Open in Calendar") }}
+          no={{ label: say("No") }}
+          onYes={() => onGo({ kind: "add", title: asked.title, at: asked.at, said })}
+          onNo={onNo}
+          compact={compact}
+        />
+      </OfCalendar>
     );
   }
 
@@ -144,29 +165,32 @@ export function FocusEvent({
     );
   }
   return (
-    <ConfirmRow
-      prompt={
-        <>
-          {sayWith("Move {title}", { title })}
-          <span className="block text-xs">
-            {whenText(event)} → <span className="text-ink2">{whenText(ghostEvent(event, to))}</span>
-          </span>
-          {there && whenText(ghostEvent(event, there)) !== whenText(ghostEvent(event, to)) && (
+    <OfCalendar title={say("Change your calendar?")} name={event.summary}>
+      <ConfirmRow
+        prompt={
+          <>
+            {sayWith("Move {title}", { title })}
             <span className="block text-xs">
-              {say("In {place} that is {when}.", {
-                place,
-                when: whenText(ghostEvent(event, there)),
-              })}
+              {whenText(event)} →{" "}
+              <span className="text-ink2">{whenText(ghostEvent(event, to))}</span>
             </span>
-          )}
-          <ZoneLost at={asked.at} />
-        </>
-      }
-      yes={{ label: say("Move it") }}
-      no={{ label: say("No") }}
-      onYes={() => onGo({ kind: "move", event, at: asked.at, said })}
-      onNo={onNo}
-      compact={compact}
-    />
+            {there && whenText(ghostEvent(event, there)) !== whenText(ghostEvent(event, to)) && (
+              <span className="block text-xs">
+                {say("In {place} that is {when}.", {
+                  place,
+                  when: whenText(ghostEvent(event, there)),
+                })}
+              </span>
+            )}
+            <ZoneLost at={asked.at} />
+          </>
+        }
+        yes={{ label: say("Move it") }}
+        no={{ label: say("No") }}
+        onYes={() => onGo({ kind: "move", event, at: asked.at, said })}
+        onNo={onNo}
+        compact={compact}
+      />
+    </OfCalendar>
   );
 }

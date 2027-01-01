@@ -200,8 +200,9 @@ release remain the open post-v1 work.
     change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a page of Settings, `src/components/assistant/AssistantSettings.tsx`: the switches with the notice of where
-    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
-    small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
+    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `ChangePrompt` there is the
+    one way PM asks before it changes what it stores (I-58), wherever it asks; don't build a second.
+    What PM may remember about the person goes the same way (`assistant/memories.rs`). Anything new to see or choose about the assistant
     goes there; it is talked to in the Focus box.
     A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
     own things are answered under the box, the world or an unclear one asks first) and answered by
