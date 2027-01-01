@@ -24,7 +24,7 @@ fn mailbox() -> Mailbox {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"00".repeat(32)).unwrap();
     store::link_gmail(&conn, "sam@example.org", true, true).unwrap();
-    store::link_outlook(&conn, "work@example.org", true).unwrap();
+    store::link_outlook(&conn, "work@example.org", false, true).unwrap();
     let folder = |role: Role| {
         conn.execute(
             "INSERT INTO mail_folders(source_id, path, name, role) VALUES (?1, ?2, ?2, ?2)",
@@ -285,11 +285,25 @@ fn only_the_look_up_asks_for_mail() {
                 "sources.rs",
             ];
             if name.ends_with(".rs") && !may.contains(&name.as_str()) {
-                let source = std::fs::read_to_string(&path).unwrap();
+                let mut source = std::fs::read_to_string(&path).unwrap();
+                if name == "gather.rs" {
+                    // The days of the last mails, for whom the person keeps in touch with (#1689).
+                    source = source.replacen("mail_found::last_with(conn, who)", "", 1);
+                }
                 assert!(!source.contains("mail_found::"), "{name} looks in the mail");
             }
         }
     }
+}
+
+/// Whom the person keeps in touch with: when their last mail was, out of the accounts that may be read.
+#[test]
+fn the_last_mail_with_somebody_needs_the_accounts_yes() {
+    let m = Mailbox::filled();
+    let last = || last_with(&m.conn, &[ANN.1]).unwrap().remove(ANN.1);
+    assert_eq!(last().as_deref(), Some("2026-12-28T09:00:00Z"));
+    store::let_assistant(&m.conn, SAM, false).unwrap();
+    assert_eq!(last(), None);
 }
 
 mod in_a_chat {

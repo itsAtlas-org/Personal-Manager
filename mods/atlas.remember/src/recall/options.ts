@@ -11,12 +11,15 @@
 import { partialDay } from "../../../../src/kit/peoplePick";
 import { answerOf, askOf, cardKey, type Card } from "./cards";
 import { birthdayOf } from "./dates";
+import { gapAnswer, gapNumbers } from "./gaps";
 import type { Deck, Item } from "./types";
 
 /** With the right one. */
 export const OPTIONS_MOST = 4;
 /** One right and one wrong is a coin to toss. */
 const WRONG_LEAST = 2;
+/** A longer answer isn't read four times over. */
+const LONGEST = 300;
 /** From so many of the nearest the wrong ones are taken, so that they aren't the same each time. */
 const NEAREST = 10;
 
@@ -43,13 +46,26 @@ function mixed<T>(all: readonly T[], next: () => number): T[] {
 
 const sameWords = (text: string): string => text.replace(/\s+/g, " ").trim().toLocaleLowerCase();
 
-/** What this item would put among the answers of a question of that kind, or null for one of another sort. */
-function offered({ item, kind }: Card, other: Item): string | null {
-  if (item.kind === "person" && kind === "name") return other.kind === "person" ? other.name : null;
+/** What another point would put among the answers of a question of that kind, or null for one of another sort. */
+function pointFor({ item, kind }: Card, other: Item): string | null {
   if (item.kind !== "point" || other.kind !== "point") return null;
+  if (kind === "front") return other.back === "" ? null : other.front;
   // A point of a talk is asked by its place, among points; an answer stands among answers.
   if (item.back === "") return other.back === "" ? other.front : null;
   return other.back === "" ? null : other.back;
+}
+
+/** What this item would put among the answers. */
+function offered(card: Card, other: Item): readonly string[] {
+  const { item, kind } = card;
+  if (item.kind === "person" && kind === "name") return other.kind === "person" ? [other.name] : [];
+  if (item.kind === "gap" && other.kind === "gap") {
+    return gapNumbers(other.text).map((n) => gapAnswer(other.text, n));
+  }
+  if (item.kind === "hidden" && other.kind === "hidden")
+    return other.boxes.map(({ label }) => label);
+  const point = pointFor(card, other);
+  return point === null ? [] : [point];
 }
 
 /** The point before it stands in the question itself. */
@@ -64,12 +80,16 @@ function othersFor(card: Card, decks: readonly Deck[]): [string[], string[]] {
   const from = (items: readonly Item[]): string[] =>
     items
       .filter((other) => other.id !== card.item.id && !isAskedFrom(card, other))
-      .flatMap((other) => offered(card, other) ?? [])
+      .flatMap((other) => offered(card, other))
+      .filter((text) => text !== "")
       .sort((a, b) => Math.abs(a.length - length) - Math.abs(b.length - length));
   const elsewhere = decks.filter(({ id }) => id !== card.deck.id);
   // The places in a talk are this talk's alone.
   const isPlace = card.item.kind === "point" && card.item.back === "";
-  return [from(card.deck.items), isPlace ? [] : from(elsewhere.flatMap(({ items }) => items))];
+  // The other parts of the same picture are nearer than anything.
+  const beside = card.item.kind === "hidden" ? card.item.boxes.map(({ label }) => label) : [];
+  const own = [...beside.filter((text) => text !== ""), ...from(card.deck.items)];
+  return [own, isPlace ? [] : from(elsewhere.flatMap(({ items }) => items))];
 }
 
 /** So many days, months or years beside it, by how much of the day is known. */
@@ -101,8 +121,9 @@ const dayAsked = ({ item, kind }: Card): string | null =>
 /** The answers to choose from, the right one among them; null when there aren't enough others, or when what is asked is
  *  everything there is to know of somebody. */
 export function optionsFor(card: Card, decks: readonly Deck[]): string[] | null {
-  if (card.kind === "who") return null;
+  if (card.kind === "who" || card.kind === "steps") return null;
   const right = answerOf(card)[0]?.said ?? "";
+  if (right === "" || right.length > LONGEST) return null;
   const on = dayAsked(card);
   const [own, elsewhere] =
     on === null ? othersFor(card, decks) : [daysNear(on).map(partialDay), []];

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The description's link panel (#884, C19 §7.4): a link's words and address, as Google Calendar's
-// Link button asks for them. An inline panel under the toolbar rather than a dialog, as the time-zone
-// panel is: Escape closes only it. The address is read as typed (`linkFromTyped`): "example.com" is
+// Link button asks for them. A panel at the words it is about rather than a dialog: Escape closes only
+// it. The address is read as typed (`linkFromTyped`): "example.com" is
 // https://example.com, "name@example.com" a mail link, and anything else is refused here, before it
 // reaches the description, except a link's own address left as it was (a phone number PM keeps). The address goes only to the editor's link command, never into the page
 // as an attribute.

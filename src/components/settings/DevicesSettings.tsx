@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings › Devices: PM on the person's phone, linked with this one. A code to scan, the same six digits on
-// both, and then how the two are doing. All of it is as Rust says it is (`linked/run.rs`), which says each time
+// "Linked phone": PM on the person's phone, linked with this one. It stands on the Dev tab until PM for Android
+// can be downloaded, and then it is a page of the settings again. So it keeps its place here, and its words in
+// every language. A code to scan, the same six digits on both, and then how the two are doing. All of it is as Rust says it is (`linked/run.rs`), which says each time
 // something changed; nothing connects to anything before a code is asked for here.
 
 import { useCallback, useEffect, useState } from "react";
@@ -22,16 +23,8 @@ import {
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { LinkDifference, LinkedDevice, LinkedDevices } from "../../lib/types";
 import { formatWhen } from "../../lib/format";
-import {
-  Button,
-  Callout,
-  ConfirmDialog,
-  Explain,
-  Input,
-  SectionLabel,
-  SettingRow,
-  Toggle,
-} from "../ui";
+import { Button, Callout, ConfirmDialog, Explain, Input, SettingRow, Toggle } from "../ui";
+import { DevPanel } from "../dev/DevPanel";
 import { differenceName, differencePart, isDown, isWaiting, linkText } from "./devicesWords";
 
 export function DevicesSettings() {
@@ -72,10 +65,10 @@ export function DevicesSettings() {
   const code = all?.links.find((l) => isWaiting(l));
   const devices = all?.links.filter((l) => !isWaiting(l)) ?? [];
   return (
-    <div data-help="settings-devices">
-      {error && <Callout className="mt-2">{error}</Callout>}
+    <div data-help="dev-phone" className="flex flex-col gap-4">
+      {error && <Callout>{error}</Callout>}
       {all?.ended != null && (
-        <Callout tone="info" body="ink" className="mt-2">
+        <Callout tone="info" body="ink">
           <div className="flex items-center justify-between gap-4">
             <span>
               {all.ended
@@ -92,7 +85,7 @@ export function DevicesSettings() {
       )}
 
       {all?.joined.map(({ name, with: other }) => (
-        <Callout key={`${name} ${other}`} tone="info" body="ink" className="mt-2">
+        <Callout key={`${name} ${other}`} tone="info" body="ink">
           <div className="flex items-center justify-between gap-4">
             <span>
               {say(
@@ -107,33 +100,29 @@ export function DevicesSettings() {
         </Callout>
       ))}
 
-      <div id="sec-devices-linked" data-settings-section className="pm-set-section">
-        <SectionLabel
-          explain={
-            <Explain title={say("What does a link do?")}>
-              <p>
-                {say(
-                  "Tasks, projects and the Pinboard are the same on both, and your phone’s health data comes to this computer. Mail and calendars are not sent: each device reads them from your accounts itself. Passwords and sign-ins are never sent.",
-                )}
-              </p>
-              <p>
-                {say(
-                  "What you change while the two can’t reach each other is told when they next meet. If both changed the same thing, the later change stays.",
-                )}
-              </p>
-              <p>
-                {say(
-                  "All of it is encrypted from one device to the other, and only the two of them can read it.",
-                )}
-              </p>
-            </Explain>
-          }
-        >
-          {say("Your devices")}
-        </SectionLabel>
-        <p className="mt-2 text-sm text-ink3">
-          {say("PM for Android is still being tested and can’t be downloaded yet.")}
-        </p>
+      <DevPanel
+        title={say("Your devices")}
+        explain={
+          <Explain title={say("What does a link do?")}>
+            <p>
+              {say(
+                "Tasks, projects and the Pinboard are the same on both, and your phone’s health data comes to this computer. Mail and calendars are not sent: each device reads them from your accounts itself. Passwords and sign-ins are never sent.",
+              )}
+            </p>
+            <p>
+              {say(
+                "What you change while the two can’t reach each other is told when they next meet. If both changed the same thing, the later change stays.",
+              )}
+            </p>
+            <p>
+              {say(
+                "All of it is encrypted from one device to the other, and only the two of them can read it.",
+              )}
+            </p>
+          </Explain>
+        }
+        subtitle={say("PM for Android is still being tested and can’t be downloaded yet.")}
+      >
         <div className="mt-4 flex flex-col gap-3">
           {devices.map((d) => (
             <Device
@@ -158,10 +147,9 @@ export function DevicesSettings() {
             </div>
           )}
         </div>
-      </div>
+      </DevPanel>
 
-      <div id="sec-devices-how" data-settings-section className="pm-set-section">
-        <SectionLabel>{say("How they connect")}</SectionLabel>
+      <DevPanel title={say("How they connect")}>
         <div className="pm-set-rows mt-4">
           <SettingRow
             label={say("This computer’s name")}
@@ -213,10 +201,9 @@ export function DevicesSettings() {
             )}
           </SettingRow>
         </div>
-      </div>
+      </DevPanel>
 
-      <div id="sec-devices-both" data-settings-section className="pm-set-section">
-        <SectionLabel>{say("Changed on both")}</SectionLabel>
+      <DevPanel title={say("Changed on both")}>
         {both.length === 0 ? (
           <p className="mt-3 text-sm text-ink3">
             {say(
@@ -241,7 +228,7 @@ export function DevicesSettings() {
             ))}
           </ul>
         )}
-      </div>
+      </DevPanel>
 
       <ConfirmDialog
         open={leaving != null}

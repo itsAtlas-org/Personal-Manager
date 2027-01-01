@@ -54,15 +54,6 @@ export function LookIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Devices: a phone. */
-export function PhoneIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <Icon {...props}>
-      <path d="M7.5 2.5h9A1.5 1.5 0 0 1 18 4v16a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V4a1.5 1.5 0 0 1 1.5-1.5zM10.5 18.5h3" />
-    </Icon>
-  );
-}
-
 /** Power — a leaf. Also the sign in the title bar while power is being saved. */
 export function LeafIcon(props: SVGProps<SVGSVGElement>) {
   return (

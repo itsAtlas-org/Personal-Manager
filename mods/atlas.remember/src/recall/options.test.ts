@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { partialDay } from "../../../../src/kit/peoplePick";
 import { cardsOf, type Card } from "./cards";
 import { daysNear, optionsFor, OPTIONS_MOST } from "./options";
-import { date, deck, fact, person, point } from "./testing";
+import { date, deck, fact, gap, hidden, person, point, steps } from "./testing";
 import type { AskKind, Deck } from "./types";
 
 const cardOf = (decks: readonly Deck[], id: string, kind: AskKind): Card =>
@@ -64,6 +64,24 @@ describe("options", () => {
     const decks = [deck("a", [...named, point("p1", "Q", "A")])];
     expect(options(decks, "h0", "name")?.sort()).toEqual(["Ada Quist", "Ben Moor", "Cleo Park"]);
     expect(options(decks, "h0", "who")).toBe(null);
+  });
+
+  it("takes gaps for a gap, parts for a part, and questions for the other way round", () => {
+    const set = deck("a", [
+      gap("g1", "[[Lima]] is in [[Peru]]."),
+      gap("g2", "[[Quito]] is in [[Ecuador]]."),
+      hidden("h1", ["Stem", "Leaf", "Root", ""]),
+      steps("s1", "In order", ["One", "Two"]),
+      ...["casa", "gato", "rua"].map((word, n) =>
+        point(`p${n}`, word, `English ${n}`, { both: true }),
+      ),
+    ]);
+    // The other gap of the same sentence stands in the question.
+    expect(options([set], "g1", "gap-1")?.sort()).toEqual(["Ecuador", "Lima", "Quito"]);
+    expect(options([set], "h1", "box-2")?.sort()).toEqual(["Leaf", "Root", "Stem"]);
+    expect(options([set], "h1", "box-4")).toBe(null);
+    expect(options([set], "s1", "steps")).toBe(null);
+    expect(options([set], "p0", "front")?.sort()).toEqual(["casa", "gato", "rua"]);
   });
 
   it("gives days near a day, with as much of them known", () => {

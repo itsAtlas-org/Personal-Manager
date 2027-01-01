@@ -49,10 +49,12 @@ it("nothing the mod says has an en or em dash or an arrow in it", () => {
 it("nothing the mod says tells the person what is healthy", () => {
   const judges =
     /\b(?:healthy|unhealthy|too (?:low|high|little)|should|goal|normal range|better|worse)\b/i;
+  // "Better days" are those whose mood the person logged as higher (#1729), no judgement of PM's.
+  const own = (text: string) => text.replace(/better days/gi, "");
   const said = SOURCES.flatMap(([, text]) =>
-    Array.from(text.matchAll(/say\w*\(\s*"([^"]*)"/g)).map((m) => m[1]),
+    Array.from(text.matchAll(/say\w*\(\s*"([^"]*)"/g)).map((m) => own(m[1])),
   );
   expect(said.length).toBeGreaterThan(50);
   expect(said.filter((text) => judges.test(text))).toEqual([]);
-  expect(JSON.stringify(manifest.contributions)).not.toMatch(judges);
+  expect(own(JSON.stringify(manifest.contributions))).not.toMatch(judges);
 });

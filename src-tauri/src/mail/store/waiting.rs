@@ -47,7 +47,7 @@ pub struct Lists {
 pub fn lists(conn: &Connection, now: DateTime<Utc>) -> Result<Lists> {
     let since = since(now);
     let waiting = waiting(conn, &since)?;
-    let count = |list| waiting.iter().filter(|(_, l)| *l == list).count();
+    let count = |list| waiting.iter().filter(|w| w.list == list).count();
     let (newsletters, coming) = conn.query_row(
         &format!(
             "SELECT (SELECT COUNT(*) FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
@@ -71,9 +71,55 @@ pub fn lists(conn: &Connection, now: DateTime<Utc>) -> Result<Lists> {
 pub(super) fn ids(conn: &Connection, list: Waiting, now: DateTime<Utc>) -> Result<Vec<i64>> {
     Ok(waiting(conn, &since(now))?
         .into_iter()
-        .filter(|(_, l)| *l == list)
-        .map(|(id, _)| id)
+        .filter(|w| w.list == list)
+        .map(|w| w.id)
         .collect())
+}
+
+/// A mail that waits for an answer, with everybody else it is with.
+pub struct Unanswered {
+    pub id: i64,
+    pub waits: Waiting,
+    /// Who asked, or who was asked: addresses, as the mail has them.
+    pub with: Vec<String>,
+    pub subject: String,
+    pub at: String,
+}
+
+/// What both lists hold from `since` on, the newest first.
+pub fn unanswered(conn: &Connection, since: DateTime<Utc>) -> Result<Vec<Unanswered>> {
+    let mine = own_addresses(conn)?;
+    let mut row = conn.prepare(
+        "SELECT from_address, recipients, subject, received_at FROM mail_messages WHERE id = ?1",
+    )?;
+    let mut out = Vec::new();
+    for Waiter {
+        id, list: waits, ..
+    } in waiting(conn, &stamp(since))?
+    {
+        let (from, recipients, subject, at): (String, String, String, String) =
+            row.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let with = match waits {
+            Waiting::You => vec![from],
+            Waiting::Others => {
+                let Recipients { to, cc } = serde_json::from_str(&recipients).unwrap_or_default();
+                to.into_iter()
+                    .chain(cc)
+                    .map(|p| p.address)
+                    .filter(|a| !mine.contains(&plain(a)) && !is_automatic(a))
+                    .collect()
+            }
+        };
+        out.push(Unanswered {
+            id,
+            waits,
+            with,
+            subject,
+            at,
+        });
+    }
+    out.sort_by(|a, b| (&b.at, b.id).cmp(&(&a.at, a.id)));
+    Ok(out)
 }
 
 /// Say that nobody waits in this mail's conversation, or (`waiting`) take that back.
@@ -105,7 +151,7 @@ pub fn settle(conn: &Connection, id: i64, waiting: bool) -> Result<()> {
     Ok(())
 }
 
-fn since(now: DateTime<Utc>) -> String {
+pub(super) fn since(now: DateTime<Utc>) -> String {
     stamp(now - chrono::Duration::days(DAYS))
 }
 
@@ -120,7 +166,16 @@ struct Last {
     sent: bool,
 }
 
-fn waiting(conn: &Connection, since: &str) -> Result<Vec<(i64, Waiting)>> {
+/// A conversation in which somebody waits, by its last mail.
+pub(super) struct Waiter {
+    pub id: i64,
+    pub list: Waiting,
+    pub source: String,
+    /// When that mail came or went.
+    pub at: String,
+}
+
+pub(super) fn waiting(conn: &Connection, since: &str) -> Result<Vec<Waiter>> {
     let mut last: HashMap<(String, String), Last> = HashMap::new();
     let mut mine = own_addresses(conn)?;
     let mut stmt = conn.prepare(&format!(
@@ -178,7 +233,12 @@ fn waiting(conn: &Connection, since: &str) -> Result<Vec<(i64, Waiting)>> {
         let (subject, body): (String, String) =
             words.query_row([mail.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         if asks(&subject, &body) {
-            out.push((mail.id, list));
+            out.push(Waiter {
+                id: mail.id,
+                list,
+                source: thread.0,
+                at: mail.at,
+            });
         }
     }
     Ok(out)

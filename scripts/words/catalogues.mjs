@@ -94,7 +94,9 @@ export function saidToThePage(file, source) {
 /** What a mod's manifest says to a person: its name, what it does and why, its tabs' names and its help. */
 export function ofManifest({ name, description, permissions = [], contributions = {} }) {
   const { help = [] } = contributions;
-  const labels = ["nav.tab", "calendar.overlay", "focus.panel"].map((c) => contributions[c]?.label);
+  const labels = ["nav.tab", "calendar.overlay", "focus.panel", "assistant.things"].map(
+    (c) => contributions[c]?.label,
+  );
   return [
     name,
     description,

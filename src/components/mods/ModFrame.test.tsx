@@ -24,6 +24,7 @@ import {
   readMapArea,
   readMapCountry,
   readNotice,
+  readPlacesOffered,
   readPerson,
   type ModPageHooks,
 } from "./modPageHooks";
@@ -490,6 +491,30 @@ describe("ModFrame", () => {
     const open = { id: 3, method: "ui.openPickedDocument", args: { key: "0f".repeat(16) } };
     expect(await ask(port, open)).toEqual({ id: 3, ok: true, result: null });
     expect(openReaderById).toHaveBeenCalledWith(12);
+  });
+
+  it("opens PM's list of the places a mod offers, and says nothing of what comes of it", async () => {
+    const offerPlaces = vi.fn(() => true);
+    const places = [
+      { name: "Home", kind: "home", at: [-12.01, 48.02], exact: "spot" },
+      { name: "The office", kind: "work", at: [-12.02, 48], exact: "town", days: 190 },
+    ];
+    modCall.mockResolvedValue({ kind: "page", action: "places.offer", args: { places } });
+    render(
+      <ModPageHooksContext.Provider value={{ offerPlaces }}>
+        <ModFrame modId="atlas.travel" name="Travel" tier="first" />
+      </ModPageHooksContext.Provider>,
+    );
+    const { port } = connect(await theFrame());
+    const offer = { id: 1, method: "places.offer", args: { places } };
+    expect(await ask(port, offer)).toEqual({ id: 1, ok: true, result: { opened: true } });
+    const travel = { modId: "atlas.travel", name: "Travel", tier: "first" };
+    expect(offerPlaces).toHaveBeenCalledWith(travel, expect.any(String), places);
+    offerPlaces.mockReturnValue(false);
+    expect(await ask(port, { ...offer, id: 2 })).toMatchObject({ id: 2, ok: false });
+    expect(() => readPlacesOffered({ places: [{ ...places[0], at: [200, 48.02] }] })).toThrow(
+      /^places\.offer: not places$/,
+    );
   });
 
   it("opens PM's list for one document's text, and the one of people for an event", async () => {

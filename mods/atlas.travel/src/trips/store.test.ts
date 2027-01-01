@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import type { MapLayer } from "../../../../src/kit/mapData";
+import type { TripsLeft } from "../../../../src/kit/tripData";
 import { connectPm } from "../lib/pm";
 import { notThere, readOwn } from "../exports/ownFile";
 import { asDraft, at, cost, flight, memoryPm, refuse, stay, trip, type MemoryPm } from "../testing";
@@ -232,6 +233,46 @@ describe("what is left for World Map", () => {
     store.close();
     await open({}, { "map.layer.set": refuse("MOD-9001", "PM failed.") });
     expect(store.get().notice).toBe("World Map couldn't be brought up to date. PM failed.");
+  });
+});
+
+describe("what is left for Health", () => {
+  const left = (pm: MemoryPm) => pm.of("trips.set").map(({ args }) => args as TripsLeft);
+  const first = trip({ stays: [stay()] });
+
+  it("is the trips at the start, and again after a change of them, of the days or of a home", async () => {
+    const pm = await open({ trips: { v: 1, items: [first] } });
+    expect(left(pm).map(({ trips }) => trips.map(({ name }) => name))).toEqual([["Lisbon"]]);
+    store.addSeen(
+      new Map([["2025-05-01", [{ town: "Porto", country: "PT", count: 3, at: null }]]]),
+    );
+    store.setHomes([{ town: "Leeds", country: "GB", from: "", to: "" }]);
+    await settled(pm);
+    expect(
+      left(pm)
+        .pop()
+        ?.towns.map(({ town }) => town),
+    ).toEqual(["Porto", "Lisbon"]);
+    store.setHomes([{ town: "Porto", country: "PT", from: "", to: "" }]);
+    await settled(pm);
+    expect(
+      left(pm)
+        .pop()
+        ?.towns.map(({ town }) => town),
+    ).toEqual(["Lisbon"]);
+    store.removeTrip("t1");
+    await settled(pm);
+    expect(left(pm).pop()).toEqual({ trips: [], towns: [] });
+  });
+
+  it("is the person's to forbid without a word about it, and any other trouble is said", async () => {
+    await open({}, { "trips.set": refuse("MOD-2001") });
+    expect(store.get().notice).toBeNull();
+    store.close();
+    await open({}, { "trips.set": refuse("MOD-9001", "PM failed.") });
+    expect(store.get().notice).toMatch(
+      /Health may show couldn't be brought up to date. PM failed./,
+    );
   });
 });
 

@@ -39,6 +39,8 @@ use crate::speech::minutes;
 use crate::written_by::WrittenBy;
 use crate::{IndexClaim, IndexHolder};
 
+pub(crate) mod turned;
+
 /// The most text one document can be saved with, in bytes.
 pub const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -203,6 +205,12 @@ fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
             EditMode::InPlace,
             "PM wrote this down from your recording.",
         ),
+        // A file in the cloud that was turned into a document (`connected_edit::linked`). The file is a
+        // document of its own, and no sync writes over this one.
+        Some(id) if id.starts_with("gdrive:") || id.starts_with("onedrive:") => of(
+            EditMode::InPlace,
+            "This came from a file in the cloud, and is a document of PM's own now.",
+        ),
         Some(id) if id.starts_with("mod:") => of(
             EditMode::CopyOnly,
             "This was saved by a mod, which can write over it. Save as makes a new document you can edit.",
@@ -235,7 +243,7 @@ fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
 /// its closing fence, and every filing edit adds one more at the end of the file. Trimming both here is
 /// what makes [`text_hash`] mean "the text", so filing a document while it is open in the editor doesn't
 /// make the save after it look stale. Spaces are left alone: four of them open a code block.
-fn canonical_text(text: &str) -> String {
+pub(crate) fn canonical_text(text: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\r', "\n")
         .trim_start_matches(['\u{feff}', '\n'])
@@ -265,7 +273,7 @@ fn as_the_file_reads(canonical: &str) -> String {
 /// The header is edited, not rebuilt as a filing write rebuilds it (INVARIANTS.md I-03), because a save
 /// has nothing to say about any other line: whatever is in there, a line PM doesn't know included, is
 /// there afterwards.
-fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
+pub(super) fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
     let rest = raw.strip_prefix("---\n")?;
     let mut lines: Vec<String> = rest[..rest.find("\n---")?]
         .split('\n')
@@ -374,9 +382,19 @@ pub enum DocumentWrite {
 
 /// The two ways a write stops short, kept apart until the end so `?` works for both.
 #[derive(Debug)]
-enum Stop {
+pub(super) enum Stop {
     Refused(RefusedBecause, &'static str),
     Failed(Error),
+}
+
+impl Stop {
+    /// For whoever has nobody to ask again.
+    pub(super) fn into_error(self) -> Error {
+        match self {
+            Stop::Refused(_, message) => Error::Other(message.into()),
+            Stop::Failed(e) => e,
+        }
+    }
 }
 
 impl From<RefusedBecause> for Stop {
@@ -391,7 +409,7 @@ impl<E: Into<Error>> From<E> for Stop {
     }
 }
 
-type Step<T> = std::result::Result<T, Stop>;
+pub(super) type Step<T> = std::result::Result<T, Stop>;
 
 fn answer(done: Step<DocumentWrite>) -> Result<DocumentWrite> {
     match done {
@@ -465,6 +483,8 @@ struct VaultText {
     /// What the header says of the text it was written with, and the title it gives.
     header_hash: Option<String>,
     header_activity: Option<String>,
+    /// The header has a line that says who read its file ([`READ_BY`]).
+    was_read: bool,
     header_title: String,
     /// The body's hash as an import takes it. An imported file's text is stored as it came, so this, not
     /// the canonical text's, is the hash it was given.
@@ -474,7 +494,7 @@ struct VaultText {
 /// Whether a row's `vault_path` is a plain path under the vault folder: names only, so no `..`, no `.`,
 /// no root and no drive. A store comes from a backup, a shared folder or another computer, and joining
 /// what it says to the vault must not lead to somebody's other files.
-fn stays_in_the_vault(vault_path: &str) -> bool {
+pub(super) fn stays_in_the_vault(vault_path: &str) -> bool {
     use std::path::Component;
     let mut parts = Path::new(vault_path).components().peekable();
     parts.peek().is_some() && parts.all(|part| matches!(part, Component::Normal(_)))
@@ -528,6 +548,7 @@ fn read_document(
     let text = canonical_text(body);
     let found = VaultText {
         header_hash: fields.get("content_hash").cloned(),
+        was_read: fields.contains_key(READ_BY),
         header_activity: fields
             .get("last_activity")
             .filter(|v| !v.is_empty())
@@ -562,11 +583,25 @@ pub struct DocumentEdit {
     pub base_hash: Option<String>,
 }
 
+/// What the editor says of a document that stays in step with a file in the cloud.
+fn reaches_the_original(source_id: Option<&str>) -> &'static str {
+    if source_id.is_some_and(|id| id.starts_with("onedrive:")) {
+        "This stays in step with the file in OneDrive: what you save goes there too."
+    } else {
+        "This stays in step with the file in Google Drive: what you save goes there too."
+    }
+}
+
 /// A document's text and what may be done with it.
 pub fn document_edit_text(state: &AppState, id: i64) -> Result<DocumentEdit> {
     let conn = state.conn()?;
     match read_document(state, &conn, id) {
-        Ok((row, policy, found)) => {
+        Ok((row, mut policy, found)) => {
+            if policy.mode == EditMode::InPlace
+                && crate::connected_edit::linked::goes_on(&conn, id)?
+            {
+                policy.reason = reaches_the_original(row.source_id.as_deref());
+            }
             let text = found.map(|f| f.text);
             Ok(DocumentEdit {
                 id,
@@ -598,7 +633,7 @@ pub fn document_edit_policy(state: &AppState, id: i64) -> Result<EditPolicy> {
 /// too, and a save under the key it is leaving could never be read again. The Documents list holds it for
 /// a moment each time it loads (its look for deleted files), which is no reason to refuse a save, so this
 /// waits a little. Never call it with the DB guard held: the other holders take the flag first.
-fn claim_index(state: &AppState) -> Step<IndexClaim<'_>> {
+pub(super) fn claim_index(state: &AppState) -> Step<IndexClaim<'_>> {
     state
         .wait_to_claim_index(IndexHolder::Saving)
         .map_err(|holder| match holder {
@@ -620,7 +655,7 @@ fn check_vault_is_ours(state: &AppState) -> Step<()> {
 /// The last look before anything is written, under the guard the write is made with: this is still the
 /// store the text was read from, still PM's to write, and still indexed by the model the vectors came
 /// from.
-fn check_still_the_same_vault(
+pub(super) fn check_still_the_same_vault(
     state: &AppState,
     conn: &Connection,
     engine: &impl IndexEngine,
@@ -661,7 +696,7 @@ fn engine(state: &AppState) -> Step<ModelGateway<'_>> {
 }
 
 /// Chunk and embed a canonical body. No guard is held.
-fn chunk_and_embed(
+pub(super) fn chunk_and_embed(
     engine: &impl IndexEngine,
     canonical: &str,
     title: &str,
@@ -797,6 +832,20 @@ fn save_with(
     text: &str,
     title: Option<&str>,
 ) -> Step<DocumentWrite> {
+    save_also(state, engine, id, base_hash, text, title, &|_| Ok(()))
+}
+
+/// [`save_with`], with something more that is written in the same step. `also` runs under the DB guard, also
+/// when the document already is as it shall be.
+fn save_also(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    id: i64,
+    base_hash: &str,
+    text: &str,
+    title: Option<&str>,
+    also: &dyn Fn(&Connection) -> Result<()>,
+) -> Step<DocumentWrite> {
     let text = canonical_text(text);
     if text.len() > MAX_TEXT_BYTES {
         return Err(RefusedBecause::TooLong.into());
@@ -822,6 +871,7 @@ fn save_with(
         let conn = state.conn()?;
         let plan = plan_save(state, &conn, id, base_hash, &text, title.as_deref())?;
         if plan.nothing_to_do {
+            also(&conn)?;
             return Ok(unchanged(load_document(&conn, id)?));
         }
         (state.store_epoch(), plan)
@@ -834,6 +884,7 @@ fn save_with(
     check_still_the_same_vault(state, &conn, engine, epoch)?;
     let now = plan_save(state, &conn, id, base_hash, &text, title.as_deref())?;
     if now.nothing_to_do {
+        also(&conn)?;
         return Ok(unchanged(load_document(&conn, id)?));
     }
     // The chunks were cut for this title and this hash. Either can have moved while they were being
@@ -845,7 +896,8 @@ fn save_with(
         )
         .into());
     }
-    let document = write_save(state, &mut conn, id, &now, &text, &chunks, &embeddings)?;
+    let index = (chunks.as_slice(), embeddings.as_slice());
+    let document = write_save(state, &mut conn, id, &now, &text, index, also)?;
     // Only once it is committed. The edited document is announced as a note's edit is: a mod keys by id,
     // so it reads the text's new vectors.
     crate::mods::api::events::note_landed(&[id]);
@@ -864,8 +916,8 @@ fn write_save(
     id: i64,
     plan: &SavePlan,
     text: &str,
-    chunks: &[splitter::Chunk],
-    embeddings: &[Vec<f32>],
+    (chunks, embeddings): (&[splitter::Chunk], &[Vec<f32>]),
+    also: &dyn Fn(&Connection) -> Result<()>,
 ) -> Result<Document> {
     let (_, cipher) = state.markdown_io(conn)?;
     let now = iso_now(conn)?;
@@ -882,6 +934,11 @@ fn write_save(
         lines.push(("title", title.as_str()));
     }
     lines.extend(activity.map(|at| ("last_activity", at)));
+    // The text is the person's from here on, and no reader's to make again.
+    let written = !plan.same_text && plan.found.was_read;
+    if written {
+        lines.push((READ_BY, ""));
+    }
     let new_file = with_new_text(&plan.found.raw, &lines, text)
         .ok_or_else(|| Error::Other("vault file missing front-matter".into()))?;
     // Committed on its own, before the file: if PM dies between the file and the rows, a Rebuild that is
@@ -895,6 +952,7 @@ fn write_save(
         cipher.write_to(&plan.found.path, &new_file)?;
         crate::document_shapes::keep(&tx, id, &plan.content_hash)?;
         replace_chunks(&tx, id, chunks, embeddings, false, None)?;
+        crate::pictures::used(&tx, text)?;
         // `pm_refreshed_at` is when PM last had something new to write down about the document. When it
         // was created and added are not a save's to say.
         let title = plan.renamed.then_some(plan.title.as_str());
@@ -902,6 +960,7 @@ fn write_save(
         tx.execute(
             "UPDATE documents SET content_hash = ?2, pm_refreshed_at = ?3, \
                     last_activity = COALESCE(?4, last_activity), title = COALESCE(?5, title), \
+                    read_by = CASE WHEN ?7 THEN read_by END, \
                     byte_size = CASE WHEN source_id IS NULL THEN byte_size ELSE ?6 END \
              WHERE id = ?1",
             params![
@@ -910,7 +969,8 @@ fn write_save(
                 now,
                 activity,
                 title,
-                text.len() as i64
+                text.len() as i64,
+                plan.same_text
             ],
         )?;
         // The home project only, as every other touch. Unsorted is the inbox, not a project. The activity
@@ -921,6 +981,7 @@ fn write_save(
         }
         // A filing suggested from the old text. The document is still in the queue, so Review asks again.
         crate::review::drop_cached_proposal(&tx, id)?;
+        also(&tx)?;
         load_document(&tx, id)
     })();
     let undo = vec![(plan.found.path.clone(), plan.found.bytes.clone())];
@@ -973,8 +1034,73 @@ pub fn create_document(
 ) -> Result<DocumentWrite> {
     answer((|| {
         check_vault_is_ours(state)?;
-        create_with(state, &engine(state)?, title, project, text, copy_of)
+        let by = WrittenBy::NotKnown;
+        create_with(state, &engine(state)?, title, project, text, by, copy_of)
     })())
+}
+
+/// A new document in Unsorted whose text PM knows to be by `by`.
+pub fn create_document_by(
+    state: &AppState,
+    title: &str,
+    text: &str,
+    by: WrittenBy,
+) -> Result<DocumentWrite> {
+    answer((|| {
+        check_vault_is_ours(state)?;
+        create_with(state, &engine(state)?, title, "", text, by, None)
+    })())
+}
+
+/// A document that was somewhere else before (`crate::notion`), and comes with a name that other documents may
+/// have a link to already, and with its own dates where they are known: a page from years ago isn't today's work.
+pub struct Arrival<'a> {
+    /// Kept for it beforehand. The lasting name is [`written_source_id`] of it.
+    pub uuid: uuid::Uuid,
+    pub title: &'a str,
+    pub text: &'a str,
+    pub created_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_activity: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// The lasting name (`documents.source_id`) of the document that was written in PM under this id.
+pub fn written_source_id(uuid: &uuid::Uuid) -> String {
+    format!("{WRITTEN_PREFIX}{uuid}")
+}
+
+/// How one document written in PM names another in a link. It is the name of its file in the vault and in an
+/// export, so a link works there as well (`src/lib/documentLinks.ts` opens it in PM).
+pub fn link_to_written(uuid: &uuid::Uuid) -> String {
+    format!("./{}", written_file_name(&uuid.to_string()))
+}
+
+/// [`create_document`] for an [`Arrival`]. It is Unsorted, and waits under To review.
+pub fn create_arrived(state: &AppState, arrival: &Arrival) -> Result<DocumentWrite> {
+    answer((|| {
+        check_vault_is_ours(state)?;
+        create_arrived_with(state, &engine(state)?, arrival)
+    })())
+}
+
+fn create_arrived_with(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    arrival: &Arrival,
+) -> Step<DocumentWrite> {
+    let iso = |at: chrono::DateTime<chrono::Utc>| at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+    let was = Was {
+        uuid: arrival.uuid,
+        created_at: arrival.created_at.map(iso),
+        last_activity: arrival.last_activity.map(iso),
+    };
+    create_as(state, engine, arrival.title, "", arrival.text, None, was)
+}
+
+/// What a new document is called and when it was made and changed. Without the dates, now.
+struct Was {
+    uuid: uuid::Uuid,
+    created_at: Option<String>,
+    last_activity: Option<String>,
 }
 
 /// The title a new document is given: the one typed, else its first line of text without the heading
@@ -986,7 +1112,10 @@ fn title_for(typed: &str, text: &str) -> String {
     }
     let first = text
         .lines()
-        .map(|line| one_line(without_tags(line).trim_start_matches(['#', ' '])))
+        .map(|line| {
+            let line = crate::pictures::as_words(line);
+            one_line(without_tags(&line).trim_start_matches(['#', ' ']))
+        })
         .find(|line| !line.is_empty());
     match first {
         Some(line) => crate::commands::derive_title(&line),
@@ -1045,7 +1174,25 @@ fn create_with(
     title: &str,
     project: &str,
     text: &str,
+    by: WrittenBy,
     copy_of: Option<i64>,
+) -> Step<DocumentWrite> {
+    let was = Was {
+        uuid: uuid::Uuid::new_v4(),
+        created_at: None,
+        last_activity: None,
+    };
+    create_as(state, engine, title, project, text, copy_of, was)
+}
+
+fn create_as(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    title: &str,
+    project: &str,
+    text: &str,
+    copy_of: Option<i64>,
+    was: Was,
 ) -> Step<DocumentWrite> {
     let text = canonical_text(text);
     if text.len() > MAX_TEXT_BYTES {
@@ -1069,8 +1216,7 @@ fn create_with(
         state.store_epoch()
     };
 
-    let uuid = uuid::Uuid::new_v4().to_string();
-    let source_id = format!("{WRITTEN_PREFIX}{uuid}");
+    let source_id = written_source_id(&was.uuid);
     let content_hash = crate::index_only::pointer_content_hash(&source_id, &text);
     let (chunks, embeddings) = chunk_and_embed(engine, &text, &title, &content_hash)?;
 
@@ -1086,9 +1232,11 @@ fn create_with(
         title,
         project,
         source_id,
-        file_name: written_file_name(&uuid),
+        file_name: written_file_name(&was.uuid.to_string()),
         content_hash,
+        by,
         copied,
+        was,
     };
     let document = write_new(state, &mut conn, &new, &text, &chunks, &embeddings)?;
     crate::mods::api::events::note_landed(&[document.id]);
@@ -1107,7 +1255,10 @@ struct NewDocument {
     source_id: String,
     file_name: String,
     content_hash: String,
+    /// A copy is by who wrote the original.
+    by: WrittenBy,
     copied: Option<Copied>,
+    was: Was,
 }
 
 /// Write a new document's file and rows, or leave neither.
@@ -1131,6 +1282,8 @@ fn write_new(
         ));
     }
     let now = iso_now(conn)?;
+    let created_at = new.was.created_at.as_deref().unwrap_or(&now);
+    let last_activity = new.was.last_activity.as_deref().unwrap_or(&now);
     let tx = conn.transaction()?;
     let result = (|| -> Result<Document> {
         // The canonical name, as every filing surface writes it (never a variant), made if it is new.
@@ -1142,20 +1295,20 @@ fn write_new(
         let filed = project != UNSORTED;
         let (tags, importance, written_by) = match &new.copied {
             Some(c) => (c.tags.clone(), c.importance.clone(), c.written_by),
-            None => (Vec::new(), None, WrittenBy::NotKnown),
+            None => (Vec::new(), None, new.by),
         };
         let front = Frontmatter {
             title: &new.title,
             source_path: "",
             ext: Some("md"),
             content_hash: &new.content_hash,
-            created_at: &now,
+            created_at,
             ingested_at: &now,
             project: &project,
             linked_projects: &[],
             tags: &tags,
             importance: importance.as_deref(),
-            last_activity: &now,
+            last_activity,
             reviewed: filed,
             photo: None,
             spreadsheet: None,
@@ -1164,6 +1317,7 @@ fn write_new(
             external_ref: None,
             versions: crate::versions::VersionLinks::default(),
             written_by,
+            read_by: None,
         };
         cipher.write_to(&vault_file, &render_markdown(&front, text))?;
         let doc_id = insert_document_row(
@@ -1175,14 +1329,15 @@ fn write_new(
                 content_hash: new.content_hash.clone(),
                 ext: Some("md".into()),
                 byte_size: Some(text.len() as i64),
-                created_at: Some(now.clone()),
+                created_at: Some(created_at.to_string()),
                 ingested_at: now.clone(),
                 project: project.clone(),
                 linked_projects: Vec::new(),
                 tags,
                 importance,
                 reviewed: filed,
-                last_activity: Some(now.clone()),
+                last_activity: Some(last_activity.to_string()),
+                read_by: None,
                 source: SourceMeta {
                     source_id: Some(new.source_id.clone()),
                     written_by,
@@ -1191,6 +1346,7 @@ fn write_new(
             },
         )?;
         insert_chunks(&tx, doc_id, chunks, embeddings, false, None)?;
+        crate::pictures::used(&tx, text)?;
         if let Some(original) = &new.copied {
             crate::duplicates::keep_both(&tx, original.id, doc_id)?;
         }

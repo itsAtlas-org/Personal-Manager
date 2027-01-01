@@ -8,7 +8,7 @@ import { Input } from "../../../../src/kit";
 import { say } from "../../../../src/kit/lib/words";
 import { tidyLine } from "../recall/line";
 import type { DeckDraft } from "../recall/store";
-import { TITLE_MOST } from "../recall/stored";
+import { PER_DAY, PER_DAY_MOST, TITLE_MOST } from "../recall/stored";
 import type { Coming, Deck } from "../recall/types";
 import { Choice } from "./Choice";
 import { DayField, type Chosen } from "./DayField";
@@ -33,8 +33,11 @@ export function DeckDialog({
     link: deck?.link ?? null,
   });
   const [keep, setKeep] = useState(deck?.keep ?? false);
+  const [perDay, setPerDay] = useState(String(deck?.perDay ?? PER_DAY));
   const [tried, setTried] = useState(false);
   const name = tidyLine(title, TITLE_MOST);
+  const most = Number(perDay);
+  const noMost = !Number.isInteger(most) || most < 1 || most > PER_DAY_MOST;
   const noDay = when !== null && when.start === "";
 
   return (
@@ -44,7 +47,8 @@ export function DeckDialog({
       onClose={onClose}
       onSave={() => {
         setTried(true);
-        if (name !== "" && !noDay) onSave({ title: name, when, link, keep });
+        if (name === "" || noDay || noMost) return;
+        onSave({ title: name, when, link, keep, perDay: most });
       }}
     >
       <Field
@@ -82,6 +86,26 @@ export function DeckDialog({
           onChange={(event) => setKeep(event.target.checked)}
         />
       )}
+      <Field
+        label={say("New questions a day, at most")}
+        about={say(
+          "The rest wait for the next days. With a day to be ready for, more come if they have to.",
+        )}
+        fault={
+          tried && noMost ? say("Type a number from 1 to {most}.", { most: PER_DAY_MOST }) : null
+        }
+      >
+        {(field) => (
+          <Input
+            {...field}
+            type="number"
+            min={1}
+            max={PER_DAY_MOST}
+            value={perDay}
+            onChange={(event) => setPerDay(event.target.value)}
+          />
+        )}
+      </Field>
     </FormDialog>
   );
 }

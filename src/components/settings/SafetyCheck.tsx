@@ -128,7 +128,8 @@ function wayOf(line: SafetyLine): Way | null {
     case "apps":
       return { tab: "apps", label: say("Connected apps") };
     case "devices":
-      return { tab: "devices", place: "sec-devices-linked", label: say("Devices") };
+      // The linked phones are on the Dev tab, and this is the way there.
+      return { tab: "developer", place: "sec-dev-mode", label: say("Developer mode") };
     case "keys":
       return line.names.every((name) => name === "Brave Search")
         ? { tab: "search", place: "sec-search-web", label: say("Web search") }

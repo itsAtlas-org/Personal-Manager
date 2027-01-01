@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::ingest;
+use crate::pictures::Added;
 use crate::{pathguard, vault, AppState};
 
 /// What a mail link the mail app didn't open is refused with. The webview matches these words
@@ -355,6 +356,47 @@ pub fn read_document_image(state: State<'_, AppState>, doc_id: i64) -> Result<Op
         }
     }
     Ok(None)
+}
+
+/// A picture of one of PM's own documents, by the name the document's text gives it. `None` when the vault
+/// has none of that name.
+#[tauri::command]
+pub async fn read_document_picture(app: AppHandle, name: String) -> Result<Option<ImageData>> {
+    use base64::Engine;
+    spawn_blocking_result("picture", move || {
+        let bytes = crate::pictures::read(&app.state::<AppState>(), &name)?;
+        Ok(bytes.map(|bytes| ImageData {
+            base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+            mime: image_mime(&name),
+        }))
+    })
+    .await
+}
+
+/// Keep a picture that was pasted into a document. `base64` is the picture's file.
+#[tauri::command]
+pub async fn add_document_picture(app: AppHandle, base64: String) -> Result<Added> {
+    use base64::Engine;
+    spawn_blocking_result("picture", move || {
+        // (Four characters for three bytes.)
+        if base64.len() as u64 / 4 * 3 > crate::pictures::MAX_BYTES + 3 {
+            return Ok(Added::TooLarge);
+        }
+        match base64::engine::general_purpose::STANDARD.decode(base64) {
+            Ok(bytes) => crate::pictures::add(&app.state::<AppState>(), &bytes),
+            Err(_) => Ok(Added::UnknownKind),
+        }
+    })
+    .await
+}
+
+/// Keep a picture from a file that was chosen or dropped on a document.
+#[tauri::command]
+pub async fn add_document_picture_file(app: AppHandle, path: String) -> Result<Added> {
+    spawn_blocking_result("picture", move || {
+        crate::pictures::add_file(&app.state::<AppState>(), &path)
+    })
+    .await
 }
 
 /// Validate the stored original path before [`read_document_image`] turns it into bytes in the

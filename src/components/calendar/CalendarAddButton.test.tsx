@@ -53,6 +53,7 @@ function element(view: keyof typeof VIEW, over: Partial<CalendarAddProps> = {}) 
     onCreate: vi.fn(),
     onQuickCreate: vi.fn(),
     onCreateTask: vi.fn(),
+    onBringIn: vi.fn(),
     onNewWindow: window ? vi.fn() : undefined,
     onNewZone: zone ? vi.fn() : undefined,
   };
@@ -76,12 +77,14 @@ const rows = () =>
 const row = (name: string) =>
   within(screen.getByRole("group", { name: "More to add" })).getByRole("button", { name });
 
+const FILE = "Bring in a calendar file…";
+
 describe("CalendarAddButton: what each view offers", () => {
   it.each([
-    ["Week", "+ New event", ["New task", "Quick event or task⇧C", "New time zone…"]],
-    ["Month", "+ New event", ["New task", "Quick event or task⇧C"]],
-    ["List", "+ New task", ["New eventC", "Quick event or task⇧C"]],
-    ["Runway", "+ New task", ["New eventC", "New window", "Quick event or task⇧C"]],
+    ["Week", "+ New event", ["New task", "Quick event or task⇧C", FILE, "New time zone…"]],
+    ["Month", "+ New event", ["New task", "Quick event or task⇧C", FILE]],
+    ["List", "+ New task", ["New eventC", "Quick event or task⇧C", FILE]],
+    ["Runway", "+ New task", ["New eventC", "New window", "Quick event or task⇧C", FILE]],
   ] as const)("%s: %s, and the rest behind the arrow", (view, label, menu) => {
     const { on } = add(view);
     expect(main()).toBe(screen.getByRole("button", { name: label }));
@@ -102,6 +105,9 @@ describe("CalendarAddButton: what each view offers", () => {
     open();
     fireEvent.click(row("Quick event or task"));
     expect(on.onQuickCreate).toHaveBeenCalledTimes(1);
+    open();
+    fireEvent.click(row(FILE));
+    expect(on.onBringIn).toHaveBeenCalledTimes(1);
     cleanup();
     const week = add("Week").on;
     open();
@@ -182,6 +188,7 @@ describe("CalendarAddButton: the keys", () => {
       "New event",
       "New window",
       "Quick event or task",
+      FILE,
     ]);
     expect(rows().some((r) => r.hasAttribute("aria-keyshortcuts"))).toBe(false);
     act(() => resetKeyboardPrefs());

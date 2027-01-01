@@ -353,12 +353,12 @@ const LOG: &str = "Work in Claude\n2026-12-30 03:00 UTC\nWaiting on you\nBoat: c
 
 fn with_log(conn: &Connection) {
     connected(conn, 7, "Work log");
-    work_log::choose(
+    let file = work_log::choose(
         conn,
         &format!("https://docs.google.com/document/d/{FILE}7/edit"),
     )
     .unwrap();
-    let wanted = work_log::to_read(conn).unwrap().unwrap();
+    let wanted = work_log::to_read(conn, &file).unwrap().unwrap();
     let said = Reading::Text {
         text: LOG.into(),
         version: None,
@@ -368,9 +368,8 @@ fn with_log(conn: &Connection) {
 
 fn work_of(conn: &Connection, project: &str) -> Vec<String> {
     let work = in_project(conn, project, at(6)).unwrap().work;
-    work.map_or(Vec::new(), |log| {
-        log.lines.into_iter().map(|l| l.text).collect()
-    })
+    let lines = work.into_iter().flat_map(|log| log.lines);
+    lines.map(|l| l.text).collect()
 }
 
 #[test]
@@ -396,9 +395,44 @@ fn a_name_in_the_work_log_is_asked_about_once_unless_it_is_a_projects() {
     assert!(work_of(&conn, "Boat").is_empty());
     assert!(name_is(&conn, "Poster", Some("Nowhere yet")).is_err());
 
-    work_log::stop(&conn).unwrap();
+    let file = work_log::files(&conn).unwrap().remove(0);
+    work_log::stop(&conn, &file).unwrap();
     assert!(work_of(&conn, "Garden").is_empty());
     assert_eq!(said_of(&conn, "poster").unwrap(), None);
+}
+
+/// A project's page has a part for each log, and a name goes when the last log that has it does.
+#[test]
+fn two_work_logs_share_the_names_they_both_have() {
+    let (_dir, conn) = store();
+    with_log(&conn);
+    connected(&conn, 8, "The other log");
+    let other = format!("https://docs.google.com/document/d/{FILE}8/edit");
+    let other = work_log::choose(&conn, &other).unwrap();
+    let wanted = work_log::to_read(&conn, &other).unwrap().unwrap();
+    let said = Reading::Text {
+        text: "Work in Gemini\n2026-12-30 03:00 UTC\nWorking now\nposter: a second draft.\nTent: sew it."
+            .into(),
+        version: None,
+    };
+    work_log::keep_reading(&conn, &wanted, Ok(said), at(4)).unwrap();
+
+    let open = waiting(&conn, at(6)).unwrap().names;
+    let names: Vec<&str> = open.iter().map(|n| n.name.as_str()).collect();
+    assert_eq!(names, ["Poster", "Tent"]);
+    assert_eq!(open[0].lines.len(), 3);
+    name_is(&conn, "Poster", Some("Garden")).unwrap();
+    name_is(&conn, "Tent", Some("Garden")).unwrap();
+    let work = in_project(&conn, "Garden", at(6)).unwrap().work;
+    let apps: Vec<_> = work.iter().map(|log| log.app.as_deref()).collect();
+    assert_eq!(apps, [Some("Claude"), Some("Gemini")]);
+
+    work_log::stop(&conn, &other).unwrap();
+    assert_eq!(said_of(&conn, "tent").unwrap(), None);
+    assert_eq!(
+        work_of(&conn, "Garden"),
+        ["check the proof.", "pick colours."]
+    );
 }
 
 #[test]

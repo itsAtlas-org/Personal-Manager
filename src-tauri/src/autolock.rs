@@ -289,6 +289,7 @@ pub async fn lock(app: &AppHandle) -> bool {
     }
     state.app_unlocked.store(false, Ordering::SeqCst);
     state.identity.forget();
+    crate::speech::whose::stop_learning(app, None);
     state.autolock.nobody_to_ask.store(false, Ordering::SeqCst);
     if let Some(runtime) = app.try_state::<crate::mods::runtime::ModRuntime>() {
         // No call of a mod's that is under way goes on.
