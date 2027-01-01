@@ -225,7 +225,8 @@ pub fn get_settings(app: tauri::AppHandle) -> Result<Settings> {
         let conn = state.conn()?;
         crate::llm_gateway::RoleProviders::read(&conn)?
     };
-    let (fps, region) = crate::direct_providers::tier_context(providers.chat, providers.background);
+    let (fps, region) =
+        crate::direct_providers::tier_context([providers.chat, providers.background]);
     // An edited list's rows are judged from the keychain and the limit's own read, so they come
     // BEFORE the main guard below (the mutex is not re-entrant). A list nobody edited is built with
     // no such read (`route_view_for_settings`): this runs on every settings read.
