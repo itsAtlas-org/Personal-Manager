@@ -36,6 +36,7 @@ use regex::Regex;
 use super::*;
 use crate::commands::vault_writes::finish_vault_transaction;
 use crate::speech::minutes;
+use crate::written_by::WrittenBy;
 use crate::{IndexClaim, IndexHolder};
 
 pub(crate) mod turned;
@@ -272,7 +273,7 @@ fn as_the_file_reads(canonical: &str) -> String {
 /// The header is edited, not rebuilt as a filing write rebuilds it (INVARIANTS.md I-03), because a save
 /// has nothing to say about any other line: whatever is in there, a line PM doesn't know included, is
 /// there afterwards.
-fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
+pub(super) fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
     let rest = raw.strip_prefix("---\n")?;
     let mut lines: Vec<String> = rest[..rest.find("\n---")?]
         .split('\n')
@@ -381,9 +382,19 @@ pub enum DocumentWrite {
 
 /// The two ways a write stops short, kept apart until the end so `?` works for both.
 #[derive(Debug)]
-enum Stop {
+pub(super) enum Stop {
     Refused(RefusedBecause, &'static str),
     Failed(Error),
+}
+
+impl Stop {
+    /// For whoever has nobody to ask again.
+    pub(super) fn into_error(self) -> Error {
+        match self {
+            Stop::Refused(_, message) => Error::Other(message.into()),
+            Stop::Failed(e) => e,
+        }
+    }
 }
 
 impl From<RefusedBecause> for Stop {
@@ -398,7 +409,7 @@ impl<E: Into<Error>> From<E> for Stop {
     }
 }
 
-type Step<T> = std::result::Result<T, Stop>;
+pub(super) type Step<T> = std::result::Result<T, Stop>;
 
 fn answer(done: Step<DocumentWrite>) -> Result<DocumentWrite> {
     match done {
@@ -472,6 +483,8 @@ struct VaultText {
     /// What the header says of the text it was written with, and the title it gives.
     header_hash: Option<String>,
     header_activity: Option<String>,
+    /// The header has a line that says who read its file ([`READ_BY`]).
+    was_read: bool,
     header_title: String,
     /// The body's hash as an import takes it. An imported file's text is stored as it came, so this, not
     /// the canonical text's, is the hash it was given.
@@ -481,7 +494,7 @@ struct VaultText {
 /// Whether a row's `vault_path` is a plain path under the vault folder: names only, so no `..`, no `.`,
 /// no root and no drive. A store comes from a backup, a shared folder or another computer, and joining
 /// what it says to the vault must not lead to somebody's other files.
-fn stays_in_the_vault(vault_path: &str) -> bool {
+pub(super) fn stays_in_the_vault(vault_path: &str) -> bool {
     use std::path::Component;
     let mut parts = Path::new(vault_path).components().peekable();
     parts.peek().is_some() && parts.all(|part| matches!(part, Component::Normal(_)))
@@ -535,6 +548,7 @@ fn read_document(
     let text = canonical_text(body);
     let found = VaultText {
         header_hash: fields.get("content_hash").cloned(),
+        was_read: fields.contains_key(READ_BY),
         header_activity: fields
             .get("last_activity")
             .filter(|v| !v.is_empty())
@@ -619,7 +633,7 @@ pub fn document_edit_policy(state: &AppState, id: i64) -> Result<EditPolicy> {
 /// too, and a save under the key it is leaving could never be read again. The Documents list holds it for
 /// a moment each time it loads (its look for deleted files), which is no reason to refuse a save, so this
 /// waits a little. Never call it with the DB guard held: the other holders take the flag first.
-fn claim_index(state: &AppState) -> Step<IndexClaim<'_>> {
+pub(super) fn claim_index(state: &AppState) -> Step<IndexClaim<'_>> {
     state
         .wait_to_claim_index(IndexHolder::Saving)
         .map_err(|holder| match holder {
@@ -641,7 +655,7 @@ fn check_vault_is_ours(state: &AppState) -> Step<()> {
 /// The last look before anything is written, under the guard the write is made with: this is still the
 /// store the text was read from, still PM's to write, and still indexed by the model the vectors came
 /// from.
-fn check_still_the_same_vault(
+pub(super) fn check_still_the_same_vault(
     state: &AppState,
     conn: &Connection,
     engine: &impl IndexEngine,
@@ -682,7 +696,7 @@ fn engine(state: &AppState) -> Step<ModelGateway<'_>> {
 }
 
 /// Chunk and embed a canonical body. No guard is held.
-fn chunk_and_embed(
+pub(super) fn chunk_and_embed(
     engine: &impl IndexEngine,
     canonical: &str,
     title: &str,
@@ -920,6 +934,11 @@ fn write_save(
         lines.push(("title", title.as_str()));
     }
     lines.extend(activity.map(|at| ("last_activity", at)));
+    // The text is the person's from here on, and no reader's to make again.
+    let written = !plan.same_text && plan.found.was_read;
+    if written {
+        lines.push((READ_BY, ""));
+    }
     let new_file = with_new_text(&plan.found.raw, &lines, text)
         .ok_or_else(|| Error::Other("vault file missing front-matter".into()))?;
     // Committed on its own, before the file: if PM dies between the file and the rows, a Rebuild that is
@@ -941,6 +960,7 @@ fn write_save(
         tx.execute(
             "UPDATE documents SET content_hash = ?2, pm_refreshed_at = ?3, \
                     last_activity = COALESCE(?4, last_activity), title = COALESCE(?5, title), \
+                    read_by = CASE WHEN ?7 THEN read_by END, \
                     byte_size = CASE WHEN source_id IS NULL THEN byte_size ELSE ?6 END \
              WHERE id = ?1",
             params![
@@ -949,7 +969,8 @@ fn write_save(
                 now,
                 activity,
                 title,
-                text.len() as i64
+                text.len() as i64,
+                plan.same_text
             ],
         )?;
         // The home project only, as every other touch. Unsorted is the inbox, not a project. The activity
@@ -1047,11 +1068,12 @@ fn without_tags(line: &str) -> std::borrow::Cow<'_, str> {
     TAG.replace_all(line, "")
 }
 
-/// The filing a copy takes from its original.
+/// The filing a copy takes from its original, and who wrote that.
 struct Copied {
     id: i64,
     tags: Vec<String>,
     importance: Option<String>,
+    written_by: WrittenBy,
 }
 
 /// The original a copy is made from, or `None` when it has been deleted since it was opened: its text is
@@ -1077,6 +1099,7 @@ fn copied_from(conn: &Connection, id: i64) -> Step<Option<Copied>> {
         // Archiving is held as an importance, and it is the original that was shelved. The copy is a new
         // document somebody has just made, so it starts live, with no importance of its own.
         importance: importance.filter(|level| level != "archive"),
+        written_by: WrittenBy::of(conn, id)?.that_a_copy_keeps(),
     }))
 }
 
@@ -1181,9 +1204,9 @@ fn write_new(
         };
         let (project, entity) = crate::commands::resolve_canonical(&tx, typed)?;
         let filed = project != UNSORTED;
-        let (tags, importance) = match &new.copied {
-            Some(c) => (c.tags.clone(), c.importance.clone()),
-            None => (Vec::new(), None),
+        let (tags, importance, written_by) = match &new.copied {
+            Some(c) => (c.tags.clone(), c.importance.clone(), c.written_by),
+            None => (Vec::new(), None, WrittenBy::NotKnown),
         };
         let front = Frontmatter {
             title: &new.title,
@@ -1204,6 +1227,8 @@ fn write_new(
             source_id: Some(&new.source_id),
             external_ref: None,
             versions: crate::versions::VersionLinks::default(),
+            written_by,
+            read_by: None,
         };
         cipher.write_to(&vault_file, &render_markdown(&front, text))?;
         let doc_id = insert_document_row(
@@ -1223,8 +1248,10 @@ fn write_new(
                 importance,
                 reviewed: filed,
                 last_activity: Some(now.clone()),
+                read_by: None,
                 source: SourceMeta {
                     source_id: Some(new.source_id.clone()),
+                    written_by,
                     ..SourceMeta::default()
                 },
             },

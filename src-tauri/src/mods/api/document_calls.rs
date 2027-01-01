@@ -14,6 +14,10 @@
 //!
 //! **Opening one** is PM's own reader, on the person's screen. A mod gets nothing of what is in it. A key that finds
 //! nothing is `not found`, which is how a mod learns that a document it was given has gone.
+//!
+//! **The text of one document** is a pick and a permission of its own (`ui.pickDocumentText`, `document.text` and
+//! `documents.words`, API 1.20): PM's list says that the mod gets to read what is in it, one document is chosen, and its
+//! text goes to the one frame that asked. Nothing stays open: for the same document again the person is asked again.
 
 use std::collections::HashSet;
 
@@ -21,8 +25,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::calendar_calls::TEXT_MAX_CHARS;
-use super::events::{emit_with, Emitted, DOCUMENTS_PICKED};
+use super::events::{emit_with, Emitted, DOCUMENTS_PICKED, DOCUMENT_TEXT};
 use super::handlers::parse_object;
+use super::limits::MAX_EVENT_BYTES;
 use super::{blocking, recheck, still_current, Authorised, Host, ModError, PageAction, Reply};
 use crate::document_picks::{find, to_pick, Wanted};
 use crate::mods::runtime::Audience;
@@ -33,9 +38,27 @@ pub const DOCUMENTS_MAX: usize = 50;
 /// The most words of each kind a mod may say, and how long one may be.
 const WORDS_MAX: usize = 60;
 const WORD_MAX_CHARS: usize = 100;
+/// How much of a document's text one message carries, as it is written in JSON. The rest of a longer one is cut off,
+/// and the mod is told so.
+const TEXT_MAX_BYTES: usize = MAX_EVENT_BYTES - (8 << 10);
 
 /// `ui.pickDocuments({sure?, words?})`: PM's own list of the person's documents.
 pub(super) fn pick(args: &Value) -> Result<Reply, ModError> {
+    Ok(Reply::Page {
+        action: PageAction::UiPickDocuments,
+        args: json!(wanted(args)?),
+    })
+}
+
+/// `ui.pickDocumentText({sure?, words?})`: the same list, for one document whose text the mod gets.
+pub(super) fn pick_text(args: &Value) -> Result<Reply, ModError> {
+    Ok(Reply::Page {
+        action: PageAction::UiPickDocumentText,
+        args: json!(wanted(args)?),
+    })
+}
+
+fn wanted(args: &Value) -> Result<Wanted, ModError> {
     let wanted: Wanted = parse_object(args)?;
     for words in [&wanted.sure, &wanted.words] {
         if words.len() > WORDS_MAX {
@@ -52,10 +75,7 @@ pub(super) fn pick(args: &Value) -> Result<Reply, ModError> {
             )));
         }
     }
-    Ok(Reply::Page {
-        action: PageAction::UiPickDocuments,
-        args: json!(wanted),
-    })
+    Ok(wanted)
 }
 
 /// The person pressed the button in PM's list: tell the frame of `session` the documents of these keys, if its mod
@@ -74,18 +94,57 @@ pub fn hand_documents<H: Host>(host: &H, session: &str, keys: &[String]) -> Emit
                 .map_err(ModError::internal)?
                 .into_iter()
                 .filter(|d| ticked.contains(d.key.as_str()))
-                .map(|d| {
-                    // One line: a title is a file's own name.
-                    let title = d.title.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let title: String = title
-                        .chars()
-                        .filter(|c| !c.is_control())
-                        .take(TEXT_MAX_CHARS)
-                        .collect();
-                    json!({ "key": d.key, "title": title })
-                })
+                .map(|d| json!({ "key": d.key, "title": title_line(&d.title) }))
                 .collect();
             Ok(vec![json!({ "documents": found })])
+        },
+    )
+}
+
+/// One line: a title is a file's own name.
+fn title_line(title: &str) -> String {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(TEXT_MAX_CHARS)
+        .collect()
+}
+
+/// As much of `text` from its start as one message takes, and whether that is less than all of it.
+fn fitting(text: &str) -> (&str, bool) {
+    let mut bytes = 0;
+    for (at, c) in text.char_indices() {
+        bytes += match c {
+            '"' | '\\' | '\n' | '\r' | '\t' => 2,
+            c if c.is_control() => 6,
+            c => c.len_utf8(),
+        };
+        if bytes > TEXT_MAX_BYTES {
+            return (&text[..at], true);
+        }
+    }
+    (text, false)
+}
+
+/// The person chose the document of `key` in PM's list and pressed the button: tell the frame of `session` its `text`,
+/// if its mod may still hear it. The text comes from PM's reader (`commands/reader.rs`), which is off limits here.
+pub fn hand_document_text<H: Host>(host: &H, session: &str, key: &str, text: &str) -> Emitted {
+    emit_with(
+        host,
+        DOCUMENT_TEXT,
+        &Audience::Session(session.to_owned()),
+        |conn| {
+            let found = to_pick(conn, &Wanted::default()).map_err(ModError::internal)?;
+            let (text, cut) = fitting(text);
+            Ok(found
+                .into_iter()
+                .filter(|d| d.key == key)
+                .map(|d| {
+                    json!({ "key": d.key, "title": title_line(&d.title), "text": text, "cut": cut })
+                })
+                .take(1)
+                .collect())
         },
     )
 }

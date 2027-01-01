@@ -26,11 +26,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::cloud_sync::{convert_downloaded_binary, non_empty};
+use crate::cloud_sync::convert_downloaded_binary;
 use crate::error::{Error, Result};
 use crate::file_reading::How;
 use crate::index_only::{self, ChangeEvent, ItemState};
 use crate::microsoft;
+use crate::readers::{ReadText, Reader};
 use crate::{connector_sync, secrets, AppState};
 
 /// Cap on a single fetched file body (25 MiB) so one huge file can't balloon memory; an over-cap file
@@ -437,7 +438,7 @@ impl DriveItem {
     }
 
     /// A `PointerInput` for the foundation, given the freshly-fetched body.
-    pub fn pointer(&self, source_id: String, body: String) -> index_only::PointerInput {
+    pub fn pointer(&self, source_id: String, read: ReadText) -> index_only::PointerInput {
         let facts = self.source_facts();
         index_only::PointerInput {
             source_id,
@@ -445,7 +446,8 @@ impl DriveItem {
             external_ref: self.web_url.clone(),
             source_modified_at: facts.modified_at,
             source_content_hash: self.content_hash(),
-            body,
+            body: read.text,
+            read_by: Some(read.by),
             source_parent_folder_id: facts.parent_folder_id,
             source_parent_folder_name: facts.parent_folder_name,
             source_folder_path: facts.folder_path,
@@ -960,7 +962,7 @@ pub async fn fetch_body(
     token_key: &str,
     item: &DriveItem,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
     match fetch_plan(&item.mime_type) {
         FetchPlan::Skip => Ok(None),
         FetchPlan::DownloadText => {
@@ -970,7 +972,10 @@ pub async fn fetch_body(
                 item.id
             );
             let bytes = microsoft::authorized_get_bytes(token_key, &url, MAX_FILE_BYTES).await?;
-            Ok(non_empty(&String::from_utf8_lossy(&bytes)))
+            Ok(ReadText::of(
+                &String::from_utf8_lossy(&bytes),
+                &[Reader::Plain],
+            ))
         }
         FetchPlan::DownloadBinary => {
             let url = format!(
@@ -979,7 +984,15 @@ pub async fn fetch_body(
                 item.id
             );
             let downloaded = microsoft::authorized_get_bytes(token_key, &url, MAX_FILE_BYTES).await;
-            convert_downloaded_binary(state, "pm-onedrive-", &item.name, downloaded, how).await
+            convert_downloaded_binary(
+                state,
+                "pm-onedrive-",
+                &item.name,
+                &item.mime_type,
+                downloaded,
+                how,
+            )
+            .await
         }
     }
 }
@@ -1224,7 +1237,8 @@ mod tests {
             "parentReference": {"id": "01DPARENT", "name": "Reports"}
         }))
         .unwrap();
-        let ptr = item.pointer("onedrive:a@b.com:01F".into(), "body".into());
+        let read = ReadText::of("body", &[Reader::Plain]).unwrap();
+        let ptr = item.pointer("onedrive:a@b.com:01F".into(), read.clone());
         assert_eq!(ptr.source_parent_folder_id.as_deref(), Some("01DPARENT"));
         assert_eq!(ptr.source_parent_folder_name.as_deref(), Some("Reports"));
 
@@ -1234,7 +1248,7 @@ mod tests {
             "file": {"mimeType": "application/pdf"}, "webUrl": "https://onedrive/01R"
         }))
         .unwrap();
-        let rp = rootless.pointer("onedrive:a@b.com:01R".into(), "body".into());
+        let rp = rootless.pointer("onedrive:a@b.com:01R".into(), read.clone());
         assert!(rp.source_parent_folder_id.is_none());
         assert!(rp.source_parent_folder_name.is_none());
     }

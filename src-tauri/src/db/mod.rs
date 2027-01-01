@@ -440,6 +440,10 @@ pub fn open(path: &Path, key: &str) -> Result<Connection> {
     migrations::run(&conn)?;
     apply_wipe_on_delete(&conn, get_bool(&conn, WIPE_ON_DELETE_KEY, true)?)?;
     crate::marks::start(&conn)?;
+    // What couldn't be moved waits for the next time: it is no reason not to open the store.
+    if let Err(e) = crate::assistant::memories::move_waiting(&conn) {
+        eprintln!("PM: couldn't ask about what waited in preferences: {e}");
+    }
     Ok(conn)
 }
 
@@ -1671,7 +1675,10 @@ mod tests {
             "DROP INDEX idx_documents_version_key; \
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN read_by; \
+             DROP TABLE looks_without_text; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1679,7 +1686,19 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
+             DROP INDEX idx_mail_messages_with; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
+             DROP TABLE filing_answers; \
+             ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
@@ -1721,6 +1740,7 @@ mod tests {
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
+             DROP TABLE mod_things; \
              DROP TABLE focus_shown; \
              DROP TABLE entry_filings; \
              DROP TABLE work_names; \
@@ -1764,6 +1784,7 @@ mod tests {
              ALTER TABLE projects DROP COLUMN last_touched; \
              ALTER TABLE projects DROP COLUMN importance; \
              ALTER TABLE projects DROP COLUMN archived_at; \
+             DROP INDEX idx_calendar_events_special; \
              DROP INDEX idx_calendar_events_uid; \
              DROP INDEX idx_calendar_events_entity; \
              ALTER TABLE calendar_events DROP COLUMN kind_override; \
@@ -1792,6 +1813,8 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id; \
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
+             ALTER TABLE calendar_events DROP COLUMN dial_in; \
+             ALTER TABLE calendar_events DROP COLUMN special_date; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
@@ -1961,7 +1984,10 @@ mod tests {
             "DROP INDEX idx_documents_version_key; \
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN read_by; \
+             DROP TABLE looks_without_text; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1969,7 +1995,19 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
+             DROP INDEX idx_mail_messages_with; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
+             DROP TABLE tracked_rows; \
+             DROP TABLE tracked_sources; \
+             DROP TABLE filing_answers; \
+             ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
@@ -2011,6 +2049,7 @@ mod tests {
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
              DROP TABLE mod_focus_lines; \
+             DROP TABLE mod_things; \
              DROP TABLE focus_shown; \
              DROP TABLE entry_filings; \
              DROP TABLE work_names; \
@@ -2054,6 +2093,7 @@ mod tests {
              ALTER TABLE projects DROP COLUMN last_touched; \
              ALTER TABLE projects DROP COLUMN importance; \
              ALTER TABLE projects DROP COLUMN archived_at; \
+             DROP INDEX idx_calendar_events_special; \
              DROP INDEX idx_calendar_events_uid; \
              DROP INDEX idx_calendar_events_entity; \
              ALTER TABLE calendar_events DROP COLUMN kind_override; \
@@ -2082,6 +2122,8 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id; \
              ALTER TABLE calendar_events DROP COLUMN start_zone; \
              ALTER TABLE calendar_events DROP COLUMN end_zone; \
+             ALTER TABLE calendar_events DROP COLUMN dial_in; \
+             ALTER TABLE calendar_events DROP COLUMN special_date; \
              DROP TABLE icloud_calendar_objects; \
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \

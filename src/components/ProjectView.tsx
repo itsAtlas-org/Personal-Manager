@@ -37,13 +37,18 @@ import { LinkedBadge, ProjectPicker, projectsOf } from "./ProjectPicker";
 import { MilestoneList } from "./MilestoneList";
 import { MeetingPopup, ProjectMeetingsPanel, type MeetingsPanelHandle } from "./ProjectMeetings";
 import { useProjectMeetings } from "../lib/useProjectMeetings";
+import { useProjectPeople } from "../lib/useProjectPeople";
 import { CoreTaskList } from "./tasks/CoreTaskList";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { TagEditor } from "./TagEditor";
 import { ChatBadge } from "./ChatBadge";
 import { DeleteDocumentButton, DeleteDocumentDialog } from "./DeleteDocumentDialog";
 import { ProjectEntriesPanel } from "./ProjectEntries";
+import { ProjectPeoplePanel } from "./ProjectPeople";
 import { WatchDialog } from "./WatchDialog";
+import { TrackDialog } from "./TrackDialog";
+import { TrackedLists } from "./TrackedLists";
+import { rowsByMilestone, trackItem, useTrackedIn, type TrackAsk } from "../lib/tracking";
 import { OldVersionBadge } from "./DocumentVersion";
 import { CollapseTab } from "./CollapseTab";
 import { importanceWord, rankImportance } from "../lib/importance";
@@ -93,6 +98,8 @@ interface Props {
    *  global chat uses — the chat list is a single global one, so both meters upgrade the same way. */
   onUpgrade: (modelId: string) => void | Promise<void>;
   onBack: () => void;
+  /** Opens somebody's record in People, from the project's people. */
+  onOpenPerson?: (uid: string) => void;
   /** Where documents are added, for the empty Files list. The button is drawn only when given. */
   onOpenDocuments?: () => void;
 }
@@ -109,6 +116,7 @@ export function ProjectView({
   onOpenChatCitation,
   onUpgrade,
   onBack,
+  onOpenPerson,
   onOpenDocuments,
 }: Props) {
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -133,6 +141,9 @@ export function ProjectView({
   const watching = useWatching();
   const entries = useEntriesInProject(project);
   const [watchAsk, setWatchAsk] = useState<WatchAsk | null>(null);
+  const tracked = useTrackedIn(project);
+  const trackedRows = useMemo(() => rowsByMilestone(tracked), [tracked]);
+  const [trackAsk, setTrackAsk] = useState<TrackAsk | null>(null);
   // How the Milestones panel is ordered — deadline (soonest first) by default, remembered per device
   // FOR THIS PROJECT. Display-only: the backend sort_order is untouched (governing() reads it).
   //
@@ -274,6 +285,8 @@ export function ProjectView({
       .then((ms) => takeMilestones(project, ms))
       .catch(() => {});
   };
+
+  const { people, refresh: refreshPeople } = useProjectPeople(project);
 
   // The project's meetings, and the one whose details are open.
   const meetings = useProjectMeetings(project);
@@ -480,12 +493,12 @@ export function ProjectView({
       ? idleSince(chat.messages, Date.now())
       : null;
 
-  // Split the sidebar 50-50 (draggable) only when there are actual milestones, meetings or tasks to
-  // balance against Files. With none, Files fills the space — the add-a-milestone and add-a-task
-  // controls (Depth-gated) just sit above it at their natural height, no divider. So an empty project
+  // Split the sidebar 50-50 (draggable) only when there are actual milestones, meetings, tasks or people to
+  // balance against Files. With none, Files fills the space — the add-a-milestone, add-a-task and
+  // add-a-person controls (Depth-gated) just sit above it at their natural height, no divider. So an empty project
   // doesn't waste half the sidebar.
   const hasMilestones = milestones.length > 0;
-  const hasTopPane = hasMilestones || meetings.any || hasTasks || !!entries;
+  const hasTopPane = hasMilestones || meetings.any || hasTasks || people.length > 0 || !!entries;
   const showAddMilestone = showMeta && !hasTopPane;
 
   const filesPanel = (
@@ -543,6 +556,7 @@ export function ProjectView({
                     // Inside this project, its own page is already the one on screen.
                     openProject: d.project !== project ? onOpenProject : undefined,
                     watch: watchItem(d, watching, setWatchAsk),
+                    track: trackItem(d, setTrackAsk),
                     askDelete: () => setDeleting(d),
                   }),
                   { withFallback: true },
@@ -632,6 +646,7 @@ export function ProjectView({
       {watchAsk && (
         <WatchDialog ask={watchAsk} on={watching?.on ?? false} onClose={() => setWatchAsk(null)} />
       )}
+      {trackAsk && <TrackDialog ask={trackAsk} onClose={() => setTrackAsk(null)} />}
       {deleting && (
         <DeleteDocumentDialog
           doc={deleting}
@@ -682,10 +697,12 @@ export function ProjectView({
           </div>
         )}
       </div>
+      {showMeta && <TrackedLists project={project} lists={tracked} onChanged={refreshMilestones} />}
       <div className="mt-2">
         <MilestoneList
           project={project}
           milestones={displayMilestones}
+          tracked={trackedRows}
           onChanged={() => {
             refreshMilestones();
             // A meeting on a milestone's day isn't listed twice, so this may change with it.
@@ -704,7 +721,7 @@ export function ProjectView({
     <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-tasks">
       <h2 className="pm-h3 font-head text-sm font-semibold text-ink">{say("Tasks")}</h2>
       <div className="mt-2">
-        <CoreTaskList project={project} />
+        <CoreTaskList project={project} onOpenPerson={onOpenPerson} />
       </div>
     </div>
   );
@@ -796,6 +813,7 @@ export function ProjectView({
             <FallbackStrip fallback={chat.fallback} onDismiss={chat.dismissFallback} />
           )}
           <ChatView
+            conversationId={chat.convId}
             messages={chat.messages}
             prompts={chat.prompts}
             confidences={chat.confidences}
@@ -907,7 +925,7 @@ export function ProjectView({
                 resizing ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
               }`}
             />
-            {/* With something to show: Milestones, Tasks and Meetings (top) + Files (bottom), split
+            {/* With something to show: Milestones, Tasks, People and Meetings (top) + Files (bottom), split
                 by a draggable divider (hard-pref ratio). With nothing yet: the (Depth-gated) add
                 controls at their natural height, Files filling the rest. An empty half shows only
                 where it can be added to (Standard depth and up), so a lower depth doesn't carry a
@@ -926,6 +944,16 @@ export function ProjectView({
                 >
                   {(hasMilestones || showMeta) && milestonesPanel}
                   {(hasTasks || showMeta) && tasksPanel}
+                  {(people.length > 0 || showMeta) && (
+                    <ProjectPeoplePanel
+                      key={`people:${project}`}
+                      project={project}
+                      people={people}
+                      refresh={refreshPeople}
+                      onOpenPerson={onOpenPerson}
+                      canChange={showMeta}
+                    />
+                  )}
                   {entries && <ProjectEntriesPanel key={project} project={project} now={entries} />}
                   {meetings.any && meetings.data && (
                     <ProjectMeetingsPanel

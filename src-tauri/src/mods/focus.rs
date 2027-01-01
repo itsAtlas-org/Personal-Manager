@@ -55,6 +55,9 @@ pub struct Panel {
     /// When the mod last sent its lines, UTC. None while there are none.
     pub updated_at: Option<String>,
     pub lines: Vec<Line>,
+    /// A press on a line without an address opens the mod's page here, in the panel, and not its tab: the shape
+    /// `page`. Nothing of the mod runs before that press.
+    pub opens_here: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -64,17 +67,25 @@ pub struct Line {
     pub detail: Option<String>,
     /// The site a press on it opens, or none when it opens no address.
     pub site: Option<String>,
+    /// From when until when it stands there. The page keeps to it, by its own clock: a line comes and goes while
+    /// Focus is open.
+    pub from: Option<String>,
+    pub until: Option<String>,
 }
 
 /// Whether the lines of `mod_id` are for the strip along the top ([`strip`]) and not a panel: what its
 /// installed manifest says.
 pub(super) fn is_strip(conn: &Connection, mod_id: &str) -> rusqlite::Result<bool> {
+    is_shaped(conn, mod_id, "strip")
+}
+
+fn is_shaped(conn: &Connection, mod_id: &str, shape: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT CASE WHEN json_valid(manifest) \
-                     THEN json_extract(manifest, '$.contributions.\"focus.panel\".shape') IS 'strip' \
+                     THEN json_extract(manifest, '$.contributions.\"focus.panel\".shape') IS ?2 \
                      ELSE 0 END \
            FROM mods WHERE id = ?1",
-        [mod_id],
+        [mod_id, shape],
         |r| r.get(0),
     )
     .optional()
@@ -93,6 +104,7 @@ pub fn panels(conn: &Connection, engine_sealed: bool) -> Result<Vec<Panel>> {
         .map(|m| {
             let (updated_at, lines) = lines_of(conn, &m.id, engine_sealed, FOCUS_MAX_LINES)?;
             Ok(Panel {
+                opens_here: is_shaped(conn, m.id.as_str(), "page")?,
                 mod_id: m.id.as_str().to_owned(),
                 label: m.label,
                 tab: m.tab,
@@ -126,7 +138,8 @@ fn lines_of(
 ) -> Result<(Option<String>, Vec<Line>)> {
     let mut stmt = conn.prepare(
         "SELECT substr(id, 1, ?2), substr(text, 1, ?3), substr(detail, 1, ?4), \
-                substr(url, 1, ?5), substr(updated_at, 1, 40) \
+                substr(url, 1, ?5), substr(updated_at, 1, 40), substr(shows_from, 1, 40), \
+                substr(shows_until, 1, 40) \
            FROM mod_focus_lines WHERE mod_id = ?1 ORDER BY rowid LIMIT ?6",
     )?;
     // One more than each may hold, so a longer one still fails its rule.
@@ -146,6 +159,10 @@ fn lines_of(
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, String>(4)?,
+                (
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                ),
             ))
         },
     )?;
@@ -154,7 +171,7 @@ fn lines_of(
     let mut lines = Vec::new();
     for row in rows {
         // A cell that isn't text draws nothing; a database that fails is an error.
-        let (line, text, detail, url, at) = match row {
+        let (line, text, detail, url, at, (from, until)) = match row {
             Ok(row) => row,
             Err(e) if is_wrong_type(&e) => continue,
             Err(e) => return Err(e.into()),
@@ -162,10 +179,14 @@ fn lines_of(
         if lines.len() == most
             || !overlay_id_ok(&line)
             || user_line_fault(&text, FOCUS_TEXT_MAX_CHARS, false).is_err()
+            || ![&from, &until]
+                .into_iter()
+                .flatten()
+                .all(|at| is_instant(at))
         {
             continue;
         }
-        if chrono::DateTime::parse_from_rfc3339(&at).is_ok() && updated.as_ref() < Some(&at) {
+        if is_instant(&at) && updated.as_ref() < Some(&at) {
             updated = Some(at);
         }
         lines.push(Line {
@@ -175,9 +196,15 @@ fn lines_of(
             site: url
                 .filter(|_| links)
                 .and_then(|u| check_link(&u).ok()?.host_str().map(str::to_owned)),
+            from,
+            until,
         });
     }
     Ok((updated, lines))
+}
+
+fn is_instant(text: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(text).is_ok()
 }
 
 /// The mod, when it runs, has a panel and may open links as things stand now.

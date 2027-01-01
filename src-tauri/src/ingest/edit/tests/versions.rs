@@ -40,7 +40,7 @@ impl World {
         }
     }
 
-    fn search(&self, query: &str) -> Vec<retrieval::RetrievedChunk> {
+    pub(super) fn search_for(&self, query: &str) -> Vec<retrieval::RetrievedChunk> {
         let engine = Engine::new();
         let conn = self.conn();
         retrieval::retrieve_fused(
@@ -368,14 +368,18 @@ fn an_old_version_ranks_below_the_newer_one_and_says_what_it_is() {
         chunks.iter().map(|c| c.document_id).collect::<Vec<_>>()
     };
     let answer = |query: &str| {
-        retrieval::rerank_and_select(Some(&ByWords), query, world.search(query), 6).unwrap()
+        retrieval::rerank_and_select(Some(&ByWords), query, world.search_for(query), 6).unwrap()
     };
     let rent = "rent of the flat in pounds a month";
     assert_eq!(docs(&answer(rent).0), [old, new], "before the mark");
 
     world.replace(old, new);
     assert_eq!(docs(&answer(rent).0), [new, old]);
-    assert_eq!(docs(&world.search(rent)), [new, old], "without a reranker");
+    assert_eq!(
+        docs(&world.search_for(rent)),
+        [new, old],
+        "without a reranker"
+    );
 
     // What only the old one says is still found, and first, and as good a match as it was.
     let (chunks, top) = answer("where do bicycles go, in the cellar?");
@@ -389,4 +393,33 @@ fn an_old_version_ranks_below_the_newer_one_and_says_what_it_is() {
     let cited = serde_json::to_value(retrieval::citations_from(&chunks)).unwrap();
     assert_eq!(cited[0]["replaced_by"], "Lease 2025");
     assert!(cited[1].get("replaced_by").is_none());
+}
+
+/// Who read its file (`readers.rs`, #1703) is in the file, and only for as long as the text is theirs.
+#[test]
+fn who_read_a_file_stays_with_its_text_until_a_person_changes_that() {
+    for (vault, world) in World::both() {
+        let id = world.import("Lease 2024", "md", LEASE);
+        let read_by = || {
+            let of = "SELECT read_by FROM documents WHERE id = ?1";
+            world
+                .conn()
+                .query_row(of, [id], |r| r.get::<_, Option<String>>(0))
+                .unwrap()
+        };
+        assert_eq!(world.header(id)["read_by"], "convert 1", "{vault}");
+        file_into(&world.state, id, "Home", &["Tax"], &["flat"], "high");
+        world
+            .conn()
+            .execute("UPDATE documents SET read_by = NULL", [])
+            .unwrap();
+        world.rebuild_from_files(&[id], "pass-a");
+        assert_eq!(read_by().as_deref(), Some("convert 1"), "{vault}");
+
+        world.edit(id, LEASE_2);
+        assert_eq!(read_by(), None);
+        file_into(&world.state, id, "Archive", &[], &[], "low");
+        world.rebuild_from_files(&[id], "pass-b");
+        assert_eq!(read_by(), None, "{vault}");
+    }
 }

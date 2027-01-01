@@ -25,8 +25,9 @@ use crate::context_budget::{est_tokens_upper, prompt_ceiling};
 use crate::openrouter::clip_prompt_line;
 use crate::retrieval::{sanitize_source_field, SOURCE_FENCE};
 
-/// What a part of the bundle is about, in the order the model reads them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+/// What a part of the bundle is about, in the order the model reads them. Each has its entry in the list of
+/// sources ([`super::sources::of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// The plan the assistant made for today, for a question in the Focus box about it (#1446).

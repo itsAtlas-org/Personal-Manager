@@ -1,11 +1,11 @@
 {
   "id": "atlas.health",
   "name": "Health",
-  "description": "Your night and your day beside what is usual for you, and your steps, sleep, workouts and body figures by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
-  "version": "1.2.0",
+  "description": "Your night and your day beside what is usual for you, and your steps, sleep, workouts and body figures by week, month and year, from the services and files you linked in Settings, and beside your trips if you want. It shows what they say and changes nothing.",
+  "version": "1.4.0",
   "apiVersion": {
-    "min": "1.18",
-    "target": "1.18"
+    "min": "1.22",
+    "target": "1.22"
   },
   "publisher": {
     "tier": "first",
@@ -27,6 +27,10 @@
     {
       "id": "health.read",
       "why": "Draws the steps, sleep, workouts and body figures that PM read from your services and files."
+    },
+    {
+      "id": "trips.read",
+      "why": "Shows your trips from Travel beside your figures, once you turn that on. Travel never gets your figures."
     }
   ],
   "contributions": {
@@ -52,32 +56,37 @@
       {
         "id": "health-bed",
         "title": "When you slept",
-        "body": "One bar for each night of the last two weeks, from going to bed at its top to getting up at its bottom. The times above it are your averages of the 30 days before. Point at a bar to read it, or use the arrow keys."
+        "body": "One bar for each night, from going to bed at its top to getting up at its bottom. Looking at one day, they are the nights of the two weeks up to it; looking at a year, a bar is a month's average. The two dotted lines are when you went to bed and when you got up on average of the nights in the chart. Point at a bar to read it, or use the arrow keys."
       },
       {
         "id": "health-usual",
         "title": "Beside your usual",
-        "body": "The figures of the day that lie outside your usual range. That range is where the middle 80 per cent of your own 30 days before lie, and it needs 7 days with that figure. Tables lists all of them.\nPM compares you with nobody else, and above or below isn't good or bad in itself: a late meal, a cold or a hard workout moves these figures.\nThis is no medical advice."
+        "body": "The figures of the day that lie outside your usual range. That range is where the middle 80 per cent of your own 30 days before lie, and it needs 7 days with that figure. With Show my trips on, it is made of your days at home, where there are at least 7 of those. Tables lists all of them.\nPM compares you with nobody else, and above or below isn't good or bad in itself: a late meal, a cold or a hard workout moves these figures.\nThis is no medical advice."
       },
       {
         "id": "health-change",
         "title": "What changed",
-        "body": "Your averages of the last 4 weeks beside the 12 weeks before them. A figure is named only when it moved by more than your days differ from each other anyway, and when PM knows enough days of both."
+        "body": "Your averages of the last 4 weeks beside the 12 weeks before them. A figure is named only when it moved by more than your days differ from each other anyway, and when PM knows enough days of both. With Show my trips on, it also says how many of those days you were away."
+      },
+      {
+        "id": "health-trips",
+        "title": "Your trips",
+        "body": "Show my trips puts your trips from Travel beside your figures. It is off until you turn it on.\nUnder the charts, a line marks the days you were away. Point at a day to read the town. Away and at home compares an average day away with one at home in the days you look at. It needs at least 3 days away and 7 at home with that figure. On a day of a trip, it is the trip so far beside your days at home in the month before. Press a trip to look at its first week.\nA night counts as away when you were away the evening before, too.\nHealth reads the names, days and towns that Travel left and keeps no copy of them. Travel never gets your figures. PM says what was more or less, and not why."
       },
       {
         "id": "health-movement",
         "title": "Movement",
-        "body": "Steps, active time, distance or energy, one bar for each day. Looking at one day, the bars are the two weeks up to it, and the band is your usual range. Looking at a year, a bar is a month's average day. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
+        "body": "Steps, active time, distance or energy, one bar for each day. Looking at one day, the bars are the two weeks up to it, and the band is your usual range. Looking at a year, a bar is a month's average day. The dotted line is the average day of the days in the chart, without today, which isn't over. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
       },
       {
         "id": "health-sleep",
         "title": "Sleep",
-        "body": "A night counts for the morning it ended. The bar is the time you were asleep, split into deep, light and REM sleep where your watch tells them apart; a grey bar is a night without stages. Time awake and naps aren't in the bar: point at it to read them."
+        "body": "A night counts for the morning it ended. The bar is the time you were asleep, split into deep, light and REM sleep where your watch tells them apart; a grey bar is a night without stages. The dotted line is the average of the nights in the chart. Time awake and naps aren't in the bar: point at it to read them."
       },
       {
         "id": "health-body",
         "title": "Body",
-        "body": "Resting heart rate, heart rate variability, weight, body fat, VO2 max, breathing rate, blood oxygen, skin temperature, and Whoop's recovery and strain, as far as your sources measure them. Press one to see it day by day. The band is your usual range, looking at one day.\nEach dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots. Weight, body fat and VO2 max aren't measured every day, so the last one stands with its day."
+        "body": "Resting heart rate, heart rate variability, weight, body fat, VO2 max, breathing rate, blood oxygen, skin temperature, and Whoop's recovery and strain, as far as your sources measure them. Press one to see it day by day. The band is your usual range, looking at one day, and the dotted line is the average of the days in the chart.\nEach dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots. Weight, body fat and VO2 max aren't measured every day, so the last one stands with its day."
       },
       {
         "id": "health-workouts",

@@ -7,13 +7,14 @@
 import { SegmentedControl, Select } from "../../../../src/kit";
 import { say } from "../../../../src/kit/lib/words";
 import type { HealthAnswer, HealthFigure } from "../../../../src/kit/healthData";
+import type { Away } from "../health/away";
 import type { Stretch, Step } from "../health/days";
 import { along, figureIn, figuresIn, isMovement } from "../health/figures";
 import { areaOf } from "../health/palette";
 import type { Usual } from "../health/usual";
 import { figureName, figureText, inChart } from "../health/words";
 import { Card, Table } from "./Card";
-import { Chart } from "./Chart";
+import { Chart, Dotted } from "./Chart";
 
 export interface Looked {
   answer: HealthAnswer;
@@ -23,6 +24,8 @@ export interface Looked {
   months: boolean;
   today: string;
   as: "chart" | "table";
+  /** The person's trips, when they want them here. */
+  away: Away | null;
 }
 
 /** What both ways of drawing a figure need of it. */
@@ -59,6 +62,7 @@ export function Figures<F extends HealthFigure>({
   // What was chosen last may be missing from these days; it is shown again where it isn't.
   const figure = there.find((f) => f === chosen) ?? there[0];
   const area = areaOf(figure);
+  const average = figureIn(answer, figure, of, today);
   return (
     <Card
       title={title}
@@ -108,6 +112,7 @@ export function Figures<F extends HealthFigure>({
               cells: [step.name, has === null ? null : figureText(figure, has)],
             }),
           )}
+          average={[average === null ? null : figureText(figure, average)]}
         />
       ) : (
         <FigureChart figure={figure} {...drawn} usual={usualOf?.(figure)} />
@@ -144,25 +149,31 @@ export function FigureChart({
           says: has === null ? null : <Value>{text(has)}</Value>,
         }),
       )}
+      averages={
+        average === null
+          ? []
+          : [{ value: inChart(figure, average), text: figureText(figure, average) }]
+      }
       whole={
-        usual ? (
-          <>
-            <p className="text-xs text-ink3">{say("Your usual range, the band in the chart")}</p>
-            <Value>
-              {say("{from} to {to}", {
-                from: figureText(figure, usual.from),
-                to: figureText(figure, usual.to),
-              })}
-            </Value>
-          </>
-        ) : (
-          average !== null && (
-            <>
-              <p className="text-xs text-ink3">{say("Average of a day")}</p>
+        <div className="flex flex-wrap gap-x-6">
+          {average !== null && (
+            <div>
+              <Dotted>{say("Average of a day")}</Dotted>
               <Value>{figureText(figure, average)}</Value>
-            </>
-          )
-        )
+            </div>
+          )}
+          {usual && (
+            <div>
+              <p className="text-xs text-ink3">{say("Your usual range, the band in the chart")}</p>
+              <Value>
+                {say("{from} to {to}", {
+                  from: figureText(figure, usual.from),
+                  to: figureText(figure, usual.to),
+                })}
+              </Value>
+            </div>
+          )}
+        </div>
       }
     />
   );
