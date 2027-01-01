@@ -120,6 +120,9 @@ export const PAGE_ACTIONS = [
   "ui.pickDocuments",
   "ui.savePicture",
   "ui.saveFile",
+  "ui.pickDocumentText",
+  "ui.pickPeople",
+  "ui.where",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -150,6 +153,8 @@ export const MOD_EVENTS = [
   "documents.picked",
   "people.relationsChanged",
   "health.changed",
+  "document.text",
+  "people.picked",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];
