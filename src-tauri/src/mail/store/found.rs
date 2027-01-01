@@ -171,6 +171,25 @@ pub fn look_through(
     ))
 }
 
+/// PM's own id of a mail, by the one Gmail has for it in that account.
+pub fn held(conn: &Connection, account: &str, gmail_id: &str) -> Result<Option<i64>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row(
+            "SELECT m.id FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+               JOIN connector_sources s ON s.id = f.source_id \
+              WHERE m.remote_id = ?1 AND s.provider = 'google' AND lower(s.account_email) = lower(?2)",
+            [gmail_id, account],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// What the sender of a mail wrote themselves, for one that isn't here.
+pub fn senders_words(text: &str) -> String {
+    super::waiting::own_words(text)
+}
+
 /// How many mails the accounts that may be read have here.
 pub fn how_many_readable(conn: &Connection, readable: &Readable) -> Result<i64> {
     let mut all = 0;

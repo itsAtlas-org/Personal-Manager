@@ -31,19 +31,20 @@ use serde_json::Value;
 
 use crate::cloud_sync::{convert_downloaded_binary, non_empty, stage_temp};
 use crate::error::{Error, Result};
+use crate::file_reading::How;
 use crate::google::{self, Token};
 use crate::index_only::{self, ChangeEvent, ItemState};
 use crate::{connector_sync, secrets, AppState};
 
 const DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
 /// Google Sheets API v4 base — used ONLY for the metadata-only Google Sheets index (tab names + each
-/// tab's header row + grid dimensions), never to read the full grid.
+/// tab's header row + grid dimensions), where its rows aren't read.
 const SHEETS_API: &str = "https://sheets.googleapis.com/v4/spreadsheets";
-/// The Google-native Sheet MIME type (routed to the metadata-only path, not a full-grid CSV export).
+/// The Google-native Doc and Sheet MIME types.
+const GOOGLE_DOC_MIME: &str = "application/vnd.google-apps.document";
 const SHEET_MIME: &str = "application/vnd.google-apps.spreadsheet";
 /// The export MIME for pulling a Google Sheet's FULL grid as an `.xlsx` workbook — every tab
-/// preserved with its cell types. Used ONLY by the "import fully" promote flow ([`export_sheet_xlsx`]);
-/// the index-only sync never fetches the grid. `.xlsx` (not CSV) so a multi-tab workbook survives in
+/// preserved with its cell types ([`export_sheet_xlsx`]). `.xlsx` (not CSV) so a multi-tab workbook survives in
 /// one file, which the local spreadsheet processor then parses tab-by-tab.
 const SHEET_EXPORT_XLSX_MIME: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -104,7 +105,7 @@ pub fn account_token_key(email: &str) -> String {
 }
 
 /// The `connector_sources.id` for one account, and the item-id namespace prefix.
-fn account_id(email: &str) -> String {
+pub fn account_id(email: &str) -> String {
     format!("gdrive:{email}")
 }
 
@@ -553,16 +554,21 @@ pub enum Credentials {
     Keep,
 }
 
-/// Disconnect one account: soft-flag its items `unreachable` (kept findable), drop the registry row,
-/// and, unless `creds` says otherwise, forget its token plus any per-account (Advanced-Protection)
-/// client. Never hard-deletes the indexed documents.
+/// Disconnect one account: drop the registry row and, unless `creds` says otherwise, forget its token
+/// plus any per-account (Advanced-Protection) client. Returns the documents PM indexed through it and
+/// has from nowhere else, for the caller to delete in the same transaction ([`left_behind`]): once an
+/// account is out, PM keeps nothing it read there.
 ///
-/// **My Drive** items (`gdrive:<email>:%`) belong to this account, so they're flagged outright.
+/// **My Drive** items (`gdrive:<email>:%`) belong to this account, so they go outright.
 /// **Shared-drive** items are account-independent and may still be reachable by another connected
-/// account — so they're only flagged once NO remaining account can reach the drive. The registry row
+/// account — so they only go once NO remaining account can reach the drive. The registry row
 /// is dropped *between* the two so the cascade clears this account's `shared_drive_access` rows first
 /// (leaving any still-reachable drive owner-less, to be re-claimed on another account's next sync).
-pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Result<()> {
+///
+/// Every place that goes is flagged `unreachable` as well: a document that lives somewhere else too
+/// stays, and says where it can't be read any more.
+#[must_use = "the documents returned are still in the index"]
+pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Result<Vec<i64>> {
     let account = account_id(email);
     // Credentials FIRST, and a keychain failure stops here with the account still listed. Dropping
     // the row before an un-clearable token would strand a live sign-in that no disconnect, and not
@@ -582,6 +588,8 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
     }
     // The yes to changing its files goes with the account, whatever Google goes on granting.
     crate::connected_edit::set_allowed(conn, &account_token_key(email), false)?;
+    // And what it kept on this computer, whichever documents stay.
+    crate::file_copies::forget_account(conn, &account)?;
     // Through the places, never the document's own column: a file PM can still reach somewhere else
     // stays reachable, and the account coming back finds these unreachable and clears them.
     crate::locations::set_source_state(
@@ -611,20 +619,68 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
         "DELETE FROM connector_sources WHERE id = ?1",
         params![account],
     )?;
-    forget_moved_refetch(conn, &source_id_for(email, ""))?;
+    let mut gone = vec![source_id_for(email, "")];
+    forget_moved_refetch(conn, &gone[0])?;
     for drive_id in drives {
-        soft_flag_orphaned_shared_drive(conn, &drive_id)?;
+        if soft_flag_orphaned_shared_drive(conn, &drive_id)? {
+            gone.push(shared_prefix(&drive_id));
+        }
     }
     for root_id in swm_roots {
-        soft_flag_orphaned_swm_root(conn, &root_id)?;
+        if soft_flag_orphaned_swm_root(conn, &root_id)? {
+            gone.push(swm_prefix(&root_id));
+        }
     }
-    Ok(())
+    if account_emails(conn)?.is_empty() {
+        // The last one takes everything of Google Drive with it, what an account that was disconnected
+        // or a drive that was unticked before left in the index included.
+        gone = vec![EVERY_DRIVE_FILE.to_string()];
+    }
+    left_behind(conn, &gone)
+}
+
+/// What the source id of every file in Google Drive begins with, whichever way PM reached it.
+const EVERY_DRIVE_FILE: &str = "gdrive:";
+
+/// The index-only documents that live under one of `gone` (prefixes of source ids) and nowhere else PM
+/// might still read them. A place whose file was deleted is no such place; one that can't be reached
+/// just now is. A document imported in full is the person's own file by now and is never one of them.
+///
+/// Compared letter by letter, never with `LIKE`: an address or a file id may hold a `_`, which is a
+/// wildcard there, and what this names is deleted.
+fn left_behind(conn: &Connection, gone: &[String]) -> Result<Vec<i64>> {
+    let mut found = std::collections::BTreeSet::new();
+    let mut stmt = conn.prepare(
+        "SELECT id FROM documents WHERE source_type = ?2 AND (substr(source_id, 1, length(?1)) = ?1 \
+           OR id IN (SELECT document_id FROM document_locations \
+                     WHERE substr(source_id, 1, length(?1)) = ?1))",
+    )?;
+    for prefix in gone {
+        let ids = stmt.query_map(
+            params![prefix, crate::ingest::SOURCE_TYPE_INDEX_ONLY],
+            |r| r.get::<_, i64>(0),
+        )?;
+        for id in ids {
+            found.insert(id?);
+        }
+    }
+    let mut left = Vec::with_capacity(found.len());
+    for id in found {
+        let elsewhere = crate::locations::list(conn, id)?.iter().any(|place| {
+            place.state != crate::index_only::SourceState::SourceMissing
+                && !gone.iter().any(|g| place.source_id.starts_with(g.as_str()))
+        });
+        if !elsewhere {
+            left.push(id);
+        }
+    }
+    Ok(left)
 }
 
 /// If NO connected account can still reach shared drive `drive_id`, soft-flag its items `unreachable`
 /// (kept findable, never deleted). A no-op while any account retains access — that account (re)claims
-/// ownership and keeps the drive indexed.
-fn soft_flag_orphaned_shared_drive(conn: &Connection, drive_id: &str) -> Result<()> {
+/// ownership and keeps the drive indexed. Returns whether none can.
+fn soft_flag_orphaned_shared_drive(conn: &Connection, drive_id: &str) -> Result<bool> {
     let still_reachable: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM shared_drive_access WHERE drive_id = ?1)",
         params![drive_id],
@@ -638,7 +694,7 @@ fn soft_flag_orphaned_shared_drive(conn: &Connection, drive_id: &str) -> Result<
             crate::index_only::SourceState::Unreachable,
         )?;
     }
-    Ok(())
+    Ok(!still_reachable)
 }
 
 /// Release `email`'s access to shared drive `drive_id`: drop its access row and, if no other account
@@ -648,7 +704,8 @@ fn release_shared_drive(conn: &Connection, email: &str, drive_id: &str) -> Resul
         "DELETE FROM shared_drive_access WHERE drive_id = ?1 AND account_id = ?2",
         params![drive_id, account_id(email)],
     )?;
-    soft_flag_orphaned_shared_drive(conn, drive_id)
+    soft_flag_orphaned_shared_drive(conn, drive_id)?;
+    Ok(())
 }
 
 /// `email` can't open shared drive `drive_id` any more (it left, or the drive was deleted), though the
@@ -768,8 +825,9 @@ pub fn shared_drive_owners_elsewhere(
 
 /// If NO connected account can still reach shared-with-me root `root_id`, soft-flag every item indexed
 /// under it `unreachable` (kept findable, never deleted). A no-op while any account retains access.
+/// Returns whether none does.
 /// The swm sibling of [`soft_flag_orphaned_shared_drive`].
-fn soft_flag_orphaned_swm_root(conn: &Connection, root_id: &str) -> Result<()> {
+fn soft_flag_orphaned_swm_root(conn: &Connection, root_id: &str) -> Result<bool> {
     let still_reachable: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM shared_with_me_access WHERE root_id = ?1)",
         params![root_id],
@@ -783,7 +841,7 @@ fn soft_flag_orphaned_swm_root(conn: &Connection, root_id: &str) -> Result<()> {
             crate::index_only::SourceState::Unreachable,
         )?;
     }
-    Ok(())
+    Ok(!still_reachable)
 }
 
 /// Record that `email` can reach shared-with-me root `root_id` (caching `name` for the UI), and decide
@@ -844,7 +902,8 @@ pub(crate) fn release_swm_root(conn: &Connection, email: &str, root_id: &str) ->
         "DELETE FROM shared_with_me_access WHERE root_id = ?1 AND account_id = ?2",
         params![root_id, account_id(email)],
     )?;
-    soft_flag_orphaned_swm_root(conn, root_id)
+    soft_flag_orphaned_swm_root(conn, root_id)?;
+    Ok(())
 }
 
 /// Shared-with-me roots already owned (indexed) by a DIFFERENT account → `rootId → owner email`. The
@@ -899,50 +958,39 @@ pub(crate) fn still_reached(conn: &Connection, email: &str, source_id: &str) -> 
 /// (`swm:`) id is account-independent, so this resolves an account with access (preferring the owner)
 /// from `shared_drive_access` / `shared_with_me_access` respectively.
 pub fn token_key_for_source(conn: &Connection, source_id: &str) -> Result<Option<String>> {
-    if let Some(drive_id) = shared_drive_of(source_id) {
-        let owner: Option<String> = conn
-            .query_row(
-                "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1 \
-                 ORDER BY is_owner DESC LIMIT 1",
-                params![drive_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        return Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(account_token_key)));
-    }
-    if let Some(root_id) = swm_root_of(source_id) {
-        let owner: Option<String> = conn
-            .query_row(
-                "SELECT account_id FROM shared_with_me_access WHERE root_id = ?1 \
-                 ORDER BY is_owner DESC LIMIT 1",
-                params![root_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        return Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(account_token_key)));
-    }
-    Ok(account_of(source_id).map(|email| account_token_key(&email)))
+    Ok(account_for_source(conn, source_id)?.map(|email| account_token_key(&email)))
 }
 
-/// Forget every Drive account — used when the shared Google client credentials are cleared (they all
-/// depend on that client, so none can refresh any more).
-pub fn forget_all_accounts(conn: &Connection) -> Result<()> {
-    let emails: Vec<String> = {
-        let mut stmt = conn.prepare(
-            "SELECT account_email FROM connector_sources WHERE provider = ?1 AND service = ?2",
-        )?;
-        let rows: Vec<Option<String>> = stmt
-            .query_map(params![PROVIDER, SERVICE], |r| {
-                r.get::<_, Option<String>>(0)
-            })?
-            .collect::<std::result::Result<_, _>>()?;
-        rows.into_iter().flatten().collect()
+/// The account PM reads `source_id` with: [`token_key_for_source`] before it is a token's key.
+pub fn account_for_source(conn: &Connection, source_id: &str) -> Result<Option<String>> {
+    let (sql, id) = if let Some(drive_id) = shared_drive_of(source_id) {
+        (
+            "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1 \
+             ORDER BY is_owner DESC LIMIT 1",
+            drive_id,
+        )
+    } else if let Some(root_id) = swm_root_of(source_id) {
+        (
+            "SELECT account_id FROM shared_with_me_access WHERE root_id = ?1 \
+             ORDER BY is_owner DESC LIMIT 1",
+            root_id,
+        )
+    } else {
+        return Ok(account_of(source_id));
     };
-    for email in emails {
-        // Every Drive account is going — nothing is left to keep a sign-in alive for.
-        forget_account(conn, &email, Credentials::Forget)?;
-    }
-    Ok(())
+    let owner: Option<String> = conn.query_row(sql, params![id], |r| r.get(0)).optional()?;
+    Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(str::to_string)))
+}
+
+/// The address of every connected Drive account, as its row has it.
+pub fn account_emails(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT account_email FROM connector_sources WHERE provider = ?1 AND service = ?2",
+    )?;
+    let rows: Vec<Option<String>> = stmt
+        .query_map(params![PROVIDER, SERVICE], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(rows.into_iter().flatten().collect())
 }
 
 /// The persisted state of a Drive item, in the shape the foundation's reducer needs (or `None` if the
@@ -2214,10 +2262,9 @@ pub enum FetchPlan {
     DownloadText,
     /// A binary document (pdf/docx/…) — download to a temp file and convert via the sidecar.
     DownloadBinary,
-    /// A Google Sheet — index METADATA ONLY (tab names + header row + grid dimensions) via the Sheets
-    /// API; the full grid is never pulled. This is the "index-only Sheets" path: retrieval surfaces the
-    /// `webViewLink`, and a user who wants the cell content promotes it to a full local import.
-    SheetMetadata,
+    /// A Google Sheet: its rows, where the person lets PM read them (`kept_text::Choices::sheet_rows`),
+    /// and else METADATA ONLY (tab names + header row + grid dimensions) via the Sheets API.
+    Sheet,
     /// Nothing useful to index (folders, forms, drawings, shortcuts) — skip.
     Skip,
 }
@@ -2225,9 +2272,9 @@ pub enum FetchPlan {
 /// Decide how to fetch a file's text from its MIME type (pure, unit-tested).
 pub fn fetch_plan(mime: &str) -> FetchPlan {
     match mime {
-        "application/vnd.google-apps.document" => FetchPlan::Export { mime: "text/plain" },
-        // A Sheet is indexed metadata-only (never the full grid) — see FetchPlan::SheetMetadata.
-        SHEET_MIME => FetchPlan::SheetMetadata,
+        // Asked for with its headings and tables first: see [`fetch_body`].
+        GOOGLE_DOC_MIME => FetchPlan::Export { mime: "text/plain" },
+        SHEET_MIME => FetchPlan::Sheet,
         "application/vnd.google-apps.presentation" => FetchPlan::Export { mime: "text/plain" },
         // Every other google-apps type (folder, form, drawing, site, map, script, shortcut, …) has
         // no useful plain-text export.
@@ -2915,8 +2962,7 @@ fn resource_key_header(file: &DriveFile) -> Option<String> {
 }
 
 /// Export a Google Sheet's FULL grid as an `.xlsx` workbook to a temp file, for the "import fully"
-/// promote flow — the ONE place the whole grid is fetched (the index-only sync only ever pulls
-/// metadata). The temp file keeps an `.xlsx` extension so the local spreadsheet processor picks the
+/// promote flow and for [`fetch_sheet_rows`]. The temp file keeps an `.xlsx` extension so the local spreadsheet processor picks the
 /// right (openpyxl) parser; the caller removes it after ingest. Capped at [`MAX_FILE_BYTES`], but
 /// Google's `export` endpoint itself refuses sheets over ~10 MB, so a very large sheet surfaces a
 /// clear error here rather than importing a partial grid.
@@ -2926,7 +2972,13 @@ pub async fn export_sheet_xlsx(token_key: &str, file: &DriveFile) -> Result<Path
     url.query_pairs_mut()
         .append_pair("mimeType", SHEET_EXPORT_XLSX_MIME)
         .append_pair("supportsAllDrives", "true");
-    let bytes = google::authorized_get_bytes(token_key, url.as_str(), MAX_FILE_BYTES).await?;
+    let bytes = google::authorized_get_bytes_with_keys(
+        token_key,
+        url.as_str(),
+        MAX_FILE_BYTES,
+        resource_key_header(file).as_deref(),
+    )
+    .await?;
     if bytes.is_empty() {
         return Err(Error::Other(
             "Google returned an empty export for this spreadsheet.".into(),
@@ -3107,26 +3159,23 @@ pub async fn fetch_body(
     state: &AppState,
     token_key: &str,
     file: &DriveFile,
+    how: &How,
 ) -> Result<Option<String>> {
     // A link-shared ("Shared with me") item may need its resourceKey replayed on the download/export.
     let keys = resource_key_header(file);
     match fetch_plan(&file.mime_type) {
         FetchPlan::Skip => Ok(None),
-        FetchPlan::Export { mime } => {
-            let mut url = reqwest::Url::parse(&format!("{DRIVE_API}/files/{}/export", file.id))
-                .map_err(|e| Error::Other(e.to_string()))?;
-            url.query_pairs_mut()
-                .append_pair("mimeType", mime)
-                .append_pair("supportsAllDrives", "true");
-            let bytes = google::authorized_get_bytes_with_keys(
-                token_key,
-                url.as_str(),
-                MAX_FILE_BYTES,
-                keys.as_deref(),
-            )
-            .await?;
-            Ok(non_empty(&String::from_utf8_lossy(&bytes)))
+        FetchPlan::Export { .. } if how.formatted && file.mime_type == GOOGLE_DOC_MIME => {
+            match export_text(token_key, file, "text/markdown").await {
+                Ok(text) => Ok(non_empty(&bare_markdown(&text))),
+                // Not offered for this one: its bare text is better than nothing.
+                Err(e) if e.technical().contains("(400") => Ok(non_empty(
+                    &export_text(token_key, file, "text/plain").await?,
+                )),
+                Err(e) => Err(e),
+            }
         }
+        FetchPlan::Export { mime } => Ok(non_empty(&export_text(token_key, file, mime).await?)),
         FetchPlan::DownloadText => {
             let url = format!(
                 "{DRIVE_API}/files/{}?alt=media&supportsAllDrives=true",
@@ -3153,10 +3202,101 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await;
-            convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded)
+            convert_downloaded_binary(state, "pm-drive-", &file.name, downloaded, how).await
         }
-        FetchPlan::SheetMetadata => fetch_sheet_metadata(token_key, file).await,
+        FetchPlan::Sheet if how.sheet_rows => {
+            match fetch_sheet_rows(state, token_key, file).await {
+                Ok(Some(rows)) => Ok(Some(rows)),
+                // An empty one, or one Google doesn't write out: too large, or not for this account.
+                Ok(None) => fetch_sheet_metadata(token_key, file).await,
+                Err(e)
+                    if is_item_forbidden_or_missing(&e) || e.to_string().contains("too large") =>
+                {
+                    fetch_sheet_metadata(token_key, file).await
+                }
+                Err(e) => Err(e),
+            }
+        }
+        FetchPlan::Sheet => fetch_sheet_metadata(token_key, file).await,
     }
+}
+
+/// A Google document written out as text by Google, in the given type.
+async fn export_text(token_key: &str, file: &DriveFile, mime: &str) -> Result<String> {
+    let mut url = reqwest::Url::parse(&format!("{DRIVE_API}/files/{}/export", file.id))
+        .map_err(|e| Error::Other(e.to_string()))?;
+    url.query_pairs_mut()
+        .append_pair("mimeType", mime)
+        .append_pair("supportsAllDrives", "true");
+    let bytes = google::authorized_get_bytes_with_keys(
+        token_key,
+        url.as_str(),
+        MAX_FILE_BYTES,
+        resource_key_header(file).as_deref(),
+    )
+    .await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Google's Markdown of a Doc without what is no text: its pictures, which Google writes out whole at the
+/// end of it, and the backslashes before signs that mean nothing where they stand.
+fn bare_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        // `[image1]: <data:image/png;base64,...>`, megabytes of it.
+        if line.starts_with('[') && line.contains("]: <data:") {
+            continue;
+        }
+        let mut rest = without_pictures(line);
+        while let Some(at) = rest.find('\\') {
+            let after = &rest[at + 1..];
+            out.push_str(&rest[..at]);
+            // Those that would become a heading, a list, a table or emphasis keep theirs.
+            if !after.starts_with([
+                '.', '-', '_', '!', '(', ')', '+', '=', '~', '&', '[', ']', '<',
+            ]) || (rest[..at].trim().is_empty() && after.starts_with(['-', '+', '=']))
+            {
+                out.push('\\');
+            }
+            let next = after.chars().next().map_or(0, char::len_utf8);
+            out.push_str(&after[..next]);
+            rest = after[next..].to_string();
+        }
+        out.push_str(&rest);
+        out.push('\n');
+    }
+    out
+}
+
+/// A line without `![][image1]` and `![what it shows][image1]`, of which what it shows stays.
+fn without_pictures(line: &str) -> String {
+    let (mut out, mut rest) = (String::new(), line);
+    while let Some(at) = rest.find("![") {
+        let (before, picture) = rest.split_at(at);
+        let Some((shows, after)) = picture[2..].split_once("][image") else {
+            break;
+        };
+        let Some((_, after)) = after.split_once(']') else {
+            break;
+        };
+        out.push_str(before);
+        out.push_str(shows);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The rows of a Google Sheet, each with the names of its columns, as an imported Excel file has them.
+/// `None` for one with nothing in it.
+async fn fetch_sheet_rows(
+    state: &AppState,
+    token_key: &str,
+    file: &DriveFile,
+) -> Result<Option<String>> {
+    let staged = tempfile::TempPath::try_from_path(export_sheet_xlsx(token_key, file).await?)?;
+    let sheets = state.sidecar.analyze_spreadsheet(&staged, "xlsx")?;
+    Ok(crate::spreadsheets::to_markdown(&sheets).map(|(rows, _)| rows))
 }
 
 /// A file's own bytes for the document reader, with the extension that says what they are, or `None`
@@ -3168,6 +3308,48 @@ pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(
     let Some((export, ext)) = show_plan(&file.name, &file.mime_type) else {
         return Ok(None);
     };
+    let bytes = fetch_as(token_key, file, export, MAX_FILE_BYTES).await?;
+    Ok(Some((bytes, ext)))
+}
+
+/// A file as PM keeps a copy of it on this computer (`file_copies`).
+pub struct ToKeep {
+    pub bytes: Vec<u8>,
+    pub ext: String,
+    /// Google wrote it out of a document of its own ([`fetch_to_show`]): these aren't the source's bytes.
+    pub exported: bool,
+}
+
+/// A file's bytes to keep on this computer: as [`fetch_to_show`] has them, and the file itself when PM has
+/// no formatted view of its kind. `None` for what has no file at all (a form, a shortcut).
+pub async fn fetch_to_keep(
+    token_key: &str,
+    file: &DriveFile,
+    max_bytes: usize,
+) -> Result<Option<ToKeep>> {
+    let (export, ext) = match show_plan(&file.name, &file.mime_type) {
+        Some(plan) => plan,
+        None if fetch_plan(&file.mime_type) == FetchPlan::Skip => return Ok(None),
+        None => (
+            None,
+            crate::commands::ext_of(&file.name).unwrap_or_else(|| "txt".into()),
+        ),
+    };
+    let bytes = fetch_as(token_key, file, export, max_bytes).await?;
+    Ok(Some(ToKeep {
+        bytes,
+        ext,
+        exported: export.is_some(),
+    }))
+}
+
+/// A file downloaded as it is, or written out by Google as `export`.
+async fn fetch_as(
+    token_key: &str,
+    file: &DriveFile,
+    export: Option<&str>,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
     let mut url = format!("{DRIVE_API}/files/{}", file.id);
     if export.is_some() {
         url.push_str("/export");
@@ -3180,14 +3362,28 @@ pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(
     url.query_pairs_mut()
         .append_pair(key, value)
         .append_pair("supportsAllDrives", "true");
-    let bytes = google::authorized_get_bytes_with_keys(
+    google::authorized_get_bytes_with_keys(
         token_key,
         url.as_str(),
-        MAX_FILE_BYTES,
+        max_bytes,
         resource_key_header(file).as_deref(),
     )
-    .await?;
-    Ok(Some((bytes, ext)))
+    .await
+}
+
+/// The text PM indexes of a file it has the bytes of: what [`fetch_body`] makes of the same download. Only
+/// for the source's own bytes, never an export's.
+pub async fn text_of(
+    state: &AppState,
+    name: &str,
+    mime: &str,
+    bytes: Vec<u8>,
+    how: &How,
+) -> Result<Option<String>> {
+    match fetch_plan(mime) {
+        FetchPlan::DownloadText => Ok(non_empty(&String::from_utf8_lossy(&bytes))),
+        _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes), how).await,
+    }
 }
 
 /// How a file is got for [`fetch_to_show`]: the type Google writes it out as (`None`: it is downloaded
@@ -3454,6 +3650,29 @@ mod tests {
             last_modified_by: None,
             created_time: None,
             size_bytes: None,
+        }
+    }
+
+    #[test]
+    fn a_google_docs_markdown_loses_its_pictures_and_its_backslashes_and_no_more() {
+        let google = "# 1\\. Rent\n\n![][image1]The rent is 1\\.200 euros \\- due on the 1st\\.\n\
+                      ![A floor plan][image2] of the flat\n\n| Room | Size |\n| :---- | :---- |\n\
+                      | Hall \\| stairs | 12 m |\n\n\\- not a list\n\\# not a heading, 2 \\* 3\n\n\
+                      [image1]: <data:image/png;base64,iVBORw0KGgo=>\n\
+                      [image2]: <data:image/png;base64,iVBORw0KGgo=>\n";
+        assert_eq!(
+            bare_markdown(google),
+            "# 1. Rent\n\nThe rent is 1.200 euros - due on the 1st.\n\
+             A floor plan of the flat\n\n| Room | Size |\n| :---- | :---- |\n\
+             | Hall \\| stairs | 12 m |\n\n\\- not a list\n\\# not a heading, 2 \\* 3\n\n"
+        );
+        for whole in [
+            "wait!\n",
+            "a [link](https://example.com/a_b)\n",
+            "ends with \\\n",
+            "é\\é ü\n",
+        ] {
+            assert_eq!(bare_markdown(whole), whole);
         }
     }
 
@@ -4500,7 +4719,7 @@ mod tests {
         // A disconnect drops the account's record and leaves a shared drive's.
         let shared = shared_source_id("D1", "");
         moved_row_failed(&conn, &shared_source_id("D1", "F")).unwrap();
-        forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
+        let _ = forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
         assert_eq!(record(), MovedRefetch::default());
         assert_eq!(moved_refetch(&conn, &shared).unwrap().1.tries.len(), 1);
         moved_row_failed(&conn, &a).unwrap();
@@ -4584,6 +4803,93 @@ mod tests {
         )
         .unwrap();
         id
+    }
+
+    /// A second place for a document there is already.
+    fn also_at(conn: &Connection, id: i64, source_id: &str, state: &str) {
+        conn.execute(
+            "INSERT INTO document_locations(document_id, source_id, source_state) \
+             VALUES (?1, ?2, ?3)",
+            params![id, source_id, state],
+        )
+        .unwrap();
+    }
+
+    /// A disconnect names what only this account gave PM: never a neighbour's file, one PM can read
+    /// somewhere else, or one that was imported in full.
+    #[test]
+    fn a_disconnect_leaves_behind_only_what_is_read_nowhere_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        // To `LIKE`, the first address is the second one's too.
+        let (mine, other) = ("m_a@example.org", "mia@example.org");
+        upsert_account(&conn, mine, "Me").unwrap();
+        upsert_account(&conn, other, "Other").unwrap();
+        claim_or_skip_shared_drive(&conn, mine, "D1", "D1").unwrap();
+        claim_or_skip_shared_drive(&conn, mine, "D2", "D2").unwrap();
+        claim_or_skip_shared_drive(&conn, other, "D2", "D2").unwrap();
+        claim_or_skip_swm_root(&conn, mine, "R1", "R1").unwrap();
+        let row = |source: &str| row_with_location(&conn, source);
+        let own = row(&source_id_for(mine, "F1"));
+        let in_my_shared_drive = row(&shared_source_id("D1", "F2"));
+        let shared_with_me = row(&format!("{}F3", swm_prefix("R1")));
+        let gone_elsewhere = row(&source_id_for(mine, "F4"));
+        also_at(&conn, gone_elsewhere, "local:k:f4", "source_missing");
+        let found_here_second = row("local:k:f5");
+        also_at(&conn, found_here_second, &source_id_for(mine, "F5"), "ok");
+        conn.execute(
+            "UPDATE document_locations SET source_state = 'source_missing' \
+             WHERE source_id = 'local:k:f5'",
+            [],
+        )
+        .unwrap();
+
+        let neighbours = row(&source_id_for(other, "F6"));
+        let in_both_shared_drive = row(&shared_source_id("D2", "F7"));
+        let in_a_folder_too = row(&source_id_for(mine, "F8"));
+        also_at(&conn, in_a_folder_too, "local:k:f8", "ok");
+        let on_a_drive_thats_out = row(&source_id_for(mine, "F9"));
+        also_at(&conn, on_a_drive_thats_out, "local:k:f9", "unreachable");
+        let imported = row(&source_id_for(mine, "F10"));
+        conn.execute(
+            "UPDATE documents SET source_type = 'vault' WHERE id = ?1",
+            [imported],
+        )
+        .unwrap();
+        // Of an account that was disconnected before this PM deleted what it had read.
+        let long_gone = row(&source_id_for("old@example.org", "F11"));
+
+        assert_eq!(
+            forget_account(&conn, mine, Credentials::Keep).unwrap(),
+            vec![
+                own,
+                in_my_shared_drive,
+                shared_with_me,
+                gone_elsewhere,
+                found_here_second
+            ]
+        );
+        // What stays says where it can still be read.
+        let state = |id: i64| -> String {
+            conn.query_row(
+                "SELECT source_state FROM documents WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(state(in_a_folder_too), "ok");
+        assert_eq!(state(in_both_shared_drive), "ok");
+
+        // The last account takes the rest along, and still nothing that is the person's own file or
+        // that a folder has.
+        let last = forget_account(&conn, other, Credentials::Keep).unwrap();
+        for id in [neighbours, in_both_shared_drive, long_gone] {
+            assert!(last.contains(&id));
+        }
+        for id in [in_a_folder_too, on_a_drive_thats_out, imported] {
+            assert!(!last.contains(&id));
+        }
     }
 
     /// The state the document shows, and the state of its one place.
@@ -4724,7 +5030,7 @@ mod tests {
             row_with_location(&conn, &mine),
             row_with_location(&conn, &shared),
         ];
-        forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
+        let _ = forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
         for id in ids {
             assert_eq!(both_states(&conn, id), both("unreachable"));
         }
@@ -5305,10 +5611,9 @@ mod tests {
             fetch_plan("application/vnd.google-apps.document"),
             FetchPlan::Export { mime: "text/plain" }
         );
-        // A Sheet is metadata-only now (was Export text/csv) — never the full grid.
         assert_eq!(
             fetch_plan("application/vnd.google-apps.spreadsheet"),
-            FetchPlan::SheetMetadata
+            FetchPlan::Sheet
         );
         assert_eq!(
             fetch_plan("application/vnd.google-apps.folder"),

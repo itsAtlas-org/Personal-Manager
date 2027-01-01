@@ -14,6 +14,7 @@ import {
 } from "react";
 import type {
   ChunkSpan,
+  CopyInstead,
   Document,
   DocumentEditPolicy,
   DocumentLocation,
@@ -35,7 +36,7 @@ import {
 import { Markdown } from "../lib/markdown";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
 import { useDocZoom } from "../lib/docZoom";
-import { formatDate } from "../lib/format";
+import { formatDate, formatWhen } from "../lib/format";
 import { isPlainText } from "../lib/docView";
 import { isMeeting, isPinboardNote } from "../lib/documentFolders";
 import { placeToOpen } from "../lib/placeToOpen";
@@ -62,7 +63,8 @@ import { projectName } from "../lib/projectName";
 // It never mutates the store itself: no re-chunking, no boundary editing, and its Edit opens the document
 // editor (components/docEditor), which does the writing. The speakers of a meeting get their names above its
 // text (meetings/SpeakerNames), which saves as the editor does. Mounted once at app scope (see
-// lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat citation.
+// lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat citation; the Meetings
+// page has one of its own beside its list (`DocumentPane` there).
 
 // The live source types the reader can render. Anything else falls to a graceful placeholder rather than
 // raw bytes or a broken view.
@@ -88,6 +90,8 @@ interface Props {
   onOpenPinboard?: () => void;
   /** Read another document here instead: the newer version of an old one. */
   onOpenDocument?: (id: number) => void;
+  /** It fills the place it is put in, and doesn't dock at the window's side. */
+  inPlace?: boolean;
 }
 
 // The reader is a resizable right dock. It never grows past half the window (the reading pane should
@@ -104,6 +108,16 @@ function clampReaderWidth(w: number): number {
   return Math.max(min, Math.min(max, w));
 }
 
+/** How many readers are docked at the window's side. */
+let docked = 0;
+
+/** Whether a key was pressed while writing in a field outside of `reader`. */
+function inFieldBeside(e: KeyboardEvent, reader: HTMLElement | null): boolean {
+  const field =
+    e.target instanceof Element ? e.target.closest("input, textarea, [contenteditable]") : null;
+  return field !== null && !reader?.contains(field);
+}
+
 export function DocumentReader({
   doc,
   stale,
@@ -112,6 +126,7 @@ export function DocumentReader({
   onOpenProject,
   onOpenPinboard,
   onOpenDocument,
+  inPlace = false,
 }: Props) {
   // Two orthogonal axes: `showPower` (density preset) turns the overlay ON; `devMode` (capability)
   // swaps the overlay substrate from rendered Markdown to raw source.
@@ -124,6 +139,7 @@ export function DocumentReader({
   const [bodyFull, setBodyFull] = useState(false);
   // Set when an index-only full-text fetch failed and we're showing the offline summary instead.
   const [indexOnlyFallback, setIndexOnlyFallback] = useState<string | null>(null);
+  const [bodyCopy, setBodyCopy] = useState<CopyInstead | null>(null);
   const [image, setImage] = useState<ImageData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +171,7 @@ export function DocumentReader({
 
   // With its formatting, where its file has any; the text is read when it is asked for, or when there is
   // nothing else. Text changed in PM is newer than the file, so that document opens with it.
-  const viewed = useDocumentView(doc.id, written);
+  const viewed = useDocumentView(doc.id, written, !isMeeting(doc));
   const [choice, setChoice] = useState<{ doc: number; shown: Shown } | null>(null);
   const chosen = choice?.doc === doc.id ? choice.shown : null;
   const shown: Shown =
@@ -195,6 +211,7 @@ export function DocumentReader({
     setBody(null);
     setBodyFull(false);
     setIndexOnlyFallback(null);
+    setBodyCopy(null);
     setImage(null);
     setError(null);
     setShowChunks(false);
@@ -216,15 +233,16 @@ export function DocumentReader({
           // Its text too, for when it doesn't.
         }
         if (isIndexOnly) {
-          // An index-only body is never stored offline — fetch the full live copy so it reads like any
-          // other document (and so its chunk offsets line up). If the source can't be reached (offline,
-          // removed, or access expired), fall back to the ~500-char summary PM keeps offline.
+          // Fetch the full live text so it reads like any other document (and so its chunk offsets line
+          // up). If the source can't be reached (offline, removed, or access expired) it comes from PM's
+          // copy of the file, and without one, fall back to the ~500-char summary PM keeps offline.
           try {
             const res = await fetchIndexOnlyBody(doc.id);
             if (!cancelled) {
               setBody(res.body);
               setBodyFull(true);
               setAligned(res.aligned);
+              setBodyCopy(res.copy ?? null);
             }
           } catch (e) {
             const summary = await readDocumentBody(doc.id).catch(() => "");
@@ -275,14 +293,25 @@ export function DocumentReader({
       : null;
 
   // Esc closes the reader (matches the app's other dismissible surfaces), but not from under a dialog
-  // that is open over it: the editor's Escape is the editor's.
+  // that is open over it: the editor's Escape is the editor's. One in the page stays while another is
+  // docked over it, and where the Escape is for a field beside it.
+  const inPage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (inPlace) return;
+    docked += 1;
+    return () => void (docked -= 1);
+  }, [inPlace]);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !e.defaultPrevented && !isAnyDialogOpen()) onClose();
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (isAnyDialogOpen() || (inPlace && (docked > 0 || inFieldBeside(e, inPage.current))))
+        return;
+      e.preventDefault();
+      onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, inPlace]);
 
   // Remember the chosen width across opens (and re-clamp a stored width that no longer fits, e.g. after
   // the window shrank). CSS `max-width: 50vw` caps the live render too, so a stale value is never wrong.
@@ -444,7 +473,13 @@ export function DocumentReader({
           <InfoIcon />
         </IconButton>
         <IconButton
-          label={windowed ? say("Back to the side") : say("Open in a window")}
+          label={
+            !windowed
+              ? say("Open in a window")
+              : inPlace
+                ? say("Back to the page")
+                : say("Back to the side")
+          }
           variant="subtle"
           onClick={() => setWindowed(!windowed)}
           className="shrink-0"
@@ -528,6 +563,7 @@ export function DocumentReader({
         ) : shown === "formatted" ? (
           viewed.view ? (
             <>
+              {viewed.copy && <CopyNote copy={viewed.copy} />}
               {viewed.changed && (
                 <p className="mb-2 text-xs text-ink3">
                   {say("This is the file you added. What you changed in PM is under Text.")}
@@ -566,6 +602,9 @@ export function DocumentReader({
           />
         ) : body != null ? (
           <div style={{ zoom: zoom.zoom }}>
+            {bodyFull && (bodyCopy ?? viewed.copy) && (
+              <CopyNote copy={(bodyCopy ?? viewed.copy)!} />
+            )}
             {viewed.note && bodyFull && <p className="mb-3 text-xs text-ink3">{viewed.note}</p>}
             {isIndexOnly && !bodyFull ? (
               <Summary body={body} fallbackReason={indexOnlyFallback} />
@@ -591,6 +630,12 @@ export function DocumentReader({
       >
         {page}
       </Modal>
+    );
+  if (inPlace)
+    return (
+      <div ref={inPage} className="flex h-full min-h-0 flex-col">
+        {page}
+      </div>
     );
   return (
     // Docked to the right, starting *below* the custom title bar (`top-9` = its `h-9`) so its drag
@@ -910,6 +955,18 @@ function SourceButton({ doc }: { doc: Document }) {
       label={isLocal ? say("Show in folder") : say("Open source")}
       isLocal={isLocal}
     />
+  );
+}
+
+/** Says that this isn't what the source has now. */
+function CopyNote({ copy }: { copy: CopyInstead }) {
+  const when = formatWhen(copy.kept_at);
+  return (
+    <p className="mb-3 text-xs text-ink3" role="status">
+      {copy.gone
+        ? say("This file isn’t at its source any more. This is PM’s copy from {when}.", { when })
+        : say("PM can’t reach this file right now, so this is its copy from {when}.", { when })}
+    </p>
   );
 }
 

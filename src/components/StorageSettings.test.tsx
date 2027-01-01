@@ -27,7 +27,6 @@ const getMapData = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listStorageComponents: () => listStorageComponents(),
   getMapData: () => getMapData(),
-  peopleCountries: () => Promise.resolve([]),
   listOldVaults: () => listOldVaults(),
   deleteOldVault: (id: string) => deleteOldVault(id),
   showOldVault: () => Promise.resolve(),
@@ -68,6 +67,7 @@ const report = (...components: StorageComponent[]): StorageReport => ({
   components,
   mods: [],
   map: null,
+  copies_bytes: 0,
 });
 
 const ocr = row({});
@@ -136,7 +136,9 @@ describe("the map", () => {
       lists: [],
       listsComing: [],
       listsMissed: [],
-      listCountries: ["FR", "GB", "NL"],
+      listsToGet: ["towns", "world", "GB", "NL", "CA"],
+      folder: "/home/pm/map/areas",
+      folderIsOwn: true,
     });
     const { container } = render(<StorageSettings onNavigate={() => {}} />);
     await screen.findByText(ocr.label);
@@ -179,7 +181,9 @@ describe("the map's row, once its window has turned everything off", () => {
       lists: [],
       listsComing: [],
       listsMissed: [],
-      listCountries: ["FR", "GB", "NL"],
+      listsToGet: ["towns", "world", "GB", "NL", "CA"],
+      folder: "/home/pm/map/areas",
+      folderIsOwn: true,
     });
     const { container } = render(<StorageSettings onNavigate={() => {}} />);
     await screen.findByText(ocr.label);

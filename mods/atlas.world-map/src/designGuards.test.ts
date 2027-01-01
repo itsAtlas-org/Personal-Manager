@@ -83,7 +83,7 @@ describe("the words", () => {
     expect(strings).toContain("Choose a map");
     expect(strings).toContain("Part of the map didn't load.");
     expect(strings).toContain("Pinned to the building.");
-    expect(strings).toContain("Get the list for {country}");
+    expect(strings).toContain("Get the postcodes");
     expect(strings.length).toBeGreaterThan(20);
   });
 

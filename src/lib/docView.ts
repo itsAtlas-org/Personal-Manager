@@ -6,6 +6,7 @@
 // number is a number in a sensible range and a link is a web or mail address, or it isn't used.
 
 import { safeUrl } from "./markdown";
+import type { CopyInstead } from "./types";
 
 export interface Picture {
   mime: string;
@@ -185,6 +186,8 @@ export interface DocumentView {
   /** The text was changed in PM since the file was added: the text is the newer of the two. */
   changed: boolean;
   note: string | null;
+  /** It is from PM's copy, because the source couldn't give the file. */
+  copy: CopyInstead | null;
 }
 
 const KINDS = new Set(["flow", "pages", "slides", "sheets", "image"]);

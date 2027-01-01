@@ -135,6 +135,7 @@ beforeEach(() => {
     contactsSyncStatus: [],
     listContactsChangesToCheck: [],
     googleSavedProjects: [],
+    googleLiveStatus: { on: false, has_client: false, accounts: [] },
     driveSyncStatus: idle,
     oneDriveSyncStatus: idle,
     localFolderSyncStatus: idle,

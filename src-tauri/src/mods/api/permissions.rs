@@ -10,7 +10,7 @@
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
 //! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-//! 1.15's `pictures.save` and 1.17's `files.save`.
+//! 1.15's `pictures.save`, 1.17's `files.save` and 1.18's `health.read`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -234,6 +234,9 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 /// **`pictures.save` is first party's alone for now.** It reads nothing: PM opens the system's window for saving, and
 /// the person says where the picture goes (`picture_calls`). **`files.save`** is the same for the mod's own data
 /// (`file_calls`).
+///
+/// **`health.read` is first party's alone** (A24). It is how the person walked, slept and trained, so it is held as
+/// `people.relations` is (`package::BESIDE_HEALTH_READ`).
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -269,6 +272,7 @@ pub const POLICIES: &[Policy] = &[
     row("people.relations", Read, Install, Never, Never),
     row("pictures.save", Local, Install, Never, Never),
     row("files.save", Local, Install, Never, Never),
+    row("health.read", Read, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -444,6 +448,7 @@ mod tests {
         assert_eq!(cell("people.relations"), (Read, Install, Never, Never));
         assert_eq!(cell("pictures.save"), (Local, Install, Never, Never));
         assert_eq!(cell("files.save"), (Local, Install, Never, Never));
+        assert_eq!(cell("health.read"), (Read, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {

@@ -1,22 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { spaceOf, type BoardSpace } from "./grid";
+import { SCROLLBAR_PX, spaceOf, type BoardSpace } from "./grid";
 
-/** The cells a board's scroller has room for: its own box, less its padding as rendered.
+/** The cells a board's scroller (`.pm-pin-scroll`) has room for: its own box, less its padding as
+ *  rendered and the room of the scrollbar down its right side.
  *
- *  The box, not `clientWidth`: that's the box less whatever scrollbar is showing, so the board's size
- *  would depend on the scrollbars it causes (see `spaceOf`). The padding as rendered, not a constant:
- *  it's in rem, so it grows with Settings' Text size. A fixed 48px (p-6 at the default size) left the
- *  board up to 7px too big for its scroller at Large, where p-6 is 27.6px a side, and the scrollbars
- *  came up at most window sizes though nothing was out of view (#1038). */
+ *  That bar's room is ALWAYS there, whether or not it has a thumb (the class says `overflow-y: scroll`),
+ *  and is the board's margin on that side. So the width never depends on whether the board scrolls. It
+ *  used to: a board sized by what was left beside its scrollbars made them come and go, which changed
+ *  its size, which made them come and go (the shaking, #1225), and the cure for that, room kept free for
+ *  a bar on both axes, was a gap at the right and the bottom. A bar along the bottom comes only with a
+ *  card wider than the window; it takes height alone, which the width doesn't depend on.
+ *
+ *  The box, not `clientWidth`, and the padding as rendered, not a constant, so neither a hidden bar nor
+ *  Settings' Text size can make the two disagree (#1038). */
 export function measureSpace(el: HTMLElement): BoardSpace {
   const box = el.getBoundingClientRect();
   const s = getComputedStyle(el);
   const px = (v: string) => parseFloat(v) || 0;
   return spaceOf(
-    box.width - px(s.paddingLeft) - px(s.paddingRight),
+    box.width - px(s.paddingLeft) - px(s.paddingRight) - SCROLLBAR_PX,
     box.height - px(s.paddingTop) - px(s.paddingBottom),
-    0,
   );
 }

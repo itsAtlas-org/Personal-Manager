@@ -7,11 +7,9 @@ import { setLocalAiEnabled } from "../../lib/localAiSwitch";
 import { Callout, ConfirmDialog, Explain, SettingRow, Toggle } from "../ui";
 import { say } from "../../kit/lib/words";
 
-/** The Local AI switch (D7), at the top of the tab it switches. The tab exists only while it is
- *  on, so here it only ever reads on, and switching off takes the tab away: the reader lands on AI
- *  & Models, where the way back on and the "pick a model" prompt live ("one control, one home":
- *  never both at once). Outside the reset's remount key and not a section: it is the tab's master,
- *  not one of its settings, and the tab's reset leaves it. */
+/** The Local AI switch (D7), first in "This computer". What is about a local model is on the page only
+ *  while it is on, so here it only ever reads on; switched off, `LocalAiOffRow` stands in its place.
+ *  Outside the reset's list: it is the master of those settings, not one of them. */
 export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void } = {}) {
   const [confirmOff, setConfirmOff] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,8 +37,8 @@ export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void
         description={say("Run AI on your own computer.")}
         explain={
           <Explain title={say("What happens if I turn Local AI off?")}>
-            <p>{say("PM stops using local models, and this page goes away.")}</p>
-            <p>{say("You can turn it back on in AI & Models.")}</p>
+            <p>{say("PM stops using local models, and what is about them here goes away.")}</p>
+            <p>{say("You can turn it back on here.")}</p>
           </Explain>
         }
         helpId="settings-localai-switch"
@@ -76,7 +74,7 @@ export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void
         </p>
         <p className="mt-2">
           {say(
-            "Anything set to use a local model won't run until you pick a model in AI & Models. Nothing moves to the cloud on its own.",
+            "Anything set to use a local model won't run until you pick another model. Nothing moves to the cloud on its own.",
           )}
         </p>
         <p className="mt-2">

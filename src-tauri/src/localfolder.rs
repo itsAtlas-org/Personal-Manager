@@ -54,6 +54,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::file_reading::{text_of_blocking, How};
+use crate::kept_text::Choices;
 use crate::vault::hold::spawn_blocking;
 use crate::{cloud_files, connector_sync, db, index_only, ingest, AppState};
 
@@ -2467,7 +2469,8 @@ fn walk_entry(
 
 /// The sidecar's conversion of a file, as [`adopted_state`] takes it.
 fn sidecar_text(state: &AppState, path: &Path) -> Result<String> {
-    Ok(state.sidecar.convert(path)?.0)
+    let how = How::for_index(Choices::read(&*state.conn()?)?);
+    Ok(text_of_blocking(&state.sidecar, path, &how)?.0)
 }
 
 /// Run `f` with the app's state on the blocking pool: the routes' synchronous halves stat, walk and
@@ -3442,9 +3445,8 @@ async fn build_local_pointer(
     // these to describe.
     let converted = tokio::task::spawn_blocking(move || {
         let state = app2.state::<AppState>();
-        state
-            .sidecar
-            .convert(&path)
+        let how = How::for_index(Choices::read(&*state.conn()?)?);
+        text_of_blocking(&state.sidecar, &path, &how)
             .map(|out| (out, state.sidecar.file_properties(&path)))
     })
     .await

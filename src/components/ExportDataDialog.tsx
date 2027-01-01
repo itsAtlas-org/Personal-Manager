@@ -30,6 +30,7 @@
 import { useEffect, useRef, useState } from "react";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 
+import { localBackupName } from "../lib/backup";
 import { dismissFileRun, useFileRun } from "../lib/fileRun";
 import { createLocalBackup, exportAllData, exportPlaintextMarkdown } from "../lib/ipc";
 import { BackupRunProgress } from "./backup/BackupRunProgress";
@@ -168,7 +169,9 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
     let dest: string | null;
     try {
       dest = await saveFileDialog({
-        defaultPath: encrypted ? "personal-manager.pmbackup" : "personal-manager-export.zip",
+        defaultPath: encrypted
+          ? await localBackupName("personal-manager-backup")
+          : "personal-manager-export.zip",
         filters: encrypted
           ? [{ name: say("PM backup"), extensions: ["pmbackup"] }]
           : [{ name: say("Zip archive"), extensions: ["zip"] }],

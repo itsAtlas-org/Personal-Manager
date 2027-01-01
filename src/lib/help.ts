@@ -35,6 +35,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Turn the assistant on or off here; you talk to it in the box on Focus. It is off by default, and nothing is sent to an AI model before you ask for something. It reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
     ),
   },
+  "assistant-health": {
+    title: say("Your health and the assistant"),
+    body: say(
+      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
+    ),
+  },
   "assistant-waiting": {
     title: say("Waiting for your yes"),
     body: say(
@@ -92,19 +98,25 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-meetings": {
     title: say("Meetings"),
     body: say(
-      "Record a meeting or an online call and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
+      "Record a meeting or an online call and get a document of what was said. Your meetings are listed on the left, and the notes of the one you choose show on the right. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
     ),
   },
   "meetings-record": {
     title: say("Record a meeting"),
     body: say(
-      "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. A small pill can also float above your other windows while PM records: it moves when PM hears something, and shows the words as they are said if you like. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
+      "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. A small pill can also float above your other windows while PM records: it moves when PM hears something, and shows the words as they are said if you like. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice. The switches stay as you set them for the next meeting.",
     ),
   },
   "meetings-after": {
     title: say("After a meeting"),
     body: say(
-      "What was said becomes one document, to be reviewed like any other new one, with the summary at the top if you asked for it. It says who spoke, if you left that switch on: you and Others in a call, or Speaker 1, Speaker 2 and so on with the model that tells voices apart. Without that model a meeting in one room has no names. Where there are some, open the document and press Name them to say who they are. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+      "What was said becomes one document, to be reviewed like any other new one, with the summary at the top if you asked for it. It says who spoke, if you left that switch on: you and Others in a call, or Speaker 1, Speaker 2 and so on with the model that tells voices apart. Without that model a meeting in one room has no names. Where there are some, choose the meeting in the list and press Name them to say who they are. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
+    ),
+  },
+  "meetings-list": {
+    title: say("Your meetings"),
+    body: say(
+      "Every meeting PM has written down, the last one first. Choose one to read its notes beside the list, also while PM records another. Each is a document, so you find it in Documents, in search and on its project's page too, and deleting it here deletes that document. Right-click a meeting to open it in the editor or to go to its project.",
     ),
   },
   "meeting-names": {
@@ -356,7 +368,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-import": {
     title: say("Importing people"),
     body: say(
-      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out.",
+      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a Snapchat export you tick which friends become contacts and which saved chats become documents.",
     ),
   },
   "people-export": {
@@ -411,6 +423,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Google Health",
     body: say(
       "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
+    ),
+  },
+  "settings-health-files": {
+    title: say("Health files"),
+    body: say(
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Remove takes away what PM has from one service's files; the files stay where they are.",
     ),
   },
   "settings-outlook-mail": {
@@ -650,7 +668,7 @@ export const HELP: Record<string, HelpEntry> = {
   "sidebar-models": {
     title: say("Models in use"),
     body: say(
-      "Which models are answering your Chat and doing PM's Background work. Click to change them in Settings. 'pick a model' means a local model is needed and none is set, so nothing answers. '+N' means N backups. 'on battery' means PM switched to your cloud model; 'kept local' and 'not moved' mean it stayed as you asked. 'Ollama's cloud' runs on Ollama's servers, not this computer. 'Local' or 'Ollama' shows your model server's connection.",
+      "Which models are answering your Chat and doing PM's Background work. Click to change them in Settings. 'pick a model' means a local model is needed and none is set, so nothing answers. '+N' means N backups. 'on battery' means PM switched to your cloud model; 'kept local' and 'not moved' mean it stayed as you asked. 'Ollama's cloud' runs on Ollama's servers, not this computer. 'Local' or 'Ollama' shows your model server's connection. To hide them, right-click them, or switch off 'Models in the sidebar' in Settings → Look.",
     ),
   },
   "sidebar-search": {
@@ -814,9 +832,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "settings-models-footer": {
-    title: say("Models in use"),
+    title: say("Models in the sidebar"),
     body: say(
-      "Show or hide the model names at the bottom of the sidebar. By default they show at Day and Everything, not Glance. Hiding them doesn't change which models run.",
+      "Switch this off to stop showing which AI models you are using, at the bottom of the sidebar. Until you choose, they show at Day and Everything, not at Glance. Hiding them doesn't change which models run. A right-click on the sidebar shows or hides them too.",
     ),
   },
 
@@ -1039,7 +1057,7 @@ export const HELP: Record<string, HelpEntry> = {
   "documents-source-badge": {
     title: say("Indexed-only, or a source problem"),
     body: say(
-      "A connected file: PM keeps a summary and search index, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
+      "A connected file: PM keeps a summary, a search index and as much of its text as you chose in Settings, under Search, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
     ),
   },
   "document-old-version": {
@@ -1388,6 +1406,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Powers chat. Stored only in your operating system's keychain. Get one at openrouter.ai/keys. Keys for other providers are under Your own keys.",
     ),
   },
+  "settings-file-choices": {
+    title: say("Reading and keeping files"),
+    body: say(
+      "Which files PM reads in full, and how much of a connected file's text it keeps on this computer. The more it reads and keeps, the more often it finds the right passage; the numbers are estimates from made-up files. Files added to PM itself are always kept whole.",
+    ),
+  },
   "settings-web-search": {
     title: say("Web search"),
     body: say(
@@ -1403,13 +1427,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-direct-keys": {
     title: say("Your own keys"),
     body: say(
-      "Use your own OpenAI, Google Gemini or Anthropic key instead of OpenRouter; off until you turn it on. These requests aren't zero data retention. OpenAI keeps them in abuse logs for up to 30 days and doesn't train on them unless your project shares data. Anthropic may keep them up to 30 days, or 2 years if flagged (Claude Fable always 30 days), and doesn't train without permission. A free Gemini key lets Google train on them and its staff read them; a paid one doesn't, but Google logs them for a while. Keys stay in your keychain; a mod uses one only after PM asks you.",
+      "Use your own OpenAI, Google Gemini or Anthropic key instead of OpenRouter; off until you turn it on. These requests aren't zero data retention. OpenAI keeps them in abuse logs for up to 30 days and doesn't train on them unless your project shares data. Anthropic may keep them up to 30 days, or 2 years if flagged (Claude Fable and Opus 5.6 always 30 days), and doesn't train without permission. A free Gemini key lets Google train on them and its staff read them; a paid one doesn't, but Google logs them for a while. Keys stay in your keychain; a mod uses one only after PM asks you.",
     ),
   },
   "settings-anthropic-key": {
     title: say("Anthropic API key"),
     body: say(
-      "A key from the Anthropic Console (platform.claude.com/settings/keys). Save and check asks which models it can use and sends one tiny test message. A refused key isn't saved. With no credit or at a spend limit, it's kept: add credit and press Check again. Claude Fable needs a workspace with 30-day data retention on.",
+      "A key from the Anthropic Console (platform.claude.com/settings/keys). Save and check asks which models it can use and sends one tiny test message. A refused key isn't saved. With no credit or at a spend limit, it's kept: add credit and press Check again. Claude Fable and Opus 5.6 need a workspace with 30-day data retention on.",
     ),
   },
   "settings-gemini-key": {
@@ -1489,12 +1513,11 @@ export const HELP: Record<string, HelpEntry> = {
       "Pick a look and its Colours, and whether PM is light or dark: Computer follows your device, Sunrise follows sunrise and sunset. Changes apply at once. Text size, font, How much shows and motion are also in Settings → Look.",
     ),
   },
-  // The Local AI switch (D7): at the top of its tab while on, and in AI & Models while off, where
-  // the "pick a model" prompt also lives.
+  // The Local AI switch (D7), in "This computer"; while it is off the lists have a "pick a model" prompt.
   "settings-localai-switch": {
     title: say("Local AI"),
     body: say(
-      "Turns PM's use of models on your own computer on or off. Off, this page goes away, PM frees your graphics card, and anything set to a local model waits until you pick another in AI & Models. Nothing moves to the cloud by itself. Downloaded models and your server's address and token are kept.",
+      "Turns PM's use of models on your own computer on or off. Off, PM frees your graphics card, and anything set to a local model waits until you pick another. Nothing moves to the cloud by itself. Downloaded models and your server's address and token are kept.",
     ),
   },
   "settings-localai-switch-row": {
@@ -1509,7 +1532,7 @@ export const HELP: Record<string, HelpEntry> = {
       "These jobs were set to a model on your computer, and Local AI is off, so nothing does them. PM never moves them to the cloud by itself. Use the cloud model to hand them to the one shown, or turn Local AI back on.",
     ),
   },
-  // The Local AI tab's sections, in the tab's order, each titled with its rail label (sections.ts).
+  // The parts about this computer, in the page's order, each titled with its heading (sections.ts).
   "settings-localai-start": {
     title: say("Your local model"),
     body: say(
@@ -1523,15 +1546,15 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "settings-localai-roles": {
-    title: say("Assign roles"),
+    title: say("Local model for each job"),
     body: say(
-      "Choose which local model each job uses. Set your Local AI row's place in each job's list in AI & Models. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
+      "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
     ),
   },
   "settings-localai-power": {
     title: say("On battery"),
     body: say(
-      "When your battery falls to the level you choose, PM can send new requests to your cloud model instead. That reduces power use by not running inference on your GPU. You pick chat, background work or both; only jobs whose list starts with your Local AI row, with a cloud model after it, move. PM asks before first moving anything, and comes back about a minute after you plug in. Keep using local until I quit PM lasts for this session. You can also free graphics memory on battery. Moving a model in Ollama's cloud saves no power.",
+      "When you unplug, PM can send new requests to your cloud model instead, after five seconds, at once, or only at a low charge. That reduces power use by not running inference on your GPU. You pick what moves: chat, background work, the assistant. Only jobs whose list starts with your Local AI row, with a cloud model after it, can move. A short count offers Switch now and Stay here, and PM comes back soon after you plug in. You can also free graphics memory on battery. Moving a model in Ollama's cloud saves no power.",
     ),
   },
   "settings-localai-lifecycle": {
@@ -1549,7 +1572,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-localai-downloaded": {
     title: say("Already on this device"),
     body: say(
-      "Models on this computer that no server is running yet, each with how to get it running; after that you can pick it under Assign roles. PM looks in the Ollama, LM Studio and Hugging Face folders, any folder you point it at, and asks your server. It says if it's not allowed to read a folder.",
+      "Models on this computer that no server is running yet, each with how to get it running; after that you can pick it under Local model for each job. PM looks in the Ollama, LM Studio and Hugging Face folders, any folder you point it at, and asks your server. It says if it's not allowed to read a folder.",
     ),
   },
   "settings-localai-machine": {
@@ -1615,7 +1638,7 @@ export const HELP: Record<string, HelpEntry> = {
   "map-data": {
     title: say("Map data"),
     body: say(
-      "What PM may fetch and keep of the map. 'Stream the map' is off until you turn it on, on this computer only; OpenFreeMap and Cloudflare can then see your internet address and the parts you view (their error log may keep them). Fetched parts are encrypted and kept 30 days; 'Clear' deletes them. Downloaded areas work offline but aren't encrypted, so take a whole town, not the streets round a home. 'Show people and your places at town level only while streaming' is on by default, so OpenFreeMap can't tell where people, or you, live. Postcode lists come from GeoNames, which sees your internet address and countries; addresses are looked up on this computer. Closing PM drops waiting downloads. Mods can't start downloads or turn streaming on.",
+      "What PM may fetch and keep of the map. 'Stream the map' is off until you turn it on, on this computer only; OpenFreeMap and Cloudflare can then see your internet address and the parts you view (their error log may keep them). Fetched parts are encrypted and kept 30 days; 'Clear' deletes them. Downloaded areas work offline but aren't encrypted, so take a whole town, not the streets round a home. 'Show people and your places at town level only while streaming' is on by default, so OpenFreeMap can't tell where people, or you, live. Every area goes to one folder: PM's own, or one you choose. Postcodes and towns come from GeoNames for the whole world at once, so it learns nothing of whom you know; addresses are looked up on this computer. Closing PM drops waiting downloads. Mods can't start downloads or turn streaming on.",
     ),
   },
   "settings-storage-mods": {
@@ -1639,7 +1662,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-region": {
     title: say("Region format"),
     body: say(
-      "How PM and its mods write times, numbers, money, and the names of months and weekdays: the same as this computer, the British way (15:30) or the American way (3:30 PM). When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year.",
+      "How PM and its mods write times, numbers and money: the same as this computer, or the British, American, German, French, Swiss, Indian or Chinese way. When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year, and the names of months and weekdays are in PM's language.",
     ),
   },
   "settings-timezone": {
@@ -1720,6 +1743,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Your own Google Cloud 'Desktop app' OAuth client, pasted once and shared by every Google service. PM ships no Google secret; yours stays in your keychain. It connects nothing by itself. Advanced Protection accounts need 'Advanced Protection account? Use its own project'. Disconnecting one service never cuts off another.",
     ),
   },
+  "connectors-google-live": {
+    title: say("Search Google live"),
+    body: say(
+      "Lets an answer search your Google Drive, Gmail and Google Calendar at Google while you wait, beside what PM has synced: files you never chose, older mail, and the newest changes. You tick which. The naming words of your question and its days go to Google; what comes back is used for that answer and not kept. It only reads. It needs a client of its own in Google Cloud, with “Use this client for an AI-powered agent” ticked. Check tells you whether Google answers, and what is missing if not.",
+    ),
+  },
   "connectors-microsoft-client": {
     title: say("Microsoft sign-in (one-time setup)"),
     body: say(
@@ -1776,7 +1805,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive": {
     title: "Google Drive",
     body: say(
-      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index, and keeps that, a short summary, as much of the text as you choose in Settings, under Search, and encrypted copies of the files you choose. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes what PM has from it. Tokens stay in your keychain.",
     ),
   },
   "settings-drive-firstsync": {
@@ -1791,6 +1820,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Choose what each account indexes. My Drive is all included by default; shared drives are opt-in, by folder or whole. Saving applies at the next sync, and anything dropped stays findable, marked 'source missing'. PM checks Drive when you open it and every 15 minutes; 'Shared with me' about hourly. New items shared with you are only added automatically if you chose 'Everything'. A shared drive you've lost access to keeps its row so you can untick it.",
     ),
   },
+  "settings-drive-copies": {
+    title: say("Copies on this computer"),
+    body: say(
+      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all. The copies are encrypted and only PM can open them. They are in no backup of PM, because Drive still has the files. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. Disconnecting the account deletes its copies.",
+    ),
+  },
   "settings-drive-report": {
     title: say("Sync results"),
     body: say(
@@ -1800,7 +1835,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-onedrive": {
     title: "OneDrive",
     body: say(
-      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps that, a short summary, and as much of the text as you choose in Settings, under Search. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
     ),
   },
   "settings-onedrive-firstsync": {
@@ -1824,7 +1859,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-local-folders": {
     title: say("Folders on this device"),
     body: say(
-      "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
+      "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
     ),
   },
   "settings-icloud-drive": {
@@ -2062,7 +2097,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-briefing": {
     title: say("Today's briefing"),
     body: say(
-      "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead, with a bar while it is made. Show more stays as you left it.",
+      "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. Click a line to open what it is about; an event is shown in Upcoming, if it is there. Tick a task where it stands. With the assistant on, its plan for the day shows here instead, and ✕ beside a point under Worth knowing dismisses it for a month. Show more stays as you left it.",
     ),
   },
   "focus-today": {

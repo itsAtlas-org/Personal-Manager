@@ -52,6 +52,11 @@ pub enum Target {
     Mail {
         id: i64,
     },
+    /// Something of the person's own at Google that isn't in PM: a mail or an event, by its page there, which
+    /// `crate::google_live` checked.
+    Online {
+        url: String,
+    },
     /// One line of the log of another AI app's work ([`super::work_log`]); it opens the log's document.
     Work {
         document: i64,
@@ -73,6 +78,7 @@ impl Target {
             Target::Public { .. } => 'G',
             Target::Mail { .. } => 'L',
             Target::Work { .. } => 'W',
+            Target::Online { .. } => 'O',
         }
     }
 
@@ -91,6 +97,7 @@ impl Target {
             Target::Public { number } => format!("public/{number}"),
             Target::Mail { id } => format!("mail/{id}"),
             Target::Work { document, line } => format!("work/{document}/{}", encoded(line)),
+            Target::Online { url } => format!("online/{}", encoded(url)),
         };
         format!("{SCHEME}{rest}")
     }
@@ -107,7 +114,7 @@ fn encoded(text: &str) -> String {
     each.collect()
 }
 
-const LETTERS: &str = "TPEMDCHSGWL";
+const LETTERS: &str = "TPEMDCHSGWLO";
 
 /// One id, what it stands for and what that is called. A label can be a contact's name, so no `Debug`.
 #[derive(Clone)]

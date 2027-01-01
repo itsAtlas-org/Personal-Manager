@@ -34,6 +34,9 @@ a read of the contacts of a Microsoft account you link for People (from Microsof
 `graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
 you turn on filing for that account; then PM also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there),
+a search of your Google Drive, Gmail and Google Calendar for a question you ask, if you link an account for searching
+live and tick them (from Google's own servers for AI tools, `drivemcp.googleapis.com`, `gmailmcp.googleapis.com` and
+`calendarmcp.googleapis.com`, only ever read; see "Searching Google live" below),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever
 read but for the mail you send and, once you allow it, the rules you have PM make there),
 the mail of a mailbox you link under Other email (from the one mail server you name or accept there, only ever read; to
@@ -46,8 +49,8 @@ area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
 nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
-no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
-`download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
+no nearer than a town, until it shows them no more or you say otherwise), the lists of the world's postcodes and towns, if you press Download for them (from GeoNames,
+`download.geonames.org`, which sees your internet address and that you asked for the whole world's, never a country; PM looks
 addresses up in them on your computer and sends none), the model that reads Hindi in
 pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
 photo stays on your computer), the speech model you press Download for in
@@ -97,7 +100,7 @@ company offers a permission for the one file you edit, so an account you allowed
 can change and delete every file it can reach. PM asks on your first Edit there and never at sign-in. It
 uses the token for the document you save and nothing else (`INVARIANTS.md` I-43), and disconnecting the
 account ends it in PM. At rest, the **SQLCipher store** (settings, search index) is encrypted with
-a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
+a key held in the OS keychain. **Copies of Google Drive files** that PM keeps (Settings → Connectors: the files you open, everything, or nothing) lie beside the store, each encrypted with a key of its own that is only in the store, also when your vault isn't encrypted; they are in no backup or export and go when you disconnect the account. **What PM keeps of a connected file's text** is your choice (Settings → Search): a short summary alone, also its words with their places, from which the text could be pieced together, or the whole text. Both are in the SQLCipher store and nowhere else, so an encrypted backup of PM has them; choosing less deletes what is no longer kept, and disconnecting a Google Drive account deletes all of it. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
 your content (project names, calendar ids, the cloud accounts you back up to, the Google account you
 last added a contact to) lives in the encrypted
@@ -217,6 +220,24 @@ failed, so that sending the message again doesn't search, and charge you, twice;
 sooner when the message is answered, its chat is deleted or the vault closes, and always within about
 half an hour. An error says what went wrong in PM's words and never quotes Brave's reply.
 
+**Searching Google live.** Off until you link an account for it, and then only what you tick: Google Drive, Gmail,
+Google Calendar. For a question that isn't asked in a project's chat, PM sends Google's MCP servers for those
+(`drivemcp.googleapis.com`, `gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`) the words of that question that name
+something (with those of the one before, where it goes on from that) and the days it names. Drive is asked where the answer may see your files, and up to two of the files found are
+read. Gmail is asked where it may see your mail, which a chat asks you for first, when the question is about mail or has two
+such words; up to three of the conversations found are read. Google Calendar is asked where it may see your calendar and
+the question is about it. PM calls six tools that search, list and read, and has no code for the others, which write, send,
+share or delete. The sign-in asks for `drive.readonly`, `gmail.readonly`, and `calendar.events.readonly` with
+`calendar.calendarlist.readonly`, each only if ticked, and the two sign-in scopes below, with a client you make for this.
+Both are in the OS keychain (`google_oauth_token_live::<email>`, `google_live_client_id`, `google_live_client_secret`).
+What comes back is given to the model inside the same fences as your documents and dropped with the answer: nothing of it
+is filed, indexed or turned into vectors. The title and the link of a file that was a source stay with the answer,
+encrypted. Only links to Google's own pages for these three are kept or opened. Each search has six seconds, after which the
+answer goes ahead without it. Google's refusals are logged as codes, never in its words. Disconnecting the account deletes
+its sign-in and takes PM's access back at Google, unless another of PM's connections to that account uses the same Cloud
+project; the last account takes the client with it. Taking a tick away stops PM from asking; Google's permission for it ends
+with the next sign-in or the disconnect.
+
 **Gmail.** Linking a Google account's mail asks Google for `gmail.readonly`'s narrower part,
 `gmail.messages.readonly` (your messages, not your mail settings), and `gmail.labels.readonly` (the names of your
 labels), besides the two sign-in scopes below. With those PM sends Gmail nothing but reads. Only when you press
@@ -238,10 +259,20 @@ read-only: activity (steps, distance, energy, workouts), sleep, and health metri
 with the ones you tick, and never asks for routes, heart traces, cycles or symptoms. It is not part of "Link
 everything at once". The sign-in is its own keychain entry, `google_oauth_token_health::<email>`, never the
 database, a backup or a log. What PM reads is in the encrypted database and in your encrypted backups, is given to
-nobody, and no AI model sees it. PM's use of information received from Google Health follows the
+nobody, and no AI model sees it until you let PM's assistant (below). PM's use of information received from Google Health follows the
 [Google Health API policy](https://developers.google.com/health/policy), its Limited Use requirements included:
-it is used only to show it to you. Removing the account deletes what PM read and the sign-in, and takes PM's access
+it is used only to show it to you, and to answer your questions about it once you let the assistant. Removing the account deletes what PM read and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
+
+**Health files.** An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
+you choose it. PM sends nothing anywhere for it, makes no copy of the file, and keeps its workouts, sleeps and day
+figures, encrypted, after you press **Add to PM**. Routes, notes and Whoop's journal are left out.
+
+**Your health and the assistant.** Off until you switch it on, for each computer, and off again after a restored
+backup. Then a question about your health typed in Focus is answered from the figures that fit it, by a model you run
+yourself. A company's model gets them only after a second switch with that company's name on it, Ollama's cloud
+included; PM leaves every other model out of such a question, and says so when none is left. The daily plan, chats,
+web searches, mods and connected apps never get them, and PM's log keeps that you asked, not the answer.
 
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay

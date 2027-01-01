@@ -48,6 +48,14 @@ impl SourceKind {
             SourceKind::GoogleExport => "google_export",
         }
     }
+
+    /// Whether it came from a file the person chose, and not from an account or the phone.
+    pub fn is_file(self) -> bool {
+        matches!(
+            self,
+            SourceKind::Whoop | SourceKind::Strava | SourceKind::GoogleExport
+        )
+    }
 }
 
 /// One source: a kind, and for Google the account.
@@ -93,6 +101,7 @@ pub struct Taken {
 }
 
 impl Taken {
+    #[allow(dead_code)] // the phone's Health Connect asks, and the tests
     pub fn is_nothing(&self) -> bool {
         self.new + self.changed + self.gone + self.days == 0
     }
@@ -371,6 +380,7 @@ pub fn held(conn: &Connection) -> Result<Vec<Held>> {
 }
 
 /// Whether PM has any health data at all.
+#[cfg(test)]
 pub fn is_empty(conn: &Connection) -> Result<bool> {
     let any: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM health_days) OR EXISTS(SELECT 1 FROM health_records)",

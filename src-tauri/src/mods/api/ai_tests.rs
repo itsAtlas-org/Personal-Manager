@@ -350,6 +350,73 @@ async fn no_provider_is_the_same_pick_a_model_error() {
     assert_eq!(host.model().entered(), 0);
 }
 
+/// A question that may not leave this computer: the local model alone answers it, at an address of this
+/// machine, and a cloud arm behind it is never used, not when the local one fails either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_question_that_stays_here_never_meets_a_cloud_arm() {
+    let here = || {
+        let mut args = ask("where I slept", 100);
+        args["only"] = json!("this-computer");
+        args
+    };
+    for plan in [PlanSpec::Local, PlanSpec::LocalThenCloud(CLOUD)] {
+        let (host, s) = setup();
+        host.model().set_plan(plan);
+        // No cap is set, and none is asked for: it costs nothing.
+        assert!(
+            matches!(call(&host, &s, here()).await, Reply::Value { .. }),
+            "{plan:?}"
+        );
+        assert_eq!(host.model().refreshes(), 0, "{plan:?}");
+        assert!(
+            host.model().sent().iter().all(|sent| sent.local_only),
+            "{plan:?}"
+        );
+        assert!(close(booked(&host), 0.0));
+    }
+    for plan in [
+        PlanSpec::None,
+        PlanSpec::Cloud(CLOUD),
+        PlanSpec::Power(CLOUD),
+        PlanSpec::OwnKey(CLOUD),
+    ] {
+        let (host, s) = setup();
+        set_cap(&host, Some(5.0));
+        host.model().set_plan(plan);
+        let e = error(call(&host, &s, here()).await);
+        assert_eq!(e, ModError::no_model_here(), "{plan:?}");
+        assert_eq!(host.model().entered(), 0, "{plan:?}");
+    }
+    // A server elsewhere, whatever its name says, or one whose address can't be told.
+    for class in [
+        Some(EndpointClass::PrivateRemote),
+        Some(EndpointClass::PublicRemote),
+        None,
+    ] {
+        let (host, s) = setup();
+        host.model().set_plan(PlanSpec::LocalThenCloud(CLOUD));
+        host.model().set_class(class);
+        let e = error(call(&host, &s, here()).await);
+        assert_eq!(e, ModError::no_model_here(), "{class:?}");
+        assert_eq!(host.model().entered(), 0, "{class:?}");
+    }
+    // A server of this computer that hands the model on, as Ollama does with its cloud's. Only the call that may
+    // not leave asks for that: any other goes where the person's choice sends it.
+    let (host, s) = setup();
+    host.model().set_plan(PlanSpec::Local);
+    host.model().handed_on.store(true, Ordering::SeqCst);
+    let e = error(call(&host, &s, here()).await);
+    assert_eq!(e, ModError::no_model_here());
+    assert_eq!(host.model().entered(), 0);
+    let anywhere = call(&host, &s, ask("hi", 10)).await;
+    assert!(matches!(anywhere, Reply::Value { .. }));
+    // Nothing else can be asked for.
+    let (host, s) = setup();
+    let mut args = ask("hi", 10);
+    args["only"] = json!("cloud");
+    assert_eq!(error(call(&host, &s, args).await).code, Code::BadArgs);
+}
+
 /// Anything PM cannot price fails closed with MOD-5005 and books nothing: a model with no price, a
 /// "local" endpoint on a public address (a hosted service, whatever its URL says), and one whose
 /// address cannot be told. The model is never reached.

@@ -280,6 +280,8 @@ const COUNT_TABLES: &[&str] = &[
     "chunks",
     "chunk_vec",
     "chunks_fts",
+    "chunk_words",
+    "document_texts",
     "entities",
     "entity_aliases",
     "preferences",
@@ -372,6 +374,10 @@ pub struct DevRetrievalRow {
     /// when the in-chat diagnostic reads it back.
     #[serde(default)]
     pub pinned: bool,
+    /// Whether the search together with the question before this one found it
+    /// ([`retrieval::searches_for`]): its ranks and scores are that search's.
+    #[serde(default)]
+    pub with_before: bool,
     pub decay_factor: f64,
     pub decayed_score: f64,
     pub reranker_score: Option<f32>,
@@ -713,14 +719,48 @@ pub async fn dev_retrieval_explain(
     .map_err(|e| Error::Other(format!("retrieval explain task panicked: {e}")))?
 }
 
-/// The in-window chat exclusion a live turn in `conversation_id` would apply — resolved through the
-/// SAME [`crate::commands::replay_window`] the live turn uses, so the panel can never explain a
-/// differently-filtered pool than the answer. A conversation with no session row, no summary yet, or
-/// no indexed document yields `None`, exactly as the live turn does.
-fn chat_window_exclusion(
+/// The gateway's reranker, keeping the scores it gave: [`retrieval::rerank_and_select`] drops all but the
+/// best, and the panel shows every one.
+struct KeepingScores<'a> {
+    reranker: &'a dyn retrieval::Reranker,
+    scores: std::cell::RefCell<Vec<f32>>,
+}
+
+impl<'a> KeepingScores<'a> {
+    fn of(reranker: &'a dyn retrieval::Reranker) -> Self {
+        Self {
+            reranker,
+            scores: std::cell::RefCell::default(),
+        }
+    }
+}
+
+impl retrieval::Reranker for KeepingScores<'_> {
+    fn scores(&self, query: &str, passages: &[&str]) -> Result<Option<Vec<f32>>> {
+        let scores = self.reranker.scores(query, passages)?;
+        if let Some(scores) = scores.as_ref().filter(|s| s.len() == passages.len()) {
+            *self.scores.borrow_mut() = scores.clone();
+        }
+        Ok(scores)
+    }
+}
+
+/// What one search of a "Retrieval explain" came to, by chunk id.
+struct Judged {
+    stages: std::collections::HashMap<i64, retrieval::ExplainCandidate>,
+    scores: std::collections::HashMap<i64, f32>,
+    picked: std::collections::HashSet<i64>,
+}
+
+/// The searches a live turn asking `query` in `conversation_id` would make, with what each leaves out —
+/// resolved through the SAME [`crate::commands::replay_window`] the live turn uses, so the
+/// panel can never explain a differently-filtered pool than the answer.
+pub(crate) fn as_asked_in(
     conn: &rusqlite::Connection,
     conversation_id: i64,
-) -> Result<Option<(i64, i64)>> {
+    query: &str,
+    pinned: &[crate::tags::PinnedTag],
+) -> Result<Vec<retrieval::Search>> {
     use rusqlite::OptionalExtension;
     let session: Option<(Option<i64>, Option<i64>)> = conn
         .query_row(
@@ -730,11 +770,20 @@ fn chat_window_exclusion(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let Some((document_id, summary_cursor)) = session else {
-        return Ok(None);
-    };
+    let (document_id, summary_cursor) = session.unwrap_or((None, None));
     let window = crate::commands::replay_window(conn, conversation_id, summary_cursor)?;
-    Ok(crate::commands::chat_exclusion(document_id, window.floor))
+    // The panel opens with the question that was answered last: what it went on from came before it.
+    let mut earlier = window.history.as_slice();
+    if let Some(at) = earlier.iter().rposition(|m| m.role == "user") {
+        if earlier[at].content.trim() == query.trim() {
+            earlier = &earlier[..at];
+        }
+    }
+    Ok(retrieval::searches_for(
+        &crate::tags::strip_mentions(query, pinned),
+        crate::commands::asked_before(conn, earlier, document_id)?.as_ref(),
+        crate::commands::chat_exclusion(document_id, window.floor),
+    ))
 }
 
 /// Run one "Retrieval explain": embed `query`, fuse + recency-decay the candidates with per-stage
@@ -774,109 +823,109 @@ pub(crate) fn run_retrieval_explain(
         )
     };
 
-    let query_owned = query.to_string();
-    let embeddings = gateway.embed_query(std::slice::from_ref(&query_owned))?;
-    let Some(query_vec) = embeddings.into_iter().next() else {
-        return Err(Error::Other("failed to embed the query".into()));
+    // The searches the live turn would make: the panel's words may hold an `@mention`, which is resolved
+    // the same way, or the explanation would be of a narrower corpus than the answer it is explaining.
+    let (searches, pinned) = {
+        let conn = state.conn()?;
+        let pinned = crate::tags::resolve_mentions(&conn, &crate::tags::parse_mentions(query))?;
+        let searches = match conversation_id {
+            Some(id) => as_asked_in(&conn, id, query, &pinned)?,
+            None => {
+                let query = crate::tags::strip_mentions(query, &pinned);
+                retrieval::searches_for(&query, None, None)
+            }
+        };
+        (searches, pinned)
     };
+    let texts: Vec<String> = searches.iter().map(|s| s.text.clone()).collect();
+    let embeddings = gateway.embed_query(&texts)?;
+    if embeddings.len() != searches.len() {
+        return Err(Error::Other("failed to embed the query".into()));
+    }
 
     // Fused + recency-decayed candidates with per-stage scores, under one short lock.
     let candidates = {
         let conn = state.conn()?;
-        // The panel seeds its query from the last user message, so it may well contain an
-        // `@mention`. Resolve it the same way the live turn does, or the explanation would be of a
-        // narrower corpus than the answer it is explaining.
-        let pinned = crate::tags::resolve_mentions(&conn, &crate::tags::parse_mentions(query))?;
-        let query = crate::tags::strip_mentions(query, &pinned);
-        let exclude_chat = match conversation_id {
-            Some(id) => chat_window_exclusion(&conn, id)?,
-            None => None,
-        };
-        retrieval::explain(&conn, &query, &query_vec, k, project, &pinned, exclude_chat)?
+        searches
+            .iter()
+            .zip(&embeddings)
+            .map(|(search, vector)| retrieval::explain(&conn, search, vector, k, project, &pinned))
+            .collect::<Result<Vec<_>>>()?
     };
 
-    // The same reading of connected files an answer does, so the panel judges what the model gets: the
-    // scores go back onto the chunks by id, and a passage added for its words has none.
-    let mut stages: std::collections::HashMap<i64, retrieval::ExplainCandidate> = candidates
-        .iter()
-        .map(|c| (c.chunk.chunk_id, c.clone()))
-        .collect();
-    let pool = candidates.into_iter().map(|c| c.chunk).collect();
-    let pool = crate::connector_text::read_into(app, &state, &gateway, query, pool, k)?;
-    let candidates: Vec<retrieval::ExplainCandidate> = retrieval::one_summary_each(pool)
-        .into_iter()
-        .map(|chunk| match stages.remove(&chunk.chunk_id) {
-            Some(scored) => retrieval::ExplainCandidate { chunk, ..scored },
-            None => retrieval::ExplainCandidate::unranked(chunk),
-        })
-        .collect();
+    // The same reading of connected files an answer does, so the panel judges what the model gets.
+    let chunks_of = |found: &Vec<retrieval::ExplainCandidate>| {
+        found.iter().map(|c| c.chunk.clone()).collect::<Vec<_>>()
+    };
+    let pools = candidates.iter().map(chunks_of).collect();
+    let pools = crate::connector_text::read_into(app, &state, &gateway, &searches, pools, k)?;
 
-    // Off-lock reranking: capture each candidate's score and reorder, mirroring production but
-    // keeping the scores. A `None`/mismatched result leaves the fused order (`reranked=false`).
-    let mut scored: Vec<(retrieval::ExplainCandidate, Option<f32>)> =
-        candidates.into_iter().map(|c| (c, None)).collect();
+    // Rerank and select with production's own functions, off the lock, and keep each score on the way:
+    // `k` places of each search, shared as an answer shares them.
+    let mut found = Vec::new();
+    let mut judged = Vec::new();
     let mut reranked = false;
-    if rerank_on {
-        // Same rerank input as production (title + heading breadcrumb, not bare body) so the panel
-        // reflects the real reranked order — see `retrieval::rerank_text`.
-        let texts: Vec<String> = scored
-            .iter()
-            .map(|(c, _)| retrieval::rerank_text(&c.chunk))
-            .collect();
-        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let reranker = &gateway as &dyn retrieval::Reranker;
-        if let Some(scores) = reranker.scores(query, &refs)? {
-            if scores.len() == scored.len() {
-                for ((_, slot), s) in scored.iter_mut().zip(scores.iter()) {
-                    *slot = Some(*s);
-                }
-                scored.sort_by(|a, b| {
-                    let at = |c: &(retrieval::ExplainCandidate, Option<f32>)| {
-                        c.1.map_or(f32::MIN, |s| retrieval::rank_score(&c.0.chunk, s))
-                    };
-                    at(b)
-                        .partial_cmp(&at(a))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then(a.0.chunk.chunk_id.cmp(&b.0.chunk.chunk_id))
-                });
-                reranked = true;
-            }
-        }
+    for ((search, stages), pool) in searches.iter().zip(candidates).zip(pools) {
+        let keeping = KeepingScores::of(&gateway);
+        let reranker = rerank_on.then_some(&keeping as &dyn retrieval::Reranker);
+        let pool = retrieval::one_summary_each(pool);
+        let ids: Vec<i64> = pool.iter().map(|c| c.chunk_id).collect();
+        found.push(retrieval::rerank_and_select(
+            reranker,
+            &search.text,
+            pool,
+            k,
+        )?);
+        let scores = keeping.scores.into_inner();
+        reranked |= !scores.is_empty();
+        judged.push(Judged {
+            stages: stages.into_iter().map(|c| (c.chunk.chunk_id, c)).collect(),
+            scores: ids.into_iter().zip(scores).collect(),
+            picked: found
+                .last()
+                .map(|(chunks, _)| chunks.iter().map(|c| c.chunk_id).collect())
+                .unwrap_or_default(),
+        });
     }
-
-    // Mirror production's final selection: from the reranked (or fused, if reranking is off) pool,
-    // apply the SAME per-section cap + top-k truncation the chat path grounds on, so the panel shows
-    // exactly the chunks the model receives, in the same order (`retrieval::select_top_k`). The wider
-    // pool's rejected candidates stay inspectable by raising the depth slider.
-    use std::collections::HashMap;
-    let selected =
-        retrieval::select_top_k(scored.iter().map(|(c, _)| c.chunk.clone()).collect(), k);
-    let mut by_id: HashMap<i64, (retrieval::ExplainCandidate, Option<f32>)> = scored
-        .into_iter()
-        .map(|(c, s)| (c.chunk.chunk_id, (c, s)))
-        .collect();
+    // Which search a row shows the scores of: the one whose order put it there, as they are shared.
+    let better_last = found.len() > 1 && found[1].1 > found[0].1;
+    let (selected, _) = retrieval::select_together(found, k);
     let rows = selected
         .into_iter()
         .enumerate()
-        .filter_map(|(i, chunk)| {
-            by_id
-                .remove(&chunk.chunk_id)
-                .map(|(c, reranker_score)| DevRetrievalRow {
-                    final_rank: i,
-                    chunk_id: c.chunk.chunk_id,
-                    document_id: c.chunk.document_id,
-                    title: c.chunk.title,
-                    heading: c.chunk.heading,
-                    preview: truncate(&c.chunk.content, PREVIEW_CHARS),
-                    vector_rank: c.vector_rank,
-                    vector_distance: c.vector_distance,
-                    keyword_rank: c.keyword_rank,
-                    fused_score: c.fused_score,
-                    pinned: c.pinned,
-                    decay_factor: c.decay_factor,
-                    decayed_score: c.decayed_score,
-                    reranker_score,
-                })
+        .map(|(final_rank, chunk)| {
+            let id = chunk.chunk_id;
+            let mut order: Vec<usize> = (0..judged.len()).collect();
+            if better_last {
+                order.reverse();
+            }
+            let by = order
+                .into_iter()
+                .find(|n| judged[*n].picked.contains(&id))
+                .unwrap_or(0);
+            let reranker_score = judged[by].scores.get(&id).copied();
+            // The stages' scores go back onto the chunk by its id; a passage added for its words has none.
+            let c = match judged[by].stages.remove(&id) {
+                Some(scored) => retrieval::ExplainCandidate { chunk, ..scored },
+                None => retrieval::ExplainCandidate::unranked(chunk),
+            };
+            DevRetrievalRow {
+                final_rank,
+                chunk_id: id,
+                document_id: c.chunk.document_id,
+                title: c.chunk.title,
+                heading: c.chunk.heading,
+                preview: truncate(&c.chunk.content, PREVIEW_CHARS),
+                vector_rank: c.vector_rank,
+                vector_distance: c.vector_distance,
+                keyword_rank: c.keyword_rank,
+                fused_score: c.fused_score,
+                pinned: c.pinned,
+                with_before: by > 0,
+                decay_factor: c.decay_factor,
+                decayed_score: c.decayed_score,
+                reranker_score,
+            }
         })
         .collect();
 

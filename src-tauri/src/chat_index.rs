@@ -2109,7 +2109,10 @@ mod tests {
             embedding: &words_vector(asked),
             k,
             filters: Filters {
-                drop_echoes: for_an_answer,
+                echoes_of: for_an_answer
+                    .then(|| asked.to_owned())
+                    .into_iter()
+                    .collect(),
                 ..Default::default()
             },
             strategy: Strategy::HybridRrf,

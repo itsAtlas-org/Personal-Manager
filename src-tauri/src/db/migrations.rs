@@ -2818,6 +2818,92 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_health_records_day ON health_records(kind, day);
     "#,
+    // v99: the copies of cloud files kept on this computer (`file_copies`, I-53): which file on disk is a
+    // document's copy, the key it opens with, and what became of one PM couldn't keep. One new table and an
+    // index, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE file_copies (
+        document_id    INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        account_id     TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        file           TEXT UNIQUE,                 -- its name in the copies' folder; NULL = none yet
+        key            BLOB,                        -- the file's own key
+        version        TEXT,                        -- the source's word for what was copied
+        seen           TEXT,                        -- what the sync had last seen there by then
+        ext            TEXT,
+        mime           TEXT,                        -- the source's
+        exported       INTEGER NOT NULL DEFAULT 0,  -- 1 = the provider made the file from a document of its own
+        packed         INTEGER NOT NULL DEFAULT 0,
+        size           INTEGER NOT NULL DEFAULT 0,  -- of the file
+        stored         INTEGER NOT NULL DEFAULT 0,  -- on this computer
+        kept_at        TEXT,
+        gone_at        TEXT,                        -- since when the source doesn't have the file
+        missed_version TEXT,                        -- the version PM couldn't keep, why, and when it tried
+        missed_why     TEXT,
+        missed_at      TEXT
+    );
+    CREATE INDEX idx_file_copies_account ON file_copies(account_id);
+    "#,
+    // v100: an id for every device and a time for each change (`marks/mod.rs`, I-54): tasks, stacks, projects
+    // and milestones get theirs here, as old as their last change. The Pinboard's cards get theirs when the
+    // store is opened (`marks::start`). Two new tables, filled from rows that stay as they are.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE sync_ids (
+        kind     TEXT NOT NULL,                 -- marks::Kind::name, or 'card'
+        key      TEXT NOT NULL,                 -- its key in PM's own table, on this device only
+        uid      TEXT NOT NULL,                 -- its id on every device
+        there    INTEGER NOT NULL DEFAULT 1 CHECK (there IN (0,1)),
+        PRIMARY KEY (kind, key),
+        UNIQUE (kind, uid)
+    ) WITHOUT ROWID;
+    CREATE TABLE sync_marks (
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        field    TEXT NOT NULL,                 -- a column or a card's property; '' is the thing itself
+        at       TEXT NOT NULL,                 -- when it last changed, UTC
+        turn     INTEGER NOT NULL,              -- counts up with every change in this store
+        PRIMARY KEY (kind, uid, field)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_sync_marks_turn ON sync_marks(turn);
+    INSERT INTO sync_ids(kind, key, uid) SELECT 'project', name, lower(hex(randomblob(16))) FROM projects;
+    INSERT INTO sync_ids(kind, key, uid)
+        SELECT 'milestone', CAST(id AS TEXT), lower(hex(randomblob(16))) FROM project_milestones;
+    INSERT INTO sync_ids(kind, key, uid)
+        SELECT 'stack', CAST(id AS TEXT), lower(hex(randomblob(16))) FROM task_stacks;
+    INSERT INTO sync_ids(kind, key, uid)
+        SELECT 'task', CAST(id AS TEXT), lower(hex(randomblob(16))) FROM tasks;
+    INSERT INTO sync_marks(kind, uid, field, at, turn)
+        SELECT i.kind, i.uid, '', x.updated_at, 1
+          FROM sync_ids i JOIN projects x ON i.kind = 'project' AND x.name = i.key;
+    INSERT INTO sync_marks(kind, uid, field, at, turn)
+        SELECT i.kind, i.uid, '', x.updated_at, 1
+          FROM sync_ids i JOIN project_milestones x ON i.kind = 'milestone' AND x.id = CAST(i.key AS INTEGER);
+    INSERT INTO sync_marks(kind, uid, field, at, turn)
+        SELECT i.kind, i.uid, '', x.updated_at, 1
+          FROM sync_ids i JOIN task_stacks x ON i.kind = 'stack' AND x.id = CAST(i.key AS INTEGER);
+    INSERT INTO sync_marks(kind, uid, field, at, turn)
+        SELECT i.kind, i.uid, '', x.updated_at, 1
+          FROM sync_ids i JOIN tasks x ON i.kind = 'task' AND x.id = CAST(i.key AS INTEGER);
+    "#,
+    // v101: what PM keeps of a connected file (`kept_text.rs`, I-10). The words of its passages, in an index
+    // that holds no text, one row a leaf on its `chunks.id`; and a row for each document that was indexed
+    // whole. Two new tables, no backfill: a document without a row is read again in the background.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE VIRTUAL TABLE chunk_words USING fts5(content, content='', contentless_delete=1);
+    CREATE TABLE document_texts (
+        document_id  INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        kept         TEXT NOT NULL,                 -- kept_text::Keep
+        text         BLOB,                          -- zstd, only when the whole text is kept
+        of_version   TEXT,                          -- documents.source_content_hash when it was read
+        sheet_rows   INTEGER NOT NULL,              -- a Google Sheet's rows were read
+        formatted    INTEGER NOT NULL               -- a Google Doc was read with its headings and tables
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2912,6 +2998,7 @@ mod tests {
         const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        crate::marks::stop(&conn);
         conn.execute_batch(
             "ALTER TABLE project_milestones DROP COLUMN status_changed_at;
              ALTER TABLE project_milestones DROP COLUMN in_progress_quiet_until;
@@ -2924,6 +3011,9 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE sync_marks;
+             DROP TABLE sync_ids;
+             DROP TABLE file_copies;
              DROP TABLE health_records;
              DROP TABLE health_days;
              DROP TABLE health_sources;
@@ -2986,6 +3076,8 @@ mod tests {
              DROP TABLE mail_filings;
              DROP TABLE mail_labels;
              DROP TABLE mail_messages;
+             DROP TABLE chunk_words;
+             DROP TABLE document_texts;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
@@ -3268,7 +3360,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 98,
+            version, 101,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3322,7 +3414,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6845,6 +6937,32 @@ mod tests {
         }
     }
 
+    /// Ids and times for what is there, and nothing of it is changed.
+    #[test]
+    fn the_marks_step_only_adds_and_fills_its_own_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE sync_ids"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        assert_eq!(
+            sql.matches("INSERT INTO ").count(),
+            sql.matches("INSERT INTO SYNC_").count()
+        );
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE ",
+            "DROP ",
+            "RENAME ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
     #[test]
     fn the_tidying_step_only_creates_its_tables() {
         let sql = super::MIGRATIONS
@@ -6899,5 +7017,30 @@ mod tests {
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
         assert_eq!(sql.matches("CREATE UNIQUE INDEX").count(), 1);
+    }
+
+    fn file_copies_step() -> usize {
+        super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE file_copies"))
+            .expect("the step that makes file_copies")
+    }
+
+    #[test]
+    fn the_file_copies_step_is_additive_only() {
+        let sql = super::MIGRATIONS[file_copies_step()].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
     }
 }

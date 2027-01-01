@@ -648,6 +648,18 @@ fn remove_recordings(data_dir: &Path) -> u64 {
     freed
 }
 
+/// Remove the copies of cloud files. They are encrypted, and their keys were in the store.
+fn remove_file_copies(data_dir: &Path, report: &mut WipeReport) -> u64 {
+    let before = crate::file_copies::bytes(data_dir);
+    if crate::file_copies::clear(data_dir).is_err() {
+        report.leave_behind(
+            data_dir.join(crate::file_copies::FOLDER).display(),
+            "PM could not delete all the copies of cloud files it kept here. They are encrypted",
+        );
+    }
+    before.saturating_sub(crate::file_copies::bytes(data_dir))
+}
+
 /// Union the vault ids a wipe must NAME, from its three best-effort sources. Pure, because this
 /// is the whole correctness surface — the keychain can't be enumerated, so an id missing here is
 /// a secret that survives "remove everything", silently and forever. Deduplicated, since deleting
@@ -1109,7 +1121,7 @@ fn report_third_party_stores(app: &AppHandle, report: &mut WipeReport) {
         if root.exists() {
             report.leave_behind(
                 root.display(),
-                "models you downloaded through PM's Local AI tab, stored by Ollama. They can be \
+                "models you downloaded through PM, stored by Ollama. They can be \
                  many gigabytes, and they belong to Ollama rather than to PM — remove them there \
                  if you no longer want them",
             );
@@ -1693,6 +1705,7 @@ pub async fn wipe_pm_data(
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
         report.freed_bytes += remove_restore_staging(&data_dir);
         report.freed_bytes += remove_recordings(&data_dir);
+        report.freed_bytes += remove_file_copies(&data_dir, &mut report);
         let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
         erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);
         // `delete_vault_artifacts` spares `vault.lock` for its boot-recovery callers, and the wipe

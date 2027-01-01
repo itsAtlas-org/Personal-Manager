@@ -19,7 +19,9 @@ import { CloudDriveConnection } from "./CloudDriveConnection";
 import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
+import { GoogleLiveSearch } from "./GoogleLiveSearch";
 import { GoogleHealthConnection } from "./GoogleHealthConnection";
+import { HealthFiles } from "./HealthFiles";
 import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { ICloudDriveConnection } from "./ICloudDriveConnection";
@@ -169,6 +171,11 @@ function ByCompany({ said }: { said: Said }) {
           draw: (state) => <AppleProvider state={state} />,
         },
         { key: "mail", parts: ["server-mail"], draw: (state) => <OtherEmail state={state} /> },
+        {
+          key: "health-files",
+          parts: ["health-files"],
+          draw: (state) => <FromHealthFiles state={state} />,
+        },
         { key: "device", parts: ["folders"], draw: (state) => <ThisDevice state={state} /> },
         {
           key: "links",
@@ -419,13 +426,13 @@ function ByKind({ said }: { said: Said }) {
           },
           {
             key: "health",
-            parts: ["google-health"],
+            parts: ["google-health", "health-files"],
             draw: (state) => (
               <ConnectorRow
                 title={say("Health")}
                 foldName={say("Kind: health")}
                 id={CONNECTOR_ANCHORS.health}
-                brings={say("Google Health, with Fitbit and Google Fit")}
+                brings={say("Google Health, Fitbit, Strava and Whoop")}
                 icon={<HealthGlyph />}
                 state={state}
               >
@@ -445,6 +452,13 @@ function ByKind({ said }: { said: Said }) {
                           {...grants}
                         />
                       ),
+                    },
+                    {
+                      company: say("Files"),
+                      name: say("Strava, Whoop or Fitbit file"),
+                      helpId: "settings-health-files",
+                      anchor: CONNECTOR_ANCHORS.healthFiles,
+                      block: <HealthFiles />,
                     },
                   ]}
                 />
@@ -772,6 +786,9 @@ function GoogleProvider({ state }: { state: RowState }) {
           <GoogleCredentialBlock configured onChange={onClientChange} />
         </div>
       )}
+      <div className="conn-below">
+        <GoogleLiveSearch grantOutcome={grantOutcome} onGrantOutcome={setGrantOutcome} />
+      </div>
     </ConnectorRow>
   );
 }
@@ -847,6 +864,22 @@ function OtherEmail({ state }: { state: RowState }) {
       state={state}
     >
       <ServerMailConnection />
+    </ConnectorRow>
+  );
+}
+
+/** The exports of services that let no app keep what it reads: a file, and no sign-in. */
+function FromHealthFiles({ state }: { state: RowState }) {
+  return (
+    <ConnectorRow
+      title={say("Health files")}
+      id={CONNECTOR_ANCHORS.healthFiles}
+      namesAreEnough
+      brings={say("From Strava, Whoop, Fitbit and Google Fit")}
+      icon={<HealthGlyph />}
+      state={state}
+    >
+      <HealthFiles />
     </ConnectorRow>
   );
 }

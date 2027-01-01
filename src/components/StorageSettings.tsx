@@ -281,13 +281,35 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                 </Button>
               </div>
             )}
+            {report != null && report.copies_bytes > 0 && (
+              <div id="storage-copies" className={ROW}>
+                <div className="min-w-0">
+                  <span className="text-sm font-medium text-ink">
+                    {say("Copies of your Google Drive files")}
+                  </span>
+                  <p className="mt-0.5 text-xs text-ink3">
+                    {say(
+                      "So that they open without the internet. Each account in Connectors has its own settings for them.",
+                    )}
+                  </p>
+                </div>
+                <span className={SIZE}>{formatSize(report.copies_bytes, false)}</span>
+                <Button
+                  variant="secondary"
+                  className="justify-self-end"
+                  onClick={() => onNavigate("connectors")}
+                >
+                  {say("Connectors")}
+                </Button>
+              </div>
+            )}
             {!report && (
               <div className="py-6 text-center text-sm text-ink3">{say("Scanning…")}</div>
             )}
           </div>
 
           {/* A pointer, not a mirror of the switch: Local AI's switch and its models live in the
-              Local AI tab, and unknown (the switch hasn't answered) says nothing. */}
+              AI & Models, and unknown (the switch hasn't answered) says nothing. */}
           {localAi !== null && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink3">
               <span>
@@ -297,12 +319,8 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                     )
                   : say("Local AI is off, so PM isn't using a model on this computer.")}
               </span>
-              <button
-                type="button"
-                onClick={() => onNavigate(localAiShown(localAi) ? "localai" : "ai")}
-                className={pill}
-              >
-                {localAiShown(localAi) ? say("Local AI →") : say("AI & Models →")}
+              <button type="button" onClick={() => onNavigate("ai")} className={pill}>
+                {say("AI & Models →")}
               </button>
             </div>
           )}

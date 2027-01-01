@@ -329,6 +329,77 @@ class ViewTests(unittest.TestCase):
         self.assertEqual([p["n"] for p in pages], [0])
         self.assertLessEqual(pages[0]["w"], V.MAX_PAGE_PX)
 
+    # --- pages that are pictures of text (`do_scanned_pages`, `do_read_page`)
+
+    def scan(self, *pages):
+        """A PDF of these pages: "scan" has nothing but a picture, others have these words."""
+        import pypdfium2 as pdfium
+
+        out = pdfium.PdfDocument.new()
+        for what in pages:
+            if what == "scan":
+                path = self.path("scan.pdf")
+                with open(path, "wb") as fh:
+                    fh.write(picture_bytes("PDF", size=(300, 400)))
+            else:
+                path = self.pdf(what)
+            page = pdfium.PdfDocument(path)
+            out.import_pages(page)
+            page.close()
+        path = self.path("pages.pdf")
+        out.save(path)
+        out.close()
+        return path
+
+    def test_only_pages_without_words_of_their_own_are_scanned(self):
+        words = "These words are written on the page itself"
+        path = self.scan(words, "scan", words, "scan")
+        self.assertEqual(S.do_scanned_pages({"path": path}), {"scanned": [1, 3]})
+        # A page with next to nothing on it, and no picture either, has nothing to read.
+        self.assertEqual(S.do_scanned_pages({"path": self.pdf("7")}), {"scanned": []})
+
+    def test_a_pdf_that_cant_be_opened_has_no_scanned_pages(self):
+        path = self.path("broken.pdf")
+        with open(path, "wb") as fh:
+            fh.write(b"%PDF-1.4 and no more")
+        self.assertEqual(S.do_scanned_pages({"path": path}), {"scanned": []})
+
+    def test_a_scanned_page_is_read_from_its_picture_row_by_row(self):
+        seen = []
+
+        class Found:
+            boxes = [
+                [[10, 10], [90, 10], [90, 30], [10, 30]],
+                [[10, 50], [90, 50], [90, 70], [10, 70]],
+                [[200, 12], [260, 12], [260, 32], [200, 32]],
+                [[200, 50], [260, 50], [260, 70], [200, 70]],
+            ]
+
+        class Read:
+            txts = ("Rent", "Deposit", "1,240", "smudge")
+            scores = (0.99, 0.99, 0.98, 0.1)
+
+        class Engine:
+            def load_img(self, pixels):
+                seen.append(pixels.shape)
+                return pixels
+
+            def preprocess_img(self, image):
+                return image, {}
+
+            def run_ocr_steps(self, image, record):
+                return Found, None, Read, list(Read.txts)
+
+        path = self.scan("scan")
+        with (
+            mock.patch.object(S, "get_ocr_engine", return_value=Engine()),
+            mock.patch.object(S, "get_hindi_ocr", return_value=None),
+        ):
+            out = S.do_read_page({"path": path, "page": 0})
+        self.assertEqual(out["text"], "Rent 1,240\nDeposit")
+        self.assertEqual(len(seen), 1)
+        self.assertLessEqual(seen[0][1], S._PAGE_PX + 1)
+
     # --- pictures
 
     def test_a_scan_becomes_a_picture_every_page_can_draw(self):

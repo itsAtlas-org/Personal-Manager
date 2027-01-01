@@ -1,17 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+
+const getVersion = vi.fn();
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: () => getVersion() }));
+
 import {
-  archiveStampIso,
   describeFailures,
   describeForgetConsequences,
   folderReach,
   isOpaquePhase,
+  localBackupName,
   missedBackupWords,
   noDestinationWarning,
   protonReach,
   prunedNote,
+  readArchiveName,
   scheduledDestinations,
   visibleRetentionNotes,
   whyNot,
@@ -105,21 +110,29 @@ describe("describeForgetConsequences — the SILENT half of forgetting the passp
   });
 });
 
-describe("archiveStampIso — reading the date the filename was hiding", () => {
+describe("readArchiveName — reading what the filename was hiding", () => {
   it("expands the backend's compact stamp into something Date can parse", () => {
-    // The producer is `pm-backup-{vaultid}-{YYYYMMDDTHHMMSSZ}.pmbackup` (backup/naming.rs).
-    const iso = archiveStampIso("pm-backup-abc123-20260801T161659Z.pmbackup");
-    expect(iso).toBe("2026-08-01T16:16:59Z");
+    // The producer is `archive_name` in backup/naming.rs.
+    const read = readArchiveName("pm-backup-abc123-20260801T161659Z-v3.420.0.pmbackup");
+    expect(read).toEqual({ madeAt: "2026-08-01T16:16:59Z", version: "3.420.0" });
+    const iso = read?.madeAt;
     // The whole reason for expanding: JS parses only extended ISO.
     expect(Number.isNaN(new Date(iso as string).getTime())).toBe(false);
     expect(Number.isNaN(new Date("20260801T161659Z").getTime())).toBe(true);
   });
 
+  it("reads a backup from before names had a version", () => {
+    expect(readArchiveName("pm-backup-abc123-20260801T161659Z.pmbackup")).toEqual({
+      madeAt: "2026-08-01T16:16:59Z",
+      version: null,
+    });
+  });
+
   it("returns null for a name that isn't ours, so the row still renders", () => {
     // The listing filters on extension alone, so a foreign .pmbackup can sit in the same folder.
-    expect(archiveStampIso("someone-elses.pmbackup")).toBeNull();
-    expect(archiveStampIso("pm-backup-abc123-notastamp.pmbackup")).toBeNull();
-    expect(archiveStampIso("pm-backup-abc123-20260801T161659Z.txt")).toBeNull();
+    expect(readArchiveName("someone-elses.pmbackup")).toBeNull();
+    expect(readArchiveName("pm-backup-abc123-notastamp.pmbackup")).toBeNull();
+    expect(readArchiveName("pm-backup-abc123-20260801T161659Z.txt")).toBeNull();
   });
 });
 
@@ -291,5 +304,26 @@ describe("whyNot", () => {
       "Backup: nothing was saved: PM is rebuilding its index.",
     );
     expect(whyNot("export", "No such file")).toBe("Export: No such file");
+  });
+});
+
+describe("localBackupName", () => {
+  const now = new Date("2027-01-02T03:04:05.678Z");
+  beforeEach(() => {
+    getVersion.mockReset();
+  });
+
+  it("ends in the version of PM, and reads back", async () => {
+    getVersion.mockResolvedValue("3.420.0-alpha");
+    const name = await localBackupName("personal-manager-backup", now);
+    expect(name).toBe("personal-manager-backup-20270102T030405Z-v3.420.0.pmbackup");
+    expect(readArchiveName(name)).toEqual({ madeAt: "2027-01-02T03:04:05Z", version: "3.420.0" });
+  });
+
+  it("is a name all the same when PM can't say its version", async () => {
+    getVersion.mockRejectedValue(new Error("no window"));
+    expect(await localBackupName("personal-manager-backup", now)).toBe(
+      "personal-manager-backup-20270102T030405Z.pmbackup",
+    );
   });
 });

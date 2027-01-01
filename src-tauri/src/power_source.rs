@@ -41,6 +41,24 @@ pub fn read() -> PowerReading {
     }
 }
 
+/// Whether power comes in, and nothing else: what the watcher asks every other second when PM is to
+/// move as soon as the plug is pulled. On Linux it leaves the battery alone wherever it can, because
+/// reading that is the slow part. `None` when this can't be told.
+pub fn plugged() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_plugged(std::path::Path::new("/sys/class/power_supply"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        match read().source {
+            crate::power::PowerSource::Ac => Some(true),
+            crate::power::PowerSource::Battery => Some(false),
+            crate::power::PowerSource::Unknown => None,
+        }
+    }
+}
+
 // --- Linux: /sys/class/power_supply -----------------------------------------------------------
 
 /// One `/sys/class/power_supply/<name>` entry, as raw trimmed attribute text. `None` is a file that
@@ -133,6 +151,44 @@ fn collect(root: &std::path::Path) -> Option<Vec<Supply>> {
         out.push(s);
     }
     Some(out)
+}
+
+/// [`plugged`] under `root`: any supply that puts power in says it by itself. Only a machine that
+/// shows none of them has its battery asked, and then for one word.
+#[cfg(any(target_os = "linux", test))]
+fn linux_plugged(root: &std::path::Path) -> Option<bool> {
+    let read = |dir: &std::path::Path, file: &str| {
+        std::fs::read_to_string(dir.join(file))
+            .ok()
+            .map(|s| s.trim().to_string())
+    };
+    let mut plug = None;
+    let mut batteries = Vec::new();
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
+        let dir = entry.path();
+        let s = Supply {
+            kind: read(&dir, "type"),
+            scope: read(&dir, "scope"),
+            online: None,
+            ..Default::default()
+        };
+        if is_device_scope(&s) {
+            continue;
+        }
+        match s.kind.as_deref() {
+            Some("Battery") => batteries.push(dir),
+            Some(k) if MAINS_LIKE.contains(&k) => {
+                if let Some(on) = num(&read(&dir, "online")) {
+                    plug = Some(plug.unwrap_or(false) || on > 0);
+                }
+            }
+            _ => {}
+        }
+    }
+    plug.or_else(|| {
+        let words: Vec<String> = batteries.iter().filter_map(|d| read(d, "status")).collect();
+        (!words.is_empty()).then(|| !words.iter().any(|w| w == "Discharging"))
+    })
 }
 
 /// What a set of supplies says. The order of the source rules is the safety argument: power coming
@@ -434,6 +490,41 @@ mod tests {
             percent,
             has_battery,
         }
+    }
+
+    /// The quick look agrees with the full reading about the plug, and leaves the battery alone
+    /// wherever a supply says it.
+    #[test]
+    fn the_quick_look_says_what_the_full_reading_says_about_the_plug() {
+        let look = |build: &dyn Fn(&Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            build(dir.path());
+            linux_plugged(dir.path())
+        };
+        assert_eq!(look(&|r| laptop(r, "1", "Charging", "50")), Some(true));
+        // The battery's word lags behind the plug and isn't asked.
+        assert_eq!(look(&|r| laptop(r, "0", "Charging", "50")), Some(false));
+        // No supply says it, so the battery does.
+        assert_eq!(
+            look(&|r| battery(r, "BAT0", "Discharging", "50")),
+            Some(false)
+        );
+        assert_eq!(look(&|r| battery(r, "BAT0", "Charging", "50")), Some(true));
+        // A mouse says nothing about the plug, and neither does an empty folder.
+        assert_eq!(
+            look(&|r| supply(
+                r,
+                "hid0",
+                &[
+                    ("type", "Battery"),
+                    ("scope", "Device"),
+                    ("status", "Discharging")
+                ],
+            )),
+            None
+        );
+        assert_eq!(look(&|_| {}), None);
+        assert_eq!(linux_plugged(Path::new("/nonexistent-supplies")), None);
     }
 
     #[test]

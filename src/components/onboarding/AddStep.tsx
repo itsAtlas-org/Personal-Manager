@@ -11,8 +11,12 @@
 // so those are linked at once. Run again, a folder is added when it is chosen.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { useId, type ReactNode } from "react";
-import type { ICloudDrive, IcsFeedInfo, LocalFolder } from "../../lib/types";
+import { useId, useState, type ReactNode } from "react";
+import { listLabels } from "../../lib/ipc";
+import type { ICloudDrive, IcsFeedInfo, LocalFolder, PersonLabel } from "../../lib/types";
+import { IndexingSpeedControl } from "../ConnectorsSettings";
+import { ImportVcardDialog } from "../people/ImportVcardDialog";
+import { useIndexingSpeed } from "../settings/useIndexingSpeed";
 import { Button, SectionInfo } from "../ui";
 import { SetupIcon, SetupTile, type SetupIconName } from "./setupIcons";
 import {
@@ -160,6 +164,17 @@ export function AddStep({
   onError: (message: string | null) => void;
 }) {
   const { state, loaded, busy, fresh, known } = signIns;
+  const indexing = useIndexingSpeed(onError);
+  // The contacts file's own dialog is open, with the labels it can give.
+  const [importing, setImporting] = useState<PersonLabel[] | null>(null);
+  const importFile = async () => {
+    onError(null);
+    try {
+      setImporting(await listLabels());
+    } catch (e) {
+      onError(String(e));
+    }
+  };
 
   async function choose(find: () => Promise<string | null>) {
     onError(null);
@@ -310,49 +325,53 @@ export function AddStep({
       </>
     ),
   };
-  const easy: Partial<Record<Kind, ReactNode>> = {
+  // iCloud Drive is Apple's, so it stands where Apple does; what needs no account comes last.
+  const apple: Partial<Record<Kind, ReactNode>> = {
+    files: drive !== null && !driveChosen && (
+      <Choice
+        icon="cloud"
+        name={say("iCloud Drive")}
+        line={say("No sign-in. PM reads its folder on this computer")}
+        label={say("Add iCloud Drive")}
+        onClick={() => void choose(() => Promise.resolve(drive))}
+      />
+    ),
+  };
+  const extra: Partial<Record<Kind, ReactNode>> = {
     calendar: (
       <Choice
         icon="link"
         name={say("A calendar link")}
-        line={say("Easiest. Any calendar, no sign-in")}
+        line={say("Any calendar, no sign-in")}
         label={say("Add a calendar link")}
         onClick={onAddLink}
       />
     ),
+    contacts: (
+      <Choice
+        icon="file"
+        name={say("A contacts file")}
+        line={say("A .vcf file from any phone or address book, no sign-in")}
+        label={say("Import a contacts file")}
+        onClick={() => void importFile()}
+      />
+    ),
     files: (
-      <>
-        <Choice
-          icon="folder"
-          name={noFolder ? say("A folder") : say("Another folder")}
-          line={say("Easiest. Files stay where they are")}
-          label={noFolder ? say("Choose a folder") : say("Choose another folder")}
-          onClick={() => void choose(() => open({ directory: true }))}
-        />
-        {drive !== null && !driveChosen && (
-          <Choice
-            icon="cloud"
-            name={say("iCloud Drive")}
-            line={say("No sign-in. PM reads its folder on this computer")}
-            label={say("Add iCloud Drive")}
-            onClick={() => void choose(() => Promise.resolve(drive))}
-          />
-        )}
-      </>
+      <Choice
+        icon="folder"
+        name={noFolder ? say("A folder") : say("Another folder")}
+        line={say("Files stay where they are, no sign-in")}
+        label={noFolder ? say("Choose a folder") : say("Choose another folder")}
+        onClick={() => void choose(() => open({ directory: true }))}
+      />
     ),
   };
   const missing: Partial<Record<Kind, string | null>> = {
-    contacts: say("A contacts file can be imported in People."),
     files: icloud && drive === null ? WITHOUT_ICLOUD_DRIVE[icloud.system] : null,
   };
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-ink3">
-        {again
-          ? say("Link as many as you like, or none. What is linked already stays as it is.")
-          : say("Link as many as you like, or none. You can add more later in Settings.")}
-      </p>
       {!owner && (
         <p className="text-sm text-ink2">
           {say(
@@ -378,6 +397,7 @@ export function AddStep({
           const linked = services.filter((s) => state.linked[s].length > 0);
           const rest = owner ? services.filter((s) => !linked.includes(s)) : [];
           const unread = loaded ? rest.filter((s) => !known(s)) : [];
+          const toLink = rest.filter((s) => !unread.includes(s));
           return (
             <section key={title} className="setup-panel">
               <div className="flex items-center gap-3">
@@ -385,12 +405,14 @@ export function AddStep({
                 <h2 className="pm-h2">{title}</h2>
               </div>
               <ul className="flex flex-col gap-1.5">
-                {/* What PM has, then what it can have: a folder and a link need no sign-in, so they lead. */}
+                {/* What PM has, then what it can have: Google, Apple, Microsoft, and what needs no account. */}
                 {linked.map(service)}
                 {owner && added[kind]}
                 {unread.length > 0 && unsure(kind, unread)}
-                {owner && easy[kind]}
-                {rest.filter((s) => !unread.includes(s)).map(service)}
+                {toLink.filter((s) => SERVICES[s].provider === "google").map(service)}
+                {owner && apple[kind]}
+                {toLink.filter((s) => SERVICES[s].provider !== "google").map(service)}
+                {owner && extra[kind]}
               </ul>
               {owner && missing[kind] && (
                 <p className="mt-auto pt-1 text-xs text-ink3">{missing[kind]}</p>
@@ -399,6 +421,15 @@ export function AddStep({
           );
         })}
       </div>
+      {owner && (
+        <div>
+          <p className="text-sm text-ink2">
+            {say("PM reads in the background while you go on, and keeps at it afterwards.")}
+          </p>
+          <IndexingSpeedControl value={indexing.speed} onChange={(s) => void indexing.change(s)} />
+        </div>
+      )}
+      {importing && <ImportVcardDialog labels={importing} onClose={() => setImporting(null)} />}
       {owner && (
         <div className="flex flex-wrap items-start gap-x-8">
           <SectionInfo title={say("What are the steps?")}>
@@ -411,7 +442,7 @@ export function AddStep({
           <SectionInfo title={say("What does PM do with my files?")}>
             <p>
               {say(
-                "It keeps a searchable pointer and a short summary of each file. The file itself stays where it is and is read when it is needed. PM then keeps up with changes.",
+                "It keeps a searchable pointer and a short summary of each file, and its words, so it can find them. You can change that in Settings, under Search. The file itself stays where it is and is read when it is needed. PM then keeps up with changes.",
               )}
             </p>
             <p>

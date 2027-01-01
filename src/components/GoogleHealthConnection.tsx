@@ -57,7 +57,7 @@ function BeforeGoogleAsks() {
       </p>
       <p>
         {say(
-          "They are kept encrypted on this computer and in your own backups. PM gives them to nobody, and no AI model sees them.",
+          "They are kept encrypted on this computer and in your own backups. PM gives them to nobody. No AI model sees them, unless you let the assistant in Settings, under Assistant.",
         )}
       </p>
     </div>

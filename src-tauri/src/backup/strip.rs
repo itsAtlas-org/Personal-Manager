@@ -14,7 +14,7 @@
 //!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
 //!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), PM's own record (`record_runs`,
-//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), the key of the map squares kept on this computer
+//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), the copies of cloud files (`file_copies`: they stay on this computer, and the rows hold their keys), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
@@ -603,7 +603,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM record_runs) + (SELECT count(*) FROM record_events) + (SELECT count(*) FROM record_days) \
          + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
-         + (SELECT count(*) FROM mod_doc_data) \
+         + (SELECT count(*) FROM mod_doc_data) + (SELECT count(*) FROM file_copies) \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
@@ -789,6 +789,8 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     for key in super::missed::LOCAL_KEYS {
         tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
     }
+    // The copies of cloud files, which stay on this computer, with their keys.
+    tx.execute("DELETE FROM file_copies", [])?;
     // The key of the map squares kept on this computer, which stay here.
     tx.execute(
         "DELETE FROM settings WHERE key = ?1",
@@ -802,6 +804,12 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     if !keep_content {
         tx.execute("DELETE FROM mod_kv", [])?;
         tx.execute("DELETE FROM mod_focus_lines", [])?;
+        // When each of the Pinboard's cards changed (I-54). A board that comes back is looked at anew.
+        tx.execute(
+            "DELETE FROM sync_marks WHERE kind = ?1",
+            [crate::marks::CARD],
+        )?;
+        tx.execute("DELETE FROM sync_ids WHERE kind = ?1", [crate::marks::CARD])?;
         // Their lists for Google Calendar say what those rows say.
         tx.execute(
             &format!(
@@ -1130,6 +1138,7 @@ mod tests {
         overlay: String,
         map_key: String,
         watched: String,
+        copy_key: String,
     }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1169,6 +1178,7 @@ mod tests {
             overlay: fresh_marker("overlay"),
             map_key: fresh_marker("map-key"),
             watched: fresh_marker("watched"),
+            copy_key: fresh_marker("copy-key"),
         };
         add_mod(conn, "atlas.board", "catalogue", true, "active");
         add_mod(conn, "friend.tool", "file", false, "paused");
@@ -1229,6 +1239,16 @@ mod tests {
             "INSERT INTO watched_entries(document_id, key, place, title, kind, says, why, checks, source) \
              VALUES (1, 'k', 0, 'An entry', '', ?1, '', '', '')",
             &[&bulky(&p.watched)],
+        );
+        put(
+            "INSERT INTO connector_sources(id, provider, service, label) \
+             VALUES ('gdrive:a@b.com', 'google', 'drive', 'a@b.com')",
+            &[],
+        );
+        put(
+            "INSERT INTO file_copies(document_id, account_id, file, key) \
+             VALUES (?1, 'gdrive:a@b.com', 'f', CAST(?2 AS BLOB))",
+            &[&doc_id, &bulky(&p.copy_key)],
         );
         p
     }
@@ -1373,6 +1393,7 @@ mod tests {
             ("a connected app's token", &p.mcp),
             ("the key of the kept map", &p.map_key),
             ("an entry of a watched document", &p.watched),
+            ("the key of a kept cloud file", &p.copy_key),
         ] {
             assert!(!contains(&bytes, v), "{what} reached the file");
         }
@@ -1502,6 +1523,11 @@ mod tests {
                 [FOCUS_LINE],
             )
             .unwrap();
+        const MARK: &str = "INSERT INTO sync_ids(kind, key, uid) \
+                            VALUES ('card', 'n1', 'n1'), ('task', '9000', 'n2'); \
+                            INSERT INTO sync_marks(kind, uid, field, at, turn) \
+                            VALUES ('card', 'n1', '', 'now', 9000), ('task', 'n2', '', 'now', 9000);";
+        state.conn().unwrap().execute_batch(MARK).unwrap();
         for keep in [true, false] {
             let (_d, dest) = snapshot_dir();
             leave(&state, &dest, keep).unwrap();
@@ -1517,6 +1543,18 @@ mod tests {
                 .query_row("SELECT count(*) FROM mod_kv", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(kv, if keep { 1 } else { 0 });
+            for table in ["sync_ids", "sync_marks"] {
+                let marked = |kind: &str| -> bool {
+                    conn.query_row(
+                        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE kind = ?1)"),
+                        [kind],
+                        |r| r.get(0),
+                    )
+                    .unwrap()
+                };
+                assert_eq!(marked("card"), keep, "{table}, keep_content = {keep}");
+                assert!(marked("task"), "{table}");
+            }
             assert_eq!(contains(&bytes, FOCUS_LINE), keep);
         }
     }

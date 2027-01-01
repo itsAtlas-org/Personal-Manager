@@ -6,6 +6,9 @@
   "mods/atlas.finances/src/statement/suggest.ts": [
     "A ACH AND AT AUTOPAY BACS BILL BY CARD CO COM CONTACTLESS CREDIT CT DD DEBIT DIRECT EFT FA"
   ],
+  "mods/atlas.health/src/frame/boot.tsx": [
+    "Health runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
   "mods/atlas.meetings/src/main.ts": [
     "The meeting recorder is part of PM. This mod switches it on."
   ],
@@ -36,6 +39,13 @@
   "mods/atlas.quotes/src/frame/boot.tsx": [
     "Daily quote runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
   ],
+  "mods/atlas.travel/src/asking/ideas.ts": [
+    " {} to {}",
+    "{} {} {} to {}",
+    "{} to {}",
+    "Trip {}: {}, {}"
+  ],
+  "mods/atlas.travel/src/asking/readList.ts": ["Headings above these lines:\n{}\n\n"],
   "mods/atlas.travel/src/frame/boot.tsx": [
     "Travel runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
   ],
@@ -57,8 +67,40 @@
     "AS CC CK CX GU HM MP NC NF NU PF PN TK UM WF",
     "AQ BV"
   ],
+  "mods/atlas.travel/src/places/regions.data.ts": [
+    "o1Gu5SJFLEHDBFCFDHFBFCLGFCHAJBPHPFJAHBJFJPTJHDNFbGNALBTJFFFHANDJJFNAAXKLMLMLVdAHCJAJVNPHJB",
+    "wsyBjsMpE9B_H_CjDP9ChB_CZ9CL1ED7DMpCU9DnBlE1CtCTnE1BnBnBrCbtET9BhBhBfpB9CXzCtC7BFflCjB3CHf",
+    "_gVxzK-BEMXyD6B-BjB6BEqBPmBM0BjBsCE0DVgBKqDnCKZsBDmCKsDjCsBnB6BTctByBjBInBkBL-B3CiFdWNuDO8",
+    "_2tBukTlPAvQA3YA_OAtCkBhBlBVCvB2BP8F_ChBZxBjF0BxCoD9CFhEsCyBwDnBiBtEEbqBnDY9DV1GYI6BwCI_Bs",
+    "kiDo-RBHFBHCLATEJBDCHIFEFCpBIFBHJHALDXLNBdCDBLDXHLBNALCJERODIBGFIAGBAbWJCBAFDDADCCGBICCGGA",
+    "-6eotN9BeTW5Be5COpBgBZsCXmBHsBzB2CWqCbQnBZhBa3BNhDEhCY5BEZS5BCzBWjBcpBOBuB1BBvBT5BBT2BVU3B",
+    "o3E-0TBEVCVIBOPMNA 60Em2TBGMEIIJMIKSMYFMMQBKEGIAIKIcAOIMMPCDOLCEKKCEIJKcESIUAQMaIcASKRUVIV",
+    "3iCigOPOHSOAeNRLBF 5kB84NHGAMGGOVLB 7Vm9QeEMFCNUBMOUDSFOCKHCPJbZVGHQJUBKGEUQIAROJYBaNQCMFU",
+    "6Z29TcCsCQYBgBGWIOjBWPAHNLIPBHMNcBmBhBiBJMCMMQK2BKQFUXMBINFFOhBCReLQBgBMKBELaASDOLGxBOHYSi",
+    "18C6uVEYUOgCISDUDOCUKGUKGCSKGYHSAiBCuBMcAKGKGSEYHOGKAoBNOAYEYDaPBXHNCDeDELHNYHSLGLQJMPIGMB",
+    "wse27NiBZoBacPRrBDdOdmB3BIrBYlBarCYZSF6CN6BdUVwBROLMVDbbVlCfDhBUxBKxBFrCSlB4BtB2BVgCAgCFOJ",
+    "43Ci-RSNWFaCoBOeBOCYMUEOMqBHMFIHOAUDUBIK kiDo-RCHBDEXCRGTOJBRENPRlBJNFdANElBGfFfTlCPZCFIVR",
+    "q2yBwtMGVJFNVDLNJNIMYKMQGMW snzBspMfHJJLXEDgBJHNEHOCbVTBBHJRVP1BNHJRDRPHACagBUIaDIKQEMCcJW",
+    "n7sBo2M4KpDmKlDoKjDoKlDwF3BYDiGA-GAwLAeA jyqBynMdlGIL6ChCqBNmBZGLU5FHPXrHlBDiB7HGJN1BmBjDE",
+    "-5Cy5UCRDLFJAHEHEbANDNJLffDF s4Cw0UHILEIODETORQdSPKfUFCJCbFFILKHENMDATGPHFBLHJNBFFHLA 8uC0",
+    "kzHgsTFBjBXLDZDLHLVFPbDNGZFRAASDQEILElBCAQFQHOBOHGRBTKRCFGDMRYAKMILEBSFEPHJAdMNCNBLFLEHKRG",
+    "_2tBukTC9HD5DC9HAlKC_CyBnCTfgBpB _0tBg_R9MAxNAlBThDBjDJbTtDLrCTpBV_CJ7BIvDjB5BGjBL1BiB3DI5",
+    "46IrmKiBHBvDuBPOUaiDcBEaYBSuBuDLJZvBIDXiBJhBxBadF1BsCTwBhBhBvBsE7BgBIaROpBFTTNZ_BwBdcJTtBE"
+  ],
   "mods/atlas.travel/src/places/world.data.ts": [
     "AD:2,43 AE:55,23 AF:66,34 AG:-62,17 AI:-63,18 AL:20,41 AM:45,40 AO:18,-12 AQ:36,-80 AR:-64"
+  ],
+  "mods/atlas.travel/src/trips/passport.ts": [
+    "BE NL LU",
+    "EE LV LT",
+    "DK FI IS NO SE",
+    "AT CH DE FR IT LI MC SI",
+    "AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK",
+    "AM AZ GE",
+    "AE BH KW OM QA SA",
+    "BN ID KH LA MM MY PH SG TH TL VN",
+    "BZ CR GT HN NI PA SV",
+    "MC NR SM TV VA"
   ],
   "mods/atlas.travel/src/trips/stored.ts": ["Untitled"],
   "mods/atlas.voice/src/main.ts": ["Voice input is part of PM. This mod switches it on."],
@@ -120,6 +162,7 @@
     "this is it",
     "information; a limit is set beside its key"
   ],
+  "src/components/people/SnapchatDialog.tsx": ["Snapchat"],
   "src/components/settings/DeveloperKit.tsx": ["{e.class}: egress, local, money, read, write"],
   "src/kit/design/profiles.ts": ["\"Atkinson Hyperlegible\", system-ui, sans-serif"],
   "src/kit/host.ts": [
@@ -128,6 +171,7 @@
     "resize takes a number of pixels",
     "resize takes a finite number of pixels"
   ],
+  "src/kit/healthData.ts": ["PM's answer to health.read wasn't in the shape it promises"],
   "src/kit/relationData.ts": ["PM's answer to people.relations wasn't in the shape it promises"],
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
