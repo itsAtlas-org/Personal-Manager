@@ -26,10 +26,16 @@ export interface Exported extends Found {
   photos: number;
   /** What the flight logs hold, together, or null when none was among the files. */
   log: FlightLog | null;
+  /** One of the zips has a folder for Timeline with nothing in it. */
+  hollow: boolean;
 }
 
 const NOTHING = say(
   "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, the Timeline file from your phone, and a .csv file from OpenFlights or myFlightradar24.",
+);
+/** What Google Takeout makes on the web since Timeline moved to the phone. */
+export const HOLLOW = say(
+  "There is no Timeline data in that file. Google Takeout on the web doesn't have it any more, only your phone does. Export it there and choose that file.",
 );
 const TOO_LARGE = say("That file is too large for a Timeline file.");
 const NO_TIMELINE = say("That isn't a Timeline file from Google.");
@@ -61,6 +67,10 @@ const json = (text: string): unknown => {
 const isTimelineFile = (name: string): boolean =>
   /\/(?:\d{4}_[A-Z]+|Timeline|location-history)\.json$/i.test(name);
 
+/** A folder or a file that Google Takeout makes for Timeline, whether or not anything is in it. */
+const isForTimeline = (name: string): boolean =>
+  /(?:^|\/)(?:Timeline|Location History|Standortverlauf)|\/Timeline Edits\.json$/i.test(name);
+
 const together = (a: FlightLog, b: FlightLog): FlightLog => ({
   flights: [...a.flights, ...b.flights],
   undated: a.undated + b.undated,
@@ -88,7 +98,10 @@ async function readAll(
   const flights = new Map<string, Flown>();
   let log: FlightLog | null = null;
   let photos = 0;
+  let expected = false;
+  let timelines = 0;
   const take = (found: Found) => {
+    timelines += found.moments.length + found.flights.length;
     for (const moment of found.moments) moments.set(moment.key, moment);
     for (const f of found.flights) flights.set(`${f.day} ${f.time}`, f);
   };
@@ -109,7 +122,10 @@ async function readAll(
       take(found);
       continue;
     }
-    const entries = await zipEntries(file, (name) => /\.json$/i.test(name));
+    const entries = await zipEntries(file, (name) => {
+      expected ||= isForTimeline(name);
+      return /\.json$/i.test(name);
+    });
     work.push(...entries.map((entry) => ({ file, entry })));
   }
 
@@ -137,7 +153,8 @@ async function readAll(
   onProgress(0, work.length);
   await Promise.all(Array.from({ length: AT_ONCE }, reader));
   if (stopped()) return null;
+  const hollow = expected && timelines === 0;
   if (photos === 0 && moments.size === 0 && flights.size === 0 && log === null)
-    throw new ExportError(NOTHING);
-  return { moments: [...moments.values()], flights: [...flights.values()], photos, log };
+    throw new ExportError(hollow ? HOLLOW : NOTHING);
+  return { moments: [...moments.values()], flights: [...flights.values()], photos, log, hollow };
 }

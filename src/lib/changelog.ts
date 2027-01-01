@@ -24,6 +24,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.410.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: Undo and Ctrl+Z take back a tag you put on or took off, on one mail or several.",
+    ],
+  },
+  {
+    version: "3.409.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel no longer offers tickets it already has. In mods' lists, hold Shift and click to tick a whole row.",
+    ],
+  },
+  {
     version: "3.408.1-alpha",
     date: "2026-12-31",
     release: true,
