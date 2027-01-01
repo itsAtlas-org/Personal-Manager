@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.453.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Unread mail stands out clearly from read mail in every look, and Mail in Skylight has a calmer background: near white in light mode, near black in dark mode.",
+    ],
+  },
+  {
     version: "3.452.0-alpha",
     date: "2027-01-01",
     highlights: [
