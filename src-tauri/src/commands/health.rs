@@ -36,7 +36,7 @@ pub(super) fn require_main_window(window: &tauri::Window) -> Result<()> {
         return Ok(());
     }
     Err(Error::Other(
-        "Health data can only be linked in PM's main window.".into(),
+        "Health can only be linked in PM's main window.".into(),
     ))
 }
 
@@ -45,7 +45,7 @@ fn check(granted: &str, expected: Option<&str>, signed_in_as: Option<&str>) -> R
     let parts = Parts::of(granted);
     if parts.is_nothing() {
         return Err(Error::Other(
-            "Google didn't give PM permission to read any health data, so nothing changed. Try \
+            "Google didn't let PM read your steps, sleep or anything else, so nothing changed. Try \
              again and leave the boxes ticked."
                 .into(),
         ));

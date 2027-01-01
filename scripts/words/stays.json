@@ -118,8 +118,7 @@
   "src/components/mods/modPageHooks.ts": ["notify: not a notice"],
   "src/components/onboarding/setupScreens.ts": [
     "this is it",
-    "information; a limit is set beside its key",
-    "a link of its own"
+    "information; a limit is set beside its key"
   ],
   "src/components/settings/DeveloperKit.tsx": ["{e.class}: egress, local, money, read, write"],
   "src/kit/design/profiles.ts": ["\"Atkinson Hyperlegible\", system-ui, sans-serif"],
