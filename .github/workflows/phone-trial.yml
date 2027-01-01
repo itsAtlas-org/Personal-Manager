@@ -18,34 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The computer that the phone is linked with: PM's engine with its tests, which hold it.
-  computer:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: What Tauri needs on Linux
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libasound2-dev libdbus-1-dev libayatana-appindicator3-dev
-      - name: Build
-        working-directory: src-tauri
-        env:
-          CARGO_INCREMENTAL: 0
-          CARGO_PROFILE_TEST_DEBUG: 0
-          CARGO_PROFILE_DEV_DEBUG: 0
-        run: |
-          # The build asks for PM's own Python, which this try has no use for.
-          mkdir -p ../dist python && touch python/.keep
-          cargo test --locked --lib --no-run --message-format json > ../built.json 2> ../build.log || { echo "::error::$(grep -A14 -E "^error" ../build.log | head -c 1800 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; exit 1; }
-          cp "$(jq -r 'select(.executable != null) | .executable' ../built.json | tail -1)" ../computer
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: computer
-          path: computer
-          retention-days: 1
   phone:
     permissions:
       contents: read
@@ -85,8 +57,11 @@ jobs:
           exit 1
       - name: Start a phone
         id: phone
-        timeout-minutes: 10
-        run: bash phone/try/start.sh
+        timeout-minutes: 12
+        run: |
+          # A computer's voice, and a microphone that hears it.
+          sudo apt-get install -y pulseaudio pulseaudio-utils espeak-ng > /dev/null
+          bash phone/try/start.sh
       # In parts, because GitHub keeps ten notes of each.
       - name: The engine, the page and setup
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
@@ -112,23 +87,6 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs link
-      - name: Wait for the computer
-        id: computer
-        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
-        timeout-minutes: 15
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          until gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name computer --dir there 2>/dev/null; do sleep 15; done
-          chmod +x there/computer
-          sudo apt-get update >/dev/null
-          sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libasound2t64 libayatana-appindicator3-1 >/dev/null
-      - name: Linked with a computer
-        if: ${{ !cancelled() && steps.computer.outcome == 'success' }}
-        timeout-minutes: 10
-        env:
-          STAND_IN: ${{ github.workspace }}/there/computer
-        run: node phone/try/go.mjs computer
       - name: A reminder
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
@@ -137,6 +95,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs safety
+      - name: Only my voice
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node phone/try/go.mjs voice
       - name: Health Connect
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

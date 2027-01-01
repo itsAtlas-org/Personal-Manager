@@ -21,7 +21,7 @@ import {
   newEvent,
   unasked,
 } from "./calendar.js";
-import { deaf, enough, leaveNote, listen, newNote } from "./notes.js";
+import { deaf, enough, leaveNote, listen, newNote, outOfSight } from "./notes.js";
 import { loadLeft, signOpen } from "./settings.js";
 import { askCode, byPhone, guarded, heardOfCode, patterns, typeCode } from "./lock.js";
 import { wave } from "./wave.js";
@@ -736,6 +736,7 @@ document.addEventListener("visibilitychange", () => {
     scans(base);
     // Android lets nobody listen from behind.
     if (S.scr === "Lesson") press("back");
+    outOfSight(true);
     rest(true);
     // Android takes its question away with PM. The next time PM comes up it asks anew.
     proving = 0;
@@ -748,6 +749,7 @@ document.addEventListener("visibilitychange", () => {
   if (locks() && Date.now() - gone >= free && !S.signing && !S.picking) draw(lock());
   greet();
   rest(false);
+  outOfSight(false);
   if (S.scr === "Scan") soon();
   minute();
   app.status();

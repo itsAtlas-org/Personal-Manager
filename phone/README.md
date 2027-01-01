@@ -34,6 +34,14 @@ A note that is spoken while PM is locked may be anybody's. It is no card of the 
 who they are right after speaking, or says in the open PM that it is theirs (`WAIT` in `phone/board.rs`). So no
 other device and nothing that reads the board takes a stranger's words for the person's.
 
+With "Only my voice" (`ui/voice.js`, under Settings, Security) PM learns the person's voice from six sentences, and
+then compares each note with it (`phone/voice.rs`, and the crate `voiceprint/`). What was surely theirs is a card as
+soon as PM is unlocked. Anything else waits and says why. Only one part of an app can have the microphone, so PM
+records then: `Mic` gives the sound to the engine and, through `Tap`, to Android's recogniser. That takes Android 13
+and a recogniser on the phone. The page never has the sound. It has a number for it, `take`, which it hands back with
+the note, and the engine puts the two together, whichever comes first. In the open PM it is as on the computer: what
+clearly sounds like somebody else is shown, and the person decides.
+
 ## Health
 
 What `Health` read and `phone/health.rs` stored, shown in PM's own way (`ui/health.js`): one day, each figure
@@ -93,8 +101,10 @@ changes once a minute at most. New mail still comes at once where `WatchService`
   and only while PM is open. `phone/health.rs` in the engine puts it into PM's own health tables.
 - `Code` keeps PM's own password or pattern: a slow hash, locked with the key in the phone's hardware.
 - `Keys` and `Native` keep the store's key and the accounts' secrets encrypted, with a key in the phone's
-  secure hardware.
-- `Ears` listens with the phone's own recognition. Words never leave the phone.
+  secure hardware. What PM learned of the person's voice has another one there, which opens nothing while the phone is
+  locked (Android 15 on).
+- `Ears` listens with the phone's own recognition. Words never leave the phone. `Mic` is the microphone when PM has
+  it itself, and `Tap` the way of its sound to the recogniser.
 - `PhonePlugin` answers the page and the engine (`ASKS` in `phone/ask.rs`).
 
 ## Signing in to Google
@@ -123,5 +133,7 @@ same key, or the phone won't take it as an update. The key is never in this repo
 - `npm test`: reading words and speech, and that the engine has every request the page makes.
 - `npm run test:page`: the page in a browser with a made-up engine, with fingers, in every look and size.
   Needs Chrome, or another Chromium that `CHROMIUM` names.
-- `.github/workflows/phone-trial.yml`: the app on a simulated phone, on every push to `phone-app`.
+- `.github/workflows/phone-trial.yml`: the app on a simulated phone, on every push to `phone-app`. A computer's voice
+  speaks into its microphone, and as it has no speech recognition, a small app says how many seconds it heard
+  (`try/ear/`).
 - `npm run dev` with `try/made-up.js` loaded first shows the page in any browser.

@@ -2477,6 +2477,12 @@ model read mail for anything else changes this entry on purpose, in the same pul
   no word it waits for. `Microphone::open` has three callers, `commands/voice.rs`, `commands/meetings.rs` and, for
   the sentences somebody reads aloud so that PM knows their voice, `commands/own_voice.rs`. A test reads the tree for
   another.
+- **On a phone it is the same, with Android's recognition.** The person begins it with a button of PM, of the home
+  screen or of the quick settings, and the screen they then see is the sign. It may be behind PM's lock: what is said
+  there waits (below). Android's own recogniser turns it into words on the phone, and no company is asked. With "Only
+  my voice" on, and while a sentence is read aloud for it, PM has the microphone itself (`Mic.kt`), gives the sound to
+  its engine and to that recogniser, and closes it when PM goes out of sight. `Mic` has two callers, `Ears.kt` and
+  `PhonePlugin.read`. The page gets words, how loud it is, and the recording's number.
 - **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
   which has to be on as well (`commands::talk_on`), and Meetings the one for the recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
@@ -2587,9 +2593,17 @@ model read mail for anything else changes this entry on purpose, in the same pul
     asks first whether it is them, also before it learns a voice or forgets one (`identity::What::Voice`).
   - *It learns from one person, once.* Six sentences that sound like one voice, within five minutes of that question,
     each on a press of its own, in the window that asked. Locking PM or leaving that window ends it.
+  - *On a phone it has to be sure, and still opens nothing* (`phone/voice.rs`). Whoever holds the phone can speak a
+    note without unlocking PM. It waits in a row of its own, where nothing else in PM and no other device sees it
+    (`phone/board.rs`), until the person has unlocked PM and says that it is theirs. The voice saves them that press,
+    and only once PM is open: the note is a card then if all of it is surely like their voice and so is every two
+    seconds of it, since a sentence could be added to theirs. Anything else waits with the reason, also what PM
+    didn't get to compare. What it made of a voice is the engine's to write, never the page's, and nobody is told
+    before PM is open. A note that became a card this way says so, with "Not me" beside it.
   - *What is kept is numbers, never sound*, and never of anybody else: those of a passage are wiped once it is
-    judged. They are one file on this computer, encrypted with a key that only the keychain has, a new one for each
-    learning (`voice_profile.rs`). Forgetting deletes the key first. They are in no backup, export, log or error, and
+    judged. They are one file on this device, encrypted with a key that only the keychain has, a new one for each
+    learning (`voice_profile.rs`). On a phone that key is locked with another, which stays in its secure hardware and
+    opens nothing while the phone is locked, from Android 15 on (`phone/hardware.rs`, `Keys.kt`). Forgetting deletes the key first. They are in no backup, export, log or error, and
     no page, mod, app or company gets them. Nothing is learned from what the person says later.
   - *A meeting isn't checked.* It writes down everybody, and its speakers are told apart as above.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
@@ -2604,6 +2618,7 @@ the program that has it. A voice in a room is heard by everybody in it too.
 `speech/aloud.rs`, `speech/choice.rs`, `speech/loudspeaker.rs`, `speech/reader.rs`, `speech/online_voice.rs`, `lib/talk/`, `components/talk/`,
 `speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
 `speech/whose.rs`, `voice_profile.rs`, `commands/own_voice.rs`, `voiceprint/`, `components/settings/VoiceOwn.tsx`,
+`phone/voice.rs`, `phone/hardware.rs`, `phone/board.rs`, and of the phone's app `Mic.kt`, `Tap.kt`, `Ears.kt`, `Keys.kt`, `ui/voice.js`,
 `people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, sends sound to another service, or keeps anything about a voice,

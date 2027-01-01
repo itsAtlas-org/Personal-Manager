@@ -20,6 +20,8 @@
 //! `windows.rs`). A sleep that nobody told of shows in the clock: a look that took far longer than it was
 //! set for slept through it ([`slept`]).
 
+#![cfg_attr(mobile, allow(dead_code, unused_imports))]
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -145,9 +147,9 @@ impl AutoLock {
 #[cfg(unix)]
 pub fn since_boot() -> Duration {
     // `Instant` stands still during a sleep on both.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
     let mut now = libc::timespec {
         tv_sec: 0,
@@ -209,7 +211,9 @@ async fn armed(app: &AppHandle) -> Option<Rules> {
     .flatten()
 }
 
-/// Watch the time and the computer. Called once, when the windows are there.
+/// Watch the time and the computer. Called once, when the windows are there. A phone's page does that itself
+/// (`phone/ui/app.js`).
+#[cfg(not(mobile))]
 pub fn spawn(app: &AppHandle) {
     let state = app.state::<AppState>();
     state.autolock.input();
