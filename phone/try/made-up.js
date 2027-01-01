@@ -601,6 +601,8 @@
             web_pictures: "ask",
           }
         : null,
+    mail_lookalikes: ({ hosts }) =>
+      Object.fromEntries(hosts.filter((h) => start.like?.[h]).map((h) => [h, start.like[h]])),
     mark_mail_opened: ({ ids, opened }) =>
       ids.forEach((id) => (mails.get(id).row.unread = !opened)),
     file_mail: ({ mails: list }) => {

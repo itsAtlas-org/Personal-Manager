@@ -99,6 +99,7 @@ const P = {
   video:
     '<rect x="2.8" y="6" width="12.5" height="12" rx="2.5"/><path d="m15.3 11 5.9-3.5v9L15.3 13"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/>',
+  warn: '<path d="M12 4 21 19.500H3zM12 10v4.500M12 17v.2"/>',
   people:
     '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0M16 5.4a3.5 3.5 0 0 1 0 6.2M17.6 14.2a6.2 6.2 0 0 1 3.6 5.3"/>',
   laptop: '<rect x="5" y="5" width="14" height="10" rx="1.8"/><path d="M2.5 19h19"/>',

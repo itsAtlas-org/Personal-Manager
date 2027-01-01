@@ -308,6 +308,25 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.scr), "Read");
   });
 
+  it("says which sites in a mail look like another, and asks before it opens one", async (t) => {
+    const p = await open(t, { made: { like: { "sail.example": "sailing.test" } } });
+    await p.press("Main");
+    await p.press("Read:3");
+    await p.waitForSelector("[data-slot=paper] > *");
+    // The sender's site is the link's too, and is told of once.
+    assert.equal(
+      await p.locator('[aria-label="Look twice"]').innerText(),
+      "Look twice\n\nThis mail came from sail.example. That looks like sailing.test, but isn’t.",
+    );
+    assert.deepEqual(await p.asked("mail_lookalikes"), [{ hosts: ["sail.example"] }]);
+    await p.tap("text=Follow it");
+    assert.match(await said(p), /sail\.example looks like sailing\.test, but isn’t/);
+    // Nothing was found in another one.
+    await p.press("Read:1");
+    await p.waitForSelector("[data-slot=paper] > *");
+    assert.equal(await p.locator('[aria-label="Look twice"]').count(), 0);
+  });
+
   it("adds a person and a file, and keeps a draft that is left with Back", async (t) => {
     const p = await open(t);
     await p.press("Write");

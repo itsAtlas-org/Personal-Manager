@@ -42,7 +42,7 @@ import {
 } from "./parts.js";
 import { TODAY, NOW, hm, long, wd } from "./days.js";
 import { call, why } from "./engine.js";
-import { paper } from "./mailpage.js";
+import { paper, siteOf } from "./mailpage.js";
 import { folderAbove, treeOf, unreadIn as unreadWithin } from "./folders.js";
 import {
   S,
@@ -532,6 +532,7 @@ export async function openMail(id) {
     });
     f.paper = paper(id, look, o.no_text ?? o.mail.text);
     if (look?.web_pictures === "always") f.paper.web();
+    lookTwice(m);
     seen(m);
   } catch (e) {
     if (m) {
@@ -543,6 +544,27 @@ export async function openMail(id) {
     }
   }
   app.draw();
+}
+/** A mail made of false links says the same thing in each: this many are enough to be told. */
+const MOST_LINKS = 3;
+/** Which sites in an open mail are written to be taken for another. The engine compares the letters here on
+ *  the phone. A hint that can't be had is no reason to trouble anybody. */
+async function lookTwice(m) {
+  const f = m.full;
+  const from = siteOf(`mailto:${m.from.address}`);
+  const sites = f.paper.sites;
+  const hosts = [...new Set([from, ...sites])].filter(Boolean);
+  const like = hosts.length ? await call("mail_lookalikes", { hosts }).catch(() => ({})) : {};
+  f.paper.like = like;
+  const line = (start, site) => `${start} ${site}. That looks like ${like[site]}, but isn’t.`;
+  f.twice = [
+    ...(like[from] ? [line("This mail came from", from)] : []),
+    ...sites
+      .filter((x) => like[x] && x !== from)
+      .slice(0, MOST_LINKS)
+      .map((x) => line("A link goes to", x)),
+  ];
+  if (f.twice.length) app.draw();
 }
 /** Opened or not, for the engine too, which then counts anew what each mailbox has unread. */
 async function mark(ids, opened) {
@@ -652,6 +674,15 @@ const mailView = (L, S, m, pane = 0) => {
                     }),
                   ),
               )
+            : "") +
+          (f.twice?.length
+            ? `<section role="status" aria-label="Look twice" style="margin-top: 10px; padding: 12px 14px; ${L.fill}; border-left: 4px solid ${c.st_due ?? t.st_due}; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere">` +
+              d(
+                "display: flex; gap: 9px; align-items: center; font-weight: 700",
+                ic("warn", 20) + "Look twice",
+              ) +
+              f.twice.map((x) => p("margin: 4px 0 0", esc(x))).join("") +
+              "</section>"
             : "") +
           (f.web
             ? act(

@@ -60,23 +60,35 @@ function draw(nodes, pictures, into) {
   }
 }
 
-/** Where a link goes, when its words name another web address. */
-function elsewhere(words, to) {
-  const said = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?#:]\S*)?$/i.exec(words.trim());
-  if (!said || /^mailto:/i.test(to)) return "";
+/** Whose site a link goes to, or a mail address is at ("mailto:" in front of it), as on the desktop. */
+export function siteOf(to) {
+  const at = /^mailto:([^?]*)/i.exec(to)?.[1];
   try {
-    const goes = new URL(to).hostname.replace(/^www\./, "").toLowerCase();
-    const name = said[1].replace(/^www\./i, "").toLowerCase();
-    return goes === name || goes.endsWith(`.${name}`) ? "" : goes;
+    return new URL(at ? `https://${at.slice(at.lastIndexOf("@") + 1)}` : to).hostname
+      .replace(/^www\./, "")
+      .toLowerCase();
   } catch {
     return "";
   }
 }
-export function follow(to, words = "") {
+/** Where a link goes, when its words name another web address. */
+function elsewhere(words, to) {
+  const said = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?#:]\S*)?$/i.exec(words.trim());
+  if (!said || /^mailto:/i.test(to)) return "";
+  const goes = siteOf(to);
+  const name = said[1].replace(/^www\./i, "").toLowerCase();
+  return goes === name || goes.endsWith(`.${name}`) ? "" : goes;
+}
+/** Open a link of a mail. `like` are the sites in it that look like another, each with that one. A finger
+ *  has no way to look before it presses, so PM asks here where the desktop shows the address. */
+export function follow(to, words = "", like = {}) {
   const other = elsewhere(words, to);
+  const site = siteOf(to);
+  const real = like[site];
   const open = () => phone("open", { url: to }).catch((e) => app.say(why(e), { icon: "x" }));
   if (/^mailto:/i.test(to)) return app.press(`!mailto:${to.slice(7).split("?")[0]}`);
-  if (other) app.say(`This goes to ${other}, not where it says`, { act: "Open", then: open });
+  if (real) app.say(`${site} looks like ${real}, but isn’t`, { act: "Open", then: open });
+  else if (other) app.say(`This goes to ${other}, not where it says`, { act: "Open", then: open });
   else open();
 }
 
@@ -148,7 +160,7 @@ export function paper(id, look, text) {
     // Nothing in a mail moves PM's own page.
     e.preventDefault();
     const to = linkOf(a.getAttribute("href"));
-    if (to) follow(to, a.textContent);
+    if (to) follow(to, a.textContent, it.like);
   });
   const web = async () => {
     const left = [...(look?.on_the_web ?? [])];
@@ -161,5 +173,8 @@ export function paper(id, look, text) {
     };
     await Promise.all([hand(), hand(), hand(), hand()]);
   };
-  return { box, web };
+  // Whose sites its links go to, each once, and those of them that look like another once PM has said so.
+  const links = [...page.querySelectorAll("a[href]")].map((a) => siteOf(a.getAttribute("href")));
+  const it = { box, web, sites: [...new Set(links)].filter(Boolean), like: {} };
+  return it;
 }
