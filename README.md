@@ -134,10 +134,11 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   a passphrase to open it from another profile or machine; either way you can export
   everything to plain Markdown at any time. Encryption protects your notes; it never
   locks you in.
-- **Optional app lock.** Ask PM to confirm it's you before it opens: with Windows Hello, or
-  on Linux in your desktop's own password window, with a fingerprint or a face where your
-  system takes one (not on macOS yet). A convenience gate for the window, not a second
-  password on your already-encrypted data.
+- **Optional app lock.** Ask PM to confirm it's you before it opens: with Windows Hello, with
+  Touch ID or your password on a Mac, or on Linux in your desktop's own password window, with a
+  fingerprint or a face where your system takes one. PM also locks itself when nobody has used
+  it for a while, and when your computer sleeps or locks. A convenience gate for the window, not
+  a second password on your already-encrypted data.
 - **Keeps itself current.** Tagged releases are built and signed in CI; each running app
   downloads updates in the background and offers a one-click restart.
 
@@ -309,7 +310,7 @@ What doesn't travel (by design — re-add on the new machine):
   already-indexed content **remains searchable and citable** (embeddings and
   summaries live in the database); only opening the full original file needs the
   files present.
-- **App lock** re-arms only where the OS can verify (not on macOS yet, and on Linux once
+- **App lock** re-arms only where the OS can verify (on Linux once
   the system knows PM's question — you're never locked out by a restored setting).
 - The Python runtime and on-device models re-download on first use.
 

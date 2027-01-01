@@ -638,8 +638,8 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
- *  polkit on Linux) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, a Mac with a
+ *  password, or polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
@@ -647,8 +647,17 @@ export interface AppLockStatus {
   why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
   /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
   prove_first: boolean;
-  /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
+  /** Enabled, and not verified since the start or since PM locked itself. Computed backend-side. */
   locked: boolean;
+  rules: AppLockRules;
+}
+
+/** When PM locks itself while it runs (`autolock::Rules`). */
+export interface AppLockRules {
+  /** Minutes without input, or 0 for never. */
+  after_minutes: number;
+  /** When the computer sleeps, locks or turns its screen off. */
+  with_computer: boolean;
 }
 
 /** What a Linux system takes besides the password to open PM (`applock::Methods`). */

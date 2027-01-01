@@ -22,6 +22,7 @@ mod anthropic_direct;
 mod app_language;
 mod applock;
 mod assistant;
+mod autolock;
 mod backup;
 // A scripted loopback server for the direct providers' wire tests (test-only).
 #[cfg(test)]
@@ -791,11 +792,13 @@ pub struct AppState {
     /// [`AppState::markdown_io`].
     pub vault: Mutex<Option<VaultRuntime>>,
     pub sidecar: SidecarManager,
-    /// Whether the optional app-lock has been satisfied this process. Starts false;
-    /// `unlock_app` sets it on a successful OS verification. A soft UI gate only — the
+    /// Whether the optional app-lock is open. Starts false;
+    /// `unlock_app` sets it on a successful OS verification, and `autolock` takes it back. A soft UI gate only — the
     /// store is already decrypted (see `applock`). Backend-owned so the launch decision
     /// can't be flipped from the webview.
     pub app_unlocked: AtomicBool,
+    /// When that ends again while PM runs.
+    pub autolock: autolock::AutoLock,
     /// This process's random id, written into the vault lockfile so a shared vault's
     /// other instance can tell our heartbeat from its own (see `lock_session`).
     pub instance_id: String,
@@ -1240,6 +1243,7 @@ impl AppState {
             vault: Mutex::new(vault),
             sidecar,
             app_unlocked: AtomicBool::new(false),
+            autolock: autolock::AutoLock::default(),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
             reading_again: Default::default(),
@@ -2510,6 +2514,7 @@ pub fn run() {
             });
 
             app.manage(AppState::new(None, None, sidecar, None, None));
+            autolock::spawn(handle);
             app.state::<AppState>().set_vault_notice(vault_notice);
 
             // Open the store and its Markdown runtime. A device vault opens with the keychain key; a
@@ -2897,6 +2902,10 @@ pub fn run() {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            autolock::set_app_lock_rules,
+            autolock::lock_app,
+            autolock::app_lock_input,
+            autolock::open_without_verifying,
             settings::app_lock_methods,
             settings::set_up_app_lock,
             commands::unlock_app,
