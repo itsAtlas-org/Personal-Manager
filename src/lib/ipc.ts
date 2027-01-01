@@ -3124,18 +3124,18 @@ export const connectDrive = (
 export const disconnectDrive = (email: string) =>
   invoke<GoogleDisconnect>("disconnect_drive", { email });
 
-/** What PM keeps of an account's files on this computer. With a `draft`, what those settings would come
+/** What PM keeps of the files of an account (its id) on this computer. With a `draft`, what those settings would come
  *  to: nothing is saved. */
-export const fileCopies = (email: string, draft?: CopySettings) =>
-  invoke<FileCopies>("file_copies", { email, draft });
+export const fileCopies = (account: string, draft?: CopySettings) =>
+  invoke<FileCopies>("file_copies", { account, draft });
 
 /** Save which files PM keeps copies of. What the new settings don't allow is deleted at once. */
-export const setFileCopies = (email: string, settings: CopySettings) =>
-  invoke<FileCopies>("set_file_copies", { email, settings });
+export const setFileCopies = (account: string, settings: CopySettings) =>
+  invoke<FileCopies>("set_file_copies", { account, settings });
 
 /** Delete an account's copies. Its settings stay. */
-export const deleteFileCopies = (email: string) =>
-  invoke<FileCopies>("delete_file_copies", { email });
+export const deleteFileCopies = (account: string) =>
+  invoke<FileCopies>("delete_file_copies", { account });
 
 /** PM's copy of a document's file, when it has one. */
 export const documentCopy = (docId: number) =>

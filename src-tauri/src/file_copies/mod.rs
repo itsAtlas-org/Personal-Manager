@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Copies of cloud files on this computer, so that they open at once and without the internet
-//! (INVARIANTS.md I-53). Google Drive has them; what they say of a place is the same for any provider.
+//! (INVARIANTS.md I-53), for Google Drive and OneDrive. [`source`] alone knows which of them it is.
 //!
 //! **Which.** Each account has its own [`Settings`]: the files the person opens in PM, every file the
 //! account syncs, or none, and limits for both. [`allowed`] is the one place that knows them.
@@ -22,6 +22,7 @@
 //! Nothing here fails what the person was doing: a copy that can't be read counts as none.
 
 pub mod fetch;
+pub mod source;
 mod store;
 
 use std::collections::{BTreeMap, HashMap};
@@ -31,7 +32,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db;
-use crate::drive;
 use crate::error::{Error, Result};
 
 pub use store::{bytes, clear, here, keep, read, save_as, sweep, Copy, Here, Incoming, FOLDER};
@@ -205,7 +205,7 @@ struct About<'a> {
 
 /// Whether an account's settings let PM keep this file. Whether there is room is asked apart.
 fn allowed(settings: &Settings, file: &About<'_>) -> std::result::Result<(), Why> {
-    if !settings.shared && drive::swm_root_of(file.source_id).is_some() {
+    if !settings.shared && source::is_shared(file.source_id) {
         return Err(Why::Shared);
     }
     if !settings.media && is_media(file.name, file.mime) {
@@ -374,10 +374,9 @@ fn kept_one(conn: &Connection, document_id: i64) -> Result<Option<Next>> {
 
 /// The account a place is read with, by its id. `None` for a place no account can read.
 fn account_of(conn: &Connection, source_id: &str) -> Result<Option<String>> {
-    let Some(email) = drive::account_for_source(conn, source_id)? else {
+    let Some(id) = source::account_id_of(conn, source_id)? else {
         return Ok(None);
     };
-    let id = drive::account_id(&email);
     Ok(conn
         .query_row(
             "SELECT id FROM connector_sources WHERE id = ?1",
@@ -479,16 +478,17 @@ impl Listed {
 /// listed once, for the place PM knew first.
 fn list(conn: &Connection) -> Result<Vec<Listed>> {
     let mut accounts = Accounts::default();
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT d.id, l.source_id, d.title, d.source_size_bytes, l.source_content_hash, \
                 c.document_id IS NOT NULL, c.file IS NOT NULL, c.version, COALESCE(c.stored, 0), \
                 c.missed_version, c.missed_why, c.missed_at, c.seen \
          FROM document_locations l \
          JOIN documents d ON d.id = l.document_id \
          LEFT JOIN file_copies c ON c.document_id = d.id \
-         WHERE d.source_type = 'index_only' AND l.source_id LIKE 'gdrive:%' AND l.source_state = 'ok' \
+         WHERE d.source_type = 'index_only' AND {} AND l.source_state = 'ok' \
          ORDER BY d.source_modified_at DESC, d.id DESC, l.id",
-    )?;
+        source::IN_THE_CLOUD,
+    ))?;
     let mut rows = stmt.query([])?;
     let mut all: Vec<Listed> = Vec::new();
     while let Some(r) = rows.next()? {

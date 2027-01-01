@@ -1841,7 +1841,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive-copies": {
     title: say("Copies on this computer"),
     body: say(
-      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all; you can allow files of any size. The copies are encrypted and only PM can open them, but the information about a document has a button that saves its copy as an ordinary file. They are in no backup of PM unless you turn that on under Backups. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. If you may edit a document, you can do so offline too, and PM sends the edit later; below you choose what happens when it was changed in Drive as well. Disconnecting the account deletes its copies.",
+      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all; you can allow files of any size. The copies are encrypted and only PM can open them, but the information about a document has a button that saves its copy as an ordinary file. They are in no backup of PM unless you turn that on under Backups. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files, and with a PowerPoint or an older Office file in OneDrive PM also keeps the PDF that shows it. If you may edit a document, you can do so offline too, and PM sends the edit later; below you choose what happens when it was changed there as well. Disconnecting the account deletes its copies.",
     ),
   },
   "settings-drive-report": {
@@ -1853,7 +1853,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-onedrive": {
     title: "OneDrive",
     body: say(
-      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps that, a short summary, and as much of the text as you choose in Settings, under Search. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index, and keeps that, a short summary, as much of the text as you choose in Settings, under Search, and encrypted copies of the files you choose. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes the copies. Tokens stay in your keychain.",
     ),
   },
   "settings-onedrive-firstsync": {

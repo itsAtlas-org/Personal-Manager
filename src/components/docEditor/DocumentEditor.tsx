@@ -56,9 +56,9 @@ import {
   closeEditor,
   editingSignIn,
   editorHoldsText,
-  providerOf,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
+import { providerOf } from "../../lib/docEditor/keptEdit";
 import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";

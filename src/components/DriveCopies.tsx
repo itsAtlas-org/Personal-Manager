@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What PM keeps of a Google Drive account on this computer (Connectors → Drive): which files, how large,
+// What PM keeps of a Google Drive or OneDrive account on this computer (Settings › Connectors): which files, how large,
 // how much room they get, and what becomes of a document that is edited on both sides. A change is saved as it is made, and what it comes to stands below. The two
 // that can't be taken back with the same click ask first: everything, which may be a long download, with
 // its size; and nothing, which deletes what is there.
@@ -30,7 +30,20 @@ const withCurrent = (offered: number[], current: number) =>
 
 const files = (n: number) => sayCount(n, "{n} file", "{n} files", { n: formatNumber(n) });
 
-export function DriveCopies({ email }: { email: string }) {
+export function DriveCopies({
+  account,
+  place,
+  company,
+  shared,
+}: {
+  /** The account's id (`DriveAccount.id`). */
+  account: string;
+  /** What its files are in, and whose that is. */
+  place: string;
+  company: string;
+  /** PM reads files there that others shared with the account. */
+  shared: boolean;
+}) {
   const [state, setState] = useState<FileCopies | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** What "everything" would come to, while PM asks whether to. */
@@ -51,13 +64,13 @@ export function DriveCopies({ email }: { email: string }) {
     }
   }, []);
 
-  useEffect(() => void take(fileCopies(email)), [email, take]);
+  useEffect(() => void take(fileCopies(account)), [account, take]);
   const coming = (state?.sizes.waiting ?? 0) > 0;
   useEffect(() => {
     if (!coming) return;
-    const timer = setInterval(() => void take(fileCopies(email)), LOOK_AGAIN);
+    const timer = setInterval(() => void take(fileCopies(account)), LOOK_AGAIN);
     return () => clearInterval(timer);
-  }, [coming, email, take]);
+  }, [coming, account, take]);
 
   if (!state)
     return (
@@ -70,14 +83,14 @@ export function DriveCopies({ email }: { email: string }) {
   const save = (change: Partial<CopySettings>) => {
     const next = { ...settings, ...change };
     setState({ ...state, settings: next });
-    void take(setFileCopies(email, next));
+    void take(setFileCopies(account, next));
   };
 
   const choose = async (keep: CopySettings["keep"]) => {
     if (keep === "nothing" && sizes.kept.files > 0) return setDeleting("nothing");
     if (keep !== "everything") return save({ keep });
     try {
-      setEverything(await fileCopies(email, { ...settings, keep }));
+      setEverything(await fileCopies(account, { ...settings, keep }));
     } catch (e) {
       setError(String(e));
     }
@@ -102,7 +115,8 @@ export function DriveCopies({ email }: { email: string }) {
         n: formatNumber(sizes.shared),
       }),
     sizes.refused > 0 &&
-      sayCount(sizes.refused, "{n} Google doesn’t give out", "{n} Google doesn’t give out", {
+      sayCount(sizes.refused, "{n} {company} doesn’t give out", "{n} {company} doesn’t give out", {
+        company,
         n: formatNumber(sizes.refused),
       }),
   ].filter((part): part is string => part !== false);
@@ -113,7 +127,8 @@ export function DriveCopies({ email }: { email: string }) {
     <div className="mt-2" data-help="settings-drive-copies">
       <p className="text-xs text-ink3">
         {say(
-          "PM keeps encrypted copies of files on this computer, so that they open at once and without the internet. When a file changes in Drive, PM updates its copy.",
+          "PM keeps encrypted copies of files on this computer, so that they open at once and without the internet. When a file changes in {place}, PM updates its copy.",
+          { place },
         )}
       </p>
       <SettingRow label={say("Keep copies of")}>
@@ -153,11 +168,17 @@ export function DriveCopies({ email }: { email: string }) {
               <Toggle {...a11y} checked={settings.media} onChange={(media) => save({ media })} />
             )}
           </SettingRow>
-          <SettingRow label={say("Files shared with me too")}>
-            {(a11y) => (
-              <Toggle {...a11y} checked={settings.shared} onChange={(shared) => save({ shared })} />
-            )}
-          </SettingRow>
+          {shared && (
+            <SettingRow label={say("Files shared with me too")}>
+              {(a11y) => (
+                <Toggle
+                  {...a11y}
+                  checked={settings.shared}
+                  onChange={(on) => save({ shared: on })}
+                />
+              )}
+            </SettingRow>
+          )}
           <SettingRow
             label={say("Space for copies")}
             description={say("PM stops when it is full. With less space, copies of old files go.")}
@@ -177,7 +198,7 @@ export function DriveCopies({ email }: { email: string }) {
               </Select>
             )}
           </SettingRow>
-          <SettingRow label={say("When a file is deleted in Drive")}>
+          <SettingRow label={say("When a file is deleted in {place}", { place })}>
             {(a11y) => (
               <Select
                 {...a11y}
@@ -241,9 +262,10 @@ export function DriveCopies({ email }: { email: string }) {
       )}
       <div className="mt-4">
         <SettingRow
-          label={say("When you and somebody in Drive change the same document")}
+          label={say("When you and somebody in {place} change the same document", { place })}
           description={say(
-            "PM sends what you edit to Google Drive, offline edits once you are online. A change that doesn’t stay is always kept with the document, until you delete it.",
+            "PM sends what you edit to {place}, offline edits once you are online. A change that doesn’t stay is always kept with the document, until you delete it.",
+            { place },
           )}
         >
           {(a11y) => (
@@ -293,7 +315,9 @@ export function DriveCopies({ email }: { email: string }) {
         }}
         onClose={() => setEverything(null)}
       >
-        {everything && <WhatItTakes of={everything.sizes} space={settings.space_mb} />}
+        {everything && (
+          <WhatItTakes company={company} of={everything.sizes} space={settings.space_mb} />
+        )}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -305,14 +329,14 @@ export function DriveCopies({ email }: { email: string }) {
           const what = deleting;
           setDeleting(null);
           if (what === "nothing") save({ keep: "nothing" });
-          else void take(deleteFileCopies(email));
+          else void take(deleteFileCopies(account));
         }}
         onClose={() => setDeleting(null)}
       >
         <p>
           {say(
-            "This deletes {files} ({size}) from this computer. The files in Google Drive stay as they are, and PM still finds them. Without a copy, they open only with the internet.",
-            { files: files(sizes.kept.files), size: formatBytes(sizes.kept.bytes) },
+            "This deletes {files} ({size}) from this computer. The files in {place} stay as they are, and PM still finds them. Without a copy, they open only with the internet.",
+            { files: files(sizes.kept.files), size: formatBytes(sizes.kept.bytes), place },
           )}
         </p>
       </ConfirmDialog>
@@ -321,7 +345,15 @@ export function DriveCopies({ email }: { email: string }) {
 }
 
 /** What "everything" comes to, before it is chosen. */
-function WhatItTakes({ of, space }: { of: FileCopies["sizes"]; space: number }) {
+function WhatItTakes({
+  of,
+  space,
+  company,
+}: {
+  of: FileCopies["sizes"];
+  space: number;
+  company: string;
+}) {
   const tooMuch = of.everything.bytes > space * 1024 * 1024;
   return (
     <>
@@ -333,8 +365,9 @@ function WhatItTakes({ of, space }: { of: FileCopies["sizes"]; space: number }) 
       </p>
       {of.unknown > 0 && (
         <p className="mt-2">
-          {say("Google doesn’t say how large they all are: {files} of unknown size.", {
+          {say("{company} doesn’t say how large they all are: {files} of unknown size.", {
             files: files(of.unknown),
+            company,
           })}
         </p>
       )}

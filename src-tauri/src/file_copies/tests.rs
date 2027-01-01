@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::store::Kept;
 use super::*;
+use crate::drive;
 
 const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 const MIA: &str = "gdrive:mia@example.org";
@@ -539,4 +540,77 @@ fn odd_settings_are_refused_and_unreadable_ones_are_the_standard() {
     }
     db::set_setting(&store.conn, &settings_key(MIA), "{\"keep\":\"later\"}").unwrap();
     assert_eq!(settings_of(&store.conn, MIA).unwrap(), Settings::default());
+}
+
+const MIAS_ONEDRIVE: &str = "onedrive:mia@example.org";
+
+impl Store {
+    fn onedrive(&self) {
+        self.conn
+            .execute(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                 VALUES (?1, 'microsoft', 'onedrive', 'Mia', 'mia@example.org')",
+                [MIAS_ONEDRIVE],
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn onedrive_s_files_are_kept_by_their_own_account_s_choice() {
+    let store = Store::new();
+    store.onedrive();
+    let id = store.file(&format!("{MIAS_ONEDRIVE}:F!1"), "plan.docx", 10, 1);
+    let other = store.mine("plan.txt", 10, 0);
+    store.choose(EVERYTHING);
+    assert_eq!(
+        store.next(0),
+        Some(other),
+        "Google's choice isn't OneDrive's"
+    );
+    save_settings(&store.conn, MIAS_ONEDRIVE, &EVERYTHING).unwrap();
+    assert_eq!(store.next(0), Some(id));
+    assert_eq!(store.keep(id, "plan.docx", "v1", b"words"), Kept::Yes);
+    store.keep(other, "plan.txt", "v1", b"words");
+    assert_eq!(store.next(0), None);
+    let sizes = sizes(&store.conn, MIAS_ONEDRIVE, &EVERYTHING, at(0)).unwrap();
+    assert_eq!((sizes.kept.files, sizes.everything.files), (1, 1));
+    // The same address at Google keeps its copies.
+    forget_account(&store.conn, MIAS_ONEDRIVE).unwrap();
+    store.sweep(1);
+    assert!(store.read(id).is_none() && store.read(other).is_some());
+    let left = settings_of(&store.conn, MIAS_ONEDRIVE).unwrap();
+    assert_eq!(left, Settings::default());
+}
+
+#[test]
+fn the_copies_of_an_account_that_isn_t_connected_any_more_go() {
+    let store = Store::new();
+    store.onedrive();
+    let id = store.file(&format!("{MIAS_ONEDRIVE}:F!1"), "plan.docx", 10, 1);
+    store.keep(id, "plan.docx", "v1", b"words");
+    store.sweep(1);
+    assert!(store.read(id).is_some());
+    store
+        .conn
+        .execute(
+            "DELETE FROM connector_sources WHERE id = ?1",
+            [MIAS_ONEDRIVE],
+        )
+        .unwrap();
+    store.sweep(1);
+    assert!(store.read(id).is_none());
+}
+
+#[test]
+fn a_file_the_provider_shows_as_a_pdf_is_shown_as_that_and_saved_as_itself() {
+    let store = Store::new();
+    let id = store.mine("both", 10, 0);
+    store.keep(id, "both", "v1", b"the slides");
+    let copy = store.read(id).unwrap();
+    assert_eq!(copy.bytes, b"the slides");
+    assert_eq!(copy.shown(), (b"beside".to_vec(), "pdf".to_string()));
+    store.keep(id, "plan.txt", "v2", b"words");
+    let copy = store.read(id).unwrap();
+    assert_eq!(copy.shown(), (b"words".to_vec(), "txt".to_string()));
 }

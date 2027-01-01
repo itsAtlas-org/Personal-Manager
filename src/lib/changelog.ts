@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.452.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "OneDrive files have copies on this computer too, and edits go both ways, also after hours offline.",
+    ],
+  },
+  {
     version: "3.451.0-alpha",
     date: "2027-01-01",
     highlights: [

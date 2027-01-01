@@ -97,14 +97,14 @@ flag a Rebuild holds.
 **A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
 file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Nothing but an
 edit the person saved goes there: a copy PM keeps of it (I-53) is never written back. An edit in Google Drive
-is on this computer first and is sent from here, also later and by PM itself (I-55). The one path is
+or OneDrive is on this computer first and is sent from here, also later and by PM itself (I-55). The one path is
 `commands::connected_edit` and `commands::kept_edits` → `connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
 place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
 API, the permissions to write, the document engine's three calls) is named only there, no module on a
 model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
 
 - It reads the file again first. If that isn't, to the letter, what was opened, nothing is written. (In Google
-  Drive the edit is joined with what is there now, and that is saved by the same rule: I-55.)
+  Drive and OneDrive the edit is joined with what is there now, and that is saved by the same rule: I-55.)
   Google is told the revision the change was made on and OneDrive the version (`If-Match`), so an edit
   that lands in between is refused there too. A file on disk is looked at once more right before it is
   replaced, and the replacement is one step (`vault::replace_a_persons_file`): between those two, another
@@ -2680,8 +2680,8 @@ An answer can search the person's Google Drive, Gmail and Google Calendar at Goo
 
 ### I-53 · A copy of a cloud file is encrypted, stays on this computer, and is never passed off as the newest — **Held**
 
-PM can keep copies of the files of a Google Drive account, so that they open at once and without the internet
-(`file_copies/`). Which ones is the person's choice for each account.
+PM can keep copies of the files of a Google Drive or OneDrive account, so that they open at once and without the
+internet (`file_copies/`). Which ones is the person's choice for each account.
 
 - **`file_copies::allowed` decides, and nothing else.** What an account may keep (`Settings`: nothing, what is
   opened in PM, or everything; the largest size; pictures and videos; what others shared; the room in all) is asked
@@ -2700,30 +2700,33 @@ PM can keep copies of the files of a Google Drive account, so that they open at 
 - **The source is asked first.** While it answers, a copy is shown only when the source names the same version.
   When it doesn't answer or the file is gone there, the reader says that this is PM's copy and from when
   (`Instead`). An answer from a model reads it by the same rule.
+- **What is saved is the file itself.** The PDF Microsoft makes of slides and of older Office files is kept with the
+  file for the reader (`Copy::shown`); the text, and the file the person saves, come from the file.
 - **Downloading is never in the way.** One file at a time, in the background, not on battery, and a file that
   can't be kept is left until it changes. A copy that can't be read counts as none.
 
 **Why.** A file that PM can only point to is out of reach without the internet. A copy is worth having only if it
 adds no place where the file can be read by others, and no doubt about which version is on the screen.
 
-**Co-signers.** `file_copies/`, `commands/file_copies.rs`, `commands/document_view.rs`, `commands/connectors.rs`
+**Co-signers.** `file_copies/` (`source.rs` knows the providers), `commands/file_copies.rs`, `commands/document_view.rs`, `commands/connectors.rs`
 (`fetch_index_only`, `disconnect_drive`), `drive.rs` (`keep_plan`, `download`), `backup/strip.rs`, `wipe.rs`,
-`DriveCopies.tsx`. A copy is never written back to the source (I-43). Another provider's files go through the
-same `allowed` and the same store.
+`onedrive.rs` (`keep_ext`, `as_pdf`, `download`), `DriveCopies.tsx`. A copy is never written back to the source
+(I-43). Another provider's files become another `Source`, with the same `allowed` and the same store.
 
 ### I-55 · An edit of a connected document is kept here until it is where it belongs, and no side's words are lost — **Held**
 
-An edit of a document in Google Drive is saved on this computer and then sent there, at once or when Google can be
-reached again. Somebody else may have changed the document meanwhile.
+An edit of a document in Google Drive or OneDrive is saved on this computer and then sent there, at once or when the
+provider can be reached again. Somebody else may have changed the document meanwhile.
 
 - **Kept first.** `commands::kept_edits::save` checks that the edit can be written into the version it was made on
   (`send::mine`), writes it down in `document_edits`, and only then sends it. The row goes when the document has the
   edit, and only if the person hasn't saved again since (`rev`). One that can't be sent stays, and the reader says
-  why and what can be done. One whose document leaves PM becomes a document of PM's own.
+  why and what can be done. While another app has the file open there, it waits (`Why::InUse`). One whose document leaves PM becomes a document of PM's own.
 - **A clash is found by comparing, never by a clock.** The version the edit was made on is kept whole with it. What
   both changed since is what differs from that on both sides (`connected_edit::join`), paragraph by paragraph. A
-  clock only says which of two changes to the same paragraph came later. The computer's is put right by Google's,
-  and where that leaves a doubt (under two minutes apart, or a clock that was set meanwhile) Google's side stands.
+  clock only says which of two changes to the same paragraph came later. The computer's is put right by the
+  provider's, and where that leaves a doubt (under two minutes apart, or a clock that was set meanwhile) the
+  provider's side stands.
 - **The person's choice for the account decides** (`file_copies::BothChanged`): join, the later version, two
   documents, or ask. An answer counts for the clashes it was given to; if they changed, PM asks again.
 - **What doesn't stay is kept, whole.** The transaction that lets go of an edit also writes the version that gave way

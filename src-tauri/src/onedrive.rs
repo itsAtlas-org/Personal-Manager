@@ -66,7 +66,7 @@ pub fn account_token_key(email: &str) -> String {
 }
 
 /// The `connector_sources.id` for one account, and the item-id namespace prefix.
-fn account_id(email: &str) -> String {
+pub fn account_id(email: &str) -> String {
     format!("onedrive:{email}")
 }
 
@@ -156,13 +156,14 @@ pub fn set_state(conn: &Connection, email: &str, state: &str) -> Result<()> {
     Ok(())
 }
 
-/// Disconnect one account: forget its token, then soft-flag its items `unreachable` (kept findable)
-/// and drop the registry row. Never hard-deletes the indexed documents. The token goes FIRST and a
+/// Disconnect one account: forget its token and PM's copies of its files, then soft-flag its items
+/// `unreachable` (kept findable) and drop the registry row. Never hard-deletes the indexed documents. The token goes FIRST and a
 /// failure (a locked keychain) stops here: dropping the row before an un-clearable token would leave a
 /// live refresh token with no row naming it, which no later disconnect or wipe could find.
 pub fn forget_account(conn: &Connection, email: &str) -> Result<()> {
     secrets::clear_microsoft_token_for(&account_token_key(email))?;
     crate::connected_edit::set_allowed(conn, &account_token_key(email), false)?;
+    crate::file_copies::forget_account(conn, &account_id(email))?;
     // Through the places, never the document's own column: a file PM can still reach somewhere else
     // stays reachable, and the account coming back finds these unreachable and clears them.
     crate::locations::set_source_state(
@@ -922,7 +923,7 @@ pub fn is_auth_failure(err: &Error) -> bool {
 
 /// True if a Graph error is OneDrive or SharePoint asking PM to slow down under a 403 rather than a
 /// 429. The sibling of [`crate::drive::is_rate_limited`].
-fn is_throttled(err: &Error) -> bool {
+pub(crate) fn is_throttled(err: &Error) -> bool {
     let s = err.to_string();
     s.contains("activityLimitReached") || s.contains("quotaLimitReached")
 }
@@ -993,25 +994,78 @@ const SHOWN_AS_PDF: &[&str] = &[
 /// A file's own bytes for the document reader, with the extension that says what they are, or `None`
 /// when PM has no formatted view of its kind. A slide deck Microsoft can't convert comes as it is.
 pub async fn fetch_to_show(token_key: &str, item: &DriveItem) -> Result<Option<(Vec<u8>, String)>> {
-    let content = format!(
-        "{}/me/drive/items/{}/content",
-        microsoft::GRAPH_API,
-        item.id
-    );
-    let named = crate::commands::ext_of(&item.name).unwrap_or_default();
-    if SHOWN_AS_PDF.contains(&named.as_str()) {
-        let as_pdf = format!("{content}?format=pdf");
-        match microsoft::authorized_get_bytes(token_key, &as_pdf, MAX_FILE_BYTES).await {
+    if is_shown_as_pdf(item) {
+        match fetch_pdf(token_key, item).await {
             Ok(bytes) => return Ok(Some((bytes, "pdf".into()))),
-            Err(e) if named != "pptx" => return Err(e),
+            Err(e) if keep_ext(item) != "pptx" => return Err(e),
             Err(_) => {}
         }
     }
     let Some(ext) = crate::commands::shown_ext(&item.name, &item.mime_type) else {
         return Ok(None);
     };
-    let bytes = microsoft::authorized_get_bytes(token_key, &content, MAX_FILE_BYTES).await?;
+    let bytes =
+        microsoft::authorized_get_bytes(token_key, &content_url(item), MAX_FILE_BYTES).await?;
     Ok(Some((bytes, ext)))
+}
+
+fn content_url(item: &DriveItem) -> String {
+    format!(
+        "{}/me/drive/items/{}/content",
+        microsoft::GRAPH_API,
+        item.id
+    )
+}
+
+fn is_shown_as_pdf(item: &DriveItem) -> bool {
+    crate::commands::ext_of(&item.name).is_some_and(|ext| SHOWN_AS_PDF.contains(&ext.as_str()))
+}
+
+async fn fetch_pdf(token_key: &str, item: &DriveItem) -> Result<Vec<u8>> {
+    let url = format!("{}?format=pdf", content_url(item));
+    microsoft::authorized_get_bytes(token_key, &url, MAX_FILE_BYTES).await
+}
+
+/// The PDF Microsoft makes of a file the reader shows that way, to be kept with the file. `None` for any
+/// other file, and when Microsoft can't make one.
+pub async fn as_pdf(token_key: &str, item: &DriveItem) -> Option<Vec<u8>> {
+    if !is_shown_as_pdf(item) {
+        return None;
+    }
+    fetch_pdf(token_key, item).await.ok()
+}
+
+/// The extension a kept file has: its own, or the one its type says.
+pub fn keep_ext(item: &DriveItem) -> String {
+    crate::commands::ext_of(&item.name)
+        .or_else(|| crate::commands::shown_ext(&item.name, &item.mime_type))
+        .unwrap_or_else(|| {
+            let is_text = fetch_plan(&item.mime_type) == FetchPlan::DownloadText;
+            if is_text { "txt" } else { "bin" }.into()
+        })
+}
+
+/// A file of any size from its byte `from` on, as it arrives. Microsoft takes a place to begin from only at
+/// the address it names for the download, which is good for a few minutes and needs no sign-in.
+pub async fn download(
+    token_key: &str,
+    item: &DriveItem,
+    from: u64,
+) -> Result<impl futures_util::Stream<Item = Result<Vec<u8>>> + Unpin> {
+    use futures_util::StreamExt;
+    let url = format!("{}/me/drive/items/{}", microsoft::GRAPH_API, item.id);
+    let said = microsoft::authorized_get(token_key, &url).await?;
+    let stream = microsoft::get_from(download_url(&said)?, from)
+        .await?
+        .bytes_stream();
+    Ok(stream.map(|piece| Ok(piece?.to_vec())))
+}
+
+fn download_url(said: &Value) -> Result<&str> {
+    said["@microsoft.graph.downloadUrl"]
+        .as_str()
+        .filter(|url| url.starts_with("https://"))
+        .ok_or_else(|| Error::Other("OneDrive gave no address to download that file from.".into()))
 }
 
 // `non_empty` / `stage_temp` / the DownloadBinary convert tail now live in [`crate::cloud_sync`]
@@ -1024,6 +1078,7 @@ pub async fn fetch_to_show(token_key: &str, item: &DriveItem) -> Result<Option<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn file(id: &str, mime: &str, qxor: Option<&str>, modified: &str) -> DriveItem {
         DriveItem {
@@ -1043,6 +1098,30 @@ mod tests {
             last_modified_by: None,
             created_time: None,
         }
+    }
+
+    #[test]
+    fn a_kept_file_has_the_extension_it_is_opened_by() {
+        let named = |name: &str, mime: &str| {
+            let item = DriveItem {
+                name: name.into(),
+                ..file("1", mime, None, "")
+            };
+            keep_ext(&item)
+        };
+        assert_eq!(named("Talk.PPTX", ""), "pptx");
+        assert_eq!(named("Scan", "application/pdf"), "pdf");
+        assert_eq!(named("README", "text/plain"), "txt");
+        assert_eq!(named("blob", "application/octet-stream"), "bin");
+    }
+
+    #[test]
+    fn a_download_only_goes_to_an_address_that_keeps_it_private() {
+        let at = |url: &str| json!({ "@microsoft.graph.downloadUrl": url });
+        let good = at("https://files.example/1?tempauth=x");
+        assert!(download_url(&good).is_ok());
+        assert!(download_url(&at("http://files.example/1")).is_err());
+        assert!(download_url(&json!({})).is_err());
     }
 
     #[test]

@@ -21,7 +21,7 @@ vi.mock("../../lib/ipc", () => ipc);
 import { DocumentEdits, useDocumentEdits } from "./DocumentEdits";
 
 const doc = { id: 7, title: "Plan" } as Document;
-const NOTHING: DocumentVersions = { edit: null, versions: [] };
+const NOTHING: DocumentVersions = { home: "google_drive", edit: null, versions: [] };
 const clash = (base: string, here: string, there: string): EditClash => ({
   base,
   here,
@@ -29,6 +29,7 @@ const clash = (base: string, here: string, there: string): EditClash => ({
   taken: "there",
 });
 const edit = (over: Partial<NonNullable<DocumentVersions["edit"]>> = {}): DocumentVersions => ({
+  home: "google_drive",
   edit: { state: "waiting", why: null, typed_at: "2026-12-31T10:00:00Z", clashes: [], ...over },
   versions: [],
 });
@@ -85,6 +86,17 @@ describe("an edit that isn't in Google Drive yet", () => {
     expect(ipc.deleteDocumentVersion).not.toHaveBeenCalled();
     await press("Throw it away", screen.getByRole("dialog"));
     expect(ipc.deleteDocumentVersion).toHaveBeenCalledWith(7, null);
+  });
+
+  it("is said of the place the document lives in", async () => {
+    const waits = await show({ ...edit(), home: "one_drive" });
+    expect(waits.textContent).toContain("isn’t in OneDrive yet: PM sends it");
+    cleanup();
+    const open = await show({ ...edit({ why: "in_use" }), home: "one_drive" });
+    expect(open.textContent).toContain("another app has the document open there");
+    cleanup();
+    const out = await show({ ...edit({ state: "stuck", why: "signed_out" }), home: "one_drive" });
+    expect(out.textContent).toContain("Microsoft wants you to sign in again");
   });
 
   it("can become a document of its own when Google Drive doesn't take it", async () => {
@@ -148,6 +160,7 @@ describe("earlier versions", () => {
       document: { id: 9, title: "Plan (then)" },
     });
     const page = await show({
+      home: "google_drive",
       edit: null,
       versions: [version(), version({ id: "v2", what: "before", side: "there" })],
     });
