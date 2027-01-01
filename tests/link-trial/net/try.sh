@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Runs the whole trial between two simulated homes: try.sh <name> home|strict|mixed [seconds to hold]
-# While it holds, the direct path is cut for 25 seconds with content on its way.
+# While it holds, the direct path is cut for 25 seconds with content on its way. Until the link is given up
+# the relay gets nothing. After that the two look for each other through it, about 20 KB, and the same
+# whatever TRIAL_BODY (the size of a message in bytes, 20000 by itself) is.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 name=$1 kind=$2 hold=${3:-}
