@@ -1,0 +1,51 @@
+# pm-voiceprint
+
+Whether a voice is the one this device has learned. It gets sound and gives an answer; it knows nothing of
+notes, files or keys. `src-tauri/src/speech/whose.rs` is what uses it.
+
+```rust
+let ear = Ear::open(model)?;                          // the .onnx file, checked by the caller
+let (print, seconds) = ear.voice(&recording)?;        // one for each sentence that is read aloud
+let profile = Profile::of(prints)?;                   // None: they weren't all read by one person
+profile.is_somebody_else(&print, seconds)             // None: too short to tell
+```
+
+## How
+
+1. `speech.rs` finds the parts of a recording in which somebody speaks.
+2. `sound.rs` turns them into what the model takes: how loud each of 80 bands of pitch is, a hundred times a
+   second, number for number what Kaldi gives.
+3. `ear.rs` runs the model, which makes 192 numbers of them: a `Print`. Two prints of one person point the same
+   way, whatever was said and in whichever language.
+4. `profile.rs` compares a print with what six sentences have in common.
+
+The model is CAM++ from 3D-Speaker (28 MB, Apache-2.0). It isn't in this repository: the list PM downloads it from
+is `src-tauri/speech_models.json`. It runs in Rust ([rten](https://github.com/robertknight/rten)), so a laptop and
+a phone run the same code. Five seconds of speech take about a tenth of a second.
+
+## What it can't do
+
+- **It proves nothing.** In our tests a recording of the person passed 97 times in 100, and a copy of their
+  voice made by a computer from one short clip 90 times. So it must never unlock, approve or sign anything. It
+  only helps to sort out what was clearly said by somebody else.
+- **It is sometimes wrong.** The limits in `profile.rs` were set on public recordings (more than a hundred
+  readers of LibriSpeech, in quiet, through a small microphone, in a room and on a street, and the meetings of the
+  AMI corpus, on microphones near and far). By how long somebody speaks:
+
+  | Speech | The person taken for somebody else | A stranger not noticed |
+  | --- | --- | --- |
+  | 2 s | up to 1 in 100 | about 3 in 100 |
+  | 3 s | up to 1 in 100 | 1 to 3 in 100 |
+  | 5 s | up to 1 in 100 | about 1 in 100 |
+  | 10 s | up to 1 in 100 | 1 in 1,000 |
+
+  A loud street makes the first number several times larger.
+- **A short word says nothing.** Under two seconds there is no answer.
+- **Two voices in one recording** give something in between.
+
+A print can't be played back, but a voice can be imitated from it. So it is wiped from the memory when it is
+dropped, never printed, and whoever keeps a `Profile` keeps it encrypted.
+
+## Tests
+
+`just rust-test` runs them. With `PM_VOICE_CHECK_MODEL=<the .onnx file>` the model itself is tried as well.

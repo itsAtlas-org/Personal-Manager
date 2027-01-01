@@ -18,19 +18,29 @@
 // shades are the ones Google Calendar on the web draws; Google publishes no official values for them
 // (its Colors API returns an older, paler set), so they were matched by eye.
 
+//
+// An event can carry a label as well (#1493): a colour the person chose themselves,
+// with or without a name, which Google draws before the event's `colorId`. PM does the same.
+
 import type { CSSProperties } from "react";
 import { say } from "../kit/lib/words";
+import type { CalendarEvent } from "../lib/types";
+import { contrastRatio } from "./oklab";
+import { lumOfSrgb } from "./paint";
 
 export interface EventColour {
-  /** Google's name for it, as its colour picker says it. */
+  /** Google's name for it, as its colour picker says it; the person's own for a label's. */
   name: string;
   hex: string;
   /** The text colour that reads on it: 4.5:1 or better (eventPalette.test.ts). */
   ink: string;
+  /** Darken it only a little under the pointer: more would take its white text below 4.5:1. */
+  faintHover?: true;
 }
 
 const DARK = "#1f1f1f";
 const WHITE = "#ffffff";
+const BLACK = "#000000";
 
 const EVENT_COLOURS: Readonly<Record<string, EventColour>> = Object.freeze({
   "1": { name: say("Lavender"), hex: "#7986cb", ink: DARK },
@@ -71,6 +81,49 @@ export function eventColour(colorId: string | null | undefined): EventColour | n
     : null;
 }
 
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+/** The text colour that reads on a colour the person picked, at rest and under the pointer (`eventHover`):
+ *  the better of the two above where it reaches 4.5:1 in both, else black, which does on most colours of
+ *  middle brightness, else white with a fainter hover. */
+function inkOnAny(hex: string): Pick<EventColour, "ink" | "faintHover"> {
+  const on = (ink: string, hover: number) => {
+    const at = (f: number) => {
+      const lum = (c: string) => lumOfSrgb(channels(c).map((v) => Math.min(1, v * f)));
+      return contrastRatio(lum(ink), lum(hex));
+    };
+    return Math.min(at(1), at(hover));
+  };
+  if (on(WHITE, 0.9) >= 4.5) return { ink: WHITE };
+  if (on(DARK, 1.1) >= 4.5) return { ink: DARK };
+  if (on(BLACK, 1.1) >= 4.5) return { ink: BLACK };
+  return { ink: WHITE, faintHover: true };
+}
+
+const labelColours = new Map<string, EventColour>();
+
+/** A label's colour, or `null` for a value that isn't exactly "#rrggbb". A label without a name goes by
+ *  Google's name for its colour when it is one of the eleven. */
+function labelColour(label: { name: string | null; color: string }): EventColour | null {
+  const hex = label.color.toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(hex)) return null;
+  const name =
+    label.name ||
+    Object.values(EVENT_COLOURS).find((c) => c.hex === hex)?.name ||
+    say("A colour without a name");
+  // The same object each time, as `eventColour` gives: the cards are drawn again only when it changes.
+  const key = `${hex} ${name}`;
+  const known = labelColours.get(key) ?? { name, hex, ...inkOnAny(hex) };
+  labelColours.set(key, known);
+  return known;
+}
+
+/** The colour an event is drawn in, other than its calendar's: its label's, else the one it was given,
+ *  else none. */
+export function ownColour(event: Pick<CalendarEvent, "color_id" | "label">): EventColour | null {
+  return (event.label && labelColour(event.label)) || eventColour(event.color_id);
+}
+
 /** An event's background: its own colour, solid, when it has one; else its calendar's `calendarColour`
  *  at the surface's usual `calendarPct`, mixed into `base` (`var(--surface)` for an opaque card,
  *  `transparent` for a tint over the grid). A surface that doesn't tint an event without its own
@@ -97,5 +150,6 @@ export function inkOn(own: EventColour | null): CSSProperties | undefined {
  *  4.27:1; darkening keeps every colour at 4.5:1 or better (eventPalette.test.ts). Whole class names,
  *  so Tailwind finds them here. */
 export function eventHover(own: EventColour | null): string {
+  if (own?.faintHover) return "hover:brightness-95";
   return own?.ink === WHITE ? "hover:brightness-90" : "hover:brightness-110";
 }

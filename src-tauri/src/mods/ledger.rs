@@ -1245,7 +1245,7 @@ fn was_asked_about_people(
     let mut stmt =
         conn.prepare("SELECT 1 FROM mod_grants WHERE mod_id = ?1 AND permission = ?2")?;
     let mut asked = BTreeSet::new();
-    for (about, _) in package::ABOUT_PEOPLE {
+    for (about, ..) in package::ABOUT_PEOPLE {
         if stmt.exists(params![id.as_str(), about])? {
             asked.insert(*about);
         }

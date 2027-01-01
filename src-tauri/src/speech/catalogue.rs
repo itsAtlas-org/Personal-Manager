@@ -5,8 +5,9 @@
 //! `just model-licences`), and which of their files are on this computer.
 //!
 //! A model that is here is a folder `runtime/voice/models/<id>`, or `runtime/models/speakers/<id>` for
-//! the one that tells voices apart, with every file and a marker that names the revision. The marker comes last, once each file had the pinned size and SHA-256, so a
-//! folder without it isn't a model. What of it has come so far is in `.part-<id>` beside it.
+//! the one that tells voices apart and `runtime/models/own-voice/<id>` for the one that knows the user's, with
+//! every file and a marker that names the revision. The marker comes last, once each file had the pinned size
+//! and SHA-256, so a folder without it isn't a model. What of it has come so far is in `.part-<id>` beside it.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -33,6 +34,7 @@ struct Catalogue {
     version: u32,
     models: Vec<Model>,
     speakers: Weights,
+    own_voice: Weights,
     voices: Vec<Voice>,
 }
 
@@ -172,6 +174,11 @@ pub fn first() -> &'static Model {
 /// The one that tells a meeting's voices apart (`sidecar/pm_speakers.py`).
 pub fn speakers() -> &'static Weights {
     &CATALOGUE.speakers
+}
+
+/// The one that knows the user's voice from others ([`super::whose`]).
+pub fn own_voice() -> &'static Weights {
+    &CATALOGUE.own_voice
 }
 
 /// The ones that read aloud. Where two know a language, the first is the better one at it.
@@ -323,6 +330,15 @@ pub mod tests {
         // Its files are all in the folder the worker looks in.
         assert!(worker.contains("\"speakers\", model, \"int8\")"));
         assert!(speakers().files.iter().all(|f| f.path.starts_with("int8/")));
+    }
+
+    #[test]
+    fn the_one_that_knows_the_users_voice_is_one_file_and_has_its_own_name() {
+        let m = own_voice();
+        assert_eq!(m.files.len(), 1, "`whose::model` reads the first");
+        can_be_fetched_and_loaded(m, &format!("\"{}\"", m.files[0].path));
+        assert!(model(&m.id).is_none() && speakers().id != m.id);
+        assert!(voices().iter().all(|v| v.id != m.id));
     }
 
     #[test]

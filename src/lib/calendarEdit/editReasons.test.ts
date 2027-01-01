@@ -151,7 +151,7 @@ describe("edit reasons", () => {
       "On a birthday or other special date, Google lets PM change only its name, notifications and colour, and its date if it was added in Google Calendar.",
     );
     expect(reasonText("date_from_contacts")).toBe(
-      "This date comes from Google Contacts, so change it there.",
+      "This date is the contact's. Change it on the person in People, or in Google Contacts.",
     );
     expect(reasonText("date_from_profile")).toBe(
       "This birthday comes from the calendar owner's Google Account, so change its date there.",

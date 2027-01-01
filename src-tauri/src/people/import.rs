@@ -42,8 +42,8 @@ use super::partial_date;
 use super::sources::{merged_ident_owners, person_for_own_ident, person_for_source};
 use super::vcard::{network_of_url, VcfParse, Warning, FILE_CAP};
 use super::{
-    create_person_in, ensure_label_in, get_person_core, in_tx, labels, new_ident, now, refuse,
-    require_transaction, restore_people_in, update_person_in, DetailDraft, PersonDraft,
+    create_person_in, ensure_label_in, get_person_core, in_touch, in_tx, labels, new_ident, now,
+    refuse, require_transaction, restore_people_in, update_person_in, DetailDraft, PersonDraft,
     DETAILS_MAX, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_LINKED,
 };
 use crate::error::Result;
@@ -475,7 +475,7 @@ impl std::fmt::Debug for ImportOptions {
 #[derive(Clone, Serialize)]
 pub struct KeptNote {
     pub name: String,
-    /// "name", "birthday", "where you met", "notes" or "some details (over the limit)".
+    /// "name", "birthday", "where you met", "how often to be in touch", "notes" or "some details (over the limit)".
     pub fields: Vec<String>,
 }
 
@@ -775,6 +775,12 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
     if changed {
         update_person_in(tx, id, &draft, &person.updated_at)?;
     }
+    // Not part of the draft, so an open editor never holds (or loses) it.
+    match (person.in_touch.map(|t| t.every), card.keep_in_touch) {
+        (None, Some(theirs)) => changed |= in_touch::keep_in(tx, &[id], Some(theirs))? > 0,
+        (Some(have), Some(theirs)) if have != theirs => kept.push("how often to be in touch"),
+        _ => {}
+    }
     Ok(Applied { changed, kept })
 }
 
@@ -917,6 +923,9 @@ pub fn commit_in(
             }
             None => {
                 let id = create_person_in(tx, &card.to_draft())?;
+                if card.keep_in_touch.is_some() {
+                    in_touch::keep_in(tx, &[id], card.keep_in_touch)?;
+                }
                 link_source(tx, id, &card, &stamp)?;
                 result.added += 1;
                 result.created.push(id);

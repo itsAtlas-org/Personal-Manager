@@ -10,9 +10,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { listMilestoneMentions, listTags } from "../lib/ipc";
-import { completeMention, matchMilestones, matchTags, mentionAtCaret } from "../lib/mentions";
-import type { MilestoneMention, TagSummary, WebChoice } from "../lib/types";
+import { listAccountMentions, listMilestoneMentions, listTags } from "../lib/ipc";
+import {
+  completeMention,
+  matchAccounts,
+  matchMilestones,
+  matchTags,
+  mentionAtCaret,
+} from "../lib/mentions";
+import type { AccountMention, MilestoneMention, TagSummary, WebChoice } from "../lib/types";
 import { useWebSearchOffered } from "../lib/webSearch";
 import { MentionSuggest } from "./MentionSuggest";
 import { WebToggle } from "./WebToggle";
@@ -84,8 +90,10 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
   const [milestones, setMilestones] = useState<MilestoneMention[]>([]);
   const shownTags = mentionQuery === null ? [] : matchTags(tags, mentionQuery);
   const shownMilestones = mentionQuery === null ? [] : matchMilestones(milestones, mentionQuery);
-  // One list to the arrow keys: the tags, then the milestones.
-  const suggestions = [...shownTags, ...shownMilestones];
+  const [accounts, setAccounts] = useState<AccountMention[]>([]);
+  const shownAccounts = mentionQuery === null ? [] : matchAccounts(accounts, mentionQuery);
+  // One list to the arrow keys: the tags, the milestones, then the accounts.
+  const suggestions = [...shownTags, ...shownMilestones, ...shownAccounts];
   const open = suggestions.length > 0;
   // Clamped at the point of use: the highlight is reset by an effect, which runs after the render
   // that shortened the list, so for one render `active` can point past the end.
@@ -120,6 +128,11 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
       .catch(() => {
         /* as with the tags: discovery only */
       });
+    listAccountMentions()
+      .then((a) => {
+        if (live) setAccounts(a);
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -235,6 +248,7 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
           <MentionSuggest
             items={shownTags}
             milestones={shownMilestones}
+            accounts={shownAccounts}
             active={activeIndex}
             listboxId={listboxId}
             optionId={optionId}

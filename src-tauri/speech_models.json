@@ -15,7 +15,9 @@
     "opens one, `languages` what its publisher lists, and `sounds` whose voices are in it, by the numbers it knows them by.",
     "",
     "`speakers` is the one that tells a meeting's voices apart (sidecar/pm_speakers.py), for whoever wants that too. It",
-    "was measured on 15 hours of public recordings of meetings before it came here."
+    "was measured on 15 hours of public recordings of meetings before it came here.",
+    "",
+    "`own_voice` is the one that knows the user's voice from others (voiceprint/, which says how well)."
   ],
   "version": 1,
   "models": [
@@ -332,6 +334,29 @@
         "path": "int8/diar_config.json",
         "bytes": 13184,
         "sha256": "c9ca962306f145b4ddd7f74399cbbae6c37f4435364a6489a97b4ba1056791e3"
+      }
+    ]
+  },
+  "own_voice": {
+    "id": "cam-plus-plus-zh-en",
+    "name": "CAM++",
+    "maker": "3D-Speaker, Alibaba",
+    "repo": "csukuangfj/speaker-embedding-models",
+    "revision": "7829dca2f727a909e19d85983779c16db91a8f98",
+    "page": "https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced",
+    "licence": {
+      "id": "Apache-2.0",
+      "name": "Apache License 2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "open": true,
+      "summary": "A permissive open-source licence. Use, change and share the model freely, also at work, and keep its notices when you pass it on.",
+      "reviewed": "2027-01-01: the publisher's page (iic/speech_campplus_sv_zh_en_16k-common_advanced, v1.0.0) says \"license: Apache License 2.0\". Read in the copy of that page on Hugging Face, in echo-hello/speech_campplus_sv_zh_en_16k-common_advanced-onnx."
+    },
+    "files": [
+      {
+        "path": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+        "bytes": 28281165,
+        "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
       }
     ]
   },

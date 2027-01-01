@@ -101,7 +101,7 @@ pub(super) fn of(kind: Kind) -> Source {
             &[Focus, Plan, Chat, ProjectChat, App],
             Some(events),
         ),
-        // Tasks, with their days and projects.
+        // Tasks, with their days and projects. Who one is for stands on it only where People may be read too.
         Kind::Tasks => (
             Some(Area::Work),
             &[Focus, Plan, Chat, ProjectChat, App],
@@ -140,7 +140,7 @@ pub(super) fn of(kind: Kind) -> Source {
             &[Focus, Chat, ProjectChat, App],
             None,
         ),
-        // Contacts, and when the person last saw them.
+        // Contacts, when the person last saw them, and the open tasks that are for or about them.
         Kind::People => (
             Some(Area::People),
             &[Focus, Plan, Chat, ProjectChat],
@@ -154,8 +154,9 @@ pub(super) fn of(kind: Kind) -> Source {
         ),
         // What the other mods keep, and the dates they put in the calendar.
         Kind::Mods => (Some(Area::Notes), &[Focus, Plan, Chat], Some(other_mods)),
-        // Mail of the accounts the person lets the assistant read (INVARIANTS.md I-47).
-        Kind::Mail => (Some(Area::Mail), &[Focus, Chat], Some(mail)),
+        // Mail of the accounts the person lets the assistant read (INVARIANTS.md I-47). The plan gets only who has
+        // waited longest for an answer (`super::mail_today`).
+        Kind::Mail => (Some(Area::Mail), &[Focus, Plan, Chat], Some(mail)),
         // Steps, sleep, workouts and body figures, on two yeses of their own (INVARIANTS.md I-51).
         Kind::Health => (Some(Area::Health), &[Focus], Some(health)),
         // Moods from an app that logs them, without what was written.
