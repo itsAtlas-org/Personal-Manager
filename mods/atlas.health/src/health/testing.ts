@@ -87,6 +87,7 @@ export const ANSWER: HealthAnswer = {
     },
   ],
   moods: [],
+  moodNames: [],
 };
 
 /** Four months up to TODAY, as even as no watch ever measures: what is usual and what changed can be told by eye. The
@@ -128,6 +129,7 @@ export const MONTHS: HealthAnswer = (() => {
       };
     }),
     moods: [],
+  moodNames: [],
   };
 })();
 
@@ -179,5 +181,12 @@ export const MOODS: HealthAnswer = (() => {
     { ...entry(TODAY, "splendid", 5), time: "20:05", activities: ["reading", "garden"] },
     { ...entry(TODAY, "low", 1), time: undefined, title: "Rain", note: "It rained.\nAll day." },
   ];
-  return { ...MONTHS, sources: [...MONTHS.sources, "daylio"], moods: [...today, ...moods] };
+  return { ...MONTHS, sources: [...MONTHS.sources, "daylio"], moods: [...today, ...moods],
+    moodNames: [
+      { step: 4, name: "pretty good" },
+      { step: 3, name: "meh" },
+      { step: 1, name: "low" },
+      { step: 5, name: "splendid" },
+    ],
+  };
 })();
