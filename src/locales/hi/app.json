@@ -3541,6 +3541,7 @@
   "No model calls logged yet.": "अभी मॉडल का कोई अनुरोध दर्ज नहीं।",
   "No model chosen in Local AI": "लोकल AI में कोई मॉडल नहीं चुना",
   "No model folder found for {supportedruntimes}. If your models live somewhere else, point PM at that folder below.": "{supportedruntimes} का कोई मॉडल फ़ोल्डर नहीं मिला। आपके मॉडल कहीं और हों, तो नीचे PM को वह फ़ोल्डर बताएँ।",
+  "No model on this computer yet. Go back to set one up.": "इस कंप्यूटर पर अभी कोई मॉडल नहीं है। एक सेट अप करने के लिए वापस जाएँ।",
   "No models match “{query}”.": "“{query}” से कोई मॉडल नहीं मिला।",
   "No models to show.": "दिखाने को कोई मॉडल नहीं।",
   "No mods are installed.": "कोई मॉड इंस्टॉल नहीं है।",

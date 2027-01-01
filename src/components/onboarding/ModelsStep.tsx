@@ -29,6 +29,9 @@ const JOBS: { role: ListRole; name: string; line: string }[] = [
 ];
 
 type Provider = CloudProviderId | "local";
+
+/** Settings names its own panels here; setup has the page before this one. */
+const NO_LOCAL = say("No model on this computer yet. Go back to set one up.");
 interface Offer {
   key: string;
   provider: Provider;
@@ -245,7 +248,7 @@ export function ModelsStep({
               : null
           }
           openRouterKey={openRouterKey}
-          local={facts[more.role]}
+          local={{ ...facts[more.role], where: { off: NO_LOCAL, noModel: NO_LOCAL } }}
           subtitle={
             more.slot === 0
               ? say("PM asks it first.")

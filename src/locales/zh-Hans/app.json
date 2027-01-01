@@ -3541,6 +3541,7 @@
   "No model calls logged yet.": "尚无模型调用记录。",
   "No model chosen in Local AI": "未在“本地 AI”中选择模型",
   "No model folder found for {supportedruntimes}. If your models live somewhere else, point PM at that folder below.": "未找到 {supportedruntimes} 的模型文件夹。如果模型在其他位置，请在下方为 PM 指定该文件夹。",
+  "No model on this computer yet. Go back to set one up.": "此电脑上还没有模型。请返回上一步进行设置。",
   "No models match “{query}”.": "没有匹配“{query}”的模型。",
   "No models to show.": "没有可显示的模型。",
   "No mods are installed.": "没有安装任何模组。",

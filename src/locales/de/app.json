@@ -3541,6 +3541,7 @@
   "No model calls logged yet.": "Noch keine Modellaufrufe verzeichnet.",
   "No model chosen in Local AI": "Unter „Lokale KI“ ist kein Modell gewählt",
   "No model folder found for {supportedruntimes}. If your models live somewhere else, point PM at that folder below.": "Kein Modellordner für {supportedruntimes} gefunden. Liegen deine Modelle woanders, zeig PM unten den Ordner.",
+  "No model on this computer yet. Go back to set one up.": "Noch kein Modell auf diesem Computer. Geh zurück, um eines einzurichten.",
   "No models match “{query}”.": "Keine Modelle für „{query}“.",
   "No models to show.": "Keine Modelle vorhanden.",
   "No mods are installed.": "Es sind keine Mods installiert.",

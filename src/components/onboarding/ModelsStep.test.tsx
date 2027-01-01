@@ -72,14 +72,20 @@ vi.mock("../settings/AddModelPicker", () => ({
   AddModelPicker: ({
     onAdd,
     subtitle,
+    local,
   }: {
     onAdd: (p: string, m: string) => Promise<void>;
     subtitle: string;
+    local: LocalFacts;
   }) => (
-    <button onClick={() => void onAdd("openrouter", "z/new").catch(() => {})}>{subtitle}</button>
+    <>
+      <button onClick={() => void onAdd("openrouter", "z/new").catch(() => {})}>{subtitle}</button>
+      <p>{sectionFor("local", null, true, local).line}</p>
+    </>
   ),
 }));
 
+import { sectionFor, type LocalFacts } from "../../lib/roleRoute";
 import { ModelsStep } from "./ModelsStep";
 
 const onError = vi.fn();
@@ -168,6 +174,14 @@ describe("which model does what", () => {
     await choose("Background, first", "openrouter:z/new");
     expect(onError).toHaveBeenLastCalledWith("Error: PM can't use that one.");
     expect(keys("background")).toEqual(["local", "openrouter:a/bg"]);
+  });
+
+  it("says in the window of all models where a model on this computer comes from", async () => {
+    w.model = "";
+    await open();
+    const all = select("Chat, first").options;
+    await choose("Chat, first", all[all.length - 1].value);
+    expect(screen.getByText("No model on this computer yet. Go back to set one up.")).toBeTruthy();
   });
 
   it("leads back to the keys", async () => {
