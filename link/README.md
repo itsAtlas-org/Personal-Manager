@@ -25,6 +25,7 @@ link.send(Channel::Live, bytes).await?;                                // refuse
   the same six digits, for people who want to check that nobody sits in between.
 - **A key of its own for every link**, made from the device's key, so that two people can't find out that they
   both know this device. The caller hands the device's key in, because keys live in the system's key store.
+- **Names go to this device's own name servers only.** iroh would fall back to public ones; that is off.
 - **It always says why.** `Status` holds a reason for every moment in which nothing moves.
 
 ## For a phone
@@ -38,4 +39,8 @@ sets how often an idle link makes a sound, and everything builds without cmake o
 pass the relay before a link opens; PM must never switch it on. The simulated homes, the cut path and the
 relay's own count are in [the trial](../tests/link-trial/net).
 
-Not proven yet: an outside review of the protocol, IPv6, and a build for Android.
+It builds for Android as it is. Android doesn't tell iroh of a change of network, so the app has to call
+`network_changed`, and the link belongs in the process that has PM's window: iroh reads the name servers through
+it.
+
+Not proven yet: an outside review of the protocol, IPv6, and a run on a phone.

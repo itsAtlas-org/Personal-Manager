@@ -6,8 +6,9 @@
 use std::{net::SocketAddr, time::Duration};
 
 use iroh::{
+    dns::DnsResolver,
     endpoint::{presets, Endpoint, NetReportConfig, PortmapperConfig},
-    RelayMode, RelayUrl, Watcher,
+    RelayMode, RelayUrl,
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,7 +73,15 @@ impl Net {
             } else {
                 PortmapperConfig::Disabled
             })
-            .net_report_config(NetReportConfig::default());
+            .net_report_config(NetReportConfig::default())
+            // iroh would ask public name servers when this device's own don't answer. Only the device's own
+            // learn which relay is looked up.
+            .dns_resolver(
+                DnsResolver::builder()
+                    .with_system_defaults()
+                    .disable_fallback()
+                    .build(),
+            );
         #[cfg(feature = "trial")]
         if let Some(trust) = &self.trust {
             return builder.ca_tls_config(trust.clone());
@@ -123,6 +132,8 @@ pub async fn checkup(net: &Net) -> Result<(Checkup, Option<RelayUrl>, Vec<Socket
         ..Checkup::default()
     };
     // iroh still calls these details unstable, so PM itself does without them.
+    #[cfg(feature = "trial")]
+    use iroh::Watcher;
     #[cfg(feature = "trial")]
     if let Some(report) = endpoint.net_report().get() {
         out.ipv4 = report.udp_v4;

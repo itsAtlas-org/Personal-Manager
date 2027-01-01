@@ -56,7 +56,8 @@ pub(crate) mod kind {
     pub const READY: u8 = 2;
     /// The end, and why.
     pub const GOODBYE: u8 = 3;
-    /// A message of the connection test, before there is a direct path.
+    /// A message of the connection test, before there is a direct path. The number stays taken.
+    #[cfg(feature = "trial")]
     pub const TRIAL: u8 = 4;
     /// A message of the caller, on a channel's own stream.
     pub const CONTENT: u8 = 16;

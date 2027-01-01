@@ -51,6 +51,7 @@ jobs:
         working-directory: link
         run: |
           cargo fmt --check
+          cargo clippy --locked -- -D warnings # as PM will use it
           cargo clippy --locked --all-targets --features trial -- -D warnings
           cargo test --locked --features trial
       - name: The engine
