@@ -193,7 +193,6 @@ jobs:
             sleep 10
           done
           target/debug/headless join trial >trial/report.json 2>trial/log || { cat trial/log; exit 1; }
-          cat trial/report.json
       - name: Wait for the report
         if: matrix.side == 'host'
         run: |
@@ -202,8 +201,14 @@ jobs:
             pgrep headless >/dev/null || break
             sleep 10
           done
-          cat trial/log trial/report.json
           grep -q '"ways"' trial/report.json
+      - name: What it found
+        # As a note on the run, too: that can be read without downloading anything.
+        if: always()
+        run: |
+          cat trial/log trial/report.json
+          echo "::notice title=Report::$(jq -c 'del(.status)' trial/report.json)"
+          echo "::notice title=Last lines::$(tail -n 5 trial/log | cut -c1-400 | tr '\r\n' '  ')"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
