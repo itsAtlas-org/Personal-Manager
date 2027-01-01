@@ -1557,6 +1557,28 @@ describe("the page", { concurrency: 4 }, () => {
       "geo:0,0?q=12%20Example%20Lane%2C%20Bristol%2C%20BS1%204XX",
     ]);
 
+    // Who is on WhatsApp, Signal or Telegram: asked first, then only the numbers of this person.
+    await p.evaluate(() => {
+      const { chats } = window.android;
+      window.looked = [];
+      window.android.chats = (x) => (window.looked.push(x.numbers), chats(x));
+      window.android.chat = (x) => void window.opened.push(x.row);
+    });
+    assert.doesNotMatch(await p.innerText("#base"), /Signal\s+\+44/);
+    await p.press("Chats");
+    assert.match(await p.innerText("#over"), /PM can’t read the messages/);
+    assert.deepEqual(await p.evaluate(() => window.looked), []);
+    await p.press("!chatson");
+    await p.waitForSelector('#base [data-go="!chat:12"]');
+    const on = await p.innerText("#base");
+    assert.match(
+      on,
+      /WhatsApp\s+\+44 7700 900123\s+Signal\s+\+44 7700 900123\s+WhatsApp\s+020 7946/,
+    );
+    assert.deepEqual(await p.evaluate(() => window.looked), [["+447700900123", "02079460101"]]);
+    await p.press("!chat:12");
+    assert.equal(await p.evaluate(() => window.opened.at(-1)), 12);
+
     // Another number, and everything that can't be typed here stays.
     await p.press("PersonEdit:1");
     await p.fill("#pe-family", "Nair-Becker");
@@ -1573,6 +1595,9 @@ describe("the page", { concurrency: 4 }, () => {
     assert.match(now, /Tom Becker\s+Partner/);
     assert.doesNotMatch(now, /0101/);
 
+    await p.press("Chats");
+    await p.press("!chatsoff");
+    assert.doesNotMatch(await p.innerText("#base"), /WhatsApp/);
     await p.press("!star");
     await p.press("back");
     assert.doesNotMatch(await p.innerText("#base"), /Starred/);
@@ -1592,6 +1617,26 @@ describe("the page", { concurrency: 4 }, () => {
     await p.locator('#base [data-go^="!mailto:"]').first().click();
     await p.waitForFunction(() => window.pm.S.scr === "Write");
     assert.match(await p.innerText("#base"), /Priya Nair-Becker/);
+  });
+
+  it("looks for nobody in the phone's contacts when Android says no", async (t) => {
+    const p = await open(t, { made: { chats: "no" } });
+    await p.evaluate(() => (window.android.chats = () => window.pm.S.broken()));
+    await p.press("Contacts");
+    await p.press("Person:1");
+    await p.waitForSelector("text=See who is there");
+    await p.press("Chats");
+    await p.press("!chatson");
+    assert.match(await p.innerText("#over"), /PM may not look yet/);
+    await p.press("back");
+    await p.press("Settings");
+    assert.match(await p.innerText("#base"), /Android doesn’t let PM look/);
+    // And it isn't offered again to somebody who doesn't want it.
+    await p.press("Chats");
+    await p.press("!chatsoff");
+    await p.press("Person:1");
+    await p.waitForSelector("text=Illustrator, Harbour House");
+    assert.doesNotMatch(await p.innerText("#base"), /WhatsApp/);
   });
 
   const AI = { key: ["anthropic"] };
@@ -1931,6 +1976,7 @@ describe("the page", { concurrency: 4 }, () => {
           // With somebody read, as a person's screen is when it is used.
           press("Person:1");
           while (!S.person) await new Promise((r) => setTimeout(r, 10));
+          press("!chatson");
           // With an inbox to tidy.
           press("Tidy");
           press("!tidyage:0");

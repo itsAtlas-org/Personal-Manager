@@ -22,7 +22,7 @@ import {
   top,
 } from "./parts.js";
 import { MONTHS, TODAY, dayFrom, fromIso, short, year } from "./days.js";
-import { S, app, faceOf, initials } from "./store.js";
+import { S, app, faceOf, initials, remember } from "./store.js";
 import { call, on, phone, why } from "./engine.js";
 import { draftFor } from "./mail.js";
 
@@ -42,6 +42,7 @@ async function load() {
 const soonLoad = () => load().catch((e) => app.say(why(e), { icon: "x" }));
 async function open(id) {
   S.person = await call("get_person", { id: +id });
+  readChats();
 }
 export function openContacts() {
   soonLoad();
@@ -281,6 +282,7 @@ V.Person = (L, S) => {
               ),
             )
             .join("") +
+          chatRows(L, x, phones) +
           mails
             .map((y) =>
               row("mail", sp(word, esc(y.value)), nice(y.label, "Mail"), `!mailto:${y.id}`),
@@ -404,6 +406,120 @@ Object.assign(DO, {
       app.say(why(e), { icon: "x" });
     });
   },
+});
+
+// --- WhatsApp, Signal, Telegram -------------------------------------------------------------------------------
+
+// These apps note in the phone's own contacts who is on them, and Android lets PM look there once the person
+// says so (Chats.kt). PM asks for the numbers of the person on the screen, and keeps none of it.
+const looks = () => !!(S.on.chats && S.phone.chats);
+export const chatWords = () =>
+  looks()
+    ? "WhatsApp, Signal and Telegram, on a person’s page"
+    : S.on.chats
+      ? "Android doesn’t let PM look any more"
+      : "Open a chat from a person’s page";
+
+async function readChats() {
+  const x = S.person;
+  if (!x || !looks()) return;
+  const numbers = many(x, "phone").map((y) => number(y.value));
+  const list = numbers.length
+    ? await phone("chats", { numbers }).then(
+        (y) => y.list,
+        (e) => (console.warn(why(e)), []),
+      )
+    : [];
+  if (S.person?.id !== x.id) return;
+  S.chats = { of: x.id, list };
+  if (S.scr === "Person") app.draw();
+}
+/** Android has said what PM may do: it may look now, or no longer. */
+export function heardOfChats() {
+  if (S.scr === "Person" && looks() && S.chats?.of !== S.person?.id) readChats();
+}
+/** The chats of the person on the screen, or the way to turn this on until somebody said no to it. */
+function chatRows(L, x, phones) {
+  if (!phones.length) return "";
+  if (!looks())
+    return S.on.chats === 0 || (S.on.chats && S.phone.chats === undefined)
+      ? ""
+      : setRow(
+          L,
+          "chat",
+          "WhatsApp, Signal, Telegram",
+          "See who is there, and open the chat",
+          "Chats",
+        );
+  const said = (n) => phones.find((y) => number(y.value) === n)?.value;
+  return (S.chats?.of === x.id ? S.chats.list : [])
+    .map((y) =>
+      setRow(
+        L,
+        "chat",
+        esc(y.app),
+        phones.length > 1 ? esc(said(y.number) ?? "") : "Open the chat",
+        `!chat:${y.row}`,
+      ),
+    )
+    .join("");
+}
+M.Chats = (L) => [
+  "Chat apps",
+  d(
+    "padding: 2px 24px 0; display: flex; flex-direction: column; gap: 14px",
+    p(
+      "",
+      "A person’s page shows whether they are on WhatsApp, Signal or Telegram, and opens the chat there. PM can’t read the messages.",
+    ) +
+      p(
+        `font-size: 14px; color: ${L.t.ink3}`,
+        "Android asks whether PM may see this phone’s contacts, because these apps note it there. PM only looks for the numbers of the person you open. Nothing of it is kept or sent.",
+      ) +
+      (looks()
+        ? btn(L, "!chatsoff", "Turn off", { k: "quiet", h: 50 })
+        : btn(L, "!chatson", "Turn on", { h: 50 }) +
+          (S.on.chats === 0 ? "" : btn(L, "!chatsoff", "No, thanks", { k: "quiet", h: 44 }))),
+  ),
+];
+M.ChatsNone = (L) => [
+  "PM may not look yet",
+  d(
+    "padding: 2px 24px 0; display: flex; flex-direction: column; gap: 14px",
+    p(
+      "",
+      "After two times no, Android doesn’t ask again. You can allow it under Permissions, Contacts.",
+    ) +
+      btn(L, "!chatsset", "Open Android’s settings", { h: 50 }) +
+      btn(L, "back", "Not now", { k: "quiet", h: 44 }),
+  ),
+];
+Object.assign(DO, {
+  async chatson() {
+    S.phone.chats = !!(await phone("chatsask")).chats;
+    S.on.chats = 1;
+    remember();
+    if (!S.phone.chats) return app.press("ChatsNone");
+    S.sheet = null;
+    app.draw();
+    await readChats();
+  },
+  chatsoff() {
+    S.sheet = null;
+    S.on.chats = 0;
+    S.chats = null;
+    remember();
+    app.draw();
+  },
+  chatsset() {
+    S.sheet = null;
+    phone("settings", { all: true }).catch((e) => app.say(why(e), { icon: "x" }));
+  },
+  chat: (row) =>
+    void phone("chat", { row: +row }).catch((e) => {
+      app.say(why(e), { icon: "x" });
+      readChats();
+    }),
 });
 
 // --- changing one ---------------------------------------------------------------------------------------------

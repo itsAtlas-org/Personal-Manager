@@ -53,7 +53,7 @@ import { safe } from "./lock.js";
 import { healthWords } from "./health.js";
 import { linkWords } from "./link.js";
 import { aiWords } from "./ai.js";
-import { personRow } from "./contacts.js";
+import { chatWords, personRow } from "./contacts.js";
 import {
   S,
   ACC,
@@ -170,6 +170,7 @@ V.Settings = (L, S) =>
           ) +
           setRow(L, "spark", "PM’s assistant", aiWords(), "Assistant") +
           setRow(L, "heart", "Health", healthWords(), "Health") +
+          setRow(L, "chat", "Chat apps", chatWords(), "Chats") +
           setRow(L, "laptop", ...linkWords(), "Link") +
           setRow(L, "refresh", "Show the setup again", "", "!setupagain") +
           p(

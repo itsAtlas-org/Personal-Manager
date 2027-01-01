@@ -69,6 +69,7 @@ class HearArgs {
     [
       Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
       Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+      Permission(strings = [Manifest.permission.READ_CONTACTS], alias = "contacts"),
       Permission(
         strings =
           [
@@ -191,6 +192,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("enrolled", can(OWN))
         .put("code", Code.kind(activity))
         .put("health", Health.allowed(activity) ?: JSONObject.NULL)
+        .put("chats", Chats.allowed(activity))
         .put("home", Home.status(activity))
         .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
@@ -251,6 +253,44 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** Android's own question, whether PM may look into the phone's contacts. */
+  @Command
+  fun chatsask(invoke: Invoke) {
+    if (Chats.allowed(activity)) chatsAsked(invoke)
+    else requestPermissionForAlias("contacts", invoke, "chatsAsked")
+  }
+
+  @PermissionCallback
+  fun chatsAsked(invoke: Invoke) =
+    invoke.resolve(JSObject().put("chats", Chats.allowed(activity)))
+
+  /** In which other apps these `numbers` can be written to. */
+  @Command
+  fun chats(invoke: Invoke) {
+    val list = invoke.getArgs().optJSONArray("numbers") ?: JSONArray()
+    thread {
+      try {
+        val numbers = (0 until list.length()).map(list::getString)
+        invoke.resolve(JSObject().put("list", Chats.of(activity, numbers)))
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "The phone's contacts didn't answer.")
+      }
+    }
+  }
+
+  /** Open one of them in its app. */
+  @Command
+  fun chat(invoke: Invoke) {
+    val to = Chats.open(activity, invoke.getArgs().optLong("row"))
+    try {
+      if (to == null) return invoke.reject("That chat isn't in the phone's contacts any more.")
+      activity.startActivity(to)
+      invoke.resolve()
+    } catch (_: android.content.ActivityNotFoundException) {
+      invoke.reject("This phone has no app that opens it.")
+    }
+  }
+
   /** The engine alone: how far its first copy of the mail is, or nothing when that is done. */
   @Command
   fun copying(invoke: Invoke) {
@@ -306,6 +346,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     activity.startActivity(
       if (args.optBoolean("health"))
         Intent(Health.SETTINGS).putExtra(Intent.EXTRA_PACKAGE_NAME, activity.packageName)
+      else if (args.optBoolean("all"))
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+          .setData(Uri.fromParts("package", activity.packageName, null))
       else if (args.optBoolean("safety")) Intent(Settings.ACTION_SECURITY_SETTINGS)
       else
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

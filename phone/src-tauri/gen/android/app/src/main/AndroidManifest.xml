@@ -18,6 +18,8 @@
     <!-- The code that links PM with the computer. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Who is on WhatsApp, Signal or Telegram. Asked when the person turns it on. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Health Connect, read only, each for the person to allow. The last one: what is older than 30 days. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />

@@ -811,6 +811,77 @@ const PARTS = {
   },
 
   /** Android's question for health data, and every way PM asks Health Connect. This phone has none of its own. */
+  /** Who is on WhatsApp, Signal or Telegram, by rows as these apps leave them in the phone's contacts. */
+  async chats() {
+    const add = (table, more) =>
+      sh(
+        `content insert --uri content://com.android.contacts/${table} ${more.map(([k, v]) => `--bind ${k}:${/^(raw_contact_id)$/.test(k) ? "i" : "s"}:'${v}'`).join(" ")}`,
+      );
+    const person = (name, rows) => {
+      add("raw_contacts", [["sourceid", name.replace(" ", "")]]);
+      const id = sh(
+        `content query --uri content://com.android.contacts/raw_contacts --projection _id --sort "_id DESC"`,
+      ).match(/_id=(\d+)/)?.[1];
+      for (const [mimetype, data1, data3] of [["name", name], ...rows])
+        add("data", [
+          ["raw_contact_id", id],
+          ["mimetype", `vnd.android.cursor.item/${mimetype}`],
+          ["data1", data1],
+          ...(data3 ? [["data3", data3]] : []),
+        ]);
+    };
+    const whatsapp = "vnd.com.whatsapp.profile";
+    const telegram = "vnd.org.telegram.messenger.android.profile";
+    person("Priya Nair", [
+      ["phone_v2", "(415) 555-0132"],
+      [whatsapp, "14155550132@s.whatsapp.net", "Message +1 415-555-0132"],
+      ["vnd.org.thoughtcrime.securesms.contact", "(415) 555-0132", "Signal message"],
+      // Its own number for her, and only a name to read: found by the phone's own contact.
+      [telegram, "4155550199", "Message Priya Nair"],
+    ]);
+    // Somebody else, whose Telegram number is hers to look at.
+    person("Tom Becker", [
+      ["phone_v2", "(415) 555-0177"],
+      [telegram, "4155550132", "Message +14155550177"],
+    ]);
+    const numbers = ["+14155550132", "4155550198"];
+    const before = await phone("chats", { numbers });
+    check("nothing before Android's yes", before === '{"list":[]}', before);
+
+    const id = await call("create_person", {
+      draft: {
+        display_name: "",
+        given_name: "Priya",
+        family_name: "Nair",
+        details: [{ id: null, kind: "phone", label: "mobile", value: "+1 415 555 0132" }],
+      },
+      order: null,
+    });
+    check("a person in PM", /^\d+$/.test(id), id);
+    await press(`Person:${id}`, 1500);
+    await press("Chats");
+    picture("chats-offer");
+    await tap(button("Turn on"));
+    await wait(1500);
+    check("Android asks for the contacts", /permission/i.test(front()), front());
+    sh("input keyevent BACK");
+    await wait(2000);
+    check("no is taken as no", (await S("sheet?.[0]")) === "ChatsNone", await S("sheet?.[0]"));
+    sh(`pm grant ${APP} android.permission.READ_CONTACTS`);
+    await press("!chatson", 2500);
+    const found = await phone("chats", { numbers });
+    const apps = [...found.matchAll(/"app":"(\w+)"/g)].map((x) => x[1]);
+    check("the three apps, and nobody else's", `${apps}` === "WhatsApp,Signal,Telegram", found);
+    const shown = await page(`document.querySelector("#base").innerText`);
+    check("on the person's page", /WhatsApp[\s\S]*Signal[\s\S]*Telegram/.test(shown), shown);
+    picture("chats");
+    // None of the apps is on this phone.
+    const row = (app) => +found.match(new RegExp(`"app":"${app}","row":(\\d+)`))?.[1];
+    const none = await phone("chat", { row: row("Signal") });
+    check("no app for it is said so", /no app that opens/.test(none), none);
+    const other = await phone("chat", { row: row("WhatsApp") - 1 });
+    check("no other row is opened", /any more/.test(other), other);
+  },
   async health() {
     await press("Health", 1500);
     const asked = await phone("status");

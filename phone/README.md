@@ -47,6 +47,10 @@ The engine fetches them from Google and iCloud itself (`src-tauri/src/contacts_s
 `ui/contacts.js` lists them, finds them (`search_people`), and changes names, numbers, addresses and notes. Calls and messages
 are handed to the phone's own apps. Nobody can be deleted here: that stays on the computer.
 
+Who is on WhatsApp, Signal or Telegram comes from the phone's own contacts, where each of these apps leaves a row
+for the people it knows (`Chats.kt`). The person turns it on, and Android asks. PM looks up the numbers of the one
+person on the screen, opens the chat by handing that row back to Android, and keeps nothing.
+
 ## Projects and tasks
 
 `ui/projects.js`: a project's status, milestones, tasks and meetings, and the whole of a task. The engine works out

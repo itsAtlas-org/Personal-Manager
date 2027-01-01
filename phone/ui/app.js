@@ -26,7 +26,7 @@ import { loadLeft, signOpen } from "./settings.js";
 import { askCode, byPhone, guarded, heardOfCode, patterns, typeCode } from "./lock.js";
 import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
-import { openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
+import { heardOfChats, openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
 import { rest, scans, startLink } from "./link.js";
 import { tellHome } from "./home.js";
 import { openPile, openRules, openTidy, tidyAgain } from "./tidy.js";
@@ -669,6 +669,7 @@ Object.assign(app, {
     S.phone = await phone("status").catch(() => S.phone);
     heardOfCode();
     heardOfHealth();
+    heardOfChats();
     tellHome();
     soon();
   },

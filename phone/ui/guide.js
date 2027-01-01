@@ -122,6 +122,13 @@ export const GUIDE = {
       "people phone number address call birthday",
     ),
     part(
+      "Chat apps",
+      "Chats",
+      "Settings, then Chat apps",
+      "Shows on a person’s page whether they are on WhatsApp, Signal or Telegram, and opens the chat there. PM can’t read the messages.",
+      "whatsapp signal telegram message chat",
+    ),
+    part(
       "Health",
       "Health",
       "the Health tab",

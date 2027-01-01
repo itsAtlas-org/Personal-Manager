@@ -141,6 +141,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs health
+      - name: WhatsApp, Signal and Telegram
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs chats
       - name: The ways to an account
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

@@ -1354,6 +1354,8 @@
   };
   /** What the phone's Health Connect lets PM read: nothing until it is asked. */
   let allows = [];
+  /** Whether PM may look into the phone's contacts. */
+  let peeks = false;
   const android = (window.android = {
     healthask: () => ({
       health: (allows = [
@@ -1370,8 +1372,21 @@
         "oxygen",
       ]),
     }),
+    chatsask: () => ({ chats: (peeks = start.chats !== "no") }),
+    // As Chats.kt answers: the number comes back as it was asked for.
+    chats: ({ numbers }) => ({
+      list: [
+        ["WhatsApp", "+447700900123", 11],
+        ["Signal", "+447700900123", 12],
+        ["WhatsApp", "02079460101", 13],
+      ]
+        .filter((x) => peeks && numbers.includes(x[1]))
+        .map(([app, number, row]) => ({ app, number, row })),
+    }),
+    chat: () => {},
     status: () => ({
       health: allows,
+      chats: peeks,
       watched: [],
       states: {},
       notify: true,
