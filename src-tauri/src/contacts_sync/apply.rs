@@ -869,13 +869,7 @@ pub(super) fn set_single(
             )?;
             Ok(())
         }
-        Single::Notes => {
-            tx.execute(
-                "UPDATE people SET notes = ?2 WHERE id = ?1",
-                params![person_id, v.unwrap_or("")],
-            )?;
-            Ok(())
-        }
+        Single::Notes => people::note_blocks::set_words(tx, person_id, v.unwrap_or("")),
         Single::Starred => {
             tx.execute(
                 "UPDATE people SET starred = ?2 WHERE id = ?1",

@@ -56,7 +56,7 @@ const NOT_A_CHANGE: [&str; 7] = [
 ];
 
 /// Columns of a person that are one thing: a change of one keeps them all.
-const TOGETHER: [&[&str]; 4] = [
+const TOGETHER: [&[&str]; 5] = [
     &[
         "display_name",
         "name_prefix",
@@ -67,11 +67,12 @@ const TOGETHER: [&[&str]; 4] = [
     ],
     &["birthday", "leap_day"],
     &["met_where", "met_on"],
+    &["notes", "note_blocks"],
     &["touch_every", "touch_since", "touch_snoozed"],
 ];
 
 /// Columns of a person that stand alone.
-const ALONE: [&str; 3] = ["notes", "starred", "created_at"];
+const ALONE: [&str; 2] = ["starred", "created_at"];
 
 // --- the copy --------------------------------------------------------------------------------------
 
@@ -424,6 +425,8 @@ fn survivor_row_back(tx: &Connection, s: &UndoStep, current: &RowImage) -> Resul
         cols.iter()
             .all(|c| match (current.get(c), s.survivor_after.get(c)) {
                 (Some(a), Some(b)) => a == b,
+                // A column PM has had only since the merge, and nothing in it.
+                (Some(SqlValue::Null), None) => true,
                 _ => false,
             })
     };

@@ -55,6 +55,7 @@ pub mod me;
 pub mod meet;
 pub mod merge;
 pub mod name_check;
+pub(crate) mod note_blocks;
 pub mod on_events;
 pub mod on_tasks;
 pub mod order;
@@ -118,6 +119,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use fold::{clean_multiline, clean_text, fold_key, value_key};
+use note_blocks::NoteBlock;
 use sources::SourceInfo;
 
 // --- the closed value sets (I-12: one owner per vocabulary; v63 has no CHECK on them) ----------
@@ -347,6 +349,8 @@ pub struct PersonDraft {
     /// `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
     pub met_on: Option<String>,
     pub notes: String,
+    /// The formatting of the notes ([`note_blocks`]); what doesn't fit them is left out.
+    pub note_blocks: Vec<NoteBlock>,
     pub starred: bool,
     pub details: Vec<DetailDraft>,
 }
@@ -476,6 +480,8 @@ pub struct Person {
     pub met_where: String,
     pub met_on: Option<String>,
     pub notes: String,
+    /// The notes in their blocks where any has formatting ([`note_blocks`]), else empty.
+    pub note_blocks: Vec<NoteBlock>,
     pub starred: bool,
     /// The uids folded into this person by merges. Internal: the wire never carries them.
     #[serde(skip)]
@@ -788,6 +794,8 @@ struct CleanDraft {
     met_where: String,
     met_on: Option<String>,
     notes: String,
+    /// As `people.note_blocks` holds them.
+    note_blocks: Option<String>,
     starred: bool,
     details: Vec<CleanDetail>,
 }
@@ -959,6 +967,7 @@ fn clean_draft(draft: &PersonDraft) -> Result<CleanDraft> {
         leap_day,
         met_where,
         met_on,
+        note_blocks: note_blocks::stored(&draft.note_blocks, &notes),
         notes,
         starred: draft.starred,
         details,
@@ -1280,8 +1289,8 @@ pub fn create_person_in(tx: &Connection, draft: &PersonDraft) -> Result<i64> {
     tx.execute(
         "INSERT INTO people(uid, display_name, given_name, middle_name, family_name, name_prefix, \
                             name_suffix, birthday, leap_day, met_where, met_on, notes, starred, \
-                            created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+                            created_at, updated_at, note_blocks) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)",
         params![
             new_ident()?,
             display,
@@ -1296,7 +1305,8 @@ pub fn create_person_in(tx: &Connection, draft: &PersonDraft) -> Result<i64> {
             clean.met_on,
             clean.notes,
             clean.starred,
-            stamp
+            stamp,
+            clean.note_blocks
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -1470,7 +1480,8 @@ pub fn update_person_in(
     tx.execute(
         "UPDATE people SET display_name = ?2, given_name = ?3, middle_name = ?4, family_name = ?5, \
                            name_prefix = ?6, name_suffix = ?7, birthday = ?8, leap_day = ?9, \
-                           met_where = ?10, met_on = ?11, notes = ?12, starred = ?13 \
+                           met_where = ?10, met_on = ?11, notes = ?12, starred = ?13, \
+                           note_blocks = ?14 \
           WHERE id = ?1",
         params![
             id,
@@ -1485,7 +1496,8 @@ pub fn update_person_in(
             clean.met_where,
             clean.met_on,
             clean.notes,
-            clean.starred
+            clean.starred,
+            clean.note_blocks
         ],
     )?;
 
@@ -1727,6 +1739,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         leap_day: leap.as_deref().and_then(LeapDay::from_word),
         met_where,
         met_on,
+        note_blocks: note_blocks::of(conn, id)?,
         notes,
         starred,
         folded_idents: sources::parse_ident_list(merged.as_deref()),

@@ -28,7 +28,6 @@ import { fitting } from "../../lib/docEditor/editing";
 import { canOpenLink } from "../../lib/docEditor/links";
 import { itemAt } from "../../lib/docEditor/lists";
 import { isCode } from "../../lib/docEditor/schema";
-import type { DocumentSession } from "../../lib/docEditor/session";
 import { leaveBlock, TABLE_ACTIONS, TABLE_COMMANDS } from "../../lib/docEditor/tables";
 import { openLink } from "../../lib/linkFailure";
 import { IS_MAC, MOD } from "../../lib/setupGuide";
@@ -198,8 +197,18 @@ export interface RichDocHandle {
   tableMenu: (button: HTMLElement) => void;
 }
 
+/** What is being written: a document's session, or a person's notes. */
+export interface PageSession {
+  /** Null while a document is shown as Markdown. */
+  rich: { state: EditorState } | null;
+  setState: (state: EditorState) => void;
+  subscribe: (tell: () => void) => () => void;
+  /** As `PasteInto.lines`. */
+  lines?: boolean;
+}
+
 interface Props {
-  session: DocumentSession;
+  session: PageSession;
   /** The accessible name: the document's title. */
   label: string;
   /** Take focus as it mounts. */
@@ -270,6 +279,7 @@ export function RichDocEditor(props: Props) {
         cell: isInTable(view.state),
         among: $from.parent.content.size > 0,
         to: session,
+        lines: session.lines,
         html,
       };
       // With text and nothing else, ProseMirror asks `clipboardTextParser` below and never its parser.

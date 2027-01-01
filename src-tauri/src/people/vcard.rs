@@ -920,6 +920,7 @@ fn is_mapped(name: &str) -> bool {
             | "X-PM-MET-ON"
             | "X-PM-LEAP-DAY"
             | "X-PM-KEEP-IN-TOUCH"
+            | "X-PM-NOTES"
             | "X-PM-LOCATION"
             | "X-PM-SCHOOL"
             | "X-PM-FORMER-NAME"
@@ -1082,10 +1083,11 @@ impl Parser {
     /// Split a value by its property's shape and decode each part.
     fn decode(&mut self, head: Head, raw: &[u8]) -> Prop {
         let ctx = ValueCtx::of(&head.params);
-        let limit = if head.name == "NOTE" {
-            self.caps.note
-        } else {
-            self.caps.value
+        let limit = match head.name.as_str() {
+            "NOTE" => self.caps.note,
+            // The same words twice, as JSON. One that is cut can't be read, and the words are enough.
+            "X-PM-NOTES" => self.caps.line,
+            _ => self.caps.value,
         };
         let mut parts: Vec<String> = Vec::new();
         match head.name.as_str() {
@@ -1901,6 +1903,7 @@ fn build_card(props: &[Prop], warnings: &mut BTreeMap<Warning, usize>) -> Built 
             "X-PM-KEEP-IN-TOUCH" => {
                 card.keep_in_touch = super::in_touch::Every::from_word(value);
             }
+            "X-PM-NOTES" => card.note_blocks = serde_json::from_str(value).unwrap_or_default(),
             "X-PM-LOCATION" if !value.is_empty() => {
                 found.push(Found {
                     detail: CardDetail {

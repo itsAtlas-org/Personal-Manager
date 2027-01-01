@@ -3030,6 +3030,13 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (person_id, provider, account, external_id)
     );
     "#,
+    // v109: the formatting of a person's notes (#1725, `people/note_blocks.rs`), beside the plain words in
+    // `notes`, which everything else goes on reading. NULL is a note without any, so no backfill.
+    //
+    // To renumber: as v106. Its own test finds it by the column's name.
+    r#"
+    ALTER TABLE people ADD COLUMN note_blocks TEXT;    -- JSON [people::note_blocks::NoteBlock]
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3140,6 +3147,7 @@ mod tests {
              DROP TABLE document_edits;
              DROP TABLE document_versions;
              DROP INDEX idx_mail_messages_with;
+             ALTER TABLE people DROP COLUMN note_blocks;
              DROP TABLE person_photos;
              DROP TABLE person_merges;
              DROP TABLE task_people;
@@ -3493,7 +3501,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 108,
+            version, 109,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3547,7 +3555,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, who a task is for v104, finding the mail with somebody v105, how often to be in touch with somebody v106, people who were merged v107, the photos of contacts v108)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, who a task is for v104, finding the mail with somebody v105, how often to be in touch with somebody v106, people who were merged v107, the photos of contacts v108, the formatting of somebody's notes v109)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6958,6 +6966,19 @@ mod tests {
             .to_uppercase();
         assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 3);
         assert_eq!(sql.matches(';').count(), 3);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
+    }
+
+    /// One new column, empty for everybody there is.
+    #[test]
+    fn the_note_blocks_step_only_adds_its_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN note_blocks"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 1);
+        assert_eq!(sql.matches(';').count(), 1);
         assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
     }
 

@@ -48,9 +48,9 @@ use super::photos::{self, FilePhoto};
 use super::sources::{merged_ident_owners, person_for_own_ident, person_for_source};
 use super::vcard::{network_of_url, parse_vcf, text_of, VcfParse, Warning, FILE_CAP};
 use super::{
-    create_person_in, ensure_label_in, get_person_core, in_touch, in_tx, labels, new_ident, now,
-    refuse, require_transaction, restore_people_in, update_person_in, DetailDraft, PersonDraft,
-    DETAILS_MAX, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_LINKED,
+    create_person_in, ensure_label_in, get_person_core, in_touch, in_tx, labels, new_ident,
+    note_blocks, now, refuse, require_transaction, restore_people_in, update_person_in,
+    DetailDraft, PersonDraft, DETAILS_MAX, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_LINKED,
 };
 use crate::contacts_sync::from_file;
 use crate::error::Result;
@@ -615,6 +615,7 @@ fn merge_card(tx: &Connection, id: i64, ident: &str, card: &Card) -> Result<Appl
         met_where: card.met_where.clone(),
         met_on: card.met_on.clone(),
         keep_in_touch: card.keep_in_touch,
+        note_blocks: card.note_blocks.clone(),
         // The answer for a 29 February goes by the day it is for.
         born_on: card.born_on.clone().filter(same_day),
         leap_day: card.leap_day,
@@ -688,6 +689,7 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
         met_where: person.met_where.clone(),
         met_on: person.met_on.clone(),
         notes: person.notes.clone(),
+        note_blocks: person.note_blocks.clone(),
         starred: person.starred,
         details: person
             .details
@@ -774,6 +776,10 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
     }
     if notes_differs {
         kept.push("notes");
+    }
+    if draft.note_blocks.is_empty() {
+        draft.note_blocks = note_blocks::fit(&card.note_blocks, draft.notes.trim());
+        changed |= !draft.note_blocks.is_empty();
     }
 
     // Details: the ones PM already has stay (taking only what fills a blank), the rest join.

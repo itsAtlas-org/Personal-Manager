@@ -353,6 +353,11 @@ pub fn write_card(out: &mut String, card: &Card, photo: Option<&[u8]>) {
     if !card.notes.is_empty() {
         w.line(None, "NOTE", "", &esc(&card.notes));
     }
+    if !card.note_blocks.is_empty() {
+        if let Ok(blocks) = serde_json::to_string(&card.note_blocks) {
+            w.line(None, "X-PM-NOTES", "", &esc(&blocks));
+        }
+    }
     if !card.labels.is_empty() {
         let items: Vec<String> = card.labels.iter().map(|l| esc(l)).collect();
         w.line(None, "CATEGORIES", "", &items.join(","));
@@ -517,7 +522,11 @@ pub fn build(
             Some(read) => read(conn, id)?,
             None => None,
         };
-        write_card(&mut vcf, &Card::from_person(&person), photo.as_deref());
+        let card = Card {
+            note_blocks: person.note_blocks.clone(),
+            ..Card::from_person(&person)
+        };
+        write_card(&mut vcf, &card, photo.as_deref());
     }
     let csv = if timeline {
         Some(timeline_csv(&timeline_rows(conn, &ids)?).into_bytes())
