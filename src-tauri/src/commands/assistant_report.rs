@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::assistant::bundle::{self, Part, Room};
+use crate::assistant::bundle::{Part, Room};
 use crate::assistant::changes::{self, Draft, From, Now, Origin, Proposed};
 use crate::assistant::daily::{self, At, Choices, Stored};
 use crate::assistant::gather::{self, Ask, Gathering, Mode};
@@ -396,7 +396,7 @@ impl Prepared {
     }
 
     fn day(&self, room: Room) -> Part {
-        bundle::what_changed(&self.gathering.opening, &self.gathering.sections, room)
+        self.gathering.whole(room)
     }
 
     /// The last request, with the lines to pick from where there are some and room for them.
