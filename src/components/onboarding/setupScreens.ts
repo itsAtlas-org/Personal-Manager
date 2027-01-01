@@ -140,11 +140,11 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "voice",
         from: "everything",
-        title: say("How should PM write down what you say?"),
+        title: say("How should PM listen and speak?"),
         parts: [
           {
             tab: "voice",
-            sections: ["sec-voice-by", "sec-voice-tidy", "sec-voice-model", "sec-voice-try"],
+            sections: ["sec-voice-by", "sec-voice-aloud", "sec-voice-tidy"],
           },
         ],
       },

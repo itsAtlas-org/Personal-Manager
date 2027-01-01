@@ -24,6 +24,32 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.452.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "OneDrive files have copies on this computer too, and edits go both ways, also after hours offline.",
+    ],
+  },
+  {
+    version: "3.451.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Talk with the assistant: press Talk on Focus, speak, and it answers aloud and listens again. With a voice on your computer, or one of OpenRouter or ElevenLabs.",
+    ],
+  },
+  {
+    version: "3.450.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings, Voice: the speech model stands under “This computer”, OpenRouter's models show their maker and price, and tidying up says which model does it.",
+    ],
+  },
+  {
+    version: "3.449.0-alpha",
+    date: "2027-01-01",
+    highlights: ["On Linux, the sidebar and Mail's columns no longer disappear for a moment."],
+  },
+  {
     version: "3.448.0-alpha",
     date: "2027-01-01",
     highlights: [

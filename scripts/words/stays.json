@@ -242,6 +242,9 @@
     "December"
   ],
   "src/lib/speakers.ts": ["Andere", "Others", "Person", "Speaker", "You"],
+  "src/lib/talk/sentences.ts": [
+    "mr mrs ms dr prof st vs etc approx dept jan feb mar apr jun jul aug sep sept oct nov dec z"
+  ],
   "src/lib/timeZoneMode.ts": ["Universal", "Zulu", "Greenwich"],
   "src/lib/vaultChange.ts": ["A change to your vault didn't finish."],
   "src/theme/paint.ts": ["un-parseable colour: {}"]

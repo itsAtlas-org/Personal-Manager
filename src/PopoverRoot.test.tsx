@@ -39,6 +39,9 @@ vi.mock("./lib/ipc", () => ({
   }),
   focusTalk: vi.fn(async () => ({ exchanges: [], running: null, lookups: [] })),
   onFocusTalk: vi.fn(async () => () => {}),
+  talkOn: vi.fn(async () => false),
+  onVoiceInputChanged: vi.fn(async () => () => {}),
+  onModsChanged: vi.fn(async () => () => {}),
 }));
 const asked = vi.hoisted(() => ({ panel: "briefing+assistant", again: () => {} }));
 const refresh = vi.hoisted(() => vi.fn(async () => {}));

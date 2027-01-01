@@ -5,6 +5,8 @@
 //! this computer". A command that begins something returns at once with how things stand, and the page
 //! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`],
 //! and [`start_mod_dictation`] for one in a mod's page, open the microphone, and only while the Voice mod runs.
+//! And talking with the assistant: [`start_talk_turn`] opens it for one turn of the user, and
+//! [`start_speaking`] reads the answer aloud.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -13,16 +15,23 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Webview, Window};
 
+use super::routes;
+
+use crate::assistant::Switches;
 use crate::daily_limit::{self, LimitView};
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider, KeyPresence, LlmOutcome, Role};
 use crate::mods;
 use crate::mods::voice::{self, Switch};
-use crate::openrouter::{self, SpeechModel};
+use crate::openrouter::{self, AloudModel, SpeechModel};
 use crate::secret::Secret;
+use crate::speech::aloud::{self, Aloud, Voice};
+use crate::speech::choice::{AloudChange, CloudVoice};
 use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
-use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Waiting};
+use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Waiting, TAKEN, UNSEEN};
+use crate::speech::loudspeaker::Loudspeaker;
 use crate::speech::microphone::Microphone;
+use crate::speech::online_voice::Online;
 use crate::speech::recorder::{self, Recorder};
 use crate::speech::{tidy, Speech, Status, Trouble};
 use crate::AppState;
@@ -117,6 +126,19 @@ pub async fn voice_input_on(app: AppHandle) -> Result<bool> {
     .await
 }
 
+/// Whether the user can talk with the assistant: the Voice mod runs, and the assistant is on here. Every
+/// window asks again on [`voice::VOICE_CHANGED`].
+#[tauri::command]
+pub async fn talk_on(app: AppHandle) -> Result<bool> {
+    crate::blocking::spawn_blocking_result("voice", move || {
+        let device = crate::location::commands::this_device(&app)?;
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        Ok(voice::is_on(&conn, Switch::TextBoxes)? && Switches::read(&conn, &device)?.on)
+    })
+    .await
+}
+
 /// Who turns speech into words from now on. A company needs its key first, so that nobody finds out in the
 /// middle of a sentence.
 #[tauri::command]
@@ -131,8 +153,8 @@ pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     .await?;
     if by == By::OpenRouter && app.state::<Speech>().cloud_model().is_none() {
         // So that it works from now on; the page lists the others.
-        let models = openrouter::list_speech_models().await?;
-        let first = first_choice(&models).ok_or_else(|| {
+        let models = voice_cloud_models().await?;
+        let first = models.first().ok_or_else(|| {
             Error::Other(
                 "OpenRouter offers no speech model with zero data retention right now.".into(),
             )
@@ -151,32 +173,92 @@ pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     .await
 }
 
-/// The model PM takes when the user hasn't chosen: the first of these that OpenRouter offers with zero
-/// retention, best known first, or whichever comes first in its list.
-fn first_choice(models: &[SpeechModel]) -> Option<&SpeechModel> {
-    const KNOWN: [&str; 6] = [
-        "/gpt-transcribe",
-        "/nova-3",
-        "/scribe",
-        "/voxtral",
-        "/whisper-large-v3",
-        "/chirp",
-    ];
-    KNOWN
-        .iter()
-        .find_map(|known| models.iter().find(|m| m.id.contains(known)))
-        .or(models.first())
+/// OpenRouter's speech models that PM knows to be good at more than English, best first. The first of them that
+/// OpenRouter offers with zero retention is the one PM takes when the user hasn't chosen. Read from public tests on
+/// 2026-12-31 (Artificial Analysis for English, Open ASR for German and Hindi) and OpenRouter's prices.
+const KNOWN: [&str; 9] = [
+    "/mai-transcribe-2.5",
+    "/scribe-v3",
+    "/voxtral-small-transcribe-3",
+    "/voxtral-mini-transcribe-3",
+    "/qwen3-asr-1.7b",
+    "/gpt-transcribe",
+    "/nova-3",
+    "/scribe",
+    "/whisper-large-v3",
+];
+
+/// The same for the models that read aloud: the quick ones that know all four of PM's languages.
+const KNOWN_VOICES: [&str; 4] = [
+    "/eleven-v4-turbo",
+    "/eleven-flash-v2.5",
+    "/mai-voice-2.1-flash",
+    "/mai-voice-2.1",
+];
+
+/// PM's own order: what it knows first, then the others by their names, and what OpenRouter takes away soon last.
+fn in_order(mut models: Vec<SpeechModel>) -> Vec<SpeechModel> {
+    let place = |m: &SpeechModel| {
+        KNOWN
+            .iter()
+            .position(|known| m.id.contains(known))
+            .unwrap_or(KNOWN.len())
+    };
+    models.sort_by_cached_key(|m| (m.ends.is_some(), place(m), m.name.to_lowercase()));
+    models
 }
 
-/// OpenRouter's speech models that keep nothing of what they are sent.
+/// OpenRouter's speech models that keep nothing of what they are sent. The first is PM's choice.
 #[tauri::command]
 pub async fn voice_cloud_models() -> Result<Vec<SpeechModel>> {
-    openrouter::list_speech_models().await
+    Ok(in_order(openrouter::list_speech_models().await?))
 }
 
 #[tauri::command]
 pub async fn set_voice_cloud_model(app: AppHandle, model: String) -> Result<Status> {
     then_status(app, move |speech| speech.choose_cloud_model(&model)).await
+}
+
+/// The voices of a company that the user can choose from. OpenRouter's models are those that keep nothing of
+/// what they are sent, PM's choice first; ElevenLabs has one list, the account's own.
+#[tauri::command]
+pub async fn voice_online_voices(app: AppHandle, by: By) -> Result<Vec<AloudModel>> {
+    let Some(company) = by.company().filter(|_| by != By::OpenAi) else {
+        return Ok(Vec::new());
+    };
+    if company != CloudProvider::ElevenLabs {
+        let mut models = openrouter::list_aloud_models().await?;
+        let place = |m: &AloudModel| {
+            let known = KNOWN_VOICES.iter().position(|known| m.id.ends_with(known));
+            known.unwrap_or(KNOWN_VOICES.len())
+        };
+        models.sort_by_cached_key(|m| (m.ends.is_some(), place(m), m.name.to_lowercase()));
+        return Ok(models);
+    }
+    let key = crate::blocking::spawn_blocking_result("voice", move || {
+        llm_gateway::speech_key(&app, company)
+    })
+    .await?;
+    let voices = elevenlabs_speech::voices(key.expose());
+    let voices = llm_gateway::attempt_on(company, Some(elevenlabs_speech::ALOUD_MODEL), voices);
+    let voices = voices
+        .await
+        .map_err(|e| Error::Other(said(company, &e).to_string()))?;
+    Ok(vec![voices])
+}
+
+/// How PM speaks to the user from now on. A company needs its key first, so that nobody finds out in the
+/// middle of a talk.
+#[tauri::command]
+pub async fn set_voice_aloud(app: AppHandle, change: AloudChange) -> Result<Status> {
+    if let Some(company) = change.by.and_then(By::company) {
+        let asked = app.clone();
+        crate::blocking::spawn_blocking_result("voice", move || {
+            llm_gateway::speech_key(&asked, company).map(drop)
+        })
+        .await?;
+    }
+    then_status(app, move |speech| speech.change_aloud(change)).await
 }
 
 /// What Settings shows of a key that only speech uses: whether there is one, never the key itself (AGENTS
@@ -244,9 +326,17 @@ pub async fn save_voice_key(key: String) -> Result<()> {
 #[tauri::command]
 pub async fn clear_voice_key(app: AppHandle) -> Result<Status> {
     crate::blocking::spawn_blocking_result("voice", secrets::clear_elevenlabs_key).await?;
-    then_status(app, |speech| match speech.by() {
-        By::ElevenLabs => speech.choose_by(By::Here),
-        _ => Ok(()),
+    then_status(app, |speech| {
+        if speech.aloud().by == By::ElevenLabs {
+            speech.change_aloud(AloudChange {
+                by: Some(By::Here),
+                ..AloudChange::default()
+            })?;
+        }
+        match speech.by() {
+            By::ElevenLabs => speech.choose_by(By::Here),
+            _ => Ok(()),
+        }
     })
     .await
 }
@@ -265,6 +355,10 @@ pub struct TidiedBy {
     model: Option<String>,
     /// Who reads the words for that, or `None` when they stay on this computer.
     sent_to: Option<&'static str>,
+    /// The first of the user's Background models, when another one does it in its place.
+    instead_of: Option<String>,
+    /// It does so because the computer runs on battery.
+    on_battery: bool,
 }
 
 /// Who tidies up, for the switch: PM's Background model, the first that can answer. `None` when none is
@@ -272,18 +366,42 @@ pub struct TidiedBy {
 #[tauri::command]
 pub async fn voice_tidied_by(app: AppHandle) -> Result<Option<TidiedBy>> {
     let asked = app.clone();
-    let plan = crate::blocking::spawn_blocking_result("voice", move || {
-        llm_gateway::resolve_plan(&asked, Role::Background)
+    let (plan, list) = crate::blocking::spawn_blocking_result("voice", move || {
+        let plan = llm_gateway::resolve_plan(&asked, Role::Background)?;
+        let list = routes::route_view(&asked, Role::Background)?.entries;
+        let named = |row: routes::RowView| (row.model, row.name);
+        Ok((plan, list.into_iter().map(named).collect::<Vec<_>>()))
     })
     .await?;
     let Some(plan) = plan else { return Ok(None) };
     let rt = &app.state::<AppState>().local_ai;
     let first = llm_gateway::first_asked(&plan, rt, &[]).await;
     let by = first.filter(|first| first.held_back().is_none());
-    Ok(Some(by.map_or_else(TidiedBy::default, |first| TidiedBy {
-        model: Some(first.model().to_owned()),
-        sent_to: first.sent_to(),
+    Ok(Some(by.map_or_else(TidiedBy::default, |by| {
+        let on_battery = plan.is_power_routed();
+        TidiedBy::new(by.model(), by.sent_to(), on_battery, &list)
     })))
+}
+
+impl TidiedBy {
+    /// `model` is the one that is asked, `list` the user's own order of Background models with their names.
+    fn new(
+        model: &str,
+        sent_to: Option<&'static str>,
+        on_battery: bool,
+        list: &[(String, String)],
+    ) -> Self {
+        let row = list.iter().find(|(id, _)| id == model);
+        let own = list
+            .first()
+            .filter(|(id, name)| id != model && !name.is_empty());
+        Self {
+            model: Some(row.map_or_else(|| model.to_owned(), |(_, name)| name.clone())),
+            sent_to,
+            instead_of: own.map(|(_, name)| name.clone()),
+            on_battery: on_battery && own.is_some(),
+        }
+    }
 }
 
 /// What makes a clean text of what was said, when the user wants one.
@@ -474,11 +592,19 @@ pub struct Begun {
     live: bool,
 }
 
+/// Refuses a talk in a window that nobody sees: it is put away, or hidden while PM runs on in the tray.
+fn in_sight(window: &Window) -> Result<()> {
+    if window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false) {
+        return Ok(());
+    }
+    Err(Error::Other(UNSEEN.into()))
+}
+
 fn for_a_text_box(app: &AppHandle) -> Result<()> {
     voice::require_on(&app.state::<AppState>(), Switch::TextBoxes)?;
     if app.state::<Recorder>().is_on() {
         return Err(Error::Other(
-            "PM is recording a meeting. Stop that first to speak into a text box.".into(),
+            "PM is recording a meeting. Stop that first to speak with PM.".into(),
         ));
     }
     Ok(())
@@ -494,12 +620,16 @@ fn listen(
     for_a_text_box(app)?;
     let by = app.state::<Speech>().by();
     let dictation = app.state::<Dictation>();
+    // The text box would hear PM too.
+    app.state::<Aloud>().hush_any();
     let id = match again {
         None => dictation.begin(Microphone::open, ears(app)?, tidier(app), tell),
         Some(id) => dictation
             .again(id, late_ears(app)?, tidier(app), tell)
             .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?,
     };
+    // Once more, for an answer that began to be read in between.
+    app.state::<Aloud>().hush_any();
     Ok(Begun {
         id,
         company: by.company().map(CloudProvider::display_name),
@@ -514,6 +644,158 @@ pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
     crate::blocking::spawn_blocking_result("voice", move || listen(&app, None, tell)).await
+}
+
+/// Listen for one turn of the user in a talk with the assistant: the same, but it ends by itself when they
+/// are done. `begins` with the first one, which ends a talk in another window. `language` is the page's, which
+/// the answer will most likely be in.
+#[tauri::command]
+pub async fn start_talk_turn(
+    window: Window,
+    language: String,
+    begins: bool,
+    on_event: Channel<Event>,
+) -> Result<Begun> {
+    let app = window.app_handle().clone();
+    let tell = teller(&window, on_event);
+    crate::blocking::spawn_blocking_result("voice", move || {
+        in_sight(&window)?;
+        for_a_text_box(&app)?;
+        let speech = app.state::<Speech>().inner().clone();
+        let (by, aloud) = (speech.by(), speech.aloud());
+        let listen = ears(&app)?;
+        if begins || !aloud.headphones {
+            // The microphone would hear PM, in this window or in the other one.
+            app.state::<Aloud>().hush_any();
+        }
+        let warm = move || {
+            let ears = listen()?;
+            // So that the first answer doesn't wait for it. Without it that one is only later.
+            if aloud.by == By::Here {
+                std::thread::spawn(move || speech.warm_up_voice(&language));
+            }
+            Ok(ears)
+        };
+        let dictation = app.state::<Dictation>();
+        Ok(Begun {
+            id: dictation
+                .begin_turn(
+                    window.label(),
+                    begins,
+                    Microphone::open,
+                    warm,
+                    aloud.patience.pause(),
+                    tell,
+                )
+                .map_err(|e| Error::Other(e.to_string()))?,
+            company: by.company().map(CloudProvider::display_name),
+            live: by == By::Here || by.live().is_some(),
+        })
+    })
+    .await
+}
+
+/// What will read an answer aloud, by the user's choice, to somebody whose language is `own`. What can be
+/// missing is asked for here.
+fn reads_aloud(app: &AppHandle, own: String) -> Result<Reads> {
+    let speech = app.state::<Speech>().inner().clone();
+    let choice = speech.aloud();
+    let Some(company) = choice.by.company() else {
+        speech
+            .require_a_voice()
+            .map_err(|trouble| Error::Other(trouble.to_string()))?;
+        return Ok(Box::new(move || {
+            Ok(Box::new(speech.read_aloud(&own)?) as Box<dyn Voice>)
+        }));
+    };
+    let voice: Option<CloudVoice> = match company {
+        CloudProvider::ElevenLabs => choice.elevenlabs,
+        // The daily limit can't count one without a price.
+        _ => choice.openrouter.filter(|v| v.usd_per_thousand.is_some()),
+    };
+    let voice =
+        voice.ok_or_else(|| Error::Other("Choose a voice in Settings, under Voice.".into()))?;
+    let asked = app.clone();
+    let online = Online {
+        by: company,
+        key: llm_gateway::speech_key(app, company)?,
+        voice,
+        speed: choice.speed,
+        own,
+        still: Arc::new(move || {
+            asked.state::<Speech>().aloud().by.company() == Some(company)
+                && llm_gateway::speech_key(&asked, company).is_ok()
+        }),
+        book: book(app),
+        so_far: String::new(),
+    };
+    Ok(Box::new(move || Ok(Box::new(online) as Box<dyn Voice>)))
+}
+
+type Reads = Box<dyn FnOnce() -> std::result::Result<Box<dyn Voice>, Trouble> + Send>;
+
+/// What the page needs to know of the speaking it began.
+#[derive(Serialize)]
+pub struct Speaks {
+    id: u64,
+    /// The company that is sent the words, or `None` when they stay on this computer.
+    company: Option<&'static str>,
+}
+
+/// Get ready to speak to the user, whose language is `language`. The sentences come with [`speak`], and it
+/// ends after the last one once [`end_speaking`] said that there are no more, or at once with [`hush`].
+#[tauri::command]
+pub async fn start_speaking(
+    window: Window,
+    language: String,
+    on_event: Channel<aloud::Event>,
+) -> Result<Speaks> {
+    let app = window.app_handle().clone();
+    let label = window.label().to_owned();
+    crate::blocking::spawn_blocking_result("voice", move || {
+        in_sight(&window)?;
+        for_a_text_box(&app)?;
+        let (dictation, aloud) = (app.state::<Dictation>(), app.state::<Aloud>());
+        // A microphone that is open for something else would hear PM.
+        let taken = || match dictation.hears_for_another(&label) {
+            true => Err(Error::Other(TAKEN.into())),
+            false => Ok(()),
+        };
+        taken()?;
+        let by = app.state::<Speech>().aloud().by;
+        let reads = reads_aloud(&app, language)?;
+        let (there, whose) = (app.clone(), label.clone());
+        let tell =
+            move |event| there.get_webview_window(&whose).is_some() && on_event.send(event).is_ok();
+        let id = aloud.begin(&label, Loudspeaker::open, reads, tell);
+        // One that was opened in between has hushed nobody.
+        taken().inspect_err(|_| aloud.hush(id))?;
+        Ok(Speaks {
+            id,
+            company: by.company().map(CloudProvider::display_name),
+        })
+    })
+    .await
+}
+
+/// The most of one sentence, in letters. The page cuts them long before.
+const LONGEST: usize = 2_000;
+
+/// Say one more sentence. False when that talk is over.
+#[tauri::command]
+pub fn speak(app: AppHandle, id: u64, text: String) -> bool {
+    let text = text.chars().take(LONGEST).collect();
+    app.state::<Aloud>().say(id, text)
+}
+
+#[tauri::command]
+pub fn end_speaking(app: AppHandle, id: u64) {
+    app.state::<Aloud>().end(id);
+}
+
+#[tauri::command]
+pub fn hush(app: AppHandle, id: u64) {
+    app.state::<Aloud>().hush(id);
 }
 
 /// Ask again for the words of what the one with number `id` couldn't send. The microphone stays closed.
@@ -611,22 +893,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_choice_is_one_that_is_offered() {
+    fn the_models_pm_knows_come_first_and_those_that_end_soon_last() {
         let of = |ids: &[&str]| {
-            let models: Vec<_> = ids
-                .iter()
-                .map(|id| SpeechModel {
-                    id: (*id).into(),
-                    name: String::new(),
-                })
-                .collect();
-            first_choice(&models).map(|m| m.id.clone())
+            let models = ids.iter().map(|id| SpeechModel {
+                id: (*id).into(),
+                name: id.to_uppercase(),
+                ends: id.starts_with("old/").then(|| "2030-02-26".into()),
+                ..SpeechModel::default()
+            });
+            let ordered = in_order(models.collect());
+            ordered.into_iter().map(|m| m.id).collect::<Vec<_>>()
         };
-        assert_eq!(of(&[]), None);
-        assert_eq!(of(&["a/unknown", "b/other"]).as_deref(), Some("a/unknown"));
+        assert!(of(&[]).is_empty());
+        assert_eq!(of(&["b/other", "a/unknown"]), ["a/unknown", "b/other"]);
         assert_eq!(
-            of(&["openai/whisper-large-v3-turbo", "deepgram/nova-3"]).as_deref(),
-            Some("deepgram/nova-3")
+            of(&[
+                "old/scribe-v3",
+                "openai/whisper-large-v3-turbo",
+                "a/unknown",
+                "microsoft/mai-transcribe-2.5",
+                "elevenlabs/scribe-v3",
+            ]),
+            [
+                "microsoft/mai-transcribe-2.5",
+                "elevenlabs/scribe-v3",
+                "openai/whisper-large-v3-turbo",
+                "a/unknown",
+                "old/scribe-v3",
+            ]
         );
+    }
+
+    #[test]
+    fn a_backup_that_tidies_up_says_whose_place_it_takes() {
+        let row = |model: &str, name: &str| {
+            serde_json::to_value(TidiedBy::new(
+                "m/backup",
+                Some("OpenRouter"),
+                true,
+                &[(model, name), ("m/backup", "Backup")].map(|(id, name)| (id.into(), name.into())),
+            ))
+            .unwrap()
+        };
+        let by = row("gemma", "Gemma");
+        assert_eq!(by["model"], "Backup");
+        assert_eq!(by["insteadOf"], "Gemma");
+        assert_eq!(by["onBattery"], true);
+        // The first of the list itself, and a first row with no model in it.
+        for (model, name) in [("m/backup", "Backup"), ("", "")] {
+            let by = row(model, name);
+            assert!(
+                by["insteadOf"].is_null() && by["onBattery"] == false,
+                "{by}"
+            );
+        }
+        // One that isn't in the list goes by its id.
+        let other = TidiedBy::new("x/y", None, false, &[]);
+        assert_eq!(other.model.as_deref(), Some("x/y"));
     }
 }

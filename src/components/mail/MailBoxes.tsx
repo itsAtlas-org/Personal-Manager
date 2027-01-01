@@ -28,6 +28,7 @@ import {
   type MailPrefs,
 } from "../../lib/mailPrefs";
 import type { MailAccount, MailLists, MailScope, MailTag } from "../../lib/types";
+import { PANE_LAYER } from "../../lib/streamWindow";
 import { cn, Input } from "../ui";
 import { say } from "../../kit/lib/words";
 
@@ -317,7 +318,7 @@ export function MailBoxes(props: Props) {
       ref={nav}
       aria-label={say("Inboxes and folders")}
       data-help="mail-boxes"
-      className="flex shrink-0 grow flex-col gap-0.5 p-2"
+      className={cn("flex shrink-0 grow flex-col gap-0.5 p-2", PANE_LAYER)}
       onContextMenu={onMenu}
     >
       <div className="flex items-center gap-0.5">

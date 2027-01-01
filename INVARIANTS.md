@@ -663,12 +663,13 @@ PM pins `zdr: true` and `data_collection: "deny"` on every OpenRouter request, a
 filtered to models with a ZDR endpoint. A model that cannot be served under ZDR is therefore not
 merely discouraged — it cannot be called at all through OpenRouter.
 
-Speech goes the same way (`openrouter::transcribe`): the same two pins on every request, and only the speech
-models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
+Speech goes the same way (`openrouter::transcribe`, `openrouter::speak`): the same two pins on every request, and only the
+speech models and voices that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`,
+`openrouter::list_aloud_models`). A list that
 can't be read, or names none, offers none.
 
 A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key, and an
-ElevenLabs key, which only turns speech into words: I-48) follows THAT provider's
+ElevenLabs key, which only turns speech into words and reads aloud: I-48) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
 provider and off by default; the warning is shown wherever the provider is chosen; a role's list of
 models (which can mix OpenRouter, a provider's own key and this computer, in the person's order) takes
@@ -2423,14 +2424,14 @@ model read mail for anything else (the daily plan) changes this entry on purpose
 
 ---
 
-### I-48 · PM listens, to a microphone or to what the computer plays, only while somebody asked it to, and shows it — **Enforced**
+### I-48 · PM listens, to a microphone or to what the computer plays, and speaks, only while somebody asked it to, and shows it — **Enforced**
 
-- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
-  Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Talk
+  beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
   no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
   test reads the tree for another.
-- **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and Meetings the one for the
-  recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
+- **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
+  which has to be on as well (`commands::talk_on`), and Meetings the one for the recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
   (`package::permission_fault`).
 - **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
@@ -2456,9 +2457,31 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   for as long as it hears them. Whether it is still their choice is asked again before each recording goes out
   (`cloud::Still`). A key that is missing or refused ends the listening and says so: nothing falls back from this
   computer to a company, or from one company to another.
-- **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
-  presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
+- **The words are the person's to send**, but for a talk (below). They go into the box the person was in, as typing
+  does. Nothing there presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **A talk with the assistant is begun by one press, and is there to be seen for as long as it lasts.** The person
+  presses Talk beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
+  assistant as if they had typed them and pressed Enter, and to nobody else. It answers aloud and the microphone
+  opens again, for one turn at a time, each asked for by the bar that shows the talk (`TalkBar.tsx`): without that
+  bar there is no next turn. It pauses after a minute in which nobody spoke, when the window is hidden or minimised
+  (Rust says so, `speech::out_of_sight`, and refuses a turn for a window that is out of sight),
+  and when a text box or a talk in another window gets the microphone (`Dictation::begin_turn`), and ends when the Focus box
+  leaves the page, the assistant is switched off or the mod goes. What was said until somebody else got the microphone is sent nowhere. While PM speaks the microphone is closed, so that it doesn't hear
+  itself, unless the person said that they wear headphones: then the bar shows that it is open. A yes that is said counts only for a question
+  that was read out to its end. Speaking takes no step that typing doesn't: a change is
+  read out, or what fits of a long one and how much more is on the screen, and waits for a yes, said or pressed.
+- **PM speaks only in a talk, and when the person presses Hear it in Settings.** No schedule, chat, mod or connected
+  app can make it: `start_speaking` is a command of PM's own page alone, and it is quiet at once when the Voice
+  mod goes, PM locks, a text box gets the microphone or a meeting is recorded. What is spoken is never kept as sound.
+- **Where the spoken answers go is a question of its own.** An answer can hold anything PM knows, so the company that
+  writes down what the person says isn't thereby the one that reads the answers, nor the other way round. "This
+  computer" reads them until the person chooses a company by name, after a question that says what they can hold
+  (`speech/choice.rs`, and a stored word PM doesn't know is "This computer"). Then each sentence goes out as it is
+  said, the bar names the company for as long as it speaks, and it is asked before each one whether it is still
+  their choice (`speech/online_voice.rs`). Nothing falls back from this computer to a company, or to another one:
+  without a voice PM stays silent, and the answer is on the page to read. Health figures are in such an answer
+  only with the person's yes to that company (I-51).
 - **A model rewrites what was said only when the person turned that on**, on each computer anew, and only what goes
   into a text box. The words are in the box first, as they were spoken; the sign names whoever reads them for it
   before they are sent, the tidy text takes their place, and one press brings them back (`speech/tidy.rs`, I-41).
@@ -2496,10 +2519,11 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   every mod's frame (`mods/engine.rs`).
 
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
-the program that has it.
+the program that has it. A voice in a room is heard by everybody in it too.
 
 **Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/tidy.rs`, `speech/cloud.rs`, `speech/line.rs`,
 `openai_speech.rs`, `elevenlabs_speech.rs`,
+`speech/aloud.rs`, `speech/choice.rs`, `speech/loudspeaker.rs`, `speech/reader.rs`, `speech/online_voice.rs`, `lib/talk/`, `components/talk/`,
 `speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
 `people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
@@ -2756,7 +2780,8 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   each computer (`location/opt_in.rs`): one for the assistant, which covers a model the person runs, and one for
   each company, Ollama's cloud included, by its tag or by what the server says of the model. `HealthYes::narrow`
   takes every other row out of the assistant's list **before** anything is read, and with none left the figures
-  aren't read at all and the answer says so. Only a question typed in Focus can ask for them: no chat, no connected
+  aren't read at all and the answer says so. The company that reads an answer aloud needs its yes too
+  (`commands/assistant_focus.rs`, `Use`). Only a question typed or said in Focus can ask for them: no chat, no connected
   app, no web search, no daily plan. Such an exchange can't go on in a chat, and the record keeps no answer.
   Letting another reader in is a decision of its own, for each.
 

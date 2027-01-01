@@ -8,17 +8,35 @@ import type { VoiceTidiedBy } from "../../lib/types";
 import { SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
 import { say } from "../../kit/lib/words";
 
+/** OpenRouter's own names for its two automatic choices say nothing to whoever didn't make the list. */
+const named = (model: string) =>
+  model === "openrouter/auto"
+    ? say("OpenRouter’s automatic choice")
+    : model === "openrouter/free"
+      ? say("OpenRouter’s free models")
+      : model;
+
 /** Who does it and who reads the words for that. `null` is no model, `undefined` not known yet. */
 function by(model: VoiceTidiedBy | null | undefined): string {
-  if (model === undefined) return say("Your Background model does it once you stop speaking.");
+  if (model === undefined) return say("Your Background model tidies up what you said.");
   if (model === null) return say("Needs a Background model, in Settings under AI & Models.");
   if (model.model === null) return say("Your Background model can’t be asked right now.");
-  return model.sentTo
-    ? say("{model} does it once you stop speaking. Your words go to {sentTo} for that.", {
-        model: model.model,
-        sentTo: model.sentTo,
-      })
-    : say("{model} does it on this computer once you stop speaking.", { model: model.model });
+  const names = { model: named(model.model), own: named(model.insteadOf ?? "") };
+  const who = !model.insteadOf
+    ? say("Your Background model “{model}” tidies up what you said.", names)
+    : model.onBattery
+      ? say(
+          "Your Background model “{own}” rests while this computer runs on battery, so your backup “{model}” tidies up what you said.",
+          names,
+        )
+      : say(
+          "Your Background model “{own}” can’t be asked right now, so your backup “{model}” tidies up what you said.",
+          names,
+        );
+  const where = model.sentTo
+    ? say("Your words go to {sentTo} for that.", { sentTo: model.sentTo })
+    : say("Your words stay on this computer.");
+  return `${who} ${where}`;
 }
 
 /** Whether PM's Background model makes a clean text of what was said into a text box. */
@@ -60,7 +78,7 @@ export function VoiceTidy({ on, onChange }: { on: boolean; onChange: (on: boolea
         </p>
         <p>
           {say(
-            "The speech model only turns sound into words, so this is a second step by the first model of your Background list that can answer. If that one is in the cloud, your words go there even when your voice stays on this computer, and what it charges is in Usage.",
+            "The speech model only turns sound into words, so this is a second step by the first model of your Background list that can answer. You choose that list in Settings under AI & Models. If the model is in the cloud, your words go there even when your voice stays on this computer, and what it charges is in Usage.",
           )}
         </p>
       </SectionInfo>

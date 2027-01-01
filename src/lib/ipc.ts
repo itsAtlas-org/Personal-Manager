@@ -349,6 +349,8 @@ import type {
   ProtonCliStatus,
   ProtonConnStatus,
   SignInPage,
+  SpeakingBegun,
+  SpeakingEvent,
   SizedVault,
   StoredWhere,
   FiledDocument,
@@ -381,9 +383,11 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceAloudChange,
   VoiceBy,
   VoiceCloudModel,
   VoiceKeyState,
+  VoiceOnlineModel,
   VoiceStatus,
   VoiceTidiedBy,
   FileChoices,
@@ -3440,7 +3444,9 @@ export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
 
 /** Whether text boxes have a microphone: the Voice mod runs. */
 export const voiceInputOn = () => invoke<boolean>("voice_input_on");
-/** Fires in every window when {@link voiceInputOn} may answer differently. */
+/** Whether the Focus box has a Talk button: the Voice mod runs, and the assistant is on. */
+export const talkOn = () => invoke<boolean>("talk_on");
+/** Fires in every window when {@link voiceInputOn} or {@link talkOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("voice://changed", () => handler());
 /** Opens the microphone. `onEvent` ends with `over`. */
@@ -3473,6 +3479,35 @@ export const tidyDictation = (id: number) => invoke<void>("tidy_dictation", { id
 /** The frame it was for is gone. The last words come to `startModDictation`'s `onLeft`; false when there is
  *  nothing more to come, and then what PM still had of it goes too. */
 export const leaveDictation = (id: number) => invoke<boolean>("leave_dictation", { id });
+
+// ---- Talking with the assistant (Rust `commands/voice.rs`, `speech/aloud.rs`). One turn of the user is a
+// dictation that ends by itself; `language` is the page's, in two letters. ----
+
+/** `begins`: the first one of a talk, which ends a talk in another window. */
+export const startTalkTurn = (
+  language: string,
+  begins: boolean,
+  onEvent: (event: DictationEvent) => void,
+) => {
+  const channel = channelTo<DictationEvent>("start_talk_turn", onEvent);
+  return invoke<DictationBegun>("start_talk_turn", { language, begins, onEvent: channel });
+};
+/** Gets ready to read aloud, in place of whatever PM was saying. `onEvent` ends with `over`. */
+export const startSpeaking = (language: string, onEvent: (event: SpeakingEvent) => void) => {
+  const channel = channelTo<SpeakingEvent>("start_speaking", onEvent);
+  return invoke<SpeakingBegun>("start_speaking", { language, onEvent: channel });
+};
+/** One more sentence. False when that is over. */
+export const speakSentence = (id: number, text: string) => invoke<boolean>("speak", { id, text });
+/** No more come. It is over once they were heard. */
+export const endSpeaking = (id: number) => invoke<void>("end_speaking", { id });
+export const hushSpeaking = (id: number) => invoke<void>("hush", { id });
+/** How PM talks with the user, in Settings → Voice. Refused for a company there is no key for. */
+export const setVoiceAloud = (change: VoiceAloudChange) =>
+  invoke<VoiceStatus>("set_voice_aloud", { change });
+/** The voices of a company: OpenRouter's models that keep nothing, or those of the ElevenLabs account. */
+export const voiceOnlineVoices = (by: VoiceBy) =>
+  invoke<VoiceOnlineModel[]>("voice_online_voices", { by });
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----
@@ -3834,13 +3869,14 @@ export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus
 export const focusTalk = () => invoke<FocusTalk>("focus_talk");
 
 /** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
- *  PM's links in it. Null when it was stopped. */
+ *  PM's links in it. Null when it was stopped. `aloud`: it is read to them, so it is asked for that way. */
 export function askInFocus(
   text: string,
   onWords: (words: string) => void,
+  aloud = false,
 ): Promise<FocusExchange | null> {
   const channel = channelTo<string>("ask_in_focus", onWords);
-  return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
+  return invoke<FocusExchange | null>("ask_in_focus", { text, aloud, onWords: channel });
 }
 
 /** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`

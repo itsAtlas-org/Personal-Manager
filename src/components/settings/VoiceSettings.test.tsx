@@ -25,6 +25,11 @@ const ipc = vi.hoisted(() => ({
   saveVoiceKey: vi.fn(),
   clearVoiceKey: vi.fn(),
   setDailyLimit: vi.fn(),
+  // PM's own voice: VoiceAloud.test.tsx.
+  talkOn: () => Promise.resolve(false),
+  voiceInputOn: () => Promise.resolve(true),
+  onModsChanged: () => Promise.resolve(() => {}),
+  onVoiceInputChanged: () => Promise.resolve(() => {}),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -32,9 +37,17 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
-import type { VoiceJob, VoiceKeyState, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
+import type {
+  VoiceCloudModel,
+  VoiceJob,
+  VoiceKeyState,
+  VoiceModel,
+  VoiceStatus,
+  VoiceTrial,
+} from "../../lib/types";
 import { KeptAnswers } from "../../lib/kept";
-import { figures, VoiceSettings } from "./VoiceSettings";
+import { figures } from "./VoiceHere";
+import { VoiceSettings } from "./VoiceSettings";
 
 const MB = 1024 * 1024;
 const model: VoiceModel = {
@@ -57,6 +70,16 @@ const model: VoiceModel = {
 const nothing: VoiceStatus = {
   models: [model],
   model: "m-1",
+  voices: [],
+  aloud: {
+    by: "here",
+    sounds: {},
+    openrouter: null,
+    elevenlabs: null,
+    speed: 1,
+    patience: "normal",
+    headphones: false,
+  },
   speakers: { ...model, id: "s-1", name: "Nemotron 3 Diarization" },
   language: "auto",
   by: "here",
@@ -115,6 +138,11 @@ const noKey: VoiceKeyState = {
 const aKey: VoiceKeyState = { ...noKey, key: "present" };
 
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+/** A choice of who writes down what is said, and not of who reads aloud. */
+const who = (name: RegExp) =>
+  within(
+    screen.getByRole("group", { name: "Who writes down what you say" }),
+  ).getByLabelText<HTMLInputElement>(name);
 const press = (name: string) => act(async () => void fireEvent.click(button(name)));
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const words = () => document.body.textContent!.replace(/\s+/g, " ");
@@ -135,12 +163,14 @@ describe("tidying up what was said", () => {
   const name = /Take out/;
   const toggle = () => screen.getByRole("switch", { name }) as HTMLButtonElement;
 
+  const by = { model: "gemma", sentTo: null, insteadOf: null, onBattery: false };
+
   it("is off, and says which model would do it and who reads the words", async () => {
-    ipc.voiceTidiedBy.mockResolvedValue({ model: "haiku", sentTo: "Anthropic" });
+    ipc.voiceTidiedBy.mockResolvedValue({ ...by, model: "Haiku", sentTo: "Anthropic" });
     ipc.setVoiceTidy.mockResolvedValue({ ...here, tidy: true });
     await open(here);
     expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(words()).toContain("haiku does it");
+    expect(words()).toContain("Your Background model “Haiku” tidies up what you said.");
     expect(words()).toContain("Your words go to Anthropic for that.");
     await act(async () => void fireEvent.click(toggle()));
     expect(ipc.setVoiceTidy).toHaveBeenCalledWith(true);
@@ -148,14 +178,27 @@ describe("tidying up what was said", () => {
   });
 
   it("says so when the words stay on this computer", async () => {
-    ipc.voiceTidiedBy.mockResolvedValue({ model: "gemma", sentTo: null });
+    ipc.voiceTidiedBy.mockResolvedValue(by);
     await open(here);
-    expect(words()).toContain("gemma does it on this computer");
+    expect(words()).toContain("“gemma” tidies up what you said. Your words stay on this computer.");
     expect(words()).not.toContain("Your words go to");
   });
 
+  it("names the backup and whose place it takes", async () => {
+    const auto = { model: "openrouter/auto", sentTo: "OpenRouter", insteadOf: "gemma" };
+    ipc.voiceTidiedBy.mockResolvedValue({ ...auto, onBattery: false });
+    await open(here);
+    expect(words()).toContain(
+      "Your Background model “gemma” can’t be asked right now, so your backup “OpenRouter’s automatic choice” tidies up what you said. Your words go to OpenRouter for that.",
+    );
+    cleanup();
+    ipc.voiceTidiedBy.mockResolvedValue({ ...auto, onBattery: true });
+    await open(here);
+    expect(words()).toContain("“gemma” rests while this computer runs on battery");
+  });
+
   it("can be turned on while the model for it rests", async () => {
-    ipc.voiceTidiedBy.mockResolvedValue({ model: null, sentTo: null });
+    ipc.voiceTidiedBy.mockResolvedValue({ ...by, model: null });
     await open(here);
     expect(words()).toContain("Your Background model can’t be asked right now.");
     expect(toggle().disabled).toBe(false);
@@ -187,7 +230,7 @@ describe("Settings → Voice", () => {
     expect(ipc.voiceStatus).toHaveBeenCalledTimes(1);
 
     ipc.installVoice.mockResolvedValue({ ...nothing, job: job({ phase: "engine" }) });
-    await press("Download");
+    await press("Download Nemotron 3.5");
     expect(ipc.installVoice).toHaveBeenCalledWith("m-1");
     expect(words()).toContain("Setting up the speech engine");
   });
@@ -219,19 +262,19 @@ describe("Settings → Voice", () => {
     await wait(500);
     expect(words()).toContain("130 MB of 650 MB has come");
     ipc.installVoice.mockResolvedValue(nothing);
-    await press("Go on");
+    await press("Go on downloading Nemotron 3.5");
     expect(ipc.installVoice).toHaveBeenCalledWith("m-1");
   });
 
   it("offers to finish when the model is here and the engine isn't", async () => {
     await open({ ...here, ready: false });
-    expect(button("Download").disabled).toBe(false);
+    expect(button("Download Nemotron 3.5").disabled).toBe(false);
     expect(button("Try it").disabled).toBe(true);
   });
 
   it("asks before it removes anything", async () => {
     await open(here);
-    await press("Remove");
+    await press("Remove Nemotron 3.5");
     expect(ipc.removeVoice).not.toHaveBeenCalled();
     const asks = within(screen.getByRole("dialog"));
     expect(asks.getByText(/It frees 650 MB/)).toBeTruthy();
@@ -251,7 +294,7 @@ describe("Settings → Voice", () => {
     expect(screen.getByTestId("voice-heard").textContent).toBe("The tribal");
     expect(words()).toContain("Listening to the recording · 25%");
     // The model's own row isn't what is busy.
-    expect(button("Remove").disabled).toBe(true);
+    expect(button("Remove Nemotron 3.5").disabled).toBe(true);
     ipc.voiceStatus.mockResolvedValue({ ...here, trial });
     await wait(200);
     expect(screen.queryByTestId("voice-heard")).toBeNull();
@@ -292,16 +335,32 @@ describe("Settings → Voice", () => {
     expect(language.value).toBe("pl-PL");
   });
 
-  it("has nothing to choose between with one model, and a choice with two", async () => {
-    await open(here);
-    expect(screen.queryByText("In use")).toBeNull();
-    cleanup();
+  it("offers the models that are here, right under this computer", async () => {
     const second = { ...model, id: "m-2", name: "Small", here: model.bytes, whole: true };
-    await open({ ...here, models: [...here.models, second] });
-    expect(screen.getByText("In use")).toBeTruthy();
+    const missing = { ...model, id: "m-3", name: "Missing" };
+    await open({ ...here, models: [...here.models, second, missing] });
+    const list = within(screen.getByRole("radiogroup", { name: "Speech model on this computer" }));
+    const of = (name: string) => list.getByRole<HTMLInputElement>("radio", { name });
+    expect([of("Nemotron 3.5").checked, of("Small").checked]).toEqual([true, false]);
+    // One that isn't here needs its download first.
+    expect([of("Small").disabled, of("Missing").disabled]).toEqual([false, true]);
     ipc.setVoiceModel.mockResolvedValue(here);
-    await press("Use this one");
+    await act(async () => void fireEvent.click(of("Small")));
     expect(ipc.setVoiceModel).toHaveBeenCalledWith("m-2");
+  });
+
+  it("puts the models away while a company does it, but for a download that runs", async () => {
+    const list = () => screen.queryByRole("radiogroup", { name: "Speech model on this computer" });
+    await open({ ...here, by: "openai" });
+    expect(list()).toBeNull();
+    expect(words()).toContain("Nemotron 3.5 is still here, 650 MB.");
+    cleanup();
+    await open({ ...nothing, by: "openai" });
+    expect(words()).not.toContain("still here");
+    cleanup();
+    await open({ ...nothing, by: "openai", job: job({ here: 1, of: 2 }) });
+    expect(list()).toBeTruthy();
+    expect(button("Stop")).toBeTruthy();
   });
 
   it("names a model that knows the chosen language better, and says what each is for", async () => {
@@ -327,7 +386,7 @@ describe("Settings → Voice", () => {
     await open({ ...nothing, trouble: "Hugging Face is busy.", troubleWith: "m-1" });
     expect(screen.getByRole("alert").textContent).toBe("Hugging Face is busy.");
     ipc.installVoice.mockRejectedValue("The speech engine is already busy.");
-    await press("Download");
+    await press("Download Nemotron 3.5");
     expect(screen.getByRole("alert").textContent).toBe("The speech engine is already busy.");
   });
 
@@ -347,7 +406,7 @@ describe("Settings → Voice", () => {
     await open({ ...nothing, by: "openai" });
     let done: (s: VoiceStatus) => void = () => {};
     ipc.setVoiceBy.mockReturnValue(new Promise((r) => (done = r)));
-    const here = () => screen.getByLabelText<HTMLInputElement>(/^This computer/);
+    const here = () => who(/^This computer/);
     await act(async () => void fireEvent.click(here()));
     expect(ipc.setVoiceBy).toHaveBeenCalledWith("here");
     expect(here().disabled).toBe(true);
@@ -357,47 +416,47 @@ describe("Settings → Voice", () => {
 
   it("sends speech to a company only after a yes that says so", async () => {
     await open(nothing);
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenAI/)));
+    expect(who(/^This computer/).checked).toBe(true);
+    await act(async () => void fireEvent.click(who(/^OpenAI/)));
     expect(ipc.setVoiceBy).not.toHaveBeenCalled();
     expect(words()).toContain("leave this computer: they go to OpenAI while you speak");
     ipc.setVoiceBy.mockResolvedValue({ ...nothing, by: "openai" });
     await press("Send it there");
     expect(ipc.setVoiceBy).toHaveBeenCalledWith("openai");
-    expect(screen.getByLabelText<HTMLInputElement>(/^OpenAI/).checked).toBe(true);
+    expect(who(/^OpenAI/).checked).toBe(true);
     // Back again needs no question.
     ipc.setVoiceBy.mockResolvedValue(nothing);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    await act(async () => void fireEvent.click(who(/^This computer/)));
     expect(ipc.setVoiceBy).toHaveBeenLastCalledWith("here");
   });
 
   it("stays on this computer when there is no key", async () => {
     await open(nothing);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenRouter/)));
+    await act(async () => void fireEvent.click(who(/^OpenRouter/)));
     ipc.setVoiceBy.mockRejectedValue("PM has no key for OpenRouter.");
     await press("Send it there");
     expect(screen.getByRole("alert").textContent).toBe("PM has no key for OpenRouter.");
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
   });
 
   it("asks for ElevenLabs' key first, and then the same question as for the others", async () => {
     await open(nothing);
     const field = () => screen.queryByLabelText<HTMLInputElement>("ElevenLabs API key");
     expect(field()).toBeNull();
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
+    await act(async () => void fireEvent.click(who(/^ElevenLabs/)));
     expect(document.activeElement).toBe(field());
     expect([screen.queryByRole("dialog"), ipc.setVoiceBy.mock.calls.length]).toEqual([null, 0]);
     // It shows as the one that was pressed, and says who it is until there is a key.
-    const isOn = (name: RegExp) => screen.getByLabelText<HTMLInputElement>(name).checked;
+    const isOn = (name: RegExp) => who(name).checked;
     expect([isOn(/^ElevenLabs\s*Your/), isOn(/^This computer/)]).toEqual([true, false]);
     expect(words()).toContain("Until then, this computer writes down what you say.");
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    await act(async () => void fireEvent.click(who(/^This computer/)));
     expect([field(), isOn(/^This computer/), ipc.setVoiceBy.mock.calls.length]).toEqual([
       null,
       true,
       0,
     ]);
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs/)));
+    await act(async () => void fireEvent.click(who(/^ElevenLabs/)));
 
     // A key that was refused stays in the field.
     ipc.saveVoiceKey.mockRejectedValueOnce("Not saved. ElevenLabs doesn't accept your key.");
@@ -430,7 +489,7 @@ describe("Settings → Voice", () => {
     expect(words()).not.toContain("Save a key below");
     await press("Cancel");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
   });
 
   it("doesn't ask about ElevenLabs once the user went back while its key was looked at", async () => {
@@ -440,11 +499,11 @@ describe("Settings → Voice", () => {
     await act(async () => void fireEvent.click(screen.getByLabelText(/^ElevenLabs\s*Your/)));
     fireEvent.change(screen.getByLabelText(/ElevenLabs API key/), { target: { value: "sk_1" } });
     await press("Save key");
-    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    await act(async () => void fireEvent.click(who(/^This computer/)));
     ipc.voiceKey.mockResolvedValue(aKey);
     await act(async () => saved());
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
   });
 
   it("is back on this computer when ElevenLabs' key goes", async () => {
@@ -454,7 +513,7 @@ describe("Settings → Voice", () => {
     ipc.clearVoiceKey.mockResolvedValue(nothing);
     ipc.voiceKey.mockResolvedValue(noKey);
     await press("Remove ElevenLabs key");
-    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(who(/^This computer/).checked).toBe(true);
     expect(screen.queryByTestId("daily-limit-elevenlabs")).toBeNull();
     // The field stays for this visit: the focus is in it, and beside it is that the key is gone.
     expect(document.activeElement).toBe(screen.getByLabelText("ElevenLabs API key"));
@@ -464,24 +523,57 @@ describe("Settings → Voice", () => {
     expect(screen.queryByLabelText("ElevenLabs API key")).toBeNull();
   });
 
-  it("lists OpenRouter's models once it is chosen, and tries again after a failure", async () => {
-    ipc.voiceCloudModels.mockRejectedValueOnce("The list didn't come.");
-    await open({ ...nothing, by: "openrouter", cloudModel: "a/one" });
-    expect(screen.getByRole("alert").textContent).toContain("The list didn't come.");
-    ipc.voiceCloudModels.mockResolvedValue([
-      { id: "a/one", name: "One" },
-      { id: "a/two", name: "Two" },
-    ]);
-    await press("Try again");
-    const select = screen.getByLabelText<HTMLSelectElement>("OpenRouter's model");
-    expect([select.value, ...[...select.options].map((o) => o.text)]).toEqual([
-      "a/one",
-      "One",
-      "Two",
-    ]);
-    ipc.setVoiceCloudModel.mockResolvedValue(nothing);
-    await act(async () => void fireEvent.change(select, { target: { value: "a/two" } }));
-    expect(ipc.setVoiceCloudModel).toHaveBeenCalledWith("a/two");
+  describe("with OpenRouter", () => {
+    const by = { ...nothing, by: "openrouter" as const, cloudModel: "a/one" };
+    const of = (id: string, over: Partial<VoiceCloudModel> = {}): VoiceCloudModel => ({
+      id,
+      name: id.toUpperCase(),
+      maker: null,
+      usdPerHour: null,
+      ends: null,
+      ...over,
+    });
+    const radios = () =>
+      within(screen.getByRole("radiogroup", { name: "OpenRouter’s speech models" }))
+        .getAllByRole<HTMLInputElement>("radio")
+        .map((r) => r.value);
+    const radio = (id: string) => document.getElementById(`voice-cloud-model-${id}`)!;
+
+    it("says who made each model, what an hour costs and what it is good at", async () => {
+      ipc.voiceCloudModels.mockResolvedValue([
+        of("m/mai-transcribe-2.5", { name: "MAI", maker: "Microsoft", usdPerHour: 0.1 }),
+        of("a/one", { ends: "2030-02-26" }),
+      ]);
+      await open(by);
+      expect(words()).toContain("MAIPM’s choice");
+      expect(words()).toContain("By Microsoft · $0.10 for an hour of speech");
+      expect(words()).toContain("Among the most accurate in English.");
+      expect(words()).toContain("until 26-02-2030");
+      ipc.setVoiceCloudModel.mockResolvedValue({ ...by, cloudModel: "m/mai-transcribe-2.5" });
+      await act(async () => void fireEvent.click(radio("m/mai-transcribe-2.5")));
+      expect(ipc.setVoiceCloudModel).toHaveBeenCalledWith("m/mai-transcribe-2.5");
+      expect((radio("m/mai-transcribe-2.5") as HTMLInputElement).checked).toBe(true);
+    });
+
+    it("shows a few, and always the one in use, until all are asked for", async () => {
+      const ids = ["b/1", "b/2", "b/3", "b/4", "b/5", "a/one", "b/6"];
+      ipc.voiceCloudModels.mockResolvedValue(ids.map((id) => of(id)));
+      await open(by);
+      expect(radios()).toEqual(["a/one", "b/1", "b/2", "b/3", "b/4"]);
+      await press("Show all 7 models");
+      expect(radios()).toEqual(ids);
+    });
+
+    it("keeps the chosen one when the list fails or no longer has it", async () => {
+      ipc.voiceCloudModels.mockRejectedValueOnce("The list didn't come.");
+      await open(by);
+      expect(screen.getByRole("alert").textContent).toContain("The list didn't come.");
+      expect(radios()).toEqual(["a/one"]);
+      ipc.voiceCloudModels.mockResolvedValue([of("a/two")]);
+      await press("Try again");
+      expect(radios()).toEqual(["a/one", "a/two"]);
+      expect(words()).toContain("OpenRouter no longer offers it.");
+    });
   });
 });
 

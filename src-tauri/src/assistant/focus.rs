@@ -694,6 +694,12 @@ const WEB_ANSWER: &str = "(an answer from the web, which you can't see)";
 const FROM_BOTH: &str =
     "Answer it from both: what the chat found on the web, and PM's lines above.";
 
+/// Behind [`HOW`], for a line that was said in a talk with PM: the answer is heard, not read.
+const ALOUD: &str = "\
+The user is talking with you: they said this line, and PM reads your answer to them aloud. So write it the way a \
+person says it, in one to three short sentences, also where this names several things. No list, no table, \
+nothing in bold. They can't see the line you read, so say what a thing is before you say when it is.";
+
 /// One line, with what goes to the model besides what PM looked up.
 pub struct Turn<'a> {
     pub typed: &'a str,
@@ -702,6 +708,8 @@ pub struct Turn<'a> {
     pub profile: Option<&'a str>,
     /// What a chat looked up on the web for this line (`lookup::beside`).
     pub web: Option<&'a str>,
+    /// The line was said, and the answer is read aloud.
+    pub aloud: bool,
 }
 
 impl Turn<'_> {
@@ -711,10 +719,13 @@ impl Turn<'_> {
             role: role.into(),
             content,
         };
-        let system = match self.profile {
-            Some(profile) => format!("{HOW}\n\n{profile}"),
-            None => HOW.to_owned(),
-        };
+        let mut system = HOW.to_owned();
+        for more in [self.aloud.then_some(ALOUD), self.profile]
+            .into_iter()
+            .flatten()
+        {
+            system.push_str(&format!("\n\n{more}"));
+        }
         // In the one message, as data, and not as turns of a conversation: a small model takes its own last
         // answer for a pattern, and says "nothing is planned" of the next day too.
         let mut before = String::new();

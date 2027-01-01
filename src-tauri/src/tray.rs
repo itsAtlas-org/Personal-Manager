@@ -194,6 +194,7 @@ pub fn set_briefing_window_visible(app: &AppHandle, visible: bool) -> Result<()>
         let _ = win.set_focus();
         open_anywhere::shown_on_top(win);
     } else {
+        crate::speech::out_of_sight(app, BRIEFING_LABEL);
         let _ = win.hide();
     }
     Ok(())
@@ -375,10 +376,18 @@ fn wire_tray(app: &AppHandle) -> Result<()> {
 /// The briefing window's own close goes through [`close_briefing_window`], which hides it and tells
 /// the main window so the setting follows.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else {
-        return;
-    };
     let app = window.app_handle();
+    let api = match event {
+        WindowEvent::CloseRequested { api, .. } => api,
+        // A window that is put away is one of these first.
+        WindowEvent::Resized(_) | WindowEvent::Focused(false) => {
+            if window.is_minimized().unwrap_or(false) {
+                crate::speech::out_of_sight(app, window.label());
+            }
+            return;
+        }
+        _ => return,
+    };
     if window.label() == BRIEFING_LABEL {
         api.prevent_close();
         let _ = close_briefing_window(app);
@@ -388,6 +397,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         let shown = ICON_SHOWN.load(Ordering::SeqCst);
         if close_hides(shown, app.tray_by_id(TRAY_ID).is_some()) {
             api.prevent_close();
+            crate::speech::out_of_sight(app, window.label());
             // While PM records, the sign for it stays in view: in the taskbar, with the window's name.
             if RECORDING.load(Ordering::SeqCst) {
                 let _ = window.minimize();

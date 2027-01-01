@@ -56,6 +56,7 @@ const D = {
   squares: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   link: "M10 13.5a4.5 4.5 0 0 0 6.8.5l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.7 1.7M14 10.5a4.5 4.5 0 0 0-6.8-.5l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.7-1.7",
   mic: "M12 3a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7",
+  speaker: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10",
   plug: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
 } as const;
 
@@ -100,10 +101,9 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-localai-lifecycle": "gauge",
   "sec-search-files": "file",
   "sec-search-web": "globe",
-  "sec-voice-by": "people",
+  "sec-voice-by": "mic",
+  "sec-voice-aloud": "speaker",
   "sec-voice-tidy": "spark",
-  "sec-voice-model": "mic",
-  "sec-voice-try": "gauge",
   "sec-connectors-device": "folder",
   "sec-connectors-google": "google",
   "sec-connectors-microsoft": "squares",

@@ -64,25 +64,140 @@ fn a_list_that_is_not_the_text_has_no_words() {
     assert!(words_of("Hi.", &Value::Null).is_empty());
 }
 
-/// The key is in a header of ElevenLabs' own, which would go along to another host. Neither a recording nor a
-/// line, which the key check opens too, goes where a redirect points.
+/// The key is in a header of ElevenLabs' own, which would go along to another host. Neither a recording, a
+/// line, which the key check opens too, a sentence nor the question for the voices goes where a redirect
+/// points.
 #[tokio::test]
 async fn a_redirect_is_not_followed() {
-    for live in [false, true] {
+    for what in ["recording", "line", "sentence", "voices"] {
         let (elsewhere, reached) = once(http("200 OK", r#"{"text":"Hi."}"#));
         let there = format!("307 Temporary Redirect\r\nlocation: {elsewhere}");
         let (url, asked) = once(http(&there, ""));
-        let e = if live {
-            listen_at(&url, None).await.err()
-        } else {
-            transcribe_at(&url, KEY, b"RIFF", 1.0, None).await.err()
+        let e = match what {
+            "line" => listen_at(&url, None).await.err(),
+            "sentence" => speak_at(&url, KEY, "Hi.", &ANN).await.err(),
+            "voices" => voices_at(&url, KEY).await.err(),
+            _ => transcribe_at(&url, KEY, b"RIFF", 1.0, None).await.err(),
         };
-        assert!(e.is_some());
+        assert!(e.is_some(), "{what}");
         let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
         assert!(asked.contains(KEY), "{asked}");
         let a_moment = std::time::Duration::from_millis(500);
-        assert!(reached.recv_timeout(a_moment).is_err(), "live: {live}");
+        assert!(reached.recv_timeout(a_moment).is_err(), "{what}");
     }
+}
+
+const ANN: How = How {
+    voice: "Ann1",
+    language: "de",
+    speed: 1.0,
+    before: "",
+};
+
+#[tokio::test]
+async fn a_sentence_goes_with_its_voice_and_comes_back_as_plain_sound() {
+    let (url, asked) = once(http("200 OK", "abcd"));
+    let how = How {
+        speed: 1.5,
+        before: "Guten Morgen. ",
+        ..ANN
+    };
+    let coming = speak_at(&url, KEY, "Zwei Termine.", &how).await.unwrap();
+    assert_eq!((coming.rate, coming.channels), (24_000, 1));
+    assert_eq!(&coming.response.bytes().await.unwrap()[..], b"abcd");
+    let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
+    let (head, body) = asked.split_once("\r\n\r\n").unwrap();
+    assert!(
+        head.contains("/Ann1/stream?output_format=pcm_24000 "),
+        "{head}"
+    );
+    assert!(head.contains(&format!("xi-api-key: {KEY}")), "{head}");
+    assert_eq!(
+        serde_json::from_str::<Value>(body).unwrap(),
+        json!({
+            "text": "Zwei Termine.",
+            "model_id": ALOUD_MODEL,
+            "language_code": "de",
+            "previous_text": "Guten Morgen.",
+            // The fastest it can.
+            "voice_settings": { "speed": 1.2 },
+        })
+    );
+}
+
+/// An id is part of the address.
+#[tokio::test]
+async fn a_voice_that_is_no_id_is_not_asked_for() {
+    for voice in ["", "../../user", "a/b", "a?b"] {
+        let (url, asked) = once(http("200 OK", ""));
+        let e = speak_at(&url, KEY, "Hi.", &How { voice, ..ANN })
+            .await
+            .err();
+        let class = e.unwrap().provider_failure().unwrap().class;
+        assert_eq!(class, FailureClass::ModelGone, "{voice}");
+        assert!(asked.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_voice_that_is_refused_says_what_to_do() {
+    for (status, word, class, says) in [
+        ("404 Not Found", "", FailureClass::ModelGone, "another one"),
+        (
+            "400 Bad Request",
+            "voice_not_found",
+            FailureClass::ModelGone,
+            "another one",
+        ),
+        (
+            "402 Payment Required",
+            "paid_plan_required",
+            FailureClass::NoCredit,
+            "accounts that pay",
+        ),
+        (
+            "401 Unauthorized",
+            "missing_permissions",
+            FailureClass::KeyBad,
+            "Text to Speech",
+        ),
+        (
+            "401 Unauthorized",
+            "invalid_api_key",
+            FailureClass::KeyBad,
+            "under Voice",
+        ),
+    ] {
+        let detail = format!(r#"{{"detail":{{"status":"{word}","message":"no"}}}}"#);
+        let (url, _asked) = once(http(status, &detail));
+        let e = speak_at(&url, KEY, "Hi.", &ANN).await.err().unwrap();
+        assert_eq!(e.provider_failure().unwrap().class, class, "{word}");
+        assert!(e.to_string().contains(says), "{word}: {e}");
+    }
+}
+
+#[tokio::test]
+async fn the_accounts_voices_are_listed_with_the_languages_they_are_at_home_in() {
+    let list = r#"{"voices":[
+        {"voice_id":"a1","name":" Ann ","verified_languages":[
+            {"language":"en","accent":"british"},{"language":"en","accent":"american"},{"language":"de"}]},
+        {"voice_id":"b2","name":"Old","is_legacy":true},
+        {"name":"Nobody"},
+        {"voice_id":"c3"}],"has_more":false}"#;
+    let (url, asked) = once(http("200 OK", list));
+    let found = voices_at(&url, KEY).await.unwrap();
+    let voices: Vec<_> = found
+        .voices
+        .iter()
+        .map(|v| (v.id.as_str(), v.name.as_str(), v.languages.join(" ")))
+        .collect();
+    assert_eq!(
+        voices,
+        [("a1", "Ann", "en de".into()), ("c3", "c3", String::new())]
+    );
+    assert_eq!(found.id, ALOUD_MODEL);
+    let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
+    assert!(asked.starts_with("GET "), "{asked}");
 }
 
 /// The word in the answer says more than its status, and neither it nor PM says the key.

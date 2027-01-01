@@ -15,7 +15,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::package::{MANIFEST_CAP, VOICE_INPUT, VOICE_MEETINGS};
 use super::store;
 use crate::error::{Error, Result};
+use crate::speech::aloud::Aloud;
 use crate::speech::dictation::Dictation;
+use crate::speech::hang_up;
 use crate::speech::recorder::Recorder;
 use crate::AppState;
 
@@ -74,26 +76,26 @@ pub fn require_either(state: &AppState) -> Result<()> {
     require_on(state, Switch::Meetings).or_else(|_| require_on(state, Switch::TextBoxes))
 }
 
-/// Tell every window and every mod that may have words, and close the microphone if its switch went off while it was open. What was recorded
-/// of a meeting until then is still written down.
+/// Tell every window and every mod that may have words, and close the microphone and be quiet if the switch
+/// went off meanwhile. What was recorded of a meeting until then is still written down.
 pub fn announce_changed(app: &AppHandle) {
     let _ = app.emit(VOICE_CHANGED, ());
     let frames = app.clone();
     drop(tauri::async_runtime::spawn_blocking(move || {
         super::api::voice_changed(&frames);
     }));
-    let (dictating, recording) = (
-        app.state::<Dictation>().is_on(),
+    let (talking, recording) = (
+        app.state::<Dictation>().is_on() || app.state::<Aloud>().is_on(),
         app.state::<Recorder>().is_on(),
     );
-    if !dictating && !recording {
+    if !talking && !recording {
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        if dictating && require_on(&state, Switch::TextBoxes).is_err() {
-            app.state::<Dictation>().drop_any();
+        if talking && require_on(&state, Switch::TextBoxes).is_err() {
+            hang_up(&app);
         }
         if recording && require_on(&state, Switch::Meetings).is_err() {
             app.state::<Recorder>().stop();

@@ -4938,11 +4938,11 @@ mod tests {
             .split("complete(")
             .next()
             .unwrap()
-            .contains("look(app, typed, true)"));
+            .contains("look(app, typed, Use::Web)"));
         // That is for the web, and then no mail is read and no health figure.
-        assert!(focus.contains("async fn look(app: &AppHandle, typed: &str, for_the_web: bool)"));
-        assert!(focus.contains("mail: !for_the_web,"));
-        assert!(focus.contains("about_health && yes.on && !for_the_web"));
+        assert!(focus.contains("mail: !matches!(what_for, Use::Web),"));
+        assert!(focus.contains("about_health && what_for.lets_health(&yes)"));
+        assert!(focus.contains("Use::Web => false,"));
     }
 
     /// Nothing leaves this computer before the person has answered, and `send_message` needs a running
