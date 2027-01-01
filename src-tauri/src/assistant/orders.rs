@@ -218,7 +218,7 @@ pub struct Asked {
     refs: Vec<Cited>,
     /// Every open task and every thing of a mod's that can be changed, with its line, for whether what they typed
     /// fits more than one.
-    open: Vec<(Target, String)>,
+    open: Vec<Line>,
 }
 
 /// Lines that can be nothing else than a new task, so no model has to sort them.
@@ -346,7 +346,7 @@ impl Asked {
                 all.into_iter().filter(|i| !met(i)).collect()
             }),
         ];
-        let mut open: Vec<(Target, String)> = could[0]
+        let mut open: Vec<Line> = could[0]
             .items
             .iter()
             .filter_map(|i| Some((i.about.as_ref()?.target.clone(), i.text.clone())))
@@ -463,6 +463,9 @@ impl Asked {
     }
 }
 
+/// What could be meant, with the line that says it.
+type Line = (Target, String);
+
 /// The things of the mods that the line has words of and that can be changed, and, for whether it fits several, each
 /// with its line. Where nothing in PM has its words but it names the mod, all of that mod's. "Move everything from
 /// today to tomorrow" is about tasks, so a day alone finds none.
@@ -471,7 +474,7 @@ fn named_things(
     question: &Question,
     theirs: impl Fn(&Item) -> bool,
     found: bool,
-) -> Result<(Vec<Item>, Vec<(Target, String)>)> {
+) -> Result<(Vec<Item>, Vec<Line>)> {
     let mut groups = things::groups(conn)?;
     for group in &mut groups {
         group
