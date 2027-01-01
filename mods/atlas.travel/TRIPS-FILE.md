@@ -97,7 +97,8 @@ you don't know it: don't write "unknown".
 | `number` | The flight or train number, at most 20 characters. |
 | `reference` | The booking reference, at most 40 characters. |
 
-Only a flight between two airports that Travel knows is on the map and counts in the distance.
+Each journey between two places that Travel knows is a line on the map. Only a flight between two airports that it knows
+counts in the distance flown.
 
 ## Costs
 
