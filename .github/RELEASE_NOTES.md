@@ -8,7 +8,7 @@ PM **v3.408.1-alpha** brings your files, mail, calendar and notes together in on
 | --- | --- |
 | 🪟 **Windows** | [**PM for Windows**](https://github.com/itsAtlas-org/Personal-Manager/releases/download/v3.408.1-alpha/PM_3.408.1-alpha_x64-setup.exe) |
 | 🍎 **Mac** with an Apple chip, macOS 14 or newer | [**PM for Mac**](https://github.com/itsAtlas-org/Personal-Manager/releases/download/v3.408.1-alpha/PM_3.408.1-alpha_aarch64.dmg) |
-| 🐧 **Linux**, any | [**AppImage**](https://github.com/itsAtlas-org/Personal-Manager/releases/download/v3.408.1-alpha/PM_3.408.1-alpha_amd64.AppImage), which updates itself |
+| 🐧 **Linux** | [**AppImage**](https://github.com/itsAtlas-org/Personal-Manager/releases/download/v3.408.1-alpha/PM_3.408.1-alpha_amd64.AppImage), which updates itself |
 | 🐧 **Linux**, as a package | [**rpm**](https://github.com/itsAtlas-org/Personal-Manager/releases/download/v3.408.1-alpha/PM-3.408.1-alpha-1.x86_64.rpm) for Fedora, [**deb**](https://github.com/itsAtlas-org/Personal-Manager/releases/download/v3.408.1-alpha/PM_3.408.1-alpha_amd64.deb) for Ubuntu, Debian and Mint |
 
 PM isn't signed for Windows or Mac yet, so those warn you the first time. Press your system to see what to do:
@@ -44,6 +44,8 @@ If macOS says **PM is damaged** and there is no **Open Anyway**, that is the mis
 | AppImage | `chmod +x PM_*.AppImage`, then `./PM_*.AppImage` |
 | rpm | `sudo dnf install ./PM-*.rpm` |
 | deb | `sudo apt install ./PM_*.deb` |
+
+PM runs on Ubuntu 22.04, Debian 12, Linux Mint 21 or newer, and on any current Fedora. [Which ones it was tried on](https://github.com/itsAtlas-org/Personal-Manager#installing-on-linux)
 
 Keep the AppImage in a folder of your own, such as `~/Applications`, and don't delete it: that file is the app. [More about Linux](https://github.com/itsAtlas-org/Personal-Manager#installing-on-linux), such as what to do when it mentions FUSE.
 

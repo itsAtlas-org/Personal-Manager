@@ -3,9 +3,10 @@
 
 //! PM's own public list on GitHub: what is written down to be built, what is being built and what was just
 //! finished (#1478). For the assistant, when somebody wants something PM doesn't have or asks what is coming
-//! (Atlas, 29-12-2026).
+//! (Atlas, 29-12-2026). And its list of releases, for somebody who wants to be told of alphas
+//! ([`crate::alpha_releases`]).
 //!
-//! **The request never changes.** The two addresses are constants with nothing put into them, no key and
+//! **The request never changes.** The three addresses are constants with nothing put into them, no key and
 //! nothing about the person, so what they typed doesn't leave the computer: PM fetches the whole list and
 //! looks in it here. That is why this isn't a web search and asks for no yes, as the mods list doesn't.
 //! `the_request_holds_nothing_of_anybodys` holds it to that.
@@ -23,6 +24,8 @@ use crate::openrouter::clip_prompt_line;
 
 const OPEN: &str = "https://api.github.com/repos/itsAtlas-org/Personal-Manager/issues?state=open&sort=created&direction=desc&per_page=100";
 const CLOSED: &str = "https://api.github.com/repos/itsAtlas-org/Personal-Manager/pulls?state=closed&sort=updated&direction=desc&per_page=40";
+const RELEASES: &str =
+    "https://api.github.com/repos/itsAtlas-org/Personal-Manager/releases?per_page=30";
 const USER_AGENT: &str = "PM/1 (+https://github.com/itsAtlas-org/Personal-Manager)";
 
 /// The person waits for it, and the answer does without when it is slow.
@@ -196,14 +199,23 @@ pub async fn list() -> Option<Vec<Entry>> {
     entries
 }
 
-async fn fetch() -> Option<Vec<Entry>> {
-    let client = reqwest::Client::builder()
+/// GitHub's list of PM's releases, as it came. Asked for once at a launch, so it isn't kept.
+pub async fn releases() -> Option<Vec<u8>> {
+    get(&client()?, RELEASES).await
+}
+
+fn client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true)
         .timeout(DEADLINE)
         .build()
-        .ok()?;
+        .ok()
+}
+
+async fn fetch() -> Option<Vec<Entry>> {
+    let client = client()?;
     let (open, closed) = tokio::join!(get(&client, OPEN), get(&client, CLOSED));
     read(&open?, &closed?)
 }
@@ -263,7 +275,7 @@ mod tests {
         assert!(read(b"{\"message\": \"rate limit\"}", DONE.as_bytes()).is_none());
     }
 
-    /// Both addresses are whole constants, and the one function that sends takes nothing else.
+    /// The addresses are whole constants, and the one function that sends takes nothing else.
     #[test]
     fn the_request_holds_nothing_of_anybodys() {
         let source = include_str!("pm_public.rs");
@@ -272,15 +284,17 @@ mod tests {
             (".get(address)", 1),
             ("get(&client, OPEN)", 1),
             ("get(&client, CLOSED)", 1),
+            ("get(&client()?, RELEASES)", 1),
             ("address: &'static str", 1),
             ("pub async fn list() ->", 1),
+            ("pub async fn releases() ->", 1),
             (".post(", 0),
             (".header(", 0),
             (".query(", 0),
         ] {
             assert_eq!(live.matches(what).count(), times, "{what}");
         }
-        for address in [OPEN, CLOSED] {
+        for address in [OPEN, CLOSED, RELEASES] {
             assert!(
                 address.starts_with("https://api.github.com/repos/itsAtlas-org/Personal-Manager/")
             );

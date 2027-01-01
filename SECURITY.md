@@ -44,8 +44,9 @@ What to expect:
 ## Supported versions
 
 PM auto-updates, and only the **most recent release** receives security fixes.
-Older alpha builds are unsupported — if you're on one, update to the latest
-release. There are no long-term support branches.
+Older versions are unsupported — if you're on one, update to the latest
+release. From 4.0.0 on that is the newest beta, or the newest alpha if you asked to be
+told of those. There are no long-term support branches.
 
 | Version              | Supported          |
 | -------------------- | ------------------ |
@@ -164,6 +165,8 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 - **This project's public list of issues and pull requests** (two fixed addresses on `api.github.com`,
   `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming
   to it, at most once an hour, with nothing you typed and nothing about you in the request.
+- **This project's public list of releases** (one more fixed address on `api.github.com`), once at each start,
+  if you switched on "Tell me about alpha releases".
 - **A search in Google Drive, Gmail and Google Calendar** for a question you ask, if you link an account for
   searching live and tick them, from Google's own servers for AI tools (`drivemcp.googleapis.com`,
   `gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`), only ever read ([more](#searching-google-live)).

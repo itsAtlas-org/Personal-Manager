@@ -82,6 +82,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-general-timezone": "clock",
   "sec-general-region": "type",
   "sec-general-help": "help",
+  "sec-general-updates": "bring",
   "sec-general-setup": "spark",
   "sec-ai-models": "spark",
   "sec-ai-keys": "key",

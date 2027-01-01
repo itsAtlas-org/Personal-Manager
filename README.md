@@ -163,9 +163,29 @@ Three formats ship per release, all x86_64 — pick one:
   (e.g. `~/Applications/`) so it can replace itself in place. If your distro lacks FUSE
   (recent Fedora minimal installs), either `sudo dnf install fuse` (Fedora) /
   `sudo apt install libfuse2` (Debian/Ubuntu) or run with `--appimage-extract-and-run`.
-- **rpm** (Fedora/RHEL): `sudo dnf install ./PM-*.rpm` — adds a menu entry and
+- **rpm** (Fedora): `sudo dnf install ./PM-*.rpm` — adds a menu entry and
   icon; the downloaded file is disposable afterwards.
 - **deb** (Debian/Ubuntu/Mint): `sudo apt install ./PM_*.deb` — same as the rpm.
+
+**Which Linux systems PM runs on:**
+
+| System | |
+| --- | --- |
+| **Fedora** with KDE Plasma | Where PM is used every day |
+| **Ubuntu 22.04 and 24.04** | PM 3.408.1 was installed and started there, without a desktop around it. Nobody has worked with it there yet |
+| **Debian 12, Linux Mint 21**, and newer ones, and **Fedora** with another desktop | Should work, not tried |
+| **Ubuntu 20.04, Debian 11, RHEL 9 and its relatives**, and older ones | Can't work: PM needs glibc 2.35 |
+
+- PM needs a 64-bit Intel or AMD processor, **glibc 2.35** or newer, and for the packages
+  **WebKitGTK 4.1**. The AppImage brings its own WebKitGTK. The rpm doesn't check for glibc: on a system that is
+  too old it installs, and then PM doesn't start.
+- On a kernel **older than 5.13**, or one without Landlock, the document engine has no way to the internet but
+  can read your files: PM shows `SBX-4105` for that ([ERROR_CODES.md](ERROR_CODES.md)).
+- PM draws its pages with the processor and not the graphics card, because WebKitGTK can crash on closing when
+  it uses the card. To try it with the card, start PM with `WEBKIT_SKIA_ENABLE_CPU_RENDERING=0`.
+
+It runs somewhere this table doesn't say, or doesn't where it should?
+[Tell us](https://github.com/itsAtlas-org/Personal-Manager/issues/new/choose).
 
 A **package** install (rpm/deb) can't self-update: the in-app updater only replaces an
 AppImage in place, so PM detects a package install and, rather than a doomed auto-update,

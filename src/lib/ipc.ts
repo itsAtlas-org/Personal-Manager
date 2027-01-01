@@ -3,6 +3,7 @@
 
 import { invoke as tauriInvoke, Channel as TauriChannel } from "@tauri-apps/api/core";
 import { emit, listen as tauriListen, type Event, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Update } from "@tauri-apps/plugin-updater";
 import { said, saidIn } from "./said";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import {
@@ -717,6 +718,12 @@ export const packageManagedLinux = () => invoke<boolean>("package_managed_linux"
 /** The running macOS version (e.g. "14.5"), so the updater holds back an update that needs a newer
  *  macOS than this Mac has (see `macosUpdateBlock`). Null off macOS, or when it can't be read. */
 export const macosVersion = () => invoke<string | null>("macos_version");
+
+/** The newest release above this version, alphas included, as the updater plugin's `Update` takes it.
+ *  Null when this is the newest. Only for somebody who wants to be told of alphas
+ *  (`lib/alphaReleases.ts`); the plugin's own `check()` never sees one. */
+export const checkAlphaReleases = () =>
+  invoke<ConstructorParameters<typeof Update>[0] | null>("check_alpha_releases");
 
 /** Turn query-time reranking on/off (a cross-encoder re-scores search hits). Stateless — never
  *  triggers a Rebuild; the effect lands on the next query. */

@@ -176,7 +176,10 @@ const CHAPTERS: readonly Chapter[] = [
         from: "everything",
         title: say("How should you get around PM?"),
         parts: [
-          { tab: "general", sections: ["sec-general-nav", "sec-general-help"] },
+          {
+            tab: "general",
+            sections: ["sec-general-nav", "sec-general-help", "sec-general-updates"],
+          },
           { tab: "accessibility", sections: ["sec-a11y-keys"] },
         ],
       },

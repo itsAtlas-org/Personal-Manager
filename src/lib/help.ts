@@ -1743,6 +1743,12 @@ export const HELP: Record<string, HelpEntry> = {
       "While this is on, the areas PM can explain are coloured: hover one to see an explanation like this one. The ? at the top right of the window turns it on and off too.",
     ),
   },
+  "settings-alpha-releases": {
+    title: say("Alpha and beta releases"),
+    body: say(
+      "From version 4.0.0 on, everybody is offered PM's beta releases. Alpha releases come out more often, with the newest things in them, and have been tried out less. Switch this on to be offered those too: PM then tells you about whichever is newest. If you switch it off while you have an alpha, you keep it until a newer beta is out, because PM never goes back to an older version. It counts for this computer only.",
+    ),
+  },
   "settings-app-lock": {
     title: say("App lock"),
     body: say(

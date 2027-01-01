@@ -229,6 +229,16 @@ pub fn macos_version() -> Option<String> {
     crate::update_delivery::macos_version()
 }
 
+/// The newest release above this version, alphas included: for somebody who switched on "Tell me about
+/// alpha releases". Everybody else's check is the updater plugin's own, which never sees an alpha
+/// (`crate::alpha_releases`).
+#[tauri::command]
+pub async fn check_alpha_releases(
+    webview: tauri::Webview,
+) -> Result<Option<crate::alpha_releases::Offered>> {
+    crate::alpha_releases::check(webview).await
+}
+
 /// The OpenRouter model catalogue (public endpoint, no key needed) so the user can
 /// browse, search, and pick a model with pricing in Settings (spec §6 — any model,
 /// swappable).

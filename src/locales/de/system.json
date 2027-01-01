@@ -1,7 +1,7 @@
 {
   " or ": " oder ",
   "All mail": "Alle E-Mails",
-  "Calendar — PM (Alpha)": "Kalender – PM (Alpha)",
+  "Calendar — {pm}": "Kalender – {pm}",
   "Choose a contacts file": "Wähle eine Kontaktdatei",
   "Choose a folder for map areas": "Wähle einen Ordner für Kartengebiete",
   "Choose a folder for the plaintext export": "Wähle einen Ordner für den unverschlüsselten Export",

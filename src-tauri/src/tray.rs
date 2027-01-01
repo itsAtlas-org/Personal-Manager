@@ -313,7 +313,7 @@ fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
 /// themselves (`app_language::CHANGED`).
 pub fn say_again(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(crate::popout::CALENDAR_LABEL) {
-        let _ = window.set_title(&say("Calendar — PM (Alpha)"));
+        let _ = window.set_title(&crate::popout::calendar_title());
     }
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;

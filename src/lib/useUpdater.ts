@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
 import { beforeLosingText, editorHoldsText, unsavedText } from "./docEditor/shown";
+import { useAlphaReleases } from "./alphaReleases";
 import {
+  checkAlphaReleases,
   smartAppControlState,
   packageManagedLinux,
   macosVersion,
@@ -26,6 +28,10 @@ import { evaluateAttemptMarker, macosUpdateBlock, type MacosBlock } from "./upda
  * Every step is best-effort: offline, dev builds (no signature), or a malformed
  * feed all just leave the app in the "idle" state with no visible error — the
  * check simply runs again next launch.
+ *
+ * Who switched on "Tell me about alpha releases" (`alphaReleases.ts`) is offered the newest release of
+ * all, and everybody else the newest beta. Changing the switch looks again at once, and lets go of what
+ * was downloaded before.
  *
  * Linux caveat this hook defends against: Tauri's updater applies an update by replacing the
  * running AppImage in place (found via the `APPIMAGE` env var). A package install (rpm/deb) sets
@@ -88,14 +94,18 @@ export interface AppUpdate {
   /** Set when the offered update needs a newer macOS than this Mac runs. Nothing is downloaded;
    *  the banner says which macOS it needs. Null everywhere else, macOS included when it fits. */
   macosBlock: MacosBlock | null;
-  /** The releases page for the manual-download fallback. */
+  /** The offered version's page, for the manual-download fallback. */
   releasesUrl: string;
   restart: () => void;
   dismiss: () => void;
 }
 
-/** The "latest release" page — the manual-download fallback when an auto-update can't apply. */
-const RELEASES_URL = "https://github.com/itsAtlas-org/Personal-Manager/releases/latest";
+const RELEASES_URL = "https://github.com/itsAtlas-org/Personal-Manager/releases";
+
+/** The page with the files of the version that is offered: the way to get it by hand, and on a Linux
+ *  package the only one. "latest" never leads to an alpha. */
+const releasePage = (version: string | null) =>
+  version ? `${RELEASES_URL}/tag/v${encodeURIComponent(version)}` : `${RELEASES_URL}/latest`;
 
 export function useUpdater(): AppUpdate {
   const [status, setStatus] = useState<UpdateStatus>("idle");
@@ -109,10 +119,30 @@ export function useUpdater(): AppUpdate {
   const [packageManaged, setPackageManaged] = useState(false);
   const [macosBlock, setMacosBlock] = useState<MacosBlock | null>(null);
 
+  const alphas = useAlphaReleases();
+  /** The update is on disk, and PM only has to start again. */
+  const installed = useRef(false);
+  /** It is being put on disk: nothing may take it away now. */
+  const applying = useRef(false);
+
   useEffect(() => {
+    if (applying.current || installed.current) return;
     let cancelled = false;
+    let found: Update | null = null;
+    /** Let go of an update that isn't offered any more, and of its file. */
+    const close = () => void found?.close().catch(() => {});
 
     void (async () => {
+      // What an earlier look left behind, when the switch for alphas was changed.
+      setStatus("idle");
+      setVersion(null);
+      setProgress(null);
+      setUpdate(null);
+      setDismissed(false);
+      setInstallFailed(false);
+      setBlockedByPriorAttempt(false);
+      setMacosBlock(null);
+
       // Smart App Control state is best-effort and independent of whether an update exists.
       try {
         const s = await smartAppControlState();
@@ -147,13 +177,19 @@ export function useUpdater(): AppUpdate {
         // Non-Tauri context or API error — the marker logic tolerates an empty running version.
       }
 
-      let found: Update | null;
       try {
-        found = await check();
+        if (alphas) {
+          const newest = await checkAlphaReleases();
+          found = newest && new Update(newest);
+        } else {
+          found = await check();
+        }
       } catch {
         // Dev build, offline, or unreachable feed — stay quiet, retry next launch.
         return;
       }
+
+      if (cancelled) return close();
 
       // Reconcile the "previous attempt" marker: did the last restart actually apply?
       try {
@@ -164,12 +200,12 @@ export function useUpdater(): AppUpdate {
           offered: found?.version ?? null,
         });
         if (decision.clearMarker) localStorage.removeItem(ATTEMPT_KEY);
-        if (decision.blocked && !cancelled) setBlockedByPriorAttempt(true);
+        if (decision.blocked) setBlockedByPriorAttempt(true);
       } catch {
         // localStorage unavailable — skip the loop guard, everything else still works.
       }
 
-      if (!found || cancelled) return;
+      if (!found) return;
 
       setVersion(found.version);
 
@@ -203,10 +239,10 @@ export function useUpdater(): AppUpdate {
             setProgress(total > 0 ? downloaded / total : null);
           }
         });
-        if (!cancelled) {
-          setProgress(1);
-          setStatus("ready");
-        }
+        // Closed while it was still coming in: its file has only got its number now.
+        if (cancelled) return close();
+        setProgress(1);
+        setStatus("ready");
       } catch {
         // Download failed mid-flight — drop back to idle, try again next launch.
         if (!cancelled) {
@@ -218,11 +254,9 @@ export function useUpdater(): AppUpdate {
 
     return () => {
       cancelled = true;
+      if (!applying.current) close();
     };
-  }, []);
-
-  /** The update is on disk, and PM only has to start again. */
-  const installed = useRef(false);
+  }, [alphas]);
 
   const restart = useCallback(() => {
     if (!update) return;
@@ -260,6 +294,7 @@ export function useUpdater(): AppUpdate {
       } catch {
         // ignore
       }
+      applying.current = false;
       setStatus("ready");
       setInstallFailed(true);
     };
@@ -304,12 +339,14 @@ export function useUpdater(): AppUpdate {
           // Non-fatal — the SAC pre-check is the primary guard.
         }
       }
+      applying.current = true;
       try {
         await update.install();
       } catch {
         await failed();
         return;
       }
+      applying.current = false;
       installed.current = true;
       unlessTyped(startAgain);
     };
@@ -343,7 +380,7 @@ export function useUpdater(): AppUpdate {
     blockedByPriorAttempt,
     packageManaged,
     macosBlock,
-    releasesUrl: RELEASES_URL,
+    releasesUrl: releasePage(version),
     restart,
     dismiss,
   };

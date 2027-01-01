@@ -18,6 +18,7 @@ macro_rules! eprintln {
 
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
+mod alpha_releases;
 mod anthropic_direct;
 mod app_language;
 mod applock;
@@ -245,6 +246,7 @@ mod region;
 mod region_format;
 mod registry;
 // The JSON a background reply must be, for a local server that can hold a model to it (#787).
+mod release_stage;
 mod reply_shape;
 mod residency;
 mod retag;
@@ -3475,6 +3477,7 @@ pub fn run() {
             commands::smart_app_control_state,
             commands::package_managed_linux,
             commands::macos_version,
+            commands::check_alpha_releases,
             // Mods (spec §1.4): a frame's one-time entry URL and session, and the bridge's relay.
             // Main window only.
             mods::mod_frame_open,
