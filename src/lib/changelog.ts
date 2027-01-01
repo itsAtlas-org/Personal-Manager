@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.434.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The Pinboard fills its whole tab. Cards sit on the dots in Skylight, Daybook and Plain. Needs Pinboard 1.7.0.",
+      "The Pinboard's standard colours are lighter in dark mode.",
+    ],
+  },
+  {
     version: "3.433.0-alpha",
     date: "2027-01-01",
     highlights: [

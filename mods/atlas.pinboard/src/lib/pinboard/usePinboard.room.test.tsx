@@ -4,7 +4,7 @@
 
 // The wiring of the load reflow to the window's room (#1225): the hook hands `deriveDisplay` the space
 // it was given, on the first load AND when it adopts PM's newer copy, so a card stored flush against
-// the right edge never sticks out past the narrower board a scrollbar leaves. `deriveDisplay`'s own
+// the right edge of a wider window never sticks out past the board. `deriveDisplay`'s own
 // rule (the reflow into that width) is held by grid.test.ts's reflowToWidth cases; this holds that both
 // call sites pass it the space.
 
@@ -16,8 +16,8 @@ import { boardExtent, spaceOf } from "./grid";
 import type { Rect } from "./types";
 import { refreshBoard, usePinboard } from "./usePinboard";
 
-// 40 columns, 23 rows, and 39 columns once the board scrolls down.
-const space = spaceOf(1008, 600, 48);
+// 39 columns and 23 rows, and a card that was flush right in a board of 40.
+const space = spaceOf(940, 560);
 const note = (id: string, rect: Rect) => ({ id, kind: "note", rect, title: id, text: "" });
 const flush = note("a", { x: 36, y: 0, w: 4, h: 3 });
 const low = note("b", { x: 0, y: 22, w: 4, h: 4 });
@@ -38,19 +38,18 @@ const drawnRights = (widgets: readonly { rect: Rect }[]) =>
   Math.max(...widgets.map((w) => w.rect.x + w.rect.w));
 
 describe("the load reflow is given the window's room", () => {
-  it("on the first load: a card flush right is drawn inside the width the board has with its scrollbar", async () => {
+  it("on the first load: a card flush right is drawn inside the width the board has", async () => {
     const { result } = await open(board(flush, low));
     expect(result.current.load).toBe("ready");
     const widgets = result.current.board.widgets;
-    expect(drawnRights(widgets)).toBeLessThanOrEqual(space.barCols!);
-    expect(boardExtent(space, widgets).cols).toBe(space.barCols);
+    expect(drawnRights(widgets)).toBeLessThanOrEqual(space.cols);
+    expect(boardExtent(space, widgets).cols).toBe(space.cols);
   });
 
   it("on adopting PM's newer copy: the same", async () => {
-    // Opens with nothing below the window; the board still leaves a scrollbar's width (a board that
-    // fills the box is held up by its own scrollbars), so the flush card is drawn inside that width.
+    // Opens with nothing below the window.
     const { result } = await open(board(flush, high));
-    expect(drawnRights(result.current.board.widgets)).toBeLessThanOrEqual(space.barCols!);
+    expect(drawnRights(result.current.board.widgets)).toBeLessThanOrEqual(space.cols);
     // PM's copy changes underneath (cards now run below the window); the hook adopts it.
     mem.storage.set("board", { value: board(flush, low), revision: 2 });
     await act(async () => {
@@ -61,7 +60,7 @@ describe("the load reflow is given the window's room", () => {
     const widgets = result.current.board.widgets;
     expect(widgets.map((w) => w.id).sort()).toEqual(["a", "b"]);
     expect(widgets.find((w) => w.id === "b")!.rect).toEqual(low.rect);
-    expect(drawnRights(widgets)).toBeLessThanOrEqual(space.barCols!);
-    expect(boardExtent(space, widgets).cols).toBe(space.barCols);
+    expect(drawnRights(widgets)).toBeLessThanOrEqual(space.cols);
+    expect(boardExtent(space, widgets).cols).toBe(space.cols);
   });
 });
