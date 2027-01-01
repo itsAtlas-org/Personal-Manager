@@ -208,7 +208,7 @@ What doesn't travel (by design — re-add on the new machine):
   already-indexed content **remains searchable and citable** (embeddings and
   summaries live in the database); only opening the full original file needs the
   files present.
-- **App lock** re-arms only where the OS can verify (not on macOS yet, and on Linux once
+- **App lock** re-arms only where the OS can verify (on Linux once
   the system knows PM's question — you're never locked out by a restored setting).
 - The Python runtime and on-device models re-download on first use.
 

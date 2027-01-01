@@ -262,6 +262,10 @@ windows = { version = "0.61", features = [
     # A log-out or shutdown with an unsaved document (src/unsaved.rs): answering the system's question
     # and saying why. Features of the crate already locked, so no new package or licence.
     "Win32_System_Shutdown",
+    # The app lock hears Windows lock the session and turn the screen off (src/autolock/windows.rs). Features
+    # of the crate already locked, so no new package or licence.
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemServices",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

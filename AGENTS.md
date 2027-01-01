@@ -347,7 +347,11 @@ release remain the open post-v1 work.
     stays in Rust), `reply_shape.rs` (the JSON a background reply must be, sent only to a recent
     Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
     person wrote), `cost.rs`, `applock.rs` (on Linux through polkit, `applock/linux.rs`, whose
-    questions are in `src-tauri/linux/org.itsatlas.pm.policy`) / `lock_session.rs`, `components.rs` (the Storage
+    questions are in `src-tauri/linux/org.itsatlas.pm.policy`, and on a Mac `applock/macos.rs`),
+    `autolock.rs` (PM locking itself while it runs: one `lock()` for the time without input, the
+    computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`), `identity.rs` ("is it you?" while PM is open: a command that takes data
+    out, lets another app or person in, or loosens the lock calls `identity::confirm` first, and its test
+    lists them) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
     `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window

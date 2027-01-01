@@ -849,7 +849,9 @@ pub async fn start_mod_dictation(
 /// Somebody who speaks is at work, as somebody who types is.
 fn at_work(app: &AppHandle, event: &Event) {
     if matches!(event, Event::Words { .. }) {
-        app.state::<AppState>().mark_user_activity();
+        let state = app.state::<AppState>();
+        state.mark_user_activity();
+        state.autolock.input();
     }
 }
 
