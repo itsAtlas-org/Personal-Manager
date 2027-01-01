@@ -31,7 +31,7 @@ const TAG_NAMES = { strong: "b", em: "i", a: "link" };
 
 /** Names stay as they are in every language, so a text that is only one isn't a text. */
 const NAMES =
-  /\b(Google Calendar|Google Contacts|Microsoft Teams|Microsoft 365|Google Drive|Proton Drive|llama-server|Google Meet|Google Health|Health Connect|Google Fit|Fitbit|Strava|Whoop|ElevenLabs|OpenRouter|SharePoint|llama\.cpp|Anthropic|LM Studio|Microsoft|DeepSeek|Fastmail|OneDrive|Parakeet|Android|Mistral|Outlook|Whisper|Windows|CalDAV|Claude|Gemini|GitHub|Google|Ollama|OpenAI|Proton|iCloud|iPhone|Apple|Gmail|Linux|Yahoo|macOS|Groq|IMAP|JSON|API|CSV|PDF|URL|xAI|PM)\b/g;
+  /\b(Google Calendar|Google Contacts|Microsoft Teams|Microsoft 365|Google Drive|Proton Drive|llama-server|Google Meet|Google Health|Health Connect|Google Fit|Fitbit|Strava|Whoop|ElevenLabs|OpenRouter|SharePoint|llama\.cpp|Anthropic|LM Studio|Microsoft|DeepSeek|Fastmail|OneDrive|Parakeet|Android|Mistral|Outlook|Whisper|Windows|CalDAV|Claude|Gemini|GitHub|Google|Ollama|OpenAI|Proton|iCloud|iPhone|Apple|Gmail|Linux|Notion|Yahoo|macOS|Groq|IMAP|JSON|API|CSV|PDF|URL|xAI|PM)\b/g;
 const letters = (s) => (s.match(/\p{L}/gu) ?? []).length;
 const UNITS = /\b(px|em|rem|ms|dppx|cqw|kbd|KB|MB|GB|TB)\b/g;
 const hasWords = (s) => /\p{L}{2}/u.test(s.replace(NAMES, " ").replace(UNITS, " "));

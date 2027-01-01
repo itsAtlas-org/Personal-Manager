@@ -406,6 +406,7 @@ describe("the sidebar and Documents help", () => {
     "panel-reopen",
     "documents-add",
     "documents-whatsapp",
+    "documents-notion",
     "documents-reset",
     "documents-columns",
     "documents-col-title",

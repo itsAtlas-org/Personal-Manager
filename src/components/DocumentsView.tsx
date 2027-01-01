@@ -112,6 +112,7 @@ import {
 import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
+import { NotionDialog } from "./imports/NotionDialog";
 import { WhatsappDialog } from "./imports/WhatsappDialog";
 import { TagEditor } from "./TagEditor";
 import { ReviewQueue } from "./ReviewQueue";
@@ -352,6 +353,7 @@ export function DocumentsView({
   const [duplicates, setDuplicates] = useState<DuplicateReport | null>(null);
   const [showDuplicates, setShowDuplicates] = useState(false);
   const [whatsapp, setWhatsapp] = useState(false);
+  const [notion, setNotion] = useState(false);
   const duplicatePairs = duplicates?.pairs.length ?? 0;
 
   // Read on mount and again whenever a background check finishes. Read on MOUNT specifically
@@ -1297,6 +1299,14 @@ export function DocumentsView({
             >
               {say("Bring in WhatsApp chats…")}
             </Button>
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => setNotion(true)}
+              data-help="documents-notion"
+            >
+              {say("Bring in Notion pages…")}
+            </Button>
           </div>
 
           {/* TEST HARNESS — writes synthetic state, so it is build-time gated (tree-shaken from
@@ -1481,6 +1491,7 @@ export function DocumentsView({
               waiting: the background check runs after any sync or import that actually landed
               something, so opening this is often reading a result rather than starting a wait. */}
           {whatsapp && <WhatsappDialog onClose={() => setWhatsapp(false)} />}
+          {notion && <NotionDialog onClose={() => setNotion(false)} />}
           {showDuplicates && (
             <DuplicatesPanel
               report={duplicates}

@@ -916,6 +916,12 @@ export const HELP: Record<string, HelpEntry> = {
       "WhatsApp can export a chat as a file, on your phone. PM shows what is in it, and a chat you tick becomes a document under To review, with a heading for each day. Export the same chat again later and only the new messages are added, at the end. Pictures stay out, and nobody is added to People.",
     ),
   },
+  "documents-notion": {
+    title: say("Notion pages"),
+    body: say(
+      "Notion can export your pages as a file. Choose the format HTML there. PM shows what is in it, and a page you tick becomes a document under To review, with everything in it. Formatting, tables, pictures and links between pages come along; other files go into a folder you choose. A database becomes a table, and its rows with a text of their own get a document each. Choose the same file again and only what isn't in PM comes, so a page you deleted comes back if you tick it. PM has no connection to Notion and changes nothing there.",
+    ),
+  },
   "documents-rebuild": {
     title: say("Rebuild"),
     body: say(

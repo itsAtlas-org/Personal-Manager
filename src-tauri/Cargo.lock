@@ -4350,6 +4350,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "cpal",
+ "dom_query",
  "file-id",
  "flate2",
  "futures-util",
@@ -6885,6 +6886,7 @@ dependencies = [
  "getrandom 0.4.4",
  "js-sys",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 
