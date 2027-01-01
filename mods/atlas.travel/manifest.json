@@ -2,7 +2,7 @@
   "id": "atlas.travel",
   "name": "Travel",
   "description": "Your trips with their flights, places, diary, costs and booking references, a map and a passport of where you have been, also from your calendar, mail, Google Photos, Timeline and Snapchat.",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "apiVersion": {
     "min": "1.19",
     "target": "1.19"

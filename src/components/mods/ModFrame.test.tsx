@@ -491,6 +491,49 @@ describe("ModFrame", () => {
     expect(openReaderById).toHaveBeenCalledWith(12);
   });
 
+  it("opens PM's list for one document's text, and the one of people for an event", async () => {
+    const pickDocumentText = vi.fn(() => true);
+    const pickPeople = vi.fn(() => true);
+    const wanted = { sure: [], words: ["Roadmap"] };
+    modCall.mockResolvedValue({ kind: "page", action: "ui.pickDocumentText", args: wanted });
+    render(
+      <ModPageHooksContext.Provider value={{ pickDocumentText, pickPeople }}>
+        <ModFrame modId="atlas.remember" name="Remember" tier="first" />
+      </ModPageHooksContext.Provider>,
+    );
+    const { port } = connect(await theFrame());
+    const text = { id: 1, method: "ui.pickDocumentText", args: wanted };
+    expect(await ask(port, text)).toEqual({ id: 1, ok: true, result: { opened: true } });
+    const remember = { modId: "atlas.remember", name: "Remember", tier: "first" };
+    expect(pickDocumentText).toHaveBeenCalledWith(remember, expect.any(String), wanted);
+    pickDocumentText.mockReturnValue(false);
+    expect(await ask(port, { ...text, id: 2 })).toMatchObject({ id: 2, ok: false });
+
+    const event = { uid: "review@example.com", start: "2026-12-03T10:00:00Z" };
+    modCall.mockResolvedValue({ kind: "page", action: "ui.pickPeople", args: { event } });
+    const people = { id: 3, method: "ui.pickPeople", args: { event } };
+    expect(await ask(port, people)).toEqual({ id: 3, ok: true, result: { opened: true } });
+    expect(pickPeople).toHaveBeenCalledWith(remember, expect.any(String), event);
+    pickPeople.mockReturnValue(false);
+    expect(await ask(port, { ...people, id: 4 })).toMatchObject({ id: 4, ok: false });
+  });
+
+  it("says where it stands: in the tab, or on Focus by the line that opened it", async () => {
+    modCall.mockResolvedValue({ kind: "page", action: "ui.where", args: null });
+    const where = async () =>
+      ask(connect(await theFrame()).port, { id: 1, method: "ui.where", args: null });
+    const tab = render(<ModFrame modId="atlas.remember" name="Remember" tier="first" />);
+    expect(await where()).toEqual({ id: 1, ok: true, result: { on: "tab", line: null } });
+    expect(screen.getByText("Remember")).toBeTruthy();
+    tab.unmount();
+    render(
+      <ModFrame modId="atlas.remember" name="Remember" tier="first" onFocus={{ line: "ada" }} />,
+    );
+    expect(await where()).toEqual({ id: 1, ok: true, result: { on: "focus", line: "ada" } });
+    // The panel around it says whose it is.
+    expect(screen.queryByText("Remember")).toBeNull();
+  });
+
   it("saves a mod's picture through the system's own window, one at a time, and says only whether it was", async () => {
     const picture = { name: "2026.png", png: "AAAA" };
     modCall.mockResolvedValue({ kind: "page", action: "ui.savePicture", args: picture });

@@ -15,6 +15,10 @@
 //! when the person presses the line. Whether `links` is on is asked only then: somebody who turned it off
 //! still gets the lines, and they open the mod's tab.
 //!
+//! **A line can be there for a while only** (API 1.20): `from` and `until` are instants, either or both, and PM draws the
+//! line between them without asking the mod. A line about a meeting is gone when the meeting is. A strip shows each of
+//! its lines on a day PM picks, so its lines have none.
+//!
 //! **PM says when a mod last sent its lines**, so sending the same ones again is news too: "still these, as
 //! of now". A mod that sends them in a loop is kept from filling the disk and the page with it: the same
 //! lines are written again only once the stored ones are [`STALE_SECS`] old.
@@ -50,6 +54,8 @@ struct ItemArgs {
     text: String,
     detail: Option<String>,
     url: Option<String>,
+    from: Option<String>,
+    until: Option<String>,
 }
 
 /// One line, checked. `url` is the parsed address, which is the only one PM ever opens.
@@ -58,6 +64,19 @@ struct Item {
     text: String,
     detail: Option<String>,
     url: Option<String>,
+    /// Instants, in UTC and as long as each other, so that what is stored is what is compared.
+    from: Option<String>,
+    until: Option<String>,
+}
+
+/// An instant as PM stores it.
+fn instant(raw: &str, what: &str) -> Result<String, ModError> {
+    DateTime::parse_from_rfc3339(raw)
+        .map(|at| at.to_utc().to_rfc3339_opts(SecondsFormat::Secs, true))
+        .ok()
+        // A year with more or fewer digits than four would sort in the wrong place.
+        .filter(|at| at.len() == "2026-12-01T09:00:00Z".len())
+        .ok_or_else(|| refused(what))
 }
 
 fn refused(what: &str) -> ModError {
@@ -94,7 +113,14 @@ fn check_items(raw: Vec<ItemArgs>) -> Result<Vec<Item>, ModError> {
                     "A Focus line's id may be used only once.",
                 ));
             }
+            let from = i.from.map(|at| instant(&at, "from")).transpose()?;
+            let until = i.until.map(|at| instant(&at, "until")).transpose()?;
+            if from.is_some() && until.is_some() && from >= until {
+                return Err(refused("until"));
+            }
             Ok(Item {
+                from,
+                until,
                 text: line(&i.text, limits::FOCUS_TEXT_MAX_CHARS, "text")?,
                 detail: i
                     .detail
@@ -120,7 +146,7 @@ fn stored_is(
     now: DateTime<Utc>,
 ) -> rusqlite::Result<bool> {
     let mut stmt = conn.prepare(
-        "SELECT id, text, detail, url, updated_at FROM mod_focus_lines \
+        "SELECT id, text, detail, url, updated_at, shows_from, shows_until FROM mod_focus_lines \
           WHERE mod_id = ?1 ORDER BY rowid",
     )?;
     let mut rows = stmt.query([mod_id])?;
@@ -144,7 +170,9 @@ fn stored_is(
             && text(&i.id, row.get_ref(0)?)
             && text(&i.text, row.get_ref(1)?)
             && may(&i.detail, row.get_ref(2)?)
-            && may(&i.url, row.get_ref(3)?))
+            && may(&i.url, row.get_ref(3)?)
+            && may(&i.from, row.get_ref(5)?)
+            && may(&i.until, row.get_ref(6)?))
         {
             return Ok(false);
         }
@@ -152,7 +180,7 @@ fn stored_is(
     Ok(rows.next()?.is_none())
 }
 
-/// `focus.panel.set({items: [{id, text, detail?, url?}]})` → `{count}`.
+/// `focus.panel.set({items: [{id, text, detail?, url?, from?, until?}]})` → `{count}`.
 pub(super) async fn set<H: Host>(
     host: &H,
     auth: &Authorised,
@@ -176,6 +204,10 @@ pub(super) async fn set<H: Host>(
         let mod_id = cx.auth.ticket.mod_id.as_str();
         if !is_strip(cx.conn, mod_id).map_err(ModError::internal)? {
             check_count(items.len(), limits::FOCUS_MAX_LINES)?;
+        } else if items.iter().any(|i| i.from.is_some() || i.until.is_some()) {
+            return Err(ModError::bad_args(
+                "A line of the strip can't say from when until when it is shown.",
+            ));
         }
         let count = json!({"count": items.len()});
         let now = Utc::now();
@@ -191,14 +223,16 @@ pub(super) async fn set<H: Host>(
         let mut insert = cx
             .conn
             .prepare(
-                "INSERT INTO mod_focus_lines(mod_id, id, text, detail, url, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO mod_focus_lines(mod_id, id, text, detail, url, updated_at, shows_from, shows_until) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )
             .map_err(ModError::internal)?;
         let at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
         for i in &items {
             insert
-                .execute(params![mod_id, i.id, i.text, i.detail, i.url, at])
+                .execute(params![
+                    mod_id, i.id, i.text, i.detail, i.url, at, i.from, i.until
+                ])
                 .map_err(ModError::internal)?;
         }
         Ok(focus_changed(count))
