@@ -1802,7 +1802,8 @@ export interface Preference {
   /** When it applies — the predicate text for a context preference (null for global/project). */
   condition: string | null;
   value: string;
-  /** "user" (explicitly stated) | "inferred" (distilled from the legacy blob / behaviour). */
+  /** "user" (written here or in Focus) | "chat" (said in a chat) | "imported" (from another AI) | "inferred" (PM
+   *  noticed it). */
   source: string;
   /** Revisable confidence in [0,1] (1.0 for user-stated; lower for inferred). */
   confidence: number;
@@ -1814,7 +1815,21 @@ export interface Preference {
   ends_on: string | null;
   /** That day has passed, in the person's zone: PM no longer uses it. */
   ended: boolean;
+  kind: MemoryKind;
+  /** Whom of the contacts it is about, and what they are called now. */
+  person_id: number | null;
+  person: string | null;
+  /** The first day it holds, or null since it was said. */
+  starts_on: string | null;
+  /** The one whose place it took. */
+  replaces: number | null;
+  /** The chat it was said in and the message, while that chat is there. */
+  conversation_id: number | null;
+  message_id: number | null;
 }
+
+/** What sort of thing PM remembers. */
+export type MemoryKind = "preference" | "fact" | "decision" | "plan";
 
 /** A preference without an id yet — what the natural-language parse returns (for the form to
  *  prefill) and the shape the structured add path builds. `project_name` is display-only; the
@@ -1827,6 +1842,7 @@ export interface DraftPreference {
   value: string;
   /** The last day it holds (`YYYY-MM-DD`), when an end was named. */
   ends_on: string | null;
+  kind?: MemoryKind | null;
 }
 
 // --- Personal Assistant: focus view & projects (Step 5, spec §4.1) ---
@@ -7226,16 +7242,27 @@ export type AssistantChange =
   | { kind: "quiet_milestone"; id: number }
   | { kind: "resolve_flag"; id: number }
   | { kind: "quiet_flag"; id: number }
-  /** Something to remember about the person, until `ends_on` where it has an end. */
-  | {
-      kind: "add_memory";
-      value: string;
-      project: string | null;
-      condition: string | null;
-      ends_on: string | null;
-    }
+  /** Something to remember about the person. */
+  | ({ kind: "add_memory" } & NewMemory)
+  /** It takes the place of `id`, which stays with the days it held. */
+  | ({ kind: "replace_memory"; id: number } & NewMemory)
   | { kind: "edit_memory"; id: number; value: string | null; ends_on: string | null }
   | EventChange;
+
+/** What a new memory says. */
+export interface NewMemory {
+  value: string;
+  project: string | null;
+  condition: string | null;
+  what?: MemoryKind | null;
+  /** Whom of the contacts it is about; `which`: those the name in it fits, to choose from before the yes. */
+  person?: number | null;
+  which?: number[];
+  starts_on?: string | null;
+  ends_on: string | null;
+  chat?: number | null;
+  message?: number | null;
+}
 
 /** What the Calendar tab did with an event because a line in the Focus box asked for it (#1447): only for the
  *  list of what was changed. */
@@ -7289,6 +7316,9 @@ export interface AssistantEntry {
   change: AssistantChange;
   /** The task, milestone, event or thing to remember it is about. */
   about: string;
+  /** The contacts a memory may be about, where its name fits several, each with what tells them apart. The person
+   *  says which before their yes. */
+  which?: { id: number; name: string; hint: string | null }[];
   project: string | null;
   fields: AssistantField[];
   /** The whole of the thing as it would be, or became; null once deleted. */

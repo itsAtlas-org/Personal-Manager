@@ -1055,6 +1055,33 @@ fn a_merge_undo_restores_the_folded_uid_and_rows() {
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM interaction_people"), 3);
 }
 
+/// What PM remembers about somebody points to the contact, so it goes where the contact goes.
+#[test]
+fn what_pm_remembers_about_somebody_follows_a_merge_and_its_undo() {
+    use crate::preferences::{add_preference, describe};
+    let (_d, conn) = store();
+    let (a, b) = (person(&conn, "Mia", "Moore"), person(&conn, "Mia", "Moore"));
+    let about = |id: i64| {
+        let m = add_preference(&conn, "global", None, None, "Likes tea", "user", 1.0, true);
+        let m = m.unwrap();
+        describe(&conn, m, "fact", Some(id), None).unwrap();
+        m
+    };
+    let (of_a, of_b) = (about(a), about(b));
+    let whom = |m: i64| -> Option<i64> {
+        conn.query_row(
+            "SELECT person_id FROM preferences WHERE id = ?1",
+            [m],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let step = merge_ab(&conn, a, b);
+    assert_eq!((whom(of_a), whom(of_b)), (Some(a), Some(a)));
+    merge::undo_steps(&conn, &[step]).unwrap();
+    assert_eq!((whom(of_a), whom(of_b)), (Some(a), Some(b)));
+}
+
 #[test]
 fn a_merge_undo_after_an_edit_is_refused() {
     let (_d, conn) = store();

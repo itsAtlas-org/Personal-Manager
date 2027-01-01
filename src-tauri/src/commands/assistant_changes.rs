@@ -218,6 +218,17 @@ pub async fn undo_assistant_changes(
     .await
 }
 
+/// "That isn't about me" on something PM saved about the person: it goes, and PM doesn't come with it again.
+#[tauri::command]
+pub async fn not_about_me(window: tauri::Window, id: i64) -> Result<Vec<Outcome>> {
+    write(window, move |conn, _, _| {
+        let gone = changes::not_about_me(conn, id)?;
+        log_outcomes(conn, &gone.0, Step::Undone);
+        Ok(gone)
+    })
+    .await
+}
+
 /// Undo the newest change that stands; pressed again, the one before it. None left is an empty answer.
 #[tauri::command]
 pub async fn undo_last_assistant_change(window: tauri::Window) -> Result<Vec<Outcome>> {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What another device of the person's has to be told of (INVARIANTS.md I-54): for every task, stack, project,
-//! milestone and Pinboard card, an id that is the same on all devices, and when each part of it last changed.
+//! milestone, Pinboard card and thing PM remembers, an id that is the same on all devices, and when each part of it last changed.
 //!
 //! Nothing is sent anywhere by this. It is what a link between two devices needs to have been kept all along:
 //! a time can't be worked out afterwards, and a thing that is gone leaves nothing to read.
@@ -51,7 +51,7 @@ const PROJECT: &str = "project";
 const BOARD: (&str, &str) = ("atlas.pinboard", "board");
 pub(crate) const CARD: &str = "card";
 
-const KINDS: [Kind; 4] = [
+const KINDS: [Kind; 5] = [
     Kind {
         name: PROJECT,
         table: "projects",
@@ -118,6 +118,33 @@ const KINDS: [Kind; 4] = [
         ],
         // `source` and `created_at` are said once, with the task.
         stays: &["id", "source", "created_at", "updated_at"],
+    },
+    Kind {
+        name: "memory",
+        table: "preferences",
+        key: "id",
+        carried: &[
+            "scope",
+            "entity_id",
+            "condition",
+            "value",
+            "user_confirmed",
+            "kind",
+            "person_id",
+            "starts_on",
+            "ends_on",
+            "replaces",
+        ],
+        // `source` and `created_at` are said once, with the memory. The chat it was said in is on this device.
+        stays: &[
+            "id",
+            "source",
+            "confidence",
+            "created_at",
+            "updated_at",
+            "conversation_id",
+            "message_id",
+        ],
     },
 ];
 

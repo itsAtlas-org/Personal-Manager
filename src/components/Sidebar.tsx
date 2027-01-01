@@ -10,7 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import type { CalendarOverview, Conversation, LocalLlmStatus } from "../lib/types";
-import { calendarOverview, listArchivedProjects, listProjects, onCalendarSynced } from "../lib/ipc";
+import {
+  calendarOverview,
+  listArchivedProjects,
+  listProjects,
+  memoriesFromChat,
+  onCalendarSynced,
+} from "../lib/ipc";
 import { archivedSet, isArchived } from "../lib/archivedProjects";
 import { shortModel } from "../lib/format";
 import { isThisComputerName } from "../lib/directProviders";
@@ -238,7 +244,8 @@ interface Props {
   peopleCount?: number;
   onSelect: (id: number) => void;
   /** Delete a conversation for good (card 7G) — the parent owns the mutation + list refresh. */
-  onDelete: (id: number) => void;
+  /** `memoriesToo`: what PM remembers from that chat goes with it. */
+  onDelete: (id: number, memoriesToo: boolean) => void;
   /** Move a conversation into a project, or back to global with `null` (card B). The parent owns the
    *  mutation + list refresh (and, in a project pane, resetting if the open chat leaves the project). */
   onMove: (id: number, project: string | null) => void;
@@ -340,6 +347,23 @@ export function Sidebar({
   // hover trash and the confirm modal stay a local concern; the actual purge is `onDelete` (App owns
   // the mutation + list refresh + reselecting after the active chat is deleted).
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
+  // What PM remembers from that chat, and whether it goes too.
+  const [remembered, setRemembered] = useState(0);
+  const [memoriesToo, setMemoriesToo] = useState(false);
+  const deletes = pendingDelete?.id ?? null;
+  useEffect(() => {
+    setRemembered(0);
+    setMemoriesToo(false);
+    if (deletes === null) return;
+    let here = true;
+    memoriesFromChat(deletes).then(
+      (n) => here && setRemembered(n),
+      () => {},
+    );
+    return () => {
+      here = false;
+    };
+  }, [deletes]);
   // The conversation whose "move to project" picker is open (null = none). Like the delete flow, the
   // row's hover control and the picker modal stay local; the actual reassignment is `onMove` (the parent
   // owns the mutation + list refresh).
@@ -869,7 +893,7 @@ export function Sidebar({
         onConfirm={() => {
           const id = pendingDelete?.id;
           setPendingDelete(null);
-          if (id != null) onDelete(id);
+          if (id != null) onDelete(id, memoriesToo);
         }}
         onClose={() => setPendingDelete(null)}
       >
@@ -880,6 +904,26 @@ export function Sidebar({
               { title: pendingDelete.title },
             )}
           </p>
+        )}
+        {remembered > 0 && (
+          <div className="mt-3" data-help="chat-delete-memories">
+            <p className="text-ink2">
+              {sayCount(
+                remembered,
+                "PM remembers one thing from this chat. It stays in Teach, without the link to the chat.",
+                "PM remembers {n} things from this chat. They stay in Teach, without the link to the chat.",
+              )}
+            </p>
+            <label className="mt-2 flex items-center gap-2 text-sm text-ink2">
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={memoriesToo}
+                onChange={(e) => setMemoriesToo(e.target.checked)}
+              />
+              {sayCount(remembered, "Delete it as well", "Delete them as well")}
+            </label>
+          </div>
         )}
       </ConfirmDialog>
 

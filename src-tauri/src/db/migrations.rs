@@ -3012,6 +3012,40 @@ const MIGRATIONS: &[&str] = &[
     UPDATE documents SET written_by = 'ai'
      WHERE source_id GLOB 'note:chat-[0-9]*' AND substr(source_id, 11) NOT GLOB '*[^0-9]*';
     "#,
+    // v106: a preference grows into a memory (`preferences.rs`, #1714, I-61): what sort of thing it is, whom of
+    // the contacts it is about, the first day it holds, the record whose place it took, and the line in a chat
+    // it was said in. Everything from before is a preference that says none of this, and stays word for word.
+    //   * The links go NULL with what they point to: a memory outlives its chat, and the contact.
+    //   * `source` loses its default. A writer that doesn't say where a memory comes from is refused, and no
+    //     longer taken for the person. A text-patch, as v28: nothing but the stored CREATE TABLE changes.
+    //   * It has an id for every device from here on, as v100's four (I-54).
+    //
+    // A later step that ALTERs `preferences` in the same run needs `writable_schema = RESET` first (v17's note).
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE preferences ADD COLUMN kind TEXT NOT NULL DEFAULT 'preference'
+        CHECK (kind IN ('preference','fact','decision','plan'));
+    ALTER TABLE preferences ADD COLUMN person_id INTEGER REFERENCES people(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN starts_on TEXT;     -- YYYY-MM-DD; NULL = since it was said
+    ALTER TABLE preferences ADD COLUMN replaces INTEGER REFERENCES preferences(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL;
+    CREATE INDEX idx_preferences_person       ON preferences(person_id);
+    CREATE INDEX idx_preferences_replaces     ON preferences(replaces);
+    CREATE INDEX idx_preferences_conversation ON preferences(conversation_id);
+    CREATE INDEX idx_preferences_message      ON preferences(message_id);
+    INSERT INTO sync_ids(kind, key, uid)
+        SELECT 'memory', CAST(id AS TEXT), lower(hex(randomblob(16))) FROM preferences;
+    INSERT INTO sync_marks(kind, uid, field, at, turn)
+        SELECT i.kind, i.uid, '', x.updated_at, (SELECT COALESCE(MAX(turn), 0) + 1 FROM sync_marks)
+          FROM sync_ids i JOIN preferences x ON i.kind = 'memory' AND x.id = CAST(i.key AS INTEGER);
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_master
+       SET sql = replace(sql, 'NOT NULL DEFAULT ''user''  CHECK (source', 'NOT NULL CHECK (source')
+     WHERE type = 'table' AND name = 'preferences';
+    PRAGMA writable_schema = OFF;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3116,6 +3150,16 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE documents DROP COLUMN written_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
+             DROP INDEX idx_preferences_person;
+             DROP INDEX idx_preferences_replaces;
+             DROP INDEX idx_preferences_conversation;
+             DROP INDEX idx_preferences_message;
+             ALTER TABLE preferences DROP COLUMN kind;
+             ALTER TABLE preferences DROP COLUMN person_id;
+             ALTER TABLE preferences DROP COLUMN starts_on;
+             ALTER TABLE preferences DROP COLUMN replaces;
+             ALTER TABLE preferences DROP COLUMN conversation_id;
+             ALTER TABLE preferences DROP COLUMN message_id;
              DROP TABLE event_projects;
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
@@ -3478,7 +3522,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 105,
+            version, 106,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3532,7 +3576,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, what became of filing suggestions v104, who wrote a document v105)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, what became of filing suggestions v104, who wrote a document v105, and what a memory says beside its words v106)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7186,6 +7230,59 @@ mod tests {
             sql.matches("ALTER TABLE").count(),
             sql.matches("ADD COLUMN").count()
         );
+    }
+
+    /// Preferences from before come out word for word, the kept and the waiting ones, as preferences that are
+    /// about nobody and hold since they were said, each with an id for every device. A source is now always said.
+    #[test]
+    fn preferences_become_memories_and_stay_as_they_were() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("ADD COLUMN starts_on"))
+            .expect("the step is there");
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open_keyed(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        apply_through(&conn, step);
+        conn.execute_batch(
+            "INSERT INTO preferences(scope, condition, value, source, confidence, user_confirmed, ends_on) VALUES \
+               ('global', NULL, 'strong tea', 'user', 1.0, 1, NULL), \
+               ('context', 'at work', 'short', 'chat', 1.0, 1, '9999-01-01'), \
+               ('global', NULL, 'a guess', 'inferred', 0.6, 0, NULL);",
+        )
+        .unwrap();
+        let all = || -> Vec<String> {
+            let sql = "SELECT json_array(id, scope, entity_id, condition, value, source, confidence, user_confirmed, \
+                                         created_at, updated_at, ends_on) FROM preferences ORDER BY id";
+            let mut stmt = conn.prepare(sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<std::result::Result<_, _>>().unwrap()
+        };
+        let before = all();
+        super::run(&conn).unwrap();
+        assert_eq!(all(), before);
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            count(
+                "SELECT COUNT(*) FROM preferences WHERE kind = 'preference' AND person_id IS NULL \
+                    AND starts_on IS NULL AND replaces IS NULL AND conversation_id IS NULL AND message_id IS NULL"
+            ),
+            3
+        );
+        assert_eq!(
+            count(
+                "SELECT COUNT(DISTINCT i.uid) FROM sync_ids i JOIN sync_marks m ON m.uid = i.uid \
+                  WHERE i.kind = 'memory' AND i.there AND m.field = ''"
+            ),
+            3
+        );
+        for refused in [
+            "INSERT INTO preferences(scope, value) VALUES ('global', 'x')",
+            "INSERT INTO preferences(scope, value, source) VALUES ('global', 'x', 'mail')",
+            "INSERT INTO preferences(scope, value, source, kind) VALUES ('global', 'x', 'user', 'rumour')",
+        ] {
+            assert!(conn.execute_batch(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@ import type { Conversation } from "../lib/types";
 
 const ipc = vi.hoisted(() => ({
   listProjects: vi.fn(async () => ["Atlas"]),
+  memoriesFromChat: vi.fn<(id: number) => Promise<number>>(async () => 0),
   listArchivedProjects: vi.fn(async () => [] as string[]),
   setProjectArchived: vi.fn(async () => {}),
   calendarOverview: vi.fn(async () => null),
@@ -147,7 +148,22 @@ describe("a conversation row's menu", () => {
     expect(within(dialog).getByText("Delete this conversation?")).toBeTruthy();
     expect(handlers.onDelete).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(handlers.onDelete).toHaveBeenCalledWith(1);
+    expect(handlers.onDelete).toHaveBeenCalledWith(1, false);
+  });
+
+  it("says what PM remembers from a chat before it is deleted, and deletes that only when told to", async () => {
+    ipc.memoriesFromChat.mockResolvedValueOnce(2);
+    mount("chat", [conv(1, "Trip plan")]);
+    await act(async () => {});
+    rightClick(screen.getByRole("button", { name: "Trip plan" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/^PM remembers 2 things from this chat/)).toBeTruthy();
+    const too = within(dialog).getByRole("checkbox", { name: "Delete them as well" });
+    expect(too).toHaveProperty("checked", false);
+    fireEvent.click(too);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(handlers.onDelete).toHaveBeenCalledWith(1, true);
   });
 
   it("opens its dialogs beside the sidebar, whose own layer would hold them inside it", async () => {

@@ -1989,6 +1989,41 @@ pub fn list_people(
     query_rows(conn, filter, query, sort, None)
 }
 
+/// Somebody by their name, with what tells them from another of that name: their work, else their address.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Named {
+    pub id: i64,
+    pub name: String,
+    pub hint: Option<String>,
+}
+
+/// Those of `ids` that are there, in this order.
+pub fn named(conn: &Connection, ids: &[i64]) -> Result<Vec<Named>> {
+    let sql = format!(
+        "SELECT p.id, p.display_name, \
+                (SELECT d.value FROM person_details d WHERE d.person_id = p.id \
+                    AND d.kind IN ('{KIND_WORK}', '{KIND_EMAIL}', '{KIND_PHONE}') \
+                  ORDER BY d.kind = '{KIND_WORK}' DESC, d.kind = '{KIND_EMAIL}' DESC, d.position, d.id \
+                  LIMIT 1) \
+           FROM people p WHERE p.id = ?1"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut found = Vec::new();
+    for id in ids {
+        found.extend(
+            stmt.query_row([id], |r| {
+                Ok(Named {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    hint: r.get(2)?,
+                })
+            })
+            .optional()?,
+        );
+    }
+    Ok(found)
+}
+
 /// Find people for Ctrl K and the pickers: the folded words of `query` ANDed over names, nicknames,
 /// emails and companies; a word of three or more digits also matches phone numbers. Never returns
 /// a person in Trash. A blank query returns the first `limit` people alphabetically.

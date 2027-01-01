@@ -1855,8 +1855,8 @@ module that builds a model's context without calling a gateway can't slip past t
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
 is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
-`assistant/gather.rs` has the assistant's read, `assistant/for_chat.rs` a chat's and `assistant/letters.rs`
-a mail's, next.)
+`assistant/gather.rs` has the assistant's read, `assistant/for_chat.rs` a chat's, `assistant/letters.rs`
+a mail's and `assistant/memories.rs` a memory's, next.)
 
 **The assistant reads the address book in one place, and has no way to change it.** `for_assistant::who_matters`
 (#1441) gives those who matter now: the guests of the next days' events and whoever their titles name,
@@ -1880,6 +1880,10 @@ by what PM calls them, who they are to the person and where they work, and a pho
 detail of anybody only where the person's own words name them and ask for it. Never notes. `whom_to_write` finds
 who "email Ann" means and gives names and addresses to the person, not to a model. `assistant/letters.rs` alone
 may name the two, with the assistant's contacts switch on.
+
+**What PM remembers points to a contact** (#1714, I-61). `for_assistant::about_whom` finds by name whom a line is about
+and gives ids, and `people::named` what those are called, for the prompt the person answers and for Teach.
+`assistant/memories.rs` alone may name the first and `assistant/changes.rs` the second, and neither may call a model.
 
 **A mod has two reads, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -2639,6 +2643,8 @@ anywhere yet: a link between two devices needs this to have been kept before it 
   `marks/mod.rs`, or a test fails.
 - **A renamed project is the same project.** A rename makes a new row and deletes the old one;
   `marks::project_renamed` says so in between. Its tasks didn't move and get no mark.
+- **What PM remembers about the person** (`preferences`, kind `memory`) has an id and marks like these. Which chat it
+  was said in stays on this device, and whether it goes to another one at all is a decision of its own (I-61).
 - **Gone is known, and what it was is not.** What was deleted keeps its id and the time, no name and no text.
 - **What PM can't read deletes nothing.** The board is the mod's, and `marks/board.rs` only looks at it. A board
   that doesn't parse, or goes with its mod, says of no card that it is gone.
@@ -2838,7 +2844,9 @@ What changes stored data, and how each asks:
 | What | How |
 |---|---|
 | Whatever the assistant thinks of: tasks, milestones, reminders; a connected app's suggestion | The prompt (`changes::propose`, `left_by_app`) |
-| What PM may remember: from a chat, a line in Focus, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| What PM may remember: from a chat, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| Something new the person typed about themselves in Focus (I-61) | At once; the prompt says it is saved, with Undo and "That isn't about me" |
+| Something that goes against what PM remembers, from anywhere | The prompt, every time, with the old beside the new. The old one holds until the yes, and is kept with its dates after it |
 | "… is done" about a reminder, in Focus | The prompt |
 | A line in Focus about the calendar | The same frame, then the Calendar's own editor, which writes (I-22) |
 | What the person does in a form, a list or a menu: tasks, the calendar, mail and its rules, tags, projects, people, filing in Review | No prompt: they see what they do |
@@ -2848,6 +2856,35 @@ What changes stored data, and how each asks:
 
 **Co-signers.** `assistant/memories_tests.rs`, `components/assistant/{onePrompt,ChangePrompt}.test.tsx`. A new thing that changes stored data
 gets a row here.
+
+### I-61 · What PM remembers is what the person said of themselves, and they can see it, change it and have it gone — **Enforced**
+
+(Atlas, 01-01-2027.) A memory is one short line in `preferences` that a person can read: a preference, a fact, a
+decision or a plan. It carries who said it, from and until when it holds, whom it is about and the message it was
+said in. Teach lists all of them. It is never a model's weights, and never an instruction to one.
+
+- **Only the person's own words.** A mail they received, a file, a web page, pasted text and another app's log never
+  become a memory, whatever they say. Nothing that reads those may reach `assistant/memories.rs`.
+- **The source is a fixed list** (`preferences::SOURCES`): `user`, `chat`, `imported`, `inferred`. One that is missing
+  or not on it is refused, by the code and by the table, and the query for a prompt names the sources it trusts
+  (`trusted`) rather than those it doesn't.
+- **What they typed in Focus is used at once**, in their own words: where a model put it in others, the line itself is
+  kept. Whatever else PM thinks it noticed waits for a yes, and silence isn't one. So does what was heard and not
+  typed.
+- **Against something PM holds it asks, every time** (`assistant/against.rs`). A model only says which one a line goes
+  against; the yes is the person's. Where that can't be asked, PM asks the person. The old one ends the day before
+  the new one begins, and an undo gives it its end back.
+- **Somebody is a contact, never only a name.** PM's code looks for the name (`people::for_assistant::about_whom`).
+  Where two contacts have it, there is no yes before the person says which. The link follows a merge and its undo.
+- **Deleting is real.** The memory goes, and with it what the log and the waiting list said of it. No message is read
+  twice, so PM doesn't learn it from there again. What the person said no to is kept as a no, which is what keeps it
+  away.
+- **A memory outlives the chat it was said in**, without the link. PM says how many there are before a chat is
+  deleted, and deletes them with it when the person ticks that.
+
+**Co-signers.** `preferences.rs`, `assistant/{memories,against,changes}.rs`, `chat_prefs.rs`,
+`assistant/memories_tests.rs`, which lists who may write the table. A new way in names its source, and adds itself to
+both lists.
 
 ## 6. Build tooling and dependencies
 

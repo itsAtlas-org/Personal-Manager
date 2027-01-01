@@ -701,6 +701,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Permanently deletes the chat, its messages and anything it added to search. PM asks first. It can't be undone.",
     ),
   },
+  "chat-delete-memories": {
+    title: say("What PM remembers from this chat"),
+    body: say(
+      "What PM keeps about you outlives the chat it was said in, unless you tick this. You find it in Teach, where each can be deleted on its own.",
+    ),
+  },
   "sidebar-whats-new": {
     title: say("What's New"),
     body: say(
@@ -750,16 +756,36 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "teach-preferences": {
-    title: say("Preferences"),
+    title: say("What PM remembers"),
     body: say(
-      "How you like things filed, named and answered. PM uses the relevant ones in chat, sorting and your briefing.",
+      "Preferences, facts, decisions and plans of yours, in short notes. PM uses the ones that fit in chat, sorting and your briefing.",
     ),
   },
   "teach-pref": {
-    title: say("A preference"),
+    title: say("One thing PM remembers"),
     body: say(
-      "One rule, applying everywhere, to one project or to a situation. You can edit or delete it.",
+      "It says who said it, whom it is about and how long it holds. “Show it in the chat” opens the message it was said in. You can edit or delete it; deleting is for good.",
     ),
+  },
+  "teach-memory-search": {
+    title: say("Search what PM remembers"),
+    body: say("Type words of it, a project, a name or a kind, such as “decision”."),
+  },
+  "teach-memory-kind": {
+    title: say("Kind"),
+    body: say(
+      "A preference is how you like things. A fact is what is so, a decision what you settled on, a plan what you mean to do.",
+    ),
+  },
+  "teach-memory-person": {
+    title: say("About somebody"),
+    body: say(
+      "The contact it is about. PM keeps the link to the contact and not only the name, so it can't mix up two people with the same one.",
+    ),
+  },
+  "teach-memory-starts": {
+    title: say("Starts on"),
+    body: say("The first day PM should use it. Leave empty for from now on."),
   },
   "teach-pref-asked": {
     title: say("What PM would like to remember"),
@@ -770,17 +796,17 @@ export const HELP: Record<string, HelpEntry> = {
   "teach-pref-nl": {
     title: say("In your own words"),
     body: say(
-      "Type a preference as a sentence and PM fills in the fields. Check them; nothing is stored until you save.",
+      "Type it as a sentence and PM fills in the fields. Check them; nothing is stored until you save.",
     ),
   },
   "teach-pref-ends": {
     title: say("Ends on"),
-    body: say("The last day PM should use this preference. Leave empty for no end."),
+    body: say("The last day PM should use it. Leave empty for no end."),
   },
   "teach-pref-ended": {
-    title: say("Ended preferences"),
+    title: say("What has ended"),
     body: say(
-      "Past their end date, so PM no longer uses them. Nothing is deleted: change or clear the date to bring one back.",
+      "Past their last day, or replaced by something newer, so PM no longer uses them. Nothing is deleted: change or clear the date to bring one back.",
     ),
   },
   "settings-sidebar-placement": {

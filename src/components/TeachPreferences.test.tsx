@@ -15,13 +15,15 @@
 // "Fill in", have it fail, and a blind user got no announcement and no changed fields — the app
 // simply appeared to do nothing.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listPreferences = vi.fn();
 const parsePreferenceStatement = vi.fn();
 const addPreference = vi.fn();
 const updatePreference = vi.fn();
+const deletePreference = vi.fn<(id: number) => Promise<void>>(async () => {});
+const searchPeople = vi.fn(async (): Promise<unknown[]> => []);
 const waiting = vi.fn(async (): Promise<unknown[]> => []);
 const decide = vi.fn<(ids: number[], yes: boolean) => Promise<{ result: "done"; id: number }[]>>(
   async (ids) => ids.map((id) => ({ result: "done", id })),
@@ -36,8 +38,9 @@ vi.mock("../lib/ipc", () => ({
     changed.add(heard);
     return () => changed.delete(heard);
   },
-  deletePreference: () => Promise.resolve(),
+  deletePreference: (id: number) => deletePreference(id),
   listPreferences: () => listPreferences(),
+  searchPeople: () => searchPeople(),
   parsePreferenceStatement: (text: string) => parsePreferenceStatement(text),
   updatePreference: (...args: unknown[]) => updatePreference(...args),
 }));
@@ -113,14 +116,14 @@ describe("the preference dialog's fields", () => {
 
     expect(screen.getByLabelText("In your own words")).toBeTruthy();
     expect(screen.getByLabelText("Applies")).toBeTruthy();
-    expect(screen.getByLabelText("Preference")).toBeTruthy();
+    expect(screen.getByLabelText("What PM should remember")).toBeTruthy();
   });
 
   it("does not fall back to the placeholder for a name", async () => {
     await openDialog();
 
     expect(screen.queryByLabelText("keep replies short and to the point")).toBeNull();
-    expect(screen.queryByLabelText("e.g. file invoices under Finances")).toBeNull();
+    expect(screen.queryByLabelText("e.g. I don't work on Fridays")).toBeNull();
   });
 
   it("reveals the project picker named, once the scope asks for one", async () => {
@@ -157,7 +160,7 @@ describe("a failed parse", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fill in" }));
 
     await waitFor(() =>
-      expect(screen.getByLabelText("Preference")).toHaveProperty(
+      expect(screen.getByLabelText("What PM should remember")).toHaveProperty(
         "value",
         "file invoices under Finances",
       ),
@@ -183,8 +186,18 @@ const record = (over: Partial<Preference>): Preference => ({
   updated_at: "2026-01-01T00:00:00.000Z",
   ends_on: null,
   ended: false,
+  kind: "preference",
+  person_id: null,
+  person: null,
+  starts_on: null,
+  replaces: null,
+  conversation_id: null,
+  message_id: null,
   ...over,
 });
+
+/** What the form says of a plain preference beside the rest. */
+const PLAIN = { kind: "preference", person_id: null, starts_on: null };
 
 /** Type into the date field and leave it, which is when it reads what was typed. */
 function typeEndDate(text: string) {
@@ -196,29 +209,49 @@ function typeEndDate(text: string) {
 describe("a preference with an end date", () => {
   it("is added with the date typed, and without one when the field is left empty", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "in Paris" },
+    });
     typeEndDate("12-01-2099");
-    fireEvent.click(screen.getByRole("button", { name: "Add preference" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(addPreference).toHaveBeenCalledWith("global", null, null, "in Paris", "2099-01-12"),
+      expect(addPreference).toHaveBeenCalledWith(
+        "global",
+        null,
+        null,
+        "in Paris",
+        "2099-01-12",
+        PLAIN,
+      ),
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
-    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "strong tea" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add preference" }));
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "strong tea" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(addPreference).toHaveBeenLastCalledWith("global", null, null, "strong tea", null),
+      expect(addPreference).toHaveBeenLastCalledWith(
+        "global",
+        null,
+        null,
+        "strong tea",
+        null,
+        PLAIN,
+      ),
     );
   });
 
   it("won't save over a date it couldn't read", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "in Paris" },
+    });
     typeEndDate("12-01-2099");
     typeEndDate("Friday");
 
     expect(screen.getByRole("alert").textContent).toContain("Type it as");
-    const save = screen.getByRole("button", { name: "Add preference" });
+    const save = screen.getByRole("button", { name: "Save" });
     expect(save).toHaveProperty("disabled", true);
 
     typeEndDate("13-01-2099");
@@ -228,13 +261,15 @@ describe("a preference with an end date", () => {
 
   it("saves with no date when there was none before the text it couldn't read", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "in Paris" },
+    });
     typeEndDate("Friday");
 
     expect(screen.getByRole("alert").textContent).toBe("That isn’t a date, so none is set.");
-    fireEvent.click(screen.getByRole("button", { name: "Add preference" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(addPreference).toHaveBeenCalledWith("global", null, null, "in Paris", null),
+      expect(addPreference).toHaveBeenCalledWith("global", null, null, "in Paris", null, PLAIN),
     );
   });
 
@@ -244,7 +279,9 @@ describe("a preference with an end date", () => {
     vi.setSystemTime(new Date("2026-12-26T23:30:00Z"));
     zone.value = "Pacific/Auckland";
     await openDialog();
-    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "in Paris" },
+    });
     const field = screen.getByLabelText("Ends on (optional)");
     const line = "That day has passed, so PM won’t use this.";
 
@@ -252,10 +289,7 @@ describe("a preference with an end date", () => {
     expect(screen.queryByText(line)).toBeNull();
     typeEndDate("26-12-2026");
     expect(field.getAttribute("aria-describedby")).toBe(screen.getByText(line).id);
-    expect(screen.getByRole("button", { name: "Add preference" })).toHaveProperty(
-      "disabled",
-      false,
-    );
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false);
   });
 
   it("always says the year of one that has ended", async () => {
@@ -370,9 +404,110 @@ describe("a preference with an end date", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(updatePreference).toHaveBeenCalledWith(7, "global", null, null, "in Paris", null),
+      expect(updatePreference).toHaveBeenCalledWith(
+        7,
+        "global",
+        null,
+        null,
+        "in Paris",
+        null,
+        PLAIN,
+      ),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: /Ended/ })).toBeNull());
     expect(screen.getByText("in Paris")).toBeTruthy();
+  });
+});
+
+describe("what a memory says of itself", () => {
+  const row = (text: string) => screen.getByText(text).closest("li")!.textContent;
+
+  it("names its kind, the contact, its days and who said it, and leads to the message", async () => {
+    const openChat = vi.fn();
+    listPreferences.mockResolvedValue([
+      record({
+        id: 1,
+        value: "Mia is allergic to nuts",
+        kind: "fact",
+        person_id: 4,
+        person: "Mia Moore",
+        source: "chat",
+        conversation_id: 5,
+        message_id: 52,
+      }),
+      record({ id: 2, value: "Live in York", kind: "fact", replaces: 3, starts_on: "2099-02-01" }),
+      record({
+        id: 3,
+        value: "Live in Leeds",
+        kind: "fact",
+        ends_on: "2026-12-31",
+        ended: true,
+      }),
+      record({ id: 4, value: "Likes long walks", source: "inferred" }),
+      record({ id: 5, value: "Writes short mails", source: "imported" }),
+    ]);
+    render(<TeachPreferences projects={[]} onOpenChat={openChat} />);
+    await screen.findByText("Mia is allergic to nuts");
+
+    expect(row("Mia is allergic to nuts")).toContain("FactAbout Mia Moore");
+    expect(row("Mia is allergic to nuts")).not.toContain("Everywhere");
+    expect(row("Mia is allergic to nuts")).toContain("You said it");
+    expect(row("Live in York")).toContain("from 01-02-2099");
+    expect(row("Live in Leeds")).toContain("Replaced by “Live in York”");
+    expect(row("Likes long walks")).toContain("PM noticed it and you said yes");
+    expect(row("Writes short mails")).toContain("From another AI, and you said yes");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show it in the chat" }));
+    expect(openChat).toHaveBeenCalledExactlyOnceWith(5, 52);
+  });
+
+  it("is found by its words, its contact and its kind", async () => {
+    listPreferences.mockResolvedValue([
+      record({ id: 1, value: "Allergic to nuts", kind: "fact", person: "Mia Moore" }),
+      record({ id: 2, value: "No meetings on Fridays", kind: "decision" }),
+    ]);
+    render(<TeachPreferences projects={[]} />);
+    const search = await screen.findByRole("searchbox", { name: "Search what PM remembers" });
+    const shows = (words: string, nuts: boolean, meetings: boolean) => {
+      fireEvent.change(search, { target: { value: words } });
+      expect(screen.queryByText("Allergic to nuts") !== null, words).toBe(nuts);
+      expect(screen.queryByText("No meetings on Fridays") !== null, words).toBe(meetings);
+    };
+    shows("mia nuts", true, false);
+    shows("Decision", false, true);
+    shows("bread", false, false);
+    expect(screen.getByRole("status").textContent).toBe("PM remembers nothing with these words.");
+    shows("", true, true);
+  });
+
+  it("can be given a kind and a contact", async () => {
+    searchPeople.mockResolvedValue([{ id: 4, uid: "u4", display_name: "Mia Moore", is_me: false }]);
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("What PM should remember"), {
+      target: { value: "allergic to nuts" },
+    });
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "fact" } });
+    fireEvent.click(screen.getByRole("button", { name: "Choose a contact" }));
+    fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "mia" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Mia Moore/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(addPreference).toHaveBeenCalledWith("global", null, null, "allergic to nuts", null, {
+        kind: "fact",
+        person_id: 4,
+        starts_on: null,
+      }),
+    );
+  });
+
+  it("is deleted only after the question, which says that it is for good", async () => {
+    listPreferences.mockResolvedValue([record({ id: 9, value: "strong tea" })]);
+    render(<TeachPreferences projects={[]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const asks = await screen.findByRole("dialog");
+    expect(asks.textContent).toContain("gone for good");
+    expect(deletePreference).not.toHaveBeenCalled();
+    fireEvent.click(within(asks).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deletePreference).toHaveBeenCalledExactlyOnceWith(9));
   });
 });

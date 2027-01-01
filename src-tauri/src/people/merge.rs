@@ -714,6 +714,8 @@ pub struct UndoStep {
     folded_events: Vec<EventRow>,
     added_events: Vec<EventRow>,
     moved_sources: Vec<i64>,
+    /// What PM remembers about the folded person (`preferences`).
+    moved_memories: Vec<i64>,
     /// Waiting creates the merge dropped because the survivor already has a contact (or another
     /// create) on that account, as they stood after the move; Undo puts them back first.
     dropped_creates: Vec<RowImage>,
@@ -967,6 +969,15 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         rows
     };
     let folded_events = super::on_events::rows_of(tx, from)?;
+    let moved_memories = ids_of(
+        tx,
+        "SELECT id FROM preferences WHERE person_id = ?1 ORDER BY id",
+        &[int(from)],
+    )?;
+    tx.execute(
+        "UPDATE preferences SET person_id = ?1 WHERE person_id = ?2",
+        params![into, from],
+    )?;
     let moved_sources = ids_of(
         tx,
         "SELECT id FROM person_sources WHERE person_id = ?1 ORDER BY id",
@@ -1194,6 +1205,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         moved_me,
         relinked,
         moved_sources,
+        moved_memories,
         dropped_creates,
         pairs_before,
         pairs_created,
@@ -1466,6 +1478,12 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
         tx.execute(
             "UPDATE person_sources SET person_id = ?1 WHERE id = ?2 AND person_id = ?3",
             params![s.folded, source, s.survivor],
+        )?;
+    }
+    for memory in &s.moved_memories {
+        tx.execute(
+            "UPDATE preferences SET person_id = ?1 WHERE id = ?2 AND person_id = ?3",
+            params![s.folded, memory, s.survivor],
         )?;
     }
     for (low, high) in &s.pairs_created {

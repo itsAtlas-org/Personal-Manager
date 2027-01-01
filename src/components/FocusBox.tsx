@@ -107,7 +107,8 @@ async function answer(line: string, aloud: boolean, send?: Parameters<typeof ask
 
 /** The polymorphic focus box (board card 9, decisions 6–7). One typed line is classified by a
  *  background router and placed: mark a visible flag done or remember how the person likes things (shown here as
- *  the change it is, #1713, before anything is stored), ask a question, or edit a project. No pre-scoping click — natural language picks the target from the
+ *  the change it is, #1713: a reminder before anything is stored, something new about the person as saved, with Undo,
+ *  #1714), ask a question, or edit a project. No pre-scoping click — natural language picks the target from the
  *  visible flag set.
  *
  *  A question goes to a fresh chat. With the assistant on (#1446) one about the user's own things is
@@ -214,10 +215,10 @@ export function FocusBox({
       const route = await routeFocusInput(line);
       switch (route.kind) {
         case "resolve":
-          show(line, await askAboutFocusLine(line, null, route.flag_id), true);
+          show(line, await askAboutFocusLine(line, null, route.flag_id, aloud), true);
           break;
         case "prefer":
-          show(line, await askAboutFocusLine(line, route.draft, null));
+          show(line, await askAboutFocusLine(line, route.draft, null, aloud));
           break;
         case "choose":
           set({ pending: route }); // stage it — the strip below goes on with it

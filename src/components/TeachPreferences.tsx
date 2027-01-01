@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Preferences section of the Teach tab (structured preference model, spec §4.5 — PR 2). Lists
-// the typed preference records that replaced the free-text "Learning You" blob, and lets the user
-// state a new one (a structured form, or "in your own words" parsed by the model into the same
-// fields), edit, or delete. What PM picked up by itself waits above the list for a yes, as any change PM
-// asks about (#1713). It reuses the Teach-tab list / modal / run-reload shape.
+// What PM remembers about the person, in the Teach tab (#1714; the preferences of spec §4.5 grew into it): preferences,
+// facts, decisions and plans, each with who said it, from and until when it holds, whom it is about and the line in
+// the chat it was said in. The person can search them, state a new one (a structured form, or "in your own words"
+// parsed by the model into the same fields), edit and delete. What PM picked up by itself waits above the list for a
+// yes, as any change PM asks about (#1713). It reuses the Teach-tab list / modal / run-reload shape.
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   addPreference,
   deletePreference,
@@ -16,12 +16,13 @@ import {
   parsePreferenceStatement,
   updatePreference,
 } from "../lib/ipc";
-import type { Entity, Preference } from "../lib/types";
-import { isMemory } from "./assistant/changeWords";
+import type { Entity, MemoryKind, Preference } from "../lib/types";
+import { isMemory, MEMORY_KIND } from "./assistant/changeWords";
+import { PersonPicker } from "./people/PersonPicker";
 import { useWaitingChanges, WaitingChanges } from "./assistant/WaitingChanges";
 import { useDevMode } from "../lib/capabilities";
 import { useDepth, useOptionalUserTime } from "../theme";
-import { formatDateFull, formatDateOnly } from "../lib/format";
+import { formatDate, formatDateFull, formatDateOnly } from "../lib/format";
 import { civilToday } from "../lib/meetings";
 import { DevRaw } from "./dev/DevRaw";
 import { DateField } from "./DateField";
@@ -29,6 +30,7 @@ import {
   Button,
   Callout,
   Card,
+  cn,
   Collapsible,
   ConfirmDialog,
   Dialog,
@@ -46,26 +48,44 @@ const SCOPE_GLOBAL = "global";
 const SCOPE_PROJECT = "project";
 const SCOPE_CONTEXT = "context";
 
+const NOBODY: ReadonlySet<number> = new Set();
+
 interface FormState {
+  kind: MemoryKind;
+  person: { id: number; name: string } | null;
   scope: string;
   entityId: number | null;
   condition: string;
   value: string;
-  /** `YYYY-MM-DD`, or "" for no end. */
+  /** `YYYY-MM-DD`, or "" for since it was said, and for no end. */
+  startsOn: string;
   endsOn: string;
 }
 
 const EMPTY_FORM: FormState = {
+  kind: "preference",
+  person: null,
   scope: SCOPE_GLOBAL,
   entityId: null,
   condition: "",
   value: "",
+  startsOn: "",
   endsOn: "",
 };
 
-/** The Preferences section, rendered inside the Teach tab below the project list. `projects` is the
+/** What the search looks through: all that a row shows. */
+const wordsOf = (p: Preference) =>
+  [p.value, p.condition, p.project_name, p.person, MEMORY_KIND[p.kind]].join(" ").toLowerCase();
+
+/** What PM remembers, rendered inside the Teach tab below the project list. `projects` is the
  *  Teach tab's already-loaded entity list, reused for the project picker (no extra query). */
-export function TeachPreferences({ projects }: { projects: Entity[] }) {
+export function TeachPreferences({
+  projects,
+  onOpenChat,
+}: {
+  projects: Entity[];
+  onOpenChat?: (conversationId: number, messageId: number | null) => void;
+}) {
   const { showPower } = useDepth();
   // null = first load (skeleton); [] = loaded-but-empty.
   const [prefs, setPrefs] = useState<Preference[] | null>(null);
@@ -74,6 +94,7 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
   // The add/edit modal: null = closed; { id: null } = adding; { id } = editing that record.
   const [editing, setEditing] = useState<{ id: number | null; form: FormState } | null>(null);
   const [deleting, setDeleting] = useState<Preference | null>(null);
+  const [search, setSearch] = useState("");
 
   async function load() {
     setError(null);
@@ -115,10 +136,13 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
     setEditing({
       id: p.id,
       form: {
+        kind: p.kind,
+        person: p.person_id == null ? null : { id: p.person_id, name: p.person ?? "" },
         scope: p.scope,
         entityId: p.entity_id,
         condition: p.condition ?? "",
         value: p.value,
+        startsOn: p.starts_on ?? "",
         endsOn: p.ends_on ?? "",
       },
     });
@@ -130,12 +154,17 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
     const entityId = form.scope === SCOPE_PROJECT ? form.entityId : null;
     const condition = form.scope === SCOPE_CONTEXT ? form.condition.trim() || null : null;
     const endsOn = form.endsOn || null;
+    const more = {
+      kind: form.kind,
+      person_id: form.person?.id ?? null,
+      starts_on: form.startsOn || null,
+    };
     const id = editing?.id ?? null;
     setEditing(null);
     await run(() =>
       id == null
-        ? addPreference(form.scope, entityId, condition, value, endsOn)
-        : updatePreference(id, form.scope, entityId, condition, value, endsOn),
+        ? addPreference(form.scope, entityId, condition, value, endsOn, more)
+        : updatePreference(id, form.scope, entityId, condition, value, endsOn, more),
     );
   }
 
@@ -149,12 +178,16 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
   }
 
   const kept = prefs.filter(hasAYes);
-  const live = kept.filter((p) => !p.ended);
-  const ended = kept.filter((p) => p.ended);
+  const asksFor = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = kept.filter((p) => asksFor.every((word) => wordsOf(p).includes(word)));
+  const live = found.filter((p) => !p.ended);
+  const ended = found.filter((p) => p.ended);
   const row = (p: Preference) => (
     <PreferenceRow
       key={p.id}
       pref={p}
+      replacedBy={kept.find((other) => other.replaces === p.id)?.value}
+      onOpenChat={onOpenChat}
       showPower={showPower}
       busy={busy}
       onEdit={() => openEdit(p)}
@@ -167,9 +200,9 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1">
-            <h2 className="pm-h2">{say("Preferences")}</h2>
-            <Explain title={say("What are preferences?")}>
-              <p>{say("Short notes on how you like things done.")}</p>
+            <h2 className="pm-h2">{say("What PM remembers")}</h2>
+            <Explain title={say("What does PM remember?")}>
+              <p>{say("Short notes about you: preferences, facts, decisions and plans.")}</p>
               <p>
                 {say(
                   "PM uses the ones that fit when you chat, when it sorts files and in your briefing.",
@@ -177,12 +210,19 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
               </p>
               <p>
                 {say(
-                  "What PM picks up by itself waits above the list and isn't used before your yes.",
+                  "What you tell PM in the Focus box is kept straight away, with an Undo. What PM picks up by itself waits above the list and isn't used before your yes.",
+                )}
+              </p>
+              <p>
+                {say(
+                  "Only your own words count, never a mail, a file or a web page. What you delete here is gone for good.",
                 )}
               </p>
             </Explain>
           </div>
-          <p className="mt-0.5 text-sm text-ink3">{say("How you like things done.")}</p>
+          <p className="mt-0.5 text-sm text-ink3">
+            {say("About you, and how you like things done.")}
+          </p>
         </div>
         <Button variant="secondary" onClick={openAdd} disabled={busy}>
           {say("Add")}
@@ -205,15 +245,32 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
         </ul>
       )}
 
+      {kept.length > 0 && (
+        <Input
+          type="search"
+          className="mt-4 w-full"
+          data-help="teach-memory-search"
+          aria-label={say("Search what PM remembers")}
+          placeholder={say("Search what PM remembers")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      )}
+      {kept.length > 0 && found.length === 0 && (
+        <p role="status" className="mt-3 text-sm text-ink3">
+          {say("PM remembers nothing with these words.")}
+        </p>
+      )}
+
       {kept.length === 0 ? (
         <div className="mt-4 flex flex-col items-start gap-2">
           <p className="text-sm text-ink3">
             {say(
-              "Nothing yet. Tell PM how you work, for example “file invoices under Finances” or “keep replies short during work hours”.",
+              "Nothing yet. Tell PM about you, for example “I don't work on Fridays” or “file invoices under Finances”.",
             )}
           </p>
           <Button variant="tertiary" onClick={openAdd} disabled={busy}>
-            {say("Add your first preference")}
+            {say("Add the first one")}
           </Button>
         </div>
       ) : (
@@ -241,7 +298,7 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
 
       <ConfirmDialog
         open={deleting != null}
-        title={say("Delete this preference?")}
+        title={say("Delete what PM remembers?")}
         danger
         confirmLabel={say("Delete")}
         busy={busy}
@@ -252,7 +309,14 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
         }}
         onClose={() => setDeleting(null)}
       >
-        {deleting && <p className="text-ink2">“{deleting.value}”</p>}
+        {deleting && (
+          <>
+            <p className="text-ink2">“{deleting.value}”</p>
+            <p className="mt-2 text-sm text-ink3">
+              {say("It is gone for good. PM doesn't learn it again from the same words.")}
+            </p>
+          </>
+        )}
       </ConfirmDialog>
     </section>
   );
@@ -262,14 +326,52 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
 const hasAYes = (p: Preference) =>
   p.user_confirmed || !["inferred", "chat", "imported"].includes(p.source);
 
+/** Who said it, and where: the chat, as long as it is there. */
+function WhoSaid({
+  pref,
+  onOpenChat,
+}: {
+  pref: Preference;
+  onOpenChat?: (conversationId: number, messageId: number | null) => void;
+}) {
+  const on = { date: formatDate(pref.created_at) };
+  const chat = pref.conversation_id;
+  return (
+    <p className="mt-1 text-xs text-ink3">
+      {pref.source === "inferred"
+        ? say("PM noticed it and you said yes, {date}", on)
+        : pref.source === "imported"
+          ? say("From another AI, and you said yes, {date}", on)
+          : say("You said it, {date}", on)}
+      {chat != null && onOpenChat && (
+        <>
+          {" · "}
+          <button
+            type="button"
+            className="text-accent-text underline underline-offset-2"
+            onClick={() => onOpenChat(chat, pref.message_id)}
+          >
+            {say("Show it in the chat")}
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
 function PreferenceRow({
   pref,
+  replacedBy,
+  onOpenChat,
   showPower,
   busy,
   onEdit,
   onDelete,
 }: {
   pref: Preference;
+  /** What took its place, in its words. */
+  replacedBy?: string;
+  onOpenChat?: (conversationId: number, messageId: number | null) => void;
   showPower: boolean;
   busy: boolean;
   onEdit: () => void;
@@ -284,7 +386,23 @@ function PreferenceRow({
           {/* An ended one is greyed by its ink, not by opacity: it still has to be read. */}
           <p className={pref.ended ? "text-sm text-ink3" : "text-sm text-ink2"}>{pref.value}</p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-            <ScopeChip pref={pref} />
+            {pref.kind !== "preference" && <Chip ended={pref.ended}>{MEMORY_KIND[pref.kind]}</Chip>}
+            {/* "Everywhere" says something of a preference only. */}
+            {(pref.kind === "preference" || pref.scope !== SCOPE_GLOBAL) && (
+              <ScopeChip pref={pref} />
+            )}
+            {pref.person && (
+              <Chip ended={pref.ended}>{say("About {name}", { name: pref.person })}</Chip>
+            )}
+            {pref.starts_on && (
+              <span className="text-ink3">
+                {say("from {x}", {
+                  x: pref.ended
+                    ? formatDateFull(`${pref.starts_on}T12:00:00`)
+                    : formatDateOnly(pref.starts_on),
+                })}
+              </span>
+            )}
             {/* An ended one always says the year: "until 12-01" could be any January. */}
             {pref.ends_on && (
               <span className="text-ink3">
@@ -311,6 +429,12 @@ function PreferenceRow({
               </span>
             )}
           </div>
+          {replacedBy && (
+            <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
+              {say("Replaced by “{value}”", { value: replacedBy })}
+            </p>
+          )}
+          <WhoSaid pref={pref} onOpenChat={onOpenChat} />
           {devMode && (
             <DevRaw
               label={say("preference")}
@@ -321,7 +445,12 @@ function PreferenceRow({
                 ["source", pref.source],
                 ["confidence", `${Math.round(pref.confidence * 100)}%`],
                 ["user_confirmed", pref.user_confirmed ? "yes" : "no"],
+                ["kind", pref.kind],
+                ["person_id", pref.person_id],
+                ["starts_on", pref.starts_on],
                 ["ends_on", pref.ends_on],
+                ["replaces", pref.replaces],
+                ["message_id", pref.message_id],
               ]}
             />
           )}
@@ -353,15 +482,19 @@ function ScopeChip({ pref }: { pref: Preference }) {
   } else {
     label = say("Everywhere");
   }
+  return <Chip ended={pref.ended}>{label}</Chip>;
+}
+
+function Chip({ ended, children }: { ended: boolean; children: ReactNode }) {
   return (
     <span
       className={
-        pref.ended
+        ended
           ? "rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink3"
           : "rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 text-accent-text"
       }
     >
-      {label}
+      {children}
     </span>
   );
 }
@@ -388,13 +521,21 @@ function PreferenceModal({
   // Typed text the date field couldn't read: saving would silently keep the date from before, so it
   // blocks Save. With no date before there is nothing to keep, and it only says so.
   const [badDate, setBadDate] = useState(false);
+  const [badStart, setBadStart] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const startsId = useId();
+  const badStartId = useId();
+  const orderId = useId();
   const endsId = useId();
   const badDateId = useId();
   const passedId = useId();
   // The person's day in PM's zone, the one the backend ends a preference by. The day itself counts.
   const zone = useOptionalUserTime()?.timeZone;
   const passed = form.endsOn !== "" && form.endsOn < civilToday(zone, new Date());
-  const dateNotes = [badDate && badDateId, passed && passedId].filter(Boolean).join(" ");
+  const backwards = form.startsOn !== "" && form.endsOn !== "" && form.startsOn > form.endsOn;
+  const dateNotes = [badDate && badDateId, passed && passedId, backwards && orderId]
+    .filter(Boolean)
+    .join(" ");
 
   // Five label/control pairs that named nothing. The natural-language field also owns the dialog's
   // two loose paragraphs: the "PM turns it into the fields below" hint is its `description`, and the
@@ -411,6 +552,7 @@ function PreferenceModal({
   const projectField = useFieldA11y({ description: noProjectsHint });
   const conditionField = useFieldA11y();
   const valueField = useFieldA11y();
+  const kindField = useFieldA11y();
 
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -424,6 +566,8 @@ function PreferenceModal({
     try {
       const d = await parsePreferenceStatement(text);
       setForm({
+        ...form,
+        kind: d.kind ?? "preference",
         scope: d.scope,
         entityId: d.entity_id,
         condition: d.condition ?? "",
@@ -441,21 +585,23 @@ function PreferenceModal({
   const incomplete =
     !form.value.trim() ||
     (form.scope === SCOPE_PROJECT && form.entityId == null) ||
-    (badDate && form.endsOn !== "");
+    (badDate && form.endsOn !== "") ||
+    (badStart && form.startsOn !== "") ||
+    backwards;
 
   return (
     <Dialog
       open
       onClose={busy ? () => {} : onCancel}
       widthClassName="max-w-lg"
-      title={isEdit ? say("Edit preference") : say("Add a preference")}
+      title={isEdit ? say("Edit what PM remembers") : say("Tell PM something to remember")}
       footer={
         <>
           <Button variant="tertiary" onClick={onCancel} disabled={busy}>
             {say("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => onSave(form)} disabled={busy || incomplete}>
-            {busy ? say("Saving…") : isEdit ? say("Save") : say("Add preference")}
+            {busy ? say("Saving…") : say("Save")}
           </Button>
         </>
       }
@@ -477,7 +623,7 @@ function PreferenceModal({
                     void parse();
                   }
                 }}
-                placeholder={say("e.g. file invoices under Finances")}
+                placeholder={say("e.g. I don't work on Fridays")}
                 className="flex-1"
                 disabled={parsing}
               />
@@ -502,7 +648,39 @@ function PreferenceModal({
         </>
       )}
 
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", isEdit && "mt-4")}>
+        <div>
+          <label {...valueField.labelProps} className="block text-xs text-ink3">
+            {say("What PM should remember")}
+          </label>
+          <Textarea
+            {...valueField.controlProps}
+            className="mt-1"
+            rows={2}
+            value={form.value}
+            onChange={(e) => set({ value: e.target.value })}
+            placeholder={say("keep replies short and to the point")}
+          />
+        </div>
+
+        <div data-help="teach-memory-kind">
+          <label {...kindField.labelProps} className="block text-xs text-ink3">
+            {say("Kind")}
+          </label>
+          <Select
+            {...kindField.controlProps}
+            className="mt-1 w-full"
+            value={form.kind}
+            onChange={(e) => set({ kind: e.target.value as MemoryKind })}
+          >
+            {(Object.keys(MEMORY_KIND) as MemoryKind[]).map((kind) => (
+              <option key={kind} value={kind}>
+                {MEMORY_KIND[kind]}
+              </option>
+            ))}
+          </Select>
+        </div>
+
         <div>
           <label {...scopeField.labelProps} className="block text-xs text-ink3">
             {say("Applies")}
@@ -560,18 +738,56 @@ function PreferenceModal({
           </div>
         )}
 
-        <div>
-          <label {...valueField.labelProps} className="block text-xs text-ink3">
-            {say("Preference")}
+        <div data-help="teach-memory-person">
+          <p className="text-xs text-ink3">{say("About somebody (optional)")}</p>
+          {form.person ? (
+            <div className="mt-1 flex items-center gap-2 text-sm text-ink">
+              <span>{form.person.name}</span>
+              <Button size="sm" variant="tertiary" onClick={() => set({ person: null })}>
+                {say("Remove")}
+              </Button>
+            </div>
+          ) : picking ? (
+            <div className="mt-1">
+              <PersonPicker
+                exclude={NOBODY}
+                leaveOutYou
+                onPick={(p) => {
+                  set({ person: { id: p.id, name: p.display_name } });
+                  setPicking(false);
+                }}
+              />
+            </div>
+          ) : (
+            <Button size="sm" className="mt-1" onClick={() => setPicking(true)}>
+              {say("Choose a contact")}
+            </Button>
+          )}
+        </div>
+
+        <div data-help="teach-memory-starts">
+          <label htmlFor={startsId} className="block text-xs text-ink3">
+            {say("Starts on (optional)")}
           </label>
-          <Textarea
-            {...valueField.controlProps}
-            className="mt-1"
-            rows={2}
-            value={form.value}
-            onChange={(e) => set({ value: e.target.value })}
-            placeholder={say("keep replies short and to the point")}
+          <DateField
+            id={startsId}
+            ariaLabel={say("Starts on (optional)")}
+            value={form.startsOn}
+            onCommit={(startsOn) => set({ startsOn })}
+            onReject={() => setBadStart(true)}
+            onAccept={() => setBadStart(false)}
+            refused={badStart}
+            describedBy={badStart ? badStartId : undefined}
+            wrapperClassName="mt-1 w-full"
+            className="h-9 px-2 text-sm"
           />
+          {badStart && (
+            <p id={badStartId} role="alert" className="mt-1 text-xs text-st-due">
+              {form.startsOn
+                ? say("That isn’t a date. Type it as dd-mm-yyyy, pick one, or clear it.")
+                : say("That isn’t a date, so none is set.")}
+            </p>
+          )}
         </div>
 
         <div data-help="teach-pref-ends">
@@ -600,6 +816,11 @@ function PreferenceModal({
           {passed && (
             <p id={passedId} className="mt-1 text-xs text-ink3">
               {say("That day has passed, so PM won’t use this.")}
+            </p>
+          )}
+          {backwards && (
+            <p id={orderId} role="alert" className="mt-1 text-xs text-st-due">
+              {say("It would end before it starts.")}
             </p>
           )}
         </div>
