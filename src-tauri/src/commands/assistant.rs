@@ -293,9 +293,11 @@ fn with_the_plan(app: &AppHandle, look: impl FnOnce(&Standing)) -> Result<briefi
     if let Some(device) = device {
         let standing = standing(&conn, &device, chrono::Utc::now())?;
         look(&standing);
+        now.assistant = Switches::read(&conn, &device)?.on;
         now.plan = standing.plan;
         now.note = standing.note;
     }
+    now.planning = assistant_report::planning(&state);
     Ok(now)
 }
 

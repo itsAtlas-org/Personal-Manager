@@ -158,6 +158,7 @@ import type {
   PassphraseScore,
   CostSummary,
   DailyBriefing,
+  Planning,
   DataLocations,
   DevFlightProbe,
   DevRetrievalExplain,
@@ -3437,6 +3438,10 @@ export const syncDailyBriefing = () => invoke<DailyBriefing>("sync_daily_briefin
  *  hourly scheduler, or by a Refresh clicked in the other window, still reaches this one. */
 export const onBriefingUpdated = (handler: () => void): Promise<UnlistenFn> =>
   listen("briefing://updated", () => handler());
+
+/** Each step of making the day's plan, from any trigger in any window, and null once it is over. */
+export const onPlanning = (handler: (now: Planning | null) => void): Promise<UnlistenFn> =>
+  listen<Planning | null>("briefing://planning", (e) => handler(e.payload));
 
 /** Whether the tray / menu-bar icon is on. Backend-owned: Rust reads it at boot to decide the
  *  icon's visibility and whether closing the main window quits or hides (see tray.rs). */

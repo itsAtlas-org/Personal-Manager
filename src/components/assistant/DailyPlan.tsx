@@ -16,11 +16,13 @@ import {
   routeStatus,
   setAssistantPlan,
 } from "../../lib/ipc";
+import { usePlanning } from "../../lib/briefing";
 import { useDevMode } from "../../lib/capabilities";
 import { limitFieldText, parseLimit } from "../../lib/dailyLimit";
 import { formatClock, formatDateTime, shortModel } from "../../lib/format";
 import type { ComparedPlan, DayPlanState, RouteRow } from "../../lib/types";
 import { DayPlan } from "../DayPlan";
+import { PlanningBar } from "../PlanningBar";
 import { Button, Callout, Card, Input, SectionLabel, Select, Skeleton } from "../ui";
 import { say, sayCount } from "../../kit/lib/words";
 
@@ -36,7 +38,9 @@ const dollars = (usd: number) =>
 export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
   const { devMode } = useDevMode();
   const [now, setNow] = useState<DayPlanState | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [asked, setBusy] = useState(false);
+  const planning = usePlanning();
+  const busy = asked || planning !== null;
   const [error, setError] = useState<string | null>(null);
 
   const take = useCallback(async (asked: Promise<DayPlanState>) => {
@@ -85,6 +89,7 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
       >
         {say("Daily plan")}
       </SectionLabel>
+      {planning && <PlanningBar planning={planning} className="mt-3" />}
       {failed && (
         <Callout size="md" className="mt-3">
           {failed}
