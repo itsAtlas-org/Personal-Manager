@@ -1,0 +1,74 @@
+{
+  "id": "atlas.remember",
+  "name": "Remember",
+  "description": "Helps you remember anything: people, birthdays, what is in a test, what you want to say in a talk. It asks you often at the start, then less and less, with a short quiz on Focus.",
+  "version": "1.1.0",
+  "apiVersion": { "min": "1.20", "target": "1.20" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    {
+      "id": "storage",
+      "why": "Keeps what you want to remember and how well each thing sits, and puts what is due on Focus."
+    },
+    { "id": "ui.tab", "why": "Shows your sets and the quiz in its own tab." },
+    {
+      "id": "calendar.read",
+      "why": "Lists your next meetings so you can prepare for one, and moves its last look when the meeting moves."
+    },
+    {
+      "id": "people.pick",
+      "why": "Lets you pick, in PM's own list, whom you want to remember and what about them. It gets only what you tick."
+    },
+    {
+      "id": "documents.words",
+      "why": "Reads the one document you pick in PM's own list, to make questions from it."
+    },
+    {
+      "id": "ai",
+      "why": "Writes questions from a document or notes, when you press the button for it. Never from what is known about people."
+    }
+  ],
+  "contributions": {
+    "nav.tab": { "label": "Remember" },
+    "focus.panel": { "label": "Remember", "shape": "page" },
+    "help": [
+      {
+        "id": "remember-quiz",
+        "title": "How it asks you",
+        "body": "Read the question, answer it in your head, then click where the answer is and say how it went: Not yet, Almost or Knew it. Or press Give me choices and pick the answer from a few. The wrong ones come from your other answers, so they are there once you have three or more of a kind. What you didn't know comes round again a moment later.\nA new thing is asked at once, again a few hours later and the next day. After that it comes back just before you would forget it: after days, then weeks, then months. Remember works that out with FSRS, a method made for this.\nFocus shows what is due, also while this tab is closed. Press a line there for a quiz of up to five questions, and Close when you have had enough: every answer is kept as you give it. Later moves a question to tomorrow. To hide the panel, use Panels at the top of Focus."
+      },
+      {
+        "id": "remember-sets",
+        "title": "Sets, and the day you need them",
+        "body": "A set holds what belongs together. One for a meeting, a talk or a test has its day, and you get a last look at all of it shortly before. Take the day from your calendar and it moves when the event moves. After that day it stops asking, unless you choose otherwise. A set for good has no day and goes on.\nPrepare, next to a meeting, makes a set for it. For a talk, add its points in order and run through them aloud with a clock."
+      },
+      {
+        "id": "remember-add",
+        "title": "What you can add",
+        "body": "Something to know: a question, a word or a point, with its answer.\nA birthday or other day: with its date, and every year if you like.\nPeople: PM shows its own list, with the guests of the meeting first. You tick whom you want and what about them. Remember gets no phone number, address or email. What you picked doesn't change with the contact: pick the person again for that.\nFrom a document, or from notes: headings and lines such as “Mitosis: one cell becomes two” become questions, and you tick which. If you ask for it, an AI writes questions. Only a model on this computer gets the text, unless you allow an online one.\nRemember gives what you keep about people to no AI. PM's assistant can read the rest of your sets, and what stands on Focus."
+      },
+      {
+        "id": "remember-days",
+        "title": "Days to remember",
+        "body": "Birthdays and other days stand here, the next one first, and on Focus from a week before. Got it, on Focus, puts one away until the day itself, and on that day until next time."
+      }
+    ]
+  },
+  "data": {
+    "keys": [
+      { "key": "sets", "class": "content" },
+      { "key": "private-people", "class": "content" },
+      { "key": "settings", "class": "content" }
+    ]
+  },
+  "entry": { "page": "app/index.html" },
+  "answersSuspend": true,
+  "engines": { "frame": true }
+}

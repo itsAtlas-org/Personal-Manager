@@ -30,6 +30,7 @@ use crate::ingest::{self, DocMeta, SourceMeta};
 use crate::model_gateway::ModelGateway;
 use crate::vault::crypto;
 use crate::versions::VersionLinks;
+use crate::written_by::WrittenBy;
 use crate::AppState;
 
 /// Current manifest schema version.
@@ -1372,6 +1373,7 @@ pub fn register_pointer(
             source_last_modified_by: input.source_last_modified_by,
             source_created_at: input.source_created_at,
             source_size_bytes: input.source_size_bytes,
+            written_by: WrittenBy::NotKnown,
         },
     };
     // F-04: landing this item resolves its project with `create_if_new`, which MINTS a mirror entity
@@ -1636,6 +1638,7 @@ pub(crate) fn restore_item(
             source_last_modified_by: None,
             source_created_at: None,
             source_size_bytes: None,
+            written_by: WrittenBy::NotKnown,
         },
     };
     let document = embed_and_index(state, gateway, &summary, &meta, false)?;

@@ -9,7 +9,8 @@
 //! - [`server`]: which server that is, whether its password opens it, and where that password may go.
 //! - [`gmail`]: Gmail's client and its pass, only through Gmail's API. It reads; [`gmail::change`] is the
 //!   one part that changes a label.
-//! - [`outlook`]: Outlook's client and its pass, only through Microsoft Graph. It reads.
+//! - [`outlook`]: Outlook's client and its pass, only through Microsoft Graph. They read;
+//!   [`outlook::change`] is the one part that moves a mail.
 //! - [`outbox`]: the mails the person is writing, and what they see before one goes out.
 //! - [`letter`]: a mail as it goes out, letter for letter. Pure.
 //! - [`send`]: sending one, on the person's press: the one place a mail leaves by. [`gmail::send`],
@@ -22,7 +23,7 @@
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: the pass of an account read by IMAP.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
-//!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
+//!   In a Gmail or Outlook account only once the person turned it on ([`filed::can_file`]).
 //! - [`read_marks`]: telling a mailbox what the person read in PM, or marked unread again.
 //! - [`rules`]: what the person's own rules do with mail that comes.
 //! - [`provider_rules`]: the ones that run in Gmail or Outlook itself.
@@ -54,6 +55,7 @@ pub mod letter;
 pub mod looking;
 pub mod outbox;
 pub mod outlook;
+pub mod own_sites;
 pub mod page;
 pub mod piles;
 pub mod provider_rules;
@@ -286,6 +288,8 @@ pub struct Runtime {
     pub pages: shown::Pages,
     /// The bookings found in the mail, on the person's press.
     pub booked: looking::Kept,
+    /// The sites the person has to do with, by their mail.
+    pub sites: own_sites::Kept,
 }
 
 /// What the Mail tab says of an account's reading.
@@ -874,6 +878,10 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
         ("outlook/mod.rs", shipped(include_str!("outlook/mod.rs"))),
         (
+            "outlook/change.rs",
+            shipped(include_str!("outlook/change.rs")),
+        ),
+        (
             "outlook/parse.rs",
             shipped(include_str!("outlook/parse.rs")),
         ),
@@ -1049,18 +1057,23 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 28] = [
+        const MAY: [&str; 33] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
+            "assistant/mail_today.rs",
+            "assistant/mail_today_tests.rs",
             // The reminders on Focus that put facts together, for the person's eyes alone.
             "commands/adds_up.rs",
             "commands/adds_up_tests.rs",
+            // The names of all of PM's tables, and who reads each. It reads none.
+            "assistant/sources_tests.rs",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_bookings.rs",
             "commands/mail_filing.rs",
             "commands/mail_google.rs",
+            "commands/mail_lookalikes.rs",
             "commands/mail_outlook.rs",
             "commands/mail_send.rs",
             "commands/mail_files.rs",
@@ -1074,6 +1087,7 @@ mod tests {
             "commands/mail_rules.rs",
             "commands/mail_server.rs",
             "commands/mail_tidy.rs",
+            "commands/mail_today.rs",
             "commands/mail_writing.rs",
             "commands/mail_writing_tests.rs",
             "commands/icloud.rs",
