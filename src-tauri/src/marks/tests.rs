@@ -317,7 +317,7 @@ fn a_store_from_before_is_as_old_as_its_last_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pm.sqlite");
     {
-        let conn = crate::db::open_at_version(&path, KEY, 98).unwrap();
+        let conn = crate::db::open_at_version(&path, KEY, 99).unwrap();
         conn.execute_batch(
             "INSERT INTO projects(name, updated_at) VALUES ('Garden', '2026-02-03T04:05:06.000Z');
              INSERT INTO tasks(title, updated_at) VALUES ('Dig', '2026-03-04T05:06:07.000Z');",

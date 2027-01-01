@@ -2818,7 +2818,34 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_health_records_day ON health_records(kind, day);
     "#,
-    // v99: an id for every device and a time for each change (`marks/mod.rs`, I-54): tasks, stacks, projects
+    // v99: the copies of cloud files kept on this computer (`file_copies`, I-53): which file on disk is a
+    // document's copy, the key it opens with, and what became of one PM couldn't keep. One new table and an
+    // index, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE file_copies (
+        document_id    INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        account_id     TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        file           TEXT UNIQUE,                 -- its name in the copies' folder; NULL = none yet
+        key            BLOB,                        -- the file's own key
+        version        TEXT,                        -- the source's word for what was copied
+        seen           TEXT,                        -- what the sync had last seen there by then
+        ext            TEXT,
+        mime           TEXT,                        -- the source's
+        exported       INTEGER NOT NULL DEFAULT 0,  -- 1 = the provider made the file from a document of its own
+        packed         INTEGER NOT NULL DEFAULT 0,
+        size           INTEGER NOT NULL DEFAULT 0,  -- of the file
+        stored         INTEGER NOT NULL DEFAULT 0,  -- on this computer
+        kept_at        TEXT,
+        gone_at        TEXT,                        -- since when the source doesn't have the file
+        missed_version TEXT,                        -- the version PM couldn't keep, why, and when it tried
+        missed_why     TEXT,
+        missed_at      TEXT
+    );
+    CREATE INDEX idx_file_copies_account ON file_copies(account_id);
+    "#,
+    // v100: an id for every device and a time for each change (`marks/mod.rs`, I-54): tasks, stacks, projects
     // and milestones get theirs here, as old as their last change. The Pinboard's cards get theirs when the
     // store is opened (`marks::start`). Two new tables, filled from rows that stay as they are.
     //
@@ -2970,6 +2997,7 @@ mod tests {
              DROP TABLE mail_tidy_left;
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
+             DROP TABLE file_copies;
              DROP TABLE health_records;
              DROP TABLE health_days;
              DROP TABLE health_sources;
@@ -3314,7 +3342,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 99,
+            version, 100,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3368,7 +3396,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, what another device has to be told of v99)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6971,5 +6999,30 @@ mod tests {
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
         assert_eq!(sql.matches("CREATE UNIQUE INDEX").count(), 1);
+    }
+
+    fn file_copies_step() -> usize {
+        super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE file_copies"))
+            .expect("the step that makes file_copies")
+    }
+
+    #[test]
+    fn the_file_copies_step_is_additive_only() {
+        let sql = super::MIGRATIONS[file_copies_step()].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
     }
 }

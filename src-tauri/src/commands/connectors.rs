@@ -13,12 +13,13 @@ use crate::assistant::source::Reading;
 use crate::blocking::spawn_blocking_result;
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::file_copies::Instead;
 use crate::google;
 use crate::ingest::{self, Document};
 use crate::vault::hold::HeldFor;
 use crate::{
-    cloud_files, cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, secrets,
-    AppState,
+    cloud_files, cloud_sync, db, drive, file_copies, index_only, localfolder, microsoft, onedrive,
+    paths, secrets, AppState,
 };
 
 use super::archivist::{refuse_if_rebuilding, Leftover};
@@ -213,6 +214,7 @@ pub async fn disconnect_drive(
         state.manifest_io()?;
         let leftovers = remove_drive_account(&conn, &email, creds)?;
         // The account is out, so what is left is tidied whatever fails from here.
+        let _ = file_copies::sweep(&conn, &paths::data_dir(&worker)?, chrono::Utc::now());
         let contacts_write = (|| {
             if revoked {
                 // The revoke ended the whole grant, a calendar or contacts write scope included.
@@ -820,7 +822,7 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
             drive::token_key_for_source(&conn, &source_id)?
         };
         if let Some(token_key) = drive_token_key {
-            let file = drive::fetch_file(&token_key, &item_id).await?;
+            let file = file_copies::fetch::ask(app, doc_id, &token_key, &item_id).await?;
             AtSource::Drive(token_key, file)
         } else if let Some(email) = onedrive::account_of(&source_id) {
             let token_key = onedrive::account_token_key(&email);
@@ -859,9 +861,18 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
             .await?;
             markdown
         }
-        AtSource::Drive(token_key, file) => drive::fetch_body(state.inner(), &token_key, &file)
-            .await?
-            .ok_or_else(no_text)?,
+        AtSource::Drive(token_key, file) => {
+            // PM's copy is the same file, so the text is the same without the download. Not one that Google
+            // wrote out: what PM indexes of those is another export.
+            let copy = file_copies::fetch::read(app, doc_id)
+                .await
+                .filter(|copy| !copy.exported && version.as_ref() == Some(&copy.version));
+            let body = match copy {
+                Some(copy) => text_of_copy(app, copy).await?,
+                None => drive::fetch_body(state.inner(), &token_key, &file).await?,
+            };
+            body.ok_or_else(no_text)?
+        }
         AtSource::OneDrive(token_key, item) => {
             onedrive::fetch_body(state.inner(), &token_key, &item)
                 .await?
@@ -877,6 +888,46 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
     Ok(Some((body, location, version)))
 }
 
+/// The text of a copy: of a file that was downloaded as it is, what PM indexes of it.
+async fn text_of_copy(app: &AppHandle, copy: file_copies::Copy) -> Result<Option<String>> {
+    let app = app.clone();
+    spawn_blocking_result("read copy", move || {
+        let state = app.state::<AppState>();
+        let name = format!("copy.{}", copy.ext);
+        if copy.exported {
+            return crate::cloud_sync::convert_downloaded_binary(
+                &state,
+                "pm-drive-",
+                &name,
+                Ok(copy.bytes),
+            );
+        }
+        drive::text_of(&state, &name, &copy.mime, copy.bytes)
+    })
+    .await
+}
+
+/// The text of PM's copy, for when the source couldn't give the document: with the version it is of.
+async fn text_instead(app: &AppHandle, doc_id: i64) -> Option<(String, String, Instead)> {
+    let copy = file_copies::fetch::read(app, doc_id).await?;
+    let gone = {
+        let state = app.state::<AppState>();
+        let conn = state.conn().ok()?;
+        crate::locations::fetchable(&conn, doc_id)
+            .ok()?
+            .is_none_or(|place| place.state == index_only::SourceState::SourceMissing)
+    };
+    let (version, kept_at) = (copy.version.clone(), copy.kept_at.clone());
+    let app2 = app.clone();
+    spawn_blocking_result("sidecar install", move || {
+        app2.state::<AppState>().sidecar.ensure_installed()
+    })
+    .await
+    .ok()?;
+    let text = text_of_copy(app, copy).await.ok()??.trim().to_string();
+    (!text.is_empty()).then_some((text, version, Instead { kept_at, gone }))
+}
+
 /// A document for the assistant, which comes back to it ([`super::read_at_source`]): its text, unless the
 /// source still has the version `seen`.
 pub(super) async fn read_if_changed(
@@ -884,7 +935,18 @@ pub(super) async fn read_if_changed(
     doc_id: i64,
     seen: Option<&str>,
 ) -> Result<Reading> {
-    let fetched = fetch_index_only(app, doc_id, seen).await?;
+    let fetched = match fetch_index_only(app, doc_id, seen).await {
+        Ok(fetched) => fetched,
+        Err(e) => {
+            let (text, version, _) = text_instead(app, doc_id).await.ok_or(e)?;
+            return Ok(if seen == Some(version.as_str()) {
+                Reading::Same
+            } else {
+                let version = Some(version);
+                Reading::Text { text, version }
+            });
+        }
+    };
     Ok(
         fetched.map_or(Reading::Same, |(text, _, version)| Reading::Text {
             text,
@@ -925,9 +987,19 @@ pub(super) async fn refuse_if_left_in_cloud(app: &AppHandle, doc_id: i64) -> Res
 }
 
 /// [`fetch_index_only_text`] without the place: what the reader and an answer
-/// ([`crate::connector_text`]) need.
+/// ([`crate::connector_text`]) need. PM's copy when the source can't give it.
 pub(crate) async fn live_text_of(app: &AppHandle, doc_id: i64) -> Result<String> {
-    Ok(fetch_index_only_text(app, doc_id).await?.0)
+    Ok(text_to_read(app, doc_id).await?.0)
+}
+
+async fn text_to_read(app: &AppHandle, doc_id: i64) -> Result<(String, Option<Instead>)> {
+    match fetch_index_only_text(app, doc_id).await {
+        Ok((text, _)) => Ok((text, None)),
+        Err(e) => {
+            let (text, _, instead) = text_instead(app, doc_id).await.ok_or(e)?;
+            Ok((text, Some(instead)))
+        }
+    }
 }
 
 /// The reader's live fetch of an index-only body plus whether the stored chunk offsets still index it
@@ -937,19 +1009,25 @@ pub(crate) async fn live_text_of(app: &AppHandle, doc_id: i64) -> Result<String>
 pub struct IndexOnlyFetch {
     pub body: String,
     pub aligned: bool,
+    /// It is from PM's copy, because the source couldn't give it.
+    pub copy: Option<Instead>,
 }
 
-/// Fetch an index-only document's full body live from its source, for the reader. The body is never
-/// stored — only the short summary lives offline. Also reports whether the stored chunk offsets still
+/// Fetch an index-only document's full body live from its source, for the reader, or from PM's copy of the
+/// file when the source can't give it. The text itself isn't stored, only the short summary. Also reports whether the stored chunk offsets still
 /// index this exact body, so the chunk overlay can decide between drawing and offering a Re-index.
 #[tauri::command]
 pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexOnlyFetch> {
-    let body = live_text_of(&app, doc_id).await?;
+    let (body, copy) = text_to_read(&app, doc_id).await?;
     let state = app.state::<AppState>();
     // Aligned ⇒ the offsets index this exact string, so the overlay is safe to draw; else the map is
     // stale (offer Re-index).
     let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
-    Ok(IndexOnlyFetch { body, aligned })
+    Ok(IndexOnlyFetch {
+        body,
+        aligned,
+        copy,
+    })
 }
 
 /// Re-fetch one index-only item's live body and rebuild its stored chunk map + summary against it,
@@ -1005,7 +1083,11 @@ pub async fn reindex_index_only(app: AppHandle, doc_id: i64) -> Result<IndexOnly
     // content_hash and hand the body back so the reader needn't fetch a second time.
     let state = app.state::<AppState>();
     let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
-    Ok(IndexOnlyFetch { body, aligned })
+    Ok(IndexOnlyFetch {
+        body,
+        aligned,
+        copy: None,
+    })
 }
 
 /// Promote an index-only Google Sheet to a **full local spreadsheet import** — the "import fully"

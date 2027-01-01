@@ -14,6 +14,7 @@ import {
 } from "react";
 import type {
   ChunkSpan,
+  CopyInstead,
   Document,
   DocumentEditPolicy,
   DocumentLocation,
@@ -35,7 +36,7 @@ import {
 import { Markdown } from "../lib/markdown";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
 import { useDocZoom } from "../lib/docZoom";
-import { formatDate } from "../lib/format";
+import { formatDate, formatWhen } from "../lib/format";
 import { isPlainText } from "../lib/docView";
 import { isMeeting, isPinboardNote } from "../lib/documentFolders";
 import { placeToOpen } from "../lib/placeToOpen";
@@ -138,6 +139,7 @@ export function DocumentReader({
   const [bodyFull, setBodyFull] = useState(false);
   // Set when an index-only full-text fetch failed and we're showing the offline summary instead.
   const [indexOnlyFallback, setIndexOnlyFallback] = useState<string | null>(null);
+  const [bodyCopy, setBodyCopy] = useState<CopyInstead | null>(null);
   const [image, setImage] = useState<ImageData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -209,6 +211,7 @@ export function DocumentReader({
     setBody(null);
     setBodyFull(false);
     setIndexOnlyFallback(null);
+    setBodyCopy(null);
     setImage(null);
     setError(null);
     setShowChunks(false);
@@ -230,15 +233,16 @@ export function DocumentReader({
           // Its text too, for when it doesn't.
         }
         if (isIndexOnly) {
-          // An index-only body is never stored offline — fetch the full live copy so it reads like any
-          // other document (and so its chunk offsets line up). If the source can't be reached (offline,
-          // removed, or access expired), fall back to the ~500-char summary PM keeps offline.
+          // Fetch the full live text so it reads like any other document (and so its chunk offsets line
+          // up). If the source can't be reached (offline, removed, or access expired) it comes from PM's
+          // copy of the file, and without one, fall back to the ~500-char summary PM keeps offline.
           try {
             const res = await fetchIndexOnlyBody(doc.id);
             if (!cancelled) {
               setBody(res.body);
               setBodyFull(true);
               setAligned(res.aligned);
+              setBodyCopy(res.copy ?? null);
             }
           } catch (e) {
             const summary = await readDocumentBody(doc.id).catch(() => "");
@@ -559,6 +563,7 @@ export function DocumentReader({
         ) : shown === "formatted" ? (
           viewed.view ? (
             <>
+              {viewed.copy && <CopyNote copy={viewed.copy} />}
               {viewed.changed && (
                 <p className="mb-2 text-xs text-ink3">
                   {say("This is the file you added. What you changed in PM is under Text.")}
@@ -597,6 +602,9 @@ export function DocumentReader({
           />
         ) : body != null ? (
           <div style={{ zoom: zoom.zoom }}>
+            {bodyFull && (bodyCopy ?? viewed.copy) && (
+              <CopyNote copy={(bodyCopy ?? viewed.copy)!} />
+            )}
             {viewed.note && bodyFull && <p className="mb-3 text-xs text-ink3">{viewed.note}</p>}
             {isIndexOnly && !bodyFull ? (
               <Summary body={body} fallbackReason={indexOnlyFallback} />
@@ -947,6 +955,18 @@ function SourceButton({ doc }: { doc: Document }) {
       label={isLocal ? say("Show in folder") : say("Open source")}
       isLocal={isLocal}
     />
+  );
+}
+
+/** Says that this isn't what the source has now. */
+function CopyNote({ copy }: { copy: CopyInstead }) {
+  const when = formatWhen(copy.kept_at);
+  return (
+    <p className="mb-3 text-xs text-ink3" role="status">
+      {copy.gone
+        ? say("This file isn’t at its source any more. This is PM’s copy from {when}.", { when })
+        : say("PM can’t reach this file right now, so this is its copy from {when}.", { when })}
+    </p>
   );
 }
 

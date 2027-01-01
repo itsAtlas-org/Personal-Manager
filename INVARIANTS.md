@@ -2628,6 +2628,34 @@ An answer can search the person's Google Drive, Gmail and Google Calendar at Goo
 `assistant/for_chat.rs`, `assistant/mail_found.rs` (`at_google`, `from_google`), `assistant/cite.rs`
 (`Target::Online`), `GoogleLiveSearch.tsx`, `WebSource.tsx`, `MailLinks.tsx`. A tool that writes changes this entry first.
 
+### I-53 · A copy of a cloud file is encrypted, stays on this computer, and is never passed off as the newest — **Held**
+
+PM can keep copies of the files of a Google Drive account, so that they open at once and without the internet
+(`file_copies/`). Which ones is the person's choice for each account.
+
+- **`file_copies::allowed` decides, and nothing else.** What an account may keep (`Settings`: nothing, what is
+  opened in PM, or everything; the largest size; pictures and videos; what others shared; the room in all) is asked
+  there before a file is fetched and again when it is written. Settings that allow less delete what they no longer
+  allow at once.
+- **Encrypted in every vault.** A file is sealed with a random key of its own before it touches the disk, also when
+  the vault isn't encrypted, and its name says nothing. The key is in the store and nowhere else, so deleting the
+  row makes the file unreadable even if it can't be deleted; `sweep` takes what no row names.
+- **It leaves in nothing.** The folder is outside the vault, and `backup::strip` deletes the rows, since they hold
+  keys. Disconnecting the account deletes its copies, and "Remove PM data" the folder.
+- **The source is asked first.** While it answers, a copy is shown only when the source names the same version.
+  When it doesn't answer or the file is gone there, the reader says that this is PM's copy and from when
+  (`Instead`). An answer from a model reads it by the same rule.
+- **Downloading is never in the way.** One file at a time, in the background, not on battery, and a file that
+  can't be kept is left until it changes. A copy that can't be read counts as none.
+
+**Why.** A file that PM can only point to is out of reach without the internet. A copy is worth having only if it
+adds no place where the file can be read by others, and no doubt about which version is on the screen.
+
+**Co-signers.** `file_copies/`, `commands/file_copies.rs`, `commands/document_view.rs`, `commands/connectors.rs`
+(`fetch_index_only`, `disconnect_drive`), `drive.rs` (`fetch_to_keep`), `backup/strip.rs`, `wipe.rs`,
+`DriveCopies.tsx`. A copy is never written back to the source (I-43). Another provider's files go through the
+same `allowed` and the same store.
+
 ---
 
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**

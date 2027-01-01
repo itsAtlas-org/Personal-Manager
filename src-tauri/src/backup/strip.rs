@@ -14,7 +14,7 @@
 //!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
 //!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), PM's own record (`record_runs`,
-//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), the key of the map squares kept on this computer
+//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), the copies of cloud files (`file_copies`: they stay on this computer, and the rows hold their keys), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
@@ -603,7 +603,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM record_runs) + (SELECT count(*) FROM record_events) + (SELECT count(*) FROM record_days) \
          + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
-         + (SELECT count(*) FROM mod_doc_data) \
+         + (SELECT count(*) FROM mod_doc_data) + (SELECT count(*) FROM file_copies) \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
@@ -789,6 +789,8 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     for key in super::missed::LOCAL_KEYS {
         tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
     }
+    // The copies of cloud files, which stay on this computer, with their keys.
+    tx.execute("DELETE FROM file_copies", [])?;
     // The key of the map squares kept on this computer, which stay here.
     tx.execute(
         "DELETE FROM settings WHERE key = ?1",
@@ -1136,6 +1138,7 @@ mod tests {
         overlay: String,
         map_key: String,
         watched: String,
+        copy_key: String,
     }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1175,6 +1178,7 @@ mod tests {
             overlay: fresh_marker("overlay"),
             map_key: fresh_marker("map-key"),
             watched: fresh_marker("watched"),
+            copy_key: fresh_marker("copy-key"),
         };
         add_mod(conn, "atlas.board", "catalogue", true, "active");
         add_mod(conn, "friend.tool", "file", false, "paused");
@@ -1235,6 +1239,16 @@ mod tests {
             "INSERT INTO watched_entries(document_id, key, place, title, kind, says, why, checks, source) \
              VALUES (1, 'k', 0, 'An entry', '', ?1, '', '', '')",
             &[&bulky(&p.watched)],
+        );
+        put(
+            "INSERT INTO connector_sources(id, provider, service, label) \
+             VALUES ('gdrive:a@b.com', 'google', 'drive', 'a@b.com')",
+            &[],
+        );
+        put(
+            "INSERT INTO file_copies(document_id, account_id, file, key) \
+             VALUES (?1, 'gdrive:a@b.com', 'f', CAST(?2 AS BLOB))",
+            &[&doc_id, &bulky(&p.copy_key)],
         );
         p
     }
@@ -1379,6 +1393,7 @@ mod tests {
             ("a connected app's token", &p.mcp),
             ("the key of the kept map", &p.map_key),
             ("an entry of a watched document", &p.watched),
+            ("the key of a kept cloud file", &p.copy_key),
         ] {
             assert!(!contains(&bytes, v), "{what} reached the file");
         }

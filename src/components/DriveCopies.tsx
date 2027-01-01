@@ -1,0 +1,307 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What PM keeps of a Google Drive account on this computer (Connectors → Drive): which files, how large,
+// and how much room they get. A change is saved as it is made, and what it comes to stands below. The two
+// that can't be taken back with the same click ask first: everything, which may be a long download, with
+// its size; and nothing, which deletes what is there.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { deleteFileCopies, fileCopies, setFileCopies } from "../lib/ipc";
+import type { CopySettings, FileCopies } from "../lib/types";
+import { formatBytes, formatNumber } from "../lib/format";
+import { Button, Callout, ConfirmDialog, Select, SettingRow, Toggle } from "./ui";
+import { say, sayCommas, sayCount } from "../kit/lib/words";
+
+const GB = 1024;
+const LARGEST = [25, 100, 500];
+const SPACE = [1, 2, 5, 10, 20, 50, 100, 200].map((n) => n * GB);
+/** How often the numbers are read again while files are still to come. */
+const LOOK_AGAIN = 5000;
+
+const sizeOf = (mb: number) => formatBytes(mb * 1024 * 1024);
+
+/** The choices, with the one that is set among them even when PM doesn't offer it any more. */
+const withCurrent = (offered: number[], current: number) =>
+  offered.includes(current) ? offered : [...offered, current].sort((a, b) => a - b);
+
+const files = (n: number) => sayCount(n, "{n} file", "{n} files", { n: formatNumber(n) });
+
+export function DriveCopies({ email }: { email: string }) {
+  const [state, setState] = useState<FileCopies | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  /** What "everything" would come to, while PM asks whether to. */
+  const [everything, setEverything] = useState<FileCopies | null>(null);
+  const [deleting, setDeleting] = useState<"nothing" | "opened" | null>(null);
+  // Only the newest answer counts: a look that was on its way mustn't undo a choice made meanwhile.
+  const asked = useRef(0);
+
+  const take = useCallback(async (answer: Promise<FileCopies>) => {
+    const turn = ++asked.current;
+    try {
+      const next = await answer;
+      if (turn !== asked.current) return;
+      setState(next);
+      setError(null);
+    } catch (e) {
+      if (turn === asked.current) setError(String(e));
+    }
+  }, []);
+
+  useEffect(() => void take(fileCopies(email)), [email, take]);
+  const coming = (state?.sizes.waiting ?? 0) > 0;
+  useEffect(() => {
+    if (!coming) return;
+    const timer = setInterval(() => void take(fileCopies(email)), LOOK_AGAIN);
+    return () => clearInterval(timer);
+  }, [coming, email, take]);
+
+  if (!state)
+    return (
+      <p className="mt-2 text-xs text-ink4" role={error ? "alert" : undefined}>
+        {error ?? say("Loading…")}
+      </p>
+    );
+
+  const { settings, sizes } = state;
+  const save = (change: Partial<CopySettings>) => {
+    const next = { ...settings, ...change };
+    setState({ ...state, settings: next });
+    void take(setFileCopies(email, next));
+  };
+
+  const choose = async (keep: CopySettings["keep"]) => {
+    if (keep === "nothing" && sizes.kept.files > 0) return setDeleting("nothing");
+    if (keep !== "everything") return save({ keep });
+    try {
+      setEverything(await fileCopies(email, { ...settings, keep }));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  // Of files only opened ones are kept, so the rest isn't left out.
+  const all = settings.keep === "everything";
+  const leftOut = [
+    all &&
+      sizes.too_large > 0 &&
+      sayCount(sizes.too_large, "{n} too large", "{n} too large", {
+        n: formatNumber(sizes.too_large),
+      }),
+    all &&
+      sizes.media > 0 &&
+      sayCount(sizes.media, "{n} picture or video", "{n} pictures and videos", {
+        n: formatNumber(sizes.media),
+      }),
+    all &&
+      sizes.shared > 0 &&
+      sayCount(sizes.shared, "{n} shared with you", "{n} shared with you", {
+        n: formatNumber(sizes.shared),
+      }),
+    sizes.refused > 0 &&
+      sayCount(sizes.refused, "{n} Google doesn’t give out", "{n} Google doesn’t give out", {
+        n: formatNumber(sizes.refused),
+      }),
+  ].filter((part): part is string => part !== false);
+
+  const on = settings.keep !== "nothing";
+
+  return (
+    <div className="mt-2" data-help="settings-drive-copies">
+      <p className="text-xs text-ink3">
+        {say(
+          "PM keeps encrypted copies of files on this computer, so that they open at once and without the internet. When a file changes in Drive, PM updates its copy.",
+        )}
+      </p>
+      <SettingRow label={say("Keep copies of")}>
+        {(a11y) => (
+          <Select
+            {...a11y}
+            compact
+            value={settings.keep}
+            onChange={(e) => void choose(e.target.value as CopySettings["keep"])}
+          >
+            <option value="nothing">{say("Nothing")}</option>
+            <option value="opened">{say("Files I open in PM")}</option>
+            <option value="everything">{say("Everything PM syncs")}</option>
+          </Select>
+        )}
+      </SettingRow>
+      {on && (
+        <>
+          <SettingRow label={say("Largest file")}>
+            {(a11y) => (
+              <Select
+                {...a11y}
+                compact
+                value={settings.largest_mb}
+                onChange={(e) => save({ largest_mb: Number(e.target.value) })}
+              >
+                {withCurrent(LARGEST, settings.largest_mb).map((mb) => (
+                  <option key={mb} value={mb}>
+                    {sizeOf(mb)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </SettingRow>
+          <SettingRow label={say("Pictures and videos too")}>
+            {(a11y) => (
+              <Toggle {...a11y} checked={settings.media} onChange={(media) => save({ media })} />
+            )}
+          </SettingRow>
+          <SettingRow label={say("Files shared with me too")}>
+            {(a11y) => (
+              <Toggle {...a11y} checked={settings.shared} onChange={(shared) => save({ shared })} />
+            )}
+          </SettingRow>
+          <SettingRow
+            label={say("Space for copies")}
+            description={say("PM stops when it is full. With less space, copies of old files go.")}
+          >
+            {(a11y) => (
+              <Select
+                {...a11y}
+                compact
+                value={settings.space_mb}
+                onChange={(e) => save({ space_mb: Number(e.target.value) })}
+              >
+                {withCurrent(SPACE, settings.space_mb).map((mb) => (
+                  <option key={mb} value={mb}>
+                    {sizeOf(mb)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </SettingRow>
+          <SettingRow label={say("When a file is deleted in Drive")}>
+            {(a11y) => (
+              <Select
+                {...a11y}
+                compact
+                value={settings.gone}
+                onChange={(e) => save({ gone: e.target.value as CopySettings["gone"] })}
+              >
+                <option value="at_once">{say("Delete the copy too")}</option>
+                <option value="a_month">{say("Keep the copy for 30 days")}</option>
+                <option value="for_good">{say("Keep the copy")}</option>
+              </Select>
+            )}
+          </SettingRow>
+          <div className="mt-3 space-y-1 text-xs text-ink3" aria-live="polite">
+            <p>
+              {sizes.kept.files === 0
+                ? say("No copies yet.")
+                : say("On this computer: {files}, {size}.", {
+                    files: files(sizes.kept.files),
+                    size: formatBytes(sizes.kept.bytes),
+                  })}
+            </p>
+            {coming && (
+              <p>
+                {state.on_battery
+                  ? say("{files} still to come. PM waits while the computer runs on battery.", {
+                      files: files(sizes.waiting),
+                    })
+                  : say("{files} still to come, one at a time in the background.", {
+                      files: files(sizes.waiting),
+                    })}
+              </p>
+            )}
+            {leftOut.length > 0 && (
+              <p>{say("Left out: {parts}.", { parts: sayCommas(leftOut) })}</p>
+            )}
+          </div>
+          {sizes.no_room > 0 && (
+            <Callout tone="warning" body="ink" className="mt-2">
+              <p className="text-xs">
+                {say("The space for copies is full, so {files} didn’t fit. Give them more space.", {
+                  files: files(sizes.no_room),
+                })}
+              </p>
+            </Callout>
+          )}
+          {settings.keep === "opened" && sizes.kept.files > 0 && (
+            <Button
+              size="sm"
+              variant="tertiary"
+              className="mt-2"
+              onClick={() => setDeleting("opened")}
+            >
+              {say("Delete these copies")}
+            </Button>
+          )}
+        </>
+      )}
+      {error && (
+        <Callout as="p" className="mt-2">
+          {error}
+        </Callout>
+      )}
+
+      <ConfirmDialog
+        open={everything != null}
+        title={say("Keep a copy of everything PM syncs?")}
+        confirmLabel={say("Keep everything")}
+        onConfirm={() => {
+          setEverything(null);
+          save({ keep: "everything" });
+        }}
+        onClose={() => setEverything(null)}
+      >
+        {everything && <WhatItTakes of={everything.sizes} space={settings.space_mb} />}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={deleting != null}
+        title={say("Delete PM’s copies of this account’s files?")}
+        danger
+        confirmLabel={say("Delete the copies")}
+        onConfirm={() => {
+          const what = deleting;
+          setDeleting(null);
+          if (what === "nothing") save({ keep: "nothing" });
+          else void take(deleteFileCopies(email));
+        }}
+        onClose={() => setDeleting(null)}
+      >
+        <p>
+          {say(
+            "This deletes {files} ({size}) from this computer. The files in Google Drive stay as they are, and PM still finds them. Without a copy, they open only with the internet.",
+            { files: files(sizes.kept.files), size: formatBytes(sizes.kept.bytes) },
+          )}
+        </p>
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+/** What "everything" comes to, before it is chosen. */
+function WhatItTakes({ of, space }: { of: FileCopies["sizes"]; space: number }) {
+  const tooMuch = of.everything.bytes > space * 1024 * 1024;
+  return (
+    <>
+      <p>
+        {say(
+          "That is {files}, about {size}. PM downloads them one at a time in the background, the newest first, and waits while the computer runs on battery.",
+          { files: files(of.everything.files), size: formatBytes(of.everything.bytes) },
+        )}
+      </p>
+      {of.unknown > 0 && (
+        <p className="mt-2">
+          {say("Google doesn’t say how large they all are: {files} of unknown size.", {
+            files: files(of.unknown),
+          })}
+        </p>
+      )}
+      {tooMuch && (
+        <p className="mt-2">
+          {say(
+            "You allow {space}, so PM keeps the newest files until that is full. You can change it below.",
+            { space: sizeOf(space) },
+          )}
+        </p>
+      )}
+    </>
+  );
+}

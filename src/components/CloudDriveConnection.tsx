@@ -49,6 +49,7 @@ import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
 import { ConnectorItemRow } from "./ConnectorItemRow";
 import { SharedDrivesManager } from "./DriveSharedDrives";
+import { DriveCopies } from "./DriveCopies";
 import { OneDriveFolders } from "./OneDriveFolders";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { GoogleGrantNote } from "./GoogleGrantNote";
@@ -103,6 +104,8 @@ interface CloudDriveMeta {
   syncStatus: () => Promise<DriveSyncState | OneDriveSyncState>;
   /** The per-account scope picker (shared drives for Google, folder tree for OneDrive). */
   scopePicker: (email: string, onSaved: () => void) => ReactNode;
+  /** Google only, for now: PM can keep copies of the files on this computer. */
+  copies: boolean;
   /** Google only: show the "Reconnect for Sheets" nudge on accounts without the Sheets scope. */
   sheets: boolean;
   /** Google only: offer the Advanced-Protection own-project connect path. */
@@ -118,7 +121,7 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     connectLabel: say("Connect Google Drive"),
     disconnectTitle: say("Disconnect this Google Drive account?"),
     disconnectFiles: say(
-      "PM forgets this account and deletes everything it indexed from it: what it searches, the summaries, and which project you filed each file in. Your files in Google Drive stay as they are. So does a file PM also reads from another account or folder, or one you imported in full. If you connect the account again, PM indexes its files from the start, as new ones.",
+      "PM forgets this account and deletes everything it indexed from it: what it searches, the summaries, and which project you filed each file in. Your files in Google Drive stay as they are. So does a file PM also reads from another account or folder, or one you imported in full. PM’s copies of this account’s files go too. If you connect the account again, PM indexes its files from the start, as new ones.",
     ),
     scopeTitle: say("Shared drives & scope"),
     indexingAll: say("Indexing your Drive"),
@@ -126,8 +129,12 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     blurb: (
       <>
         {sayWith(
-          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each; the full file stays in Drive. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
-          { b: (c) => <strong>{c}</strong>, b2: (c) => <strong>{c}</strong> },
+          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it in Drive and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
+          {
+            b: (c) => <strong>{c}</strong>,
+            b2: (c) => <strong>{c}</strong>,
+            b3: (c) => <strong>{c}</strong>,
+          },
         )}
       </>
     ),
@@ -157,6 +164,7 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     subscribe: onDriveSync,
     syncStatus: driveSyncStatus,
     scopePicker: (email, onSaved) => <SharedDrivesManager email={email} onSaved={onSaved} />,
+    copies: true,
     sheets: true,
     ownProject: true,
   },
@@ -207,10 +215,26 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     subscribe: onOneDriveSync,
     syncStatus: oneDriveSyncStatus,
     scopePicker: (email, onSaved) => <OneDriveFolders email={email} onSaved={onSaved} />,
+    copies: false,
     sheets: false,
     ownProject: false,
   },
 };
+
+/** An account's copies, looked up only once somebody opens the fold. */
+function CopiesFold({ email }: { email: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible
+      className="mt-2"
+      open={open}
+      onOpenChange={setOpen}
+      title={<span className="text-xs text-ink3">{say("Copies on this computer")}</span>}
+    >
+      {open && <DriveCopies email={email} />}
+    </Collapsible>
+  );
+}
 
 /**
  * **Cloud-drive connection** (Google Drive / OneDrive — read-only, index-only) under the Connectors
@@ -523,6 +547,7 @@ export function CloudDriveConnection({
               >
                 {meta.scopePicker(a.email, () => void refresh())}
               </Collapsible>
+              {meta.copies && <CopiesFold email={a.email} />}
             </>
           ),
         }));

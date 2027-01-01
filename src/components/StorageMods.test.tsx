@@ -73,6 +73,7 @@ const report = (...mods: StorageMod[]): StorageReport => ({
   ],
   mods,
   map: null,
+  copies_bytes: 0,
 });
 
 const sw = (on: boolean): LocalAiSwitch => ({
