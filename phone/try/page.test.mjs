@@ -45,6 +45,26 @@ const asCard = ({ card, ...n }) => {
   };
 };
 /** A page that is set up, with what `ui` says kept on the phone. Fails the test on any error in it. */
+const RULE = {
+  id: 1,
+  source_id: "gmail:sam.hart@gmail.com",
+  said: "",
+  when: {
+    from: ["Corner Shop"],
+    to: [],
+    subject: ["receipt", "invoice"],
+    files: false,
+    newsletters: false,
+  },
+  does: { folder: 8, read: true, tag: null },
+  on: true,
+  caught: 12,
+  last_at: "2030-02-03T10:00:00Z",
+  trouble: null,
+  lost: false,
+  at_provider: false,
+};
+
 async function open(t, { ui = {}, size = PIXEL, made = {}, notes = [], calm = false } = {}) {
   const context = await browser.newContext({
     viewport: size,
@@ -1272,6 +1292,72 @@ describe("the page", { concurrency: 4 }, () => {
     await p.waitForSelector("text=On track");
   });
 
+  it("tidies the inbox, a pile at a time, and makes a rule of it", async (t) => {
+    const p = await open(t, { ui: { tab: "all" } });
+    await p.press("Main");
+    await p.press("Boxes");
+    await p.tap("text=Tidy up the inbox");
+    await p.waitForSelector("text=Nothing here to tidy.");
+    await p.tap("text=All of it");
+    await p.waitForSelector("#base [data-key^=p]");
+    const piles = () => p.locator("#base [data-key^=p]").count();
+    const before = await piles();
+    // Into one, where a mail stays behind and another folder is chosen.
+    await p.locator("#base [data-key^=p] button").first().tap();
+    const rows = p.locator("#base input[data-pile]");
+    await rows.first().waitFor();
+    const all = await rows.count();
+    await rows.first().tap();
+    await p.waitForSelector(`text="Move ${all - 1}"`);
+    // What to press stays in sight under a long list.
+    assert.ok(
+      await p.S(
+        () =>
+          document.querySelector("#base [data-go^='!tidyleave']").getBoundingClientRect().bottom <=
+          innerHeight,
+      ),
+    );
+    await p.tap("#base [data-go^=PileTo]");
+    await p.fill("#over input", "Boat papers");
+    await p.tap("text=New folder “Boat papers”");
+    await p.waitForSelector("#base >> text=Boat papers");
+    assert.equal((await p.asked("move_mail_pile")).length, 0);
+    await p.tap(`text="Move ${all - 1}"`);
+    await p.waitForSelector(`text=${all - 1} mail`);
+    const [{ yes }] = await p.asked("move_mail_pile");
+    assert.equal(yes.mails.length, all - 1);
+    assert.equal(yes.source_id, "gmail:sam.hart@gmail.com");
+    // From now on by itself.
+    await p.tap("text=New mail too");
+    await p.waitForSelector("text=New mail goes to Boat papers too");
+    const [{ rule }] = await p.asked("save_mail_rule");
+    assert.deepEqual(rule.does, { folder: yes.folder, read: false, tag: null });
+    assert.equal(rule.when.from.length, 1);
+    assert.equal(rule.at_provider, false);
+    await p.press("Rules");
+    await p.waitForSelector("text=Goes to Boat papers");
+    await p.tap("#base input[data-rule]");
+    await p.waitForFunction(() => window.asked.some((x) => x[0] === "turn_mail_rule"));
+    assert.deepEqual(await p.asked("turn_mail_rule"), [{ id: 1, on: false }]);
+    await p.press("Rule:1");
+    await p.tap("text=Delete the rule");
+    await p.waitForSelector("text=No rules yet.");
+    await p.tap("text=Undo");
+    await p.waitForSelector("text=Goes to Boat papers");
+    // One that is left is out of the way until it is asked for.
+    await p.press("back");
+    const now = await piles();
+    assert.ok(now >= before - 1);
+    await p.locator("#base [data-key^=p] button").first().tap();
+    await p.tap("text=Leave them");
+    await p.waitForSelector("text=Show the 1 you left");
+    assert.equal(await piles(), now - 1);
+    await p.tap("text=Show the 1 you left");
+    await p.tap("text=Show again");
+    await p.waitForFunction(
+      () => window.asked.filter((x) => x[0] === "leave_mail_pile").length === 2,
+    );
+  });
   it("finds things everywhere", async (t) => {
     const p = await open(t, {
       notes: [{ id: "a1", k: "text", txt: "Paint for the drawings", c: "sage" }],
@@ -1455,6 +1541,7 @@ describe("the page", { concurrency: 4 }, () => {
         const made = {
           link: { links: [{ ...one, met_at: "2030-02-03T10:00:00Z" }] },
           camera: "no",
+          rules: [RULE],
         };
         const p = await open(t, { ui: { mode }, size, notes, made, calm: true });
         const wrong = await p.evaluate(async (all) => {
@@ -1490,6 +1577,7 @@ describe("the page", { concurrency: 4 }, () => {
             ProjectMore: "Harbour%20room",
             Stone: "1",
             TaskEdit: "1",
+            Rule: "1",
           };
           const skip = [
             "Speak",
@@ -1510,6 +1598,11 @@ describe("the page", { concurrency: 4 }, () => {
           // With somebody read, as a person's screen is when it is used.
           press("Person:1");
           while (!S.person) await new Promise((r) => setTimeout(r, 10));
+          // With an inbox to tidy.
+          press("Tidy");
+          press("!tidyage:0");
+          while (!S.tidy.look?.piles.length) await new Promise((r) => setTimeout(r, 10));
+          args.Pile = args.PileTo = encodeURIComponent(S.tidy.look.piles[0].who);
           // With something on the Health screen.
           press("!healthon");
           const out = [];

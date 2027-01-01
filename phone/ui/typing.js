@@ -10,6 +10,7 @@ import { searchSoon } from "./settings.js";
 import { findPeople } from "./contacts.js";
 import { tickTask } from "./focus.js";
 import { tickStone } from "./projects.js";
+import { tickPile, turnRule } from "./tidy.js";
 import { typedTime } from "./calendar.js";
 import { read } from "./read.js";
 import { phone, why } from "./engine.js";
@@ -110,11 +111,13 @@ export function typing(root, { press, grow }) {
   root.addEventListener("cancel", () => (S.picking = 0), true);
   root.addEventListener("change", (e) => {
     const t = e.target;
-    const { tg, bar, task, stone, tick, time, remat, project } = t.dataset;
+    const { tg, bar, task, stone, tick, time, remat, project, pile, rule } = t.dataset;
     if (tg) turned(tg, t.checked ? 1 : 0);
     else if (bar) press(`!bartick:${bar}`);
     else if (task) tickTask(+task, t.checked);
     else if (stone) tickStone(+stone, t.checked);
+    else if (pile) tickPile(+pile, t.checked);
+    else if (rule) turnRule(+rule, t.checked);
     else if (tick) {
       const [id, i] = pair(tick);
       const n = noteById(id);
