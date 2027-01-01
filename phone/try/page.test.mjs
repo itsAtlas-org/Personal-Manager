@@ -181,6 +181,20 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await looks(), before);
     await p.finger(line([x, y], [x + 4, y + 190]));
     assert.equal(await p.locator("[data-slot=mails]").evaluate((e) => e.scrollTop), 0);
+    // It turns all the way round, from where the finger left it, and doesn't jump back.
+    const [from, to] = await p.S(() => {
+      const icon = document.querySelector(".pulled.busy svg");
+      const [round] = icon.getAnimations();
+      const at = (ms) => {
+        round.currentTime = ms;
+        return Number.parseFloat(getComputedStyle(icon).rotate);
+      };
+      round.pause();
+      const both = [at(0), at(899.99)];
+      round.play();
+      return both;
+    });
+    assert.ok(from > 100 && Math.abs(to - from - 360) < 1, `from ${from} to ${to}`);
     await p.waitForFunction(() => !document.querySelector(".pulled"));
     assert.equal(await looks(), before + 2);
     assert.equal(await p.S(() => window.pm.S.scr), "Main");
@@ -407,6 +421,27 @@ describe("the page", { concurrency: 4 }, () => {
     // And again, straight after.
     await p.press("Speak:board");
     assert.match(await p.locator("#sp-w").innerText(), /Say it/);
+  });
+
+  it("makes a list of what was clearly spoken as one", async (t) => {
+    const p = await open(t);
+    await p.press("Speak:board");
+    await p.waitForFunction(() => window.voice);
+    await p.S(() => window.voice("piece", "Here's a shopping list. Eggs, um, oat milk and bread"));
+    await p.tap('[aria-label="Done, keep it"]');
+    await p.waitForSelector("text=Kept on the Pinboard as a list");
+    const { h, items } = await p.S(() => window.pm.S.notes[0]);
+    assert.deepEqual(
+      [h, items],
+      [
+        "Shopping list",
+        [
+          ["Eggs", 0],
+          ["Oat milk", 0],
+          ["Bread", 0],
+        ],
+      ],
+    );
   });
 
   it("writes a note, makes it a list, ticks it, and forgets an empty one", async (t) => {

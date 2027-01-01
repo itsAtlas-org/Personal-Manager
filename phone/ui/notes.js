@@ -433,11 +433,16 @@ Object.assign(DO, {
       n.k = "text";
       delete n.items;
     } else {
-      n.items = (n.txt ?? "")
-        .split(/\n|, /)
-        .map((x) => x.replace(/^•\s*/, "").trim())
-        .filter(Boolean)
-        .map((x) => [x, 0]);
+      const [said, spoken] = heard.get(n.id) ?? [];
+      if (said && said === n.txt) {
+        n.h ||= spoken.title;
+        n.items = spoken.items.map((x) => [x, 0]);
+      } else
+        n.items = (n.txt ?? "")
+          .split(/\n|, /)
+          .map((x) => x.replace(/^•\s*/, "").trim())
+          .filter(Boolean)
+          .map((x) => [x, 0]);
       n.k = "list";
       n.txt = "";
     }
@@ -662,7 +667,7 @@ export function listen(to, quick) {
     to: to || "board",
     quick,
     t0: Date.now(),
-    ear: listener(),
+    ear: listener(navigator.language),
     state: "",
     wrong: "",
   });
@@ -772,6 +777,8 @@ DO.spoken = async (how) => {
   if (how === "no") phone("quiet").catch(() => {});
   app.put(keepSaid(s, how, said));
 };
+/** The pauses of a spoken note, for who makes it a list afterwards: its words alone don't have them. */
+const heard = new Map();
 function keepSaid(s, how, said) {
   const bare = said.replace(/[.]$/, "");
   if (s.to === "event" && s.quick) {
@@ -797,18 +804,24 @@ function keepSaid(s, how, said) {
   if (s.to !== "board") {
     const n = N1(s.to);
     if (n) {
-      if (n.k === "list")
-        n.items.push(...said.split(/, | and then /).map((x) => [x.replace(/[.]$/, ""), 0]));
-      else n.txt = ((n.txt ?? "").trimEnd() + " " + said).trim();
+      if (n.k === "list") {
+        const l = s.ear.list({ title: !n.h && !n.items.length });
+        if (l.title) n.h = l.title;
+        n.items.push(...l.items.map((x) => [x, 0]));
+      } else n.txt = ((n.txt ?? "").trimEnd() + " " + said).trim();
       keepNote(n, true);
     }
     return app.back();
   }
+  const l = s.ear.list();
+  // "Number one … number two …" is a list, whichever button is pressed.
+  const list = how === "list" || (how === "yes" && l.sure);
   const n = addNote(
-    how === "list"
-      ? { k: "list", h: "", items: bare.split(/, | and then /).map((x) => [x, 0]) }
+    list
+      ? { k: "list", h: l.title, items: l.items.map((x) => [x, 0]) }
       : { txt: said, mic: said ? 1 : 0, c: "sage" },
   );
+  if (!list) heard.set(n.id, [said, l]);
   if (how === "type" || how === "list") {
     S.scr = "Notes";
     S.arg = "";
@@ -816,6 +829,6 @@ function keepSaid(s, how, said) {
     if (how === "type") focusOn("ntxt");
     return r;
   }
-  app.say("Kept on the Pinboard", { icon: "board" });
+  app.say(list ? "Kept on the Pinboard as a list" : "Kept on the Pinboard", { icon: "board" });
   return S.stack.length && app.locked() ? app.back() : app.leave("Notes");
 }

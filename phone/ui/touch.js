@@ -308,7 +308,9 @@ export function touch(page) {
     q.far = far;
     q.badge.classList.toggle("far", far);
     q.badge.style.transform = `translateY(${by}px)`;
-    q.badge.firstChild.style.rotate = `${by * 2.4}deg`;
+    const turned = `${by * 2.4}deg`;
+    q.badge.firstChild.style.rotate = turned;
+    q.badge.style.setProperty("--at", turned);
     q.badge.style.opacity = far ? 1 : Math.min(0.7, by / 80);
   }
   async function letGo(q, off) {
