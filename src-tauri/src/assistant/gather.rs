@@ -176,13 +176,15 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         sections.extend(match kind {
             Kind::Flags => Some(reading.flags(conn, &projects, true)?),
             Kind::Calendar => Some(reading.calendar(&events)),
-            Kind::Tasks => Some(reading.tasks(&all_tasks)),
+            Kind::Tasks => Some(reading.tasks(&all_tasks, &reading.on_tasks(conn, Place::Plan)?)),
             Kind::Milestones => Some(reading.milestones(conn, &projects)?),
             Kind::Projects => Some(reading.projects(conn, &projects)?),
             Kind::Chats => Some(reading.chats(conn)?),
             Kind::Documents => documents.take(),
             Kind::Work => work.take(),
-            Kind::People => Some(reading.people(conn, &events, &names)?),
+            Kind::People => {
+                Some(reading.people(conn, &events, &names, &open_titles(&all_tasks))?)
+            }
             Kind::Pinboard => Some(pinboard(conn)?),
             Kind::Mods => Some(reading.mods(conn, mod_data::LINES_MOST)?),
             Kind::Preferences => Some(preferences(conn)?),
@@ -283,12 +285,28 @@ pub(super) fn is_inbox(project: &str) -> bool {
 }
 
 /// The notes behind a line: " (new, over)", or nothing.
-fn in_brackets(notes: &[String]) -> String {
+pub(super) fn in_brackets(notes: &[String]) -> String {
     if notes.is_empty() {
         String::new()
     } else {
         format!(" ({})", notes.join(", "))
     }
+}
+
+/// Who a task is for or about, by the task's id.
+pub(super) type OnTasks = HashMap<i64, String>;
+
+/// What a task's line says of them.
+pub(super) fn for_whom(on: &OnTasks, task: i64) -> Option<String> {
+    on.get(&task).map(|names| format!("for or about {names}"))
+}
+
+/// The open tasks that may stand on somebody's line, by id and title.
+pub(super) fn open_titles(all: &[Task]) -> Vec<(i64, String)> {
+    all.iter()
+        .filter(|t| t.status != tasks::STATUS_DONE && !t.project_archived)
+        .map(|t| (t.id, t.title.clone()))
+        .collect()
 }
 
 /// "1 note", "3 notes".
@@ -530,8 +548,17 @@ impl Reading {
         Gathered::new(Kind::Calendar, items.collect())
     }
 
-    /// Every open task, and what was ticked since the last look.
-    pub(super) fn tasks(&self, all: &[Task]) -> Gathered {
+    /// Who each task is for or about, by name (#1506). Nobody where contacts may not be read: whoever may read
+    /// the tasks alone isn't told that there is somebody.
+    pub(super) fn on_tasks(&self, conn: &Connection, place: Place) -> Result<OnTasks> {
+        if !(self.contacts && sources::is_for(Kind::People, place)) {
+            return Ok(OnTasks::new());
+        }
+        crate::people::for_assistant::named_on_tasks(conn)
+    }
+
+    /// Every open task, and what was ticked since the last look, each with whom `on` names for it.
+    pub(super) fn tasks(&self, all: &[Task], on: &OnTasks) -> Gathered {
         let soon = self.days_ahead(7);
         let mut lines: Vec<(u8, String, i64, Item)> = Vec::new();
         for t in all.iter().filter(|t| !t.project_archived) {
@@ -577,6 +604,7 @@ impl Reading {
                 "9999" => 4,
                 _ => 3,
             };
+            notes.extend(for_whom(on, t.id));
             let mut line = briefing::task_line(t, &[]);
             line.push_str(&in_brackets(&notes));
             let why = t.why.as_deref().filter(|w| !w.trim().is_empty());
@@ -888,6 +916,7 @@ impl Reading {
         conn: &Connection,
         events: &[Event],
         projects: &[String],
+        tasks: &[(i64, String)],
     ) -> Result<Gathered> {
         if !self.contacts {
             return Ok(Gathered {
@@ -909,6 +938,7 @@ impl Reading {
                 guests: &guests,
                 titles: &titles,
                 projects,
+                tasks,
                 since: self.since_text.as_deref(),
             },
         )?;

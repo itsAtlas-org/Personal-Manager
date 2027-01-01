@@ -187,6 +187,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Tasks]), &["tasks"]),
+    (Of(&[Kind::Tasks, Kind::People]), &["task_people"]),
     (
         Of(&[Kind::Projects]),
         &["projects", "project_activity", "project_activity_daily"],
