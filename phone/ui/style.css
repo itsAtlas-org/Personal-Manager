@@ -242,12 +242,19 @@ input:focus-visible {
 .pulled.far {
   opacity: 1;
 }
+.pulled.busy {
+  transition: transform 0.2s ease-out;
+}
 .pulled.busy svg {
   animation: round 0.9s linear infinite;
 }
+/* A whole turn from where the finger left it (--at), so that the end of one is the start of the next. */
 @keyframes round {
+  from {
+    rotate: var(--at, 0deg);
+  }
   to {
-    rotate: 360deg;
+    rotate: calc(var(--at, 0deg) + 360deg);
   }
 }
 
