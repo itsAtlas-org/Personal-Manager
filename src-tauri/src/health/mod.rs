@@ -8,21 +8,23 @@
 //!   one twice changes nothing.
 //! - [`together`]: the same walk from a watch, a phone and Strava, shown once. Pure.
 //! - [`google`]: Google Health's client and its pass, only through Google's API. It reads.
+//! - [`files`]: the exports somebody downloaded from Strava, Whoop and Google, read on this computer.
 //! - [`reading`]: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-51). It writes nothing to any service. It keeps no route and no
 //! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod files;
 pub mod google;
 pub mod reading;
-#[allow(dead_code)] // `take`, `days` and `sessions` wait for the export files and the Health tab.
+#[allow(dead_code)] // `days` and `sessions` wait for the Health tab.
 pub mod store;
 #[allow(dead_code)] // The same.
 pub mod together;
 
 #[cfg(test)]
-mod store_testing;
+pub mod store_testing;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};

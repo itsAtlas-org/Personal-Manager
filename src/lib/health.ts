@@ -6,7 +6,7 @@
 import { say, sayCount, sayList } from "../kit/lib/words";
 import { formatDateOnly, formatNumber, formatWhen } from "./format";
 import { inEnglish } from "./said";
-import type { HealthAccount, HealthHeld } from "./types";
+import type { HealthAccount, HealthFile, HealthHeld, HealthSource } from "./types";
 
 /** Whether a read failed because the person's Google project hasn't the API on (`Trouble::ApiOff`). */
 export const healthApiOff = (error: string | null | undefined) =>
@@ -37,7 +37,7 @@ export function missingParts(a: Pick<HealthAccount, "parts">): string | null {
 }
 
 /** "412 days, 38 workouts and 390 nights, from 05-01-2025 to today's date". */
-export function healthParts(h: HealthHeld): string {
+export function healthParts(h: Omit<HealthHeld, "read_at">): string {
   const some = (n: number, one: string) => (n > 0 ? [one] : []);
   const parts = [
     ...some(h.days, sayCount(h.days, "{n} day", "{n} days", { n: formatNumber(h.days) })),
@@ -54,4 +54,35 @@ export function healthParts(h: HealthHeld): string {
     first: formatDateOnly(h.first),
     last: formatDateOnly(h.last),
   });
+}
+
+/** Whose data it is, as the person knows it. */
+export const sourceName = (kind: HealthSource): string =>
+  ({
+    google: "Google Health",
+    health_connect: "Health Connect",
+    strava: "Strava",
+    whoop: "Whoop",
+    google_export: say("Google Fit and Fitbit"),
+  })[kind];
+
+/** What keeping a file would change, before the person says yes. */
+export function newInFile(f: HealthFile): string {
+  const records = f.taken.new + f.taken.changed;
+  const some = (n: number, one: string) => (n > 0 ? [one] : []);
+  const parts = [
+    ...some(
+      records,
+      sayCount(records, "{n} workout or sleep", "{n} workouts and sleeps", {
+        n: formatNumber(records),
+      }),
+    ),
+    ...some(
+      f.taken.days,
+      sayCount(f.taken.days, "{n} day", "{n} days", { n: formatNumber(f.taken.days) }),
+    ),
+  ];
+  return parts.length === 0
+    ? say("PM has all of it already.")
+    : say("New to PM: {parts}.", { parts: sayList(parts) });
 }

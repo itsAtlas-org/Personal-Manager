@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.420.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Health files: PM reads the exports of Strava, Whoop, Google Fit and Fitbit."],
+  },
+  {
     version: "3.419.0-alpha",
     date: "2027-01-01",
     highlights: [

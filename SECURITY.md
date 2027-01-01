@@ -243,6 +243,10 @@ nobody, and no AI model sees it. PM's use of information received from Google He
 it is used only to show it to you. Removing the account deletes what PM read and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
 
+**Health files.** An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
+you choose it. PM sends nothing anywhere for it, makes no copy of the file, and keeps its workouts, sleeps and day
+figures, encrypted, after you press **Add to PM**. Routes, notes and Whoop's journal are left out.
+
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
 signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below), and
