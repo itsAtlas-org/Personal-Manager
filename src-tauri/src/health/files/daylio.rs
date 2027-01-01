@@ -11,7 +11,6 @@ use chrono::NaiveDate;
 
 use super::csv::{cell, Names};
 use crate::health::moods::Entry;
-use crate::people_google::map::strip_html;
 
 pub fn is_one(head: &[Vec<String>]) -> bool {
     head.first().is_some_and(|top| {
@@ -29,8 +28,8 @@ pub fn read(lines: &[Vec<String>]) -> (Vec<Entry>, usize) {
     };
     let names = Names::of(top);
     let text = |line: &[String], name: &str| {
-        let words = strip_html(cell(line, names.first(name))?);
-        (!words.trim().is_empty()).then(|| words.trim().to_string())
+        let words = plain(cell(line, names.first(name))?);
+        (!words.is_empty()).then_some(words)
     };
     let mut unread = 0;
     let mut entries = Vec::new();
@@ -60,6 +59,54 @@ pub fn read(lines: &[Vec<String>]) -> (Vec<Entry>, usize) {
     (entries, unread)
 }
 
+/// A note's words without its formatting: a line for each paragraph, point and break. A `<` that begins no tag
+/// is the person's own.
+fn plain(note: &str) -> String {
+    let mut out = String::with_capacity(note.len());
+    let mut rest = note;
+    while let Some(at) = rest.find('<') {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let tag = from[1..].trim_start_matches('/');
+        let end = from
+            .find('>')
+            .filter(|_| tag.starts_with(|c: char| c.is_ascii_alphabetic()));
+        let Some(end) = end else {
+            out.push('<');
+            rest = &from[1..];
+            continue;
+        };
+        let name = tag
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let closes = from.starts_with("</");
+        if name == "br" || (closes && matches!(name.as_str(), "p" | "div" | "li")) {
+            out.push('\n');
+        }
+        rest = &from[end + 1..];
+    }
+    out.push_str(rest);
+    // `&amp;` last, so a sign somebody wrote out stays as they wrote it.
+    [
+        ("&nbsp;", " "),
+        ("&#39;", "'"),
+        ("&apos;", "'"),
+        ("&quot;", "\""),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&amp;", "&"),
+    ]
+    .iter()
+    .fold(out, |text, (from, to)| text.replace(from, to))
+    .chars()
+    .filter(|c| *c == '\n' || !c.is_control())
+    .collect::<String>()
+    .trim()
+    .to_string()
+}
+
 /// `22:15`, `10:15 PM` or `下午10:15` as `22:15`. None for a clock PM doesn't know: the day is still right.
 fn clock(said: &str) -> Option<String> {
     let mark: String = said
@@ -85,6 +132,24 @@ fn clock(said: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_is_its_words() {
+        for (said, is) in [
+            (
+                "<p>First &amp; <b>second</b></p><p>line</p>",
+                "First & second\nline",
+            ),
+            ("one<br/>two<BR>three", "one\ntwo\nthree"),
+            ("<ul><li>a</li><li>b</li></ul>", "a\nb"),
+            ("5 < 7 and I <3 this", "5 < 7 and I <3 this"),
+            ("&amp;lt; stays", "&lt; stays"),
+            ("<p></p>", ""),
+            ("cut <b", "cut <b"),
+        ] {
+            assert_eq!(plain(said), is, "{said}");
+        }
+    }
 
     #[test]
     fn clocks_of_several_phones() {
