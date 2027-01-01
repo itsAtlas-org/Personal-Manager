@@ -6,7 +6,7 @@
 //! PM keeps no copy of a Drive, OneDrive or watched-folder document: its chunks have their vectors, and
 //! for text one summary of the whole document. A search finds the right chunk, and then the reranker and
 //! the model are shown the summary, where the detail asked about usually isn't. So for an answer PM reads
-//! the best one or two of those documents again at their source and puts the passages themselves in the
+//! the best few of those documents again at their source and puts the passages themselves in the
 //! summary's place. What is read is used for that answer and dropped: nothing here writes.
 //!
 //! Every way this can fail (offline, signed out, removed, too large, too slow) leaves the summary, which
@@ -25,9 +25,12 @@ use crate::ingest;
 use crate::retrieval::RetrievedChunk;
 use crate::splitter::{ChunkKind, TokenCounter};
 
-/// How many documents one answer reads. Each is a download, and often a conversion, that the person
-/// waits for.
-const DOCS_READ: usize = 2;
+/// How many documents one answer reads, all its searches together. Each is a download, and often a
+/// conversion, that the person waits for; they are read at the same time, within [`TIME_LIMIT`]. An
+/// unread one is judged by its opening alone, so it loses its place even where its chunk matched best.
+/// Measured with the files described at `retrieval::MIN_DECAY`: four find the answer to 3 more of 100
+/// questions than two.
+const DOCS_READ: usize = 4;
 
 /// How long the reading may hold up an answer, all documents together.
 const TIME_LIMIT: Duration = Duration::from_secs(6);
@@ -42,25 +45,31 @@ const MOST_BYTES: i64 = 10 * 1024 * 1024;
 const BY_WORDS: usize = 3;
 
 /// Put the passages that matched in the place of the summary, for the connected documents worth reading
-/// for this answer. Blocking, and off the DB lock but for short reads: called where the query was
-/// embedded, before the rerank.
+/// for this answer. One pool for each search the answer makes (`retrieval::searches_for`), each with its
+/// text; a document that is in two of them is read once. Blocking, and off the DB lock but for short
+/// reads: called where the query was embedded, before the rerank.
 pub(crate) fn read_into(
     app: &AppHandle,
     state: &crate::AppState,
     counter: &dyn TokenCounter,
-    query: &str,
-    pool: Vec<RetrievedChunk>,
+    searches: &[crate::retrieval::Search],
+    pools: Vec<Vec<RetrievedChunk>>,
     k: usize,
-) -> Result<Vec<RetrievedChunk>> {
-    let docs = worth_reading(&*state.conn()?, query, &pool, k)?;
+) -> Result<Vec<Vec<RetrievedChunk>>> {
+    let typed = searches.first().map_or("", |s| s.text.as_str());
+    let docs = worth_reading(&*state.conn()?, typed, &pools, k)?;
     if docs.is_empty() {
-        return Ok(pool);
+        return Ok(pools);
     }
     let texts = tauri::async_runtime::block_on(read_all(&docs, |id| {
         let app = app.clone();
         async move { crate::commands::live_text_of(&app, id).await }
     }));
-    with_passages(|| state.conn(), counter, query, pool, texts)
+    searches
+        .iter()
+        .zip(pools)
+        .map(|(search, pool)| with_passages(|| state.conn(), counter, &search.text, pool, &texts))
+        .collect()
 }
 
 /// Read each document at the same time, and keep what came back in time.
@@ -91,20 +100,22 @@ where
     texts
 }
 
-/// The connected documents to read for an answer: the best ones by the search's own order, and only if
-/// one of their chunks came in its first `k`, so a document that will hardly be used isn't downloaded.
+/// The connected documents to read for an answer: the best ones by each search's own order, in turns,
+/// and only if one of their chunks came in its first `k`, so a document that will hardly be used isn't
+/// downloaded.
 fn worth_reading(
     conn: &Connection,
-    query: &str,
-    pool: &[RetrievedChunk],
+    typed: &str,
+    pools: &[Vec<RetrievedChunk>],
     k: usize,
 ) -> Result<Vec<i64>> {
     // Sent with no files at all while the confidence gate is on.
-    if crate::retrieval::is_small_talk(query) {
+    if crate::retrieval::is_small_talk(typed) {
         return Ok(Vec::new());
     }
     let mut docs: Vec<i64> = Vec::new();
-    for chunk in pool.iter().take(k).filter(|c| c.summary_only) {
+    let in_turns = (0..k).flat_map(|place| pools.iter().filter_map(move |pool| pool.get(place)));
+    for chunk in in_turns.filter(|c| c.summary_only) {
         if docs.len() == DOCS_READ {
             break;
         }
@@ -148,7 +159,7 @@ fn with_passages<C: std::ops::Deref<Target = Connection>>(
     counter: &dyn TokenCounter,
     query: &str,
     mut pool: Vec<RetrievedChunk>,
-    texts: HashMap<i64, String>,
+    texts: &HashMap<i64, String>,
 ) -> Result<Vec<RetrievedChunk>> {
     let mut docs: Vec<i64> = Vec::new();
     for chunk in &pool {
@@ -496,7 +507,7 @@ mod tests {
         pool: Vec<RetrievedChunk>,
         texts: HashMap<i64, String>,
     ) -> Vec<RetrievedChunk> {
-        let pool = with_passages(|| Ok(conn), &Fours, query, pool, texts).unwrap();
+        let pool = with_passages(|| Ok(conn), &Fours, query, pool, &texts).unwrap();
         retrieval::rerank_and_select(Some(&ByWords), query, pool, 6)
             .unwrap()
             .0
@@ -516,7 +527,10 @@ mod tests {
         });
         let query = "How much is the key deposit?";
         let pool = search(&conn, query, 0, 6);
-        assert_eq!(worth_reading(&conn, query, &pool, 6).unwrap(), [doc]);
+        assert_eq!(
+            worth_reading(&conn, query, std::slice::from_ref(&pool), 6).unwrap(),
+            [doc]
+        );
 
         // Before, and still when the file can't be read: the opening of the file, once.
         let offline = answer(&conn, query, pool.clone(), HashMap::new());
@@ -604,11 +618,11 @@ mod tests {
     fn only_a_file_worth_the_wait_is_read() {
         let (_dir, conn) = store();
         let text = handbook();
-        let docs: Vec<i64> = (0..3)
+        let docs: Vec<i64> = (0..5)
             .map(|n| connected(&conn, &format!("{SOURCE}{n}"), &text, |_| 0))
             .collect();
         let query = "How much is the key deposit?";
-        let pool = |conn: &Connection| search(conn, query, 0, 20);
+        let pool = |conn: &Connection| vec![search(conn, query, 0, 20)];
         assert_eq!(
             worth_reading(&conn, query, &pool(&conn), 20).unwrap().len(),
             DOCS_READ
@@ -626,9 +640,26 @@ mod tests {
             "UPDATE documents SET source_size_bytes = 99999999 WHERE id = ?1",
             docs[1],
         );
+        let mut read = worth_reading(&conn, query, &pool(&conn), 20).unwrap();
+        read.sort_unstable();
+        assert_eq!(read, docs[2..]);
+    }
+
+    #[test]
+    fn two_searches_of_one_message_take_turns_at_what_is_read() {
+        let (_dir, conn) = store();
+        let docs: Vec<i64> = (0..8)
+            .map(|n| connected(&conn, &format!("{SOURCE}{n}"), &handbook(), |_| n))
+            .collect();
+        let chunk_of = |doc: i64| {
+            let pool = search(&conn, "", usize::try_from(doc - docs[0]).unwrap(), 20);
+            pool.into_iter().find(|c| c.document_id == doc).unwrap()
+        };
+        let pool = |of: &[usize]| of.iter().map(|n| chunk_of(docs[*n])).collect::<Vec<_>>();
+        let pools = [pool(&[0, 1, 2, 3]), pool(&[4, 0, 5, 6])];
         assert_eq!(
-            worth_reading(&conn, query, &pool(&conn), 20).unwrap(),
-            [docs[2]]
+            worth_reading(&conn, "and when does it end?", &pools, 6).unwrap(),
+            [docs[0], docs[4], docs[1], docs[2]]
         );
     }
 

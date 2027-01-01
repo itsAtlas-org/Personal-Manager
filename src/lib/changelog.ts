@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.428.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM finds more in your files. Older files no longer lose out to newer ones, a short question like “and when does it end?” is searched together with the one before it, and for an answer PM opens up to four files in Google Drive, OneDrive or a watched folder instead of two.",
+    ],
+  },
+  {
     version: "3.427.0-alpha",
     date: "2027-01-01",
     highlights: [

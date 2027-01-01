@@ -4952,6 +4952,9 @@ export interface DevRetrievalRow {
   /** A `@tag` pin lifted this chunk: it was fused a second time through the pinned sub-branches,
    *  which is why its fused score outruns what its two branch ranks alone would give. */
   pinned: boolean;
+  /** Found by the search for this question together with the one before it; its ranks and scores are
+   *  that search's. */
+  with_before: boolean;
   decay_factor: number;
   decayed_score: number;
   reranker_score: number | null;

@@ -31,11 +31,19 @@ pub const RRF_K: f64 = 60.0;
 /// At one half-life the *decayable* part of its score halves.
 pub const HALF_LIFE_DAYS: f64 = 90.0;
 
-/// The floor on the recency multiplier: even an infinitely stale document keeps
-/// half its fused score. This guarantees decay is a gentle re-ordering nudge, not
-/// a filter — a stale document that is the only match for a rare term (a name, an
-/// ID) still surfaces. Exact-term recall is preserved (spec §3 acceptance).
-const MIN_DECAY: f64 = 0.5;
+/// The floor on the recency multiplier: what even an infinitely stale document keeps of its fused
+/// score. Age settles what the search itself can't, and no more: one place in the order of a branch is
+/// worth about 1.6 % of a fused score ([`RRF_K`]), so a floor further down than that lets age, and not
+/// the match, decide which passages the reranker sees. At 0.5, where this was, a file indexed a few
+/// months ago lost its place to newer ones that only shared a word with the question. Measured with the
+/// English models on 176 made-up files of every format among 442 long articles, connected and indexed
+/// over six months: together with [`searches_for`] and `connector_text::DOCS_READ`, the answer is among
+/// the six passages sent for 84 of 100 questions, and was for 64.
+const MIN_DECAY: f64 = 0.99;
+
+/// What an old version (#1452) keeps of its fused score, whatever its date. It ranks well below the
+/// version that replaced it, which says nearly the same, and is never filtered out (I-01).
+const OLD_VERSION_KEEPS: f64 = 0.5;
 
 /// What an old version (#1452) loses on the reranker's own scale, where a passage that answers scores
 /// around 5 and one that doesn't around -10. Measured with the English models on a made-up vault (60
@@ -362,9 +370,9 @@ pub struct Filters {
     /// to BOTH branches before the pool is cut, over the scoped pool width, so the results backfill
     /// past what is filtered instead of coming back short. Off for every existing caller.
     pub mod_visible: bool,
-    /// Leave out this very question, asked before in another chat ([`echo_chunk_ids`]). Set for an
-    /// answer, where it takes the place of a document and scores best of all for repeating the words.
-    pub drop_echoes: bool,
+    /// Leave out these very questions, asked before in another chat ([`echo_chunk_ids`]). Set for an
+    /// answer, where one takes the place of a document and scores best of all for repeating the words.
+    pub echoes_of: Vec<String>,
 }
 
 /// The retrieval strategy — the seam for future adaptive routing and agentic retrieval. Exactly
@@ -403,7 +411,7 @@ pub fn retrieve_fused(conn: &Connection, q: &RetrieveQuery) -> Result<Vec<Retrie
             &q.filters.pinned_tags,
             q.filters.exclude_chat,
             q.filters.mod_visible,
-            q.filters.drop_echoes,
+            &q.filters.echoes_of,
         ),
     }
 }
@@ -478,6 +486,127 @@ pub fn rerank_and_select(
 ) -> Result<(Vec<RetrievedChunk>, Option<f32>)> {
     let (reranked, top) = rerank_scored(reranker, query, one_summary_each(pool))?;
     Ok((select_top_k(reranked, k), top))
+}
+
+/// The longest message that is searched together with the question before it, in words. One that says
+/// more names what it is about.
+const GOES_ON_WORDS: usize = 25;
+
+/// A question of so few words ("and the deposit?") hardly names its subject either, so the one before
+/// it is taken along as well.
+const SAYS_LITTLE_WORDS: usize = 4;
+
+/// The most earlier questions one message is searched with, and the most characters of each.
+const EARLIER_MOST: usize = 3;
+const EARLIER_CHARS: usize = 300;
+
+/// How many words `text` has, two characters for one where a script has no spaces between them.
+fn count_words(text: &str) -> usize {
+    let spaceless = |c: &char| crate::fts_segment::is_segmentable(*c);
+    let others: String = text
+        .chars()
+        .map(|c| if spaceless(&c) { ' ' } else { c })
+        .collect();
+    others.split_whitespace().count() + text.chars().filter(spaceless).count().div_ceil(2)
+}
+
+/// What the person asked just before, which a short message may go on from ("and when does it end?").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Before {
+    questions: Vec<String>,
+    /// The chat's own turns, which the model has already: searched with an earlier question, they would
+    /// be found before any file.
+    pub exclude_chat: Option<(i64, i64)>,
+}
+
+impl Before {
+    /// From the person's own earlier messages, the newest first.
+    pub fn of<'a>(
+        newest_first: impl IntoIterator<Item = &'a str>,
+        exclude_chat: Option<(i64, i64)>,
+    ) -> Option<Self> {
+        let mut questions = Vec::new();
+        for said in newest_first {
+            let said = said.trim();
+            if said.is_empty() || is_small_talk(said) {
+                continue;
+            }
+            questions.insert(0, said.chars().take(EARLIER_CHARS).collect());
+            if questions.len() == EARLIER_MOST || count_words(said) > SAYS_LITTLE_WORDS {
+                break;
+            }
+        }
+        (!questions.is_empty()).then_some(Self {
+            questions,
+            exclude_chat,
+        })
+    }
+}
+
+/// One search an answer makes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Search {
+    pub text: String,
+    pub exclude_chat: Option<(i64, i64)>,
+    pub echoes_of: Vec<String>,
+}
+
+/// The searches that answer `typed`: itself, and for a short one itself together with what was asked
+/// before it. "And when does it end?" says nothing a search could find, and no rule can tell it from a
+/// new question in every language, so both are made and share the places ([`select_together`]).
+/// Measured on the files described at [`MIN_DECAY`]: a follow-up alone had its answer among the six
+/// passages for 8 of 100, searched both ways for 94, and new questions after an unrelated one kept 99.
+pub fn searches_for(
+    typed: &str,
+    before: Option<&Before>,
+    exclude_chat: Option<(i64, i64)>,
+) -> Vec<Search> {
+    let mut searches = vec![Search {
+        text: typed.to_owned(),
+        exclude_chat,
+        echoes_of: vec![typed.to_owned()],
+    }];
+    let goes_on = count_words(typed) <= GOES_ON_WORDS && !is_small_talk(typed);
+    if let Some(before) = before.filter(|_| goes_on) {
+        let mut echoes_of = before.questions.clone();
+        echoes_of.push(typed.to_owned());
+        let text = echoes_of.join(" ");
+        echoes_of.push(text.clone());
+        searches.push(Search {
+            text,
+            exclude_chat: before.exclude_chat,
+            echoes_of,
+        });
+    }
+    searches
+}
+
+/// Share the `k` places among what each search of one message selected ([`rerank_and_select`]), and the
+/// best score of any. The search with the better match comes first and has half the places, rounded up;
+/// the others fill the rest, and where they have too little the first goes on.
+pub fn select_together(
+    mut found: Vec<(Vec<RetrievedChunk>, Option<f32>)>,
+    k: usize,
+) -> (Vec<RetrievedChunk>, Option<f32>) {
+    if found.len() < 2 {
+        return found.pop().unwrap_or_default();
+    }
+    let score = |top: Option<f32>| top.unwrap_or(f32::MIN);
+    found.sort_by(|a, b| score(b.1).total_cmp(&score(a.1)));
+    let top = found[0].1;
+    let mut lists = found.into_iter().map(|(chunks, _)| chunks);
+    let mut first = lists.next().unwrap_or_default();
+    let rest = first.split_off(first.len().min(k.div_ceil(2)));
+    let mut ids = std::collections::HashSet::new();
+    let mut summaries = std::collections::HashSet::new();
+    let chunks = first
+        .into_iter()
+        .chain(lists.flatten())
+        .chain(rest)
+        .filter(|c| ids.insert(c.chunk_id) && (!c.summary_only || summaries.insert(c.document_id)))
+        .take(k)
+        .collect();
+    (chunks, top)
 }
 
 /// Keep one chunk, the best placed, of each document that has only its summary to show (#1451). Its
@@ -594,7 +723,7 @@ fn hybrid_core(
     pinned_tags: &[crate::tags::PinnedTag],
     exclude_chat: Option<(i64, i64)>,
     mod_visible: bool,
-    drop_echoes: bool,
+    echoes_of: &[String],
 ) -> Result<Vec<RetrievedChunk>> {
     let branch_limit = BRANCH_LIMIT.max(k);
     let pinned_chunks = if pinned_tags.is_empty() {
@@ -615,7 +744,7 @@ fn hybrid_core(
         || excluded.is_some()
         || pinned_chunks.is_some()
         || mod_visible
-        || drop_echoes;
+        || !echoes_of.is_empty();
     let fetch = if scoped {
         SCOPED_POOL.max(branch_limit)
     } else {
@@ -639,8 +768,8 @@ fn hybrid_core(
         vec_hits.retain(|id| !hidden.contains(id));
         fts_hits.retain(|id| !hidden.contains(id));
     }
-    if drop_echoes {
-        let echoes = echo_chunk_ids(conn, query_text, vec_hits.iter().chain(&fts_hits).copied())?;
+    if !echoes_of.is_empty() {
+        let echoes = echo_chunk_ids(conn, echoes_of, vec_hits.iter().chain(&fts_hits).copied())?;
         vec_hits.retain(|id| !echoes.contains(id));
         fts_hits.retain(|id| !echoes.contains(id));
     }
@@ -832,8 +961,8 @@ fn mod_hidden_chunk_ids(
 /// ("please", "again").
 const ECHO_EXTRA_WORDS: usize = 2;
 
-/// Which of these candidates are `query_text` over again, asked in an earlier chat
-/// ([`Filters::drop_echoes`]). Asked in several chats, one question would otherwise fill several of the
+/// Which of these candidates are one of `questions` over again, asked in an earlier chat
+/// ([`Filters::echoes_of`]). Asked in several chats, one question would otherwise fill several of the
 /// few places in the prompt with itself, and its near-perfect score would tell the confidence gate that
 /// something was found. A turn that holds even one word the question doesn't stays, because that word
 /// may be the answer; and so does one the question says much more than, because it may be asking about
@@ -841,7 +970,7 @@ const ECHO_EXTRA_WORDS: usize = 2;
 /// the two branches returned.
 fn echo_chunk_ids(
     conn: &Connection,
-    query_text: &str,
+    questions: &[String],
     candidates: impl IntoIterator<Item = i64>,
 ) -> Result<std::collections::HashSet<i64>> {
     use std::collections::HashSet;
@@ -853,7 +982,7 @@ fn echo_chunk_ids(
             .map(|w| w.to_lowercase())
             .collect()
     };
-    let asked = words(query_text);
+    let asked: Vec<HashSet<String>> = questions.iter().map(|q| words(q)).collect();
     let mut stmt = conn.prepare_cached(
         "SELECT c.content FROM chunks c JOIN documents d ON d.id = c.document_id \
          WHERE c.id = ?1 AND d.source_type = ?2",
@@ -873,7 +1002,9 @@ fn echo_chunk_ids(
                     .strip_prefix(crate::chat_index::USER_TURN_LABEL)
                     .unwrap_or(&content);
                 let said = words(said);
-                if said.is_subset(&asked) && asked.len() - said.len() <= ECHO_EXTRA_WORDS {
+                if asked.iter().any(|asked| {
+                    said.is_subset(asked) && asked.len() - said.len() <= ECHO_EXTRA_WORDS
+                }) {
                     echoes.insert(id);
                 }
             }
@@ -1036,8 +1167,7 @@ fn fetch_ages(conn: &Connection, ids: &[i64]) -> Result<std::collections::HashMa
 }
 
 /// Each candidate's age in days, where it has one, and what its fused score is multiplied by for it.
-/// An old version (#1452) counts as the stalest a document can be, whatever its date: [`MIN_DECAY`]
-/// ranks it lower and, being a floor, never filters it out.
+/// An old version (#1452) keeps [`OLD_VERSION_KEEPS`] of it instead, whatever its date.
 fn recency_factors(
     conn: &Connection,
     ids: &[i64],
@@ -1055,7 +1185,7 @@ fn recency_factors(
                 .query_row(params![id], |r| r.get(0))
                 .optional()?;
             if document.is_some_and(|d| replaced.contains_key(&d)) {
-                factors.entry(*id).or_insert((None, 1.0)).1 = MIN_DECAY;
+                factors.entry(*id).or_insert((None, 1.0)).1 = OLD_VERSION_KEEPS;
             }
         }
     }
@@ -1250,16 +1380,20 @@ impl ExplainCandidate {
     }
 }
 
-/// Run the hybrid retriever for `query` and return the candidate **pool** (up to `branch_limit`)
+/// Run the hybrid retriever for `search` and return the candidate **pool** (up to `branch_limit`)
 /// **with** their per-stage scores, in fused + recency order. Reranking and the final top-k
 /// selection are applied off the DB lock by the caller (mirroring production's [`rerank_and_select`]
 /// → [`select_top_k`]), so the panel reflects exactly what the chat path grounds on. This is a
 /// parallel, instrumented read used only by the Developer-mode panel. Pure SQL + a supplied
 /// embedding, like [`hybrid_core`], so it is unit-testable without Python.
-#[allow(clippy::too_many_arguments)]
 pub fn explain(
     conn: &Connection,
-    query_text: &str,
+    // One of the searches the live turn made, with what it left out: the same in-window chat dedup and
+    // the same echoes. Without them this panel explains a pool that still contains the turns the model
+    // already had verbatim — a strictly WIDER corpus than the answer came from, which is the one thing a
+    // diagnostic must not get wrong, since the rows it shows are the evidence the user (and the
+    // diagnostician) reason from.
+    search: &Search,
     query_embedding: &[f32],
     k: usize,
     project: Option<&str>,
@@ -1267,11 +1401,6 @@ pub fn explain(
     // differently-ranked corpus than the answer it claims to explain — and it seeds its query from
     // the last user message, which is exactly where the `@mention` is.
     pinned_tags: &[crate::tags::PinnedTag],
-    // The same in-window chat dedup the live turn applied. Without it this panel explains a pool
-    // that still contains the turns the model already had verbatim — a strictly WIDER corpus than
-    // the answer came from, which is the one thing a diagnostic must not get wrong, since the
-    // rows it shows are the evidence the user (and the diagnostician) reason from.
-    exclude_chat: Option<(i64, i64)>,
 ) -> Result<Vec<ExplainCandidate>> {
     use std::collections::HashMap;
 
@@ -1283,16 +1412,16 @@ pub fn explain(
         Some(crate::tags::tag_chunk_ids(conn, pinned_tags)?)
     };
     let allowed = scope_allow_set(conn, project, pinned_chunks.as_ref())?;
-    let excluded = match exclude_chat {
+    let excluded = match search.exclude_chat {
         Some((doc_id, turn_floor)) => Some(in_window_chat_chunk_ids(conn, doc_id, turn_floor)?),
         None => None,
     };
-    // Always the wide fetch: an answer always leaves echoes out ([`Filters::drop_echoes`]), and this
+    // Always the wide fetch: an answer always leaves echoes out ([`Filters::echoes_of`]), and this
     // explains an answer.
     let fetch = SCOPED_POOL.max(branch_limit);
 
     let mut vec_scored = vector_search_scored(conn, query_embedding, fetch)?;
-    let mut fts_hits = keyword_search(conn, query_text, fetch)?;
+    let mut fts_hits = keyword_search(conn, &search.text, fetch)?;
     if let Some(allowed) = &allowed {
         vec_scored.retain(|(id, _)| allowed.contains(id));
         fts_hits.retain(|id| allowed.contains(id));
@@ -1302,7 +1431,11 @@ pub fn explain(
         fts_hits.retain(|id| !excluded.contains(id));
     }
     let candidates = vec_scored.iter().map(|(id, _)| *id);
-    let echoes = echo_chunk_ids(conn, query_text, candidates.chain(fts_hits.iter().copied()))?;
+    let echoes = echo_chunk_ids(
+        conn,
+        &search.echoes_of,
+        candidates.chain(fts_hits.iter().copied()),
+    )?;
     vec_scored.retain(|(id, _)| !echoes.contains(id));
     fts_hits.retain(|id| !echoes.contains(id));
     // The same widening production applies — this panel is only worth having if the pool it
@@ -2456,12 +2589,126 @@ mod tests {
     #[test]
     fn decay_factor_is_gentle_and_bounded() {
         // Fresh → no decay; one half-life → halfway to the floor; very old → floor.
+        let half_way = (1.0 + MIN_DECAY) / 2.0;
         assert!((decay_factor(0.0, HALF_LIFE_DAYS) - 1.0).abs() < 1e-9);
-        assert!((decay_factor(HALF_LIFE_DAYS, HALF_LIFE_DAYS) - 0.75).abs() < 1e-9);
+        assert!((decay_factor(HALF_LIFE_DAYS, HALF_LIFE_DAYS) - half_way).abs() < 1e-9);
         assert!(decay_factor(100_000.0, HALF_LIFE_DAYS) >= MIN_DECAY);
         assert!((decay_factor(100_000.0, HALF_LIFE_DAYS) - MIN_DECAY).abs() < 1e-6);
         // Strictly decreasing with age.
         assert!(decay_factor(10.0, HALF_LIFE_DAYS) > decay_factor(200.0, HALF_LIFE_DAYS));
+        // Less than one place in a branch, over the whole of what a branch contributes.
+        let place = |rank: usize| 1.0 / (RRF_K + rank as f64 + 1.0);
+        for rank in 0..BRANCH_LIMIT {
+            assert!(place(rank) * MIN_DECAY > place(rank + 1));
+        }
+    }
+
+    /// The first search an answer to `typed` makes.
+    fn search_for(typed: &str, exclude_chat: Option<(i64, i64)>) -> Search {
+        searches_for(typed, None, exclude_chat).remove(0)
+    }
+
+    #[test]
+    fn a_short_message_is_also_searched_with_what_was_asked_before_it() {
+        let before = |said: &[&str]| Before::of(said.iter().copied(), Some((7, 0)));
+        let texts = |typed: &str, before: Option<Before>| -> Vec<String> {
+            searches_for(typed, before.as_ref(), Some((7, 40)))
+                .into_iter()
+                .map(|s| s.text)
+                .collect()
+        };
+        let lease = "When does the lease on the boat shed end?";
+        assert_eq!(texts(lease, None), [lease]);
+        let both = texts("and the deposit?", before(&[lease, "older one, not used"]));
+        assert_eq!(
+            both,
+            [
+                "and the deposit?".to_owned(),
+                format!("{lease} and the deposit?")
+            ]
+        );
+
+        // A question that says little itself takes the one before it along; a thank-you is no question.
+        let three = texts(
+            "who keeps it?",
+            before(&["and the deposit?", "thanks!", lease]),
+        );
+        assert_eq!(three[1], format!("{lease} and the deposit? who keeps it?"));
+
+        // One that says enough, and one that asks for nothing, are searched as they are.
+        let long = "word ".repeat(GOES_ON_WORDS + 1);
+        assert_eq!(texts(&long, before(&[lease])).len(), 1);
+        assert_eq!(texts("thanks!", before(&[lease])).len(), 1);
+        assert_eq!(
+            texts("那押金呢？", before(&["船库的租约什么时候到期？"])).len(),
+            2
+        );
+        assert_eq!(
+            texts(&"押金".repeat(GOES_ON_WORDS + 1), before(&[lease])).len(),
+            1
+        );
+
+        // A pasted text before it doesn't crowd the question out.
+        let pasted = texts("what does it say?", before(&["x ".repeat(4000).as_str()]));
+        assert!(pasted[1].chars().count() < EARLIER_CHARS + 20);
+
+        // The joined search leaves out the chat's own turns, and both questions over again.
+        let searches = searches_for("and the deposit?", before(&[lease]).as_ref(), Some((7, 40)));
+        assert_eq!(searches[0].exclude_chat, Some((7, 40)));
+        assert_eq!(searches[1].exclude_chat, Some((7, 0)));
+        assert!(searches[1].echoes_of.iter().any(|q| q == lease));
+    }
+
+    #[test]
+    fn two_searches_share_the_places_and_the_better_match_comes_first() {
+        let chunk = |id: i64, document_id: i64, summary_only: bool| RetrievedChunk {
+            chunk_id: id,
+            document_id,
+            title: String::new(),
+            source_path: None,
+            vault_path: String::new(),
+            heading: None,
+            content: String::new(),
+            ordinal: 0,
+            source_type: None,
+            chat_turn_id: None,
+            chunk_at: None,
+            conversation_id: None,
+            summary_only,
+            replaced_by: None,
+        };
+        let list = |ids: &[i64]| {
+            ids.iter()
+                .map(|id| chunk(*id, *id, false))
+                .collect::<Vec<_>>()
+        };
+        let ids = |(chunks, top): (Vec<RetrievedChunk>, Option<f32>)| {
+            (chunks.iter().map(|c| c.chunk_id).collect::<Vec<_>>(), top)
+        };
+        let alone = (list(&[1, 2, 3, 4, 5, 6]), Some(-4.0));
+        let joined = (list(&[7, 2, 8, 9, 10, 11]), Some(5.0));
+        let both = |k| ids(select_together(vec![alone.clone(), joined.clone()], k));
+        assert_eq!(both(6), (vec![7, 2, 8, 1, 3, 4], Some(5.0)));
+        assert_eq!(both(1), (vec![7], Some(5.0)));
+        assert_eq!(
+            ids(select_together(vec![alone.clone()], 6)),
+            ids(alone.clone())
+        );
+        assert_eq!(ids(select_together(Vec::new(), 6)), (vec![], None));
+        // Where the other search found too little, the first goes on.
+        assert_eq!(
+            ids(select_together(vec![alone.clone(), (list(&[1]), None)], 6)).0,
+            [1, 2, 3, 4, 5, 6]
+        );
+        // With the reranker off there are no scores: what was typed comes first.
+        let plain = vec![(list(&[1, 2]), None), (list(&[3]), None)];
+        assert_eq!(ids(select_together(plain, 2)), (vec![1, 3], None));
+        // A connected file that is only its summary is shown once, whichever passage matched.
+        let summaries = vec![
+            (vec![chunk(1, 1, true)], Some(1.0)),
+            (vec![chunk(2, 1, true), chunk(3, 3, false)], Some(0.0)),
+        ];
+        assert_eq!(ids(select_together(summaries, 6)).0, [1, 3]);
     }
 
     fn unit_vec(i: usize) -> Vec<f32> {
@@ -2571,39 +2818,32 @@ mod tests {
     }
 
     #[test]
-    fn recency_decay_prefers_the_fresher_document() {
+    fn age_settles_a_tie_and_never_outranks_a_better_match() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.sqlite");
         let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
         let conn = crate::db::open(&path, key).unwrap();
 
-        // The stale document is the *better* match — exact embedding + first in
-        // both ranked lists — so without recency decay it would win on the
-        // id-ascending tie-break. The fresh one is a slightly worse match.
         let query = unit_vec(0);
-        let mut fresher = unit_vec(0);
-        fresher[1] = 0.2; // nudged off the query so it ranks just behind the stale doc
+        let mut near = unit_vec(0);
+        near[1] = 0.2;
+        // First by meaning and second by words, and the other way round: a tie, which would go to the
+        // one indexed first.
         insert_dated_doc(
             &conn,
-            "Stale note",
-            "the meeting agenda",
+            "Old",
+            "the agenda of the meeting we had",
             &query,
             "-1095 days",
         );
-        insert_dated_doc(
-            &conn,
-            "Fresh note",
-            "the meeting agenda",
-            &fresher,
-            "-1 days",
-        );
-
-        let hits = search(&conn, "agenda", &query, 2, None);
-        assert_eq!(hits.len(), 2);
-        assert_eq!(
-            hits[0].title, "Fresh note",
-            "recency decay should lift the fresher document"
-        );
+        insert_dated_doc(&conn, "New", "meeting agenda", &near, "-1 days");
+        let titles = |question: &str| -> Vec<String> {
+            let hits = search(&conn, question, &query, 2, None);
+            hits.into_iter().map(|c| c.title).collect()
+        };
+        assert_eq!(titles("agenda"), ["New", "Old"]);
+        // Better by meaning and by words: first, however old.
+        assert_eq!(titles("had"), ["Old", "New"]);
     }
 
     #[test]
@@ -3136,11 +3376,18 @@ mod tests {
         // in-window turn as a candidate the answer never actually saw — and the diagnostician, which
         // reasons from these rows, recommended changes against a corpus that doesn't exist.
         let explained = |exclude| {
-            explain(&conn, "agenda", &unit_vec(0), 6, None, &[], exclude)
-                .unwrap()
-                .into_iter()
-                .map(|c| c.chunk.content)
-                .collect::<Vec<_>>()
+            explain(
+                &conn,
+                &search_for("agenda", exclude),
+                &unit_vec(0),
+                6,
+                None,
+                &[],
+            )
+            .unwrap()
+            .into_iter()
+            .map(|c| c.chunk.content)
+            .collect::<Vec<_>>()
         };
         let with_exclusion = explained(Some((chat_doc, 3)));
         assert!(
@@ -3185,13 +3432,13 @@ mod tests {
         // A file is never left out, whatever it says.
         insert_doc_chunk(&conn, "Note", "boiler service", &unit_vec(0));
 
-        let pool = |text: &str, drop_echoes| {
+        let pool = |text: &str, drop_echoes: bool| {
             let query = RetrieveQuery {
                 text,
                 embedding: &unit_vec(0),
                 k: 6,
                 filters: Filters {
-                    drop_echoes,
+                    echoes_of: drop_echoes.then(|| text.to_owned()).into_iter().collect(),
                     ..Default::default()
                 },
                 strategy: Strategy::HybridRrf,
@@ -3218,7 +3465,8 @@ mod tests {
         assert!(pool("锅炉保养", true).contains(&turns[3].to_string()));
 
         // The panel explains an answer, so it leaves out the same.
-        let mut explained: Vec<String> = explain(&conn, asked, &unit_vec(0), 6, None, &[], None)
+        let search = search_for(asked, None);
+        let mut explained: Vec<String> = explain(&conn, &search, &unit_vec(0), 6, None, &[])
             .unwrap()
             .into_iter()
             .map(|c| c.chunk.content)
@@ -3282,7 +3530,8 @@ mod tests {
         );
 
         // A query matching the first chunk in BOTH branches (semantically + the word "purr").
-        let rows = explain(&conn, "purr", &unit_vec(0), 6, None, &[], None).unwrap();
+        let search = search_for("purr", None);
+        let rows = explain(&conn, &search, &unit_vec(0), 6, None, &[]).unwrap();
         assert!(rows.len() >= 2, "both chunks should be candidates");
 
         // The best match leads and carries scores from both branches.
