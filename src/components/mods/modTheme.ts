@@ -52,6 +52,7 @@ export function themeSnapshot(root: HTMLElement, theme: ModThemeAxes): ModTheme 
     accent: theme.accent,
     colorblind: theme.colorblind,
     depth: theme.depth,
-    reduceMotion: theme.reduceMotion,
+    // Also while PM saves power on it, which the person's own choice says nothing of.
+    reduceMotion: theme.reduceMotion || root.dataset.reducedMotion === "on",
   };
 }

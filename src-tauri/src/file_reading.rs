@@ -18,8 +18,10 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::connector_sync::StartedBy;
 use crate::error::Result;
 use crate::kept_text::{self, Choices};
+use crate::power_saving::{self, Save};
 use crate::sidecar::SidecarManager;
 use crate::{db, drive, onedrive, AppState};
 
@@ -195,8 +197,9 @@ fn waiting(state: &AppState) -> Result<Vec<i64>> {
 
 /// Read every connected file again that isn't as the choices want it, one after the other, each replacing
 /// what PM had of it. One run at a time. It stops while the index is somebody else's, and the next run
-/// goes on with what is left: what was done is in the store.
-pub(crate) async fn read_again(app: &AppHandle) {
+/// goes on with what is left: what was done is in the store. PM's own runs also stop while power is being
+/// saved; one the person's choices started goes on, file by file with pauses.
+pub(crate) async fn read_again(app: &AppHandle, asked_by: StartedBy) {
     let state = app.state::<AppState>();
     let taken = with(&state, |again| {
         !std::mem::replace(&mut again.progress.running, true)
@@ -204,14 +207,15 @@ pub(crate) async fn read_again(app: &AppHandle) {
     if !taken {
         return;
     }
-    let done = state.in_one_vault(read_waiting(app)).await;
+    let done = state.in_one_vault(read_waiting(app, asked_by)).await;
     if let Err(e) = done {
         eprintln!("file-reading: stopped reading the connected files again ({e})");
     }
     show(app, Progress::default());
 }
 
-async fn read_waiting(app: &AppHandle) -> Result<()> {
+async fn read_waiting(app: &AppHandle, asked_by: StartedBy) -> Result<()> {
+    let waits = || asked_by == StartedBy::Pm && power_saving::on(Save::Files);
     let state = app.state::<AppState>();
     let mut done = 0;
     loop {
@@ -221,7 +225,7 @@ async fn read_waiting(app: &AppHandle) -> Result<()> {
         }
         let total = done + ids.len();
         for id in ids {
-            if state.index_free_soon().await.is_err() {
+            if waits() || state.index_free_soon().await.is_err() {
                 return Ok(());
             }
             show(

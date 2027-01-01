@@ -192,6 +192,49 @@ describe("a mail as its sender made it", () => {
     expect(ipc.openUrl).toHaveBeenCalledExactlyOnceWith("https://evil.example/x");
   });
 
+  it("copies a link's address from a right-click, and from the Menu key", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      await show();
+      const [odd, write] = page().querySelectorAll("a");
+      const ask = () =>
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true });
+      const rows = () => screen.getAllByRole("menuitem").map((r) => r.textContent);
+      const pick = async (name: string) => {
+        fireEvent.click(screen.getByRole("menuitem", { name }));
+        await act(async () => {});
+      };
+
+      const first = ask();
+      act(() => void odd.firstElementChild?.dispatchEvent(first));
+      expect(first.defaultPrevented).toBe(true);
+      expect(rows()).toEqual(["Open link", "Copy link"]);
+      await pick("Copy link");
+      // Where it goes, not what it says.
+      expect(writeText).toHaveBeenLastCalledWith("https://evil.example/x");
+
+      act(() => void write.dispatchEvent(ask()));
+      expect(rows()).toEqual(["Copy email address"]);
+      await pick("Copy email address");
+      expect(writeText).toHaveBeenLastCalledWith("ann@pier4.example");
+
+      odd.focus();
+      fireEvent.keyDown(document.activeElement as Element, { key: "ContextMenu" });
+      expect(rows()).toEqual(["Open link", "Copy link"]);
+      expect(ipc.openUrl).not.toHaveBeenCalled();
+
+      // Words that are no link have nothing to offer, and still no menu of the browser's.
+      fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+      const words = ask();
+      act(() => void page().querySelector("h1")?.dispatchEvent(words));
+      expect(words.defaultPrevented).toBe(true);
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("shows what came with it, and fetches from the web only when asked", async () => {
     await show();
     expect(picture("Our pier")).toBe(PIXEL);
@@ -254,6 +297,20 @@ describe("a mail as its sender made it", () => {
     expect(screen.getByText(/PM couldn't reach Gmail\./)).toBeTruthy();
     await press("Try again");
     expect(screen.queryByText("Just the words.")).toBeNull();
+  });
+
+  it("offers a link's address in the list under the words too", async () => {
+    const mail = opened();
+    mail.mail!.links = [
+      { words: "Book", url: "https://pier4.example/book" },
+      { words: "Ann", url: "mailto:ann@pier4.example?subject=Berths" },
+    ];
+    await show(mail, true);
+    const rows = () => screen.getAllByRole("menuitem").map((r) => r.textContent);
+    fireEvent.contextMenu(screen.getByText("https://pier4.example/book"));
+    expect(rows()).toEqual(["Open link", "Copy link"]);
+    fireEvent.contextMenu(screen.getByText(/^mailto:ann/));
+    expect(rows()).toEqual(["Copy email address"]);
   });
 
   it("asks for nothing while only the words are wanted", async () => {

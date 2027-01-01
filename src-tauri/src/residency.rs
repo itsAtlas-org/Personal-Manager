@@ -158,7 +158,13 @@ pub struct ReleaseInputs {
     pub on_battery_for: Option<Duration>,
     /// The on-battery quiet period, or `None` when it is off.
     pub battery_idle_after: Option<Duration>,
+    /// Power is being saved on the local model ([`crate::power_saving`]), on battery or not.
+    pub saving: bool,
 }
+
+/// The quiet period while power is being saved: a loaded model keeps a graphics card awake. Long enough
+/// for a second question to find it still there.
+const SAVING_IDLE: Duration = Duration::from_secs(2 * 60);
 
 /// Whether to release now, on the idle path.
 ///
@@ -176,7 +182,8 @@ pub fn should_release(i: &ReleaseInputs) -> bool {
         (i.on_battery_for, i.battery_idle_after),
         (Some(b), Some(d)) if i.quiet_for.min(b) >= d
     );
-    policy_due || battery_due
+    let saving_due = i.saving && i.quiet_for >= SAVING_IDLE;
+    policy_due || battery_due || saving_due
 }
 
 /// Which endpoints a release pass should visit.
@@ -243,6 +250,7 @@ mod tests {
             idle_after: Duration::from_secs(300),
             on_battery_for: None,
             battery_idle_after: None,
+            saving: false,
         }
     }
 
@@ -254,6 +262,32 @@ mod tests {
             battery_idle_after: Some(Duration::from_secs(battery_idle_secs)),
             ..idle(quiet_secs)
         }
+    }
+
+    /// While power is being saved a model goes soon, whatever the policy, and never under somebody's work.
+    #[test]
+    fn saving_power_releases_soon() {
+        let saving = |quiet: u64| ReleaseInputs {
+            policy: ReleasePolicy::Server,
+            saving: true,
+            ..idle(quiet)
+        };
+        assert!(!should_release(&saving(119)) && should_release(&saving(120)));
+        let busy = [
+            ReleaseInputs {
+                in_flight: 1,
+                ..saving(900)
+            },
+            ReleaseInputs {
+                holds: 1,
+                ..saving(900)
+            },
+            ReleaseInputs {
+                pm_loaded: false,
+                ..saving(900)
+            },
+        ];
+        assert!(!busy.iter().any(should_release));
     }
 
     #[test]

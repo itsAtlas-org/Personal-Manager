@@ -99,6 +99,7 @@ import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
 import { answering, whileAnswering } from "./lib/chatAnswering";
 import { offerVoiceSettings } from "./lib/dictation/controller";
+import { offerPowerSettings } from "./lib/powerSaving";
 import { offerMeetingsTab } from "./lib/recording";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
@@ -281,6 +282,8 @@ export default function App() {
   useEffect(() => readPreviewFontsWhenQuiet(), []);
   // Voice input in a text box, without a speech model yet: the way to where one is downloaded.
   useEffect(() => offerVoiceSettings(() => openSettings("voice")), []);
+  // The leaf in the title bar, on any screen.
+  useEffect(() => offerPowerSettings(() => openSettings("power")), []);
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();

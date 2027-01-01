@@ -224,9 +224,12 @@ export function DriveCopies({
             {coming && (
               <p>
                 {state.on_battery
-                  ? say("{files} still to come. PM waits while the computer runs on battery.", {
-                      files: files(sizes.waiting),
-                    })
+                  ? say(
+                      "{files} still to come. PM waits while this computer is on battery or PM saves power.",
+                      {
+                        files: files(sizes.waiting),
+                      },
+                    )
                   : say("{files} still to come, one at a time in the background.", {
                       files: files(sizes.waiting),
                     })}

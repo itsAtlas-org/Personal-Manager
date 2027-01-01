@@ -403,6 +403,9 @@ async fn reconcile_prefs(app: &AppHandle) {
     };
     let mut found = 0usize;
     for conv in candidates {
+        if own_work_waits(app) {
+            break;
+        }
         match extract_for_session(app, conv).await {
             Ok(n) => found += n,
             Err(e) => eprintln!("chat-prefs: session {conv} failed: {e}"),
@@ -420,6 +423,9 @@ where
     F: FnOnce(AppHandle) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
+    if own_work_waits(app) {
+        return;
+    }
     let state = app.state::<AppState>();
     let Some(_guard) = crate::BusyGuard::acquire(&state.prefs_busy) else {
         return; // another pass holds the single-flight
@@ -432,6 +438,21 @@ where
 /// pure model call, no sidecar). The rule lives in [`crate::llm_gateway::background_ready`].
 fn ready(app: &AppHandle) -> bool {
     crate::llm_gateway::background_ready(app)
+}
+
+/// Power saving is on, and the model is one on this computer. What is left is found by [`catch_up`].
+fn own_work_waits(app: &AppHandle) -> bool {
+    crate::llm_gateway::own_work_waits(app, crate::llm_gateway::Role::Background)
+}
+
+/// What waited while PM saved power, now that it is over.
+pub fn catch_up(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if ready(&app) {
+            run_guarded(&app, |app| async move { reconcile_prefs(&app).await }).await;
+        }
+    });
 }
 
 /// Eagerly extract from the just-active conversation after its reply lands (the primary trigger).
