@@ -116,6 +116,8 @@ export const PERMISSIONS = [
   "health.read",
   "people.pick",
   "documents.words",
+  "trips.share",
+  "trips.read",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -133,6 +135,8 @@ export const FIRST_PARTY_PERMISSIONS = [
   "health.read",
   "people.pick",
   "documents.words",
+  "trips.share",
+  "trips.read",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
@@ -143,13 +147,18 @@ export const PEOPLE_RELATIONS = "people.relations";
 export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
 /** How the person walked, slept and trained, and its own list, by the same rule. */
 export const HEALTH_READ = "health.read";
-export const BESIDE_HEALTH_READ = ["storage", "ui.tab"];
+export const BESIDE_HEALTH_READ = ["storage", "ui.tab", "trips.read"];
 /** What the person ticks about people in PM's own list, and its own list, by the same rule. */
 export const PEOPLE_PICK = "people.pick";
 export const BESIDE_PEOPLE_PICK = ["storage", "ui.tab", "calendar.read", "ai", "documents.words"];
 /** The contributions a manifest that asks for one of them may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
-export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = ["nav.tab", "help", "focus.panel"];
+export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = [
+  "nav.tab",
+  "help",
+  "focus.panel",
+  "assistant.things",
+];
 /** package.rs `ABOUT_PEOPLE`: the four, in its order, each with its two lists. */
 export const ABOUT_PEOPLE = [
   [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE],
@@ -691,7 +700,15 @@ export function checkManifest(raw, files) {
       raw.contributions,
       "contributions",
       [],
-      ["nav.tab", "calendar.overlay", "focus.panel", "voice.input", "voice.meetings", "help"],
+      [
+        "nav.tab",
+        "calendar.overlay",
+        "focus.panel",
+        "assistant.things",
+        "voice.input",
+        "voice.meetings",
+        "help",
+      ],
     );
     if ("nav.tab" in c) {
       fields(c["nav.tab"], "nav.tab", ["label"]);
@@ -708,6 +725,10 @@ export function checkManifest(raw, files) {
         manifestError('focus.panel\'s shape must be "panel", "strip" or "page"');
       }
       plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
+    }
+    if ("assistant.things" in c) {
+      fields(c["assistant.things"], "assistant.things", ["label"]);
+      plainText("assistant.things' label", c["assistant.things"].label, 40, false, false);
     }
     for (const voice of ["voice.input", "voice.meetings"])
       if (voice in c) fields(c[voice], voice, []);

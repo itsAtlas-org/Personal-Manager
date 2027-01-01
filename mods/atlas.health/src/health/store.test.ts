@@ -4,9 +4,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import codes from "../../../../ERROR_CODES.md?raw";
 import { CODE, PmError, connectPm } from "../lib/pm";
-import { memoryPm } from "../testing";
+import { memoryPm, refuse } from "../testing";
 import { createHealthStore, readSettings } from "./store";
-import { ANSWER } from "./testing";
+import { ANSWER, TRIPS } from "./testing";
 
 afterEach(() => connectPm(null));
 
@@ -14,10 +14,22 @@ const NOW = () => new Date(2026, 2, 5, 9);
 
 describe("what was kept", () => {
   it("is read whatever it is", () => {
-    const first = { span: "day", as: "chart", movement: "steps", body: "resting_heart_rate" };
-    for (const odd of [null, 3, "year", [], { span: "decade", as: 1, movement: "weight" }])
+    const first = {
+      span: "day",
+      as: "chart",
+      movement: "steps",
+      body: "resting_heart_rate",
+      trips: false,
+    };
+    for (const odd of [
+      null,
+      3,
+      "year",
+      [],
+      { span: "decade", as: 1, movement: "weight", trips: 1 },
+    ])
       expect(readSettings(odd)).toEqual(first);
-    const kept = { span: "year", as: "table", movement: "distance", body: "weight" };
+    const kept = { span: "year", as: "table", movement: "distance", body: "weight", trips: true };
     expect(readSettings({ ...kept, later: true })).toEqual(kept);
   });
 
@@ -112,5 +124,40 @@ describe("when PM won't say", () => {
     await store.refresh();
     expect(store.get()).toMatchObject({ answer: null, problem: { permission: true } });
     expect(codes).toContain(CODE.permissionOff);
+  });
+});
+
+describe("the trips", () => {
+  it("are asked for only when they are wanted, and then the days of one are asked for whole", async () => {
+    const pm = await memoryPm({
+      answers: { "health.read": ANSWER, "trips.read": { left: TRIPS } },
+    });
+    const store = createHealthStore(undefined, NOW);
+    await store.start();
+    expect(store.get().away).toBeNull();
+    expect(pm.of("trips.read")).toEqual([]);
+    store.goTo("2026-02-26");
+    store.change({ trips: true, span: "week" });
+    await vi.waitFor(() => expect(store.get().away?.trips).toHaveLength(1));
+    // The week of 23 February, and the trip that goes on until 2 March.
+    await vi.waitFor(() =>
+      expect(pm.of("health.read").pop()?.args).toEqual({ from: "2026-02-16", to: "2026-03-03" }),
+    );
+    store.change({ trips: false });
+    await vi.waitFor(() => expect(store.get().away).toBeNull());
+    await store.idle();
+    expect(pm.of("trips.read")).toHaveLength(1);
+  });
+
+  it("that PM won't say leave the figures as they are", async () => {
+    await memoryPm({
+      seed: { settings: { trips: true } },
+      answers: { "health.read": ANSWER, "trips.read": refuse("MOD-2001") },
+    });
+    const store = createHealthStore(undefined, NOW);
+    await store.start();
+    expect(store.get()).toMatchObject({ away: null, problem: null });
+    expect(store.get().awayProblem).toContain("isn't allowed to read your trips");
+    expect(store.get().answer?.said).toEqual(ANSWER);
   });
 });

@@ -52,10 +52,37 @@ describe("sentences", () => {
     const whole = "The dentist [E1] is on 2027-01-05. [T1] The bank is due today! And";
     for (let to = 1; to <= whole.length; to += 1) {
       const now = sentences.next(whole.slice(0, to));
-      if (now.length) said.push(now);
+      if (now.length) said.push(now.map((sentence) => sentence.text));
     }
     expect(said).toEqual([["The dentist is on 2027-01-05."], ["The bank is due today!"]]);
-    expect(sentences.next(whole, true)).toEqual(["And"]);
+    expect(sentences.next(whole, true)).toEqual([{ text: "And", tone: null }]);
     expect(sentences.next(whole, true)).toEqual([]);
+  });
+
+  it("are each said in the tone that stands in front of them, or in them", () => {
+    const whole = "Good news. You're free.\n- The bank wrote. Sorry, the dentist is ill.";
+    const at = (word: string) => whole.indexOf(word);
+    const tones = [
+      { at: 0, tone: "warm" as const },
+      { at: 0, tone: "cheerful" as const },
+      // Behind the line before it, where a model may put it.
+      { at: at("\n-"), tone: "serious" as const },
+      { at: at("the dentist"), tone: "apologetic" as const },
+    ];
+    const expected = [
+      { text: "Good news.", tone: "cheerful" },
+      { text: "You're free.", tone: null },
+      { text: "The bank wrote.", tone: "serious" },
+      { text: "Sorry, the dentist is ill.", tone: "apologetic" },
+    ];
+    expect(new Sentences().next(whole, true, tones)).toEqual(expected);
+    // The same while it is written. A tone comes before the words behind it.
+    const sentences = new Sentences();
+    const said = [];
+    for (let to = 1; to <= whole.length; to += 1) {
+      const there = tones.filter((t) => t.at < to);
+      said.push(...sentences.next(whole.slice(0, to), to === whole.length, there));
+    }
+    expect(said).toEqual(expected);
   });
 });

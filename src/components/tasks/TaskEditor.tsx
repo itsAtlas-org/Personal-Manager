@@ -24,12 +24,14 @@ import { createPortal } from "react-dom";
 import {
   addTask,
   addTaskStack,
+  changePeopleOnTask,
   changeTaskStatus,
   deleteTask,
   listAllCalendarEvents,
   listAllMilestones,
   listProjects,
   listTaskStacks,
+  peopleOnTasks,
   updateTask,
 } from "../../lib/ipc";
 import { milestoneName } from "../../lib/milestoneName";
@@ -57,6 +59,7 @@ import type {
   Task,
   TaskInput,
   TaskLane,
+  TaskPerson,
   TaskStack,
   TaskStackKind,
   TaskStatus,
@@ -76,6 +79,7 @@ import {
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { EventPicker } from "./EventPicker";
 import { StackEditor } from "./StackEditor";
+import { TaskPeopleField } from "./TaskPeople";
 import { say, sayAs, sayCommas } from "../../kit/lib/words";
 
 /** The longest title and note the backend takes. */
@@ -164,6 +168,10 @@ function TaskEditorBody({
   const [newStackKind, setNewStackKind] = useState<TaskStackKind>("sequential");
   const [newStackNote, setNewStackNote] = useState("");
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? "todo");
+  // Who the task is for, kept beside it and never in it (#1506): what was there when the editor opened, and
+  // what is chosen now. Null while that isn't known, and then there is no field and nothing is changed.
+  const [peopleWere, setPeopleWere] = useState<readonly TaskPerson[] | null>(task ? null : []);
+  const [people, setPeople] = useState<readonly TaskPerson[]>([]);
   const [editingStack, setEditingStack] = useState<TaskStack | null>(null);
   // Folding Links away is remembered on this device, so the next task you add or edit opens with
   // them folded too.
@@ -231,6 +239,23 @@ function TaskEditorBody({
     };
   }, [fixedProject, today, initial.eventUid]);
 
+  const taskId = task?.id;
+  useEffect(() => {
+    if (taskId === undefined) return;
+    let live = true;
+    peopleOnTasks(taskId)
+      .then((on) => {
+        if (!live) return;
+        const now = on[taskId] ?? [];
+        setPeopleWere(now);
+        setPeople(now);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [taskId]);
+
   const scope = fixedProject ?? clean(project);
   const milestoneById = useMemo(
     () => new Map((milestones ?? []).map((m) => [m.id, m])),
@@ -270,6 +295,7 @@ function TaskEditorBody({
       !fixedProject && clean(project) ? "project" : null,
       milestoneId !== null ? "milestone" : null,
       eventUid !== null ? "event" : null,
+      people.length > 0 ? "people" : null,
     ].filter(Boolean),
   );
   const selectedStack =
@@ -367,7 +393,18 @@ function TaskEditorBody({
       };
       if (task) {
         await updateTask(task.id, input);
+        // Who came and who went, never "these are all of them": somebody in Trash isn't shown here.
+        const were = new Set((peopleWere ?? []).map((p) => p.id));
+        const are = new Set(people.map((p) => p.id));
+        const add = [...are].filter((id) => !were.has(id));
+        const takeOff = [...were].filter((id) => !are.has(id));
+        if (add.length + takeOff.length > 0) await changePeopleOnTask(task.id, add, takeOff);
         if (status !== task.status) await changeTaskStatus(task.id, status);
+      } else if (people.length > 0) {
+        savedId = await addTask(
+          input,
+          people.map((p) => p.id),
+        );
       } else {
         savedId = await addTask(input);
       }
@@ -613,6 +650,10 @@ function TaskEditorBody({
                   onChange={changeEvent}
                 />
               </div>
+
+              {peopleWere && (
+                <TaskPeopleField people={people} onChange={setPeople} labelClassName={fieldLabel} />
+              )}
             </fieldset>
           </Collapsible>
 

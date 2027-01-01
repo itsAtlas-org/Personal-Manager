@@ -59,7 +59,16 @@ fn each_place_reads_what_it_did() {
             [
                 &work[..],
                 &files,
-                &[People, Pinboard, Mods, Preferences, Work, Notes, PutAway],
+                &[
+                    People,
+                    Pinboard,
+                    Mods,
+                    Preferences,
+                    Mail,
+                    Work,
+                    Notes,
+                    PutAway,
+                ],
             ]
             .concat(),
         ),
@@ -178,6 +187,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Tasks]), &["tasks"]),
+    (Of(&[Kind::Tasks, Kind::People]), &["task_people"]),
     (
         Of(&[Kind::Projects]),
         &["projects", "project_activity", "project_activity_daily"],
@@ -215,7 +225,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Pinboard, Kind::Mods]), &["mods", "mod_kv"]),
-    (Of(&[Kind::Mods]), &["mod_overlay"]),
+    (Of(&[Kind::Mods]), &["mod_overlay", "mod_things"]),
     (Of(&[Kind::Mail]), &["mail_folders", "mail_messages"]),
     (
         Of(&[Kind::Health]),
@@ -332,6 +342,14 @@ const TABLES: &[(Table, &[&str])] = &[
             "link_kinds",
             "link_asks",
         ],
+    ),
+    (
+        Left("the files of pictures in documents: names and two dates"),
+        &["pictures"],
+    ),
+    (
+        Left("what two texts of a linked document said when they were last in step (I-63): the document itself is read"),
+        &["document_links"],
     ),
     (
         Left("which lists elsewhere PM follows, and what each row said; the rows are milestones here"),

@@ -91,8 +91,15 @@ function fixture(extra = {}) {
     "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
     "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
     "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
+    "src-tauri/src/commands/mail_people.rs": `use crate::{mail, people};\nfn f() { people::addresses_to_find(c, 1); }`,
+    "src-tauri/src/commands/mail_people_tests.rs": `use crate::people::merge;`,
     "src-tauri/src/commands/event_people.rs": `use crate::people::on_events;`,
+    "src-tauri/src/commands/task_people.rs": `use crate::people::on_tasks;`,
+    "src-tauri/src/commands/adds_up.rs": `use crate::people::for_reminders;`,
+    "src-tauri/src/commands/adds_up_tests.rs": `use crate::people::create_person;`,
     "src-tauri/src/commands/snapchat.rs": `use crate::people::from_snapchat;`,
+    "src-tauri/src/commands/whatsapp.rs": `use crate::people::from_chat;`,
+    "src-tauri/src/commands/whatsapp_tests.rs": `use crate::people::create_person;`,
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
@@ -258,6 +265,46 @@ describe("contacts write fence", () => {
     expect(
       problems({ "src-tauri/src/mcp_shim/tools.rs": `use crate::people::search_people;` }),
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+  });
+
+  it("keeps who a task is for out of both doors a task leaves PM through, and off every model path", () => {
+    for (const path of [
+      "src-tauri/src/mods/api/task_calls.rs",
+      "src-tauri/src/mods/mcp/tools.rs",
+      "src-tauri/src/model_1.rs",
+    ]) {
+      const gateway = path.includes("model_") ? "use crate::llm_gateway::complete;\n" : "";
+      for (const names of [
+        `fn f() { crate::task_people::on(conn, 1); }`,
+        `const Q: &str = "SELECT person_id FROM task_people";`,
+      ]) {
+        expect(problems({ [path]: gateway + names })).toMatch(/names who a task is for/);
+      }
+      expect(problems({ [path]: `${gateway}fn f() { people_on_tasks(w, s, None); }` })).toMatch(
+        /names the commands for who a task is for/,
+      );
+      // The tests at the doors put people on a task to show that nothing of them comes out.
+      expect(
+        problems({
+          [path]: `${gateway}#[cfg(test)]\nmod tests { const Q: &str = "task_people"; }`,
+        }),
+      ).toBe("");
+    }
+  });
+
+  it("keeps the reminders that put facts together off every model path, a mod and the MCP server", () => {
+    for (const path of ["src-tauri/src/mods/mcp/tools.rs", "src-tauri/src/model_1.rs"]) {
+      const gateway = path.includes("model_") ? "use crate::llm_gateway::complete;\n" : "";
+      for (const names of [
+        `use crate::adds_up::Reminder;`,
+        `fn f() { crate::commands::adds_up::reminders(&conn, now, true); }`,
+        `fn f() { what_adds_up(window, app); }`,
+      ]) {
+        expect(problems({ [path]: gateway + names })).toMatch(
+          /names the reminders that put facts together/,
+        );
+      }
+    }
   });
 
   describe("the three reads a model has", () => {

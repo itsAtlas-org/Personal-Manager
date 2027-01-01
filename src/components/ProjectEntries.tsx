@@ -94,20 +94,20 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
           )}
         </>
       )}
-      {work && (
-        <div className={entries.length > 0 ? "mt-4" : undefined}>
+      {work.map((log, i) => (
+        <div key={log.document} className={entries.length > 0 || i > 0 ? "mt-4" : undefined}>
           <h2 className="pm-h3 font-head text-sm font-semibold text-ink">
-            {say("Work in {x}", { x: work.app ?? say("other AI apps") })}
+            {say("Work in {x}", { x: log.app ?? say("other AI apps") })}
           </h2>
           {WORK_PARTS.map(({ part, label }) => {
-            const lines = work.lines.filter((l) => l.part === part);
+            const lines = log.lines.filter((l) => l.part === part);
             return (
               lines.length > 0 && (
                 <div key={part} className="mt-2">
                   <h3 className="text-xs text-ink3">{label}</h3>
                   <ul className="mt-0.5 flex flex-col gap-1 text-sm text-ink2">
-                    {lines.map((l, i) => (
-                      <li key={i}>
+                    {lines.map((l, at) => (
+                      <li key={at}>
                         {l.text}
                         {l.since && (
                           <span className="text-xs text-ink3">
@@ -126,7 +126,7 @@ export function ProjectEntriesPanel({ project, now }: { project: string; now: En
             );
           })}
         </div>
-      )}
+      ))}
     </div>
   );
 }

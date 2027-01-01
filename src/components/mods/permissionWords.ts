@@ -51,6 +51,8 @@ export function wideningWords(w: string): string {
       return say("Keep a saved key called “{rest}”", { rest: modText(rest) });
     case "contribution":
       if (rest === "focus.panel") return say("Have a panel of its own on Focus");
+      if (rest === "assistant.things")
+        return say("Let PM's assistant read its list and suggest changes to it");
       if (rest === "voice.input")
         return say("Put a microphone on PM's text boxes, and let you talk with the assistant");
       if (rest === "voice.meetings") return say("Add a Meetings tab that records");
@@ -96,6 +98,8 @@ const WORDS: Record<string, string> = {
   "health.read": say("Read your steps, sleep, workouts and body figures"),
   "people.pick": say("Ask you to pick people, and get what you tick of each"),
   "documents.words": say("Ask you to pick a document, and read that one"),
+  "trips.share": say("Give Health the days and towns of your trips"),
+  "trips.read": say("Read the days and towns of your trips that Travel gives it"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -138,7 +142,10 @@ const NOTES: Record<string, string> = {
     "Your system asks you each time where the file goes, and nothing is saved if you close its window. The mod learns only whether it was saved. The file isn't encrypted, so keep it somewhere safe.",
   ),
   "health.read": say(
-    "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
+    "It has no internet access and no AI. All it can read beside this is when you were on a trip and in which town, if you allow it: PM refuses the rest to any mod that asks for this.",
+  ),
+  "trips.share": say(
+    "Only Health can read them, and only if you allow it to. It gets the name of a trip, its days and the towns, never an exact place. Travel gets none of your health figures. PM keeps the trips on this computer and leaves them out of backups.",
   ),
   "people.pick": say(
     "PM shows you the list. The mod gets only the names and the things you tick there, never a phone number, an email or an address, and it has no internet access: PM refuses that to any mod that asks for this.",
