@@ -227,6 +227,8 @@ mod people_google;
 mod people_icloud;
 mod people_microsoft;
 mod photos;
+// The pictures in PM's own documents: files in the vault that the texts point at.
+mod pictures;
 mod pill;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
@@ -2710,6 +2712,7 @@ pub fn run() {
             // then every fifteen minutes, whether or not a window is there to see.
             connector_schedule::spawn_scheduler(handle.clone());
             file_copies::fetch::spawn_fetcher(handle.clone());
+            pictures::spawn_tidying(handle.clone());
             commands::spawn_edit_sender(handle.clone());
 
             // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
@@ -3351,6 +3354,9 @@ pub fn run() {
             commands::document_chunk_spans,
             commands::document_locations,
             commands::read_document_image,
+            commands::read_document_picture,
+            commands::add_document_picture,
+            commands::add_document_picture_file,
             commands::view_document,
             commands::allow_connected_editing,
             commands::link_google_everything,

@@ -22,6 +22,7 @@ import { tableNodes } from "prosemirror-tables";
 
 import { sideTags, tagsFor, type Side, type TextTagName } from "../markdownTags";
 import { highlightVars, textColourVars } from "../textColour";
+import { say } from "../../kit/lib/words";
 import { canOpenLink } from "./links";
 
 /** What a block is in the file it came from: a Word file or a Google Doc being edited where it lives
@@ -299,6 +300,19 @@ export const docSchema = new Schema({
           ? ["span", { class: "pm-doc-new-item", ...mark }, ["br"]]
           : ["br"];
       },
+    },
+    // A picture of PM's own (picture.ts). The view draws it, and fetches it from the vault.
+    picture: {
+      group: "inline",
+      inline: true,
+      draggable: true,
+      attrs: { name: {}, alt: { default: "" }, width: { default: null } },
+      leafText: (n) => (n.attrs.alt as string) || say("Picture"),
+      toDOM: (n) => [
+        "span",
+        { class: "pm-doc-picture", "data-picture": n.attrs.name as string },
+        (n.attrs.alt as string) || say("Picture"),
+      ],
     },
     // Something in a connected file that PM keeps and can't edit: a picture, a note's number, a table in a
     // table. It can be deleted, and moved where the file allows it.

@@ -338,6 +338,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["mod_doc_data"],
     ),
     (
+        Left("when PM got a picture that is in a document; it sees no pictures"),
+        &["pictures"],
+    ),
+    (
         Left("the files the person's health figures came from, as they were"),
         &["health_files"],
     ),

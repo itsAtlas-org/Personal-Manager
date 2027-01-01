@@ -949,7 +949,7 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor": {
     title: say("The document"),
     body: say(
-      "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. What you don't touch is saved exactly as it was.",
+      "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. You can paste a picture on its own, or drop picture files on the page. What you don't touch is saved exactly as it was.",
     ),
   },
   "document-editor-title": {
@@ -961,7 +961,13 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-format": {
     title: say("Formatting"),
     body: say(
-      "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+      "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. Picture puts pictures from your computer where the cursor is. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+    ),
+  },
+  "document-editor-picture": {
+    title: say("The picture you selected"),
+    body: say(
+      "Say in a few words what it shows: PM finds the document by them, and a screen reader reads them out. Choose a size, or drag the picture's corner. Delete takes it out of the text, and Undo brings it back. PM keeps the picture itself in your vault, with your documents, and removes it 30 days after no document has it any more.",
     ),
   },
   "document-editor-find": {
