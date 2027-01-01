@@ -800,6 +800,8 @@ export async function start(first) {
     if (!S.tasks.some((x) => x.done)) loadTasks().then(() => app.draw());
     loadProjects().then(() => app.draw());
   });
+  // The other device's change to a project or a milestone.
+  await on("calendar://projects-changed", () => loadProjects().then(() => app.draw()));
   await reloadAll();
   lookAgain();
 }

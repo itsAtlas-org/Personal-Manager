@@ -42,6 +42,15 @@ async fn a_computer_for_the_simulated_phone() {
     let dir = PathBuf::from(std::env::var("PM_STAND_IN").unwrap());
     let mut side = Side::new("Study");
     side.task("From the computer", None);
+    crate::projects::set_metadata(&side.conn, "Boat shed", None, None, None, None).unwrap();
+    crate::milestones::add(
+        &side.conn,
+        "Boat shed",
+        "Paint it",
+        Some("2030-05-01".into()),
+        None,
+    )
+    .unwrap();
     side.save(json!([note("c1", "A note from the computer")]));
     let (_, relay, _) = pm_link::checkup(&Net::default()).await.unwrap();
     let config = LinkConfig {
@@ -109,6 +118,9 @@ async fn a_computer_for_the_simulated_phone() {
                     "settled": side.talk.as_ref().is_some_and(Talk::is_settled),
                     "tasks": side.titles(),
                     "notes": notes(&side),
+                    "stones": side.list(
+                        "SELECT project_name || ': ' || label || ', ' || coalesce(state, 'open') FROM milestones",
+                    ),
                 });
                 std::fs::write(dir.join("state.new"), state.to_string()).unwrap();
                 std::fs::rename(dir.join("state.new"), dir.join("state")).unwrap();
