@@ -183,7 +183,8 @@ and a few fields: `system` (the look's id), `accent` (its colour scheme's id), `
 The variables you will want: `--bg`, `--panel`, `--surface`, `--border`, `--ink`, `--ink2`, `--ink3`,
 `--ink4` (use it for the edge of a field or button), `--accent`, `--accent-text` (accent-coloured
 words), `--accent-ink` (words on an accent fill), `--accent-soft`, `--st-due` and the other status
-colours, `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
+colours, `--alert`, `--alert-edge` and `--alert-ink` (the red box of a real warning, the same in every
+look; a PM too old for it leaves them out, so give a fallback), `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
 look arrives as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`. The person's region
 format arrives as `--pm-region`, a language tag ("en-GB"): give it to `Intl` for times, numbers, money and the names
 of months and weekdays, so 15:30 or 3:30 PM matches PM, and write them again on `theme.changed`. A mod built on

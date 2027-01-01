@@ -4483,6 +4483,23 @@ export interface DailyBriefing {
   plan?: DayPlan | null;
   /** Why there is no plan for today where there should be one. */
   note?: string | null;
+  /** How far the plan is, while one is being made. */
+  planning?: Planning | null;
+  /** The assistant is on, so the Focus box can do more than ask. */
+  assistant?: boolean;
+}
+
+/** Where the making of the day's plan is (`Planning` in src-tauri/src/commands/assistant_report.rs). */
+export interface Planning {
+  step: "reading" | "project" | "writing";
+  /** Which project the first look is at, from 1, and of how many. Both 0 where it reads none. */
+  number: number;
+  of: number;
+  project: string | null;
+  /** When this step began. */
+  since: string;
+  /** What the model took over the last plan. */
+  usual_seconds: number | null;
 }
 
 /** A structured proactive flag (board card 9): a decision the briefing and chat render, anchored on a

@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   changeOpenAnywhereKey,
   getOpenAnywhere,
@@ -48,7 +49,10 @@ const COPILOT_KEY = "Shift+Super+F23";
 /** General → Open PM from anywhere (#1310): the shortcut, and what it opens. On Linux the desktop records
  *  and keeps it, so this shows what it says; on Windows and a Mac PM records it here. */
 export function OpenAnywhereSettings() {
-  const [status, setStatus] = useState<OpenAnywhereStatus | null>(null);
+  const [status, setStatus] = useState<OpenAnywhereStatus | null>(
+    useLastRead("open-anywhere", null),
+  );
+  useKeepRead("open-anywhere", status);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

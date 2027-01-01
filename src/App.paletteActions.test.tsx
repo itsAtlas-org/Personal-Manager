@@ -77,7 +77,7 @@ beforeEach(async () => {
       </UserTimeProvider>
     </ThemeProvider>,
   );
-  await screen.findByPlaceholderText(/^Mark something done/);
+  await screen.findByPlaceholderText(/^Ask/);
 });
 afterEach(() => {
   // A row picked in one test leaves no Enter ignored in the next.
