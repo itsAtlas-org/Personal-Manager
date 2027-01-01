@@ -96,6 +96,8 @@ mod event_kept;
 // Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
 // UID, and the guess from its title (#1333).
 mod event_projects;
+// Copies of cloud files on this computer, for opening them at once and without the internet.
+mod file_copies;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -828,6 +830,9 @@ pub struct AppState {
     /// The PDF the document reader has open, whose pages are drawn as they are reached. In memory only,
     /// bound to the store epoch, let go of when the reader closes.
     pub shown_pdf: commands::ShownPdf,
+    /// The person opened a cloud file PM is to keep a copy of, or changed what it keeps
+    /// (`file_copies::fetch`).
+    pub copies_wanted: tokio::sync::Notify,
     /// The model whose last filing vocabulary couldn't be used, so it isn't asked again (#684). In
     /// memory only, bound to the store epoch.
     pub seed_refusals: review::SeedRefusals,
@@ -1225,6 +1230,7 @@ impl AppState {
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
+            copies_wanted: tokio::sync::Notify::new(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
@@ -2645,6 +2651,7 @@ pub fn run() {
             // Drive, OneDrive, the watched folders and the calendars, soon after a vault is opened and
             // then every fifteen minutes, whether or not a window is there to see.
             connector_schedule::spawn_scheduler(handle.clone());
+            file_copies::fetch::spawn_fetcher(handle.clone());
 
             // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
             // store guard while a server answers, and does nothing while no mail account is linked.
@@ -3240,6 +3247,9 @@ pub fn run() {
             commands::save_connected_document,
             commands::view_document_pages,
             commands::close_document_view,
+            commands::file_copies,
+            commands::set_file_copies,
+            commands::delete_file_copies,
             commands::open_url,
             commands::cancel_sign_in,
             commands::get_tray_enabled,

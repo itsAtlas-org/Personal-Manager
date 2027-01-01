@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { closeDocumentView, viewDocument } from "../../lib/ipc";
 import { canDraw, type DocView } from "../../lib/docView";
+import type { CopyInstead } from "../../lib/types";
 import { say } from "../../kit/lib/words";
 
 export interface Viewed {
@@ -16,10 +17,19 @@ export interface Viewed {
   changed: boolean;
   /** Why there is only the text, when a person would wonder. */
   note: string | null;
+  /** It is PM's copy, not what the source has now. */
+  copy: CopyInstead | null;
   failed: boolean;
 }
 
-const LOADING: Viewed = { state: "loading", view: null, changed: false, note: null, failed: false };
+const LOADING: Viewed = {
+  state: "loading",
+  view: null,
+  changed: false,
+  note: null,
+  copy: null,
+  failed: false,
+};
 
 const FAILED = say("PM couldn't show this file with its formatting, so this is its text.");
 
@@ -33,10 +43,10 @@ export function useDocumentView(docId: number, written: number): Viewed {
       if (!gone) setGot({ key, viewed: { ...LOADING, state: "none", ...viewed } });
     };
     viewDocument(docId)
-      .then(({ view, changed, note }) =>
+      .then(({ view, changed, note, copy = null }) =>
         canDraw(view)
-          ? answer({ state: "ready", view, changed: changed === true })
-          : answer({ note: note ?? null }),
+          ? answer({ state: "ready", view, changed: changed === true, copy })
+          : answer({ note: note ?? null, copy }),
       )
       .catch(() => answer({ note: FAILED, failed: true }));
     return () => {

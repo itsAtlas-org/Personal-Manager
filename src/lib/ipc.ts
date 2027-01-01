@@ -17,6 +17,8 @@ import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  CopySettings,
+  FileCopies,
   AskedLog,
   AskedStep,
   AccountLeft,
@@ -2960,6 +2962,19 @@ export const connectDrive = (
  *  features that still use the account, which kept PM's access at Google alive. */
 export const disconnectDrive = (email: string) =>
   invoke<GoogleDisconnect>("disconnect_drive", { email });
+
+/** What PM keeps of an account's files on this computer. With a `draft`, what those settings would come
+ *  to: nothing is saved. */
+export const fileCopies = (email: string, draft?: CopySettings) =>
+  invoke<FileCopies>("file_copies", { email, draft });
+
+/** Save which files PM keeps copies of. What the new settings don't allow is deleted at once. */
+export const setFileCopies = (email: string, settings: CopySettings) =>
+  invoke<FileCopies>("set_file_copies", { email, settings });
+
+/** Delete an account's copies. Its settings stay. */
+export const deleteFileCopies = (email: string) =>
+  invoke<FileCopies>("delete_file_copies", { email });
 
 /** Start syncing one account (or all when `email` is null). Runs **detached** in the backend, so it
  *  keeps going if the user leaves Settings — progress arrives via the global `drive://sync` event

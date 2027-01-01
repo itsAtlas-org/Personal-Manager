@@ -12,7 +12,9 @@
 //! it was added, if it is still that file), and at the provider for Google Drive and OneDrive. A Google
 //! document has no file, so Google makes one: Word for a Doc, Excel for a Sheet, a PDF for Slides.
 //!
-//! Nothing here is stored. A PDF from the internet is held in memory while it is on screen, because its
+//! A file from Google Drive is shown from PM's copy when that is the version Drive has, or when Drive can't
+//! be asked; one that was fetched becomes the copy, if the account's settings keep those (`file_copies`).
+//! Nothing else here is stored. A PDF from the internet is held in memory while it is on screen, because its
 //! pages are drawn as they are reached; [`close_document_view`], another document or another vault lets
 //! go of it. No text, title or path goes into an error or a log.
 
@@ -27,6 +29,7 @@ use super::reader;
 use crate::blocking::spawn_blocking_result;
 use crate::cloud_sync::stage_temp;
 use crate::error::{Error, Result};
+use crate::file_copies::{self, Instead};
 use crate::index_only::SourceState;
 use crate::{drive, ingest, onedrive, pathguard, AppState};
 
@@ -54,6 +57,8 @@ pub struct DocumentView {
     /// reader opens with the text.
     pub changed: bool,
     pub note: Option<&'static str>,
+    /// It is from PM's copy, because the source couldn't give the file.
+    pub copy: Option<Instead>,
 }
 
 const MOVED: &str =
@@ -179,6 +184,7 @@ struct Found {
     file: Original,
     epoch: u64,
     changed: bool,
+    copy: Option<Instead>,
 }
 
 /// Finds the file and reads it if it is elsewhere. `Ok(Err(view))` is an answer without one.
@@ -213,6 +219,7 @@ async fn original_of(
         file,
         epoch,
         changed: false,
+        copy: None,
     };
     if row.source_type != ingest::SOURCE_TYPE_INDEX_ONLY {
         let ext = row.ext.unwrap_or_default().to_ascii_lowercase();
@@ -229,6 +236,7 @@ async fn original_of(
                 file: Original::OnDisk(path),
                 epoch: row.epoch,
                 changed: row.changed,
+                copy: None,
             }),
             None => Err(DocumentView {
                 note: Some(MOVED),
@@ -241,7 +249,10 @@ async fn original_of(
         return nothing();
     };
     if location.state == SourceState::SourceMissing {
-        return nothing(); // The reader's own words say that it is gone.
+        // Without a copy, the reader's own words say that it is gone.
+        return Ok(from_copy(app, doc_id, epoch, true)
+            .await
+            .unwrap_or_else(|| Err(DocumentView::default())));
     }
     let source_id = location.source_id;
     if source_id.starts_with("local:") {
@@ -261,8 +272,11 @@ async fn original_of(
     };
     let drive_key = drive::token_key_for_source(&*state.conn()?, &source_id)?;
     let fetched = if let Some(token_key) = drive_key {
-        let file = drive::fetch_file(&token_key, item_id).await?;
-        drive::fetch_to_show(&token_key, &file).await?
+        return match in_drive(app, doc_id, epoch, &source_id, &token_key, item_id).await {
+            Ok(Some((bytes, ext))) => Ok(Ok(as_it_is(Original::Fetched(bytes, ext)))),
+            Ok(None) => nothing(),
+            Err(e) => from_copy(app, doc_id, epoch, false).await.ok_or(e),
+        };
     } else if let Some(email) = onedrive::account_of(&source_id) {
         let token_key = onedrive::account_token_key(&email);
         let item = onedrive::fetch_item(&token_key, item_id).await?;
@@ -273,6 +287,77 @@ async fn original_of(
     Ok(match fetched {
         Some((bytes, ext)) => Ok(as_it_is(Original::Fetched(bytes, ext))),
         None => Err(DocumentView::default()),
+    })
+}
+
+/// A file in Google Drive as Drive has it now: PM's copy when that is the same version, or the file itself,
+/// which PM then keeps if it may. `None` when there is no formatted view of its kind.
+async fn in_drive(
+    app: &AppHandle,
+    doc_id: i64,
+    epoch: u64,
+    source_id: &str,
+    token_key: &str,
+    file_id: &str,
+) -> Result<Option<(Vec<u8>, String)>> {
+    let state = app.state::<AppState>();
+    let file = file_copies::fetch::ask(app, doc_id, token_key, file_id).await?;
+    let version = file.content_hash();
+    if let Some(copy) = file_copies::fetch::read(app, doc_id).await {
+        if version.as_ref() == Some(&copy.version) {
+            return Ok(
+                Some((copy.bytes, copy.ext)).filter(|(_, ext)| SHOWN.contains(&ext.as_str()))
+            );
+        }
+    }
+    let Some((bytes, ext)) = drive::fetch_to_show(token_key, &file).await? else {
+        // The reader fetches its text, and PM the file itself.
+        if file_copies::want(&*state.conn()?, doc_id, source_id)? {
+            state.copies_wanted.notify_one();
+        }
+        return Ok(None);
+    };
+    if let Some(version) = version {
+        let (app, source_id, file) = (app.clone(), source_id.to_string(), file.clone());
+        let kept = drive::ToKeep {
+            bytes: bytes.clone(),
+            ext: ext.clone(),
+            exported: file.md5.is_none(),
+        };
+        // Behind what the person is waiting for, which it can't fail either.
+        tauri::async_runtime::spawn(async move {
+            let _ = file_copies::fetch::keep(&app, epoch, doc_id, source_id, &file, version, kept)
+                .await;
+        });
+    }
+    Ok(Some((bytes, ext)))
+}
+
+/// PM's copy, when the source can't give the file. `None` when there is none, and an answer without a
+/// file when there is no formatted view of its kind: then its text is read from the copy as well.
+async fn from_copy(
+    app: &AppHandle,
+    doc_id: i64,
+    epoch: u64,
+    gone: bool,
+) -> Option<std::result::Result<Found, DocumentView>> {
+    let copy = file_copies::fetch::read(app, doc_id).await?;
+    let instead = Some(Instead {
+        kept_at: copy.kept_at,
+        gone,
+    });
+    Some(if SHOWN.contains(&copy.ext.as_str()) {
+        Ok(Found {
+            file: Original::Fetched(copy.bytes, copy.ext),
+            epoch,
+            changed: false,
+            copy: instead,
+        })
+    } else {
+        Err(DocumentView {
+            copy: instead,
+            ..DocumentView::default()
+        })
     })
 }
 
@@ -347,6 +432,7 @@ pub async fn view_document(app: AppHandle, doc_id: i64) -> Result<DocumentView> 
         file,
         epoch,
         changed,
+        copy,
     } = match original_of(&app, doc_id).await? {
         Ok(found) => found,
         Err(answer) => return Ok(answer),
@@ -373,6 +459,7 @@ pub async fn view_document(app: AppHandle, doc_id: i64) -> Result<DocumentView> 
         view: Some(view),
         changed,
         note: None,
+        copy,
     })
 }
 

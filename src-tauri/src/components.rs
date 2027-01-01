@@ -108,6 +108,8 @@ pub struct StorageReport {
     components: Vec<Component>,
     mods: Vec<ModStorage>,
     map: Option<MapStorage>,
+    /// PM's copies of files that live in a cloud account (`file_copies`), part of the total.
+    copies_bytes: u64,
 }
 
 /// What PM keeps of the map on this computer (`map_data`), beside the mods because only a mod draws it.
@@ -575,6 +577,7 @@ fn build_report(venv: &Path, embedder: &ModelEntry, ocr_ready: bool) -> StorageR
         // The mods are the store's, not the venv's: `list_storage_components` fills them in, and the map.
         mods: Vec::new(),
         map: None,
+        copies_bytes: 0,
     }
 }
 
@@ -660,6 +663,7 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         {
             measure_mod_folders(&mut mods, &layout);
         }
+        let copies_bytes = crate::file_copies::bytes(&data_dir);
         let mut report = build_report(&venv, &embedder, ocr_ready);
         report.mods = mods;
         let map = app.state::<crate::map_data::Map>();
@@ -677,6 +681,8 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         let speech = speech_row(size, voice);
         report.total_bytes += speech.as_ref().map_or(0, |row| row.size_bytes);
         report.components.extend(speech);
+        report.copies_bytes = copies_bytes;
+        report.total_bytes += copies_bytes;
         report
     })
     .await

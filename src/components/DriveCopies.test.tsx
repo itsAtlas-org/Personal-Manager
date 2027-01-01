@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the copies' settings save, and when they ask first: before a download of everything, with its size,
+// and before copies are deleted.
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CopySettings, FileCopies } from "../lib/types";
+
+const ipc = vi.hoisted(() => ({
+  fileCopies: vi.fn(),
+  setFileCopies: vi.fn(),
+  deleteFileCopies: vi.fn(),
+}));
+vi.mock("../lib/ipc", () => ipc);
+
+import { DriveCopies } from "./DriveCopies";
+
+const EMAIL = "me@example.com";
+const MB = 1024 * 1024;
+const SETTINGS: CopySettings = {
+  keep: "opened",
+  largest_mb: 25,
+  media: false,
+  shared: false,
+  space_mb: 5120,
+  gone: "a_month",
+};
+const copies = (
+  sizes: Partial<FileCopies["sizes"]> = {},
+  settings: Partial<CopySettings> = {},
+  on_battery = false,
+): FileCopies => ({
+  settings: { ...SETTINGS, ...settings },
+  sizes: {
+    kept: { files: 0, bytes: 0 },
+    everything: { files: 1200, bytes: 3072 * MB },
+    unknown: 0,
+    too_large: 0,
+    media: 0,
+    shared: 0,
+    waiting: 0,
+    no_room: 0,
+    refused: 0,
+    ...sizes,
+  },
+  on_battery,
+});
+
+const keep = () => screen.findByRole("combobox", { name: "Keep copies of" });
+const choose = async (value: CopySettings["keep"]) =>
+  fireEvent.change(await keep(), { target: { value } });
+const press = (within_: HTMLElement, name: string) =>
+  fireEvent.click(within(within_).getByRole("button", { name }));
+
+beforeEach(() => {
+  ipc.setFileCopies.mockImplementation(async (_: string, settings: CopySettings) =>
+    copies({}, settings),
+  );
+  ipc.deleteFileCopies.mockResolvedValue(copies());
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+describe("the copies PM keeps of a Drive account", () => {
+  it("saves a change as it is made", async () => {
+    ipc.fileCopies.mockResolvedValue(copies());
+    render(<DriveCopies email={EMAIL} />);
+    fireEvent.change(await screen.findByRole("combobox", { name: "Largest file" }), {
+      target: { value: "100" },
+    });
+    await waitFor(() =>
+      expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, largest_mb: 100 }),
+    );
+  });
+
+  it("says what everything would take before it keeps everything", async () => {
+    ipc.fileCopies.mockResolvedValue(copies());
+    render(<DriveCopies email={EMAIL} />);
+    await choose("everything");
+    const ask = await screen.findByRole("dialog");
+    expect(ipc.fileCopies).toHaveBeenLastCalledWith(EMAIL, { ...SETTINGS, keep: "everything" });
+    expect(ask.textContent).toContain("1,200 files, about 3.0 GB");
+    expect(ask.textContent).not.toContain("You allow");
+    expect(ipc.setFileCopies).not.toHaveBeenCalled();
+    press(ask, "Keep everything");
+    await waitFor(() =>
+      expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, keep: "everything" }),
+    );
+  });
+
+  it("says when everything is more than it may take", async () => {
+    ipc.fileCopies.mockResolvedValue(
+      copies({ everything: { files: 9000, bytes: 9 * 1024 * MB }, unknown: 4 }),
+    );
+    render(<DriveCopies email={EMAIL} />);
+    await choose("everything");
+    const ask = await screen.findByRole("dialog");
+    expect(ask.textContent).toContain("You allow 5.0 GB");
+    expect(ask.textContent).toContain("4 files of unknown size");
+  });
+
+  it("asks before it deletes what is there", async () => {
+    ipc.fileCopies.mockResolvedValue(copies({ kept: { files: 3, bytes: 12 * MB } }));
+    render(<DriveCopies email={EMAIL} />);
+    await choose("nothing");
+    const ask = await screen.findByRole("dialog");
+    expect(ask.textContent).toContain("3 files (12 MB)");
+    expect(ipc.setFileCopies).not.toHaveBeenCalled();
+    press(ask, "Delete the copies");
+    await waitFor(() =>
+      expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, keep: "nothing" }),
+    );
+  });
+
+  it("stops without asking when there is nothing to delete", async () => {
+    ipc.fileCopies.mockResolvedValue(copies());
+    render(<DriveCopies email={EMAIL} />);
+    await choose("nothing");
+    await waitFor(() => expect(ipc.setFileCopies).toHaveBeenCalled());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Largest file" })).toBeNull();
+  });
+
+  it("deletes the copies and keeps the settings", async () => {
+    ipc.fileCopies.mockResolvedValue(copies({ kept: { files: 1, bytes: MB } }));
+    render(<DriveCopies email={EMAIL} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete these copies" }));
+    press(await screen.findByRole("dialog"), "Delete the copies");
+    await waitFor(() => expect(ipc.deleteFileCopies).toHaveBeenCalledWith(EMAIL));
+    expect(ipc.setFileCopies).not.toHaveBeenCalled();
+  });
+
+  it("says what is left out, what is to come and what didn't fit", async () => {
+    ipc.fileCopies.mockResolvedValue(
+      copies(
+        { kept: { files: 2, bytes: MB }, too_large: 1, media: 5, waiting: 7, no_room: 3 },
+        { keep: "everything" },
+        true,
+      ),
+    );
+    render(<DriveCopies email={EMAIL} />);
+    await keep();
+    const text = document.body.textContent;
+    expect(text).toContain("On this computer: 2 files, 1 MB.");
+    expect(text).toContain("7 files still to come. PM waits while the computer runs on battery.");
+    expect(text).toContain("Left out: 1 too large, 5 pictures and videos.");
+    expect(text).toContain("so 3 files didn’t fit");
+  });
+
+  it("looks again while files are to come", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    ipc.fileCopies.mockResolvedValueOnce(copies({ waiting: 1 })).mockResolvedValue(copies());
+    render(<DriveCopies email={EMAIL} />);
+    await keep();
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(ipc.fileCopies).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(ipc.fileCopies).toHaveBeenCalledTimes(2);
+  });
+});
