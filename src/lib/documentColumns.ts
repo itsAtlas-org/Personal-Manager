@@ -166,9 +166,10 @@ export function writeColumns(columns: DocColumnKey[] | null): void {
   }
 }
 
-/** Toggle one column within a set, keeping canonical order. Turning the last one off is allowed:
+/** `columns` with some more shown or hidden, in the table's order. Turning the last one off is allowed:
  *  Title still renders, and the picker's Reset is always there. */
-export function toggleColumn(columns: DocColumnKey[], key: DocColumnKey): DocColumnKey[] {
-  const next = columns.includes(key) ? columns.filter((k) => k !== key) : [...columns, key];
-  return DOC_COLUMN_KEYS.filter((k) => next.includes(k));
-}
+export const withColumns = (
+  columns: readonly DocColumnKey[],
+  keys: readonly DocColumnKey[],
+  on: boolean,
+): DocColumnKey[] => DOC_COLUMN_KEYS.filter((k) => (keys.includes(k) ? on : columns.includes(k)));

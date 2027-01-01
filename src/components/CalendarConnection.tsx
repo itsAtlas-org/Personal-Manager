@@ -572,8 +572,8 @@ function AccountBlock({
   configured: boolean;
   busy: boolean;
   syncing: boolean;
-  onToggle: (cal: Calendar, on: boolean) => void;
-  onToggleQuiet: (cal: Calendar, on: boolean) => void;
+  onToggle: (cals: readonly Calendar[], on: boolean) => void;
+  onToggleQuiet: (cals: readonly Calendar[], on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
   sync: SyncItem | undefined;
   /** Google or Microsoft, whose page signs the account in again. */

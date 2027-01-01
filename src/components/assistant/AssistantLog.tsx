@@ -20,6 +20,7 @@ import type { AssistantEntry, AssistantLog as Log, AssistantOutcome } from "../.
 import { Button, Callout, SectionLabel } from "../ui";
 import { ChangeText, MovedOn } from "./ChangeText";
 import { isEvent, origin, verb } from "./changeWords";
+import { useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
 const PAGE = 20;
@@ -88,15 +89,20 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
     }
   }
 
-  const pick = (id: number, on: boolean) =>
+  const pick = (ids: readonly number[], on: boolean) =>
     setPicked((was) => {
       const next = new Set(was);
-      if (on) next.add(id);
-      else next.delete(id);
+      for (const id of ids)
+        if (on) next.add(id);
+        else next.delete(id);
       return next;
     });
 
   const entries = log?.entries ?? [];
+  const run = useTickRun(
+    entries.filter((e) => e.state === "applied" && !isEvent(e)).map((e) => e.id),
+    pick,
+  );
   const chosen = entries.filter((e) => e.state === "applied" && picked.has(e.id)).map((e) => e.id);
   return (
     <section
@@ -159,7 +165,7 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
                       })}
                       checked={stands && picked.has(entry.id)}
                       disabled={!stands || busy || isEvent(entry)}
-                      onChange={(e) => pick(entry.id, e.target.checked)}
+                      onChange={(e) => run.tick(e, entry.id, e.target.checked)}
                     />
                     <div className="min-w-0 flex-1">
                       <ChangeText entry={entry} />

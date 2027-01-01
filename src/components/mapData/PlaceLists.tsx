@@ -6,7 +6,7 @@
 // ones they want and presses once, and nothing else fetches one; they come one after another. Which country
 // is asked for says a little about whose addresses are here, so who hears it is said beside the button.
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject, type ChangeEvent } from "react";
 
 import { deletePlaceList, downloadPlaceLists, getMapData, stopPlaceList } from "../../lib/ipc";
 import type { MapDataInfo, PeopleCountry } from "../../lib/types";
@@ -21,6 +21,8 @@ import {
   type PlaceListRow,
 } from "./placeWords";
 import { useHold } from "./useHold";
+import { RunHint } from "../mods/TickRow";
+import { keepUnmarked, useTickRun } from "../../kit/lib/useTickRun";
 import { say, sayWith } from "../../kit/lib/words";
 
 const LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/";
@@ -109,14 +111,18 @@ export function PlaceLists({
     return done;
   }
 
-  function tick(name: string, on: boolean) {
+  const tick = (names: readonly string[], on: boolean) =>
     setTicked((all) => {
       const next = new Set(all);
-      if (on) next.add(name);
-      else next.delete(name);
+      for (const name of names)
+        if (on) next.add(name);
+        else next.delete(name);
       return next;
     });
-  }
+  const run = useTickRun(
+    rows.filter(isToGet).map((row) => row.name),
+    tick,
+  );
 
   async function download() {
     if (cantGet) return;
@@ -134,7 +140,7 @@ export function PlaceLists({
   function add() {
     if (other === "") return;
     setAdded((all) => [...all, other]);
-    tick(other, true);
+    tick([other], true);
     setOther("");
   }
 
@@ -142,7 +148,7 @@ export function PlaceLists({
     if (busy) return;
     setSaid("");
     // It isn't ticked again by itself.
-    tick(name, false);
+    tick([name], false);
     if (coming) await change(() => stopPlaceList(name));
     else if (await change(() => deletePlaceList(name)))
       setSaid(say("{title}: deleted.", { title }));
@@ -169,6 +175,7 @@ export function PlaceLists({
           )}
         </Callout>
       )}
+      <RunHint of={rows.filter(isToGet).length} />
       <ul className="mt-2 divide-y divide-border rounded-[var(--radius)] border border-border">
         {rows.map((row) => (
           <Row
@@ -176,7 +183,7 @@ export function PlaceLists({
             row={row}
             busy={busy}
             ticked={ticked.has(row.name)}
-            onTick={(on) => tick(row.name, on)}
+            onTick={(e) => run.tick(e, row.name, e.target.checked)}
             list={section}
             onPress={() => void press(row)}
           />
@@ -279,7 +286,7 @@ function Row({
   ticked: boolean;
   /** Where the focus goes when the whole row does. */
   list: RefObject<HTMLElement | null>;
-  onTick: (on: boolean) => void;
+  onTick: (event: ChangeEvent<HTMLInputElement>) => void;
   /** Take it back while it waits, stop it while it comes, and delete it once it is here. */
   onPress: () => void;
 }) {
@@ -313,6 +320,7 @@ function Row({
         <label
           htmlFor={id}
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-2"
+          onMouseDown={keepUnmarked}
           // The second click of two on the button that stood here a moment ago isn't meant for the box.
           onClick={(e) => {
             if (e.detail > 1) e.preventDefault();
@@ -326,7 +334,7 @@ function Row({
             checked={ticked}
             aria-label={row.title}
             aria-describedby={`${id}-words`}
-            onChange={(e) => onTick(e.target.checked)}
+            onChange={onTick}
           />
           <span className="min-w-0">{words}</span>
         </label>
