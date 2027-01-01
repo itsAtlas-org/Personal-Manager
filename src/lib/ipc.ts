@@ -17,6 +17,8 @@ import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  HealthCompany,
+  HealthYes,
   AskedLog,
   AskedStep,
   AccountLeft,
@@ -4505,6 +4507,13 @@ export const compareDayPlans = (entry: { provider: string; model: string }) =>
 /** Whether one small change the person asked for is made at once, or PM asks every time. */
 export const setAssistantSmall = (atOnce: boolean) =>
   invoke<AssistantSwitches>("set_assistant_small", { atOnce });
+
+/** Whether the assistant may see the person's health figures, and whose models may. */
+export const assistantHealth = () => invoke<HealthYes>("assistant_health");
+export const setAssistantHealth = (enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_health", { enabled });
+export const setAssistantHealthCompany = (company: HealthCompany, enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_health_company", { company, enabled });
 
 /** What waits for a yes. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");

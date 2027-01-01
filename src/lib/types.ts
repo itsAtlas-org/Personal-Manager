@@ -4651,6 +4651,8 @@ export interface FocusExchange {
   about_pm: PmOffer | null;
   /** Where the answer came from, when a chat looked it up on the web. */
   web: FromWeb | null;
+  /** It was told from the person's health figures, so it doesn't go on in a chat. */
+  health: boolean;
   /** The web pages it cites, while PM still has their addresses. Not in the reply to a question, only in
    *  `FocusTalk`. */
   pages?: WebCitation[];
@@ -6666,6 +6668,16 @@ export interface AssistantSwitches {
   on: boolean;
   contacts: boolean;
   small: AssistantSmall;
+}
+
+/** Whose models can be told the person's health figures: a company in the assistant's list, or Ollama's cloud behind
+ *  the person's own server. */
+export type HealthCompany = CloudProviderId | "ollama";
+
+/** Mirrors `HealthYes` in src-tauri/src/assistant/health_yes.rs. */
+export interface HealthYes {
+  on: boolean;
+  companies: HealthCompany[];
 }
 
 // ---- The day's plan (#1444): `commands/assistant_report.rs`, `assistant/report.rs` ----

@@ -77,6 +77,8 @@ pub struct Exchange {
     pub about_pm: Option<Offer>,
     /// A chat looked it up on the web. Its words are others', so no model is shown them again.
     pub web: Option<FromWeb>,
+    /// It was told from the person's health figures, so only a question about those goes on from it, and no chat.
+    pub health: bool,
 }
 
 /// An answer that is about to be kept.
@@ -88,6 +90,7 @@ pub struct New<'a> {
     pub asked_at: DateTime<Utc>,
     pub about_pm: Option<&'a Offer>,
     pub web: Option<&'a FromWeb>,
+    pub health: bool,
 }
 
 fn at(when: DateTime<Utc>) -> String {
@@ -103,6 +106,8 @@ struct Extra {
     about_pm: Option<Offer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     web: Option<FromWeb>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    health: bool,
 }
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Exchange> {
@@ -120,6 +125,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Exchange> {
         open: r.get(6)?,
         about_pm: extra.about_pm,
         web: extra.web,
+        health: extra.health,
     })
 }
 
@@ -149,9 +155,10 @@ pub fn earlier(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Exchange>> {
 
 /// Keep one, and let go of the oldest past [`KEPT_MOST`].
 pub fn keep(conn: &Connection, new: &New<'_>, now: DateTime<Utc>) -> Result<Exchange> {
-    let extra = (new.about_pm.is_some() || new.web.is_some()).then(|| Extra {
+    let extra = (new.about_pm.is_some() || new.web.is_some() || new.health).then(|| Extra {
         about_pm: new.about_pm.cloned(),
         web: new.web.cloned(),
+        health: new.health,
     });
     let extra = extra
         .map(|e| serde_json::to_string(&e).map_err(|e| Error::Other(e.to_string())))
@@ -173,7 +180,11 @@ pub fn keep(conn: &Connection, new: &New<'_>, now: DateTime<Utc>) -> Result<Exch
         conn,
         new.question,
         Step::Answered,
-        &format!("{} [{}]", new.answer, new.model),
+        &match new.health {
+            // PM's own record is there to be shown to others.
+            true => format!("an answer with health figures [{}]", new.model),
+            false => format!("{} [{}]", new.answer, new.model),
+        },
     );
     conn.execute(
         "DELETE FROM assistant_exchanges WHERE id NOT IN \
@@ -210,6 +221,11 @@ pub fn with_what_it_leans_on(
     now: DateTime<Utc>,
 ) -> Result<Vec<Exchange>> {
     let last = one(conn, id, now)?;
+    if last.health {
+        return Err(Error::Other(
+            "This answer has your health figures in it, and no chat sees those.".into(),
+        ));
+    }
     let before: Vec<Exchange> = all(conn, now)?.into_iter().filter(|e| e.id < id).collect();
     let mut taken = vec![last];
     for next in before {
@@ -223,6 +239,7 @@ pub fn with_what_it_leans_on(
         if full
             || !together
             || next.web.is_some()
+            || next.health
             || !leans(&first.question, crate::clock::today_in_at(zone, now))
         {
             break;
@@ -259,6 +276,8 @@ pub struct Sees {
     pub contacts: bool,
     /// The mail of the accounts the person allowed (#1499). Never for words that go to a search.
     pub mail: bool,
+    /// Their health figures, once they said so and with a model that may have them ([`super::health_yes`]).
+    pub health: bool,
 }
 
 /// Look up what the line is about, in everything the person lets the assistant read.
@@ -271,11 +290,12 @@ pub fn look_up(
     now: DateTime<Utc>,
     zone: Tz,
 ) -> Result<Found> {
-    let access = Access::of(Area::ALL.into_iter().filter(|a| match a {
+    let all = Area::ALL.into_iter().filter(|a| match a {
         Area::People => sees.contacts,
         Area::Mail => sees.mail,
         _ => true,
-    }));
+    });
+    let access = Access::of(all.chain(sees.health.then_some(Area::Health)));
     let last = earlier.last();
     // What the web said picks nothing in PM.
     let answer = last
@@ -295,6 +315,20 @@ pub fn look_up(
             access: &access,
         },
     )
+}
+
+/// Whether the line asks after the person's own health figures, by itself or by what it goes on from.
+pub fn is_about_health(typed: &str, earlier: &[Exchange], today: NaiveDate) -> bool {
+    let read = |line: &str| super::question::Question::read(line, today);
+    let question = read(typed);
+    let question = match earlier
+        .last()
+        .filter(|_| question.leans || question.is_bare())
+    {
+        Some(before) => question.after(read(&before.question)),
+        None => question,
+    };
+    question.own.contains(&Kind::Health)
 }
 
 /// Whether the line plainly asks after something of the person's own, by its words and the names in PM.

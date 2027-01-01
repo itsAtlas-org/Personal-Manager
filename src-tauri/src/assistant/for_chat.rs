@@ -37,7 +37,7 @@ use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
-use super::{mail_found, mod_data};
+use super::{health_found, mail_found, mod_data};
 use crate::briefing;
 use crate::calendar::{self, AgendaEvent, Attendee, CalendarEvent};
 use crate::clock;
@@ -160,6 +160,9 @@ pub fn needs(conn: &Connection, ask: &Ask<'_>) -> Result<Vec<Area>> {
                 || !google_live::searched(conn, Live::Gmail)?.is_empty()))
     {
         areas.retain(|a| *a != Area::Mail);
+    }
+    if ask.reader == Reader::Chat {
+        areas.retain(|a| *a != Area::Health);
     }
     areas.sort_unstable();
     areas.dedup();
@@ -476,6 +479,9 @@ impl Picker<'_> {
         if self.may(Area::Mail) && self.ask.scope.is_none() {
             sections.push(self.mail(&known)?);
         }
+        if self.may(Area::Health) && self.question.asks(Kind::Health) {
+            sections.push(Some(self.health()?));
+        }
         let counted = self.those_days(&all_tasks);
         let bare = self.question.words.is_empty() && !self.question.everything;
         let then = match self.question.span {
@@ -535,6 +541,7 @@ impl Picker<'_> {
             });
         }
         text.push_str(&self.on_mail()?);
+        text.push_str(self.on_health());
         text.push_str(
             "\nPM can't read at all: passwords, photo libraries, other apps and devices, or anything \
              else that isn't named here.",
@@ -546,6 +553,20 @@ impl Picker<'_> {
             text.push_str(LOOKED_UP);
         }
         Ok(text)
+    }
+
+    /// Why a question about the person's health isn't answered from their figures.
+    fn on_health(&self) -> &'static str {
+        if self.may(Area::Health) || !self.question.asks(Kind::Health) {
+            return "";
+        }
+        match self.ask.reader {
+            Reader::Chat => "\nThe user's health figures are for PM's assistant in Focus, and no chat sees them.",
+            Reader::Assistant => {
+                "\nThe user's health figures weren't looked at: they haven't let the assistant see them, or the \
+                 models they let see them can't be used now. Both are in Settings, under Assistant."
+            }
+        }
     }
 
     /// Whether mail is among it, where the lines above don't say so.
@@ -809,6 +830,9 @@ impl Picker<'_> {
                     at_google.join(" and ")
                 ));
             }
+        }
+        if self.may(Area::Health) {
+            parts.push("the health figures of the user's watch, apps and files".into());
         }
         if self.may(Area::Learned) {
             parts.push("what PM has learned about how the user likes things".into());
@@ -1353,6 +1377,17 @@ impl Picker<'_> {
                 ..Gathered::new(Kind::Mail, mails.items)
             }
         }))
+    }
+
+    fn health(&mut self) -> Result<Gathered> {
+        let found = health_found::look(self.conn, self.question.span, self.reading.date)?;
+        self.looked.push(Kind::Health);
+        Ok(Gathered {
+            unread: found.others,
+            note: Some(found.note),
+            asked: true,
+            ..Gathered::new(Kind::Health, found.items)
+        })
     }
 
     fn pinboard(&mut self) -> Result<Option<Gathered>> {
