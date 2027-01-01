@@ -2,6 +2,10 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.7.0
+
+- The moods you enter in PM's own Moods tab are here too, beside those from Daylio.
+
 ## 1.6.0
 
 - What goes with better days, for a year: the activities from Daylio, and longer nights, whose days had a higher mood

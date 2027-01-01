@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-health": {
     title: say("Your health and the assistant"),
     body: say(
-      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. Your moods from Daylio have a switch of their own; what you wrote with them is never read. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
+      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. Your moods have a switch of their own; what you wrote with them is never read. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
     ),
   },
   "assistant-waiting": {
@@ -93,6 +93,18 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("What the assistant reads"),
     body: say(
       "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
+    ),
+  },
+  "nav-moods": {
+    title: say("Moods"),
+    body: say(
+      "How your days were: pick one of five moods, then what you did, how you slept or what the weather was like, and write a note if you want. It is kept as you go. The calendar shows the mood of every day, a month or a year at a time, with the moods you brought in from Daylio. You can change the names and what there is to pick. Right-click the tab to pin or hide it.",
+    ),
+  },
+  "mood-pick": {
+    title: say("The mood of a day"),
+    body: say(
+      "Press the face that fits best. That alone is enough for a day. Press another one to change it. A day can have several moods, and the calendar then shows their average.",
     ),
   },
   "nav-meetings": {
@@ -1395,7 +1407,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-filters": {
     title: say("What this view shows"),
     body: say(
-      "Options thins a busy calendar. In Agenda, untick Show done to hide finished tasks, met milestones and past events; late and open work stays. Show events hides the events on the Runway. All-day (Month, Year and Agenda) hides timed events unless a milestone is linked to them. Once PM has moods from Daylio, Colour days by mood shows them in Month and Year: a stronger colour is a better day. The button shows a number or a dot when something is hidden. Week and Day always show every event. PM remembers your choices; Reset General, in Settings → General, shows everything again.",
+      "Options thins a busy calendar. In Agenda, untick Show done to hide finished tasks, met milestones and past events; late and open work stays. Show events hides the events on the Runway. All-day (Month, Year and Agenda) hides timed events unless a milestone is linked to them. Once there are moods in PM, Colour days by mood shows them in Month and Year: a stronger colour is a better day. The button shows a number or a dot when something is hidden. Week and Day always show every event. PM remembers your choices; Reset General, in Settings → General, shows everything again.",
     ),
   },
   "calendar-description-format": {

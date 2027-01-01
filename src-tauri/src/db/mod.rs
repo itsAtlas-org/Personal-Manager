@@ -1688,6 +1688,9 @@ mod tests {
              DROP TABLE file_copies; \
              DROP TABLE mood_entries; \
              DROP TABLE mood_names; \
+             DROP TABLE mood_groups; \
+             DROP TABLE mood_activities; \
+             DROP TABLE mood_words; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -1983,6 +1986,9 @@ mod tests {
              DROP TABLE file_copies; \
              DROP TABLE mood_entries; \
              DROP TABLE mood_names; \
+             DROP TABLE mood_groups; \
+             DROP TABLE mood_activities; \
+             DROP TABLE mood_words; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \

@@ -340,7 +340,16 @@ const TABLES: &[(Table, &[&str])] = &[
         Left("the files the person's health figures came from, as they were"),
         &["health_files"],
     ),
-    (Of(&[Kind::Mood]), &["mood_entries", "mood_names"]),
+    (
+        Of(&[Kind::Mood]),
+        &[
+            "mood_entries",
+            "mood_names",
+            "mood_groups",
+            "mood_activities",
+            "mood_words",
+        ],
+    ),
 ];
 
 #[test]

@@ -2169,7 +2169,7 @@ export type ProjectProposalEvent =
 
 /** Where health data came from (Rust `health::store::SourceKind`). */
 export type HealthSource =
-  "google" | "health_connect" | "whoop" | "strava" | "google_export" | "daylio";
+  "google" | "health_connect" | "whoop" | "strava" | "google_export" | "daylio" | "pm";
 
 /** How much PM has of one source (Rust `health::store::Held`). */
 export interface HealthHeld {
@@ -2218,6 +2218,73 @@ export interface MoodDay {
   day: string;
   average: number;
 }
+
+/** Something a day can be given (Rust `health::diary::Activity`). */
+export interface MoodActivity {
+  id: string;
+  name: string;
+  /** Not offered any more; the days that have it still say it. */
+  hidden: boolean;
+}
+
+export interface MoodGroup {
+  id: string;
+  name: string;
+  hidden: boolean;
+  activities: MoodActivity[];
+}
+
+/** What can be picked in the Moods tab (Rust `commands::mood_diary::Diary`). */
+export interface MoodDiary {
+  choices: {
+    /** The words for the steps 1 to 5. */
+    words: string[];
+    groups: MoodGroup[];
+  };
+  /** What the person had in another app and can't pick in PM yet, the one used most first. */
+  elsewhere: { activities: string[] };
+}
+
+/** One entry, wherever it came from (Rust `health::diary::Written`). */
+export interface MoodEntry {
+  id: string;
+  /** YYYY-MM-DD, where the person was. */
+  day: string;
+  /** HH:MM, by the person's clock. */
+  time: string | null;
+  /** 1 the lowest to 5 the best. */
+  step: number;
+  name: string;
+  activities: string[];
+  /** The ids of `activities`. Null for an entry from another app, which can't be changed here. */
+  picked: string[] | null;
+  title: string | null;
+  note: string | null;
+  from: HealthSource;
+}
+
+export interface MoodDraft {
+  /** Null for a new one. */
+  id: string | null;
+  day: string;
+  time: string | null;
+  step: number;
+  activities: string[];
+  note: string;
+}
+
+/** One change to what can be picked (Rust `health::diary::Change`). */
+export type MoodChange =
+  | { kind: "word"; step: number; name: string }
+  | { kind: "add_group"; name: string }
+  | { kind: "rename_group"; id: string; name: string }
+  | { kind: "move_group"; id: string; up: boolean }
+  | { kind: "remove_group"; id: string }
+  | { kind: "add_activity"; group: string; name: string }
+  | { kind: "rename_activity"; id: string; name: string }
+  | { kind: "move_activity"; id: string; group: string; at: number }
+  | { kind: "remove_activity"; id: string }
+  | { kind: "bring_back"; id: string };
 
 /** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
 export interface HealthFile extends Omit<HealthHeld, "read_at"> {

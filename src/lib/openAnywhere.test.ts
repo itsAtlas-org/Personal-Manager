@@ -47,6 +47,7 @@ describe("what Settings offers", () => {
       "mail",
       "people",
       "documents",
+      "moods",
       "teach",
       "mods",
     ]);

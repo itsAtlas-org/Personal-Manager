@@ -58,7 +58,11 @@ import type {
   HealthAccount,
   HealthFile,
   HealthHeld,
+  MoodChange,
   MoodDay,
+  MoodDiary,
+  MoodDraft,
+  MoodEntry,
   HealthSource,
   KeptHealthFile,
   MailAccount,
@@ -2393,6 +2397,25 @@ export const healthFiles = () => invoke<HealthHeld[]>("health_files");
 
 /** Each day with a mood and the average of them, for the calendar: no name, no note. */
 export const moodDays = () => invoke<MoodDay[]>("mood_days");
+
+/** What a day can be given in the Moods tab. */
+export const moodDiary = () => invoke<MoodDiary>("mood_diary");
+
+/** The entries from the day `from` up to `to`, which isn't in them. 400 days at most. */
+export const moodEntries = (from: string, to: string) =>
+  invoke<MoodEntry[]>("mood_entries", { from, to });
+
+/** Keeps an entry, a new one or a changed one, and answers with its id. */
+export const saveMood = (entry: MoodDraft) => invoke<string>("save_mood", { entry });
+
+export const deleteMood = (id: string) => invoke<void>("delete_mood", { id });
+
+export const changeMoodChoices = (change: MoodChange) =>
+  invoke<MoodDiary>("change_mood_choices", { change });
+
+/** Makes the activities and words from another app the ones to pick in PM. With `only`, without those that PM
+ *  came with. */
+export const takeOverMoods = (only: boolean) => invoke<MoodDiary>("take_over_moods", { only });
 
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>

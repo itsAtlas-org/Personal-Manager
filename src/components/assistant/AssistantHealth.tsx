@@ -119,7 +119,7 @@ export function AssistantHealth({ on }: { /** The assistant is on. */ on: boolea
           description={
             <span className="text-sm text-ink2">
               {say(
-                "The moods and activities you logged in Daylio, for a question such as “how was my mood in May?”. Never your notes. Whoever may have your health figures gets them too.",
+                "The moods and activities you logged in PM or brought in from Daylio, for a question such as “how was my mood in May?”. Never your notes. Whoever may have your health figures gets them too.",
               )}
             </span>
           }

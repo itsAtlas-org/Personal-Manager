@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Moods from the export of an app that logs them (#1729): the tables `mood_entries` and `mood_names`, and the
-//! only code that touches them. PM logs none itself.
+//! Moods from the export of an app that logs them (#1729): the tables `mood_entries` and `mood_names`. What the
+//! person enters in PM itself is in the first of them too ([`super::diary`]), and nothing else touches either.
 //!
 //! An entry says what the person felt and when, in the words of their app. Which of five steps a mood is, the
 //! file doesn't say, so PM asks once for each name and remembers it ([`names`]).
@@ -21,6 +21,7 @@ use chrono::NaiveDate;
 use rusqlite::{params, Connection, Transaction};
 use serde::{Deserialize, Serialize};
 
+use super::diary::Words;
 use super::store::{Source, SourceKind, Taken};
 use super::Days;
 use crate::error::{Error, Result};
@@ -351,6 +352,7 @@ pub const WORDS_MOST: usize = 2 << 20;
 /// The entries of `days`, the newest first. Once the titles and notes come to `words` bytes, the ones before have
 /// none: every mood is there, and what was written on the last of the days.
 pub fn read(conn: &Connection, days: Days, mut words: usize) -> Result<Vec<Felt>> {
+    let called = Words::load(conn)?;
     let mut stmt = conn.prepare(
         "SELECT m.day, m.time, m.name, m.step, m.activities, m.title, m.note, s.id, s.kind \
            FROM mood_entries m JOIN health_sources s ON s.id = m.source \
@@ -369,12 +371,17 @@ pub fn read(conn: &Connection, days: Days, mut words: usize) -> Result<Vec<Felt>
             Some(left) => words = left,
             None => (title, note, words) = (None, None, 0),
         }
+        let step = r.get(3)?;
+        let kept = serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default();
         all.push(Felt {
             day: r.get(0)?,
             time: r.get(1)?,
-            name: r.get(2)?,
-            step: r.get(3)?,
-            activities: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
+            name: match source.kind {
+                SourceKind::Pm => called.step(step),
+                _ => r.get(2)?,
+            },
+            step,
+            activities: called.of(source.kind, kept),
             title,
             note,
             from: source.kind,
@@ -390,20 +397,35 @@ pub struct Called {
     pub name: String,
 }
 
-/// Every name they have for a step, the one they use most first: also for a step none of a page's days has.
+/// Every name they have for a step, the one they use most first: also for a step none of a page's days has. Once
+/// they entered a mood in PM, that is its words for all five.
 pub fn called(conn: &Connection) -> Result<Vec<Called>> {
     let mut stmt = conn.prepare(
-        "SELECT n.step, n.name FROM mood_names n \
+        "SELECT n.step, n.name, count(m.id) FROM mood_names n \
            LEFT JOIN mood_entries m ON m.source = n.source AND m.name = n.name \
           GROUP BY n.source, n.name ORDER BY count(m.id) DESC, n.name",
     )?;
-    let rows = stmt.query_map([], |r| {
-        Ok(Called {
-            step: r.get(0)?,
-            name: r.get(1)?,
-        })
-    })?;
-    Ok(rows.collect::<std::result::Result<_, _>>()?)
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let mut all: Vec<(u8, String, i64)> = rows.collect::<std::result::Result<_, _>>()?;
+    let pm = Source::only(SourceKind::Pm).id;
+    if count(conn, &pm)?.0 > 0 {
+        let words = Words::load(conn)?;
+        for step in LOWEST..=BEST {
+            let used = conn.query_row(
+                "SELECT count(*) FROM mood_entries WHERE source = ?1 AND step = ?2",
+                params![pm, step],
+                |r| r.get(0),
+            )?;
+            all.push((step, words.step(step), used));
+        }
+        all.sort_by_key(|(.., used)| std::cmp::Reverse(*used));
+    }
+    let mut met = std::collections::HashSet::new();
+    all.retain(|(step, name, _)| met.insert((*step, name.clone())));
+    Ok(all
+        .into_iter()
+        .map(|(step, name, _)| Called { step, name })
+        .collect())
 }
 
 #[cfg(test)]

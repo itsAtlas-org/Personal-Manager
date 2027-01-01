@@ -10,6 +10,7 @@
 //! - [`google`]: Google Health's client and its pass, only through Google's API. It reads.
 //! - [`files`]: the exports somebody downloaded from Strava, Whoop and Google, read on this computer.
 //! - [`moods`]: what somebody logged about how they felt, from the export of their app for it.
+//! - [`diary`]: the same, entered in PM, and what can be picked for a day.
 //! - [`kept`]: those files themselves, when the person wants PM to keep them.
 //! - [`reading`]: when a pass runs, and what PM remembers of an account between two.
 //!
@@ -18,6 +19,7 @@
 //! note, the person's own. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod diary;
 pub mod files;
 pub mod google;
 pub mod kept;
@@ -474,6 +476,7 @@ mod tests {
             "store::forget",
             "moods::take_in",
             "moods::names",
+            "diary::",
             "SELECT",
         ] {
             assert!(!read(CALL).contains(word), "the call for mods has {word}");
@@ -498,6 +501,7 @@ mod tests {
             "http",
             "store::",
             "moods::take_in",
+            "diary::",
             ".note",
             ".title",
             "SELECT",
@@ -519,6 +523,9 @@ mod tests {
                 "health_sources",
                 "mood_entries",
                 "mood_names",
+                "mood_groups",
+                "mood_activities",
+                "mood_words",
             ] {
                 assert!(!text.contains(word), "{} has {word}", file.display());
             }

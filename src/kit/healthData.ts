@@ -30,6 +30,8 @@ export const HEALTH_SOURCES = [
   "strava",
   "google_export",
   "daylio",
+  // What was entered in PM itself.
+  "pm",
 ] as const;
 export type HealthSourceKind = (typeof HEALTH_SOURCES)[number];
 

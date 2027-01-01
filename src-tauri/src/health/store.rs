@@ -30,16 +30,19 @@ pub enum SourceKind {
     GoogleExport,
     /// Moods and nothing else ([`super::moods`]).
     Daylio,
+    /// The moods somebody enters in PM itself ([`super::diary`]).
+    Pm,
 }
 
 impl SourceKind {
-    const ALL: [SourceKind; 6] = [
+    const ALL: [SourceKind; 7] = [
         SourceKind::Google,
         SourceKind::HealthConnect,
         SourceKind::Whoop,
         SourceKind::Strava,
         SourceKind::GoogleExport,
         SourceKind::Daylio,
+        SourceKind::Pm,
     ];
 
     pub fn key(self) -> &'static str {
@@ -50,6 +53,7 @@ impl SourceKind {
             SourceKind::Strava => "strava",
             SourceKind::GoogleExport => "google_export",
             SourceKind::Daylio => "daylio",
+            SourceKind::Pm => "pm",
         }
     }
 
@@ -67,7 +71,7 @@ impl SourceKind {
 
     /// Whether what it gives are moods, which go their own way.
     pub fn is_moods(self) -> bool {
-        self == SourceKind::Daylio
+        matches!(self, SourceKind::Daylio | SourceKind::Pm)
     }
 }
 
