@@ -19,6 +19,8 @@ export interface Viewed {
   note: string | null;
   /** It is PM's copy, not what the source has now. */
   copy: CopyInstead | null;
+  /** Instead of the document's own text. */
+  text: string | null;
   failed: boolean;
 }
 
@@ -28,6 +30,7 @@ const LOADING: Viewed = {
   changed: false,
   note: null,
   copy: null,
+  text: null,
   failed: false,
 };
 const ONLY_TEXT: Viewed = { ...LOADING, state: "none" };
@@ -46,10 +49,10 @@ export function useDocumentView(docId: number, written: number, file = true): Vi
       if (!gone) setGot({ key, viewed: { ...LOADING, state: "none", ...viewed } });
     };
     viewDocument(docId)
-      .then(({ view, changed, note, copy = null }) =>
+      .then(({ view, changed, note, copy = null, text = null }) =>
         canDraw(view)
           ? answer({ state: "ready", view, changed: changed === true, copy })
-          : answer({ note: note ?? null, copy }),
+          : answer({ note: note ?? null, copy, text }),
       )
       .catch(() => answer({ note: FAILED, failed: true }));
     return () => {

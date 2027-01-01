@@ -95,14 +95,16 @@ meeting above its text (`components/meetings/SpeakerNames.tsx`) go the same way,
 flag a Rebuild holds.
 
 **A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
-file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Its home is
-the truth and PM keeps no copy that could win over it. The one path is `commands::connected_edit` →
-`connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
+file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Nothing but an
+edit the person saved goes there: a copy PM keeps of it (I-53) is never written back. An edit in Google Drive
+is on this computer first and is sent from here, also later and by PM itself (I-55). The one path is
+`commands::connected_edit` and `commands::kept_edits` → `connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
 place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
 API, the permissions to write, the document engine's three calls) is named only there, no module on a
 model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
 
-- It reads the file again first. If that isn't, to the letter, what was opened, nothing is written.
+- It reads the file again first. If that isn't, to the letter, what was opened, nothing is written. (In Google
+  Drive the edit is joined with what is there now, and that is saved by the same rule: I-55.)
   Google is told the revision the change was made on and OneDrive the version (`If-Match`), so an edit
   that lands in between is refused there too. A file on disk is looked at once more right before it is
   replaced, and the replacement is one step (`vault::replace_a_persons_file`): between those two, another
@@ -595,8 +597,24 @@ third option, and "it works in testing" means the test corpus had no index-only 
 
 Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
 `summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
-`connector_text` then reads the best few (`DOCS_READ`) at their source and puts the matching passages in the
-summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
+`connector_text` then reads the best few (`DOCS_READ`) and puts the matching passages in the summary's place
+(#1451): from the text PM keeps, or else at their source. It writes nothing, and when it can't read a file the
+summary stands.
+
+What else PM keeps of a connected file is the person's choice (Settings, Search; `kept_text.rs`): nothing, the
+words of its passages (`chunk_words`, an index without a text), or the whole text, packed, with the words beside
+it (`document_texts`). Whatever they choose, `chunks.content` stays the placeholder, so the rule above holds.
+
+- **A word search asks both indexes** (`chunks_fts` and `chunk_words`). A document has its summary in the first
+  exactly when its passages aren't in the second.
+- **There is one place for a file's text**, `document_texts`, with the version it was read from. A feature that
+  needs the text asks `kept_text::text_of` before the source, and never keeps a second one. Copies of whole files
+  are another thing (I-53).
+- **The words can be pieced together to the text**, since they hold where each stands. So they are treated as
+  the text: in the encrypted store and nowhere else, gone with the document, and gone at once when the person
+  chooses to keep less.
+- **Every connected file is read through `file_reading::How`**, which says whether scans and the rows of a
+  sheet are read. An answer somebody waits for reads only the pages of a scan that it needs.
 
 ---
 
@@ -2222,11 +2240,19 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they name, I-49; #1450) is read into PM's own encrypted copy, and:
 
-- **Reading changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
+- **Looking for mail changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
-  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM, or marked read there, is remembered in PM
-  (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
-  sync's tests talk to panics on anything that isn't reading.
+  `BODY.PEEK`, which leaves it unread. The made-up server the sync's tests talk to panics on anything that isn't
+  reading.
+- **A mail the person read is read in their mailbox too** (Atlas, 2027-01-01; until then the mailbox heard of it
+  only once the mail was filed). Opening a mail in the Mail tab marks it read, and "Mark read" and "Mark unread"
+  do what they say: three presses of theirs, in `commands/mail.rs`. PM's own copy has it at once
+  (`mail_messages.opened_at`), and is the list of what is left to tell, so nothing is lost when the line is dead
+  or PM is closed. `mail/read_marks.rs` has it told, by `filing::tell_marks` and with no other word than read or
+  unread. But for a rule (below), nothing marks a mail by itself: no sync, model, mod or connected app. And a mail that PM reads by itself, for its copy, an
+  answer or the bookings, stays unread. `filed::can_mark` says in one place which mailboxes are told: iCloud and a
+  server the person named, a Gmail account only once they turned filing on, and an Outlook account not, since
+  `Mail.Read` writes nothing. What can't be told stays in PM, and PM says so.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
   out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
@@ -2242,9 +2268,9 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
   other verb or permission outside `send.rs` and `rules.rs`.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
-  account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
-  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and
-  `mail/tidy.rs` for a pile the person said yes to, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
+  account, mark it read or unread, and make a folder.
+  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule,
+  `mail/tidy.rs` for a pile the person said yes to and `mail/read_marks.rs` for what they read, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
   place which accounts can be filed in: a Gmail account only once the person turned that on, one on a server the
   person named only where that server says it can move a mail in one step (`MOVE`, asked with every pass), and an
   Outlook account not yet. On such a server a new folder goes where the others are, and is put on the list other
@@ -2573,6 +2599,30 @@ through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which ha
 error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
 of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
+### I-54 · What goes to another device has one id everywhere, and a mark for each change — **Enforced**
+
+A task, a stack, a project, a milestone and a card of the Pinboard each have an id that means the same thing on all
+of a person's devices (`sync_ids`), and a time for each of their fields that changed (`sync_marks`). The numbers
+PM's own tables use (`tasks.id`) mean nothing outside the store they are in, and never leave it. Nothing is sent
+anywhere yet: a link between two devices needs this to have been kept before it existed.
+
+- **Triggers write the marks, and nobody else** (`marks::start`, on every store opened to be used). So a write from
+  anywhere is marked, in the same transaction, SQLite's own `ON DELETE SET NULL` included. Don't write either table
+  from other code, and don't take `updated_at` for a field's time.
+- **Every column is decided about.** A new column of one of those tables goes into `carried` or `stays` in
+  `marks/mod.rs`, or a test fails.
+- **A renamed project is the same project.** A rename makes a new row and deletes the old one;
+  `marks::project_renamed` says so in between. Its tasks didn't move and get no mark.
+- **Gone is known, and what it was is not.** What was deleted keeps its id and the time, no name and no text.
+- **What PM can't read deletes nothing.** The board is the mod's, and `marks/board.rs` only looks at it. A board
+  that doesn't parse, or goes with its mod, says of no card that it is gone.
+- **`turn`, never a clock, says what changed since.** It only goes up. A time says which of two changes was the
+  later one, and no more.
+
+**Co-signers.** Anything that should go to another device joins `KINDS`, with an id of its own here, rather than a
+second way of noting changes. The link itself has still to say which device is which (I-08), and what a restored
+backup means: a store that went back in time has given its `turn`s before, so its links begin again from nothing.
+
 ### I-52 · Searching a Google account live only reads, sends a question's naming words, and keeps a title and a link — **Enforced**
 
 An answer can search the person's Google Drive, Gmail and Google Calendar at Google, through Google's MCP servers
@@ -2615,9 +2665,14 @@ PM can keep copies of the files of a Google Drive account, so that they open at 
   allow at once.
 - **Encrypted in every vault.** A file is sealed with a random key of its own before it touches the disk, also when
   the vault isn't encrypted, and its name says nothing. The key is in the store and nowhere else, so deleting the
-  row makes the file unreadable even if it can't be deleted; `sweep` takes what no row names.
-- **It leaves in nothing.** The folder is outside the vault, and `backup::strip` deletes the rows, since they hold
-  keys. Disconnecting the account deletes its copies, and "Remove PM data" the folder.
+  row makes the file unreadable even if it can't be deleted; `sweep` takes what no row names. It is sealed in pieces
+  while it arrives, so a file of any size never lies in memory as a whole, nor on the disk as it is. It becomes an
+  ordinary file only where the person saves it (`store::save_as`).
+- **It leaves in a backup when the person wants that, and in nothing else.** The folder is outside the vault, and
+  `backup::strip` deletes the rows, since they hold keys. With "Also save PM's copies of cloud files in my backups"
+  on (`BACKUP_COPIES_KEY`, off at first) a backup holds the rows and the files, encrypted as they are
+  (`backup::pack::link_copies`), and a restored vault's go to this computer's folder (`store::take_in`). An export
+  never has them. Disconnecting the account deletes its copies, and "Remove PM data" the folder.
 - **The source is asked first.** While it answers, a copy is shown only when the source names the same version.
   When it doesn't answer or the file is gone there, the reader says that this is PM's copy and from when
   (`Instead`). An answer from a model reads it by the same rule.
@@ -2628,9 +2683,40 @@ PM can keep copies of the files of a Google Drive account, so that they open at 
 adds no place where the file can be read by others, and no doubt about which version is on the screen.
 
 **Co-signers.** `file_copies/`, `commands/file_copies.rs`, `commands/document_view.rs`, `commands/connectors.rs`
-(`fetch_index_only`, `disconnect_drive`), `drive.rs` (`fetch_to_keep`), `backup/strip.rs`, `wipe.rs`,
+(`fetch_index_only`, `disconnect_drive`), `drive.rs` (`keep_plan`, `download`), `backup/strip.rs`, `wipe.rs`,
 `DriveCopies.tsx`. A copy is never written back to the source (I-43). Another provider's files go through the
 same `allowed` and the same store.
+
+### I-55 · An edit of a connected document is kept here until it is where it belongs, and no side's words are lost — **Held**
+
+An edit of a document in Google Drive is saved on this computer and then sent there, at once or when Google can be
+reached again. Somebody else may have changed the document meanwhile.
+
+- **Kept first.** `commands::kept_edits::save` checks that the edit can be written into the version it was made on
+  (`send::mine`), writes it down in `document_edits`, and only then sends it. The row goes when the document has the
+  edit, and only if the person hasn't saved again since (`rev`). One that can't be sent stays, and the reader says
+  why and what can be done. One whose document leaves PM becomes a document of PM's own.
+- **A clash is found by comparing, never by a clock.** The version the edit was made on is kept whole with it. What
+  both changed since is what differs from that on both sides (`connected_edit::join`), paragraph by paragraph. A
+  clock only says which of two changes to the same paragraph came later. The computer's is put right by Google's,
+  and where that leaves a doubt (under two minutes apart, or a clock that was set meanwhile) Google's side stands.
+- **The person's choice for the account decides** (`file_copies::BothChanged`): join, the later version, two
+  documents, or ask. An answer counts for the clashes it was given to; if they changed, PM asks again.
+- **What doesn't stay is kept, whole.** The transaction that lets go of an edit also writes the version that gave way
+  to `document_versions`, and only the person deletes it. What a document said before an edit without a
+  clash is kept as long as the account's settings say.
+- **Both are in every backup,** the edits that wait and the versions that lost, since they may be nowhere else. The
+  versions from before an edit aren't: their files stay here.
+- **One edit is on its way at a time,** and while a document is open in the editor only the editor sends its edits,
+  because the page goes on from what comes back.
+
+**Why.** The person presses Save once. Whether there is internet, and who else was there, must not decide whether
+their words survive.
+
+**Co-signers.** `connected_edit/{join,page,send,kept}.rs`, `commands/kept_edits.rs`, `commands/connected_edit.rs`,
+`file_copies/mod.rs` (`Settings`), `backup/strip.rs`, `docEditor/{connected,session}.ts`,
+`components/docView/DocumentEdits.tsx`, `scripts/check-document-write-fence.mjs`. Another provider becomes another
+`send::Place`, with the same rules.
 
 ---
 

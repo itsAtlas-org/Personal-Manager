@@ -21,6 +21,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{at, io_at, Error, Result};
+use crate::file_reading::How;
+use crate::kept_text::Choices;
 use crate::model_gateway::{IndexEngine, ModelGateway};
 use crate::photos::{self, PhotoRecord, PhotoSourceType};
 use crate::registry::{self, ModelEntry};
@@ -552,7 +554,8 @@ fn ingest_one(
     }
 
     // Convert to Markdown (sidecar; no DB lock held).
-    let (markdown, title) = state.sidecar.convert(path)?;
+    let how = How::for_index(Choices::read(&*state.conn()?)?);
+    let (markdown, title) = crate::file_reading::text_of_blocking(&state.sidecar, path, &how)?;
     // What the DOCUMENT states about itself — after the conversion, so a file that won't convert
     // never pays for it, and skipped entirely for the formats that state nothing (#709).
     let props = state.sidecar.file_properties(path);
@@ -1676,7 +1679,7 @@ pub(crate) fn ingest_note_document(
                         ..SourceMeta::default()
                     },
                 };
-                index_document(state, &meta, &chunks, &embeddings, None, None)
+                index_document(state, &meta, &chunks, &embeddings, None, None, None)
             }
             Some(e) => {
                 let doc_id = e.doc_id;
@@ -2127,6 +2130,7 @@ pub fn rebuild(
             conn.execute_batch(
                 "DELETE FROM chunks_fts; DELETE FROM chunk_vec; DELETE FROM chunks; DELETE FROM documents;",
             )?;
+            crate::kept_text::forget_all(&conn)?;
             crate::mods::api::events::note_deleted(&visible_to_mods);
             // A wholesale delete orphans EVERY tag at once, by cascade, and the per-document prune in
             // `tags::set_document_projects` can never reach them: a tag whose documents are all gone is
@@ -2622,13 +2626,15 @@ fn index_fresh_document(
     photo: Option<&PhotoRecord>,
     spreadsheet: Option<&SpreadsheetRecord>,
 ) -> Result<Document> {
-    index_document(state, meta, chunks, embeddings, photo, spreadsheet).inspect_err(|_| {
+    index_document(state, meta, chunks, embeddings, photo, spreadsheet, None).inspect_err(|_| {
         // Best-effort: if the file is locked we surface the INDEX error, which is the one the user
         // can act on. A stranded file costs a spurious doc at the next Rebuild, not data.
         let _ = std::fs::remove_file(vault_file);
     })
 }
 
+/// Write a new document with its passages, in one transaction. `whole_text` is what an index-only document
+/// was cut from, when that is all of it ([`crate::kept_text::note`]).
 pub(crate) fn index_document(
     state: &AppState,
     meta: &DocMeta,
@@ -2636,6 +2642,7 @@ pub(crate) fn index_document(
     embeddings: &[Vec<f32>],
     photo: Option<&PhotoRecord>,
     spreadsheet: Option<&SpreadsheetRecord>,
+    whole_text: Option<&str>,
 ) -> Result<Document> {
     let mut conn = state.conn()?;
     let tx = conn.transaction()?;
@@ -2651,6 +2658,14 @@ pub(crate) fn index_document(
         meta.source.is_index_only(),
         meta.source.stored_summary.as_deref(),
     )?;
+    if let Some(text) = whole_text {
+        crate::kept_text::note(
+            &tx,
+            doc_id,
+            text,
+            meta.source.source_content_hash.as_deref(),
+        )?;
+    }
 
     tx.commit()?;
     load_document(&conn, doc_id)
@@ -2946,7 +2961,7 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
 
 /// Insert one leaf's keyword-search row into `chunks_fts`, cut into words as a question will be
 /// ([`crate::fts_segment::fts_row`]).
-fn insert_fts_row(tx: &Connection, rowid: i64, text: &str) -> Result<()> {
+pub(crate) fn insert_fts_row(tx: &Connection, rowid: i64, text: &str) -> Result<()> {
     let content = crate::fts_segment::fts_row(text);
     // Cached: this runs once per leaf inside the ingest loops, so don't re-parse the SQL per row.
     tx.prepare_cached("INSERT INTO chunks_fts (rowid, content) VALUES (?1, ?2)")?
@@ -3019,8 +3034,10 @@ pub(crate) fn append_chat_chunks(
 /// parents before their children, so one ordered pass resolves `parent_uid` → row id. Only leaves
 /// get a vector + FTS row, on the same rowid as their `chunks.id`, so the rowid-mirrors-chunks.id
 /// invariant holds (parents are gaps). An index-only document keeps its leaf embeddings
-/// (vector-findable) but never the body bytes: every chunk row stores a placeholder, and keyword
-/// search is served by `stored_summary` (indexed once on the first leaf rowid) rather than the body.
+/// (vector-findable), and every chunk row stores a placeholder: what is kept of its text is the
+/// person's choice and has a place of its own ([`crate::kept_text`]). Keyword search is served by the
+/// words of each leaf where they are kept, and by `stored_summary` (indexed once on the first leaf
+/// rowid) where they aren't.
 fn insert_chunks(
     tx: &Connection,
     doc_id: i64,
@@ -3032,6 +3049,8 @@ fn insert_chunks(
     let mut uid_to_id: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
     let mut leaf_idx = 0usize;
     let mut first_leaf_id: Option<i64> = None;
+    let words_kept =
+        index_only && crate::kept_text::Choices::read(tx)?.keep != crate::kept_text::Keep::Nothing;
     // Cached statements: prepared once per connection, re-bound per chunk (not re-parsed per row).
     let mut insert_chunk = tx.prepare_cached(
         "INSERT INTO chunks \
@@ -3070,17 +3089,19 @@ fn insert_chunks(
             insert_vec.execute(params![chunk_id, vector])?;
             // Vault docs index the heading-prepended text so keyword search benefits from the
             // breadcrumb, while `chunks.content` stays clean for display + citations. Index-only
-            // docs index nothing here — keeping the body out of the index — and become
+            // docs index the same in an index that holds no text, or nothing here and become
             // keyword-findable by their summary, attached to the first leaf rowid below.
             if !index_only {
                 insert_fts_row(tx, chunk_id, &chunk.embed_content)?;
+            } else if words_kept {
+                crate::kept_text::add_words(tx, chunk_id, &chunk.embed_content)?;
             }
             first_leaf_id.get_or_insert(chunk_id);
             leaf_idx += 1;
         }
     }
 
-    if index_only {
+    if index_only && !words_kept {
         if let (Some(rowid), Some(summary)) = (first_leaf_id, stored_summary) {
             if !summary.trim().is_empty() {
                 insert_fts_row(tx, rowid, summary)?;
@@ -3103,6 +3124,7 @@ pub(crate) fn replace_chunks(
     index_only: bool,
     stored_summary: Option<&str>,
 ) -> Result<()> {
+    crate::kept_text::forget(tx, doc_id)?;
     tx.execute(
         "DELETE FROM chunk_vec WHERE rowid IN (SELECT id FROM chunks WHERE document_id = ?1)",
         params![doc_id],
@@ -3122,6 +3144,7 @@ pub(crate) fn replace_chunks(
 /// exactly as [`replace_chunks`] does. Caller owns the transaction. [`rebuild_chat`] uses this to
 /// re-index a chat onto its stable id.
 pub(crate) fn clear_document_chunks(tx: &Connection, doc_id: i64) -> Result<()> {
+    crate::kept_text::forget(tx, doc_id)?;
     tx.execute(
         "DELETE FROM chunk_vec WHERE rowid IN (SELECT id FROM chunks WHERE document_id = ?1)",
         params![doc_id],

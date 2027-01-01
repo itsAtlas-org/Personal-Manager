@@ -148,5 +148,19 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(callers, ["tidy.rs"]);
+        // What was read in PM: told by one file, which two commands of the Mail tab and a pass start.
+        for (what, by) in [
+            (r"\bfiling::tell_marks\b", ["read_marks.rs"]),
+            (r"\bread_marks::pressed\b", ["mail.rs"]),
+            (r"\bread_marks::tell\b", ["mod.rs"]),
+        ] {
+            let what = regex::Regex::new(what).unwrap();
+            let callers: Vec<String> = files
+                .iter()
+                .filter(|p| what.is_match(&std::fs::read_to_string(p).unwrap()))
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(callers, by);
+        }
     }
 }

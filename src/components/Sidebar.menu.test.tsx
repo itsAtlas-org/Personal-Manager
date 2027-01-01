@@ -150,6 +150,19 @@ describe("a conversation row's menu", () => {
     expect(handlers.onDelete).toHaveBeenCalledWith(1);
   });
 
+  it("opens its dialogs beside the sidebar, whose own layer would hold them inside it", async () => {
+    mount("chat", [conv(7, "Budget")]);
+    const aside = screen.getByRole("complementary", { name: "Sidebar" });
+    rightClick(screen.getByRole("button", { name: "Budget" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(aside.contains(screen.getByRole("dialog"))).toBe(false);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+
+    rightClick(screen.getByRole("button", { name: "Budget" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to project…" }));
+    expect(aside.contains(await screen.findByRole("dialog"))).toBe(false);
+  });
+
   it("Move to project… opens the picker the 📁 button opens", async () => {
     mount("chat", [conv(1, "Trip plan")]);
     await act(async () => {});

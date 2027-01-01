@@ -198,6 +198,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-assistant-models", "settings/ai/sec-ai-models"],
   ["settings-usage-", "settings/ai/sec-ai-usage"],
   ["settings-daily-limit", "settings/ai/sec-ai-usage"],
+  ["settings-file-choices", "settings/search/sec-search-files"],
   ["settings-web-search", "settings/search/sec-search-web"],
 
   ["settings-localai-start", "settings/ai/sec-ai-computer"],
@@ -227,6 +228,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["settings-license", "settings/data/sec-data-license"],
   ["settings-backup-folder", "settings/backup/sec-backup-places"],
   ["settings-backup-mod-data", "settings/backup/sec-backup-mods"],
+  ["settings-backup-copies", "settings/backup/sec-backup-copies"],
   ["settings-backup", "settings/backup"],
   ["settings-storage-mods", "settings/storage/sec-storage-mods"],
   ["settings-storage-old-vaults", "settings/storage/sec-storage-old"],

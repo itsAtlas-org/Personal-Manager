@@ -9,10 +9,11 @@
 //! new version of itself. Drive has no such check for that, so PM asks once more, right before, whether the
 //! file is still the one it read; Drive keeps the version before in the file's history either way.
 
+use chrono::{DateTime, Utc};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
-use super::{kind_of, Doc, Files, Held, Home, Wrote};
+use super::{kind_of, Doc, DocAbout, Files, Held, Home, Wrote};
 use crate::error::{Error, Result};
 use crate::google::{self, SendPolicy};
 use crate::google_refusal::GoogleRefusal;
@@ -22,7 +23,7 @@ const DOCS_API: &str = "https://docs.googleapis.com";
 /// The most PM downloads of one file, as for the reader.
 const MAX_BYTES: usize = 25 * 1024 * 1024;
 const ABOUT: &str = "id,name,mimeType,trashed,md5Checksum,headRevisionId,resourceKey,\
-                     capabilities(canEdit,canModifyContent)";
+                     modifiedTime,capabilities(canEdit,canModifyContent)";
 
 const ONLY_READ: &str = "You can only read this file in Google Drive, so PM can't change it.";
 const IN_THE_BIN: &str = "This file is in Google Drive's bin. Put it back to edit it.";
@@ -41,6 +42,7 @@ struct About {
     resource_key: Option<String>,
     version: String,
     locked: Option<&'static str>,
+    changed_at: Option<DateTime<Utc>>,
 }
 
 fn about(id: &str, said: &Value) -> About {
@@ -60,6 +62,7 @@ fn about(id: &str, said: &Value) -> About {
         } else {
             Some(ONLY_READ)
         },
+        changed_at: text("modifiedTime").parse().ok(),
     }
 }
 
@@ -150,7 +153,7 @@ impl Files for InDrive {
     }
 
     async fn read(&self) -> Result<Held> {
-        let about = self.about().await?;
+        let about = InDrive::about(self).await?;
         let url = format!(
             "{API}/drive/v3/files/{}?alt=media&supportsAllDrives=true",
             self.id
@@ -168,12 +171,13 @@ impl Files for InDrive {
             bytes,
             version: about.version,
             locked: about.locked,
+            changed_at: about.changed_at,
         })
     }
 
     async fn write(&self, held: &Held, bytes: Vec<u8>) -> Result<Wrote> {
         let client = client()?;
-        let about = self.about().await?;
+        let about = InDrive::about(self).await?;
         if about.version != held.version || about.locked.is_some() {
             return Ok(Wrote::Changed);
         }
@@ -232,8 +236,12 @@ pub(super) fn nothing_sent(e: Error) -> Error {
 }
 
 impl Doc for InDrive {
-    async fn locked(&self) -> Result<Option<&'static str>> {
-        Ok(self.about().await?.locked)
+    async fn about(&self) -> Result<DocAbout> {
+        let about = InDrive::about(self).await?;
+        Ok(DocAbout {
+            locked: about.locked,
+            changed_at: about.changed_at,
+        })
     }
 
     async fn read(&self) -> Result<Value> {
@@ -277,11 +285,12 @@ mod tests {
     fn what_drive_says_of_a_file() {
         let said = json!({
             "name": "Plan.docx", "mimeType": "m", "resourceKey": "0-k", "headRevisionId": "r",
-            "md5Checksum": "h", "capabilities": { "canEdit": true, "canModifyContent": true },
+            "md5Checksum": "h", "modifiedTime": "2027-01-01T10:00:00.000Z", "capabilities": { "canEdit": true, "canModifyContent": true },
         });
         let open = about("F", &said);
         assert_eq!(open.locked, None);
         assert_eq!(open.version, "r h");
+        assert_eq!(open.changed_at, "2027-01-01T10:00:00Z".parse().ok());
         assert_eq!(open.resource_key.as_deref(), Some("F/0-k"));
         for (more, why) in [
             (json!({ "capabilities": { "canEdit": false } }), ONLY_READ),

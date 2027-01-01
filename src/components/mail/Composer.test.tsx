@@ -50,6 +50,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   last_synced_at: null,
   needs_reconnect: false,
   can_file: true,
+  can_mark: true,
   can_send: true,
   can_rule: false,
   assistant: null,

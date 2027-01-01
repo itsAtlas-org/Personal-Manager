@@ -7,10 +7,15 @@
 //! It waits while the computer runs on its battery, except for a file the person opened. An account that
 //! can't be reached makes it wait, a file that can't be had only makes it go on to the next.
 
+use std::future::Future;
+use std::io::{self, Read};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, TimeDelta, Utc};
+use futures_util::{Stream, StreamExt};
 use tauri::{AppHandle, Manager};
+use tokio::sync::mpsc;
 
 use super::{Incoming, Next, Why};
 use crate::blocking::spawn_blocking_result;
@@ -27,6 +32,18 @@ const AWAY: Duration = Duration::from_secs(5 * 60);
 /// How long the source has to answer while somebody waits for a file PM has a copy of.
 const SOON: Duration = Duration::from_secs(6);
 const SWEEP_EVERY: TimeDelta = TimeDelta::hours(1);
+/// A download that nothing has come of for this long has broken off.
+const SILENT: Duration = Duration::from_secs(60);
+/// How long the source has to begin with one: it may ask PM to wait a minute first.
+const TO_BEGIN: Duration = Duration::from_secs(150);
+/// How often in a row a download that broke off goes on where it was.
+const GOES_ON: u32 = 5;
+/// One that broke off for good after this much isn't begun again at the next turn.
+const DEAR: u64 = 100 << 20;
+/// What stays free on the disk.
+const LEFT_FREE: u64 = 1 << 30;
+/// Pieces that wait to be written. The download waits when there are more.
+const WAITING: usize = 16;
 
 /// What came of one turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,32 +194,207 @@ async fn fetch_one(app: &AppHandle, epoch: u64, next: Next) -> Result<Turn> {
         miss(why)?;
         return Ok(Turn::Done);
     }
-    let largest = usize::try_from(next.settings.largest()).unwrap_or(usize::MAX);
-    let fetched = match drive::fetch_to_keep(&token_key, &file, largest).await {
-        Ok(fetched) => fetched,
-        Err(e) => return failed(e),
-    };
-    let (Some(version), Some(fetched)) = (file.content_hash(), fetched) else {
+    let (Some(version), Some((export, ext))) = (file.content_hash(), drive::keep_plan(&file))
+    else {
         miss(Why::Refused)?;
         return Ok(Turn::Done);
     };
-    let source_id = next.source_id.clone();
-    let kept = keep(
-        app,
-        epoch,
-        next.document_id,
-        source_id,
-        &file,
-        version,
-        fetched,
-    )
-    .await;
+    if !has_room(&paths::data_dir(app)?, file_size(&file)) {
+        miss(Why::NoRoom)?;
+        return Ok(Turn::Done);
+    }
+    let (id, source_id) = (next.document_id, next.source_id.clone());
+    let kept = if let Some(export) = export {
+        let bytes = match drive::export_to_keep(&token_key, &file, export).await {
+            Ok(bytes) => bytes,
+            Err(e) => return failed(e),
+        };
+        let fetched = ToKeep::held(bytes, ext, true);
+        keep(app, epoch, id, source_id, &file, version, fetched).await
+    } else {
+        // Written while it arrives, so that no file is ever in memory as a whole.
+        let (to, from) = mpsc::channel(WAITING);
+        let fetched = ToKeep {
+            bytes: Box::new(Arriving::new(from)),
+            size: file_size(&file),
+            ext,
+            exported: false,
+        };
+        let (kept, brought) = tokio::join!(
+            keep(app, epoch, id, source_id, &file, version, fetched),
+            bring(&token_key, &file, next.settings.largest(), to),
+        );
+        // Without all of it there is no copy either, and this says why.
+        if let Err(e) = brought {
+            return failed(e);
+        }
+        kept
+    };
     if let Err(e) = kept {
         let full = matches!(&e, Error::Io(e) if e.kind() == std::io::ErrorKind::StorageFull);
         // Not at once again: the download was for nothing.
         miss(if full { Why::NoRoom } else { Why::Failed })?;
     }
     Ok(Turn::Done)
+}
+
+fn file_size(file: &drive::DriveFile) -> Option<u64> {
+    file.size_bytes.map(i64::unsigned_abs)
+}
+
+/// Whether the disk has room for a file of that size and some to spare. Yes when that can't be told.
+fn has_room(data_dir: &Path, size: Option<u64>) -> bool {
+    let free = crate::hardware::volume_of(data_dir).map(|volume| volume.free);
+    free.is_none_or(|free| free >= size.unwrap_or(0).saturating_add(LEFT_FREE))
+}
+
+/// A file on its way to [`keep`].
+pub struct ToKeep {
+    bytes: Box<dyn Read + Send>,
+    size: Option<u64>,
+    ext: String,
+    /// The provider wrote it out of a document of its own: these aren't the source's bytes.
+    exported: bool,
+}
+
+impl ToKeep {
+    /// One that is here already.
+    pub fn held(bytes: Vec<u8>, ext: String, exported: bool) -> Self {
+        Self {
+            size: Some(bytes.len() as u64),
+            bytes: Box::new(io::Cursor::new(bytes)),
+            ext,
+            exported,
+        }
+    }
+}
+
+/// A piece of a download, an empty one after the last, or that it broke off.
+type Piece = io::Result<Vec<u8>>;
+
+/// A download as something to read, for the thread that encrypts it. It ends well only after its last piece.
+struct Arriving {
+    from: mpsc::Receiver<Piece>,
+    piece: io::Cursor<Vec<u8>>,
+    over: bool,
+}
+
+impl Arriving {
+    fn new(from: mpsc::Receiver<Piece>) -> Self {
+        Self {
+            from,
+            piece: io::Cursor::default(),
+            over: false,
+        }
+    }
+}
+
+impl Read for Arriving {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let read = self.piece.read(buf)?;
+            if read > 0 || self.over || buf.is_empty() {
+                return Ok(read);
+            }
+            let broke_off = || Err(io::ErrorKind::UnexpectedEof.into());
+            let next = self.from.blocking_recv().unwrap_or_else(broke_off)?;
+            self.over = next.is_empty();
+            self.piece = io::Cursor::new(next);
+        }
+    }
+}
+
+/// Download a file to `to`, which also hears when that fails.
+async fn bring(
+    token_key: &str,
+    file: &drive::DriveFile,
+    largest: u64,
+    to: mpsc::Sender<Piece>,
+) -> Result<()> {
+    let open = |from| drive::download(token_key, file, from);
+    let same = || async {
+        let now = drive::fetch_file(token_key, &file.id).await?;
+        Ok(now.content_hash() == file.content_hash())
+    };
+    let brought = pieces(open, same, file_size(file), largest, &to).await;
+    let last = match brought {
+        Ok(()) => Ok(Vec::new()),
+        Err(_) => Err(io::ErrorKind::UnexpectedEof.into()),
+    };
+    let _ = to.send(last).await;
+    brought
+}
+
+/// Everything `open` has, in pieces. Where the connection breaks off it goes on from there, as long as the
+/// file is the `same` still.
+async fn pieces<S, O, A>(
+    open: impl Fn(u64) -> O,
+    same: impl Fn() -> A,
+    size: Option<u64>,
+    largest: u64,
+    to: &mpsc::Sender<Piece>,
+) -> Result<()>
+where
+    S: Stream<Item = Result<Vec<u8>>> + Unpin,
+    O: Future<Output = Result<S>>,
+    A: Future<Output = Result<bool>>,
+{
+    let silent = || Error::Io(io::ErrorKind::TimedOut.into());
+    let (mut got, mut in_a_row) = (0u64, 0);
+    loop {
+        let before = got;
+        let stretch = async {
+            if got > 0 && !same().await? {
+                return Err(Error::Other("The file changed while it came.".into()));
+            }
+            let begun = tokio::time::timeout(TO_BEGIN, open(got)).await;
+            let mut stream = begun.map_err(|_| silent())??;
+            while let Some(piece) = tokio::time::timeout(SILENT, stream.next())
+                .await
+                .map_err(|_| silent())?
+            {
+                let piece = piece?;
+                got += piece.len() as u64;
+                if got > largest {
+                    return Err(Error::Other("That file is too large to keep.".into()));
+                }
+                // Nobody writes it down any more: whoever did says why.
+                if !piece.is_empty() && to.send(Ok(piece)).await.is_err() {
+                    return Ok(());
+                }
+            }
+            match size {
+                Some(size) if size != got => Err(Error::Io(io::ErrorKind::UnexpectedEof.into())),
+                _ => Ok(()),
+            }
+        };
+        let Err(e) = stretch.await else {
+            return Ok(());
+        };
+        in_a_row = if got > before { 1 } else { in_a_row + 1 };
+        let broke_off = matches!(e, Error::Http(_) | Error::Io(_));
+        if !broke_off || got == 0 || size.is_some_and(|size| got >= size) {
+            return Err(e);
+        }
+        if in_a_row > GOES_ON {
+            let dear = got >= DEAR;
+            return Err(if dear { silent() } else { e });
+        }
+        tokio::time::sleep(Duration::from_secs(1 << in_a_row)).await;
+    }
+}
+
+/// Fetch the file of a copy PM has once more: PM has just changed it at its source.
+pub async fn again(app: &AppHandle, document_id: i64) -> Result<()> {
+    let (epoch, next) = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        (state.store_epoch(), super::kept_one(&conn, document_id)?)
+    };
+    if let Some(next) = next {
+        fetch_one(app, epoch, next).await?;
+    }
+    Ok(())
 }
 
 /// Keep what was fetched of a file in the vault of `epoch`.
@@ -213,8 +405,13 @@ pub async fn keep(
     source_id: String,
     file: &drive::DriveFile,
     version: String,
-    fetched: drive::ToKeep,
+    fetched: ToKeep,
 ) -> Result<()> {
+    let beside = if file.is_google_doc() {
+        crate::commands::doc_to_edit(app, &source_id).await
+    } else {
+        None
+    };
     let incoming = Incoming {
         document_id,
         source_id,
@@ -224,6 +421,8 @@ pub async fn keep(
         ext: fetched.ext,
         exported: fetched.exported,
         bytes: fetched.bytes,
+        size: fetched.size,
+        beside,
     };
     let app = app.clone();
     spawn_blocking_result("keep copy", move || {
@@ -288,10 +487,55 @@ mod tests {
             (Some(Why::Refused), false)
         );
         assert_eq!(
-            other("That Google Drive file is too large to index."),
+            other("That file is too large to keep."),
             (Some(Why::TooLarge), false)
         );
         assert_eq!(other("Google Drive error (401)"), (None, true));
         assert_eq!(other("odd"), (Some(Why::Failed), true));
+    }
+
+    /// A source that breaks off after each of `stretches` bytes, and what arrived of it.
+    async fn fetched(whole: &[u8], stretches: &[usize], largest: u64) -> (Result<()>, Piece) {
+        let (to, from) = mpsc::channel(2);
+        let asked = std::cell::Cell::new(0);
+        let open = |from: u64| {
+            let turn = asked.replace(asked.get() + 1);
+            let from = usize::try_from(from).unwrap();
+            let until = stretches.get(turn).map(|n| from + n);
+            let now = whole[from..until.unwrap_or(whole.len())].to_vec();
+            let mut all: Vec<Result<Vec<u8>>> = now.chunks(3).map(|c| Ok(c.to_vec())).collect();
+            if until.is_some() {
+                all.push(Err(Error::Io(io::ErrorKind::ConnectionReset.into())));
+            }
+            std::future::ready(Ok(futures_util::stream::iter(all)))
+        };
+        // Not one of tokio's, which would stop its paused clock.
+        let reading = std::thread::spawn(move || {
+            let mut all = Vec::new();
+            Arriving::new(from).read_to_end(&mut all).map(|_| all)
+        });
+        let same = || std::future::ready(Ok(true));
+        let brought = pieces(open, same, Some(whole.len() as u64), largest, &to).await;
+        if brought.is_ok() {
+            to.send(Ok(Vec::new())).await.unwrap();
+        }
+        drop(to);
+        (brought, reading.join().unwrap())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_download_goes_on_where_it_broke_off() {
+        let whole: Vec<u8> = (0..100).collect();
+        let (brought, read) = fetched(&whole, &[10, 0, 0, 25, 1], u64::MAX).await;
+        brought.unwrap();
+        assert_eq!(read.unwrap(), whole);
+        // Nothing came at all, or nothing more: it isn't tried for ever, and half a file isn't one.
+        for broken in [&[0][..], &[10, 0, 0, 0, 0, 0, 0]] {
+            let (brought, read) = fetched(&whole, broken, u64::MAX).await;
+            assert!(brought.is_err() && read.is_err(), "{broken:?}");
+        }
+        let (brought, read) = fetched(&whole, &[], 50).await;
+        assert_eq!(said(&brought.unwrap_err()).0, Some(Why::TooLarge));
+        assert!(read.is_err());
     }
 }

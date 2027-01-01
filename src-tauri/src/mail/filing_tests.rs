@@ -186,7 +186,7 @@ async fn a_press_moves_mail_at_the_server_and_here_and_undo_puts_it_back() {
         // Read in PM is read at the server once it is filed; the unread one stays unread.
         let flags: Vec<_> = mailbox.now()[2].letters.iter().map(|l| l.flags).collect();
         assert_eq!(flags, ["\\Seen", ""]);
-        assert!(mail.row.read_there);
+        assert!(!mail.row.unread && owed(&store).is_empty());
 
         // The next pass has nothing to say about it, and brings nothing back.
         read(&store, &mailbox).await.unwrap();
@@ -196,7 +196,9 @@ async fn a_press_moves_mail_at_the_server_and_here_and_undo_puts_it_back() {
         assert_eq!(undo(&store, &mailbox, 7).await.moved.len(), 3);
         assert_eq!(mailbox.holds("INBOX").len(), 3);
         assert_alike(&store, &mailbox);
-        assert!(mailbox.now()[0].letters.iter().all(|l| l.flags.is_empty()));
+        // It is where it was, and has been read all the same.
+        let flags: Vec<_> = mailbox.now()[0].letters.iter().map(|l| l.flags).collect();
+        assert_eq!(flags.iter().filter(|f| **f == "\\Seen").count(), 1);
         read(&store, &mailbox).await.unwrap();
         assert_alike(&store, &mailbox);
         // Taken back once, it isn't taken back again.
@@ -528,6 +530,9 @@ async fn a_rule_marks_mail_read_where_it_is() {
     let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
     read(&store, &mailbox).await.unwrap();
     let ids = ["The room", "[atlas/pm] Run failed"].map(|s| id_of(&store, s));
+    for id in ids {
+        store::put_opened(&store.conn, id, true).unwrap();
+    }
     let groups = filed::unread_of(&store.conn, SOURCE, &ids).unwrap();
     assert_eq!((groups.len(), groups[0].1.len()), (1, 2));
     assert!(filed::unread_of(&store.conn, "icloudmail:other", &ids)
@@ -628,4 +633,140 @@ async fn mail_on_a_named_server_is_filed_where_its_folders_are() {
         end.unwrap();
     }
     assert_eq!(mailbox.holds("INBOX"), ["The room"]);
+}
+
+/// What is left to tell the server, by the mails' subjects.
+fn owed(store: &TestStore) -> Vec<(String, bool)> {
+    let owed = filed::owed(&store.conn, SOURCE, None).unwrap();
+    owed.iter()
+        .flat_map(|(_, items)| items)
+        .map(|i| {
+            let (mail, _) = store::mail(&store.conn, i.mail.unwrap()).unwrap().unwrap();
+            (mail.row.subject, i.mark.unwrap())
+        })
+        .collect()
+}
+
+async fn tell(store: &TestStore, mailbox: &Mailbox) {
+    let mut line = client(mailbox).await;
+    for (folder, items) in filed::owed(&store.conn, SOURCE, None).unwrap() {
+        mark_group(store, &mut line, &folder, &items).await.unwrap();
+    }
+}
+
+fn is_unread(store: &TestStore, id: i64) -> bool {
+    store::mail(&store.conn, id).unwrap().unwrap().0.row.unread
+}
+
+#[tokio::test]
+async fn what_was_read_or_marked_unread_in_pm_is_told_to_the_server_once() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    let flags = |drawer: usize| -> Vec<&str> {
+        let now = mailbox.now();
+        now[drawer].letters.iter().map(|l| l.flags).collect()
+    };
+    let (room, boat) = (id_of(&store, "The room"), id_of(&store, "The boat"));
+    assert!(owed(&store).is_empty());
+    for id in [room, boat] {
+        store::put_opened(&store.conn, id, true).unwrap();
+    }
+    // No line, or PM was closed: a pass later it is still known, and still read here.
+    read(&store, &mailbox).await.unwrap();
+    let both = [("The room".into(), true), ("The boat".into(), true)];
+    assert_eq!(owed(&store), both);
+    assert!(!is_unread(&store, room));
+    let one = filed::owed(&store.conn, SOURCE, Some(&[room, 999])).unwrap();
+    assert_eq!((one.len(), one[0].1.len()), (1, 1));
+    tell(&store, &mailbox).await;
+    assert_eq!(
+        (flags(0), flags(1)),
+        (vec!["\\Seen", "", ""], vec!["\\Seen", ""])
+    );
+    assert!(owed(&store).is_empty());
+
+    // Unread again, which it is here at once and after a pass that read the old mark.
+    store::put_opened(&store.conn, room, false).unwrap();
+    read(&store, &mailbox).await.unwrap();
+    assert!(is_unread(&store, room));
+    assert_eq!(owed(&store), [("The room".into(), false)]);
+    tell(&store, &mailbox).await;
+    assert_eq!(flags(0), ["", "", ""]);
+    read(&store, &mailbox).await.unwrap();
+    assert!(is_unread(&store, room) && owed(&store).is_empty());
+
+    // Both before the server was told: nothing is left to say.
+    store::put_opened(&store.conn, room, true).unwrap();
+    store::put_opened(&store.conn, room, false).unwrap();
+    store::put_opened(&store.conn, boat, false).unwrap();
+    store::put_opened(&store.conn, boat, true).unwrap();
+    assert!(owed(&store).is_empty());
+    assert!(is_unread(&store, room) && !is_unread(&store, boat));
+    // Another account is never asked about these.
+    assert!(filed::owed(&store.conn, "icloudmail:other", None)
+        .unwrap()
+        .is_empty());
+}
+
+/// The person changes their mind while the server is being told.
+#[tokio::test]
+async fn the_last_press_wins_over_what_the_server_was_just_told() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    let room = id_of(&store, "The room");
+    for read_it in [true, false] {
+        store::put_opened(&store.conn, room, read_it).unwrap();
+        let asked = filed::owed(&store.conn, SOURCE, None).unwrap();
+        store::put_opened(&store.conn, room, !read_it).unwrap();
+        let mut line = client(&mailbox).await;
+        for (folder, items) in &asked {
+            mark_group(&store, &mut line, folder, items).await.unwrap();
+        }
+        assert_eq!(is_unread(&store, room), read_it);
+        assert_eq!(owed(&store), [("The room".into(), !read_it)]);
+        tell(&store, &mailbox).await;
+        assert_eq!(is_unread(&store, room), read_it);
+        // Ready for the other way round.
+        store::put_opened(&store.conn, room, true).unwrap();
+        tell(&store, &mailbox).await;
+    }
+}
+
+/// A mail marked unread in PM and filed before the server knew goes there as an unread one.
+#[tokio::test]
+async fn a_mail_marked_unread_is_unread_where_it_is_filed() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    let room = id_of(&store, "The room");
+    store::put_opened(&store.conn, room, true).unwrap();
+    tell(&store, &mailbox).await;
+    store::put_opened(&store.conn, room, false).unwrap();
+    // Nor is it one of those that are read and can be sorted away.
+    assert!(filed::ready(&store.conn).unwrap().is_empty());
+    file(&store, &mailbox, 7, &[("The room", "Empty")])
+        .await
+        .1
+        .unwrap();
+    assert_eq!(mailbox.now()[2].letters[0].flags, "");
+    assert!(is_unread(&store, room) && owed(&store).is_empty());
+}
+
+/// Which mailboxes can be told. Outlook's permission only reads, and Gmail's until filing is turned on.
+#[tokio::test]
+async fn only_a_mailbox_pm_may_change_is_told() {
+    let store = a_store();
+    read(&store, &mailbox(Says::NewNumbers)).await.unwrap();
+    let (conn, room) = (&store.conn, id_of(&store, "The room"));
+    assert_eq!(
+        filed::to_tell(conn, &[room, 999]).unwrap(),
+        [(SOURCE.to_string(), vec![room])].into()
+    );
+    let can = |provider, files| {
+        let mut account = store::account(conn, SOURCE).unwrap().unwrap();
+        (account.provider, account.sign_in.files) = (provider, files);
+        filed::can_mark(&account)
+    };
+    assert!(can(Provider::Icloud, false) && can(Provider::Server, false));
+    assert!(can(Provider::Gmail, true) && !can(Provider::Gmail, false));
+    assert!(!can(Provider::Outlook, true));
 }

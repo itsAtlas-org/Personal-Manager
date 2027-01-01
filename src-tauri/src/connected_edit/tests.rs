@@ -62,6 +62,7 @@ impl Files for Shelf {
             bytes: self.now.lock().unwrap().clone(),
             version: "v".into(),
             locked: None,
+            changed_at: None,
         })
     }
     async fn write(&self, _: &Held, bytes: Vec<u8>) -> Result<Wrote> {
@@ -271,8 +272,11 @@ impl Paper {
 }
 
 impl Doc for Paper {
-    async fn locked(&self) -> Result<Option<&'static str>> {
-        Ok(None)
+    async fn about(&self) -> Result<DocAbout> {
+        Ok(DocAbout {
+            locked: None,
+            changed_at: None,
+        })
     }
     async fn read(&self) -> Result<Value> {
         let now = self.now.lock().unwrap().clone();

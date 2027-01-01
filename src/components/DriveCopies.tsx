@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What PM keeps of a Google Drive account on this computer (Connectors → Drive): which files, how large,
-// and how much room they get. A change is saved as it is made, and what it comes to stands below. The two
+// how much room they get, and what becomes of a document that is edited on both sides. A change is saved as it is made, and what it comes to stands below. The two
 // that can't be taken back with the same click ask first: everything, which may be a long download, with
 // its size; and nothing, which deletes what is there.
 
@@ -14,8 +14,9 @@ import { Button, Callout, ConfirmDialog, Select, SettingRow, Toggle } from "./ui
 import { say, sayCommas, sayCount } from "../kit/lib/words";
 
 const GB = 1024;
-const LARGEST = [25, 100, 500];
-const SPACE = [1, 2, 5, 10, 20, 50, 100, 200].map((n) => n * GB);
+/** In MB. 0: any size. */
+const LARGEST = [25, 100, 500, 0];
+const SPACE = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].map((n) => n * GB);
 /** How often the numbers are read again while files are still to come. */
 const LOOK_AGAIN = 5000;
 
@@ -23,7 +24,9 @@ const sizeOf = (mb: number) => formatBytes(mb * 1024 * 1024);
 
 /** The choices, with the one that is set among them even when PM doesn't offer it any more. */
 const withCurrent = (offered: number[], current: number) =>
-  offered.includes(current) ? offered : [...offered, current].sort((a, b) => a - b);
+  offered.includes(current)
+    ? offered
+    : [...offered, current].sort((a, b) => (a || Infinity) - (b || Infinity));
 
 const files = (n: number) => sayCount(n, "{n} file", "{n} files", { n: formatNumber(n) });
 
@@ -139,7 +142,7 @@ export function DriveCopies({ email }: { email: string }) {
               >
                 {withCurrent(LARGEST, settings.largest_mb).map((mb) => (
                   <option key={mb} value={mb}>
-                    {sizeOf(mb)}
+                    {mb === 0 ? say("No limit") : sizeOf(mb)}
                   </option>
                 ))}
               </Select>
@@ -215,9 +218,12 @@ export function DriveCopies({ email }: { email: string }) {
           {sizes.no_room > 0 && (
             <Callout tone="warning" body="ink" className="mt-2">
               <p className="text-xs">
-                {say("The space for copies is full, so {files} didn’t fit. Give them more space.", {
-                  files: files(sizes.no_room),
-                })}
+                {say(
+                  "There was no room for {files}: the space for copies or this computer’s disk is full.",
+                  {
+                    files: files(sizes.no_room),
+                  },
+                )}
               </p>
             </Callout>
           )}
@@ -233,6 +239,44 @@ export function DriveCopies({ email }: { email: string }) {
           )}
         </>
       )}
+      <div className="mt-4">
+        <SettingRow
+          label={say("When you and somebody in Drive change the same document")}
+          description={say(
+            "PM sends what you edit to Google Drive, offline edits once you are online. A change that doesn’t stay is always kept with the document, until you delete it.",
+          )}
+        >
+          {(a11y) => (
+            <Select
+              {...a11y}
+              compact
+              value={settings.both_changed}
+              onChange={(e) =>
+                save({ both_changed: e.target.value as CopySettings["both_changed"] })
+              }
+            >
+              <option value="join">{say("Join both, the later one wins")}</option>
+              <option value="latest">{say("The later version, all of it")}</option>
+              <option value="apart">{say("Keep both as two documents")}</option>
+              <option value="ask">{say("Ask me")}</option>
+            </Select>
+          )}
+        </SettingRow>
+        <SettingRow label={say("Keep what a document said before my edits")}>
+          {(a11y) => (
+            <Select
+              {...a11y}
+              compact
+              value={settings.earlier}
+              onChange={(e) => save({ earlier: e.target.value as CopySettings["earlier"] })}
+            >
+              <option value="a_month">{say("For 30 days")}</option>
+              <option value="three_months">{say("For 90 days")}</option>
+              <option value="for_good">{say("Until I delete it")}</option>
+            </Select>
+          )}
+        </SettingRow>
+      </div>
       {error && (
         <Callout as="p" className="mt-2">
           {error}

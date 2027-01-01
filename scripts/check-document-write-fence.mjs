@@ -34,13 +34,18 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RUST_ROOT = "src-tauri/src";
 const WEB_ROOT = "src";
 const COMMANDS_RS = "src-tauri/src/commands/connected_edit.rs";
+/** The edits that are kept here first and sent, by PM itself too. */
+const KEPT_RS = "src-tauri/src/commands/kept_edits.rs";
+const COMMAND_FILES = [COMMANDS_RS, KEPT_RS];
 const CORE_DIR = "src-tauri/src/connected_edit/";
 const LIB_RS = "src-tauri/src/lib.rs";
 const MODS_DIR = "src-tauri/src/mods/";
 const IPC_TS = "src/lib/ipc.ts";
 const EDITOR = "src/lib/docEditor/";
+const IN_READER = "src/components/docView/DocumentEdits.tsx";
 
-/** The commands, as Rust and as ipc.ts name them, and who may call the wrapper. */
+/** The commands, as Rust and as ipc.ts name them, who may call the wrapper, and which file defines them if
+ *  it isn't COMMANDS_RS. */
 export const COMMANDS = [
   ["open_connected_document", "openConnectedDocument", [`${EDITOR}connected.ts`]],
   ["save_connected_document", "saveConnectedDocument", [`${EDITOR}connected.ts`]],
@@ -49,7 +54,15 @@ export const COMMANDS = [
     "allowConnectedEditing",
     [`${EDITOR}shown.ts`, `${EDITOR}session.ts`],
   ],
+  ["list_document_versions", "documentVersions", [IN_READER], KEPT_RS],
+  ["view_document_version", "viewDocumentVersion", [IN_READER], KEPT_RS],
+  ["keep_document_version", "keepDocumentVersion", [IN_READER], KEPT_RS],
+  ["delete_document_version", "deleteDocumentVersion", [IN_READER], KEPT_RS],
+  ["send_document_edit", "sendDocumentEdit", [IN_READER], KEPT_RS],
 ];
+
+/** What lib.rs starts: it sends what the person saved and PM kept. */
+const PM_S_OWN = ["spawn_edit_sender"];
 
 /** What the write path is made of, and who beside it may name each thing. `strip` is what a file may still
  *  say: the reading half. */
@@ -105,7 +118,7 @@ export const GUARDED = [
     re: /"edit_(open|save|check)"/,
     what: "a document engine call for editing",
     home: `${CORE_DIR}mod.rs`,
-    only: ["src-tauri/src/sidecar.rs"],
+    only: ["src-tauri/src/sidecar.rs", `${CORE_DIR}send.rs`],
   },
 ];
 
@@ -133,7 +146,7 @@ function walk(root, dir, keep) {
 }
 
 const isTest = (path) => /\.test\.(ts|tsx)$/.test(path) || /(^|[/_])tests?(\.rs$|\/)/.test(path);
-const onPath = (path) => path === COMMANDS_RS || path.startsWith(CORE_DIR);
+const onPath = (path) => COMMAND_FILES.includes(path) || path.startsWith(CORE_DIR);
 /** `text` with its whole-line comments blanked: a doc comment may say where something is done. */
 const uncommented = (text) => text.replace(/^[ \t]*(\/\/|\*|\/\*).*$/gm, "");
 
@@ -152,9 +165,9 @@ export function scan(root) {
 
   // 1. The commands and their wrappers.
   const ipc = sources.get(IPC_TS) ?? "";
-  for (const [command, wrapper, callers] of COMMANDS) {
+  for (const [command, wrapper, callers, home = COMMANDS_RS] of COMMANDS) {
     for (const [path, text] of sources) {
-      if (path !== COMMANDS_RS && path !== LIB_RS && path !== IPC_TS && !isTest(path)) {
+      if (path !== home && path !== LIB_RS && path !== IPC_TS && !isTest(path)) {
         const at = where(path, text, new RegExp(`\\b${command}\\b`));
         if (at) problems.push(`${at} names the command \`${command}\``);
       }
@@ -207,20 +220,24 @@ export function scan(root) {
     if (at) problems.push(`${at} changes a person's file and calls a model`);
   }
 
-  // The list above is the module's own.
-  const module = sources.get(COMMANDS_RS) ?? "";
-  const defined = [...module.matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g)].map(
-    (m) => m[1],
-  );
-  const listed = COMMANDS.map(([command]) => command);
-  if ([...defined].sort().join() !== [...listed].sort().join()) {
-    problems.push(
-      `${COMMANDS_RS} defines [${defined.join(", ")}] but this fence lists [${listed.join(", ")}]`,
-    );
-  }
-  // `commands/mod.rs` re-exports the module with a glob, so any other `pub fn` is within reach of all.
-  for (const m of module.matchAll(/^pub\s+(?:async\s+)?fn\s+(\w+)/gm)) {
-    if (!listed.includes(m[1])) problems.push(`${COMMANDS_RS} has a plain \`pub fn ${m[1]}\``);
+  // The list above is the two modules' own.
+  for (const file of COMMAND_FILES) {
+    const module = sources.get(file) ?? "";
+    const defined = [
+      ...module.matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),
+    ].map((m) => m[1]);
+    const listed = COMMANDS.filter(([, , , home = COMMANDS_RS]) => home === file).map(([c]) => c);
+    if ([...defined].sort().join() !== [...listed].sort().join()) {
+      problems.push(
+        `${file} defines [${defined.join(", ")}] but this fence lists [${listed.join(", ")}]`,
+      );
+    }
+    // `commands/mod.rs` re-exports the module with a glob, so any other `pub fn` is within reach of all.
+    for (const m of module.matchAll(/^pub\s+(?:async\s+)?fn\s+(\w+)/gm)) {
+      if (!listed.includes(m[1]) && !PM_S_OWN.includes(m[1])) {
+        problems.push(`${file} has a plain \`pub fn ${m[1]}\``);
+      }
+    }
   }
 
   return { problems, rust: rust.length, web: web.length, modelPath: modelPath.length };
