@@ -100,6 +100,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs notes
+      - name: The home screen and the quick settings
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs home
       - name: The link with a computer
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

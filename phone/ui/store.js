@@ -457,8 +457,23 @@ export function minutesFor(e) {
   if (own !== undefined) return own < 0 ? [] : [own];
   return e.raw.alarms ?? (e.raw.all_day ? [] : usual(e.cal));
 }
+/** The events that aren't over yet, for `days` days, in order. The same one in two calendars is one. */
+export function comingEvents(days) {
+  const had = new Set();
+  const now = Date.now();
+  return [...events.values()]
+    .filter((e) => {
+      const over = e.all ? e.to < TODAY : new Date(e.raw.end ?? e.raw.start) <= now;
+      const same = `${e.raw.uid ?? e.id} ${e.day} ${e.s}`;
+      if (e.off || over || e.day > TODAY + days || !visible(e) || had.has(same)) return false;
+      had.add(same);
+      return true;
+    })
+    .sort((a, b) => Math.max(a.day, TODAY) - Math.max(b.day, TODAY) || b.all - a.all || a.s - b.s);
+}
 /** Hand Android the reminders of the next weeks. */
 export function remindAll() {
+  app.home();
   if (!S.ready) return;
   const list = [];
   // The same event in two calendars rings once.

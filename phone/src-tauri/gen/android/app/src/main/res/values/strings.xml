@@ -1,4 +1,15 @@
 <resources>
     <string name="app_name">"PM"</string>
     <string name="main_activity_title">"PM"</string>
+    <string name="speak">"Speak a note"</string>
+    <string name="new_note">"New note"</string>
+    <string name="new_task">"New task"</string>
+    <string name="new_mail">"Write a mail"</string>
+    <string name="new_event">"New event"</string>
+    <string name="home_today">"What is coming"</string>
+    <string name="home_today_about">"Your events from now on, and a button to speak a note"</string>
+    <string name="home_quick">"Quick buttons"</string>
+    <string name="home_quick_about">"Speak a note, write one, add a task or write a mail"</string>
+    <string name="home_wait">"Open PM once, and your events appear here."</string>
+    <string name="home_empty">"Nothing more in the next days."</string>
 </resources>

@@ -1089,6 +1089,7 @@
       face: true,
       enrolled: true,
       code: code[0],
+      home: { today: false, quick: false, tile: true, ...start.home },
       speech: true,
       phone: "Made up",
     }),
@@ -1100,6 +1101,9 @@
     hear: (_, channel) => {
       window.outside = (x) => channel.onmessage(x);
     },
+    why: () => ({ what: start.why ?? "" }),
+    home: () => {},
+    pin: () => ({ asked: true }),
     notify: () => ({ notify: true }),
     tryout: (x) => wrong(x.code),
     code(x) {

@@ -1358,6 +1358,63 @@ describe("the page", { concurrency: 4 }, () => {
       () => window.asked.filter((x) => x[0] === "leave_mail_pile").length === 2,
     );
   });
+  it("tells the home screen what is coming, in PM's look, and only while it is there", async (t) => {
+    const p = await open(t, { made: { home: { today: true } }, ui: { mode: "Phone" } });
+    const told = async (q, ask) =>
+      (await q.asked("phone")).filter((x) => x.ask === ask).map((x) => x.args);
+    const last = async () => (await told(p, "home")).at(-1);
+    await p.waitForFunction(() => window.asked.some((x) => x[1]?.ask === "home"));
+    await p.waitForTimeout(300);
+    const { list, light, dark } = await last();
+    assert.ok(list.length > 2);
+    assert.ok(list.every((x) => x.to > Date.now() && /^#[0-9a-f]{6}$/i.test(x.color)));
+    assert.ok(
+      list.every((x, i) => !i || x.from >= list[i - 1].from || list[i - 1].text.startsWith("All")),
+      JSON.stringify(list),
+    );
+    assert.notEqual(light.bg, dark.bg);
+    // Without names it only says that there is something.
+    await p.press("Home");
+    await p.tap('[data-tg="home-names"]');
+    await p.waitForFunction(() => window.pm.S.on["home-names"] === 0);
+    await p.waitForTimeout(100);
+    const quiet = (await last()).list;
+    assert.equal(quiet.length, list.length);
+    assert.ok(quiet.every((x) => x.title === "Busy" && !/Priya|Room/.test(x.text)));
+    await p.tap('[data-go="!pin:quick"]');
+    assert.deepEqual(await told(p, "pin"), [{ what: "quick" }]);
+    const none = await open(t);
+    await none.waitForTimeout(300);
+    assert.deepEqual(await told(none, "home"), []);
+  });
+  it("begins what the home screen was pressed for", async (t) => {
+    const p = await open(t);
+    const at = (what) =>
+      p
+        .evaluate((w) => window.outside({ kind: "do", what: w }), what)
+        .then(() => p.waitForTimeout(120))
+        .then(() => p.S(() => [window.pm.S.scr, window.pm.S.sheet?.[0]]));
+    assert.deepEqual(await at("task"), ["Focus", "Task"]);
+    assert.equal((await at("note"))[0], "Note");
+    assert.equal((await at("event"))[0], "NewEvent");
+    assert.equal((await at("speak"))[0], "Speak");
+  });
+  it("listens at once in front of the lock, and asks for a finger only to go further", async (t) => {
+    const made = { putaway: 1, why: "speak" };
+    const p = await open(t, { ui: { on: { lock: 1 } }, made });
+    const proved = async () => (await p.asked("phone")).filter((x) => x.ask === "prove").length;
+    await p.waitForTimeout(600);
+    assert.equal(await proved(), 0);
+    await p.S(() => window.outside({ kind: "do", what: "speak" }));
+    await p.waitForFunction(() => window.pm.S.scr === "Speak" && window.voice);
+    assert.ok(await p.S(() => !!window.pm.S.locked));
+    await p.press("!spoken:type");
+    // Anything else waits until PM is open.
+    await p.waitForFunction(() => window.pm.S.scr === "Unlock");
+    await p.S(() => window.outside({ kind: "do", what: "task" }));
+    await p.waitForTimeout(100);
+    assert.equal(await p.S(() => window.pm.S.sheet?.[0]), undefined);
+  });
   it("finds things everywhere", async (t) => {
     const p = await open(t, {
       notes: [{ id: "a1", k: "text", txt: "Paint for the drawings", c: "sage" }],

@@ -60,6 +60,13 @@ where they would go (`mail_tidy_piles`), and moves a pile once its Move was pres
 pile that was moved can become a rule. Rules are kept on each device by itself; one that runs in Gmail or Outlook works
 for all of them. Writing a rule from nothing stays on the computer.
 
+## The home screen and the quick settings
+
+`Home.kt` draws two widgets (what is coming, and four buttons) and the tile "Speak a note"; `res/xml/shortcuts.xml` is what
+a long press on PM's icon offers. None of it reads PM's store. `ui/home.js` writes down the events of two weeks and the
+colours of PM's look, and only while a widget is there. Whatever is pressed opens PM with `pm.do`, which `BEGIN` in
+`ui/app.js` begins. Speaking goes ahead in front of PM's lock, as its own button there does; the rest waits for the finger.
+
 ## The battery saver
 
 A switch in the menu (`S.on.saver`): nothing on the page moves, the phone doesn't tremble, and PM looks for

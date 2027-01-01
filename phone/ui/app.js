@@ -28,6 +28,7 @@ import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
 import { openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
 import { rest, scans, startLink } from "./link.js";
+import { tellHome } from "./home.js";
 import { openPile, openRules, openTidy, tidyAgain } from "./tidy.js";
 import { openProject, startStone, startTask } from "./projects.js";
 import "./focus.js";
@@ -93,6 +94,7 @@ let painted = null;
 function dress(l) {
   if (painted === l) return;
   painted = l;
+  tellHome();
   const lines = (x, where) =>
     css(x)
       .replace(/\}(?=[^\n])/g, "}\n")
@@ -508,7 +510,10 @@ async function unlock() {
     // Another question may have taken this one's place.
     if (proving !== mine) return "";
     proving = 0;
-    if (S.locked && S.scr === "Unlock") typeCode();
+    if (S.after?.what === "speak") {
+      S.after = null;
+      speakNow();
+    } else if (S.locked && S.scr === "Unlock") typeCode();
     return "";
   }
   proving = 0;
@@ -547,6 +552,24 @@ function opened() {
 
 // --- what comes from outside --------------------------------------------------------------------------
 
+/** What the home screen, the quick settings and PM's icon begin. */
+const BEGIN = {
+  speak: () => speakNow(),
+  note: () => draw(newNote()),
+  task: () => press("Task"),
+  mail: () => press("Write"),
+  event: () => press("NewEvent"),
+  day: () => press("Day"),
+};
+/** Listen, in front of PM's lock too, as the button there does. Nobody is asked for a finger first. */
+async function speakNow() {
+  greeted = true;
+  // PM is still coming to the front, and Android lets nobody listen from behind.
+  if (document.hidden)
+    await new Promise((r) => document.addEventListener("visibilitychange", r, { once: true }));
+  if (S.scr !== "Speak") press("Speak");
+}
+
 async function comes(x) {
   if (x.kind === "came") {
     const box = ACC[`${x.account}`.toLowerCase()].mail;
@@ -554,6 +577,7 @@ async function comes(x) {
     return;
   }
   if (!S.ready) return;
+  if (x.kind === "do" && x.what === "speak" && !proving) return speakNow();
   if (S.locked) {
     S.after = x;
     return;
@@ -564,6 +588,7 @@ async function comes(x) {
     S.share = "";
     return press("Share");
   }
+  if (x.kind === "do") return BEGIN[x.what]?.();
   if (x.kind === "health") return press("Health");
   if (x.kind === "event") {
     const id = `${x.id}`;
@@ -607,6 +632,12 @@ Object.assign(app, {
     soon();
   },
   clock: () => hoursApi()?.clock(),
+  home: tellHome,
+  /** The look by day and the one by night, as far as the phone's own switch decides. */
+  looks: () =>
+    ["light", "dark"].map((mode) =>
+      look(S.look, S.mode === "Phone" ? mode : modeNow(), scheme(), !!S.on.high),
+    ),
   locked: () => !!S.locked,
   opened,
   /** Ask who is there, and do `then` if it is the person. Whoever puts the question away stays outside. */
@@ -627,6 +658,7 @@ Object.assign(app, {
     S.phone = await phone("status").catch(() => S.phone);
     heardOfCode();
     heardOfHealth();
+    tellHome();
     soon();
   },
 });
@@ -733,6 +765,7 @@ async function begin() {
     soon();
   });
   await startContacts();
+  greeted = (await phone("why").catch(() => null))?.what === "speak";
   await on("mail://changed", tidyAgain);
   await start(() => {
     // The look and the notes are there, the accounts not yet: something to see at once.

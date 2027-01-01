@@ -109,6 +109,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("title", intent.getStringExtra(Intent.EXTRA_SUBJECT))
     }
     if (intent.action == Intent.ACTION_VIEW_PERMISSION_USAGE) return JSObject().put("kind", "health")
+    val begin = intent.getStringExtra("pm.do")
+    if (begin != null) return JSObject().put("kind", "do").put("what", begin)
     val event = intent.getStringExtra("pm.event")
     if (event != null) return JSObject().put("kind", "event").put("id", event)
     val account = intent.getStringExtra("pm.account") ?: return null
@@ -154,6 +156,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  /** What PM was opened for, before the page is ready to do it. Nobody is asked for a finger to speak a note. */
+  @Command
+  fun why(invoke: Invoke) = invoke.resolve(JSObject().put("what", brought?.optString("what") ?: ""))
+
   override fun onDestroy() {
     if (page != null) {
       activity.unregisterReceiver(came)
@@ -185,6 +191,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("enrolled", can(OWN))
         .put("code", Code.kind(activity))
         .put("health", Health.allowed(activity) ?: JSONObject.NULL)
+        .put("home", Home.status(activity))
         .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
     )
@@ -264,6 +271,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   fun remind(invoke: Invoke) {
     Reminders.keep(activity, invoke.getArgs().optJSONArray("list") ?: JSONArray())
     invoke.resolve()
+  }
+
+  /** What the home screen may show, while PM is on it. */
+  @Command
+  fun home(invoke: Invoke) {
+    Home.keep(activity, invoke.getArgs())
+    invoke.resolve()
+  }
+
+  /** Put something of PM on the home screen, or in the quick settings. Android asks where. */
+  @Command
+  fun pin(invoke: Invoke) {
+    val what = invoke.getArgs().optString("what")
+    activity.runOnUiThread { invoke.resolve(JSObject().put("asked", Home.pin(activity, what))) }
   }
 
   /** Android's own question, whether PM may keep running in the background. */

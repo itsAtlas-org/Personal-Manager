@@ -47,7 +47,7 @@ async function turned(key, on) {
       app.draw();
     }
   }
-  if (key === "al-ev") remindAll();
+  if (key === "al-ev" || key === "home-names") remindAll();
   if (mail) {
     await watchThem().catch((e) => app.say(why(e), { icon: "x" }));
   }

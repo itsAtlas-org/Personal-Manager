@@ -36,7 +36,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
 
 /// What the page may ask for. Each is a method of `PhonePlugin.kt`, which has a few more for the
 /// engine alone: `copying`, `health`, and `keep`, `pick` and `front`, which name files: a path never comes from the page.
-const ASKS: [&str; 22] = [
+const ASKS: [&str; 25] = [
     "bars",
     "buzz",
     "code",
@@ -45,9 +45,11 @@ const ASKS: [&str; 22] = [
     "forgot",
     "healthask",
     "hear",
+    "home",
     "link",
     "notify",
     "open",
+    "pin",
     "prove",
     "quiet",
     "remind",
@@ -59,6 +61,7 @@ const ASKS: [&str; 22] = [
     "tryout",
     "unlimited",
     "watch",
+    "why",
 ];
 
 #[tauri::command]

@@ -1,0 +1,22 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="speak" android:enabled="true" android:icon="@drawable/shortcut_mic" android:shortcutShortLabel="@string/speak">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.itsatlas.pm" android:targetClass="org.itsatlas.pm.MainActivity">
+            <extra android:name="pm.do" android:value="speak" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="event" android:enabled="true" android:icon="@drawable/shortcut_plus" android:shortcutShortLabel="@string/new_event">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.itsatlas.pm" android:targetClass="org.itsatlas.pm.MainActivity">
+            <extra android:name="pm.do" android:value="event" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="task" android:enabled="true" android:icon="@drawable/shortcut_task" android:shortcutShortLabel="@string/new_task">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.itsatlas.pm" android:targetClass="org.itsatlas.pm.MainActivity">
+            <extra android:name="pm.do" android:value="task" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="mail" android:enabled="true" android:icon="@drawable/shortcut_mail" android:shortcutShortLabel="@string/new_mail">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.itsatlas.pm" android:targetClass="org.itsatlas.pm.MainActivity">
+            <extra android:name="pm.do" android:value="mail" />
+        </intent>
+    </shortcut>
+</shortcuts>

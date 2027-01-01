@@ -409,6 +409,59 @@ const PARTS = {
     check("and only once", (await S("sheet")) === null, JSON.stringify(await S("sheet")));
   },
 
+  /** PM outside of PM: the home screen, the quick settings, and what they begin. */
+  async home() {
+    for (const what of ["today", "quick"]) {
+      await phone("pin", { what });
+      await wait(3000);
+      const put = ["Add to home screen", "Add automatically", "Add"].some(tapText);
+      check(`the home screen takes "${what}"`, put);
+      if (!put) picture(`pin-${what}`);
+      await wait(2500);
+    }
+    sh(START);
+    await wait(1500);
+    await look();
+    // PM looks at what is there when it comes to the front, and writes the events down.
+    await page("window.pm.press('Settings')");
+    await wait(1500);
+    const there = await page("JSON.stringify(window.pm.S.phone.home)");
+    check("PM knows that it is there", /"today":true,"quick":true/.test(there), there);
+    const from = Date.now() + 36e5;
+    const list = [
+      ["A walk", from, "#2A7F5B"],
+      ["Paint the boat", from + 9e7, "#B4552D"],
+    ].map(([title, at, color]) => ({
+      id: title,
+      title,
+      color,
+      from: at,
+      to: at + 36e5,
+      text: "An hour from then",
+    }));
+    const light = { bg: "#FCFAF3", ink: "#1B2440", ink2: "#4C5266", accent: "#2A4B9B" };
+    await phone("home", { light, dark: light, list });
+    sh("input keyevent HOME");
+    await wait(2500);
+    picture("home-screen");
+    const seen = sh("uiautomator dump /sdcard/w.xml >/dev/null; cat /sdcard/w.xml");
+    check("an event stands on the home screen", seen.includes("A walk"));
+    check("and the next day's under its day", /Tomorrow, \w+/.test(seen));
+    // From the quick settings, right into listening.
+    sh(`cmd statusbar add-tile ${APP}/.SpeakTile`);
+    await wait(1500);
+    sh(`cmd statusbar click-tile ${APP}/.SpeakTile`);
+    await wait(3500);
+    await look();
+    check("the tile begins to listen", (await S("scr")) === "Speak", await S("scr"));
+    picture("tile");
+    await press("!spoken:type");
+    sh(`am start -W -n ${APP}/.MainActivity --es pm.do task`);
+    await wait(1500);
+    check("a button begins a task", (await S("sheet"))?.[0] === "Task");
+    await press("back");
+  },
+
   /** What the link with a computer needs of Android: the camera, and a way to stay while PM is out of sight. */
   async link() {
     sh(`pm grant ${APP} android.permission.CAMERA`);

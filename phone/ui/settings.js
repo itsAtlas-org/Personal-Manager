@@ -158,6 +158,7 @@ V.Settings = (L, S) =>
             "Accounts",
           ) +
           setRow(L, "bell", "Notifications", "", "Notifs") +
+          setRow(L, "phone", "Home screen", "Your events and quick buttons", "Home") +
           setRow(L, "lock", "Security", safe(), "Security") +
           setRow(
             L,
