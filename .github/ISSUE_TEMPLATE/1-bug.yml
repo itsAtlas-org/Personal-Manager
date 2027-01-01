@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Something is broken
+description: PM crashes, shows an error, or does something it shouldn't.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Everybody can read this**, for good: please leave out names, addresses, keys and
+        anything from your own files, in screenshots too.
+
+        If it could let somebody get at a person's data, [tell us in private](https://github.com/itsAtlas-org/Personal-Manager/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen too?
+      description: What you pressed, one step after the other. If it only happens now and then, say so.
+      placeholder: |
+        1. Open Calendar
+        2. Press …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PM's version
+      description: In PM, open What's New. The version you have is marked there.
+      placeholder: 3.408.1-alpha
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows
+        - macOS
+        - Linux, AppImage
+        - Linux, rpm or deb
+        - I built PM myself
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: Which version of it?
+      placeholder: Windows 11, macOS 15, Fedora 44 with KDE
+  - type: input
+    id: mod
+    attributes:
+      label: Is it in a mod?
+      description: If so, which one, and its version from the Mods tab.
+  - type: textarea
+    id: details
+    attributes:
+      label: Error messages and PM's report
+      description: |
+        If PM showed a code such as `SBX-2104`, copy it exactly. In PM, **Settings → Data & Security → What PM records**
+        makes a report "To send" that has nothing private in it. Read it, then paste it or drop the file here.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: There is nothing private in this, mine or anybody else's.
+          required: true

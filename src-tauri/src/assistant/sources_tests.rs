@@ -323,6 +323,17 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (
+        Left("how the person's linked devices tell each other of changes"),
+        &[
+            "sync_aliases",
+            "sync_clashes",
+            "link_me",
+            "link_peers",
+            "link_kinds",
+            "link_asks",
+        ],
+    ),
+    (
         Left("a mod's own notes on a document, which no other mod sees either"),
         &["mod_doc_data"],
     ),

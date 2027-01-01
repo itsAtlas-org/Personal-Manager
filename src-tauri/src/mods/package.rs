@@ -66,7 +66,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-/// 1.15's `pictures.save`, 1.17's `files.save` and 1.18's `health.read` (first party's too).
+/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read` and 1.20's `people.pick` and
+/// `documents.words` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -98,6 +99,8 @@ pub const PERMISSIONS: &[&str] = &[
     "pictures.save",
     "files.save",
     "health.read",
+    "people.pick",
+    "documents.words",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -129,6 +132,8 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "pictures.save",
     "files.save",
     "health.read",
+    "people.pick",
+    "documents.words",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -140,6 +145,10 @@ pub const PEOPLE_RELATIONS: &str = "people.relations";
 
 /// How the person walked, slept and trained (A24, INVARIANTS.md I-51). The same holds: no way to pass it on.
 pub const HEALTH_READ: &str = "health.read";
+
+/// What the person ticks about people in their address book, in a list PM shows them (INVARIANTS.md I-40). Given by
+/// hand, one thing at a time, and still no way to pass it on.
+pub const PEOPLE_PICK: &str = "people.pick";
 
 /// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
 pub const MAP_SHARE: &str = "map.share";
@@ -160,13 +169,43 @@ pub const BESIDE_PEOPLE_RELATIONS: &[&str] = &["storage", "ui.tab"];
 /// them.
 pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab"];
 
-/// The permissions that say something about people, those in the address book or the person's own body, each with
-/// its list.
-pub const ABOUT_PEOPLE: &[(&str, &[&str])] = &[
-    (PEOPLE_PLACES, BESIDE_PEOPLE_PLACES),
-    (PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS),
-    (HEALTH_READ, BESIDE_HEALTH_READ),
+/// The same for [`PEOPLE_PICK`], with more in it: the mod knows only what the person ticked for it, and it is for
+/// getting ready for a meeting. So it may read the calendar, take the text of a document they pick and ask the
+/// person's own model. Nothing here reaches an address the mod chooses.
+pub const BESIDE_PEOPLE_PICK: &[&str] = &[
+    "storage",
+    "ui.tab",
+    "calendar.read",
+    "ai",
+    "documents.words",
 ];
+
+/// The permissions that say something about people, those in the address book or the person's own body, each with
+/// its list and with the contributions a manifest that asks for it may have.
+pub const ABOUT_PEOPLE: &[AboutPeople] = &[
+    (
+        PEOPLE_PLACES,
+        BESIDE_PEOPLE_PLACES,
+        CONTRIBUTIONS_BESIDE_PEOPLE,
+    ),
+    (
+        PEOPLE_RELATIONS,
+        BESIDE_PEOPLE_RELATIONS,
+        CONTRIBUTIONS_BESIDE_PEOPLE,
+    ),
+    (HEALTH_READ, BESIDE_HEALTH_READ, CONTRIBUTIONS_BESIDE_PEOPLE),
+    (
+        PEOPLE_PICK,
+        BESIDE_PEOPLE_PICK,
+        CONTRIBUTIONS_BESIDE_PEOPLE_PICK,
+    ),
+];
+/// The permission, what may be asked for beside it, and the contributions that may stand beside it.
+pub type AboutPeople = (
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+);
 
 /// The contributions a manifest that asks for one of them may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
@@ -175,6 +214,10 @@ pub const ABOUT_PEOPLE: &[(&str, &[&str])] = &[
 /// `voice.input` and `voice.meetings` give the mod nothing at all; they have no business beside people's
 /// homes, so they aren't either.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE: &[&str] = &["nav.tab", "help"];
+
+/// The same for [`PEOPLE_PICK`], and lines on Focus: they stand in PM's own window, and without the permission
+/// `links` none of them can open an address.
+pub const CONTRIBUTIONS_BESIDE_PEOPLE_PICK: &[&str] = &["nav.tab", "help", "focus.panel"];
 
 /// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
 /// it: what it turns on is PM's microphone.
@@ -200,15 +243,11 @@ pub fn not_beside_people<'a>(
     permissions: impl IntoIterator<Item = &'a str>,
     contributions: impl IntoIterator<Item = &'a str>,
 ) -> Option<NotBeside<'a>> {
-    let (_, beside) = ABOUT_PEOPLE.iter().find(|(p, _)| *p == about)?;
+    let (_, beside, drawn) = ABOUT_PEOPLE.iter().find(|(p, ..)| *p == about)?;
     let permission = permissions
         .into_iter()
         .find(|p| *p != about && !beside.contains(p));
-    let contribution = || {
-        contributions
-            .into_iter()
-            .find(|c| !CONTRIBUTIONS_BESIDE_PEOPLE.contains(c))
-    };
+    let contribution = || contributions.into_iter().find(|c| !drawn.contains(c));
     permission
         .map(NotBeside::Permission)
         .or_else(|| contribution().map(NotBeside::Contribution))
@@ -638,6 +677,8 @@ enum FocusShape {
     Panel,
     /// One line a day along the top.
     Strip,
+    /// A panel whose lines open the mod's own page inside it (API 1.20, `mods::focus::Panel::opens_here`).
+    Page,
 }
 
 #[derive(Deserialize)]
@@ -1518,8 +1559,8 @@ fn permission_fault(tier: Tier, asked: &BTreeSet<&str>, contributions: &[&str]) 
     }
     let (about, beside) = ABOUT_PEOPLE
         .iter()
-        .filter(|(about, _)| asked.contains(about))
-        .find_map(|(about, _)| {
+        .filter(|(about, ..)| asked.contains(about))
+        .find_map(|(about, ..)| {
             not_beside_people(about, asked.iter().copied(), contributions.iter().copied())
                 .map(|beside| (about, beside))
         })?;
@@ -3439,7 +3480,7 @@ pub(crate) mod tests {
 
     /// The shared table (`tests/mod-permission-rules.json`, also read by `scripts/pack-mod.test.mjs` and
     /// `scripts/check-mods.test.mjs`): who may ask for first party's permissions, and what may stand
-    /// beside `people.places`, `people.relations` and `health.read`. The verifiers can't drift apart without one of the three failing.
+    /// beside `people.places`, `people.relations`, `health.read` and `people.pick`. The verifiers can't drift apart without one of the three failing.
     #[test]
     fn first_party_permissions_follow_the_shared_table() {
         let table: Value =
@@ -3458,6 +3499,11 @@ pub(crate) mod tests {
             BESIDE_PEOPLE_RELATIONS
         );
         assert_eq!(list(&table["besideHealthRead"]), BESIDE_HEALTH_READ);
+        assert_eq!(list(&table["besidePeoplePick"]), BESIDE_PEOPLE_PICK);
+        assert_eq!(
+            list(&table["contributionsBesidePeoplePick"]),
+            CONTRIBUTIONS_BESIDE_PEOPLE_PICK
+        );
         assert_eq!(
             list(&table["contributionsBesidePeople"]),
             CONTRIBUTIONS_BESIDE_PEOPLE
@@ -3526,7 +3572,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `people.places`, `people.relations`, then `health.read`, beside every other permission PM has, one at a time: the
+    /// `people.places`, `people.relations`, `health.read`, then `people.pick`, beside every other permission PM has, one at a time: the
     /// few that may stay, and a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
     /// (`parse_manifest` turns an unknown id away before it): what may stand there is a list, so a
     /// permission added later is shut out until someone adds it on purpose.
@@ -3536,7 +3582,12 @@ pub(crate) mod tests {
             serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
-        for (about, few) in [(PEOPLE_PLACES, 4), (PEOPLE_RELATIONS, 2), (HEALTH_READ, 2)] {
+        for (about, few) in [
+            (PEOPLE_PLACES, 4),
+            (PEOPLE_RELATIONS, 2),
+            (HEALTH_READ, 2),
+            (PEOPLE_PICK, 5),
+        ] {
             let mut stay = Vec::new();
             for p in PERMISSIONS.iter().copied().filter(|p| *p != about) {
                 match ways_in("first", &[p, about], &[]).remove(0) {
@@ -3549,7 +3600,7 @@ pub(crate) mod tests {
                     }
                 }
             }
-            let (_, may) = ABOUT_PEOPLE.iter().find(|(p, _)| *p == about).unwrap();
+            let (_, may, _) = ABOUT_PEOPLE.iter().find(|(p, ..)| *p == about).unwrap();
             assert_eq!(
                 stay.iter().copied().collect::<BTreeSet<_>>(),
                 may.iter().copied().collect::<BTreeSet<_>>()
@@ -3570,7 +3621,7 @@ pub(crate) mod tests {
     /// yet. Each has its name in [`Contributions::names`], which is what makes the next one compile only
     /// once it has one too.
     #[test]
-    fn people_stand_beside_a_tab_and_help_and_no_other_contribution() {
+    fn people_stand_beside_the_few_contributions_of_their_list_and_no_other() {
         let all = Contributions {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
@@ -3595,7 +3646,7 @@ pub(crate) mod tests {
             ]
         );
         assert!(Contributions::default().names().is_empty());
-        for (about, _) in ABOUT_PEOPLE {
+        for (about, _, few) in ABOUT_PEOPLE {
             let mut stay = Vec::new();
             for c in all.names() {
                 let asks = ["storage", "ui.tab", about];
@@ -3607,7 +3658,8 @@ pub(crate) mod tests {
                     }
                 }
             }
-            assert_eq!(stay, CONTRIBUTIONS_BESIDE_PEOPLE, "{about}");
+            let in_order = |names: &[&'static str]| names.iter().copied().collect::<BTreeSet<_>>();
+            assert_eq!(in_order(&stay), in_order(few), "{about}");
             let asked = BTreeSet::from([*about]);
             let fault = permission_fault(Tier::First, &asked, &["nav.tab", "nav.badge"]);
             assert!(fault.expect("refused").contains("nav.badge"));
