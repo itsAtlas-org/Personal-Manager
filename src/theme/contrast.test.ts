@@ -297,7 +297,7 @@ describe("words on a tint of their own colour clear 4.5:1", () => {
   const due = { text: "--st-due", surface: "--st-due" };
   const { text: share, surface, badge, fill, fillHover, fillText } = TONE_MIX;
   const cases = [
-    ...(["danger", "warning", "info"] as const).map((tone) => ({
+    ...(["warning", "info"] as const).map((tone) => ({
       name: `a ${tone} callout`,
       ...{ text: TONE_TEXT_TOKEN[tone], surface: TONE_TOKEN[tone], share, fill: surface },
     })),
@@ -313,6 +313,45 @@ describe("words on a tint of their own colour clear 4.5:1", () => {
       it(`${name}, ${mode}: in every System, accent, palette and Contrast`, () => {
         expect(worst(mode, recipe)).toBeGreaterThanOrEqual(4.5);
       });
+});
+
+// A real warning's box is the same red in every look (tokens.ts, ALERT). It is a ground of its own, so
+// what stands in it is measured on it: its words, and the page's own, a link and a danger button too.
+type Lab = Parameters<typeof lumOfLab>[0];
+
+describe("a warning's red box", () => {
+  for (const mode of MODES)
+    it(`${mode}: one red in every System, accent and palette, with readable words on it`, () => {
+      const seen = new Set<string>();
+      for (const system of SYSTEMS)
+        for (const colorblind of [false, true])
+          for (const contrast of CONTRASTS)
+            for (const [where, v] of everyGround(system, mode, colorblind, contrast)) {
+              seen.add([v["--alert"], v["--alert-edge"], v["--alert-ink"]].join(" "));
+              const box = labOf(v["--alert"]);
+              const on = (words: Lab, ground = lumOfLab(box)) =>
+                contrastRatio(lumOfLab(words), ground);
+              expect(on(labOf(v["--alert-ink"])), where).toBeGreaterThanOrEqual(7);
+              for (const role of ["ink", "ink2", "ink3", "accent-text", "st-due"] as const)
+                expect(on(labOf(v[`--${role}`])), `${where} ${role}`).toBeGreaterThanOrEqual(4.5);
+              const due = labOf(v["--st-due"]);
+              const ink = labOf(v["--ink"]);
+              const share = TONE_MIX.fillText / 100;
+              const label = due.map((x, i) => x * share + ink[i] * (1 - share)) as unknown as Lab;
+              const button = fillLum(due, TONE_MIX.fillHover / 100, box, false);
+              expect(on(label, button), `${where} button`).toBeGreaterThanOrEqual(4.5);
+            }
+      // Light or dark goes by the ground: Strip Bay's paper is pale in a dark look.
+      expect(seen.size).toBeLessThanOrEqual(2);
+      for (const box of seen) {
+        const [ground, edge] = box.split(" ").map((c) => oklabLCH(c));
+        for (const { C, H } of [ground, edge]) {
+          expect(C).toBeGreaterThan(0.04);
+          expect(H).toBeGreaterThan(15);
+          expect(H).toBeLessThan(35);
+        }
+      }
+    });
 });
 
 // The looks that fill an event with something of their own (styles/calendar.css): Strip Bay's pale

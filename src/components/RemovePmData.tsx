@@ -405,7 +405,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
   }, [stage, report, uninstallHint, actionRequired]);
 
   return (
-    <div className="mt-6 border-t border-border pt-4" data-help="settings-remove-data">
+    <div data-help="settings-remove-data">
       <div className="flex items-center gap-1">
         <h2 className="pm-h3 font-head text-base font-semibold text-st-due">
           {say("Remove PM data")}
@@ -575,18 +575,18 @@ export function RemovePmData({ biometricAvailable }: Props) {
           ))}
         </ul>
         {vaultForcedByKeychain && (
-          <p className="mt-3 text-xs text-st-due">
+          <Callout as="p" live={false} className="mt-3">
             {say(
               "Removing your saved keys removes the vault & database along with them — the database's only key is in the keychain, so it can't be kept.",
             )}
-          </p>
+          </Callout>
         )}
         {sel.vaultAndDb && (
-          <p className="mt-3 text-xs font-medium text-st-due">
+          <Callout as="p" live={false} className="mt-3">
             {say(
               "Your vault and database can't be recovered once removed. If you haven't already backed them up, do that first.",
             )}
-          </p>
+          </Callout>
         )}
         {(sel.vaultAndDb || sel.keychain) && (
           <p className="mt-3 text-xs text-ink4">

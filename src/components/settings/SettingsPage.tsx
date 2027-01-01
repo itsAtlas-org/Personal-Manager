@@ -85,7 +85,7 @@ export function SettingsPage({
         />
       );
     case "apps":
-      return features.apps ? <ConnectedApps /> : null;
+      return features.apps ? <ConnectedApps offered /> : null;
     case "data":
       return <DataSecuritySettings />;
     case "backup":

@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   appLockStatus,
   dataLocations,
@@ -23,10 +24,13 @@ import { say, sayWith } from "../../kit/lib/words";
  *  actions each persist/run immediately through their own IPC calls, so there's nothing to batch —
  *  errors surface inline here (the StorageSettings pattern), not in a shared footer. */
 export function DataSecuritySettings() {
-  const [appLock, setAppLockState] = useState<AppLockStatus | null>(null);
-  const [where, setWhere] = useState<DataLocations | null>(null);
+  const [appLock, setAppLockState] = useState<AppLockStatus | null>(useLastRead("app-lock", null));
+  useKeepRead("app-lock", appLock);
+  const [where, setWhere] = useState<DataLocations | null>(useLastRead("data-folder", null));
+  useKeepRead("data-folder", where);
   // Unknown until read (a locked vault can't say), and the switch waits for it.
-  const [wipe, setWipe] = useState<boolean | null>(null);
+  const [wipe, setWipe] = useState<boolean | null>(useLastRead("wipe", null));
+  useKeepRead("wipe", wipe);
   const [exportOpen, setExportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -204,7 +208,12 @@ export function DataSecuritySettings() {
             </p>
             <p>
               {say(
-                "With it off, deleted data can stay in the store until PM happens to reuse the space. PM also writes less to your disk: in a test on a 200 MB store, each tidy wrote about 150 MB.",
+                "With it off, deleted data can stay in the store until PM happens to reuse the space.",
+              )}
+            </p>
+            <p>
+              {say(
+                "It won’t wear out your SSD. It does write a bit more, but only once over what you delete, not in several passes. In a test on a 200 MB store a tidy wrote about 150 MB, so even one every hour, day and night, is under 4 GB a day. A common 1 TB SSD is made for about 600,000 GB.",
               )}
             </p>
           </SectionInfo>
@@ -231,7 +240,7 @@ export function DataSecuritySettings() {
 
       <ExportDataDialog open={exportOpen} onClose={() => setExportOpen(false)} />
 
-      <div id="sec-data-remove" data-settings-section>
+      <div id="sec-data-remove" data-settings-section className="mt-6 border-t border-border pt-4">
         <RemovePmData
           // Where only a try shows whether the system can ask (Linux), not before one has: a check that
           // can't run would keep the person from removing their data.

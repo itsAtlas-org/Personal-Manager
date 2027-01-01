@@ -166,7 +166,8 @@ release remain the open post-v1 work.
     `assistant/drafts.rs` (the changes a model wrote, made into drafts for `changes::propose`) and
     `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
     the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
-    reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
+    reply that is cut off or can't be read never replaces it. While it runs, every window is told how far it is
+    (`briefing://planning`, `Telling`). A model's words there are plain text, never
     Markdown.
     `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
     the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's
@@ -381,10 +382,11 @@ release remain the open post-v1 work.
     the ticked ones again and tells the one frame that asked. `bookings.pick` does the same for flights,
     trains and stays (`calendar_bookings.rs`, `PickBookingsWindow.tsx`, `api/booking_calls.rs`), and `documents.pick` for
     documents (`document_picks.rs`, `PickDocumentsWindow.tsx`, `api/document_calls.rs`), both for Travel.
-    `pictures.save` keeps a picture a mod drew where the person says, in the system's own window (`api/picture_calls.rs`).
+    `pictures.save` keeps a picture a mod drew where the person says, in the system's own window (`api/picture_calls.rs`),
+    and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save` and `voice.words` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save` and `voice.words` are
     first party's alone, and what may stand beside `people.places` and `people.relations` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
