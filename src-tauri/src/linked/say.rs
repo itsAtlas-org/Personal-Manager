@@ -28,6 +28,8 @@ pub(super) enum Say {
     Have(Have),
     Want(Want),
     Month(TheMonth),
+    /// The person ended the link on the speaker's device.
+    Bye,
     /// Something a newer device says. Nobody answers it.
     #[serde(other)]
     Unknown,

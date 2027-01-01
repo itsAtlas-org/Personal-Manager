@@ -150,6 +150,7 @@ export const MOD_EVENTS = [
   "documents.picked",
   "people.relationsChanged",
   "health.changed",
+  "storage.changed",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];

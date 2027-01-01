@@ -8,9 +8,15 @@
 //! puts what it says into this store, and [`talk`] is the conversation: who speaks when, and what is known to
 //! have arrived. None of them knows how the two are connected, so that all of it can be tried between two
 //! stores on one computer, with a connection that breaks off at any moment (`tests`).
+//!
+//! [`keep`] holds which devices are linked, and [`run`] the connections: the `pm-link` crate (`link/`) finds
+//! the other device and carries what is said.
 
 mod cards;
+pub(crate) mod differ;
 mod health;
+pub(crate) mod keep;
+pub(crate) mod run;
 mod say;
 mod store;
 mod take;
@@ -20,5 +26,26 @@ mod tell;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use take::Changed;
-pub(crate) use talk::Talk;
+use take::Changed;
+pub(crate) use talk::TAKES_HEALTH;
+
+/// Say what a message from another device changed, as if it had been done here. Never while holding the DB
+/// guard.
+fn announce(app: &tauri::AppHandle, changed: Changed) {
+    use crate::mods::api::events;
+    if changed.tasks {
+        crate::tasks::announce_changed(app);
+    }
+    if changed.projects {
+        crate::event_projects::announce_changed(app);
+    }
+    for change in changed.names {
+        events::announce_project_change(app, change);
+    }
+    if changed.board {
+        events::app_storage_changed(app, crate::marks::BOARD.0);
+    }
+    if changed.health {
+        crate::health::reading::announce(app);
+    }
+}

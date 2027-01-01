@@ -125,9 +125,13 @@ impl Talk {
         Ok((talk, bytes(&hello)?))
     }
 
-    /// The other device's store, once it has said so.
-    pub fn with(&self) -> Option<&str> {
-        self.other.as_ref().map(|o| o.device.as_str())
+    /// The last word, when the person ends the link on this device.
+    pub fn goodbye() -> Vec<u8> {
+        bytes(&Say::Bye).unwrap_or_default()
+    }
+
+    pub fn is_goodbye(message: &[u8]) -> bool {
+        matches!(serde_json::from_slice(message), Ok(Say::Bye))
     }
 
     /// Whether everything that was sent is known to have arrived.
@@ -136,7 +140,14 @@ impl Talk {
     }
 
     /// Take a message in, and say what goes back. What it changes is in the store before the answer is out.
-    pub fn hear(&mut self, conn: &Connection, message: &[u8]) -> Result<Heard> {
+    /// `names` is called when a project's name or its aliases changed, with all of it in place, before it is
+    /// for good.
+    pub fn hear(
+        &mut self,
+        conn: &Connection,
+        message: &[u8],
+        names: &mut dyn FnMut(&Connection) -> Result<()>,
+    ) -> Result<Heard> {
         let say: Say = serde_json::from_slice(message)
             .map_err(|_| Error::Other("the other device said something unreadable".into()))?;
         let mut heard = Heard::default();
@@ -171,10 +182,13 @@ impl Talk {
             Say::Month(month) => {
                 heard.changed.health = self.takes_health(&tx)? && health::take(&tx, month, now())?;
             }
-            Say::Unknown => {}
+            Say::Bye | Say::Unknown => {}
         }
         for answer in &answers {
             heard.answers.push(bytes(answer)?);
+        }
+        if heard.changed.projects {
+            names(&tx)?;
         }
         tx.commit()?;
         Ok(heard)

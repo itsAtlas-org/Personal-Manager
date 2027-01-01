@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use super::talk::Talk;
 use super::*;
 use crate::marks::KINDS;
 use crate::tasks::{self, TaskFields};
@@ -80,14 +81,6 @@ impl Side {
         let entity = crate::entities::resolve_project(&self.conn, old, false).unwrap();
         crate::entities::rename_entity(&self.conn, entity.unwrap(), new).unwrap();
         crate::projects::rename_project_satellites(&self.conn, old, new).unwrap();
-    }
-
-    fn id(&self, title: &str) -> i64 {
-        self.conn
-            .query_row("SELECT id FROM tasks WHERE title = ?1", [title], |r| {
-                r.get(0)
-            })
-            .unwrap()
     }
 
     fn titles(&self) -> Vec<String> {
@@ -167,6 +160,11 @@ fn note(id: &str, text: &str) -> Value {
     json!({ "id": id, "kind": "note", "rect": { "x": 0, "y": 0, "w": 8, "h": 5 }, "text": text })
 }
 
+/// These stores have no file beside them.
+fn no_names(_: &Connection) -> crate::error::Result<()> {
+    Ok(())
+}
+
 /// Connect the two and let them talk, until nobody has anything to say or `cut` messages have arrived.
 /// Returns how many did.
 fn meet(a: &mut Side, b: &mut Side, cut: usize) -> usize {
@@ -193,7 +191,12 @@ fn meet(a: &mut Side, b: &mut Side, cut: usize) -> usize {
                 0 => &mut *b,
                 _ => &mut *a,
             };
-            let heard = to.talk.as_mut().unwrap().hear(&to.conn, &message).unwrap();
+            let heard = to
+                .talk
+                .as_mut()
+                .unwrap()
+                .hear(&to.conn, &message, &mut no_names)
+                .unwrap();
             ways[1 - from].extend(heard.answers);
         }
         if quiet {
@@ -742,21 +745,27 @@ fn an_older_device_gets_the_rest_once_it_is_newer() {
     let (mut a_talk, _) = Talk::start(&a.conn, &a.link(), "Laptop").unwrap();
     let (mut b_talk, hello) = Talk::start(&b.conn, &b.link(), "Phone").unwrap();
     let (_, a_hello) = Talk::start(&a.conn, &a.link(), "Laptop").unwrap();
-    b_talk.hear(&b.conn, &a_hello).unwrap();
+    b_talk.hear(&b.conn, &a_hello, &mut no_names).unwrap();
     let part = a_talk
-        .hear(&a.conn, &older(serde_json::from_slice(&hello).unwrap()))
+        .hear(
+            &a.conn,
+            &older(serde_json::from_slice(&hello).unwrap()),
+            &mut no_names,
+        )
         .unwrap();
     assert!(!String::from_utf8_lossy(&part.answers[0]).contains("because"));
     for answer in &part.answers {
-        for took in b_talk.hear(&b.conn, answer).unwrap().answers {
-            a_talk.hear(&a.conn, &took).unwrap();
+        for took in b_talk.hear(&b.conn, answer, &mut no_names).unwrap().answers {
+            a_talk.hear(&a.conn, &took, &mut no_names).unwrap();
         }
     }
     assert_eq!(b.titles(), ["Dig"]);
     sync(&mut a, &mut b);
     assert_eq!(b.text("SELECT why FROM tasks"), "because");
     assert!(
-        b_talk.hear(&b.conn, br#"{"say":"something_new"}"#).is_ok(),
+        b_talk
+            .hear(&b.conn, br#"{"say":"something_new"}"#, &mut no_names)
+            .is_ok(),
         "what a newer one says is passed over"
     );
 }
@@ -860,7 +869,7 @@ fn what_makes_no_sense_changes_nothing_and_the_rest_arrives() {
     let (mut a, mut b) = two();
     sync(&mut a, &mut b);
     let (mut talk, _) = Talk::start(&b.conn, &b.link(), "Phone").unwrap();
-    assert!(talk.hear(&b.conn, b"{").is_err());
+    assert!(talk.hear(&b.conn, b"{", &mut no_names).is_err());
     let (_, hello) = Talk::start(&a.conn, &a.link(), "Laptop").unwrap();
     let thing = |uid: &str, title: Value, status: &str, at: &str| {
         json!({ "kind": "task", "uid": uid, "at": at, "whole": true, "fields": {
@@ -876,9 +885,18 @@ fn what_makes_no_sense_changes_nothing_and_the_rest_arrives() {
         thing("5", json!("good"), "todo", now),
     ]});
     let part = serde_json::to_vec(&part).unwrap();
-    assert!(talk.hear(&b.conn, &part).is_err(), "before a hello");
-    talk.hear(&b.conn, &hello).unwrap();
-    assert_eq!(talk.hear(&b.conn, &part).unwrap().answers.len(), 1);
+    assert!(
+        talk.hear(&b.conn, &part, &mut no_names).is_err(),
+        "before a hello"
+    );
+    talk.hear(&b.conn, &hello, &mut no_names).unwrap();
+    assert_eq!(
+        talk.hear(&b.conn, &part, &mut no_names)
+            .unwrap()
+            .answers
+            .len(),
+        1
+    );
     assert_eq!(b.titles(), ["good"]);
 }
 

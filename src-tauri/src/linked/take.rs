@@ -22,6 +22,7 @@ use super::say::{is_time, named, names, Again, Thing};
 use super::store::{self, Fields, Known, Mark};
 use crate::error::{Error, Result};
 use crate::marks::{self, Kind, CARD, CLASH, HELD_BY, HOLDS, MILESTONE, PROJECT, TASK};
+use crate::mods::api::events::ProjectChange;
 use crate::{entities, milestones, projects, tasks};
 
 /// How long what lost is kept.
@@ -48,18 +49,10 @@ pub(crate) struct Changed {
     pub projects: bool,
     pub board: bool,
     pub health: bool,
+    /// What the mods are told of it.
+    pub names: Vec<ProjectChange>,
     /// What both had changed.
     pub clashes: usize,
-}
-
-impl Changed {
-    pub fn and(&mut self, other: &Changed) {
-        self.tasks |= other.tasks;
-        self.projects |= other.projects;
-        self.board |= other.board;
-        self.health |= other.health;
-        self.clashes += other.clashes;
-    }
 }
 
 struct Clash {
@@ -267,6 +260,10 @@ impl Taking<'_> {
         }
         store::forget(self.conn, kind, goes)?;
         store::same_thing(self.conn, kind, stays, goes)?;
+        self.changed.names.push(ProjectChange::Merged {
+            from: old,
+            into: new,
+        });
         self.changed.projects = true;
         self.changed.tasks = true;
         Ok(())
@@ -510,6 +507,10 @@ impl Taking<'_> {
             entities::rename_entity(self.conn, entity, new)?;
         }
         self.board_changes(|conn| projects::rename_project_satellites(conn, old, new))?;
+        self.changed.names.push(ProjectChange::Renamed {
+            from: old.to_owned(),
+            to: new.to_owned(),
+        });
         self.changed.projects = true;
         self.changed.tasks = true;
         Ok(())
@@ -732,6 +733,9 @@ impl Taking<'_> {
                 if let Some(entity) = entity {
                     self.forget_entity(entity, &known.key)?;
                 }
+                self.changed.names.push(ProjectChange::Deleted {
+                    name: known.key.clone(),
+                });
                 self.changed.projects = true;
                 self.changed.tasks = true;
             }

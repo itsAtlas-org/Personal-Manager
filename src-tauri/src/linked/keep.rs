@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The devices this one is linked with. What finds the other device again is in the store; what proves to it
+//! that this is the one it knows is a key of this link's own in the keychain of this computer. So a store that is
+//! opened on another computer has the row and not the key, and nobody there speaks as this one.
+
+use pm_link::{DeviceKey, Peer};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::secrets;
+
+/// What this device calls itself. A row of `settings`.
+pub(crate) const NAME: &str = "link_name";
+/// Whether what is sent may pass a relay where there is no direct way.
+pub(crate) const RELAY: &str = "link_relay";
+/// What a device was called that ended the link itself, until the person has read that.
+pub(crate) const ENDED: &str = "link_ended_there";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Kept {
+    pub peer: Peer,
+    /// The person saw the same six digits on both. Nothing is told before that.
+    pub agreed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Row {
+    /// The link's id, as hex.
+    pub link: String,
+    pub kept: Kept,
+    pub name: String,
+    pub paired_at: String,
+    pub met_at: Option<String>,
+}
+
+pub(crate) fn id_of(link: pm_link::LinkId) -> String {
+    hex::encode(link.0)
+}
+
+pub(crate) fn rows(conn: &Connection) -> Result<Vec<Row>> {
+    let rows: Vec<(String, String, String, String, Option<String>)> = conn
+        .prepare("SELECT link, peer, name, paired_at, met_at FROM link_peers ORDER BY paired_at")?
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(link, peer, name, paired_at, met_at)| {
+            Some(Row {
+                link,
+                kept: serde_json::from_str(&peer).ok()?,
+                name,
+                paired_at,
+                met_at,
+            })
+        })
+        .collect())
+}
+
+pub(crate) fn save(conn: &Connection, link: &str, kept: &Kept) -> Result<()> {
+    let peer = serde_json::to_string(kept).map_err(|e| Error::Other(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO link_peers(link, peer, name, paired_at) \
+         VALUES (?1, ?2, '', strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+         ON CONFLICT(link) DO UPDATE SET peer = excluded.peer",
+        params![link, peer],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn met(conn: &Connection, link: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE link_peers SET met_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE link = ?1",
+        [link],
+    )?;
+    Ok(())
+}
+
+/// Know nothing of this link any more. What came over it stays.
+pub(crate) fn forget(conn: &Connection, link: &str) -> Result<()> {
+    let device: Option<String> = conn
+        .query_row(
+            "SELECT device FROM link_peers WHERE link = ?1",
+            [link],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    conn.execute("DELETE FROM link_peers WHERE link = ?1", [link])?;
+    if let Some(device) = device {
+        // Linked twice, it is still one device.
+        conn.execute(
+            "DELETE FROM link_asks WHERE device = ?1 \
+                AND NOT EXISTS (SELECT 1 FROM link_peers WHERE device = ?1)",
+            [&device],
+        )?;
+        conn.execute(
+            "DELETE FROM link_kinds WHERE device = ?1 \
+                AND NOT EXISTS (SELECT 1 FROM link_peers WHERE device = ?1)",
+            [&device],
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn save_key(link: &str, key: &DeviceKey) -> Result<()> {
+    secrets::set_link_key(link, &hex::encode(key.to_bytes().as_slice()))
+}
+
+/// The key of a link, or none where the store came to another computer.
+pub(crate) fn key(link: &str) -> Result<Option<DeviceKey>> {
+    let Some(text) = secrets::get_link_key(link)? else {
+        return Ok(None);
+    };
+    let bytes = hex::decode(text.expose())
+        .ok()
+        .and_then(|b| <[u8; 32]>::try_from(b).ok())
+        .ok_or_else(|| Error::Other("the link's key can't be read".into()))?;
+    Ok(Some(DeviceKey::from_bytes(bytes)))
+}
+
+/// The names of the keys of all links, for [`crate::wipe`].
+pub(crate) fn key_names(conn: &Connection) -> Result<Vec<String>> {
+    Ok(conn
+        .prepare("SELECT link FROM link_peers")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|link| Ok(format!("{}{}", secrets::LINK_KEY_PREFIX, link?)))
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// What this device calls itself where the other one shows it.
+pub(crate) fn my_name(conn: &Connection) -> Result<String> {
+    let given = crate::db::get_setting(conn, NAME)?.filter(|n| !n.trim().is_empty());
+    Ok(given.unwrap_or_else(|| {
+        // "bobbys-macbook.local" is the network's word for it.
+        let host = sysinfo::System::host_name().unwrap_or_default();
+        let host = host
+            .strip_suffix(".local")
+            .unwrap_or(&host)
+            .trim()
+            .to_owned();
+        match host.is_empty() || host == "localhost" {
+            true => "PM".into(),
+            false => host,
+        }
+    }))
+}

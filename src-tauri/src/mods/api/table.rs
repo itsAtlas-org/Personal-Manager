@@ -24,7 +24,7 @@
 //! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`),
 //! and API 1.14 who is related to whom in the address book (`people.relations`, `ui.openContact`, and the event
 //! `people.relationsChanged`). API 1.18 adds how the person walked, slept and trained (`health.read` and the event
-//! `health.changed`).
+//! `health.changed`). API 1.21 adds that what a mod keeps was changed from another device (`storage.changed`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -518,6 +518,11 @@ pub const ROWS: &[Row] = &[
         (1, 18),
         experimental_event("health.changed", Some("health.read"), Class::Read),
     ),
+    // What the mod keeps was changed from another device of the person's: it reads it again.
+    since(
+        (1, 21),
+        experimental_event("storage.changed", Some("storage"), Class::Local),
+    ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
 ];
@@ -870,13 +875,15 @@ mod tests {
                     "bookings.picked"
                     | "documents.picked"
                     | "people.relationsChanged"
-                    | "health.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the forty-five"),
+                    | "health.changed"
+                    | "storage.changed" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the forty-six"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
-                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17 and health with 1.18; the
+                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18 and
+                // `storage.changed` with 1.21; the
                 // others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
@@ -954,7 +961,8 @@ mod tests {
                 "bookings.picked",
                 "documents.picked",
                 "people.relationsChanged",
-                "health.changed"
+                "health.changed",
+                "storage.changed"
             ]
         );
     }

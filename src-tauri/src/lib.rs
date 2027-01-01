@@ -845,6 +845,8 @@ pub struct AppState {
     pub web_unanswered: websearch::Unanswered,
     /// The web pages under answers given since PM opened (`websearch::Links`).
     pub web_links: websearch::Links,
+    /// The person's other devices, and a code that waits for one (`linked::run`).
+    pub links: linked::run::Links,
     /// The PDF the document reader has open, whose pages are drawn as they are reached. In memory only,
     /// bound to the store epoch, let go of when the reader closes.
     pub shown_pdf: commands::ShownPdf,
@@ -1258,6 +1260,7 @@ impl AppState {
             snapchat: Mutex::new(snapchat::Held::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
+            links: linked::run::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
             edits_at_hand: commands::EditsAtHand::default(),
             copies_wanted: tokio::sync::Notify::new(),
@@ -1583,6 +1586,7 @@ impl AppState {
         self.set_vault_fault(None);
         // The guards are dropped above: every step re-locks what it needs.
         self.after_store_open();
+        self.links.look();
         Ok(())
     }
 
@@ -1756,6 +1760,7 @@ impl AppState {
         // Nothing more can be kept in it, so a speed measurement gives the model back now.
         self.local_ai
             .stop_measure(local_slot::StopReason::VaultClosed);
+        self.links.look();
         Ok(guard.take())
     }
 
@@ -2706,6 +2711,9 @@ pub fn run() {
             // store guard while a server answers, and does nothing while no mail account is linked.
             mail::spawn_scheduler(handle.clone());
 
+            // Keep up the connections to the person's other devices. Does nothing until one is linked.
+            linked::run::spawn(handle.clone());
+
             // Give each conversation a real 5-7 word title (board card 7E) once it has a few turns: a launch
             // pass titles any session that crossed the threshold while the app was closed (the eager
             // per-conversation nudge fires from `send_message`). Background, best-effort, single model call.
@@ -3173,6 +3181,15 @@ pub fn run() {
             commands::unlink_google_health,
             commands::google_health_accounts,
             commands::sync_google_health,
+            commands::linked_devices,
+            commands::linked_invite,
+            commands::linked_join,
+            commands::linked_cancel,
+            commands::linked_agree,
+            commands::linked_remove,
+            commands::linked_settings,
+            commands::linked_ended_read,
+            commands::linked_differences,
             commands::preview_health_files,
             commands::import_health_files,
             commands::health_files,
