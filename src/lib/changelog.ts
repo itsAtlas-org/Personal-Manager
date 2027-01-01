@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.479.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Focus shows how much mail is new or waits, and who has waited longest for you, under today's plan.",
+    ],
+  },
+  {
     version: "3.478.0-alpha",
     date: "2027-01-01",
     highlights: [

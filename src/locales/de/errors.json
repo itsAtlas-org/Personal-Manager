@@ -1568,6 +1568,7 @@
   "Tick what PM may search first.": "Hak zuerst an, was PM durchsuchen darf.",
   "Timed out waiting for {provider} sign-in. Please try again.": "Die Anmeldung bei {provider} hat zu lange gedauert. Versuche es noch einmal.",
   "To install an unsigned mod, type its id exactly as shown.": "Um einen unsignierten Mod zu installieren, gib seine ID genau so ein, wie sie da steht.",
+  "Today's mail can't be read from this window.": "Die E-Mails von heute lassen sich in diesem Fenster nicht lesen.",
   "Together they'd carry more than {LABELS_PER_PERSON_MAX} labels.": "Zusammen hätten sie mehr als {LABELS_PER_PERSON_MAX} Labels.",
   "Together they'd have more than {DETAILS_MAX} details.": "Zusammen hätten sie mehr als {DETAILS_MAX} Angaben.",
   "Too large for this machine's memory — better run in the cloud.": "Zu groß für den Speicher dieses Computers. Läuft besser in der Cloud.",

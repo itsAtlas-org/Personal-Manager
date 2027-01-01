@@ -3254,6 +3254,8 @@ pub fn run() {
             commands::mark_mail_opened,
             commands::mail_lists,
             commands::put_mail_waiting,
+            commands::mail_today,
+            commands::settle_mail_today,
             commands::make_mail_tag,
             commands::put_mail_tag,
             commands::rename_mail_tag,

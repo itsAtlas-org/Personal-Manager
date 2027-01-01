@@ -559,11 +559,16 @@ there.
 ### What the assistant and chats read of your mail
 
 The assistant reads the mail of an account only after you allowed it
-for that account, and only when you ask for something. An account you keep from it is kept from chats too, and a chat
+for that account, and only when you ask for something, but for the daily plan (below). An account you keep from it is kept from chats too, and a chat
 needs a yes of its own besides ("Let this chat see your mail?"). PM works out on your computer which mails fit the
 question, and those go to the model that answers: who wrote, when, the subject and the start of the text. The answer
 names each with a link. No words of a mail go into a web search. What a chat answers is kept in that chat, as
 everything it says is; another chat finds it only if that one may see your mail as well. A project's own chat gets no mail.
+
+Under the assistant's daily plan PM shows how many conversations are new and how many wait, and up to three that have
+waited longest for you, from the accounts you allowed. Your computer works that out. The model that writes the plan is told of
+those three who wrote, since when and the subject, and no word of the mail. To leave mail out of both, switch off "Show mail
+with it" in Settings → Assistant.
 
 ### Help with writing a mail
 

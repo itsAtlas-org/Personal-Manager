@@ -1568,6 +1568,7 @@
   "Tick what PM may search first.": "请先勾选 PM 可以搜索的内容。",
   "Timed out waiting for {provider} sign-in. Please try again.": "等待 {provider} 登录超时。请重试。",
   "To install an unsigned mod, type its id exactly as shown.": "如需安装未签名的模组，请完全按显示输入其 ID。",
+  "Today's mail can't be read from this window.": "无法从此窗口读取今天的邮件。",
   "Together they'd carry more than {LABELS_PER_PERSON_MAX} labels.": "合并后的标签将超过 {LABELS_PER_PERSON_MAX} 个。",
   "Together they'd have more than {DETAILS_MAX} details.": "合并后的详细信息将超过 {DETAILS_MAX} 条。",
   "Too large for this machine's memory — better run in the cloud.": "超出此电脑的内存，更适合在云端运行。",

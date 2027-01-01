@@ -80,7 +80,7 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-plan": {
     title: say("Daily plan"),
     body: say(
-      "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. The amount is the most the plans may cost in a month.",
+      "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. With Show mail with it on, the plan is also told who has waited longest for an answer from you, with the subject and the day, and no word of the mail. The amount is the most the plans may cost in a month.",
     ),
   },
   "chats-may-see": {
@@ -242,7 +242,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-assistant": {
     title: say("The assistant and your mail"),
     body: say(
-      "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. Nothing is read by itself. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
+      "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. By itself it only tells the daily plan who has waited longest for your answer, with the subject; switch that off in Settings, Assistant, under Daily plan. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
     ),
   },
   "mail-attach": {
@@ -2164,6 +2164,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Today's briefing"),
     body: say(
       "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. Click a line to open what it is about; an event is shown in Upcoming, if it is there. Tick a task where it stands. With the assistant on, its plan for the day shows here instead, and ✕ beside a point under Worth knowing dismisses it for a month. Show more stays as you left it.",
+    ),
+  },
+  "mail-today": {
+    title: say("Mail with today's plan"),
+    body: say(
+      "How many conversations have new mail since yesterday, how many wait on you and on others, and up to three that have waited longest for you. A number opens that list in Mail, a line opens the mail. ✕ takes one off until a newer mail comes in it. PM works this out on this computer, with no AI, and only for accounts you let the assistant read. Switch it off in Settings, Assistant, under Daily plan.",
     ),
   },
   "focus-today": {

@@ -74,7 +74,7 @@ import { WhatsNew } from "./components/WhatsNew";
 import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
-import type { Target } from "./lib/targets";
+import type { MailListName, Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
 import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
@@ -1076,11 +1076,11 @@ export default function App() {
 
   /** The mail a line in the Focus box asks for, until the Mail tab has it. */
   const [mailAsk, setMailAsk] = useState<string | null>(null);
-  /** The mail a link leads to, until the Mail tab has opened it. */
-  const [mailShown, setMailShown] = useState<number | null>(null);
-  /** Open a mail in the Mail tab. */
-  const openMailIn = (id: number) => {
-    setMailShown(id);
+  /** The mail or the list a link leads to, until the Mail tab has opened it. */
+  const [mailShown, setMailShown] = useState<number | MailListName | null>(null);
+  /** Open a mail, or a list of it, in the Mail tab. */
+  const openMailIn = (what: number | MailListName) => {
+    setMailShown(what);
     setView("mail");
   };
 

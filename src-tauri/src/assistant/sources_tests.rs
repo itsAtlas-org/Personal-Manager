@@ -59,7 +59,16 @@ fn each_place_reads_what_it_did() {
             [
                 &work[..],
                 &files,
-                &[People, Pinboard, Mods, Preferences, Work, Notes, PutAway],
+                &[
+                    People,
+                    Pinboard,
+                    Mods,
+                    Preferences,
+                    Mail,
+                    Work,
+                    Notes,
+                    PutAway,
+                ],
             ]
             .concat(),
         ),

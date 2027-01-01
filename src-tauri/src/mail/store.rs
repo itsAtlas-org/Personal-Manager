@@ -21,6 +21,7 @@ mod stacks;
 mod tags;
 mod threads;
 mod tidy;
+mod today;
 mod waiting;
 mod with;
 
@@ -46,6 +47,7 @@ pub use stacks::talk;
 pub use tags::*;
 pub use threads::*;
 pub use tidy::*;
+pub use today::*;
 pub use waiting::*;
 pub use with::*;
 
