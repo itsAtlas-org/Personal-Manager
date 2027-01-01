@@ -41,7 +41,7 @@ export function Workouts({ look, title = say("Workouts") }: { look: Looked; titl
   if (all.length === 0) return null;
   const shown = whole === look.of.from ? all : all.slice(0, AT_FIRST);
   return (
-    <Card title={title} help="health-workouts">
+    <Card title={title} help="health-workouts" icon="weights" area="movement">
       <ul className="divide-y divide-rule">
         {shown.map((w) => {
           const name = activityName(w);

@@ -7,8 +7,9 @@
 
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkoutSession } from "../../../../src/kit/healthData";
 import { HostError } from "../../../../src/kit/host";
-import { ANSWER, MONTHS } from "../health/testing";
+import { ANSWER, MONTHS, TODAY } from "../health/testing";
 import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, type Answers, type MemoryPm } from "../testing";
 import { boot, NO_ANSWER, NOT_FRAMED } from "./boot";
@@ -52,6 +53,13 @@ const bars = (name: string) =>
   Array.from(screen.getByRole("region", { name }).querySelectorAll("[data-bar]")).map((b) =>
     b.getAttribute("data-bar"),
   );
+
+/** What a body figure's tile says: its name, its value, and how that lies. */
+const row = (key: string) =>
+  Array.from(document.querySelectorAll(`[data-row="${key}"] span`))
+    .filter((s) => s.children.length === 0 || s.querySelector(":scope > span > svg"))
+    .map((s) => s.textContent)
+    .filter(Boolean);
 
 describe("the page", () => {
   it("says the week in numbers, each beside the week before", async () => {
@@ -107,13 +115,25 @@ describe("the page", () => {
   it("another figure is a choice, and is kept", async () => {
     const pm = await open();
     await act(async () => {
-      fireEvent.change(card("Body").getByRole("combobox"), { target: { value: "weight" } });
+      fireEvent.click(card("Body").getByRole("button", { name: /^Weight/ }));
       await pm.quiet();
     });
     expect(
       Array.from(document.querySelectorAll("[data-dot]")).map((d) => d.getAttribute("data-dot")),
     ).toEqual(["2026-03-02"]);
     expect(pm.storage.get("settings")?.value).toMatchObject({ body: "weight" });
+    await act(async () => {
+      fireEvent.click(card("Movement").getByRole("button", { name: "Distance" }));
+      await pm.quiet();
+    });
+    expect(card("Movement").getByRole("group", { name: /^Distance, a chart/ })).toBeTruthy();
+    expect(pm.storage.get("settings")?.value).toMatchObject({ movement: "distance" });
+    expect(row("weight")).toEqual(["Weight", "70.4 kg", "Average of these days"]);
+    expect(row("resting_heart_rate")).toEqual([
+      "Resting heart rate",
+      "57 bpm",
+      "60 bpm the week before",
+    ]);
   });
 
   it("says all of it as tables", async () => {
@@ -158,31 +178,50 @@ describe("the page", () => {
 
 describe("one day", () => {
   const months = { "health.read": MONTHS };
-  const tiles = () =>
-    Array.from(document.querySelectorAll('[data-help="health-day"] > div')).map((d) =>
-      Array.from(d.children).map((c) => c.textContent),
+  /** What the day's line at the top names. */
+  const outside = () =>
+    Array.from(document.querySelectorAll("[data-out]")).map((o) =>
+      Array.from(o.children)
+        .map((c) => c.textContent)
+        .filter(Boolean),
     );
-  const row = (key: string) =>
-    Array.from(document.querySelectorAll(`[data-row="${key}"] p`)).map((p) => p.textContent);
+  const ring = () => document.querySelector("[data-ring]")?.getAttribute("data-ring");
 
   it("is what the page opens with: the night, and what is done so far", async () => {
     await open(null, months);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Thursday, 5 March 2026");
-    expect(tiles()).toEqual([
-      ["Asleep", "5 h 40 min", "Below your usual range"],
-      // A day that goes on isn't compared: how much a whole one has is said instead.
-      ["Steps", "900so far", "usually 7,867 in a whole day"],
-      ["Active time", "Nothing known"],
-      ["Workouts", "Nothing known"],
-    ]);
+    // A day that goes on isn't compared: how much a whole one has is said instead, and the ring is a part of it.
+    const day = card("The day so far");
+    expect(day.getByText("900")).toBeTruthy();
+    expect(day.getByText("usually 7,867 in a whole day")).toBeTruthy();
+    expect(ring()).toBe("11");
     const night = card("The night");
+    expect(night.getByText("5 h 40 min")).toBeTruthy();
+    expect(night.getByText("Below your usual range")).toBeTruthy();
+    expect(night.getByText("Usually 6 h 25 min to 6 h 55 min")).toBeTruthy();
     expect(night.getByText("01:00 to 07:00")).toBeTruthy();
-    expect(night.getByText("Asleep 5 h 40 min, awake 20 min")).toBeTruthy();
+    expect(night.getByText("usually 00:00 to 07:00")).toBeTruthy();
     expect(
       Array.from(document.querySelectorAll("[data-stage]")).map((s) =>
-        s.getAttribute("data-stage"),
+        Array.from(s.children)
+          .map((c) => c.textContent)
+          .filter(Boolean),
       ),
-    ).toEqual(["deep", "light", "rem"]);
+    ).toEqual([
+      ["Deep", "1 h 20 min", "usually 1 h 20 min"],
+      ["Light", "2 h 40 min", "usually 3 h 40 min"],
+      ["REM", "1 h 40 min", "usually 1 h 40 min"],
+      ["Awake", "20 min"],
+    ]);
+  });
+
+  it("names at the top what lies outside the person's usual, and nothing that is still counted", async () => {
+    await open(null, months);
+    expect(outside()).toEqual([
+      ["Time asleep", "5 h 40 min", "Below your usual range"],
+      ["Resting heart rate", "66 bpm", "Above your usual range"],
+    ]);
+    expect(screen.getByText("In your usual range: 1 of 3")).toBeTruthy();
   });
 
   it("puts each figure beside the person's own usual, and one without a usual alone", async () => {
@@ -191,15 +230,16 @@ describe("one day", () => {
       "Resting heart rate",
       "66 bpm",
       "Above your usual range",
-      "Usually 56 bpm to 60 bpm",
     ]);
-    expect(row("breathing_rate")).toEqual([
-      "Breathing rate",
-      "14 a minute",
-      "In your usual range",
-      "Usually 13.5 a minute to 14.5 a minute",
-    ]);
-    expect(row("weight").filter(Boolean)).toEqual(["Weight", "70 kg"]);
+    expect(row("breathing_rate")).toEqual(["Breathing rate", "14 a minute", "In your usual range"]);
+    expect(row("weight")).toEqual(["Weight", "70 kg", "No usual range yet"]);
+    // The chosen one's range stands over its chart, which has it as a band.
+    expect(card("Body").getByText("56 bpm to 60 bpm")).toBeTruthy();
+    await act(
+      async () =>
+        void fireEvent.click(document.querySelector('[data-row="breathing_rate"]') as Element),
+    );
+    expect(card("Body").getByText("13.5 a minute to 14.5 a minute")).toBeTruthy();
     // What is still being counted has no place among them.
     expect(row("steps")).toEqual([]);
     expect(screen.queryByText(/once it knows 7 days/)).toBeNull();
@@ -228,8 +268,13 @@ describe("one day", () => {
     await press("Earlier");
     await act(() => pm.quiet());
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Wednesday, 4 March 2026");
-    expect(tiles()[1]).toEqual(["Steps", "7,500", "In your usual range"]);
-    expect(row("steps")[1]).toBe("7,500");
+    const day = card("The day");
+    expect(day.getByText("7,500")).toBeTruthy();
+    expect(day.getByText("In your usual range")).toBeTruthy();
+    expect(outside()).toEqual([]);
+    expect(
+      screen.getByText("Everything PM knows of this day is in your usual range."),
+    ).toBeTruthy();
   });
 
   it("says all of it as tables too", async () => {
@@ -244,7 +289,7 @@ describe("one day", () => {
       ["Resting heart rate", "66 bpm", "56 bpm to 60 bpm"],
     ]);
     expect(cells("When you slept").pop()?.slice(1)).toEqual(["01:00", "07:00"]);
-    expect(document.querySelectorAll("[data-bar], [data-span], [data-value]")).toHaveLength(0);
+    expect(document.querySelectorAll("[data-bar], [data-span], [data-spark]")).toHaveLength(0);
   });
 
   it("knows no usual yet of a few days, and says so", async () => {
@@ -252,7 +297,32 @@ describe("one day", () => {
     expect(screen.getByText(/once it knows 7 days of a figure/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
     // Weight isn't measured every day: the last one stands, with its day.
-    expect(row("weight").filter(Boolean)).toEqual(["Weight", "70.4 kg, Mon 2 Mar"]);
+    expect(row("weight")).toEqual(["Weight", "70.4 kg", "Measured on Mon 2 Mar"]);
+  });
+});
+
+describe("a day PM knows little of", () => {
+  const without = (part: Partial<typeof MONTHS>) => ({ "health.read": { ...MONTHS, ...part } });
+
+  it("says that the night isn't there yet, and that nothing is counted yet", async () => {
+    await open(
+      null,
+      without({
+        sessions: MONTHS.sessions.filter((s) => s.day !== TODAY),
+        days: MONTHS.days.map((d) =>
+          d.day === TODAY ? { day: TODAY, figures: { weight: 70 } } : d,
+        ),
+      }),
+    );
+    expect(card("The night").getByText(/^PM knows nothing of this night\./)).toBeTruthy();
+    expect(card("The day so far").getByText(/^Nothing counted yet today\./)).toBeTruthy();
+    expect(document.querySelector("[data-ring], [data-night]")).toBeNull();
+  });
+
+  it("names the day's workouts beside what was done", async () => {
+    const run = ANSWER.sessions.find((s) => s.kind === "workout") as WorkoutSession;
+    await open(null, without({ sessions: [{ ...run, day: TODAY }, ...MONTHS.sessions] }));
+    expect(card("The day so far").getByText("Evening run, 55 min")).toBeTruthy();
   });
 });
 

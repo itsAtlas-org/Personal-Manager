@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A card with one of several figures: what the person did (bars), or what was measured of them (a line).
+// A card with one of several figures, chosen from a list, as a chart or as a table. And the chart of one figure by
+// itself, which the body's card draws under its tiles (Body.tsx).
 
-import { Select } from "../../../../src/kit";
+import { SegmentedControl, Select } from "../../../../src/kit";
 import { say } from "../../../../src/kit/lib/words";
 import type { HealthAnswer, HealthFigure } from "../../../../src/kit/healthData";
 import type { Stretch, Step } from "../health/days";
-import { along, figureIn, figuresIn } from "../health/figures";
+import { along, figureIn, figuresIn, isMovement } from "../health/figures";
+import { areaOf } from "../health/palette";
+import type { Usual } from "../health/usual";
 import { figureName, figureText, inChart } from "../health/words";
 import { Card, Table } from "./Card";
 import { Chart } from "./Chart";
@@ -22,40 +25,56 @@ export interface Looked {
   as: "chart" | "table";
 }
 
+/** What both ways of drawing a figure need of it. */
+interface Drawn {
+  look: Looked;
+  /** What is usual on the day the page is about. */
+  usual?: Usual | null;
+  /** That day. */
+  focus?: string;
+  /** Stands beside a chart that says more, and keeps level with it. */
+  lines?: 2 | 3;
+}
+
 export function Figures<F extends HealthFigure>({
   title,
   help,
-  kind,
   from,
   chosen,
   onChoose,
-  look,
+  usualOf,
+  ...drawn
 }: {
   title: string;
   help: string;
-  kind: "bars" | "line";
   from: readonly F[];
   chosen: F;
   onChoose: (figure: F) => void;
-  look: Looked;
-}) {
+  usualOf?: (figure: F) => Usual | null;
+} & Omit<Drawn, "usual">) {
+  const { look } = drawn;
   const { answer, of, steps, months, today, as } = look;
   const there = figuresIn(from, answer, of);
   if (there.length === 0) return null;
   // What was chosen last may be missing from these days; it is shown again where it isn't.
   const figure = there.find((f) => f === chosen) ?? there[0];
-  const places = along(steps, (step) => figureIn(answer, figure, step, today));
-  const average = figureIn(answer, figure, of, today);
-  const text = (value: number) =>
-    months
-      ? say("{value} on average", { value: figureText(figure, value) })
-      : figureText(figure, value);
+  const area = areaOf(figure);
   return (
     <Card
       title={title}
       help={help}
+      icon={area === "movement" ? "steps" : "heart"}
+      area={area}
       beside={
-        there.length > 1 ? (
+        // A few stand side by side, all of them to be seen; only many are a list to open.
+        there.length > 1 && there.length <= 4 ? (
+          <SegmentedControl
+            ariaLabel={say("What is shown of it")}
+            value={figure}
+            options={there.map((f) => ({ value: f, label: figureName(f) }))}
+            onChange={onChoose}
+          />
+        ) : there.length > 1 ? (
           <Select
             aria-label={say("What is shown of it")}
             value={figure}
@@ -83,31 +102,69 @@ export function Figures<F extends HealthFigure>({
             months ? say("Month") : say("Day"),
             months ? say("Average of a day") : figureName(figure),
           ]}
-          rows={places.map(({ step, has }) => ({
-            key: step.from,
-            cells: [step.name, has === null ? null : figureText(figure, has)],
-          }))}
+          rows={along(steps, (step) => figureIn(answer, figure, step, today)).map(
+            ({ step, has }) => ({
+              key: step.from,
+              cells: [step.name, has === null ? null : figureText(figure, has)],
+            }),
+          )}
         />
       ) : (
-        <Chart
-          name={figureName(figure)}
-          kind={kind}
-          places={places.map(({ step, has }) => ({
-            step,
-            value: has === null ? null : inChart(figure, has),
-            says: has === null ? null : <Value>{text(has)}</Value>,
-          }))}
-          whole={
-            average !== null && (
-              <>
-                <p className="text-xs text-ink3">{say("Average of a day")}</p>
-                <Value>{figureText(figure, average)}</Value>
-              </>
-            )
-          }
-        />
+        <FigureChart figure={figure} {...drawn} usual={usualOf?.(figure)} />
       )}
     </Card>
+  );
+}
+
+/** One figure along the days or months: bars for what is counted, a line for what is measured. */
+export function FigureChart({
+  figure,
+  look: { answer, of, steps, months, today },
+  usual = null,
+  focus,
+  lines,
+}: { figure: HealthFigure } & Drawn) {
+  const average = figureIn(answer, figure, of, today);
+  const text = (value: number) =>
+    months
+      ? say("{value} on average", { value: figureText(figure, value) })
+      : figureText(figure, value);
+  return (
+    <Chart
+      name={figureName(figure)}
+      kind={isMovement(figure) ? "bars" : "line"}
+      area={areaOf(figure)}
+      focus={focus}
+      lines={lines}
+      band={usual && { from: inChart(figure, usual.from), to: inChart(figure, usual.to) }}
+      places={along(steps, (step) => figureIn(answer, figure, step, today)).map(
+        ({ step, has }) => ({
+          step,
+          value: has === null ? null : inChart(figure, has),
+          says: has === null ? null : <Value>{text(has)}</Value>,
+        }),
+      )}
+      whole={
+        usual ? (
+          <>
+            <p className="text-xs text-ink3">{say("Your usual range, the band in the chart")}</p>
+            <Value>
+              {say("{from} to {to}", {
+                from: figureText(figure, usual.from),
+                to: figureText(figure, usual.to),
+              })}
+            </Value>
+          </>
+        ) : (
+          average !== null && (
+            <>
+              <p className="text-xs text-ink3">{say("Average of a day")}</p>
+              <Value>{figureText(figure, average)}</Value>
+            </>
+          )
+        )
+      }
+    />
   );
 }
 
