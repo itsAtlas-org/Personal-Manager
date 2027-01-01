@@ -647,6 +647,9 @@
       "document engine is not installed yet — run setup first",
       "speech engine"
     ],
+    "snapchat.rs": [
+      "There is no Snapchat data in that file that PM can read. In Snapchat, ask for My Data again and switch on Export JSON Files."
+    ],
     "speech/microphone.rs": ["it didn't answer"],
     "speech/speakers.rs": ["it answered in a way PM doesn't know"],
     "speech/system_sound/macos.rs": ["macOS doesn't let PM listen to it."],

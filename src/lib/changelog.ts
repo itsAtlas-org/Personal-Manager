@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.423.0-alpha",
+    date: "2027-01-01",
+    highlights: ["People: bring in friends and saved chats from a Snapchat export."],
+  },
+  {
     version: "3.422.0-alpha",
     date: "2027-01-01",
     highlights: ["Disconnecting a Google Drive account also deletes what PM indexed from it."],

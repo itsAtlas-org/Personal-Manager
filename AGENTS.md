@@ -220,7 +220,9 @@ release remain the open post-v1 work.
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
-    command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
+    command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
+    people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
+    once ticked. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
     mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web

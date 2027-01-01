@@ -71,6 +71,7 @@ mod reader;
 mod review_undo;
 mod routes;
 mod shared;
+mod snapchat;
 mod spend;
 mod tasks;
 // Not re-exported: the DB-transaction ⊕ vault-file tail is machinery for the
@@ -142,6 +143,7 @@ pub(crate) use read_at_source::*;
 pub use reader::*;
 pub use review_undo::*;
 pub use routes::*;
+pub use snapchat::*;
 pub use spend::*;
 pub use tasks::*;
 pub use vaults::*;

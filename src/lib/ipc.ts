@@ -311,6 +311,9 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
+  SnapchatChatDone,
+  SnapchatPick,
+  SnapchatPreview,
   PeopleMergePreview,
   PeopleSort,
   Person,
@@ -1995,6 +1998,25 @@ export const commitVcardImport = (previewId: string, options: PeopleImportOption
  *  memory for the rest of the ten minutes. Writes nothing; an id that is already gone is fine. */
 export const discardVcardPreview = (previewId: string) =>
   invoke<void>("discard_vcard_preview", { previewId });
+
+/** Choose the zip files of a Snapchat export and read what is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_snapchat_export");
+
+/** Bring in the ticked friends, all of them or none. */
+export const addSnapchatFriends = (
+  previewId: string,
+  picks: SnapchatPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
+
+/** Bring in one chat as a document, or put its new messages at the end of the one it is in. */
+export const addSnapchatChat = (previewId: string, n: number) =>
+  invoke<SnapchatChatDone>("add_snapchat_chat", { previewId, n });
+
+/** Forget the export: its window is closed. */
+export const discardSnapchatExport = (previewId: string) =>
+  invoke<void>("discard_snapchat_export", { previewId });
 
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */

@@ -266,6 +266,7 @@ mod speech;
 mod sidecar_seccomp;
 mod sidecar_stage;
 mod smart_app_control;
+mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
@@ -821,6 +822,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
+    /// bound to the store epoch. Locked like `people_import`.
+    pub snapchat: Mutex<snapchat::Held>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1227,6 +1231,7 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            snapchat: Mutex::new(snapchat::Held::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
@@ -1741,6 +1746,9 @@ impl AppState {
         }
         // A held vCard preview is the same kind of thing: contact values of a store now closed.
         if let Ok(mut held) = self.people_import.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.snapchat.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -2999,6 +3007,10 @@ pub fn run() {
             commands::pick_vcard_and_preview,
             commands::commit_vcard_import,
             commands::discard_vcard_preview,
+            commands::pick_snapchat_export,
+            commands::add_snapchat_friends,
+            commands::add_snapchat_chat,
+            commands::discard_snapchat_export,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
