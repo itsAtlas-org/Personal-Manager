@@ -12,18 +12,21 @@ import {
   costClause,
   covered,
   directRetentionNote,
-  LEVELS,
   mine,
   nothingToSave,
   powerGate,
   powerOf,
   powerReadout,
+  readWhen,
   roleNote,
   scopeOf,
+  whenOptions,
+  whenValue,
   who,
   type PowerGate,
   type PowerRole,
 } from "../../lib/powerRoute";
+import { usePowerSaving } from "../../lib/powerSaving";
 import type { LocalLlmStatus, PowerView } from "../../lib/types";
 import { Button, Callout, SectionInfo, SectionLabel, Select, SettingRow, Toggle } from "../ui";
 import { PowerConsentAsk } from "../PowerConsentStrip";
@@ -31,7 +34,7 @@ import { BatteryReleaseRow } from "./BatteryReleaseRow";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import { useReleaseSettings, type ReleaseSettings } from "./useReleaseSettings";
-import { say, sayCount, sayWith } from "../../kit/lib/words";
+import { say, sayWith } from "../../kit/lib/words";
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -49,25 +52,6 @@ const MOVES: ReadonlyArray<{ role: PowerRole; label: string; detail: string }> =
     detail: say("It reads all of PM, so that goes to the cloud too."),
   },
 ];
-
-/** The one list of when. Unplugged at any charge comes first; a stored charge that isn't offered is
- *  shown as itself rather than snapping to a neighbour. */
-function whenOptions(power: PowerView): { value: string; label: string }[] {
-  const waits = [5, 0];
-  if (power.threshold === ANY_CHARGE && !waits.includes(power.wait)) waits.push(power.wait);
-  const levels: number[] = [...LEVELS];
-  if (power.threshold > 0 && power.threshold !== ANY_CHARGE && !levels.includes(power.threshold)) {
-    levels.push(power.threshold);
-    levels.sort((a, b) => b - a);
-  }
-  return [
-    ...waits.map((w) => ({
-      value: `any:${w}`,
-      label: w === 0 ? say("At once") : sayCount(w, "After {n} second", "After {n} seconds"),
-    })),
-    ...levels.map((n) => ({ value: String(n), label: say("Only at {n}% charge or less", { n }) })),
-  ];
-}
 
 /**
  * "On battery" (#432): moving work to the cloud while a laptop is unplugged, and handing the graphics
@@ -93,6 +77,7 @@ export function LocalAiPower({
   release: shared,
   error,
   elsewhere = false,
+  onPowerPage = false,
 }: {
   status: LocalLlmStatus | null;
   configured: boolean;
@@ -100,6 +85,8 @@ export function LocalAiPower({
   /** The saved server is another machine (`server_elsewhere`): the list row these sentences point at
    *  is then "Your Local AI server". The battery is still this computer's. */
   elsewhere?: boolean;
+  /** On the Power page, where power saving stands over it. */
+  onPowerPage?: boolean;
   onError: (message: string | null) => void;
   /** The tab's release settings (`useReleaseSettings`), shared with Model memory. Without one — a
    *  standalone render — the section reads its own. */
@@ -110,6 +97,9 @@ export function LocalAiPower({
   // Always called, because a hook can't be conditional; inert whenever the tab handed one down.
   const own = useReleaseSettings({ status, enabled: !shared });
   const release = shared ?? own;
+
+  // Power saving that starts by itself has one "How soon" with this: what is chosen in one is in both.
+  const saver = usePowerSaving();
 
   const [optimistic, setOptimistic] = useState<Partial<PowerView>>({});
   // Every fresh snapshot is the truth.
@@ -142,10 +132,11 @@ export function LocalAiPower({
 
   function turn(next: boolean) {
     if (!next) return write({ threshold: 0 }, () => setLocalPowerPolicy({ threshold: 0 }));
-    write({ threshold: ANY_CHARGE, wait: 5 }, () =>
+    const { level, wait } = saver?.auto ? saver : { level: ANY_CHARGE, wait: 5 };
+    write({ threshold: level, wait }, () =>
       setLocalPowerPolicy({
-        threshold: ANY_CHARGE,
-        wait: 5,
+        threshold: level,
+        wait,
         consent: scopeOf(ticked) ?? undefined,
       }),
     );
@@ -161,9 +152,7 @@ export function LocalAiPower({
   }
 
   function when(value: string) {
-    const [level, wait] = value.startsWith("any:")
-      ? [ANY_CHARGE, Number(value.slice(4))]
-      : [Number(value), undefined];
+    const { level, wait } = readWhen(value);
     write({ threshold: level, ...(wait === undefined ? {} : { wait }) }, () =>
       setLocalPowerPolicy({ threshold: level, wait }),
     );
@@ -171,12 +160,14 @@ export function LocalAiPower({
 
   return (
     <div
-      id="sec-localai-power"
+      id={onPowerPage ? "sec-power-models" : "sec-localai-power"}
       data-settings-section
       data-help={sectionHelp("sec-localai-power")}
       className="mt-5 border-t border-border pt-4"
     >
-      <SectionLabel>{sectionLabel("sec-localai-power")}</SectionLabel>
+      <SectionLabel>
+        {onPowerPage ? say("Models on battery") : sectionLabel("sec-localai-power")}
+      </SectionLabel>
       {error && <Callout className="mt-2">{error}</Callout>}
 
       {gate !== "ready" && gate !== "loading" && <GateBlock gate={gate} power={power} row={row} />}
@@ -211,23 +202,23 @@ export function LocalAiPower({
 
         {ready && power && on && (
           <>
-            <SettingRow label={say("How soon")} helpId="settings-localai-power">
-              {(a11y) => (
-                <Select
-                  {...a11y}
-                  value={
-                    power.threshold === ANY_CHARGE ? `any:${power.wait}` : String(power.threshold)
-                  }
-                  onChange={(e) => when(e.target.value)}
-                >
-                  {whenOptions(power).map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </SettingRow>
+            {!(onPowerPage && saver?.auto) && (
+              <SettingRow label={say("How soon")} helpId="settings-localai-power">
+                {(a11y) => (
+                  <Select
+                    {...a11y}
+                    value={whenValue(power.threshold, power.wait)}
+                    onChange={(e) => when(e.target.value)}
+                  >
+                    {whenOptions(power.threshold, power.wait).map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </SettingRow>
+            )}
             <fieldset>
               <legend className="text-sm text-ink2">{say("What moves")}</legend>
               <div className="mt-1 space-y-1">

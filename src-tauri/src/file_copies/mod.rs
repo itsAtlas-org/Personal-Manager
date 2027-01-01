@@ -36,7 +36,8 @@ use crate::error::{Error, Result};
 
 pub use store::{bytes, clear, here, keep, read, save_as, sweep, Copy, Here, Incoming, FOLDER};
 pub(crate) use store::{
-    bytes_of, count_of, folder_of, is_in_a_backup, names, set_aside, Aside, IN_A_BACKUP,
+    bytes_of, count_of, folder_of, folder_to_read, is_in_a_backup, names, set_aside, sweep_files,
+    Aside, IN_A_BACKUP,
 };
 
 /// Which files of an account PM keeps a copy of.

@@ -178,7 +178,7 @@ impl AccountRun {
                 self.failures = 0;
                 self.not_before = None;
                 self.error = None;
-                self.next_due = Some(after(CADENCE));
+                self.next_due = Some(after(crate::power_saving::between_looks(CADENCE)));
                 // The read finished, but an item PM owed Google was refused or couldn't be sent:
                 // the account backs off its ladder, so one stuck contact is tried again no more
                 // than every 15 minutes at the end of it, and never held the others back (they

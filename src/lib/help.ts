@@ -422,13 +422,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-google-health": {
     title: "Google Health",
     body: say(
-      "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
+      "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight, body fat, VO2 max, resting heart rate, heart rate variability, and breathing, blood oxygen and skin temperature asleep, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
     ),
   },
   "settings-health-files": {
     title: say("Health files"),
     body: say(
-      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Remove takes away what PM has from one service's files; the files stay where they are.",
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
     ),
   },
   "settings-outlook-mail": {
@@ -1555,6 +1555,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Local model for each job"),
     body: say(
       "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
+    ),
+  },
+  "settings-power": {
+    title: say("Power"),
+    body: say(
+      "Power saving makes PM do less by itself: switch it on now, or let it start when you unplug the laptop. You tick what it saves on: reading files gently, checking mail, calendars and files less often, the model on this computer, backups, animations, and light effects. What you ask for still happens at once, and reminders stay on time. A leaf at the top of the window shows that it is on. The page also has what moves to the cloud on battery, and the way to other settings that use power.",
     ),
   },
   "settings-localai-power": {

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// One figure along days or months: bars for what is counted, a line for what is measured. Above it stands what the
+// One figure along days or months: bars for what is counted, a line for what is measured, and spans from one time of
+// day to another. Above it stands what the
 // place under the pointer says, or the whole of it. Every place is as wide as its share of the chart, so there is
 // nothing small to hit, and the arrow keys go along it.
 
@@ -14,8 +15,10 @@ import { SERIES } from "../health/palette";
 
 export interface Place {
   step: Step;
-  /** In the unit of the chart's lines; null for nothing known. */
+  /** In the unit of the chart's lines; null for nothing known. Of a span, where it ends. */
   value: number | null;
+  /** Where a span begins. */
+  from?: number;
   /** A bar in parts, from its bottom up, each with its share and its colour. */
   parts?: readonly { key: string; share: number; colour: string }[];
   /** What it says of itself, without the day. */
@@ -23,7 +26,7 @@ export interface Place {
 }
 
 /** Room for every label: the days of a month take turns. */
-const everyNth = (n: number): number => (n <= 12 ? 1 : 5);
+const everyNth = (n: number): number => (n <= 14 ? 1 : 5);
 
 export function Chart({
   name,
@@ -32,24 +35,31 @@ export function Chart({
   whole,
   legend,
   lines: rows = 2,
+  scale,
 }: {
   name: string;
-  kind: "bars" | "line";
+  kind: "bars" | "line" | "spans";
   places: readonly Place[];
   /** What the page says while nothing is pointed at. */
   whole: ReactNode;
   legend?: ReactNode;
   /** How many lines of text it says at most, so that nothing moves while it is pointed at. */
   lines?: 2 | 3;
+  /** The lines of spans, from the top down, and what each is called. */
+  scale?: { at: readonly number[]; text: (line: number) => string };
 }) {
   const [at, setAt] = useState<number | null>(null);
   const known = places.flatMap(({ value }, i) => (value === null ? [] : [{ i, value }]));
-  const lines = scaleOf(
-    known.map(({ value }) => value),
-    { zero: kind === "bars" },
-  );
+  const lines =
+    scale?.at ??
+    scaleOf(
+      known.map(({ value }) => value),
+      { zero: kind === "bars" },
+    );
   const [bottom, top] = [lines[0], lines[lines.length - 1]];
-  const height = (value: number) => ((value - bottom) / (top - bottom)) * 100;
+  const share = (value: number) => ((value - bottom) / (top - bottom)) * 100;
+  /** How far up a value stands. Time goes down a chart of spans. */
+  const height = (value: number) => (kind === "spans" ? 100 - share(value) : share(value));
   const pointed = at === null ? undefined : places[at];
   const nth = everyNth(places.length);
 
@@ -95,7 +105,7 @@ export function Chart({
       >
         <div
           aria-hidden
-          className="relative h-40 w-9 shrink-0 text-right font-num text-xs text-ink3"
+          className="relative h-40 w-10 shrink-0 text-right font-num text-xs text-ink3"
         >
           {lines.map((line) => (
             <span
@@ -103,7 +113,7 @@ export function Chart({
               className="absolute right-0 -translate-y-1/2 leading-none"
               style={{ top: `${100 - height(line)}%` }}
             >
-              {formatNumber(line)}
+              {scale ? scale.text(line) : formatNumber(line)}
             </span>
           ))}
         </div>
@@ -119,14 +129,25 @@ export function Chart({
             ))}
             {kind === "line" && <Line places={places} height={height} at={at} />}
             <div className="absolute inset-0 flex items-stretch">
-              {places.map(({ step, value, parts }, i) => (
+              {places.map(({ step, value, from, parts }, i) => (
                 <div
                   key={step.from}
                   data-place={step.from}
-                  className={`flex min-w-0 flex-1 flex-col items-center justify-end ${at === i ? "bg-ink/10" : ""}`}
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-end ${at === i ? "bg-ink/10" : ""}`}
                   onPointerEnter={() => setAt(i)}
                   onPointerDown={() => setAt(i)}
                 >
+                  {kind === "spans" && value !== null && from !== undefined && (
+                    <div
+                      data-span={step.from}
+                      className="absolute w-[50%] max-w-4 rounded-[4px]"
+                      style={{
+                        top: `${share(from)}%`,
+                        height: `${share(value) - share(from)}%`,
+                        background: SERIES,
+                      }}
+                    />
+                  )}
                   {kind === "bars" && value !== null && value > 0 && (
                     <div
                       data-bar={step.from}

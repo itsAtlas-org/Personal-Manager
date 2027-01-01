@@ -18,9 +18,14 @@ import {
   ICLOUD_CHECK_EVERY_MS,
   LOOKING_CHECK_EVERY_MS,
   nextCheckDelay,
+  SAVING_TIMES,
   shouldCheck,
 } from "./calendarPoll";
 import { checkGoogleCalendars, checkIcloudCalendars } from "./ipc";
+import { savesOn } from "./powerSaving";
+
+/** The wait while power is being saved on checks, where it is `every` otherwise. */
+const seldomer = (every: number) => (savesOn("checks") ? every * SAVING_TIMES : every);
 
 /**
  * Run the change checks (Google about every 30 s, iCloud about every 2 min) while `enabled` is true.
@@ -43,8 +48,8 @@ export function useCalendarChangeCheck(
     if (!enabled) return;
     let stopped = false;
     const schedules = [
-      { check: checkGoogleCalendars, every: () => googleEvery.current },
-      { check: checkIcloudCalendars, every: () => ICLOUD_CHECK_EVERY_MS },
+      { check: checkGoogleCalendars, every: () => seldomer(googleEvery.current) },
+      { check: checkIcloudCalendars, every: () => seldomer(ICLOUD_CHECK_EVERY_MS) },
     ];
     const timers: (ReturnType<typeof setTimeout> | undefined)[] = [];
     const run = async (ask: () => Promise<unknown>) => {

@@ -17,6 +17,7 @@ import { DeveloperSettings } from "./DeveloperSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { LookSettings } from "./LookSettings";
 import type { SettingsFeatures, SettingsTab } from "./registry";
+import { PowerSettings } from "./PowerSettings";
 import { SearchSettings } from "./SearchSettings";
 import type { IndexingSpeed } from "./useIndexingSpeed";
 import { VoiceSettings } from "./VoiceSettings";
@@ -61,6 +62,8 @@ export function SettingsPage({
       return <GeneralSettings onRunSetup={onRunSetup} />;
     case "accessibility":
       return <AccessibilitySettings />;
+    case "power":
+      return <PowerSettings indexing={indexing.speed} onTab={onTab} inSetup={inSetup} />;
     case "ai":
       return (
         <AiModelsSettings

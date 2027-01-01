@@ -14,7 +14,7 @@ const NOW = () => new Date(2026, 2, 5, 9);
 
 describe("what was kept", () => {
   it("is read whatever it is", () => {
-    const first = { span: "week", as: "chart", movement: "steps", body: "resting_heart_rate" };
+    const first = { span: "day", as: "chart", movement: "steps", body: "resting_heart_rate" };
     for (const odd of [null, 3, "year", [], { span: "decade", as: 1, movement: "weight" }])
       expect(readSettings(odd)).toEqual(first);
     const kept = { span: "year", as: "table", movement: "distance", body: "weight" };
@@ -48,20 +48,37 @@ describe("what was kept", () => {
 });
 
 describe("the days on the page", () => {
-  it("are asked for together with as many before them", async () => {
+  it("are asked for together with as many before them, and a day with all that says what is usual", async () => {
     const read = vi.fn(async () => ANSWER);
     const store = createHealthStore(read, NOW);
     await store.start();
+    store.change({ span: "week" });
+    await vi.waitFor(() => expect(store.get().answer?.span).toBe("week"));
     store.move(-1);
     await vi.waitFor(() => expect(store.get().answer?.of.from).toBe("2026-02-23"));
     store.goTo("2026-03-05");
     store.change({ span: "year" });
     await vi.waitFor(() => expect(store.get().answer?.span).toBe("year"));
-    expect(read.mock.calls.slice(0, 2)).toEqual([
+    expect(read.mock.calls.slice(0, 3)).toEqual([
+      ["2025-11-13", "2026-03-06"],
       ["2026-02-23", "2026-03-09"],
       ["2026-02-16", "2026-03-02"],
     ]);
     expect(read.mock.lastCall).toEqual(["2025-01-01", "2027-01-01"]);
+  });
+
+  it("begin with the newest day there is something of, and only the first time", async () => {
+    const early = { ...ANSWER, last: "2026-03-03", days: ANSWER.days.slice(0, 4), sessions: [] };
+    const store = createHealthStore(async () => early, NOW);
+    await store.start();
+    expect(store.get()).toMatchObject({
+      shown: { from: "2026-03-03", to: "2026-03-04" },
+      answer: { of: { from: "2026-03-03" } },
+    });
+    store.goTo("2026-03-05");
+    await store.refresh();
+    await vi.waitFor(() => expect(store.get().answer?.of.from).toBe("2026-03-05"));
+    expect(store.get().shown.from).toBe("2026-03-05");
   });
 
   it("go from a year to its last week, or to today's where that is in it", async () => {

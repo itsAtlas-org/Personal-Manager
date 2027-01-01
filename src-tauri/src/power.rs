@@ -41,7 +41,9 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::llm_gateway::{CloudProvider, Role, RoleProviders};
 
 /// Settings key: the charge level, in whole percent, at or below which PM moves to the cloud.
-/// `"0"` means never. Absent means [`DEFAULT_THRESHOLD`] — on, and made safe by the consent ask.
+/// `"0"` means never. Absent means the level power saving starts at, if it starts by itself
+/// ([`crate::power_saving::level_of_models`], which every reader goes through), and else
+/// [`DEFAULT_THRESHOLD`] — on, and made safe by the consent ask.
 pub const THRESHOLD_KEY: &str = "local_llm_power_threshold";
 /// Settings key: which roles the policy may move — `"chat"` | `"background"` | `"both"`, and the
 /// assistant after a plus: `"both+assistant"`, `"assistant"`.
@@ -410,7 +412,7 @@ pub fn wait_from(stored: Option<&str>) -> u8 {
 pub fn stored_level(conn: &rusqlite::Connection) -> Option<(u8, u8)> {
     let read = |key: &str| crate::db::get_setting(conn, key).ok();
     Some((
-        threshold_from(read(THRESHOLD_KEY)?.as_deref()),
+        crate::power_saving::level_of_models(conn).ok()?,
         wait_from(read(WAIT_KEY)?.as_deref()),
     ))
 }
@@ -451,7 +453,7 @@ impl PowerSettings {
     pub fn read(conn: &rusqlite::Connection) -> Self {
         let read = || -> crate::error::Result<Self> {
             Ok(Self {
-                threshold: threshold_from(crate::db::get_setting(conn, THRESHOLD_KEY)?.as_deref()),
+                threshold: crate::power_saving::level_of_models(conn)?,
                 wait: wait_from(crate::db::get_setting(conn, WAIT_KEY)?.as_deref()),
                 scope: PowerScope::from_setting(
                     crate::db::get_setting(conn, SCOPE_KEY)?.as_deref(),
