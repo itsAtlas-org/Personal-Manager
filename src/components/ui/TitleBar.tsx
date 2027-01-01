@@ -16,6 +16,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
+import { useOfferedHelpMode } from "../../lib/helpMode";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { isKeyForADialog } from "../../lib/useDialogLayer";
 import { Button } from "./Button";
@@ -142,6 +143,48 @@ function CaptionButton({
     >
       {children}
     </button>
+  );
+}
+
+/** Turns help mode on and off, from anywhere: before the window's own buttons on every system. */
+function HelpButton() {
+  const help = useOfferedHelpMode();
+  if (!help) return null;
+  return (
+    <Tooltip
+      label={
+        help.enabled
+          ? say("Turn help mode off")
+          : say("Hover a highlighted area to see what it does")
+      }
+      placement="below"
+    >
+      <button
+        type="button"
+        aria-label={say("Help mode")}
+        aria-pressed={help.enabled}
+        onClick={() => help.setEnabled(!help.enabled)}
+        className={cn(
+          "flex w-11 items-center justify-center transition-colors",
+          help.enabled ? "bg-accent text-accent-ink" : "text-ink3 hover:bg-surface hover:text-ink",
+        )}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 14 14"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <circle cx="7" cy="7" r="6" />
+          <path d="M5.4 5.5a1.6 1.6 0 1 1 2.3 1.4c-.5.3-.7.6-.7 1.2M7 10v.01" />
+        </svg>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -288,6 +331,7 @@ export function TitleBar({
       <div data-tauri-drag-region className="flex-1" />
 
       <div className={"flex items-stretch"}>
+        <HelpButton />
         {/* Fullscreen affordance on every OS (Mac's right side is otherwise empty);
             also bound to F11 / Esc. */}
         <CaptionButton

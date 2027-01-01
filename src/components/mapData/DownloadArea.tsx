@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // "Download this area" in PM's "Map data" window (#1269). The area is the one the map showed, or none; its
-// name, how near it goes and where it is kept are the person's to choose here, and nothing is asked of
-// anyone until they press Download. That press is a yes of its own: it needs no streaming switch and turns
-// none on. Who hears it, and what a folder of their own gives away, are said beside the choices and never
-// folded away.
+// name and how near it goes are the person's to choose here, and nothing is asked of anyone until they press
+// Download. That press is a yes of its own: it needs no streaming switch and turns none on. Who hears it is
+// said beside the choices and never folded away. The folder it goes to is only shown: it is one for all areas
+// (`AreaFolder.tsx`).
 
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { chooseMapFolder } from "../../lib/ipc";
 import type { MapAreaSize, MapAreaZoom } from "../../lib/types";
 import type { AreaRequest } from "../mods/modPageHooks";
-import { Button, Callout, Field, Input, RadioChoice, SectionLabel } from "../ui";
+import { Button, Field, Input, RadioChoice, SectionLabel } from "../ui";
 import { areaPlace, sizeWords } from "./areaWords";
-import { FocusHeir } from "./FocusHeir";
 import { useHold } from "./useHold";
 import { say } from "../../kit/lib/words";
 
@@ -30,6 +28,7 @@ export function DownloadArea({
   area,
   nearPeople,
   sizes,
+  folder,
   busy,
   downloading,
   wentWrong,
@@ -40,39 +39,23 @@ export function DownloadArea({
   nearPeople: boolean;
   /** What it would come to, for each way to do it, the nearest first. */
   sizes: MapAreaSize[];
+  /** The folder the person chose for their areas, or null for PM's own. */
+  folder: string | null;
   /** Something the window asked for is on its way. */
   busy: boolean;
   /** Another area is being downloaded, so this one would wait for it. */
   downloading: boolean;
   /** Why the last press on Download didn't begin one. */
   wentWrong: ReactNode;
-  onDownload: (name: string, maxZoom: MapAreaZoom, elsewhere: boolean) => void;
+  onDownload: (name: string, maxZoom: MapAreaZoom) => void;
 }) {
   const held = useHold(true);
   const [name, setName] = useState(area.name ?? "");
   const [chosen, setChosen] = useState<MapAreaZoom | null>(
     () => sizes.find((size) => !size.tooLarge)?.maxZoom ?? null,
   );
-  // The folder as PM's backend named it. Only shown: the backend keeps the one the person chose.
-  const [folder, setFolder] = useState<string | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  const [folderError, setFolderError] = useState<string | null>(null);
-  const chooseButton = useRef<HTMLButtonElement>(null);
 
-  async function choose() {
-    if (choosing) return;
-    setChoosing(true);
-    setFolderError(null);
-    try {
-      const picked = await chooseMapFolder();
-      if (picked !== null) setFolder(picked);
-    } catch (e) {
-      setFolderError(String(e));
-    }
-    setChoosing(false);
-  }
-
-  const cantStart = held || busy || choosing || chosen === null;
+  const cantStart = held || busy || chosen === null;
 
   return (
     <section>
@@ -126,43 +109,12 @@ export function DownloadArea({
 
           <div>
             <p className="text-sm text-ink2">{say("Where to keep it")}</p>
-            {/* A status, so that choosing a folder and undoing that are both said. */}
-            <p
-              role="status"
-              className="mt-0.5 break-words text-xs text-ink3"
-              data-testid="map-area-folder"
-            >
+            <p className="mt-0.5 break-words text-xs text-ink3" data-testid="map-area-folder">
               {folder ?? say("In PM's own folder on this computer.")}
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Button
-                ref={chooseButton}
-                size="sm"
-                variant="secondary"
-                aria-disabled={choosing || undefined}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                onClick={() => void choose()}
-              >
-                {say("Keep it in…")}
-              </Button>
-              {folder !== null && (
-                <FocusHeir heir={chooseButton}>
-                  <Button size="sm" variant="tertiary" onClick={() => setFolder(null)}>
-                    {say("Use PM's own folder")}
-                  </Button>
-                </FocusHeir>
-              )}
-            </div>
-            <p className="mt-2 text-xs text-ink3">
-              {say(
-                "Anyone who can open a folder you choose can read the area there, and see which place interested you. PM moves it there once all of it is here.",
-              )}
+            <p className="mt-1 text-xs text-ink3">
+              {say("You can choose another folder further down, for every area you download.")}
             </p>
-            {folderError && (
-              <Callout size="md" className="mt-2">
-                {folderError}
-              </Callout>
-            )}
           </div>
 
           <div>
@@ -184,7 +136,7 @@ export function DownloadArea({
                 aria-disabled={cantStart || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => {
-                  if (!cantStart) onDownload(name, chosen, folder !== null);
+                  if (!cantStart) onDownload(name, chosen);
                 }}
               >
                 {say("Download")}

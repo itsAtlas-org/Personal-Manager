@@ -332,7 +332,6 @@ describe("contacts write fence", () => {
     it("lets the call take that read and nothing else of people::", () => {
       for (const more of [
         "crate::people::get_person(&conn, 1);",
-        "crate::people::for_mods::countries(&conn);",
         "crate::people::for_mods::places_on(&conn);",
         "crate::people::list_people(&conn);",
         "crate::commands::people::list_people();",

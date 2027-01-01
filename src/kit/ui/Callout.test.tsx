@@ -17,7 +17,15 @@
 import { render, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Callout } from "./Callout";
-import { TONE_MIX, TONE_TEXT_TOKEN, TONE_TOKEN, toneMix, type Tone } from "./tone";
+import {
+  TONE_MIX,
+  TONE_TEXT_TOKEN,
+  TONE_TOKEN,
+  toneGround,
+  toneMix,
+  toneSurface,
+  type Tone,
+} from "./tone";
 
 afterEach(cleanup);
 
@@ -65,7 +73,7 @@ describe("Callout live regions", () => {
 });
 
 describe("Callout tone recipe", () => {
-  const tones: Tone[] = ["info", "warning", "danger"];
+  const tones: Tone[] = ["info", "warning"];
 
   it.each(tones)("takes %s's surface from the tone map alone", (tone) => {
     const { container } = render(
@@ -85,6 +93,17 @@ describe("Callout tone recipe", () => {
     expect(el.getAttribute("style")).not.toContain("#");
   });
 
+  it("gives danger the red box that is the same in every look, not a tint of the look's own colour", () => {
+    const { container } = render(<Callout>message</Callout>);
+    const style = (container.firstElementChild as HTMLElement).style;
+    expect(style.background).toMatch(/^var\(--alert, /);
+    expect(style.borderColor).toMatch(/^var\(--alert-edge, /);
+    expect(style.color).toMatch(/^var\(--alert-ink, /);
+    // A mod in a PM without these colours still gets the tint.
+    expect(style.background).toContain(toneMix(TONE_TOKEN.danger, TONE_MIX.surface));
+    expect(toneGround("danger")).toBe(style.background);
+  });
+
   it("emits one ratio per axis, not a second copy in the class list", () => {
     const { container } = render(<Callout>message</Callout>);
     const el = container.firstElementChild as HTMLElement;
@@ -101,7 +120,7 @@ describe("Callout tone recipe", () => {
     const el = container.firstElementChild as HTMLElement;
     expect(el.style.color).toBe("");
     // The surface is still the tone's — only the message colour steps back.
-    expect(el.style.background).toBe(toneMix(TONE_TOKEN.danger, TONE_MIX.surface));
+    expect(el.style.background).toBe(toneSurface("danger").background);
   });
 
   it("lets a call site with a genuine reason override the surface", () => {
@@ -111,7 +130,7 @@ describe("Callout tone recipe", () => {
     const el = container.firstElementChild as HTMLElement;
     expect(el.style.background).toBe("var(--bg)");
     // …without losing the rest of the recipe.
-    expect(el.style.borderColor).toBe(toneMix(TONE_TOKEN.danger, TONE_MIX.border));
+    expect(el.style.borderColor).toBe(toneSurface("danger").borderColor);
   });
 });
 

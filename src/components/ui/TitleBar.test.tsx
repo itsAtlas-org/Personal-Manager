@@ -8,7 +8,7 @@
 // close on Escape pressed anywhere). The calendar's quick create owns only a key pressed inside it
 // and stays open while a title is typed, so beside it Escape still leaves fullscreen.
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDialogLayer } from "../../lib/useDialogLayer";
@@ -40,6 +40,8 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
+import { HelpContext } from "../../lib/help";
+import { HelpOverlay } from "../HelpOverlay";
 import { TitleBar } from "./TitleBar";
 
 afterEach(() => {
@@ -158,5 +160,63 @@ describe("TitleBar's Open PM", () => {
     expect(
       open.compareDocumentPosition(fullScreen) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+// Help mode's switch is App's, and the bar stands above App: it has a button while App can explain things.
+describe("TitleBar's help mode", () => {
+  function Page() {
+    const [enabled, setEnabled] = useState(false);
+    return (
+      <HelpContext.Provider value={{ enabled, setEnabled }}>
+        <div data-help="nav-focus">Focus</div>
+        <HelpOverlay />
+      </HelpContext.Provider>
+    );
+  }
+  const button = () => screen.queryByRole("button", { name: "Help mode" });
+
+  it("turns it on and off, and colours the areas on the whole page, dialogs too", () => {
+    render(
+      <>
+        <TitleBar />
+        <Page />
+      </>,
+    );
+    expect(button()?.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button()!);
+    expect(button()?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.documentElement.classList.contains("help-mode")).toBe(true);
+    fireEvent.mouseOver(screen.getByText("Focus"));
+    expect(screen.getByText(/^Your home screen/)).toBeTruthy();
+    fireEvent.click(button()!);
+    expect(button()?.getAttribute("aria-pressed")).toBe("false");
+    expect(document.documentElement.classList.contains("help-mode")).toBe(false);
+  });
+
+  it("stands left of the window's own buttons", () => {
+    render(
+      <>
+        <TitleBar />
+        <Page />
+      </>,
+    );
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names.indexOf("Help mode")).toBeLessThan(names.indexOf("Full screen"));
+    expect(names.indexOf("Help mode")).toBeGreaterThanOrEqual(0);
+  });
+
+  it("is away where nothing can be explained: setup, the locked screen, the pop-out", () => {
+    const { rerender } = render(<TitleBar />);
+    expect(button()).toBeNull();
+    rerender(
+      <>
+        <TitleBar />
+        <Page />
+      </>,
+    );
+    expect(button()).not.toBeNull();
+    rerender(<TitleBar />);
+    expect(button()).toBeNull();
   });
 });

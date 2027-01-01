@@ -5,15 +5,14 @@
 // for the CLI, not installed, checking the session, not connected, connected — of which only the
 // last is shared with Google Drive (`CloudDestinationPanel`).
 //
-// The `<div className="mt-6">` wrapper belongs to THIS component, not to its caller: the tab has
-// two buttons called "Disconnect", and the tests scope each one by walking up from its section
-// heading to the nearest ancestor `<div>`.
+// It draws its own card (`BackupPlaceCard`), which the tests scope its "Disconnect" by.
 
 import type { ReactNode } from "react";
 
 import type { BackupPhase } from "../../lib/types";
 import { openLink } from "../../lib/linkFailure";
-import { Button, CopyLinkButton, SectionInfo, SectionLabel } from "../ui";
+import { Button, CopyLinkButton, SectionInfo } from "../ui";
+import { BackupPlaceCard } from "./BackupPlaceCard";
 import { CloudDestinationPanel } from "./CloudDestinationPanel";
 import type { UseProtonBackup } from "./useProtonBackup";
 import { say, sayWith } from "../../kit/lib/words";
@@ -65,8 +64,19 @@ export function ProtonDriveSection({
   } = state;
 
   return (
-    <div className="mt-6">
-      <SectionLabel>Proton Drive</SectionLabel>
+    <BackupPlaceCard
+      name="Proton Drive"
+      kind="cloud"
+      inUse={
+        proton === null
+          ? null
+          : !proton.installed
+            ? false
+            : conn && !conn.error
+              ? conn.connected
+              : null
+      }
+    >
       {proton === null ? (
         <p className="mt-2 text-xs text-ink4">{say("Checking for the Proton Drive CLI…")}</p>
       ) : !proton.installed ? (
@@ -190,6 +200,6 @@ export function ProtonDriveSection({
           )}
         </p>
       </SectionInfo>
-    </div>
+    </BackupPlaceCard>
   );
 }

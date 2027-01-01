@@ -140,7 +140,7 @@ fn lists_sign_in(conn: &Connection, token_key: &str) -> Result<bool> {
 
 // --- one Google grant, several PM features ---
 //
-// Calendar, Drive (with Sheets), the Drive backup, Contacts and Mail all sign in to a Google account through
+// Calendar, Drive (with Sheets), the Drive backup, Contacts, Mail and Health all sign in to a Google account through
 // the same OAuth client, so they share one grant at Google — and revoking ANY of their tokens removes
 // that whole grant ("Revocation removes all OAuth 2.0 scopes previously granted to a project", per
 // Google's native-app OAuth guide). They also share the account's own client when it has one (an
@@ -162,6 +162,8 @@ pub enum GoogleUse {
     Contacts,
     /// The same.
     Mail,
+    /// The same.
+    Health,
 }
 
 /// What a Google disconnect returns: the features that still use the account, and so kept PM's grant
@@ -192,6 +194,7 @@ pub(super) fn google_grant_users(conn: &Connection, email: &str) -> Result<BTree
             // Without this arm a Calendar disconnect would revoke Contacts' access, and the reverse.
             crate::contacts_accounts::SERVICE => Some(GoogleUse::Contacts),
             crate::google::MAIL_SERVICE => Some(GoogleUse::Mail),
+            crate::google::HEALTH_SERVICE => Some(GoogleUse::Health),
             _ => None,
         })
         .collect();

@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { Button, ConfirmDialog } from "../../../../src/kit";
 import { formatDateOnly, formatNumber } from "../../../../src/kit/lib/format";
-import { moneyText } from "../money/amount";
+import { moneyText } from "../../../../src/kit/lib/money";
 import { accounts, months, type Payment } from "../statement/payments";
 import type { Found } from "../statement/suggest";
 import { Group } from "./Group";

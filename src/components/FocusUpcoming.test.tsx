@@ -236,6 +236,22 @@ describe("FocusUpcoming: tasks, milestones and mods' dates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(10);
   });
+
+  it("begins with today and tomorrow where only what is near is wanted", () => {
+    const list = (tasks: Task[]) => (
+      <FocusUpcoming near listEvents={[]} calendars={CALENDARS} overlays={laid(tasks, [], [])} />
+    );
+    const on = (days: number[]) =>
+      days.map((d, i) => task(i + 1, `Job ${i + 1}`, { do_start: inDays(d) }));
+    const { rerender } = render(list(on([0, 0, 1, 1, 1, 2, 3])));
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(7);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    // Two free days still show the next three rows.
+    rerender(list(on([3, 4, 5, 6])));
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
 });
 
 describe("upcomingRows", () => {

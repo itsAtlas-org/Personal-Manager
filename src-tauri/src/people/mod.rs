@@ -257,9 +257,6 @@ pub fn announce_changed(app: &tauri::AppHandle) {
     crate::mods::api::events::app_people_changed(app);
 }
 
-/// The countries whose postcode lists would place somebody, for PM's own "Map data" window.
-pub use for_mods::{countries, InCountry};
-
 // --- the merge Undo shelf (AppState holds the mutex; the rules live in `merge`) -----------------------
 
 /// Put a merge's before-images on the shelf, for the store open now. Returns the Undo token, or

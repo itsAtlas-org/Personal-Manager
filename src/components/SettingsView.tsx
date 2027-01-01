@@ -31,6 +31,7 @@ import {
 import { useSettingsPending } from "../lib/settingsPending";
 import { ChosenSection } from "./settings/chosenSection";
 import { useConnectorGrouping } from "../lib/connectorGrouping";
+import { KeptAnswers } from "../lib/kept";
 import { useMoreLanguages } from "../lib/moreLanguages";
 import { SectionList, useSectionsHere } from "./settings/SectionList";
 import { sectionIconStyles } from "./settings/sectionIcons";
@@ -127,6 +128,8 @@ export function SettingsView({
   // Edits on the current tab that save when you're done with them rather than per keystroke
   // (the backup schedule's "Keep last"), registered by their controls.
   const pending = useSettingsPending();
+  // What the pages have read so far, so that going back to one shows it at once.
+  const [kept] = useState(() => new Map<string, unknown>());
 
   function applyTab(next: SettingsTab) {
     setTab(next);
@@ -393,38 +396,40 @@ export function SettingsView({
                   />
                 </div>
               )}
-              <ChosenSection value={open}>
-                <div className="pm-set-content">
-                  {beside && (
-                    <button
-                      ref={toListRef}
-                      type="button"
-                      onClick={() => pickSection(null)}
-                      className="pm-set-back text-sm text-ink2"
-                    >
-                      {sayWith("<span>‹ </span>All of {title}", {
-                        span: (c) => <span aria-hidden>{c}</span>,
-                        title,
-                      })}
-                    </button>
-                  )}
-                  <SettingsPage
-                    tab={tab}
-                    features={features}
-                    indexing={indexing}
-                    onTab={(to, place) => {
-                      selectTab(to);
-                      if (place) setTarget({ id: place, focus: "heading" });
-                    }}
-                    onLocate={(id) => setTarget({ id })}
-                    onRunSetup={onRunSetup}
-                    onOpenDev={onOpenDev}
-                    onOpenTeach={onOpenTeach}
-                    onCalendar={onCalendar}
-                    onBetterFitChange={onBetterFitChange}
-                  />
-                </div>
-              </ChosenSection>
+              <KeptAnswers value={kept}>
+                <ChosenSection value={open}>
+                  <div className="pm-set-content">
+                    {beside && (
+                      <button
+                        ref={toListRef}
+                        type="button"
+                        onClick={() => pickSection(null)}
+                        className="pm-set-back text-sm text-ink2"
+                      >
+                        {sayWith("<span>‹ </span>All of {title}", {
+                          span: (c) => <span aria-hidden>{c}</span>,
+                          title,
+                        })}
+                      </button>
+                    )}
+                    <SettingsPage
+                      tab={tab}
+                      features={features}
+                      indexing={indexing}
+                      onTab={(to, place) => {
+                        selectTab(to);
+                        if (place) setTarget({ id: place, focus: "heading" });
+                      }}
+                      onLocate={(id) => setTarget({ id })}
+                      onRunSetup={onRunSetup}
+                      onOpenDev={onOpenDev}
+                      onOpenTeach={onOpenTeach}
+                      onCalendar={onCalendar}
+                      onBetterFitChange={onBetterFitChange}
+                    />
+                  </div>
+                </ChosenSection>
+              </KeptAnswers>
             </div>
           </div>
           {error && (

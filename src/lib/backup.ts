@@ -222,16 +222,16 @@ export function scheduledDestinations(
     ((schedule.gdrive_enabled && reach.gdrive.usable === true) || schedule.folder_enabled);
   return [
     {
-      name: BACKUP_PLACE_NAME.proton,
-      ticked: schedule.proton_enabled && !unusedProton,
-      reach: reach.proton,
-      lastAt: schedule.proton_last_backup_at,
-    },
-    {
       name: BACKUP_PLACE_NAME.gdrive,
       ticked: schedule.gdrive_enabled,
       reach: reach.gdrive,
       lastAt: schedule.gdrive_last_backup_at,
+    },
+    {
+      name: BACKUP_PLACE_NAME.proton,
+      ticked: schedule.proton_enabled && !unusedProton,
+      reach: reach.proton,
+      lastAt: schedule.proton_last_backup_at,
     },
     {
       name: BACKUP_PLACE_NAME.folder,

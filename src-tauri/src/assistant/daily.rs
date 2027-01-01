@@ -109,6 +109,9 @@ pub struct Runs {
     pub last_at: Option<At>,
     /// Why the last one failed; `None` once one has worked.
     pub error: Option<String>,
+    /// How many seconds the model took over the last plan it wrote, for the bar that shows while it writes
+    /// the next one.
+    pub took_seconds: Option<u32>,
 }
 
 /// What the plans have cost in one calendar month.
@@ -172,7 +175,7 @@ pub fn begin_run(conn: &Connection, day: &str, now: DateTime<Utc>) -> Result<()>
             day: day.to_owned(),
             tries: if same_day { before.tries + 1 } else { 1 },
             last_at: Some(At(now)),
-            error: before.error,
+            ..before
         },
     )
 }
@@ -181,6 +184,15 @@ pub fn begin_run(conn: &Connection, day: &str, now: DateTime<Utc>) -> Result<()>
 pub fn end_run(conn: &Connection, error: Option<String>) -> Result<()> {
     let runs = Runs {
         error,
+        ..runs(conn)?
+    };
+    store(conn, RUNS_KEY, &runs)
+}
+
+/// Note how long the model took over the plan.
+pub fn note_took(conn: &Connection, seconds: u32) -> Result<()> {
+    let runs = Runs {
+        took_seconds: Some(seconds),
         ..runs(conn)?
     };
     store(conn, RUNS_KEY, &runs)

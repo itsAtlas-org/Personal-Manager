@@ -10,7 +10,6 @@ import { memoryPm, place, refuse, spot, testClock } from "../testing";
 import {
   Numbering,
   PRECISION_WORDS,
-  countryName,
   findSpot,
   labelOf,
   lineOf,
@@ -211,12 +210,7 @@ describe("the words", () => {
     expect(new Set(Object.values(PRECISION_WORDS)).size).toBe(4);
   });
 
-  it("name a country, or say its code where it has no name", () => {
-    expect(countryName("GB")).toBe("United Kingdom");
-    expect(countryName("no such")).toBe("no such");
-  });
-
-  it("group who couldn't be placed by the list that would help, and leave those with none for last", () => {
+  it("group who couldn't be placed by whether the postcodes would help, and leave the others for last", () => {
     const at = (n: number, needs: string | null, position: Place["position"] = null) =>
       spot({ n, needs, position });
     const groups = unplaced([
@@ -225,8 +219,7 @@ describe("the words", () => {
       at(7, null, { lat: 35, lon: -30, precision: "town" }),
     ]);
     expect(groups.map(({ country, spots }) => [country, spots.map(({ n }) => n)])).toEqual([
-      ["GB", [5, 6]],
-      ["FR", [4]],
+      ["GB", [4, 5, 6]],
       [null, [1, 2, 3]],
     ]);
   });

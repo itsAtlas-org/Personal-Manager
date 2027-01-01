@@ -10,6 +10,7 @@ import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { setCalendarKind, setCalendarQuiet, setCalendarSelected, syncCalendar } from "../lib/ipc";
 import type { Calendar, CalendarOverview, EventKind } from "../lib/types";
 import { Explain, Select } from "./ui";
+import { keepUnmarked, useTickRun } from "../kit/lib/useTickRun";
 import { say, sayCount } from "../kit/lib/words";
 
 /** An account's calendars out of the overview, its primary first, then by name. */
@@ -73,21 +74,26 @@ export function useCalendarPicks({
   }
 
   /** Show a change at once; a refresh rolls it back if the backend rejects it. */
-  const change = async (id: string, patch: Partial<Calendar>, save: () => Promise<void>) => {
+  const changeAll = async (
+    cals: readonly Calendar[],
+    patch: Partial<Calendar>,
+    save: (cal: Calendar) => Promise<void>,
+  ) => {
+    const ids = new Set(cals.map((c) => c.id));
     setOverview((o) =>
-      o ? { ...o, calendars: o.calendars.map((c) => (c.id === id ? { ...c, ...patch } : c)) } : o,
+      o ? { ...o, calendars: o.calendars.map((c) => (ids.has(c.id) ? { ...c, ...patch } : c)) } : o,
     );
     try {
-      await save();
+      for (const cal of cals) await save(cal);
     } catch (e) {
       await refresh();
       throw e;
     }
   };
 
-  const toggle = (cal: Calendar, on: boolean) =>
+  const toggle = (cals: readonly Calendar[], on: boolean) =>
     run("select", async () => {
-      await change(cal.id, { selected: on }, () => setCalendarSelected(cal.id, on));
+      await changeAll(cals, { selected: on }, (cal) => setCalendarSelected(cal.id, on));
       // Unticking needs no sync: the backend has already taken the calendar's events out. A tick
       // has none until a sync fetches them.
       if (on) void syncInBackground();
@@ -95,13 +101,13 @@ export function useCalendarPicks({
 
   // Mark a calendar quiet (or not). Unlike the sync tick this needs no re-sync — the events stay in
   // the mirror; only the assistant paths (briefing/flags/chat/focus/milestones) filter them out.
-  const toggleQuiet = (cal: Calendar, on: boolean) =>
-    run("quiet", () => change(cal.id, { quiet: on }, () => setCalendarQuiet(cal.id, on)));
+  const toggleQuiet = (cals: readonly Calendar[], on: boolean) =>
+    run("quiet", () => changeAll(cals, { quiet: on }, (cal) => setCalendarQuiet(cal.id, on)));
 
   // Type a calendar work/personal. Like Quiet this is PM's own annotation rather than upstream data,
   // so no re-sync is needed — and it survives one, because the upsert only refreshes provider fields.
   const setKind = (cal: Calendar, kind: EventKind | null) =>
-    run("kind", () => change(cal.id, { kind }, () => setCalendarKind(cal.id, kind)));
+    run("kind", () => changeAll([cal], { kind }, () => setCalendarKind(cal.id, kind)));
 
   return { syncing, syncInBackground, toggle, toggleQuiet, setKind };
 }
@@ -115,10 +121,29 @@ export function CalendarPicks({
 }: {
   calendars: Calendar[];
   busy: boolean;
-  onToggle: (cal: Calendar, on: boolean) => void;
-  onToggleQuiet: (cal: Calendar, on: boolean) => void;
+  onToggle: (cals: readonly Calendar[], on: boolean) => void;
+  onToggleQuiet: (cals: readonly Calendar[], on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
 }) {
+  // Only those a run changes are saved.
+  const some = (ids: readonly string[], differs: (c: Calendar) => boolean) =>
+    calendars.filter((c) => ids.includes(c.id) && differs(c));
+  const shows = useTickRun(
+    calendars.map((c) => c.id),
+    (ids, on) =>
+      onToggle(
+        some(ids, (c) => c.selected !== on),
+        on,
+      ),
+  );
+  const quiets = useTickRun(
+    calendars.filter((c) => c.selected).map((c) => c.id),
+    (ids, on) =>
+      onToggleQuiet(
+        some(ids, (c) => c.quiet !== on),
+        on,
+      ),
+  );
   if (calendars.length === 0) {
     return <p className="mt-1 text-xs text-ink4">{say("No calendars found on this account.")}</p>;
   }
@@ -147,13 +172,13 @@ export function CalendarPicks({
       <ul className="max-h-64 overflow-y-auto">
         {calendars.map((c) => (
           <li key={c.id} className="conn-cal">
-            <label className="conn-cal-name">
+            <label className="conn-cal-name" onMouseDown={keepUnmarked}>
               <input
                 type="checkbox"
                 aria-label={say("Show {name}", { name: c.name })}
                 checked={c.selected}
                 disabled={busy}
-                onChange={(e) => onToggle(c, e.target.checked)}
+                onChange={(e) => shows.tick(e, c.id, e.target.checked)}
                 className="accent-[var(--accent)]"
               />
               <span className="truncate">{c.name}</span>
@@ -185,7 +210,7 @@ export function CalendarPicks({
                     aria-label={say("Quiet {name}", { name: c.name })}
                     checked={c.quiet}
                     disabled={busy}
-                    onChange={(e) => onToggleQuiet(c, e.target.checked)}
+                    onChange={(e) => quiets.tick(e, c.id, e.target.checked)}
                     className="accent-[var(--accent)]"
                   />
                 </label>
