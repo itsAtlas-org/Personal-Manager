@@ -51,11 +51,14 @@ export function Table({
   name,
   heads,
   rows,
+  average,
 }: {
   name: string;
   heads: readonly string[];
   /** The first cell says which day or month it is. */
   rows: readonly { key: string; cells: readonly ReactNode[] }[];
+  /** The average of all rows, under them: what a chart draws as its dotted line. Without the first cell. */
+  average?: readonly ReactNode[];
 }) {
   return (
     <div
@@ -93,6 +96,20 @@ export function Table({
             </tr>
           ))}
         </tbody>
+        {average && rows.length > 1 && (
+          <tfoot className="border-t border-border font-medium text-ink">
+            <tr>
+              <th scope="row" className="whitespace-nowrap py-1 font-medium">
+                {say("Average")}
+              </th>
+              {average.map((cell, i) => (
+                <td key={heads[i + 1]} className="whitespace-nowrap py-1 pl-3 text-right font-num">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );

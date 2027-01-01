@@ -433,6 +433,14 @@ export function DocumentReader({
               ) : (
                 <span>· {projectName(doc.project)}</span>
               ))}
+            {doc.written_by === "ai" && (
+              <span
+                title={say("PM tells its AI so too, so that this isn’t taken for your own words.")}
+              >
+                · {say("Written by an AI")}
+              </span>
+            )}
+            {doc.written_by === "other" && <span>· {say("Written by somebody else")}</span>}
           </div>
           {doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
           {onOpenPinboard && isPinboardNote(doc) && (

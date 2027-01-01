@@ -16,6 +16,7 @@
 //! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod by_month;
 pub mod files;
 pub mod google;
 pub mod kept;
@@ -432,11 +433,13 @@ mod tests {
     fn of_all_that_a_model_or_an_app_reads_from_two_files_know_health() {
         const CALL: &str = "mods/api/health_calls.rs";
         const FOUND: &str = "assistant/health_found.rs";
-        const MAY: [&str; 4] = [
+        const MAY: [&str; 5] = [
             CALL,
             "mods/api/health_tests.rs",
             FOUND,
             "assistant/health_found_tests.rs",
+            // The names of all of PM's tables, and who reads each. It reads none.
+            "assistant/sources_tests.rs",
         ];
         fn all(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {

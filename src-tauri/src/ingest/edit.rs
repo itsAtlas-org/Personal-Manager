@@ -36,6 +36,7 @@ use regex::Regex;
 use super::*;
 use crate::commands::vault_writes::finish_vault_transaction;
 use crate::speech::minutes;
+use crate::written_by::WrittenBy;
 use crate::{IndexClaim, IndexHolder};
 
 /// The most text one document can be saved with, in bytes.
@@ -1007,11 +1008,12 @@ fn without_tags(line: &str) -> std::borrow::Cow<'_, str> {
     TAG.replace_all(line, "")
 }
 
-/// The filing a copy takes from its original.
+/// The filing a copy takes from its original, and who wrote that.
 struct Copied {
     id: i64,
     tags: Vec<String>,
     importance: Option<String>,
+    written_by: WrittenBy,
 }
 
 /// The original a copy is made from, or `None` when it has been deleted since it was opened: its text is
@@ -1037,6 +1039,7 @@ fn copied_from(conn: &Connection, id: i64) -> Step<Option<Copied>> {
         // Archiving is held as an importance, and it is the original that was shelved. The copy is a new
         // document somebody has just made, so it starts live, with no importance of its own.
         importance: importance.filter(|level| level != "archive"),
+        written_by: WrittenBy::of(conn, id)?.that_a_copy_keeps(),
     }))
 }
 
@@ -1141,9 +1144,9 @@ fn write_new(
         };
         let (project, entity) = crate::commands::resolve_canonical(&tx, typed)?;
         let filed = project != UNSORTED;
-        let (tags, importance) = match &new.copied {
-            Some(c) => (c.tags.clone(), c.importance.clone()),
-            None => (Vec::new(), None),
+        let (tags, importance, written_by) = match &new.copied {
+            Some(c) => (c.tags.clone(), c.importance.clone(), c.written_by),
+            None => (Vec::new(), None, WrittenBy::NotKnown),
         };
         let front = Frontmatter {
             title: &new.title,
@@ -1164,6 +1167,7 @@ fn write_new(
             source_id: Some(&new.source_id),
             external_ref: None,
             versions: crate::versions::VersionLinks::default(),
+            written_by,
         };
         cipher.write_to(&vault_file, &render_markdown(&front, text))?;
         let doc_id = insert_document_row(
@@ -1185,6 +1189,7 @@ fn write_new(
                 last_activity: Some(now.clone()),
                 source: SourceMeta {
                     source_id: Some(new.source_id.clone()),
+                    written_by,
                     ..SourceMeta::default()
                 },
             },

@@ -31,6 +31,7 @@ use crate::spreadsheets::{self, SpreadsheetRecord};
 use crate::vault::hold::{HeldFor, VaultHold};
 use crate::vault::MarkdownCipher;
 use crate::versions::VersionLinks;
+use crate::written_by::WrittenBy;
 use crate::AppState;
 
 pub mod edit;
@@ -142,6 +143,8 @@ pub struct Document {
     /// The current version, when the user marked this document as an old one (#1452). `None` for every
     /// other, and for an old version whose newer one is gone. Filled as `linked_projects` is.
     pub newer_version: Option<crate::versions::Newer>,
+    /// Who wrote it, where PM knows (#1712).
+    pub written_by: WrittenBy,
     pub tags: Vec<String>,
     pub importance: Option<String>,
     pub reviewed: bool,
@@ -683,6 +686,7 @@ fn write_and_index_import(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &markdown))?;
@@ -880,6 +884,7 @@ fn ingest_photo(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1066,6 +1071,7 @@ fn ingest_spreadsheet(
         source_id: None,
         external_ref: None,
         versions: VersionLinks::default(),
+        written_by: WrittenBy::NotKnown,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1147,6 +1153,7 @@ pub(crate) fn promote_spreadsheet(
         now,
         linked_projects,
         versions,
+        written_by,
     ): (
         String,
         Option<String>,
@@ -1159,6 +1166,7 @@ pub(crate) fn promote_spreadsheet(
         String,
         Vec<String>,
         VersionLinks,
+        WrittenBy,
     ) = {
         let conn = state.conn()?;
         let (
@@ -1226,6 +1234,7 @@ pub(crate) fn promote_spreadsheet(
             now,
             linked_projects,
             versions,
+            WrittenBy::of(&conn, doc_id)?,
         )
     };
 
@@ -1287,6 +1296,7 @@ pub(crate) fn promote_spreadsheet(
         source_id: Some(&source_id),
         external_ref: external_ref.as_deref(),
         versions,
+        written_by,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1601,16 +1611,19 @@ pub(crate) fn ingest_note_document(
     // carried across with the rest of the filing or the edit quietly unlinks it. A brand-new note
     // has none.
     // The same goes for its place among the versions of a document (#1452).
-    let (linked_projects, versions) = match &existing {
+    // And who wrote it: an edit doesn't make an AI's text the person's own.
+    let (linked_projects, versions, written_before) = match &existing {
         Some(e) => {
             let conn = state.conn()?;
             (
                 crate::tags::linked_projects(&conn, e.doc_id, &project)?,
                 VersionLinks::of(&conn, e.doc_id)?,
+                WrittenBy::of(&conn, e.doc_id)?,
             )
         }
-        None => (Vec::new(), VersionLinks::default()),
+        None => (Vec::new(), VersionLinks::default(), WrittenBy::NotKnown),
     };
+    let written_by = WrittenBy::of_source(&source_id).or(written_before);
 
     // If we're overwriting an existing note's file in place, snapshot its bytes first so a failed DB
     // half can restore them — the vault file must never diverge from the (rolled-back) DB row it
@@ -1645,6 +1658,7 @@ pub(crate) fn ingest_note_document(
         source_id: Some(&source_id),
         external_ref: None,
         versions,
+        written_by,
     };
     cipher.write_to(&vault_file, &render_markdown(&front, body))?;
 
@@ -1684,6 +1698,7 @@ pub(crate) fn ingest_note_document(
                     reviewed,
                     source: SourceMeta {
                         source_id: Some(source_id.clone()),
+                        written_by,
                         ..SourceMeta::default()
                     },
                 };
@@ -1719,6 +1734,7 @@ pub(crate) fn ingest_note_document(
                 // its body is a file PM stores now. Leaving them behind would keep the promoted file in
                 // its connector's known set and make the reconcile treat it as a live pointer.
                 crate::locations::forget_all(&tx, doc_id)?;
+                written_by.write(&tx, doc_id)?;
                 tx.commit()?;
                 load_document(&conn, doc_id)
             }
@@ -2358,7 +2374,7 @@ fn rebuild_one(
     // The header always writes these two lines, blank when the document has neither, so blank reads
     // back as "none": the row a note or a document written in PM was given in the first place.
     let stated = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
-    let meta = DocMeta {
+    let mut meta = DocMeta {
         source_path: stated("source_path"),
         vault_path: vault_rel.to_string(),
         title,
@@ -2411,6 +2427,7 @@ fn rebuild_one(
             }
         },
     };
+    meta.source.written_by = WrittenBy::from_fields(&fields);
     upsert_document(
         state,
         &meta,
@@ -2837,8 +2854,8 @@ fn update_document_row(tx: &Connection, doc_id: i64, meta: &DocMeta) -> Result<(
          source_last_modified_by = COALESCE(?25, source_last_modified_by), \
          source_created_at = COALESCE(?26, source_created_at), \
          source_size_bytes = COALESCE(?27, source_size_bytes), \
-         source_folder_path = COALESCE(?28, source_folder_path) \
-         WHERE id = ?29",
+         source_folder_path = COALESCE(?28, source_folder_path), written_by = ?29 \
+         WHERE id = ?30",
         params![
             meta.source_path,
             meta.title,
@@ -2873,6 +2890,7 @@ fn update_document_row(tx: &Connection, doc_id: i64, meta: &DocMeta) -> Result<(
                 .source_folder_path
                 .as_deref()
                 .map(crate::locations::encode_folder_path),
+            meta.source.written_by.word(),
             doc_id,
         ],
     )?;
@@ -2920,9 +2938,9 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
           source_content_hash, stored_summary, \
           source_parent_folder_id, source_parent_folder_name, source_account, \
           source_author, source_last_modified_by, source_created_at, source_size_bytes, \
-          source_folder_path) \
+          source_folder_path, written_by) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
-                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+                 ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
         params![
             meta.source_path,
             meta.vault_path,
@@ -2956,6 +2974,7 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
                 .source_folder_path
                 .as_deref()
                 .map(crate::locations::encode_folder_path),
+            meta.source.written_by.word(),
         ],
     )?;
     let doc_id = tx.last_insert_rowid();
@@ -3232,7 +3251,7 @@ const DOCUMENT_COLUMNS: &str = "d.id, d.title, d.source_path, d.ext, d.byte_size
      d.created_at, d.ingested_at, d.project, d.tags, d.importance, d.reviewed, d.last_activity, \
      d.source_type, d.source_state, d.external_ref, d.source_id, \
      d.source_parent_folder_id, d.source_parent_folder_name,      d.source_author, d.source_last_modified_by, d.source_created_at, d.source_size_bytes, \
-     d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path";
+     d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path, d.written_by";
 
 /// Fill in each document's extra project memberships and its newer version, in ONE query each for the
 /// whole list. A lookup per document would be an N+1 across the entire library — which is exactly the
@@ -3341,6 +3360,7 @@ fn row_to_document(row: &rusqlite::Row) -> rusqlite::Result<Document> {
         // `unwrap_or_default()` and would simply come back empty.
         linked_projects: Vec::new(),
         newer_version: None,
+        written_by: row.get(26)?,
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
         importance: row.get(10)?,
         reviewed: reviewed != 0,
@@ -3728,6 +3748,7 @@ fn rewrite_photo_vault_block(
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
         versions: VersionLinks::from_fields(&fields),
+        written_by: WrittenBy::from_fields(&fields),
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
     Ok(())
@@ -3896,6 +3917,7 @@ fn rewrite_vault_metadata(
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
         versions: VersionLinks::of(tx, doc_id)?,
+        written_by: WrittenBy::of(tx, doc_id)?,
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
 
@@ -4032,6 +4054,8 @@ struct Frontmatter<'a> {
     /// Which document replaced this one, and the key others name this one by (#1452). Two lines, each
     /// there only when set. A document that is new to PM has neither.
     versions: VersionLinks,
+    /// Who wrote it, where PM knows (#1712): one line, there only then.
+    written_by: WrittenBy,
 }
 
 /// Render YAML front-matter + body. `tags` is written flow-style on one line
@@ -4057,7 +4081,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
          importance: {}\n\
          last_activity: {}\n\
          reviewed: {}\n\
-         {}{}{}{}{}---\n\n{}\n",
+         {}{}{}{}{}{}---\n\n{}\n",
         yaml_quote(f.title),
         yaml_quote(f.source_path),
         f.ext.unwrap_or(""),
@@ -4072,6 +4096,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
         f.reviewed,
         render_source_pointer(f.source_id, f.external_ref),
         f.versions.header_lines(),
+        f.written_by.header_line(),
         f.photo.map(render_photo_block).unwrap_or_default(),
         f.spreadsheet
             .map(render_spreadsheet_block)
@@ -4370,6 +4395,8 @@ pub(crate) struct SourceMeta {
     /// ingested — an index-only pointer has no such file. `None` for a Google-native Doc/Sheet/Slide,
     /// which has no byte size at all.
     pub source_size_bytes: Option<i64>,
+    /// Who wrote it, where PM knows (#1712).
+    pub written_by: WrittenBy,
 }
 
 impl Default for SourceMeta {
@@ -4389,6 +4416,7 @@ impl Default for SourceMeta {
             source_last_modified_by: None,
             source_created_at: None,
             source_size_bytes: None,
+            written_by: WrittenBy::NotKnown,
         }
     }
 }
@@ -7140,6 +7168,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "Body text here.");
         let (fields, body) = parse_frontmatter(&rendered).unwrap();
@@ -7202,6 +7231,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, &body);
         let (fields, parsed_body) = parse_frontmatter(&rendered).unwrap();
@@ -7247,6 +7277,7 @@ mod tests {
                 source_id: None,
                 external_ref: None,
                 versions: VersionLinks::default(),
+                written_by: WrittenBy::NotKnown,
             },
             "just text",
         );
@@ -7284,6 +7315,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "## Sheet: Budget\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7320,6 +7352,7 @@ mod tests {
                 source_id: None,
                 external_ref: None,
                 versions: VersionLinks::default(),
+                written_by: WrittenBy::NotKnown,
             },
             "just text",
         );
@@ -7356,6 +7389,7 @@ mod tests {
             source_id: Some("gdrive:a@b.com:F1"),
             external_ref: Some("https://docs.google.com/spreadsheets/d/F1/edit"),
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "## Sheet: S\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7514,6 +7548,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         cipher
             .write_to(&vault.join(name), &render_markdown(&front, &body))
@@ -7738,6 +7773,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "x");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7772,6 +7808,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8158,6 +8195,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let original = render_markdown(&front, "body");
         std::fs::write(vault.join("doc.md"), &original).unwrap();
@@ -8253,6 +8291,7 @@ mod tests {
             source_id: Some("note:n1"),
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, body);
         let (fields, read) = parse_frontmatter(&rendered).unwrap();
@@ -8309,6 +8348,7 @@ mod tests {
             source_id: None,
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8362,6 +8402,7 @@ mod tests {
             source_id: Some(source_id),
             external_ref: None,
             versions: VersionLinks::default(),
+            written_by: WrittenBy::NotKnown,
         };
         cipher
             .write_to(file, &render_markdown(&front, "body"))
