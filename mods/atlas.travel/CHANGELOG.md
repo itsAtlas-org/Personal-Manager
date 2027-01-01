@@ -2,6 +2,14 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.15.0
+
+- Bring in a list of your own: notes, a table or a Notion export. A model makes trips of it. You see each trip with the
+  lines it came from, what isn't in those lines, and every line that no trip was made from.
+- Ask for ideas: a model suggests names for trips without one, and where one trip may be two or two may be one. You tick
+  what is right.
+- Both ask only a model on this computer, unless you let an online one read it.
+
 ## 1.14.0
 
 - Flights end at their airports on the maps again. From afar the town's dot is large enough to cover them, and closer by

@@ -104,7 +104,7 @@ document engine isn't set up.
 | `MOD-5001` | PM is locked, or its data is closed (another profile has the vault open, or it's still locked). |
 | `MOD-5002` | The mod isn't running: it's paused, parked, still installing, or not turned on yet. |
 | `MOD-5003` | The mod's session ended before the call finished (its tab closed, it was updated or uninstalled, PM locked, or the vault changed). |
-| `MOD-5004` | PM has no AI model a mod can use, so an AI request can't run. Either no Background model can answer right now (none set up, no key saved, a retired or paused model, or Local AI off for a local one), or you said no to this mod using your own key (change that in the Mods tab). |
+| `MOD-5004` | PM has no AI model a mod can use, so an AI request can't run. Either no Background model can answer right now (none set up, no key saved, a retired or paused model, or Local AI off for a local one), or you said no to this mod using your own key (change that in the Mods tab), or the mod asked for a model on this computer only and there is none that can answer. |
 | `MOD-5005` | PM can't tell what the AI model costs, so it can't be sure the request is within the mod's limit, and doesn't run it. |
 | `MOD-5006` | The AI model didn't answer (it was unreachable, refused, or failed). PM doesn't pass on why. |
 | `MOD-5007` | The call needs PM's document engine, which isn't set up yet (saving a note, searching the documents). PM sets nothing up for a mod: set the engine up yourself, then try again. |

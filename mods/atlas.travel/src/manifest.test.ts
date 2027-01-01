@@ -64,7 +64,8 @@ const namedEvents = named(eventRows.keys());
 // ---- what the page does ---------------------------------------------------------------------------
 
 /** Every call of a run through the page: it opens on a trip, and the person says where they live, changes the
- *  trip, asks for PM's lists of tickets and of documents, opens one, and saves the trips and the picture of the year. */
+ *  trip, asks for PM's lists of tickets and of documents, opens one, asks a model for ideas, and saves
+ *  the trips and the picture of the year. */
 let run: MemoryPm;
 const pass = { key: "0f".repeat(16), title: "Boarding pass" };
 
@@ -109,6 +110,8 @@ beforeAll(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
     fireEvent.click(screen.getByRole("button", { name: "Save all trips to a file" }));
   });
+  act(() => press("Ask for ideas"));
+  await act(async () => press("Ask the model"));
   act(() => press("Map"));
   act(() => press("Make a picture"));
   await act(async () => {
@@ -128,9 +131,16 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these ten", () => {
+  it("the calls the source names are the calls a run makes, and these eleven", () => {
     expect(namedCalls).toEqual([
-      ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
+      ...[
+        "ai.complete",
+        "calendar.overlay.set",
+        "map.layer.set",
+        "storage.get",
+        "storage.set",
+        "theme.get",
+      ],
       ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
       ...["ui.saveFile", "ui.savePicture"],
     ]);

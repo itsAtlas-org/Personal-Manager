@@ -414,6 +414,7 @@
   "No backup folder is chosen. Choose one in Settings → Backup.": "Es ist kein Backup-Ordner gewählt. Wähle einen in Einstellungen → Backup.",
   "No location was given.": "Es wurde kein Ort angegeben.",
   "No model is picked for Local AI, so PM stopped there and didn't try the rest of your list.": "Für Lokale KI ist kein Modell gewählt, deshalb hat PM dort aufgehört und den Rest deiner Liste nicht versucht.",
+  "No model on this computer can answer. Check the Background model in Settings.": "Auf diesem Computer kann gerade kein Modell antworten. Prüfe das Modell für den Hintergrund in den Einstellungen.",
   "No text found in it. It may be empty, too large, or a kind of file PM can't read": "Kein Text darin gefunden. Vielleicht ist die Datei leer, zu groß oder von einer Art, die PM nicht lesen kann",
   "None of your Background models can be asked right now.": "Von deinen Hintergrundmodellen lässt sich gerade keines fragen.",
   "Not connected to Google. Connect in Settings.": "Nicht mit Google verbunden. Verbinde es in den Einstellungen.",

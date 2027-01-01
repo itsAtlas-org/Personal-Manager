@@ -83,7 +83,16 @@ const isEmpty = ({ seen, found, own }: Result): boolean =>
   found.trips.length + found.flights.length + found.legs.length === 0 &&
   (own?.fresh.length ?? 0) === 0;
 
-export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: () => void }) {
+export function ImportDialog({
+  store,
+  onList,
+  onClose,
+}: {
+  store: TravelStore;
+  /** They have a list of their own. */
+  onList: () => void;
+  onClose: () => void;
+}) {
   const [exact, setExact] = useState(false);
   const [stage, setStage] = useState<Stage>({ is: "choosing", problem: null });
   /** Which of the trips, and of the flights, aren't wanted. */
@@ -269,6 +278,7 @@ export function ImportDialog({ store, onClose }: { store: TravelStore; onClose: 
                 onClose();
               }}
             />
+            <FromList onList={onList} />
             <FromFile />
             <Exactness exact={exact} onChange={setExact} />
           </>
@@ -310,6 +320,20 @@ function FromPm({ onLook }: { onLook: () => void }) {
         )}
       </p>
       <Button onClick={onLook}>{say("Look there")}</Button>
+    </section>
+  );
+}
+
+function FromList({ onList }: { onList: () => void }) {
+  return (
+    <section data-help="travel-list" className="space-y-2 border-t border-rule pt-4">
+      <h3 className="font-semibold text-ink">{say("From a list of your own")}</h3>
+      <p>
+        {say(
+          "Notes, a table or a Notion export. A model makes trips of it, on this computer unless you say otherwise.",
+        )}
+      </p>
+      <Button onClick={onList}>{say("Bring in a list")}</Button>
     </section>
   );
 }
@@ -575,7 +599,7 @@ function LogFindings({ read, known }: { read: FlightLog; known: number }) {
 }
 
 /** "May 2009 · 2 places · 1 journey · 4 costs". */
-const aboutOwn = (trip: TripInFile): string =>
+export const aboutOwn = (trip: TripInFile): string =>
   [
     whenText(trip),
     ...(

@@ -36,6 +36,13 @@
   "mods/atlas.quotes/src/frame/boot.tsx": [
     "Daily quote runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
   ],
+  "mods/atlas.travel/src/asking/ideas.ts": [
+    " {} to {}",
+    "{} {} {} to {}",
+    "{} to {}",
+    "Trip {}: {}, {}"
+  ],
+  "mods/atlas.travel/src/asking/readList.ts": ["Headings above these lines:\n{}\n\n"],
   "mods/atlas.travel/src/frame/boot.tsx": [
     "Travel runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
   ],

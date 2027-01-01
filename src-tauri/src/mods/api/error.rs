@@ -290,6 +290,11 @@ impl ModError {
         Self::new(Code::NoModel, NO_MODEL_MESSAGE)
     }
 
+    /// The same code as [`Self::no_model`], for a call that only a model on this computer may answer.
+    pub fn no_model_here() -> Self {
+        Self::new(Code::NoModel, NO_MODEL_HERE_MESSAGE)
+    }
+
     /// The same code as [`Self::no_model`], for a route that would answer on the person's own key,
     /// which they said this mod may not use.
     pub fn own_key_declined() -> Self {
@@ -418,6 +423,8 @@ pub const INTERNAL_MESSAGE: &str = "PM couldn't complete that call.";
 /// the full explanation.
 const NO_MODEL_MESSAGE: &str =
     "PM has no AI model to answer with. Check the Background model in Settings.";
+const NO_MODEL_HERE_MESSAGE: &str =
+    "No model on this computer can answer. Check the Background model in Settings.";
 const OWN_KEY_DECLINED_MESSAGE: &str =
     "You said no to this mod using your own key. Change that in the Mods tab.";
 
@@ -600,9 +607,9 @@ mod tests {
         );
         let mut sentences = BTreeSet::new();
         // A code's second sentence is held to the same rules.
-        let second = ModError::own_key_declined();
-        assert_eq!(second.code, Code::NoModel);
-        for e in made.iter().chain([&second]) {
+        let second = [ModError::own_key_declined(), ModError::no_model_here()];
+        assert!(second.iter().all(|e| e.code == Code::NoModel));
+        for e in made.iter().chain(&second) {
             assert!(sentences.insert(e.message.clone()), "{} repeats", e.message);
             assert!(e.message.ends_with('.') && e.message.len() <= 80, "{e}");
             assert!(
