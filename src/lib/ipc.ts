@@ -2454,6 +2454,11 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 /** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
 export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
 
+/** Which of these hosts are written to be taken for another site, each with that site. Compared on this
+ *  computer, with no lookup online. */
+export const mailLookalikes = (hosts: readonly string[]) =>
+  invoke<Record<string, string>>("mail_lookalikes", { hosts });
+
 /** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
  *  can't be had. */
 export const mailWebPicture = (id: number, number: number) =>

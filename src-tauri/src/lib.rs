@@ -180,6 +180,8 @@ mod location;
 mod locations;
 mod lock_session;
 // Asking a folder the person chose (map areas, backups) without waiting for it for ever.
+// Links and senders whose site is written to be taken for another (paypa1.com): letters compared, no lookup.
+mod lookalike;
 mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
@@ -1792,6 +1794,7 @@ impl AppState {
         // And the mails that were on screen.
         self.mail.pages.forget();
         self.mail.booked.forget();
+        self.mail.sites.forget();
         self.shown_pdf.forget();
         self.edits_at_hand.forget();
     }
@@ -3189,6 +3192,7 @@ pub fn run() {
             commands::list_mail,
             commands::open_mail,
             commands::mail_page,
+            commands::mail_lookalikes,
             commands::mail_look_for_bookings,
             commands::mail_hand_bookings,
             commands::mail_web_picture,

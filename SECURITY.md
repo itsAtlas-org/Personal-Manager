@@ -444,7 +444,9 @@ of the mailbox when you open it and is not stored. PM never gives a sender's pag
 from a short list of elements and styles, with no script, form or frame in it. Pictures from the web stay off until
 you press Show pictures, so a sender can't tell that you read the mail before that; you can say once that a
 sender's pictures always show, and in Spam they never do. The line under a mail says where a link really goes, and
-files are only named. Mail is in no backup and no export, and no mod or connected app
+files are only named. PM compares the letters of each link's site, and of the sender's, with a list of well-known sites and with those you
+have mail with, and says so when one is written to be taken for another (`paypa1.com`). It does that on this computer and asks nobody, it can
+be wrong either way, and it blocks nothing. Mail is in no backup and no export, and no mod or connected app
 gets any of it, but for one thing: when one of PM's own mods (Travel) asks for your flights, trains and stays, PM can look for them
 in your mail too, once you press the button for that in PM's own window. It asks the mailbox for the mails that sound like a booking,
 reads what the airline, hotel or booking site wrote in them for machines, on this computer and with no AI, and gives the mod only the bookings

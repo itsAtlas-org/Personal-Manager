@@ -3334,6 +3334,7 @@ dependencies = [
  "gtk",
  "hex",
  "iana-time-zone",
+ "idna",
  "keyring",
  "landlock",
  "libc",
