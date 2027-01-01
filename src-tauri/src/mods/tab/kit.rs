@@ -439,6 +439,7 @@ mod tests {
                 "people.relations",
                 "ui.openContact",
                 "ui.savePicture",
+                "ui.saveFile",
                 "health.read",
                 "calendar.synced",
                 "map.changed",

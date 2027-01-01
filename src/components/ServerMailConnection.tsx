@@ -6,6 +6,7 @@
 // turns sending on with the first mail they write (mail/SendingServer.tsx).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   findMailServer,
   linkServerMail,
@@ -54,7 +55,8 @@ const ANY = say(
 );
 
 export function ServerMailConnection() {
-  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(useLastRead("mail.server", null));
+  useKeepRead("mail.server", accounts);
   // The one being signed in to again, the one whose Remove is asked about, and the one removed last.
   const [again, setAgain] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -184,7 +186,7 @@ export function ServerMailConnection() {
             <>
               <p>
                 {say(
-                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It moves a mail when you press a folder, if the mailbox’s server can do that in one step, and sends what you press Send on, once you turn on sending. It never deletes mail there.",
+                  "PM reads the mailbox into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It moves a mail when you press a folder, if the mailbox’s server can do that in one step, and sends what you press Send on, once you turn on sending. Delete puts a mail in the mailbox’s own bin, and PM never deletes any for good.",
                 )}
               </p>
               <p>

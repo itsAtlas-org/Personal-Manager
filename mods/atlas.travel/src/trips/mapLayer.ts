@@ -6,11 +6,11 @@
 // "Where you've been".
 
 import type { Seen } from "../exports/seen";
-import { spotAt } from "../exports/suggest";
+import { spotAt } from "../exports/nights";
 import { airport } from "../places/airports";
 import { townSpot } from "../places/towns";
 import type { Position } from "../places/world";
-import { visits } from "./trip";
+import { dayOf, visits } from "./trip";
 import type { Day, Trip } from "./types";
 import { LAYER_LIMITS, type MapLayer } from "../../../../src/kit/mapData";
 
@@ -61,13 +61,17 @@ export function mapLayer(
 
   const ways = new Map<string, { from: string; to: string; year: number; count: number }>();
   for (const trip of trips) {
+    // World Map goes by the year.
+    if (trip.from === "") continue;
     for (const { town, country, day } of visits(trip)) {
       const [year, place] = [yearOf(day), `${country}:${town}`];
       const at = townSpot({ town, country });
       if (day > today || at === null || known.has(`${year} ${place}`)) continue;
       count({ place, name: town, middle: at, at, year }, 1);
     }
-    for (const { by, day, from, to } of trip.journeys) {
+    for (const journey of trip.journeys) {
+      const { by, from, to } = journey;
+      const day = dayOf(trip, journey);
       if (by !== "flight" || day > today) continue;
       const ends = [airport(from.airport), airport(to.airport)].map((a) => a?.code);
       const [a, b] = ends.sort();

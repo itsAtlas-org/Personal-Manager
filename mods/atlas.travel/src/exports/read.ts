@@ -2,11 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The files a person chose, read on this computer: every zip of a Google Photos export, the one file a phone's
-// Timeline makes, or the table of a flight log. Only the small files with words in them are opened, never a picture.
+// Timeline makes, the zips of a Snapchat export, or the table of a flight log. Only the small files with words in
+// them are opened, never a picture, and of Snapchat's only the two with places: the others hold chats and friends.
 
 import { ZipError, zipEntries, zipText, type ZipEntry } from "../../../../src/kit/lib/zip";
 import { flightLog, type FlightLog } from "./flightLog";
-import { photoMoment, timeline, type Flown, type Found, type Moment } from "./moments";
+import { isOwnFile, readOwn, type OwnFile } from "./ownFile";
+import {
+  photoMoment,
+  timeline,
+  type Flown,
+  type Found,
+  type Moment,
+  type Move,
+  type Slept,
+} from "./moments";
+import { isSnapchatFile, snapchatPlaces } from "./snapchat";
 import { say } from "../../../../src/kit/lib/words";
 
 /** Something about the file, in words for the person. */
@@ -21,15 +32,29 @@ export interface Reading {
   stopped: () => boolean;
 }
 
-export interface Exported extends Found {
-  /** How many pictures' files were read, with or without a place. */
+export interface Exported extends Required<Found> {
+  /** How many pictures' files were read, and Snapchat's memories, with or without a place. */
   photos: number;
   /** What the flight logs hold, together, or null when none was among the files. */
   log: FlightLog | null;
+  /** What a file of Travel's own holds, or null when none was among the files. */
+  own: OwnFile | null;
+  /** One of the zips has a folder for Timeline with nothing in it. */
+  hollow: boolean;
 }
 
 const NOTHING = say(
-  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos export, the Timeline file from your phone, and a .csv file from OpenFlights or myFlightradar24.",
+  "There is nothing in that file that Travel can read. It takes the zip files of a Google Photos or Snapchat export, the Timeline file from your phone, and a .csv file from OpenFlights or myFlightradar24.",
+);
+/** What Google Takeout makes on the web since Timeline moved to the phone. */
+export const HOLLOW = say(
+  "There is no Timeline data in that file. Google Takeout on the web doesn't have it any more, only your phone does. Export it there and choose that file.",
+);
+const NO_PLACES = say(
+  "There are no places in that Snapchat export. When you ask Snapchat for your data, choose the locations and the memories, and switch on Export JSON Files.",
+);
+const NEWER = say(
+  "That file of trips can't be read. It is from a newer Travel, or something in it was changed. Update Travel and try again.",
 );
 const TOO_LARGE = say("That file is too large for a Timeline file.");
 const NO_TIMELINE = say("That isn't a Timeline file from Google.");
@@ -61,6 +86,15 @@ const json = (text: string): unknown => {
 const isTimelineFile = (name: string): boolean =>
   /\/(?:\d{4}_[A-Z]+|Timeline|location-history)\.json$/i.test(name);
 
+/** A folder or a file that Google Takeout makes for Timeline, whether or not anything is in it. */
+const isForTimeline = (name: string): boolean =>
+  /(?:^|\/)(?:Timeline|Location History|Standortverlauf)|\/Timeline Edits\.json$/i.test(name);
+
+const joined = (a: OwnFile | null, b: OwnFile): OwnFile => ({
+  trips: [...(a?.trips ?? []), ...b.trips],
+  faults: [...(a?.faults ?? []), ...b.faults],
+});
+
 const together = (a: FlightLog, b: FlightLog): FlightLog => ({
   flights: [...a.flights, ...b.flights],
   undated: a.undated + b.undated,
@@ -86,11 +120,31 @@ async function readAll(
 ): Promise<Exported | null> {
   const moments = new Map<string, Moment>();
   const flights = new Map<string, Flown>();
+  const nights = new Map<string, Slept>();
+  const moves = new Map<string, Move>();
   let log: FlightLog | null = null;
+  let own: OwnFile | null = null;
   let photos = 0;
-  const take = (found: Found) => {
+  let expected = false;
+  let timelines = 0;
+  let snapchat = false;
+  const take = (found: Required<Found>) => {
+    timelines += found.moments.length + found.flights.length;
     for (const moment of found.moments) moments.set(moment.key, moment);
     for (const f of found.flights) flights.set(`${f.day} ${f.time}`, f);
+    for (const m of found.moves) moves.set(`${m.left} ${m.by}`, m);
+    for (const night of found.nights) {
+      if (night.minutes > (nights.get(night.day)?.minutes ?? 0)) nights.set(night.day, night);
+    }
+  };
+  /** False when it isn't one of Snapchat's. */
+  const takeSnapchat = (raw: unknown): boolean => {
+    const found = snapchatPlaces(raw);
+    if (found === null) return false;
+    snapchat = true;
+    photos += found.memories;
+    for (const moment of found.moments) moments.set(moment.key, moment);
+    return true;
   };
 
   const work: { file: File; entry: ZipEntry }[] = [];
@@ -104,13 +158,25 @@ async function readAll(
     }
     if (!/\.zip$/i.test(file.name)) {
       if (file.size > TIMELINE_MOST) throw new ExportError(TOO_LARGE);
-      const found = timeline(json(await file.text()));
+      const raw = json(await file.text());
+      if (isOwnFile(raw)) {
+        const trips = readOwn(raw);
+        if (trips === null) throw new ExportError(NEWER);
+        own = joined(own, trips);
+        continue;
+      }
+      if (takeSnapchat(raw)) continue;
+      const found = timeline(raw);
       if (found === null) throw new ExportError(NO_TIMELINE);
       take(found);
       continue;
     }
-    const entries = await zipEntries(file, (name) => /\.json$/i.test(name));
-    work.push(...entries.map((entry) => ({ file, entry })));
+    const entries = await zipEntries(file, (name) => {
+      expected ||= isForTimeline(name);
+      return /\.json$/i.test(name);
+    });
+    const placed = entries.filter((entry) => isSnapchatFile(entry.name));
+    work.push(...(placed.length > 0 ? placed : entries).map((entry) => ({ file, entry })));
   }
 
   let next = 0;
@@ -120,11 +186,14 @@ async function readAll(
       const { file, entry } = work[next];
       next += 1;
       const old = isTimelineFile(entry.name);
-      const text = await zipText(file, entry, old ? TIMELINE_MOST : PHOTO_MOST);
+      const snaps = isSnapchatFile(entry.name);
+      const text = await zipText(file, entry, old || snaps ? TIMELINE_MOST : PHOTO_MOST);
       const raw = text === null ? undefined : json(text);
       if (old) {
         const found = timeline(raw);
         if (found !== null) take(found);
+      } else if (snaps) {
+        takeSnapchat(raw);
       } else if (typeof raw === "object" && raw !== null && "photoTakenTime" in raw) {
         photos += 1;
         const moment = photoMoment(raw);
@@ -137,7 +206,12 @@ async function readAll(
   onProgress(0, work.length);
   await Promise.all(Array.from({ length: AT_ONCE }, reader));
   if (stopped()) return null;
-  if (photos === 0 && moments.size === 0 && flights.size === 0 && log === null)
-    throw new ExportError(NOTHING);
-  return { moments: [...moments.values()], flights: [...flights.values()], photos, log };
+  const hollow = expected && timelines === 0;
+  if (photos + moments.size + flights.size + moves.size === 0 && log === null && own === null)
+    throw new ExportError(hollow ? HOLLOW : snapchat ? NO_PLACES : NOTHING);
+  return {
+    ...{ moments: [...moments.values()], flights: [...flights.values()] },
+    ...{ nights: [...nights.values()], moves: [...moves.values()] },
+    ...{ photos, log, own, hollow },
+  };
 }

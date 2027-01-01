@@ -9,7 +9,7 @@
     <div
       class="pm-strip border-b px-4 py-2 text-sm"
       role="alert"
-      style="background: color-mix(in oklab, var(--st-due) 12%, transparent); border-color: color-mix(in oklab, var(--st-due) 40%, transparent); color: color-mix(in oklab, var(--st-due) 80%, var(--ink));"
+      style="background: var(--alert, color-mix(in oklab, var(--st-due) 12%, transparent)); border-color: var(--alert-edge, color-mix(in oklab, var(--st-due) 40%, transparent)); color: var(--alert-ink, color-mix(in oklab, var(--st-due) 80%, var(--ink)));"
     >
       Broken
     </div>

@@ -31,6 +31,8 @@ use super::store;
 /// stays (`ui.pickBookings` and `bookings.picked`) and of documents (`ui.pickDocuments`, `documents.picked` and
 /// `ui.openPickedDocument`), 1.14 who knows whom in the address book (`people.relations`, `ui.openContact` and
 /// `people.relationsChanged`), 1.15 a picture the mod drew, saved where the person says (`ui.savePicture`),
+/// 1.16 what a mod has already, so that PM's list doesn't offer it again (`have` on `ui.pickBookings`),
+/// 1.17 a file of the mod's own data, saved where the person says (`ui.saveFile`),
 /// 1.18 how the person walked, slept and trained (`health.read` and `health.changed`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 18);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
@@ -597,7 +599,7 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.18 serves 1.0 to 1.18, and refuses 1.19. 1.16 and 1.17 are another branch's.
+        // Today's PM: 1.18 serves 1.0 to 1.18, and refuses 1.19.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
@@ -616,6 +618,8 @@ mod tests {
         assert_eq!(today((1, 13), (1, 13)), ApiFit::Fits);
         assert_eq!(today((1, 14), (1, 14)), ApiFit::Fits);
         assert_eq!(today((1, 15), (1, 15)), ApiFit::Fits);
+        assert_eq!(today((1, 16), (1, 16)), ApiFit::Fits);
+        assert_eq!(today((1, 17), (1, 17)), ApiFit::Fits);
         assert_eq!(today((1, 18), (1, 18)), ApiFit::Fits);
         assert_eq!(today((1, 19), (1, 19)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);

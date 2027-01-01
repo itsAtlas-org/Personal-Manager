@@ -45,6 +45,7 @@ import {
 import { Explain } from "./Explain";
 import { SIZE_WARN_AT, SizeMeter } from "./SizeMeter";
 import {
+  BOARD_EDGE,
   boardExtent,
   CELL,
   folderAtPointer,
@@ -247,22 +248,21 @@ const PANEL_H = 17 * CELL;
 /** The share of the main board an opened folder's overlay takes up. */
 const OVERLAY_SHARE = 0.8;
 
-/** The main board scroller's padding across each axis (p-6) at the default text size, for the first
- *  guess before the scroller is measured. */
-const BOARD_INSET = 48;
+/** The board's margin (`.pm-pin-scroll`), in px. */
+const BOARD_MARGIN = 12;
 
 /** A no-break space, written as its code so it stays visible in the source (and prettier can't turn
  *  it into a literal one). */
 const NBSP = String.fromCharCode(0xa0);
 
-const sameSpace = (a: BoardSpace, b: BoardSpace) =>
-  a.cols === b.cols && a.rows === b.rows && a.barCols === b.barCols && a.barRows === b.barRows;
+const sameSpace = (a: BoardSpace, b: BoardSpace) => a.cols === b.cols && a.rows === b.rows;
 
 /** The hidden sentence that says how the keyboard gets round the cards. */
 const CARD_KEYS_ID = "board-card-keys";
 
 /**
- * A board canvas: the ruled grid every widget is positioned against, sized in cells. Shared by the
+ * A board canvas: the ruled grid every widget is positioned against. It fills its scroller
+ * (`.pm-pin-scroll` stretches it) and is never smaller than its cells. Shared by the
  * main board and a folder's overlay board so the two can't drift apart — `ref` is what turns a
  * viewport pointer into a board cell, so it must be THIS element (its padding box is the origin
  * absolutely-positioned tiles resolve against).
@@ -292,8 +292,8 @@ const BoardSurface = forwardRef<
         dragging ? "select-none" : ""
       } ${className ?? ""}`}
       style={{
-        width: bounds.cols * CELL,
-        height: bounds.rows * CELL,
+        minWidth: bounds.cols * CELL + BOARD_EDGE,
+        minHeight: bounds.rows * CELL + BOARD_EDGE,
         // The grid the cards snap to, drawn by the look (style.css) in squares of this size.
         ["--pin-cell" as string]: `${CELL}px`,
       }}
@@ -419,19 +419,11 @@ export function PinboardView() {
     root.toggleAttribute("data-pin-cvd", colorblind);
   }, [standardColours, colorblind]);
   const scrollRef = useRef<HTMLDivElement>(null);
-  // The board is sized to the WINDOW, not the whole device screen. It used to be a fixed canvas the
-  // size of `screen.avail*`; on a window that isn't maximised (common on macOS/Linux) that overflowed
-  // the viewport and showed scrollbars — the board read as "bigger than the screen". Measure the
-  // scroller instead, less its padding as rendered (`measureSpace`), floored on the CELL grid, and seed
-  // from the window so the first load reflow has a sane width before the layout effect measures.
-  //
-  // The scroller's OWN box (`getBoundingClientRect`, to the subpixel), not `clientWidth`, which is the
-  // box less whatever scrollbar is showing: the board's size fed its scrollbars and its scrollbars fed
-  // its size, so the board shook, scrollbars came and went, and at some window sizes (often a
-  // maximised one) it never settled. `boardExtent` always leaves a scrollbar's room on both axes,
-  // whether or not the widgets scroll, so no bar can be the reason for another.
+  // The board fills its scroller whatever this says: what is measured is only how many whole cells
+  // cards may use (`measureSpace`, which says why it doesn't look at the scrollbars). Seeded from the
+  // window, so the first load's reflow has a sane width before the layout effect measures.
   const [measured, setMeasured] = useState(() =>
-    spaceOf(window.innerWidth, window.innerHeight, BOARD_INSET),
+    spaceOf(window.innerWidth - BOARD_MARGIN * 2, window.innerHeight - BOARD_MARGIN * 2),
   );
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -743,7 +735,7 @@ export function PinboardView() {
     const el = scrollRef.current;
     const w = board.widgets.find((x) => x.id === pendingScrollId);
     if (el && w) {
-      const PAD = 24; // matches the scroller's p-6
+      const PAD = BOARD_MARGIN;
       const px = rectToPx(w.rect);
       const top = el.scrollTop;
       const left = el.scrollLeft;
@@ -1213,7 +1205,7 @@ export function PinboardView() {
       <div
         ref={scrollRef}
         onContextMenu={onBoardMenu}
-        className="pm-scrollbars min-h-0 min-w-0 flex-1 overflow-auto p-6"
+        className="pm-scrollbars pm-pin-scroll min-h-0 min-w-0 flex-1"
       >
         <BoardSurface
           ref={boardRef}
@@ -2640,16 +2632,13 @@ function FolderBoard({
   const scrollRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
 
-  // Measure the body so the canvas fills it. p-3 on the scroller, hence the 12px inset.
+  // How many whole cells the body has room for, as on the main board.
   //
   // `face` is a real dependency, not a defensive one: the game face returns before the scroller is
   // rendered at all, so on the mount of a folder that opens straight into its game there is no
   // element to measure and no element to observe. Coming back to the cards then left the canvas at
   // its 1×1 seed, sized only to whatever the cards themselves reached — a board with no ruled grid
   // showing anywhere they weren't. Re-running when the face changes is what puts the ruling back.
-  //
-  // The scroller's own box, as the main board measures it, so this board's scrollbars can't feed
-  // back into its size either.
   const [measured, setMeasured] = useState<BoardSpace>({ cols: 1, rows: 1 });
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -2758,7 +2747,7 @@ function FolderBoard({
         onChange={onChange}
         onClose={onClose}
       />
-      <div ref={scrollRef} className="pm-scrollbars min-h-0 min-w-0 flex-1 overflow-auto p-3">
+      <div ref={scrollRef} className="pm-scrollbars pm-pin-scroll min-h-0 min-w-0 flex-1">
         <BoardSurface
           ref={surfaceRef}
           bounds={bounds}

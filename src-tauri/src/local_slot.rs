@@ -853,6 +853,8 @@ pub struct LocalRuntime {
     /// not the secrets cache — is ever acquired while it is held, and it is never held across an
     /// await or an emit.
     power: Mutex<crate::power::PowerTracker>,
+    /// Wakes the power watcher before its next look: the policy was changed.
+    power_wake: tokio::sync::Notify,
     /// Single-flight claim on the blocking power read, so a wedged EC read can't stack a thread
     /// every poll.
     power_read_busy: Arc<AtomicBool>,
@@ -1238,6 +1240,37 @@ impl LocalRuntime {
             .lock()
             .map(|mut p| p.apply_threshold(t, now))
             .unwrap_or(false)
+    }
+
+    /// Tell the latch how long to wait after the plug, and let the watcher look again at once.
+    pub fn power_apply_wait(&self, wait: u8) {
+        if let Ok(mut p) = self.power.lock() {
+            p.apply_wait(wait);
+        }
+        self.power_wake.notify_one();
+    }
+
+    /// "Switch now" or "Stay here", until the plug is back. Returns whether the state changed.
+    pub fn power_say(&self, hold: crate::power::Hold, now: Instant) -> bool {
+        self.power
+            .lock()
+            .map(|mut p| p.say(hold, now))
+            .unwrap_or(false)
+    }
+
+    /// How soon the watcher looks again.
+    pub fn power_next_look(&self, now: Instant) -> crate::power::Look {
+        self.power
+            .lock()
+            .map(|p| p.next_look(now))
+            .unwrap_or(crate::power::Look::Full(crate::power::POLL))
+    }
+
+    /// Wait `d`, or less when the policy was changed. Returns whether it was.
+    pub async fn power_nap(&self, d: Duration) -> bool {
+        tokio::time::timeout(d, self.power_wake.notified())
+            .await
+            .is_ok()
     }
 
     /// What the latch says now. A poisoned lock reads as mains with nothing known — the answer

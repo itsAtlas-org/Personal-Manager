@@ -35,8 +35,8 @@ export function HowMuchStep({
 }) {
   const lines: Record<Level, string> = {
     quick: again
-      ? say("The look, your accounts and who does the thinking.")
-      : say("The look, your accounts, who does the thinking and your vault."),
+      ? say("The look, your accounts and where the AI runs.")
+      : say("The look, your accounts, where the AI runs and your vault."),
     detailed: say("Also reading, your assistant, your day and backups."),
     everything: say("Every choice there is in Settings, one screen at a time."),
   };

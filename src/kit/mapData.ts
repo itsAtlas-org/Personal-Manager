@@ -155,8 +155,8 @@ export type MapTile =
   /** PM won't stream this close while people are shown. */
   | { status: "held" };
 
-/** `ui.openMapData`: PM's own window, on nothing in particular, on an area to download, or on the
- *  postcode list of a country (ISO 3166-1, two capitals: "GB"). */
+/** `ui.openMapData`: PM's own window, on nothing in particular, on an area to download, or at the
+ *  postcodes, from somebody in a country (ISO 3166-1, two capitals: "GB"). */
 export type OpenMapData = { area?: { bounds: MapBounds; name?: string } } | { country?: string };
 
 export const PLACE_PRECISIONS = ["building", "street", "postcode", "town"] as const;

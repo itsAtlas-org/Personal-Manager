@@ -66,7 +66,7 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-/// 1.15's `pictures.save` and 1.18's `health.read` (first party's too).
+/// 1.15's `pictures.save`, 1.17's `files.save` and 1.18's `health.read` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -96,6 +96,7 @@ pub const PERMISSIONS: &[&str] = &[
     "documents.pick",
     "people.relations",
     "pictures.save",
+    "files.save",
     "health.read",
 ];
 
@@ -126,6 +127,7 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "documents.pick",
     "people.relations",
     "pictures.save",
+    "files.save",
     "health.read",
 ];
 

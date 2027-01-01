@@ -419,6 +419,11 @@ pub const ROWS: &[Row] = &[
             Family::General,
         ),
     ),
+    // The same for a file of the mod's own data.
+    since(
+        (1, 17),
+        experimental_call("ui.saveFile", "files.save", Class::Local, Family::General),
+    ),
     // How the person walked, slept and trained, for the Health tab. What may stand beside the permission is a short
     // list too.
     since(
@@ -860,17 +865,19 @@ mod tests {
                     | "people.relations"
                     | "ui.openContact"
                     | "ui.savePicture"
+                    | "ui.saveFile"
                     | "health.read" => (Family::General, Kind::Call),
                     "bookings.picked"
                     | "documents.picked"
                     | "people.relationsChanged"
                     | "health.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the forty-four"),
+                    other => panic!("{other} is experimental but isn't one of the forty-five"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
-                // is related to whom with 1.14, the saving of a picture with 1.15 and health with 1.18; the others were there from the first.
+                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17 and health with 1.18; the
+                // others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
@@ -883,6 +890,7 @@ mod tests {
                     (_, Some("bookings.pick" | "documents.pick")) => (1, 13),
                     (_, Some("people.relations")) => (1, 14),
                     (_, Some("pictures.save")) => (1, 15),
+                    (_, Some("files.save")) => (1, 17),
                     (_, Some("health.read")) => (1, 18),
                     _ => (1, 0),
                 };
@@ -898,7 +906,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these forty-four, in table order (the Developer tab lists them so).
+        // Exactly these forty-five, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -932,6 +940,7 @@ mod tests {
                 "people.relations",
                 "ui.openContact",
                 "ui.savePicture",
+                "ui.saveFile",
                 "health.read",
                 "calendar.synced",
                 "map.changed",

@@ -7,9 +7,7 @@ import {
   adoptRoles,
   BACKGROUND_NOT_SET_UP,
   directInfo,
-  directNames,
   eligibleProviders,
-  orList,
   providerView,
   wizardModelsLine,
 } from "../../lib/directProviders";
@@ -19,21 +17,28 @@ import { adoptProvider } from "../../lib/routeSteps";
 import type { CloudProviderId, DirectProvidersState, RoleName } from "../../lib/types";
 import type { UseDirectProviders } from "../../lib/useDirectProviders";
 import { useRoutes } from "../../lib/useRoutes";
-import { SectionLabel } from "../ui";
 import { DirectProviderCard } from "./DirectProviderCard";
 import { say } from "../../kit/lib/words";
 
 const ROLES: RoleName[] = ["chat", "background"];
 
+/** The companies whose own key PM takes, in setup's order, and the models a key there is for. */
+const SHORT: Partial<Record<CloudProviderId, { name: string; line: string }>> = {
+  anthropic: { name: "Anthropic", line: say("For Claude") },
+  openai: { name: "OpenAI", line: say("For GPT") },
+  gemini: { name: "Google", line: say("For Gemini") },
+};
+const ORDER = Object.keys(SHORT);
+
 /**
- * The first-run wizard's "Your own key (optional)" block: the same card as Settings (off until the
+ * Setup's rows for a company's own key, under OpenRouter's: the same card as Settings (off until the
  * person turns it on, with its warning), and the one-click backup offer once a key has checked out.
  * The card writes through IPC the moment a key is checked, so nothing here waits for "Get started".
  *
  * With no OpenRouter key the roles are pointed at the new provider the moment its key is good,
  * because "Get started" would otherwise finish onboarding with an app that has nothing to answer
- * with. With one, both roles stay on OpenRouter, the default, and the person changes them in the
- * lists above (this block has no setter of its own for a role's provider).
+ * with. With one, both roles stay on OpenRouter, the default, and the person changes them on
+ * the next page (this block has no setter of its own for a role's provider).
  */
 export function OnboardingDirectKey({
   dp,
@@ -61,6 +66,9 @@ export function OnboardingDirectKey({
   const state = dp.state;
   if (!state) return null;
   const eligible = eligibleProviders(state);
+  const ordered = [...state.providers].sort(
+    (a, b) => ORDER.indexOf(a.provider) - ORDER.indexOf(b.provider),
+  );
   const live = backupOffer(state, hasOpenRouterKey, routes, openRouterModels);
   const offer = ticked ?? live;
 
@@ -144,22 +152,16 @@ export function OnboardingDirectKey({
   }
 
   return (
-    <div className="pt-3">
-      <SectionLabel>{say("Your own key (optional)")}</SectionLabel>
-      <p className="mt-1 text-sm text-ink3">
-        {say(
-          "Rather not use OpenRouter? Use your own {orList} key. It's off unless you turn it on, and it isn't zero data retention.",
-          { orList: orList(directNames()) },
-        )}
-      </p>
-      <div className="mt-3 space-y-3">
-        {state.providers.map((view) => {
+    <div>
+      <div>
+        {ordered.map((view) => {
           const info = directInfo(view.provider);
           if (!info) return null;
           return (
-            <div key={view.provider} className="space-y-3">
+            <div key={view.provider}>
               <DirectProviderCard
                 info={info}
+                short={SHORT[view.provider]}
                 view={view}
                 reload={dp.reload}
                 orKey={{ chat: hasOpenRouterKey, background: hasOpenRouterKey }}
@@ -175,7 +177,7 @@ export function OnboardingDirectKey({
           );
         })}
         {eligible.length > 0 && (
-          <div className="space-y-2">
+          <div className="mt-2 space-y-2">
             {eligible.map((p) => {
               const line = wizardModelsLine(
                 p,

@@ -10,7 +10,7 @@ export const GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/permissions"
 
 /** One Google disconnect's outcome: which service left which account, and what kept PM's access. */
 export interface GoogleGrantOutcome {
-  service: "calendar" | "drive" | "contacts" | "mail" | "health";
+  service: "calendar" | "drive" | "contacts" | "mail" | "health" | "live";
   email: string;
   keptFor: GoogleUse[];
   /** A Calendar disconnect of an account whose editing was granted: the access Google keeps includes
@@ -27,6 +27,7 @@ const USE_NAME: Record<GoogleUse, string> = {
   backup: say("backups"),
   contacts: "Google Contacts",
   mail: "Gmail",
+  live: say("searching it live"),
   health: "Google Health",
 };
 

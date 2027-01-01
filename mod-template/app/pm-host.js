@@ -79,7 +79,8 @@ var PmHost = (function(exports) {
 		"voice.stop",
 		"ui.pickBookings",
 		"ui.pickDocuments",
-		"ui.savePicture"
+		"ui.savePicture",
+		"ui.saveFile"
 	];
 	/** The events PM tells a frame (`api::events::EVENTS`; a test in events.rs pins this list to the
 	*  backend's). The backend sends only these, and only to a mod that may hear them. */

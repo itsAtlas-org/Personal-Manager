@@ -112,6 +112,7 @@ export const PERMISSIONS = [
   "documents.pick",
   "people.relations",
   "pictures.save",
+  "files.save",
   "health.read",
 ];
 /** The permissions only a first-party manifest may declare. */
@@ -126,6 +127,7 @@ export const FIRST_PARTY_PERMISSIONS = [
   "documents.pick",
   "people.relations",
   "pictures.save",
+  "files.save",
   "health.read",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside

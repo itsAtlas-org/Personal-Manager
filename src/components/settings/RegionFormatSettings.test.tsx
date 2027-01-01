@@ -30,13 +30,22 @@ it("starts on the computer's own, and its example follows the choice", async () 
   const stop = watchRegionFormat();
   render(<RegionFormatSettings />);
   await act(async () => {});
-  const pressed = (name: string) =>
-    screen.getByRole("button", { name }).getAttribute("aria-pressed");
-  const example = () => screen.getByTestId("region-example").textContent!.replace(/\s/g, " ");
-  expect(pressed("Same as this computer")).toBe("true");
-  expect(example()).toBe("15:30 · Thursday 31 December · 1,234.5");
-  fireEvent.click(screen.getByRole("button", { name: "American" }));
-  expect(pressed("American")).toBe("true");
-  expect(example()).toBe("3:30 PM · Thursday, December 31 · 1,234.5");
+  const choice = () => screen.getByRole<HTMLSelectElement>("combobox");
+  const example = () =>
+    screen.getByTestId("region-example").textContent!.replace(/\s/g, " ").replace(/’/g, "'");
+  const written = (value: string) => {
+    fireEvent.change(choice(), { target: { value } });
+    expect(choice().value).toBe(value);
+    return example();
+  };
+  expect(choice().value).toBe("computer");
+  expect(example()).toBe("15:30 · Thursday 31 December · 1,234,567.5");
+  expect(written("american")).toBe("3:30 PM · Thursday, December 31 · 1,234,567.5");
+  // The day keeps PM's own language, and a region that speaks it writes it its way.
+  expect(written("german")).toBe("15:30 · Thursday 31 December · 1.234.567,5");
+  expect(written("french")).toBe("15:30 · Thursday 31 December · 1 234 567,5");
+  expect(written("swiss")).toBe("15:30 · Thursday 31 December · 1'234'567.5");
+  expect(written("indian")).toBe("3:30 pm · Thursday, 31 December · 12,34,567.5");
+  expect(written("chinese")).toBe("15:30 · Thursday 31 December · 1,234,567.5");
   stop();
 });

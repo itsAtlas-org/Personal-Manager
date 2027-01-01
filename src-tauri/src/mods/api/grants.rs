@@ -776,6 +776,7 @@ mod tests {
             "documents.pick",
             "people.relations",
             "pictures.save",
+            "files.save",
             "health.read",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
@@ -800,6 +801,7 @@ mod tests {
             "bookings.pick",
             "documents.pick",
             "pictures.save",
+            "files.save",
         ];
         insert_mod(
             &conn,

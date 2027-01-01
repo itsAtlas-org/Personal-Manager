@@ -275,6 +275,9 @@
   --rule: var(--pp-rule);
   --surface: var(--pp-surface);
   --st-due: var(--pp-st-due);
+  --alert: var(--pp-alert);
+  --alert-edge: var(--pp-alert-edge);
+  --alert-ink: var(--pp-alert-ink);
   --st-look: var(--pp-st-look);
   --accent-text: var(--pp-accent-text);
   --accent-soft: var(--pp-accent-soft);
@@ -323,6 +326,9 @@
   --border: var(--pp-border);
   --surface: var(--pp-surface);
   --st-due: var(--pp-st-due);
+  --alert: var(--pp-alert);
+  --alert-edge: var(--pp-alert-edge);
+  --alert-ink: var(--pp-alert-ink);
   --accent-text: var(--pp-accent-text);
   --accent-soft: var(--pp-accent-soft);
   margin: 0 0 0.75rem 0.75rem;

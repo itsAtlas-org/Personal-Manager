@@ -83,6 +83,9 @@ mod documents;
 mod embeddings;
 pub mod error;
 pub mod events;
+mod file_calls;
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod fixture_tests;
 mod focus_calls;
@@ -170,6 +173,7 @@ use tauri::{AppHandle, Manager};
 pub use booking_calls::{hand_bookings, Booked, BookedAbout, BookedStop};
 pub use document_calls::hand_documents;
 pub use error::{Code, ModError};
+pub use file_calls::{data, file_name as data_name};
 pub use limits::Calls;
 pub use pick_calls::hand_events;
 pub use picture_calls::{file_name as picture_name, picture};
@@ -448,6 +452,9 @@ pub enum PageAction {
     /// has said where it goes, or closed the window.
     #[serde(rename = "ui.savePicture")]
     UiSavePicture,
+    /// The same window for a file of the mod's own data (`ui.saveFile`).
+    #[serde(rename = "ui.saveFile")]
+    UiSaveFile,
     /// PM's own window where the person turns the sync with Google Calendar on or off
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
@@ -463,7 +470,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 14] = [
+    pub const ALL: [PageAction; 15] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -475,6 +482,7 @@ impl PageAction {
         Self::UiPickBookings,
         Self::UiPickDocuments,
         Self::UiSavePicture,
+        Self::UiSaveFile,
         Self::UiOpenCalendarSync,
         Self::VoiceStart,
         Self::VoiceStop,
@@ -494,6 +502,7 @@ impl PageAction {
             Self::UiPickBookings => "ui.pickBookings",
             Self::UiPickDocuments => "ui.pickDocuments",
             Self::UiSavePicture => "ui.savePicture",
+            Self::UiSaveFile => "ui.saveFile",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",

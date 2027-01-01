@@ -2,6 +2,61 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.13.0
+
+- Trips are found by where you spent your nights. Travel asks first where you lived, and you can have several homes,
+  each with its days. Visits to one of them are no trips.
+- A night away counts in a town close by too. A day out without a night still isn't a trip.
+- Trips that came out as one can be split and joined, and Travel says where one may be two. The same works for a trip
+  you have, on its own page.
+- A place goes by the main town, not by a small neighbour or the airport's town.
+- Long journeys by train, coach, car and ferry from Timeline are offered too, not only flights.
+- The lines on the maps end on the dots of the places, not at an airport beside them. All of a trip is drawn: flights,
+  trains, coaches, ferries and drives, and dotted where nobody wrote down how you got from one place to the next.
+
+## 1.12.0
+
+- Bring in trips reads Snapchat's export too: the places in your location history and in your memories. Nothing
+  else in it is opened, so no chat, friend or picture.
+
+## 1.11.0
+
+- Travel uses the whole window now and has four parts: Trips, Map, Passport and Costs.
+- Trips are cards with a small map, or a picture of yours, and how long it is until then or ago. Past trips are by
+  year and can be searched.
+- A trip has a page of its own: day by day with a diary, a checklist for before you go, a budget and what is left
+  of it, its documents, and a map.
+- The map can be moved and zoomed. Press a country or a town to see your trips there. Flight paths, hotspots, towns
+  and wishes can each be shown or hidden.
+- The passport has a stamp for each country, challenges that count by themselves, the regions of 18 countries such as
+  the states of the US, and a wish list that ticks itself.
+- Costs adds up all trips year by year, trip by trip and by what it was for.
+- The file with all trips has the budget, the diary and the checklist too. An older Travel leaves trips from this
+  version as they are and can't open them.
+
+## 1.10.0
+
+- A trip can hold more: what kind it was, such as a cruise or a conference, how many went, details by your own
+  names, such as the ship or the kilometres skied, and a note of up to 10,000 characters.
+- Add a cost: one line for each thing you paid for, in its own currency. Travel adds them up for each trip and
+  each year, each currency by itself, or in one if you give the rates.
+- A trip from long ago needs no days: a month, a year or nothing at all is enough.
+- Save all trips to a file, and bring such a file in again. TRIPS-FILE.md says how to write one yourself. Travel
+  shows what is in it first, skips the trips that are there, and says what it couldn't read.
+- Add a trip and Add a flight or journey are one form now. So are Bring in past trips and Bring in tickets, and
+  PM can look in your mail each time without being asked.
+- Needs mod API 1.17.
+
+## 1.9.0
+
+- Bring in tickets no longer offers what is in Travel already. PM's list keeps those at its end, folded. Needs
+  mod API 1.16.
+- In a long list, tick one, hold Shift and click another: everything between them is ticked too.
+- A country's name is no airport's any more. A flight to China was put at China Bay in Sri Lanka. Now Travel asks
+  where in China it goes, and shows that country's airports.
+- Bring in past trips says that Google Takeout on the web has no Timeline data, only your phone does, and says so
+  again when a zip file has an empty Timeline in it.
+
 ## 1.8.1
 
 - The part that reads .zip and CSV files is shared with the World Map now. Nothing looks or works differently.

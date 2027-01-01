@@ -6,7 +6,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { Button, Input, Select } from "../../../../src/kit";
-import { currencies, currencyText, readAmount } from "../money/amount";
+import { currencies, currencyText, readAmount } from "../../../../src/kit/lib/money";
 import type { Day, SubscriptionDraft, Waiting } from "../money/types";
 import { dayText, rhythmText } from "./words";
 import { say } from "../../../../src/kit/lib/words";

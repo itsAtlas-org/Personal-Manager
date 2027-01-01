@@ -11,7 +11,7 @@ import {
   DOC_COLUMN_KEYS,
   defaultColumns,
   readColumns,
-  toggleColumn,
+  withColumns,
   writeColumns,
   type DocColumnKey,
 } from "./documentColumns";
@@ -95,17 +95,17 @@ describe("readColumns / writeColumns", () => {
   });
 });
 
-describe("toggleColumn", () => {
+describe("withColumns", () => {
   it("adds and removes, always in canonical order", () => {
     const start: DocColumnKey[] = ["project", "chunks"];
-    expect(toggleColumn(start, "importance")).toEqual(["project", "importance", "chunks"]);
-    expect(toggleColumn(start, "project")).toEqual(["chunks"]);
+    expect(withColumns(start, ["importance"], true)).toEqual(["project", "importance", "chunks"]);
+    expect(withColumns(start, ["project"], false)).toEqual(["chunks"]);
   });
 
   it("orders a newly added column by the table's layout, not by when it was clicked", () => {
     // The header row and the body cells both map over DOC_COLUMN_KEYS, so a set in click order
     // would put the header and the cell in different places.
-    const all = DOC_COLUMN_KEYS.reduce<DocColumnKey[]>((acc, k) => toggleColumn(acc, k), []);
+    const all = DOC_COLUMN_KEYS.reduce<DocColumnKey[]>((acc, k) => withColumns(acc, [k], true), []);
     expect(all).toEqual([...DOC_COLUMN_KEYS]);
   });
 });

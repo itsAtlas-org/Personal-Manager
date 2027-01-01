@@ -46,6 +46,7 @@ import { milestoneOverlayEvents, taskOverlayEvents } from "../lib/runway";
 import { upcomingRows, type UpcomingOverlays } from "../lib/upcoming";
 import { modOverlayEvents } from "../lib/calendarOverlays";
 import type { CalendarOverlay, Milestone, Task } from "../lib/types";
+import { onTargetClick } from "../lib/targets";
 import { FocusUpcoming } from "./FocusUpcoming";
 
 // Its own tests; here only that a task opens in it.
@@ -236,6 +237,22 @@ describe("FocusUpcoming: tasks, milestones and mods' dates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(10);
   });
+
+  it("begins with today and tomorrow where only what is near is wanted", () => {
+    const list = (tasks: Task[]) => (
+      <FocusUpcoming near listEvents={[]} calendars={CALENDARS} overlays={laid(tasks, [], [])} />
+    );
+    const on = (days: number[]) =>
+      days.map((d, i) => task(i + 1, `Job ${i + 1}`, { do_start: inDays(d) }));
+    const { rerender } = render(list(on([0, 0, 1, 1, 1, 2, 3])));
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(7);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    // Two free days still show the next three rows.
+    rerender(list(on([3, 4, 5, 6])));
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
 });
 
 describe("upcomingRows", () => {
@@ -292,5 +309,52 @@ describe("FocusUpcoming: declined events", () => {
     expect(screen.getByRole("button", { name: /^Dentist, .*, declined$/ })).toBeTruthy();
     const merged = screen.getByRole("button", { name: /^Review, / });
     expect(merged.getAttribute("aria-label")).not.toMatch(/declined/);
+  });
+});
+
+describe("FocusUpcoming: an event pressed in the briefing beside it", () => {
+  const day = (n: number, hour = 12) => {
+    const d = addDays(TODAY, n);
+    d.setHours(hour, 0, 0, 0);
+    return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  };
+  const events = Array.from({ length: 20 }, (_, n) => ({
+    ...row({ id: `e${n}`, uid: `u${n}`, summary: `Call ${n}`, start: day(n) }),
+    ended: false,
+    declined: false,
+  }));
+  const shownBeside = () =>
+    render(
+      <>
+        <div onClick={onTargetClick}>
+          <a href="#pm-open/event/e1">near</a>
+          <a href="#pm-open/event/e15">far</a>
+        </div>
+        <FocusUpcoming listEvents={events} calendars={CALENDARS} overlays={NONE} />
+      </>,
+    );
+  const ringed = () => document.querySelector<HTMLElement>("[data-ringed]");
+
+  it("is ringed in the list, with its own day where it is further on", () => {
+    shownBeside();
+    fireEvent.click(screen.getByText("near"));
+    expect(ringed()?.textContent).toContain("Call 1");
+    expect(document.activeElement).toBe(ringed());
+    expect(screen.queryByText("Call 15")).toBeNull();
+    fireEvent.click(screen.getByText("far"));
+    expect(screen.getByText("Call 15").closest("[data-ringed]")).not.toBeNull();
+    expect(screen.queryByText("Call 14")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show 9 more" })).toBeTruthy();
+  });
+
+  it("brings the grid to its day", async () => {
+    ipc.listAllCalendarEvents.mockResolvedValue(events);
+    writeFocusUpcomingMode("week");
+    shownBeside();
+    await screen.findByText("Call 0");
+    expect(screen.queryByText("Call 15")).toBeNull();
+    fireEvent.click(screen.getByText("far"));
+    expect(screen.getByText("Call 15")).toBeTruthy();
+    expect(ringed()?.dataset.pieceOf).toBe("e15");
   });
 });

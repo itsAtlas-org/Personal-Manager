@@ -6,7 +6,8 @@
 
 import { useId, useState, type KeyboardEvent } from "react";
 import { cn, Input, Select } from "../../../../src/kit";
-import { endOf, findAirports, findTowns, fold } from "../places/airports";
+import { endOf, findTowns, fold } from "../places/airports";
+import { offeredAirports, offeredTowns } from "../places/countryNames";
 import { NOTHING, type Typed } from "../places/typed";
 import { countries } from "../places/world";
 import { NAME_MOST } from "../trips/stored";
@@ -25,12 +26,12 @@ interface Offer {
 
 const offersFor = (typed: string, flight: boolean): Offer[] =>
   flight
-    ? findAirports(typed, MOST).map((a) => ({
+    ? offeredAirports(typed, MOST).map((a) => ({
         key: a.code,
         label: `${a.code}, ${a.name}${fold(a.name).includes(fold(a.town)) ? "" : `, ${a.town}`}`,
         end: endOf(a),
       }))
-    : findTowns(typed, MOST).map((t) => ({
+    : offeredTowns(typed, MOST).map((t) => ({
         key: `${t.country}:${t.town}`,
         label: placeText(t),
         end: { airport: null, ...t },
@@ -74,6 +75,14 @@ export function PlaceField({
       flight ? o.key.toLowerCase() === wanted : fold(o.end.town) === wanted,
     );
     if (same.length === 1) take(same[0]);
+    else if (!flight && same.length > 1) {
+      // Of several towns with one name, the one with an airport is meant, if only one has.
+      const large = findTowns(value.text, same.length + MOST).filter(
+        (t) => fold(t.town) === wanted,
+      );
+      const [only] = same.filter((o) => large.some((t) => t.country === o.end.country));
+      if (large.length === 1 && only) take(only);
+    }
     setOpen(false);
   };
   const press = (event: KeyboardEvent) => {
@@ -119,6 +128,8 @@ export function PlaceField({
                 setOpen(true);
               }}
               onKeyDown={press}
+              // What a ticket said and no place was found for, such as a country: what there is for it.
+              onFocus={() => setOpen(value.text !== "" && value.end === null)}
               onBlur={leave}
             />
             <ul

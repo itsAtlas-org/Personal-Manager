@@ -1,110 +1,35 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The three forms: a trip, a journey, and some days in one place.
+// The forms to change what is there: a trip, a journey, and some days in one place. The two parts of a trip can be
+// added with theirs as well; a trip itself begins in AddForm.tsx.
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { Button, Dialog, Input, Select } from "../../../../src/kit";
+import { useState } from "react";
+import { Input, Select } from "../../../../src/kit";
 import { formatHM } from "../../../../src/kit/lib/format";
 import { meansName } from "../trips/calendar";
 import { later, readTime } from "../trips/days";
 import { endFrom, NOTHING, type Typed } from "../places/typed";
-import { NAME_MOST, NOTE_MOST, NUMBER_MOST, REFERENCE_MOST } from "../trips/stored";
+import { NAME_MOST, NUMBER_MOST, REFERENCE_MOST } from "../trips/stored";
 import type {
   Day,
   End,
   Journey,
   JourneyDraft,
+  Known,
   Means,
-  Place,
   Stay,
   StayDraft,
   Trip,
   TripDraft,
 } from "../trips/types";
+import { AboutFields, aboutFrom, aboutOf } from "./AboutFields";
 import { DayField } from "./DayField";
 import { Field } from "./Field";
+import { FormDialog, TextField } from "./FormDialog";
 import { PlaceField, typedOf } from "./PlaceField";
+import { daysOf, WhenFields, whenOf } from "./WhenFields";
 import { say, sayAs } from "../../../../src/kit/lib/words";
-
-function FormDialog({
-  title,
-  action,
-  onSubmit,
-  onDelete,
-  onClose,
-  children,
-}: {
-  title: string;
-  /** What the button that keeps it says. */
-  action: string;
-  onSubmit: () => void;
-  onDelete?: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={title}
-      footer={
-        <>
-          {onDelete && (
-            <Button variant="tertiary" className="mr-auto" onClick={onDelete}>
-              {say("Take it out")}
-            </Button>
-          )}
-          <Button variant="tertiary" onClick={onClose}>
-            {say("Cancel")}
-          </Button>
-          <Button variant="primary" type="submit" form={id}>
-            {action}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={id}
-        noValidate
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          onSubmit();
-        }}
-        className="mt-4 space-y-4"
-      >
-        {children}
-      </form>
-    </Dialog>
-  );
-}
-
-function TextField({
-  label,
-  value,
-  most,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  most: number;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Field label={label}>
-      {(field) => (
-        <Input
-          {...field}
-          value={value}
-          maxLength={most}
-          autoComplete="off"
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </Field>
-  );
-}
 
 /** Two days, the second never before the first. */
 function Span({
@@ -143,47 +68,30 @@ export function TripForm({
   onDelete,
   onClose,
 }: {
-  /** The one being changed, or null for a new one, which also says where it goes. */
-  trip: Trip | null;
-  onSave: (draft: TripDraft, place: Place | null) => void;
-  onDelete?: () => void;
+  trip: Trip;
+  onSave: (draft: TripDraft) => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(trip?.name ?? "");
-  const [place, setPlace] = useState(NOTHING);
-  const [from, setFrom] = useState<Day | "">(trip?.from ?? "");
-  const [to, setTo] = useState<Day | "">(trip?.to ?? "");
-  const [note, setNote] = useState(trip?.note ?? "");
+  const [when, setWhen] = useState(() => whenOf(trip));
+  const [about, setAbout] = useState(() => aboutOf(trip));
   const [tried, setTried] = useState(false);
 
   const save = () => {
     setTried(true);
-    const where = endFrom(place);
-    if (from === "" || to === "" || (trip === null && where === null)) return;
-    onSave({ name, from, to, note }, where);
+    const [days, rest] = [daysOf(when), aboutFrom(about)];
+    if (days !== null && rest !== null) onSave({ ...days, ...rest });
   };
   return (
     <FormDialog
-      title={trip === null ? say("Add a trip") : say("Edit this trip")}
-      action={trip === null ? say("Add") : say("Save")}
+      title={say("Edit this trip")}
+      action={say("Save")}
       onSubmit={save}
       onDelete={onDelete}
       onClose={onClose}
     >
-      {trip === null && (
-        <PlaceField label={say("Where to")} value={place} tried={tried} onChange={setPlace} />
-      )}
-      <Span
-        from={from}
-        to={to}
-        tried={tried}
-        onChange={(first, last) => {
-          setFrom(first);
-          setTo(last);
-        }}
-      />
-      <TextField label={say("Name (optional)")} value={name} most={NAME_MOST} onChange={setName} />
-      <TextField label={say("Note (optional)")} value={note} most={NOTE_MOST} onChange={setNote} />
+      <WhenFields value={when} tried={tried} onChange={setWhen} />
+      <AboutFields value={about} tried={tried} onChange={setAbout} />
     </FormDialog>
   );
 }
@@ -194,12 +102,13 @@ const startOf = (found: Typed | undefined, kept: End | undefined): Typed => {
   return end ? typedOf(end) : (found ?? NOTHING);
 };
 
-const ALL_MEANS: readonly Means[] = ["flight", "train", "coach", "ferry", "car"];
+export const ALL_MEANS: readonly Means[] = ["flight", "train", "coach", "ferry", "car"];
 
 export function JourneyForm({
   journey,
   found,
   start,
+  dayNeeded = true,
   onSave,
   onDelete,
   onClose,
@@ -209,6 +118,8 @@ export function JourneyForm({
   found?: Omit<JourneyDraft, "from" | "to"> & { from: Typed; to: Typed };
   /** The day a new one starts with. */
   start: Day | "";
+  /** Not of a trip that nobody knows the days of. */
+  dayNeeded?: boolean;
   onSave: (draft: JourneyDraft) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -227,13 +138,13 @@ export function JourneyForm({
   const save = () => {
     setTried(true);
     const [start, end] = [endFrom(from), endFrom(to)];
-    if (start === null || end === null || day === "" || leaves === null) return;
+    if (start === null || end === null || leaves === null || (day === "" && dayNeeded)) return;
     onSave({ by, day, time: leaves, from: start, to: end, number, reference });
   };
   const flight = by === "flight";
   return (
     <FormDialog
-      title={known === null ? say("Add a flight or journey") : say("Edit this journey")}
+      title={known === null ? say("Add a journey") : say("Edit this journey")}
       action={known === null ? say("Add") : say("Save")}
       onSubmit={save}
       onDelete={onDelete}
@@ -273,7 +184,12 @@ export function JourneyForm({
         onChange={setTo}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <DayField label={say("Day")} value={day} tried={tried} onChange={setDay} />
+        <DayField
+          label={dayNeeded ? say("Day") : say("Day (optional)")}
+          value={day}
+          tried={tried && dayNeeded}
+          onChange={setDay}
+        />
         <Field
           label={say("Leaves at (optional)")}
           fault={tried && leaves === null ? say("Type a time, such as 09:40.") : null}
@@ -317,8 +233,8 @@ export function StayForm({
   stay: Stay | null;
   /** What is known of a new one already. */
   found?: Omit<StayDraft, "town" | "country"> & { place: Typed };
-  /** The days a new one starts with are its trip's. */
-  trip: { from: Day; to: Day };
+  /** The days a new one starts with are its trip's, and it needs some only where the trip has them. */
+  trip: { from: Day | ""; to: Day | ""; known?: Known };
   onSave: (draft: StayDraft) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -327,8 +243,9 @@ export function StayForm({
   const [place, setPlace] = useState(
     startOf(found?.place, stay ? { airport: null, ...stay } : undefined),
   );
-  const [from, setFrom] = useState<Day | "">(known?.from ?? trip.from);
-  const [to, setTo] = useState<Day | "">(known?.to ?? trip.to);
+  const exact = trip.known === undefined || trip.known === "day";
+  const [from, setFrom] = useState<Day | "">(known?.from ?? (exact ? trip.from : ""));
+  const [to, setTo] = useState<Day | "">(known?.to ?? (exact ? trip.to : ""));
   const [where, setWhere] = useState(known?.where ?? "");
   const [reference, setReference] = useState(known?.reference ?? "");
   const [tried, setTried] = useState(false);
@@ -336,7 +253,7 @@ export function StayForm({
   const save = () => {
     setTried(true);
     const end = endFrom(place);
-    if (end === null || from === "" || to === "") return;
+    if (end === null || (from === "") !== (to === "") || (from === "" && exact)) return;
     onSave({ town: end.town, country: end.country, from, to, where, reference });
   };
   return (
@@ -351,7 +268,7 @@ export function StayForm({
       <Span
         from={from}
         to={to}
-        tried={tried}
+        tried={tried && (exact || from !== "" || to !== "")}
         onChange={(first, last) => {
           setFrom(first);
           setTo(last);
