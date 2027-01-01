@@ -4,7 +4,7 @@
 // How a linked device is doing, in words (the Dev tab, "Linked phone").
 
 import { say } from "../../kit/lib/words";
-import type { LinkDifference, LinkedDevice } from "../../lib/types";
+import type { LinkDifference, LinkedDevice, LinkedDevices } from "../../lib/types";
 
 /** A code that nobody has used yet. */
 export const isWaiting = (d: LinkedDevice) => d.stage === "inviting" || d.stage === "joining";
@@ -50,6 +50,77 @@ export function linkText(d: LinkedDevice, name: string): string {
     default:
       return say("{device} isn’t reachable right now.", { device: name });
   }
+}
+
+/** What to try while the two aren't connected, or keep losing each other: the most likely first. PM sees only
+ *  this computer's networks, never the phone's. */
+export function linkTips(d: LinkedDevice, all: Pick<LinkedDevices, "here" | "relay">): string[] {
+  const { vpn, mesh, drops } = all.here;
+  const often = drops > 2;
+  if (d.elsewhere || d.trouble || d.phase === "stopped" || d.phase === "paused") return [];
+  if (d.phase === "open" && !often) return [];
+  const tips: string[] = [];
+  if (often)
+    tips.push(
+      say(
+        "The connection was lost {count} times in the last half hour. A phone that changes between Wi-Fi and mobile data does that, and so does a VPN that starts again.",
+        { count: drops },
+      ),
+    );
+  if (d.phase === "open") return tips;
+  switch (d.why) {
+    case "helper_unreachable":
+      tips.push(
+        vpn
+          ? say(
+              "If the web works here, this network or the VPN keeps PM from the helper that lets the two meet. Try once without the VPN.",
+            )
+          : say(
+              "If the web works here, this network keeps PM from the helper that lets the two meet. A firewall can do that.",
+            ),
+      );
+      break;
+    case "no_direct_path":
+    case "direct_path_lost":
+      if (mesh)
+        tips.push(
+          say(
+            "A private network such as Meshnet is on here. Check that it is on at the phone too, and that each may reach the other there.",
+          ),
+        );
+      if (vpn)
+        tips.push(
+          say(
+            "A VPN is on here, and most let no other device through. In the VPN’s app you can leave PM out of it, often called split tunnelling.",
+          ),
+        );
+      tips.push(
+        say(
+          "If a VPN is on at the phone, leave PM out of it there, or try without it. Some mobile networks let nothing through either, and the same Wi-Fi nearly always works.",
+        ),
+      );
+      if (!mesh)
+        tips.push(
+          say(
+            "A private network between your own devices helps nearly everywhere: NordVPN’s Meshnet or Tailscale, on both.",
+          ),
+        );
+      tips.push(
+        all.relay
+          ? say("“Allow the long way” is on here. It has to be on at the phone too.")
+          : say("Or switch on “Allow the long way”, here and on the phone."),
+      );
+      break;
+    default:
+      tips.push(
+        vpn
+          ? say(
+              "Open PM on the phone and see what it says there. Then try once without the VPN here.",
+            )
+          : say("Open PM on the phone and see what it says there."),
+      );
+  }
+  return tips;
 }
 
 export function differenceName(d: LinkDifference): string {

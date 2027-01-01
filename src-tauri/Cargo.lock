@@ -4407,6 +4407,7 @@ dependencies = [
  "data-encoding",
  "futures-core",
  "iroh",
+ "netdev",
  "ring",
  "rustls",
  "serde",

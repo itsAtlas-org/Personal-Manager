@@ -1000,6 +1000,30 @@ async fn post_chat(
 
 // --- releasing the GPU (#786 item 8) ------------------------------------------------------------
 
+/// Hand a request of the person's phone to this server as it is (`linked/lend.rs`, which says what it may
+/// be), and the answer back before its body was read.
+pub(crate) async fn forward(
+    base_url: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<String>,
+) -> reqwest::Result<reqwest::Response> {
+    let url = format!("{base_url}{path}");
+    let mut req = match body {
+        Some(body) => client_for(base_url)
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body),
+        None => client_for(base_url)
+            .get(url)
+            .timeout(tunables::PROBE_TIMEOUT),
+    };
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    req.send().await
+}
+
 /// Build the body that asks Ollama to drop a model from memory, and nothing else.
 ///
 /// `keep_alive: 0` on an EMPTY message list is the unload gesture: it takes the unload arm, loads

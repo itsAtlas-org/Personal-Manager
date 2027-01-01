@@ -13,10 +13,15 @@ use std::time::Duration;
 use pm_link::{Channel, DeviceKey, Event, Link, LinkConfig, Net, Phase, Policy};
 use serde_json::{json, Value};
 
+use super::super::lend::{
+    tests::{made_up, MadeUp},
+    Lending, Word,
+};
 use super::super::talk::{LastWord, Talk};
 use super::{no_names, note, Side};
 
 const WAY: Channel = Channel::Bulk;
+const FAST: Channel = Channel::Live;
 
 async fn send(link: &Link, all: Vec<Vec<u8>>) {
     for message in all {
@@ -63,6 +68,9 @@ async fn a_computer_for_the_simulated_phone() {
 
     let (mut paired, mut open, mut early) = (false, false, None::<Vec<u8>>);
     let (mut opened, mut left) = (0, false);
+    let (out, mut words) = tokio::sync::mpsc::channel(4);
+    let mut lending = Lending::new(out);
+    let mut model: Option<MadeUp> = None;
     let mut next = tokio::time::interval(Duration::from_millis(500));
     loop {
         tokio::select! {
@@ -74,12 +82,18 @@ async fn a_computer_for_the_simulated_phone() {
                     open = now;
                     if !open {
                         (side.talk, early) = (None, None);
+                        lending.stop();
                     }
                 }
                 Event::Paired(peer) => {
                     std::fs::write(dir.join("digits"), &peer.check_number).unwrap();
                     paired = true;
                 }
+                Event::Message(FAST, bytes) => match (Word::read(&bytes), &model) {
+                    (Word::Ask { id, path, body }, Some(model)) => lending.ask(model, id, path, body),
+                    (Word::Drop { id }, _) => lending.forget(id),
+                    (other, _) => panic!("{other:?}"),
+                },
                 Event::Message(_, bytes) => match Talk::last_word(&bytes) {
                     Some(LastWord::GaveBack) => break,
                     Some(LastWord::Bye { .. }) => panic!("the phone ended it"),
@@ -94,6 +108,9 @@ async fn a_computer_for_the_simulated_phone() {
                 #[allow(unreachable_patterns)]
                 _ => {}
             },
+            Some(word) = words.recv() => {
+                let _ = link.send(FAST, word.bytes().into()).await;
+            }
             _ = next.tick() => {
                 if let Ok(what) = std::fs::read_to_string(dir.join("do")) {
                     std::fs::remove_file(dir.join("do")).unwrap();
@@ -102,6 +119,9 @@ async fn a_computer_for_the_simulated_phone() {
                             left = true;
                             side.talk = None;
                             send(&link, vec![Talk::goodbye(true)]).await;
+                        }
+                        "model" => {
+                            model = Some(made_up("good:30b", false, Duration::from_millis(300)));
                         }
                         title => {
                             side.task(title, None);
@@ -112,7 +132,15 @@ async fn a_computer_for_the_simulated_phone() {
                     let more = talk.more(&side.conn).unwrap();
                     send(&link, more).await;
                 }
+                let lends = model.as_ref().map(|m| m.model.clone());
+                let may = side.talk.as_ref().is_some_and(Talk::may_borrow);
+                if may && lending.said.as_ref() != Some(&lends) {
+                    lending.said = Some(lends.clone());
+                    let word = Word::Lends { model: lends };
+                    link.send(FAST, word.bytes().into()).await.unwrap();
+                }
                 let state = json!({
+                    "asked": model.as_ref().map(|m| m.asked.lock().unwrap().clone()),
                     "open": open,
                     "opened": opened,
                     "settled": side.talk.as_ref().is_some_and(Talk::is_settled),

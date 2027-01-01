@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pm_link::{
     Channel, DeviceKey, Event, Invite, Link, LinkConfig, Net, Peer, Phase, Policy, Route, Status,
@@ -19,8 +19,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, Notify};
 
+use super::borrow::{self, Asked};
 use super::keep::{self, Kept};
 use super::leave;
+use super::lend::{self, Lending, Word};
+use super::record;
 use super::talk::{LastWord, Talk};
 use crate::error::{Error, Result};
 use crate::AppState;
@@ -38,6 +41,10 @@ const AGAIN: Duration = Duration::from_secs(20);
 const LOOK_AGAIN: Duration = Duration::from_secs(30);
 /// All goes one way, so that it arrives in order.
 const WAY: Channel = Channel::Bulk;
+/// How long it takes the two to find each other, where they do.
+const COMES_UP: Duration = Duration::from_secs(10);
+/// But for what a model is asked and answers ([`lend`]), which waits for nothing else.
+const FAST: Channel = Channel::Live;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,10 +83,12 @@ pub(crate) struct View {
     pub trouble: Option<String>,
     /// The store was linked on another computer.
     pub elsewhere: bool,
+    /// The model of the other device that answers here ([`lend`]). None while the two aren't connected.
+    pub lends: Option<String>,
 }
 
 impl View {
-    fn new(link: String, stage: Stage) -> View {
+    pub(super) fn new(link: String, stage: Stage) -> View {
         View {
             link,
             stage,
@@ -96,6 +105,7 @@ impl View {
             up_to_date: None,
             trouble: None,
             elsewhere: false,
+            lends: None,
         }
     }
 
@@ -125,6 +135,8 @@ enum Do {
     },
     /// The person removed the device. End it once the other one knows.
     Leave,
+    /// A question for the other device's model.
+    Ask(Asked),
 }
 
 struct Running {
@@ -146,6 +158,8 @@ struct Inner {
     links: HashMap<String, Running>,
     /// The page isn't looked at, and the person didn't ask for more.
     resting: bool,
+    /// When something last began that should soon connect: a link, a look at PM, another network.
+    hopes: Option<Instant>,
 }
 
 /// All links of this PM. A part of [`AppState`].
@@ -179,14 +193,54 @@ impl Links {
     /// The phone has another network than before. Elsewhere that is noticed.
     #[cfg_attr(not(mobile), allow(dead_code))]
     pub(crate) fn new_network(&self) {
+        self.inner().hopes = Some(Instant::now());
         self.tell_all(|| Do::NewNetwork);
     }
 
     /// Nobody looks at the phone. Its links end their connection, and take it up again when somebody does.
     #[cfg_attr(not(mobile), allow(dead_code))]
     pub(crate) fn rest(&self, on: bool) {
-        self.inner().resting = on;
+        {
+            let mut inner = self.inner();
+            inner.resting = on;
+            inner.hopes = (!on).then(Instant::now);
+        }
         self.tell_all(|| Do::Rest(on));
+    }
+
+    /// Whether a link that isn't connected may be in a moment, so that it is worth waiting for.
+    pub(super) fn may_come_up(&self) -> bool {
+        self.inner().hopes.is_some_and(|h| h.elapsed() < COMES_UP)
+    }
+
+    /// The model that another device lends this one now.
+    pub(super) fn lent(&self) -> Option<String> {
+        let inner = self.inner();
+        let view = |r: &Running| {
+            r.view
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .lends
+                .clone()
+        };
+        let found = inner.links.values().find_map(view);
+        found
+    }
+
+    /// Hand a question to the device that lends its model. It comes back while there is none.
+    pub(super) fn ask(&self, asked: Asked) -> std::result::Result<(), Asked> {
+        let inner = self.inner();
+        let lends = |r: &&Running| {
+            let view = r.view.lock().unwrap_or_else(|e| e.into_inner());
+            view.lends.is_some()
+        };
+        let Some(running) = inner.links.values().find(lends) else {
+            return Err(asked);
+        };
+        running.tell.send(Do::Ask(asked)).map_err(|e| match e.0 {
+            Do::Ask(asked) => asked,
+            _ => unreachable!("it is what was sent"),
+        })
     }
 
     /// The person saw the same digits on both.
@@ -227,7 +281,7 @@ pub(crate) fn views(state: &AppState) -> Result<Vec<View>> {
             if let Some(now) = now(&row.link) {
                 (view.phase, view.route, view.why) = (now.phase, now.route, now.why);
                 (view.up_to_date, view.trouble) = (now.up_to_date, now.trouble);
-                view.elsewhere = now.elsewhere;
+                (view.elsewhere, view.lends) = (now.elsewhere, now.lends);
             }
             view
         })
@@ -343,6 +397,15 @@ pub(crate) fn spawn(app: AppHandle) {
     });
 }
 
+/// What happened to the links, and how the network here is ([`record`]).
+pub(crate) async fn report(app: &AppHandle) -> Result<String> {
+    let checkup = pm_link::checkup(&Net::default()).await;
+    let checkup = checkup.map(|(c, _, _)| c).map_err(|e| e.to_string());
+    let views = views(&app.state::<AppState>())?;
+    let report = |conn: &rusqlite::Connection| record::report(conn, &views, policy(conn)?, checkup);
+    Ok(with(app, None, report)?.1)
+}
+
 fn look(app: &AppHandle) {
     let state = app.state::<AppState>();
     // What was there before the rows are read: a link that begins meanwhile has no row yet.
@@ -352,7 +415,13 @@ fn look(app: &AppHandle) {
         all.map(|(link, running)| (link.clone(), running.epoch, running.waits()))
             .collect()
     };
-    let (epoch, rows) = match with(app, None, keep::rows) {
+    let found = with(app, None, |conn| {
+        if let Err(e) = borrow::keep_up(app, conn) {
+            eprintln!("[link] the other device's model can't be asked: {e}");
+        }
+        keep::rows(conn)
+    });
+    let (epoch, rows) = match found {
         Ok(found) => found,
         // No store is open.
         Err(_) => (u64::MAX, Vec::new()),
@@ -434,8 +503,11 @@ fn begin(
         talk: None,
         status: None,
         early: None,
+        asked: HashMap::new(),
+        number: 0,
         resting: inner.resting,
     };
+    inner.hopes = Some(Instant::now());
     inner.links.insert(link, Running { epoch, tell, view });
     drop(inner);
     let _ = app.emit(CHANGED, ());
@@ -484,6 +556,9 @@ struct Task {
     status: Option<Status>,
     /// The other device's first word, if it came before this one could listen.
     early: Option<Vec<u8>>,
+    /// What the other device's model was asked, by its number, and who waits for the answer.
+    asked: HashMap<u64, mpsc::UnboundedSender<Word>>,
+    number: u64,
     resting: bool,
 }
 
@@ -546,6 +621,7 @@ impl Task {
                 return;
             }
             (self.talk, self.early, self.status) = (None, None, None);
+            self.nothing_lent();
             if !self.wait(&mut dos).await {
                 return;
             }
@@ -569,7 +645,8 @@ impl Task {
                     }
                     Some(Do::Agreed) => self.agreed(),
                     Some(Do::Leave) => self.leave(),
-                    Some(Do::Relay(_)) => {}
+                    // Who asked sees that nothing comes.
+                    Some(Do::Relay(_) | Do::Ask(_)) => {}
                 }
             }
         }
@@ -597,11 +674,21 @@ impl Task {
         self.show(|v| v.trouble = None);
         let mut next = tokio::time::interval(LOOK);
         next.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let (out, mut words_out) = mpsc::channel(32);
+        let mut lending = Lending::new(out);
         loop {
             let done = tokio::select! {
                 event = events.recv() => match event {
                     None => return End::Broke,
-                    Some(Event::Status(status)) => self.status(link, status).await,
+                    Some(Event::Status(status)) => {
+                        if status.phase != Phase::Open {
+                            lending.stop();
+                        }
+                        self.status(link, status).await
+                    }
+                    Some(Event::Message(FAST, bytes)) => {
+                        self.word(link, &mut lending, Word::read(&bytes)).await
+                    }
                     Some(Event::Paired(peer)) => self.paired(peer),
                     Some(Event::Message(_, bytes)) => {
                         match Talk::last_word(&bytes) {
@@ -618,12 +705,24 @@ impl Task {
                         }
                     }
                 },
-                _ = next.tick() => self.tell(link).await,
+                // `lending` holds the other end, so there is always one more.
+                Some(word) = words_out.recv() => say(link, &word).await,
+                _ = next.tick() => {
+                    let told = self.tell(link).await;
+                    match told {
+                        Ok(()) => self.lend(link, &mut lending).await,
+                        e => e,
+                    }
+                }
                 what = dos.recv() => match what {
                     None => return End::Told { goodbye: false },
                     Some(Do::End { goodbye }) => return End::Told { goodbye },
                     Some(Do::Relay(on)) => link.set_policy(policy_of(on)).await.map_err(words),
-                    Some(Do::NewNetwork) => link.network_changed().await.map_err(words),
+                    Some(Do::NewNetwork) => {
+                        let now = record::around_words();
+                        self.write_down(format!("another network: {now}"), false);
+                        link.network_changed().await.map_err(words)
+                    }
                     Some(Do::Rest(on)) => {
                         self.resting = on;
                         next = tokio::time::interval(if on { LOOK_RESTING } else { LOOK });
@@ -639,9 +738,11 @@ impl Task {
                         self.begin_talk(link).await
                     }
                     Some(Do::Leave) => {
+                        lending.stop();
                         self.leave();
                         self.say_goodbye(link).await
                     }
+                    Some(Do::Ask(asked)) => self.ask(link, asked).await,
                 },
             };
             if let Err(e) = done {
@@ -662,10 +763,15 @@ impl Task {
         if self.status.map(|s| s.phase) == Some(Phase::Open) && status.phase != Phase::Open {
             self.talk = None;
             self.early = None;
+            self.nothing_lent();
             let id = self.link.clone();
             with(&self.app, Some(self.epoch), |conn| keep::met(conn, &id))?;
         }
         let opened = status.phase == Phase::Open && self.talk.is_none();
+        let was_open = self.status.map(|s| s.phase) == Some(Phase::Open);
+        let asked_for = status.phase == Phase::Paused || status.why == Some(Why::OtherPaused);
+        let dropped = was_open && status.phase != Phase::Open && !asked_for;
+        self.write_down(record::status_words(&status), dropped);
         self.status = Some(status);
         self.show(|v| {
             (v.phase, v.route, v.why) = (Some(status.phase), status.route, status.why);
@@ -677,6 +783,17 @@ impl Task {
             true if self.is_leaving() => self.say_goodbye(link).await,
             true => self.begin_talk(link).await,
             false => Ok(()),
+        }
+    }
+
+    /// For [`record`]. A link goes on without it.
+    fn write_down(&self, what: String, dropped: bool) {
+        let now = record::now();
+        let written = with(&self.app, Some(self.epoch), |conn| {
+            record::add(conn, now, what, dropped)
+        });
+        if let Err(e) = written {
+            eprintln!("[link] {e}");
         }
     }
 
@@ -838,6 +955,90 @@ impl Task {
         Ok(())
     }
 
+    /// The phone is told which model of this computer answers it, and when that changes.
+    async fn lend(&mut self, link: &Link, lending: &mut Lending) -> Result<()> {
+        // Nobody waits any more for what was given up here.
+        let gone: Vec<u64> = self
+            .asked
+            .iter()
+            .filter(|(_, back)| back.is_closed())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            self.asked.remove(&id);
+            say(link, &Word::Drop { id }).await?;
+        }
+        if !self.talk.as_ref().is_some_and(Talk::may_borrow) {
+            return Ok(());
+        }
+        let (_, model) = with(&self.app, Some(self.epoch), lend::model)?;
+        if lending.said.as_ref() == Some(&model) {
+            return Ok(());
+        }
+        lending.said = Some(model.clone());
+        say(link, &Word::Lends { model }).await
+    }
+
+    /// Something about a model, said by the other device. Before the person agreed to the link there is no
+    /// conversation, and nobody is listened to.
+    async fn word(&mut self, link: &Link, lending: &mut Lending, word: Word) -> Result<()> {
+        if self.is_leaving() {
+            return Ok(());
+        }
+        match word {
+            Word::Lends { model }
+                if cfg!(mobile) && self.kept.as_ref().is_some_and(Kept::is_on) =>
+            {
+                let (_, other) = with(&self.app, Some(self.epoch), |conn| {
+                    borrow::lent(&self.app, conn, model.as_deref())
+                })?;
+                if other {
+                    crate::llm_gateway::route_changed(&self.app);
+                }
+                self.show(|v| v.lends = model);
+            }
+            Word::Ask { id, path, body } if self.talk.as_ref().is_some_and(Talk::may_borrow) => {
+                lending.ask(&self.app, id, path, body);
+            }
+            Word::Drop { id } => lending.forget(id),
+            Word::Answer { id, .. } | Word::Piece { id, .. } | Word::End { id, .. } => {
+                let over = matches!(word, Word::End { .. });
+                let heard = self
+                    .asked
+                    .get(&id)
+                    .is_some_and(|back| back.send(word).is_ok());
+                if over || !heard {
+                    self.asked.remove(&id);
+                }
+                if !over && !heard {
+                    return say(link, &Word::Drop { id }).await;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    async fn ask(&mut self, link: &Link, asked: Asked) -> Result<()> {
+        self.number += 1;
+        let id = self.number;
+        let (path, body) = (asked.path, asked.body);
+        let word = Word::Ask { id, path, body };
+        if word.bytes().len() > pm_link::MAX_MESSAGE {
+            lend::too_long(&asked.back);
+            return Ok(());
+        }
+        self.asked.insert(id, asked.back);
+        say(link, &word).await
+    }
+
+    /// The connection is gone, and with it every answer that was under way.
+    fn nothing_lent(&mut self) {
+        self.asked.clear();
+        let mut view = self.view.lock().unwrap_or_else(|e| e.into_inner());
+        view.lends = None;
+    }
+
     fn settled(&self) {
         let now = self.talk.as_ref().map(Talk::is_settled);
         let before = self
@@ -885,6 +1086,13 @@ async fn send(link: &Link, all: Vec<Vec<u8>>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+async fn say(link: &Link, word: &Word) -> Result<()> {
+    match link.send(FAST, word.bytes().into()).await {
+        Ok(()) | Err(pm_link::LinkError::NotOpen | pm_link::LinkError::Closed) => Ok(()),
+        Err(e) => Err(words(e)),
+    }
 }
 
 /// Work in the store, away from the threads that carry the connections.

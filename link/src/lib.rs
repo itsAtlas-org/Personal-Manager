@@ -12,6 +12,7 @@
 //! This crate knows nothing about documents, mail or any other content. It takes the device's key from
 //! its caller and keeps nothing on disk.
 
+mod around;
 mod frame;
 mod invite;
 mod key;
@@ -20,6 +21,7 @@ mod net;
 mod status;
 pub mod valve;
 
+pub use around::{around, Around};
 pub use frame::{Channel, MAX_MESSAGE};
 pub use invite::{Invite, InviteError};
 pub use key::{DeviceKey, LinkId, PeerKey};

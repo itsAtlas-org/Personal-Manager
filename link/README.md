@@ -33,7 +33,7 @@ link.send(Channel::Live, bytes).await?;                                // refuse
 `pause`, `resume` and `network_changed` are there for a system that puts apps to sleep, `Net::keep_alive`
 sets how often an idle link makes a sound, and everything builds without cmake or aws-lc.
 
-After `network_changed` an open link that hears nothing for two seconds is given up. The device that joined
+After `network_changed` an open link that gets no answer for two seconds is given up. The device that joined
 then calls again at once. The one that made the invite can't call, so after its own change of network the link
 is back once the other side has noticed too, within 15 seconds.
 
@@ -47,10 +47,14 @@ pass the relay before a link opens; PM must never switch it on.
 
 It builds for Android as it is. Android doesn't tell iroh of a change of network, so the app has to call
 `network_changed`, and the link belongs in the process that has PM's window: iroh reads the name servers through
-it.
+it. Other systems notice by themselves, also a VPN that comes or goes (`link.rs`, `notice`).
+
+`around()` says whether this device has a VPN on, or a private network such as Meshnet or Tailscale, so that an app
+can say what to try. In made-up networks a private network connected at once, with a VPN on as well. A VPN alone let no
+direct way through on either side, and the link was back seconds after it was off.
 
 Whether a direct path is found depends on both networks, and on the door that a router happens to give out. So
-two devices that met and found none try again after 15 seconds with a new socket each, then after 30, 60 and
+two devices that met and found none, or lost the one they had, try again after 15 seconds with a new socket each, then after 30, 60 and
 120.
 
 Tried besides: simulated homes with a path that is cut, pairs of computers on the internet, and a simulated
