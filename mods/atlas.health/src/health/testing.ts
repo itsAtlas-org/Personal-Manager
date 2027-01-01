@@ -129,7 +129,7 @@ export const MONTHS: HealthAnswer = (() => {
       };
     }),
     moods: [],
-  moodNames: [],
+    moodNames: [],
   };
 })();
 
@@ -181,7 +181,10 @@ export const MOODS: HealthAnswer = (() => {
     { ...entry(TODAY, "splendid", 5), time: "20:05", activities: ["reading", "garden"] },
     { ...entry(TODAY, "low", 1), time: undefined, title: "Rain", note: "It rained.\nAll day." },
   ];
-  return { ...MONTHS, sources: [...MONTHS.sources, "daylio"], moods: [...today, ...moods],
+  return {
+    ...MONTHS,
+    sources: [...MONTHS.sources, "daylio"],
+    moods: [...today, ...moods],
     moodNames: [
       { step: 4, name: "pretty good" },
       { step: 3, name: "meh" },

@@ -24,7 +24,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const EMPTY = { first: null, last: null, sources: [], days: [], sessions: [], moods: [], moodNames: [] };
+const EMPTY = {
+  first: null,
+  last: null,
+  sources: [],
+  days: [],
+  sessions: [],
+  moods: [],
+  moodNames: [],
+};
 
 /** The page with a week on it, unless `settings` say something else. */
 async function open(

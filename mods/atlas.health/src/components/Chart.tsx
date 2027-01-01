@@ -90,17 +90,17 @@ export function Chart({
   };
 
   const lineOfAverages = dotted.map(({ value }, i) => (
-              <div
-                key={i}
-                aria-hidden
-                data-average={value}
-                // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
-                className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
-                style={{ top: `${100 - height(value)}%` }}
-              >
-                <div className="border-t-2 border-dotted border-ink" />
-              </div>
-            ));
+    <div
+      key={i}
+      aria-hidden
+      data-average={value}
+      // On a strip of the card's own colour: over a pale bar the dots alone would be lost.
+      className="pointer-events-none absolute inset-x-0 -translate-y-1/2 bg-surface py-[1.5px]"
+      style={{ top: `${100 - height(value)}%` }}
+    >
+      <div className="border-t-2 border-dotted border-ink" />
+    </div>
+  ));
 
   return (
     <div className="group/chart space-y-2" data-dotted={dotted.length > 0 || undefined}>
