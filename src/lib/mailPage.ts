@@ -50,6 +50,17 @@ const ATTRS: ReadonlyMap<string, string> = new Map(
 export const linkOf = (to: string | null | undefined): string | null =>
   to && /^(https?:\/\/|mailto:)/i.test(to) ? to : null;
 
+/** The address a mail link writes to, without what it would fill in ("?subject="). */
+export function mailAddressOf(to: string | null | undefined): string | null {
+  const address = /^mailto:([^?#]+)/i.exec(to ?? "")?.[1];
+  if (!address) return null;
+  try {
+    return decodeURIComponent(address);
+  } catch {
+    return address;
+  }
+}
+
 /** What React is given for an element, less what is in it. */
 export function propsOf(element: MailElement): Record<string, unknown> {
   const props: Record<string, unknown> = {};
