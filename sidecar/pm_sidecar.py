@@ -43,6 +43,8 @@ import math
 import mimetypes
 import os
 import sys
+import tempfile
+import time
 import traceback
 
 # Network posture (issue #286: sidecar OS sandbox). The long-lived WORKER parses untrusted
@@ -509,6 +511,149 @@ def _local_path_kwargs(spec):
     return {"specific_model_path": path} if path else {}
 
 
+# Written into a model's folder in the cache once its files have been compared with the ones PM
+# knows. It names the folder they are in and their checksums, so the worker, which can't write
+# there, loads that folder and nothing else.
+_CHECKED_NOTE = "pm-checked.json"
+# Written when a downloaded file wasn't the one PM knows. Every search asks for the model again, and
+# without this each would download up to 2 GB for the same result.
+_REFUSED_NOTE = "pm-refused.json"
+_REFUSED_FOR = 60 * 60
+
+
+def _hub_folder(hub):
+    """The models' cache and the repo's folder in it. Without a folder of PM's for models (a raw dev
+    run), the cache is fastembed's own."""
+    cache = (
+        _fastembed_cache_dir()
+        or os.environ.get("FASTEMBED_CACHE_PATH")
+        or os.path.join(tempfile.gettempdir(), "fastembed_cache")
+    )
+    return cache, os.path.join(cache, "models--" + hub["repo"].replace("/", "--"))
+
+
+def _sums(hub):
+    return {f["name"]: f["sha256"] for f in hub["files"]}
+
+
+def _checked_folder(hub):
+    """The folder with the files of `hub` (the repo, the commit, and each file's size and SHA-256,
+    from Rust's registry), or None when they aren't here or nobody has checked them yet."""
+    _, root = _hub_folder(hub)
+    try:
+        with open(os.path.join(root, _CHECKED_NOTE), encoding="utf-8") as f:
+            note = json.load(f)
+        folder = os.path.join(root, "snapshots", os.path.basename(note["folder"]))
+        if note["files"] != _sums(hub):
+            return None
+        for f in hub["files"]:
+            if os.path.getsize(os.path.join(folder, f["name"])) != f["bytes"]:
+                return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return folder
+
+
+def _is_known(path, file):
+    """Whether the file at `path` is, to the byte, the one the registry means."""
+    import hashlib
+
+    try:
+        if os.path.getsize(path) != file["bytes"]:
+            return False
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest() == file["sha256"]
+    except OSError:
+        return False
+
+
+def _delete_cached(path):
+    """Delete a file of the cache, and what it links to."""
+    for each in {os.path.realpath(path), path}:
+        try:
+            os.remove(each)
+        except FileNotFoundError:
+            pass
+
+
+def _fetch_checked(hub):
+    """Have the files of `hub` in the cache, each one compared with its checksum, and note where
+    they are. Needs no network when they are there already, from a PM that didn't check them."""
+    cache, root = _hub_folder(hub)
+    _adopt_case_variant_cache(cache, hub["repo"])
+    snapshots = os.path.join(root, "snapshots")
+    try:
+        here = sorted(os.listdir(snapshots), key=lambda name: name != hub["revision"])
+    except OSError:
+        here = []
+    for name in here:
+        folder = os.path.join(snapshots, name)
+        # Of a repo's other files nothing is known, so only PM's are looked at.
+        paths = [(os.path.join(folder, f["name"]), f) for f in hub["files"]]
+        wrong = [path for path, f in paths if not _is_known(path, f)]
+        if not wrong:
+            return _note_checked(root, name, hub)
+        # Left where it is, a broken file would be taken for the downloaded one.
+        for path in wrong:
+            _delete_cached(path)
+
+    refused = _refused(root, hub)
+    if refused:
+        raise ValueError(refused)
+
+    from huggingface_hub import hf_hub_download
+
+    for f in hub["files"]:
+        path = hf_hub_download(hub["repo"], f["name"], revision=hub["revision"], cache_dir=cache)
+        if not _is_known(path, f):
+            _delete_cached(path)
+            why = (
+                f"{f['name']} of {hub['repo']} is not the file PM knows, so PM deleted it. "
+                "Until the right one is there, PM finds your files by their words only."
+            )
+            _write_note(root, _REFUSED_NOTE, {"why": why, "files": _sums(hub)})
+            raise ValueError(why)
+    return _note_checked(root, hub["revision"], hub)
+
+
+def _refused(root, hub):
+    """What was said when a download of these files was refused within the last hour, or None."""
+    note = os.path.join(root, _REFUSED_NOTE)
+    try:
+        with open(note, encoding="utf-8") as f:
+            said = json.load(f)
+        recent = 0 <= time.time() - os.path.getmtime(note) < _REFUSED_FOR
+        return said["why"] if recent and said["files"] == _sums(hub) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _note_checked(root, name, hub):
+    _write_note(root, _CHECKED_NOTE, {"folder": name, "files": _sums(hub)})
+    return os.path.join(root, "snapshots", name)
+
+
+def _write_note(root, name, what):
+    note = os.path.join(root, name)
+    with open(note + ".part", "w", encoding="utf-8") as f:
+        json.dump(what, f)
+    os.replace(note + ".part", note)
+
+
+def _model_path_kwargs(spec, hub):
+    """Where fastembed loads a model from. With `hub`, that is the folder PM has checked, so
+    fastembed itself never looks for the model or downloads it. Called inside `_load_model`'s build,
+    where the worker's miss turns into a fetch."""
+    if not hub:
+        return _local_path_kwargs(spec)
+    folder = _checked_folder(hub)
+    if folder is None:
+        if _OFFLINE:
+            raise ModelNotCached(f"{hub['repo']} is not downloaded and checked yet")
+        folder = _fetch_checked(hub)
+    return {"specific_model_path": folder}
+
+
 # The namespace every custom model is registered under with fastembed. fastembed keeps ONE table of
 # model names per class, and `add_custom_model` refuses a name that is already in it. PM's registry
 # ids are the upstream names (`BAAI/bge-reranker-v2-m3`), which is exactly the kind of name a later
@@ -544,13 +689,14 @@ def _register_custom(cls, name, spec, **description):
     _registered.add(name)
 
 
-def get_embedder(model=None, spec=None):
+def get_embedder(model=None, spec=None, hub=None):
     """The embedder for `model` (default: the English EMBED_MODEL), cached per id.
 
     `spec` (present for a custom, non-bundled model) carries the fastembed
     `add_custom_model` arguments Rust derived from the registry: the HF source
     repo, the ONNX file, pooling, normalization, and dimension. We register a
     custom model with fastembed once, under its `_fastembed_name` (never the registry id).
+    `hub` is where the files come from and what they must be (`_checked_folder`).
     """
     model = model or EMBED_MODEL
     name = _fastembed_name(model, spec)
@@ -575,13 +721,13 @@ def get_embedder(model=None, spec=None):
                 cache_dir=_fastembed_cache_dir(),
                 local_files_only=_OFFLINE,
                 **_session_posture(),
-                **_local_path_kwargs(spec),
+                **_model_path_kwargs(spec, hub),
             )
         )
     return _embedders[name]
 
 
-def get_tokenizer(model=None, spec=None):
+def get_tokenizer(model=None, spec=None, hub=None):
     """A tokenizer for sizing chunks by tokens in Rust — an INDEPENDENT COPY of the
     embedder's tokenizer.
 
@@ -601,7 +747,7 @@ def get_tokenizer(model=None, spec=None):
     if name in _tokenizers:
         return _tokenizers[name]
     tok = None
-    emb = get_embedder(model, spec)
+    emb = get_embedder(model, spec, hub)
     candidate = getattr(emb, "tokenizer", None) or getattr(
         getattr(emb, "model", None), "tokenizer", None
     )
@@ -624,8 +770,12 @@ def get_tokenizer(model=None, spec=None):
         try:
             from tokenizers import Tokenizer
 
-            # The registry id names the Hub repo; `name` may be a PM-only alias.
-            tok = Tokenizer.from_pretrained(model)
+            if hub:
+                folder = _checked_folder(hub)
+                tok = Tokenizer.from_file(os.path.join(folder, "tokenizer.json"))
+            else:
+                # The registry id names the Hub repo; `name` may be a PM-only alias.
+                tok = Tokenizer.from_pretrained(model)
             tok.no_truncation()
         except Exception:
             tok = None
@@ -635,7 +785,7 @@ def get_tokenizer(model=None, spec=None):
     return tok
 
 
-def get_reranker(model, spec=None):
+def get_reranker(model, spec=None, hub=None):
     """The cross-encoder reranker for `model`, cached per id.
 
     `spec` (present for a custom, non-bundled reranker) registers it via
@@ -654,7 +804,7 @@ def get_reranker(model, spec=None):
                 cache_dir=_fastembed_cache_dir(),
                 local_files_only=_OFFLINE,
                 **_session_posture(),
-                **_local_path_kwargs(spec),
+                **_model_path_kwargs(spec, hub),
             )
         )
     return _rerankers[name]
@@ -1102,7 +1252,7 @@ def do_embed(params):
     texts = [clean_text(t) for t in params.get("texts", [])]
     model = params.get("model") or EMBED_MODEL
     spec = params.get("custom")
-    embedder = get_embedder(model, spec)
+    embedder = get_embedder(model, spec, params.get("hub"))
     batch_size = params.get("batch_size")
     # fastembed yields numpy arrays; hand back plain lists so they serialize.
     if batch_size:
@@ -1130,7 +1280,7 @@ def do_count_tokens(params):
     texts = [clean_text(t) for t in params.get("texts", [])]
     model = params.get("model") or EMBED_MODEL
     spec = params.get("custom")
-    tok = get_tokenizer(model, spec)
+    tok = get_tokenizer(model, spec, params.get("hub"))
     if tok is not None:
         try:
             encodings = tok.encode_batch(texts)
@@ -1159,7 +1309,7 @@ def do_rerank(params):
     passages = [clean_text(p) for p in params.get("passages", [])]
     if not passages:
         return {"scores": []}
-    reranker = get_reranker(params.get("model"), params.get("custom"))
+    reranker = get_reranker(params.get("model"), params.get("custom"), params.get("hub"))
     scores = list(reranker.rerank(query, passages))
     return {"scores": [float(s) for s in scores]}
 
@@ -2258,7 +2408,7 @@ def do_fs_probe(params):
         return {"denied": denied, "detail": detail, "errno": exc.errno}
 
 
-def do_worker_selftest(_params):
+def do_worker_selftest(params):
     """Confinement preflight (issue #286): exercise the operations the OS sandbox must permit BEFORE
     serving real work, so Rust can fall open (run the worker unconfined) instead of every later
     request failing under a too-tight profile. Three checks, all offline and input-free (no
@@ -2289,7 +2439,9 @@ def do_worker_selftest(_params):
         os.listdir(models_dir)  # un-masked: a sandbox denial raises PermissionError here.
         checked.append("models_dir")
     try:
-        list(get_embedder().embed(["ok"]))  # consuming the generator is what runs the model.
+        which = params or {}
+        embedder = get_embedder(which.get("model"), which.get("custom"), which.get("hub"))
+        list(embedder.embed(["ok"]))  # consuming the generator is what runs the model.
         checked.append("embed")
     except ModelNotCached:
         checked.append("embed:cold-cache")
@@ -2455,13 +2607,19 @@ def _ensure_model(method, params):
     PM_MODELS_DIR), so what this process fetches is exactly what the worker then reads."""
     model = params.get("model") or EMBED_MODEL
     custom = params.get("custom")
+    hub = params.get("hub")
+    if hub:
+        # Always from the start: the worker missed the files, or couldn't load the checked ones.
+        _fetch_checked(hub)
     if method in ("embed", "count_tokens"):
-        _adopt_fastembed_cache("embed", model, custom)
-        get_embedder(model, custom)
-        get_tokenizer(model, custom)
+        if not hub:
+            _adopt_fastembed_cache("embed", model, custom)
+        get_embedder(model, custom, hub)
+        get_tokenizer(model, custom, hub)
     elif method == "rerank":
-        _adopt_fastembed_cache("rerank", params.get("model"), custom)
-        get_reranker(params.get("model"), custom)
+        if not hub:
+            _adopt_fastembed_cache("rerank", params.get("model"), custom)
+        get_reranker(params.get("model"), custom, hub)
     elif method in ("analyze_image", "read_page"):
         # Photo OCR. rapidocr fetches its own models from its own host rather than through
         # huggingface_hub, but that is the fetcher's problem, not the worker's — the contract is
