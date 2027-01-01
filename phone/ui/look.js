@@ -157,6 +157,43 @@ const lum = (h) => {
   const [r, g, b] = h2r(h);
   return (r * 0.3 + g * 0.59 + b * 0.11) / 255;
 };
+/** What a list of mail is set in. Unread stands out twice, by weight and ink and by the ground it lies on, as
+ * not every look has a real bold; what was read steps back, and every word of it still reads. */
+function letters(L) {
+  const { b, t } = L,
+    c = L.paper,
+    dark = lum(c.ink) > 0.5,
+    white = "#ffffff";
+  const page =
+    b === "sky"
+      ? dark
+        ? mix("#04050c", c.bg, 0.4)
+        : mix(white, c.bg, 0.3)
+      : b === "strip" || b === "poster"
+        ? c.bg
+        : t.bg;
+  const unread = dark ? mix(page, c.ink, 0.09) : mix(page, white, 0.7);
+  const read =
+    b === "poster" ? mix(page, t.bg, dark ? 0.45 : 0.55) : dark ? page : mix(page, c.ink, 0.04);
+  const on = (ground, far, least) => {
+    for (let k = far; k > 0; k -= 0.02) {
+      const x = mix(c.ink, ground, k);
+      if (contrast(x, ground) >= least) return x;
+    }
+    return c.ink;
+  };
+  return {
+    page,
+    unread: {
+      bg: unread,
+      ink: mix(c.ink, dark ? white : "#000000", 0.6),
+      text: on(unread, 0.3, 5.5),
+      weight: 700,
+      stroke: "0.02em",
+    },
+    read: { bg: read, ink: on(read, 0.34, 5.2), text: on(read, 0.42, 4.6), weight: 400, stroke: 0 },
+  };
+}
 const made = new Map();
 export const look = (b, mode, scheme, high = false) => {
   const key = [b, mode, scheme, high].join();
@@ -190,10 +227,11 @@ function make(b, mode, t, paper = false) {
   L.pp = {};
   for (const k2 of Object.keys(t)) if (k2.startsWith("pp_")) L.pp[k2.slice(3)] = t[k2];
   L.paper = ["strip", "sky", "poster"].includes(L.b) ? L.pp : t; // what a card's words are set in
+  L.mail = letters(L);
   const dk = L.mode === "dark";
   L.glass = dk
-    ? `background: linear-gradient(140deg, rgba(255,255,255,0.09), transparent 34%, transparent 72%, rgba(255,255,255,0.04)), ${rgba(L.pp.bg, 0.62)}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10), inset 1.5px 1.5px 0 -1px rgba(255,255,255,0.4), 0 12px 32px -6px rgba(4,6,22,0.36)`
-    : `background: linear-gradient(140deg, rgba(255,255,255,0.35), transparent 34%, transparent 72%, rgba(255,255,255,0.16)), ${rgba(L.pp.bg, 0.62)}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.45), inset 1.5px 1.5px 0 -1px rgba(255,255,255,0.9), 0 1px 2px rgba(28,48,96,0.08), 0 12px 32px -6px rgba(28,48,96,0.18)`;
+    ? `background: linear-gradient(140deg, rgba(255,255,255,0.09), transparent 34%, transparent 72%, rgba(255,255,255,0.04)), ${rgba(mix(L.pp.bg, "#04060c", 0.3), 0.82)}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10), inset 1.5px 1.5px 0 -1px rgba(255,255,255,0.4), 0 12px 32px -6px rgba(4,6,22,0.36)`
+    : `background: linear-gradient(140deg, rgba(255,255,255,0.35), transparent 34%, transparent 72%, rgba(255,255,255,0.16)), ${rgba(mix(L.pp.bg, "#ffffff", 0.35), 0.84)}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.45), inset 1.5px 1.5px 0 -1px rgba(255,255,255,0.9), 0 1px 2px rgba(28,48,96,0.08), 0 12px 32px -6px rgba(28,48,96,0.18)`;
   L.ground = {
     daybook: `background-color: ${t.bg}; background-image: radial-gradient(${t.border} 1px, transparent 1.200px); background-size: 22px 22px`,
     front: `background: ${t.bg}`,

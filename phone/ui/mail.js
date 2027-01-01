@@ -93,7 +93,7 @@ const pill = (L, m) => {
     daybook: `background: ${c.accent_soft}; color: ${c.accent_text}; border-radius: 99px`,
     front: `color: ${c.accent_text}; border: 1px solid ${c.accent_text}; box-sizing: border-box`,
     strip: `background: ${c.accent}; color: ${c.accent_ink}; border-radius: 2px`,
-    sky: `background: ${L.mode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.9)"}; color: ${c.accent_text}; border-radius: 99px`,
+    sky: `background: ${L.mode === "dark" ? "rgba(255,255,255,0.16)" : rgba(c.accent, 0.1)}; color: ${c.accent_text}; border-radius: 99px`,
     plain: `background: ${c.surface}; color: ${c.ink}`,
     poster: `background: ${L.t.block2}; color: ${inkOn(L.t.block2, L.t.block2_ink ?? c.ink, c.ink)}; border-radius: 6px`,
     margin: `color: ${c.ink}; border: 1.3px solid ${c.ink3}; box-sizing: border-box; border-radius: 10px 90px 10px 90px/90px 10px 90px 10px`,
@@ -114,21 +114,22 @@ export const row = (L, m, o = {}) => {
   const c = L.paper,
     b = L.b,
     acc = m.acc ?? ACC[m.k],
-    mg = b === "margin";
-  const lit = o.on
-    ? `; background-color: ${mix(b === "sky" ? c.bg : L.t.bg, L.t.accent, 0.14)}`
-    : "";
+    mg = b === "margin",
+    w = m.u ? L.mail.unread : L.mail.read;
+  // ruled or dotted paper shows through
+  const ground = o.on ? mix(w.bg, L.t.accent, 0.14) : w.bg === L.mail.page ? "" : w.bg;
+  const lit = ground && `; background-color: ${mg ? rgba(ground, 0.6) : ground}`;
   const g = {
     daybook: `padding: 8px 14px 8px 12px; border-bottom: 1px solid ${c.border}`,
     front: `padding: 8px 14px 8px 16px; border-bottom: 1px solid ${c.border2}`,
-    strip: `margin: 0 8px 4px; padding: 7px 12px 7px 20px; background: ${c.bg}; border-radius: 3px; box-shadow: inset 9px 0 0 ${acc.c}, 0 1px 0 rgba(0,0,0,0.25)`,
+    strip: `margin: 0 8px 4px; padding: 7px 12px 7px 20px; border-radius: 3px; box-shadow: inset 9px 0 0 ${acc.c}, 0 1px 0 rgba(0,0,0,0.25)`,
     sky: `padding: 8px 14px 8px 12px; ${o.first ? "" : `border-top: 1px solid ${L.mode === "dark" ? "rgba(255,255,255,0.12)" : "rgba(28,48,96,0.10)"}`}`,
     plain: `padding: 8px 14px 8px 16px; border-bottom: 1px solid ${c.border}`,
-    poster: `margin: 0 8px 5px; padding: 8px 12px 8px 10px; border-radius: 6px; background: ${m.u ? c.bg : L.t.block4}`,
+    poster: `margin: 0 8px 5px; padding: 8px 12px 8px 10px; border-radius: 6px`,
     margin: "padding: 0 12px 0 0; height: 78px",
   }[b];
   const lh = mg ? 26 : 19,
-    w = m.u ? (b === "front" || b === "plain" ? 600 : 700) : 400;
+    said = `color: ${w.ink}; font-weight: ${w.weight}; -webkit-text-stroke: ${w.stroke} currentColor`;
   const room = o.still ? 0 : m.to ? Math.min(170, m.to.name.length * 7.6 + 48) : 44;
   const mark = m.u
     ? sp(
@@ -142,7 +143,7 @@ export const row = (L, m, o = {}) => {
           `position: relative; flex: none; ${mg ? "width: 48px; padding: 8px 0 0 8px; box-sizing: border-box" : ""}`,
           av(L, esc(m.ini), m.c, 38) +
             sp(
-              `position: absolute; ${mg ? "left: 34px; top: 34px" : "left: 27px; top: 27px"}; width: 11px; height: 11px; border-radius: 99px; background: ${acc.c}; box-shadow: 0 0 0 2px ${b === "sky" ? c.bg : b === "poster" ? (m.u ? c.bg : L.t.block4) : L.t.bg}`,
+              `position: absolute; ${mg ? "left: 34px; top: 34px" : "left: 27px; top: 27px"}; width: 11px; height: 11px; border-radius: 99px; background: ${acc.c}; box-shadow: 0 0 0 2px ${w.bg}`,
             ),
         );
   const open = act(
@@ -156,25 +157,28 @@ export const row = (L, m, o = {}) => {
           `display: flex; align-items: baseline; gap: 6px; line-height: ${lh}px`,
           mark +
             sp(
-              `flex: 1; min-width: 0; font-size: 15px; font-weight: ${w}; ${ELL}`,
+              `flex: 1; min-width: 0; font-size: 15px; ${said}; ${ELL}`,
               esc(m.n) +
                 (m.many > 1
                   ? sp(
-                      `margin-left: 6px; font-size: 12px; font-weight: 600; color: ${c.ink3}`,
+                      `margin-left: 6px; font-size: 12px; font-weight: 600; color: ${w.text}; -webkit-text-stroke: 0`,
                       m.many,
                     )
                   : ""),
             ) +
-            (m.files ? sp(`align-self: center; color: ${c.ink3}`, ic("clip", 14)) : "") +
+            (m.files ? sp(`align-self: center; color: ${w.text}`, ic("clip", 14)) : "") +
             (b === "front" || b === "plain" ? sp("align-self: center", dot(acc.c, 8)) : "") +
-            sp(`flex: none; font-size: 12px; color: ${c.ink3}; font-family: ${L.t.num}`, m.t),
+            sp(
+              `flex: none; font-size: 12px; ${m.u ? said : `color: ${w.text}`}; font-family: ${L.t.num}`,
+              m.t,
+            ),
         ) +
           d(
-            `font-size: ${b === "front" ? 17 : 15}px; line-height: ${lh}px; font-weight: ${m.u ? 600 : b === "front" ? 500 : 400}; color: ${c.ink}; ${ELL}${b === "front" ? `; font-family: ${L.t.head}` : ""}`,
+            `font-size: ${b === "front" ? 17 : 15}px; line-height: ${lh}px; ${said}; ${ELL}${b === "front" ? `; font-family: ${L.t.head}` : ""}`,
             esc(m.s),
           ) +
           d(
-            `font-size: 14px; line-height: ${lh}px; min-height: ${lh}px; color: ${c.ink3}; padding-right: ${Math.round(room)}px; ${ELL}`,
+            `font-size: 14px; line-height: ${lh}px; min-height: ${lh}px; color: ${w.text}; padding-right: ${Math.round(room)}px; ${ELL}`,
             esc(m.x),
           ),
       ),
@@ -219,7 +223,7 @@ export function fillMails(slot, L) {
         (was !== "Today" && part.head ? day(L, was) : "") +
           (L.b === "sky"
             ? d(
-                `margin: 0 8px; ${part.head ? "border-top-left-radius: 18px; border-top-right-radius: 18px; " : ""}${part.last ? "border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; " : ""}overflow: hidden; ${L.glass}`,
+                `margin: 0 8px; ${part.head ? "border-top-left-radius: 18px; border-top-right-radius: 18px; " : ""}${part.last ? "border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; " : ""}overflow: hidden; ${L.glass}; background: ${rgba(L.mail.page, 0.88)}`,
                 r,
               )
             : r),

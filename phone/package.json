@@ -8,7 +8,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite --port 1430",
-    "test": "node --test try/engine.test.mjs try/read.test.mjs try/words.test.mjs",
+    "test": "node --test try/engine.test.mjs try/read.test.mjs try/words.test.mjs try/look.test.mjs",
     "test:page": "vite build && node --test try/page.test.mjs",
     "tauri": "tauri",
     "android": "tauri android build --apk --target aarch64"
