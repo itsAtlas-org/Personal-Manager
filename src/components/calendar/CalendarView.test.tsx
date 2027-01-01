@@ -101,6 +101,8 @@ const ipc = vi.hoisted(() => ({
   reorderTasks: vi.fn(),
   changeTaskStatus: vi.fn(),
   addTask: vi.fn(),
+  changePeopleOnTask: vi.fn(),
+  peopleOnTasks: vi.fn(async () => ({})),
   updateTask: vi.fn(),
   deleteTask: vi.fn(),
   addTaskStack: vi.fn(),

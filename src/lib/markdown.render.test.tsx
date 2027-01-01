@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseDescription } from "./calendarEdit/descriptionHtml";
 import { tokens } from "./calendarEdit/descriptionTokens";
 import { Markdown } from "./markdown";
+import type { Picture } from "./pictures";
 
 afterEach(cleanup);
 
@@ -395,5 +396,39 @@ describe("PM's own links only", () => {
     ]);
     expect(container.textContent).toContain("https://evil.test/bare");
     expect(container.textContent).toContain("see here,");
+  });
+});
+
+describe("PM's own pictures", () => {
+  const name = `${"a".repeat(32)}.png`;
+  const Draw = (p: Picture) => <i>{JSON.stringify(p)}</i>;
+  const drawn = (source: string) => render(<Markdown picture={Draw}>{source}</Markdown>).container;
+
+  it("are drawn in a document, with their width", () => {
+    const { textContent } = drawn(`![a spade|320](pictures/${name})`);
+    expect(JSON.parse(textContent)).toEqual({ name, alt: "a spade", width: 320 });
+  });
+
+  it("are their words anywhere else", () => {
+    expect(html(`![a spade|320](pictures/${name})`)).toContain("[a spade]");
+    expect(html(`![a spade|320](pictures/${name})`)).not.toContain(name);
+  });
+
+  it("are the only images a document draws", () => {
+    for (const address of [
+      `https://evil.example/pictures/${name}`,
+      `//evil.example/pictures/${name}`,
+      `../pictures/${name}`,
+      `/pictures/${name}`,
+      `pictures/../${name}`,
+      `pictures/${name}?x`,
+      `pictures/x.png`,
+      "data:image/png;base64,AAAA",
+    ]) {
+      const box = drawn(`![a](${address})`);
+      expect(box.querySelector("i"), address).toBeNull();
+      expect(box.innerHTML, address).not.toContain("src=");
+      cleanup();
+    }
   });
 });

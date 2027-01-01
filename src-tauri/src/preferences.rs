@@ -60,13 +60,9 @@ pub const SOURCE_IMPORTED: &str = "imported";
 /// records still include correction-derived (untrusted) text, so the ceiling stays.
 const MAX_PREAMBLE_CHARS: usize = 4000;
 
-/// Confidence seed for a record distilled once from the legacy blob: behavioural signal, never an
-/// explicit statement, so it lands below 1.0 and unconfirmed — awaiting the user's vouch in Teach.
-const INFERRED_SEED_CONFIDENCE: f64 = 0.6;
-
 /// Defensive bounds on model-produced (untrusted) record fields before they ever reach the store.
-const MAX_VALUE_CHARS: usize = 500;
-const MAX_CONDITION_CHARS: usize = 200;
+pub(crate) const MAX_VALUE_CHARS: usize = 500;
+pub(crate) const MAX_CONDITION_CHARS: usize = 200;
 /// Cap on how many records one blob distillation may yield (a hostile/huge reply can't flood).
 const MAX_DISTILLED: usize = 50;
 /// Cap on how many records ONE chat-extraction sweep may yield — a single batch of new turns should
@@ -121,6 +117,19 @@ pub struct DraftPreference {
     pub value: String,
     /// The last day it holds, `YYYY-MM-DD`, when the person named an end.
     pub ends_on: Option<String>,
+}
+
+impl From<Preference> for DraftPreference {
+    fn from(p: Preference) -> Self {
+        Self {
+            scope: p.scope,
+            entity_id: p.entity_id,
+            project_name: p.project_name,
+            condition: p.condition,
+            value: p.value,
+            ends_on: p.ends_on,
+        }
+    }
 }
 
 /// The "current situation" a consumer hands to retrieval. Today just the active project entity — the
@@ -200,6 +209,18 @@ pub(crate) fn spoken_day(day: NaiveDate) -> String {
 }
 
 // --- reads ------------------------------------------------------------------
+
+/// The `most` oldest from `source` that wait for the person's yes in this table, where such ones were kept before
+/// they went to the assistant's list of changes (#1713).
+pub fn unanswered(conn: &Connection, source: &str, most: usize) -> Result<Vec<Preference>> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM preferences p LEFT JOIN entities e ON e.id = p.entity_id \
+         WHERE p.user_confirmed = 0 AND p.source = ?1 ORDER BY p.id LIMIT ?2"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![source, most as i64], row_to_pref)?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
 
 /// Every preference record, for the Teach tab. Ordered for a stable, sensible display: global then
 /// project then context, user-stated before inferred, then most-recent.
@@ -387,7 +408,7 @@ pub fn set_ends_on(conn: &Connection, id: i64, ends_on: Option<&str>) -> Result<
     Ok(())
 }
 
-fn clean_ends_on(ends_on: Option<&str>) -> Result<Option<String>> {
+pub(crate) fn clean_ends_on(ends_on: Option<&str>) -> Result<Option<String>> {
     match ends_on.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if real_day(s).is_some() => Ok(Some(s.to_string())),
@@ -395,11 +416,10 @@ fn clean_ends_on(ends_on: Option<&str>) -> Result<Option<String>> {
     }
 }
 
-/// A record saying the same thing as another, as far as its end date and the person's word go.
+/// A record saying the same thing as another, and until when.
 pub struct Twin {
     pub id: i64,
     pub ends_on: Option<String>,
-    pub confirmed: bool,
 }
 
 /// The preferences with this `scope` + `entity_id` + `condition` + (case-insensitive, trimmed)
@@ -410,7 +430,8 @@ pub struct Twin {
 /// the SAME value but a DIFFERENT condition ("terse in the mornings" vs "terse for Atlas standups") are
 /// distinct rules, so keying on value alone would silently drop the second.
 ///
-/// An ended record doesn't count: "I'm in Paris until Friday" may be said again next month.
+/// One nobody said yes to doesn't count (`assistant::memories::move_waiting` has it asked about), nor does an
+/// ended one: "I'm in Paris until Friday" may be said again next month.
 pub fn live_twins(
     conn: &Connection,
     scope: &str,
@@ -426,10 +447,10 @@ pub fn live_twins(
         .map(|c| c.trim().to_ascii_lowercase())
         .filter(|c| !c.is_empty());
     let mut stmt = conn.prepare(
-        "SELECT id, ends_on, user_confirmed FROM preferences \
+        "SELECT id, ends_on FROM preferences \
          WHERE scope = ?1 AND entity_id IS ?2 AND lower(trim(value)) = ?3 \
            AND IFNULL(lower(trim(condition)), '') = IFNULL(?4, '') \
-           AND (ends_on IS NULL OR ends_on >= ?5) ORDER BY id",
+           AND (ends_on IS NULL OR ends_on >= ?5) AND user_confirmed = 1 ORDER BY id",
     )?;
     let rows = stmt.query_map(
         params![scope, entity_id, needle, cond, today_sql(conn)],
@@ -437,7 +458,6 @@ pub fn live_twins(
             Ok(Twin {
                 id: r.get(0)?,
                 ends_on: r.get(1)?,
-                confirmed: r.get(2)?,
             })
         },
     )?;
@@ -591,55 +611,72 @@ pub fn update_preference(
     Ok(())
 }
 
-/// Promote an inferred record the user vouches for: mark it confirmed and trust it fully. `source`
-/// stays (its origin is historical truth); `user_confirmed` + a 1.0 confidence are the trust signal.
-///
-/// A suggestion that says what a live, confirmed record already says (said again with another end)
-/// is not kept beside it: that record takes the suggestion's end, if it has one, and the suggestion goes.
-pub fn confirm_preference(conn: &Connection, id: i64) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+/// Delete a preference.
+pub fn delete_preference(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM preferences WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// A record as the assistant's list of changes keeps it (`assistant/changes.rs`): flat, and the project by its
+/// name, since a merge gives it another id.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Stored {
+    pub value: String,
+    pub project: Option<String>,
+    pub condition: Option<String>,
+    pub ends_on: Option<String>,
+    scope: String,
+    source: String,
+    confidence: f64,
+    user_confirmed: bool,
+    created_at: String,
+}
+
+pub fn stored(conn: &Connection, id: i64) -> Result<Option<Stored>> {
     let sql = format!(
         "SELECT {SELECT_COLS} FROM preferences p LEFT JOIN entities e ON e.id = p.entity_id \
          WHERE p.id = ?1"
     );
-    let Some(kept) = tx.query_row(&sql, params![id], row_to_pref).optional()? else {
-        return Err(Error::Other("no such preference".into()));
-    };
-    let mut twins = if kept.user_confirmed {
-        Vec::new()
-    } else {
-        live_twins(
-            &tx,
-            &kept.scope,
-            kept.entity_id,
-            kept.condition.as_deref(),
-            &kept.value,
-        )?
-    };
-    twins.retain(|t| t.confirmed);
-    if twins.is_empty() {
-        tx.execute(
-            "UPDATE preferences SET user_confirmed = 1, confidence = 1.0, \
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
-            params![id],
-        )?;
-    } else {
-        for twin in twins {
-            tx.execute(
-                "UPDATE preferences SET ends_on = IFNULL(?2, ends_on), \
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
-                params![twin.id, kept.ends_on],
-            )?;
-        }
-        delete_preference(&tx, id)?;
-    }
-    tx.commit()?;
-    Ok(())
+    let found = conn.query_row(&sql, params![id], row_to_pref).optional()?;
+    Ok(found.map(|p| Stored {
+        value: p.value,
+        project: p.project_name,
+        condition: p.condition,
+        ends_on: p.ends_on,
+        scope: p.scope,
+        source: p.source,
+        confidence: p.confidence,
+        user_confirmed: p.user_confirmed,
+        created_at: p.created_at,
+    }))
 }
 
-/// Delete a preference.
-pub fn delete_preference(conn: &Connection, id: i64) -> Result<()> {
-    conn.execute("DELETE FROM preferences WHERE id = ?1", params![id])?;
+/// Make the record `id` what `was` says, for an undo.
+pub fn put_back_in(conn: &Connection, id: i64, was: &Stored) -> Result<()> {
+    let entity_id = match &was.project {
+        Some(name) => match crate::entities::resolve_project(conn, name, false)? {
+            Some(id) => Some(id),
+            None => return Err(Error::Other(crate::tasks::NO_SUCH_PROJECT.into())),
+        },
+        None => None,
+    };
+    conn.execute(
+        "UPDATE preferences SET scope = ?2, entity_id = ?3, condition = ?4, value = ?5, ends_on = ?6, \
+                source = ?7, confidence = ?8, user_confirmed = ?9, \
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+          WHERE id = ?1",
+        params![
+            id,
+            was.scope,
+            entity_id,
+            was.condition,
+            was.value,
+            was.ends_on,
+            was.source,
+            was.confidence,
+            was.user_confirmed
+        ],
+    )?;
     Ok(())
 }
 
@@ -667,8 +704,7 @@ fn clean_opt(s: Option<&str>, max: usize) -> Option<String> {
 /// one-time migration so accumulated profile content isn't lost. The reply is untrusted DATA: we
 /// extract the JSON array defensively, validate each record, clamp counts + lengths, and force scope
 /// to `global`/`context` only (the blob has no entity to resolve a project against). The caller
-/// stores each as `source='inferred'`, unconfirmed, at [`INFERRED_SEED_CONFIDENCE`] — surfaced in
-/// Teach for the user to confirm, edit, re-scope, or delete.
+/// puts each before the user in Teach, and none is kept before their yes.
 /// `existing` lists the preference values already on record. It is a hint, not a guarantee — the
 /// model may restate one anyway, which is what [`near_duplicate_exists`] is for — but asking first
 /// catches the rewordings too different for token overlap to see ("has completed second year of
@@ -796,11 +832,6 @@ pub fn distill_shape() -> ReplyShape {
             ("value", json!({ "type": "string" })),
         ])),
     }
-}
-
-/// The default seed confidence for a distilled (inferred) record.
-pub fn inferred_seed_confidence() -> f64 {
-    INFERRED_SEED_CONFIDENCE
 }
 
 // --- natural-language explicit path -----------------------------------------
@@ -1341,7 +1372,7 @@ mod tests {
     }
 
     #[test]
-    fn confirm_update_and_delete() {
+    fn an_edit_is_a_vouch_and_delete_deletes() {
         let (_d, conn) = store();
         let id = add_preference(
             &conn,
@@ -1354,19 +1385,6 @@ mod tests {
             false,
         )
         .unwrap();
-
-        confirm_preference(&conn, id).unwrap();
-        let p = list_preferences(&conn)
-            .unwrap()
-            .into_iter()
-            .find(|x| x.id == id)
-            .unwrap();
-        assert!(p.user_confirmed);
-        assert_eq!(p.confidence, 1.0);
-        assert_eq!(
-            p.source, SOURCE_INFERRED,
-            "origin is unchanged by confirming"
-        );
 
         update_preference(
             &conn,
@@ -1383,6 +1401,8 @@ mod tests {
             .into_iter()
             .find(|x| x.id == id)
             .unwrap();
+        assert!(p.user_confirmed);
+        assert_eq!(p.source, SOURCE_INFERRED, "where it came from stays");
         assert_eq!(p.scope, SCOPE_CONTEXT);
         assert_eq!(p.condition.as_deref(), Some("on weekends"));
         assert_eq!(p.value, "new value");
@@ -1430,7 +1450,11 @@ mod tests {
         );
 
         // Keeping it makes it live.
-        confirm_preference(&conn, chat).unwrap();
+        conn.execute(
+            "UPDATE preferences SET user_confirmed = 1 WHERE id = ?1",
+            [chat],
+        )
+        .unwrap();
         let relevant = relevant_preferences(&conn, PrefContext::for_entity(None)).unwrap();
         assert!(
             relevant.iter().any(|p| p.id == chat),
@@ -1706,8 +1730,8 @@ mod tests {
             None,
             "Use DD-MM-YYYY dates",
             SOURCE_CHAT,
-            inferred_seed_confidence(),
-            false,
+            1.0,
+            true,
         )
         .unwrap();
         let source: String = conn
@@ -1718,35 +1742,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(source, "chat", "the relaxed CHECK admits the chat origin");
-    }
-
-    /// The person can have written the same thing with a date by hand while a suggestion without one waited.
-    #[test]
-    fn keeping_a_suggestion_without_an_end_takes_no_end_away() {
-        let (_d, conn) = store();
-        let add = |source, confirmed| {
-            add_preference(
-                &conn,
-                SCOPE_GLOBAL,
-                None,
-                None,
-                "in Paris",
-                source,
-                1.0,
-                confirmed,
-            )
-            .unwrap()
-        };
-        let waiting = add(SOURCE_CHAT, false);
-        let own = add(SOURCE_USER, true);
-        set_ends_on(&conn, own, Some("9999-01-05")).unwrap();
-        confirm_preference(&conn, waiting).unwrap();
-        let left: Vec<_> = list_preferences(&conn).unwrap();
-        assert_eq!(left.len(), 1);
-        assert_eq!(
-            (left[0].id, left[0].ends_on.as_deref()),
-            (own, Some("9999-01-05"))
-        );
     }
 
     /// Whether [`live_twins`] finds any: the match, as a yes or no.

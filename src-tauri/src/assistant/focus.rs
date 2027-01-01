@@ -39,6 +39,7 @@ use crate::error::{Error, Result};
 use crate::openrouter::{clip_prompt_line, ChatMessage};
 use crate::own_record::asked::{self, Step};
 use crate::retrieval::RetrievedChunk;
+use crate::speech::tone::Tone;
 
 /// The most characters a line may have: it is one line, and a pasted page belongs in a chat.
 const TYPED_MOST: usize = 4_000;
@@ -650,6 +651,9 @@ pub fn passages(found: &[RetrievedChunk]) -> Option<Gathered> {
             if c.summary_only {
                 line.push_str(" (a summary)");
             }
+            if let Some(writer) = c.written_by.says() {
+                line.push_str(&format!(" ({writer})"));
+            }
             line.push_str(&format!(": {}", c.content));
             let item = Item::new(u8::try_from(n).unwrap_or(u8::MAX), line);
             let target = match c.conversation_id {
@@ -700,6 +704,18 @@ The user is talking with you: they said this line, and PM reads your answer to t
 person says it, in one to three short sentences, also where this names several things. No list, no table, \
 nothing in bold. They can't see the line you read, so say what a thing is before you say when it is.";
 
+/// Behind [`ALOUD`], for a voice that says a sentence in a tone (`speech/tone.rs`).
+const IN_TONE: &str = "\
+The voice can say a sentence with feeling. Where a person would, put one of these words in front of the sentence, \
+with its brackets: TONES. Use only these, one or two in an answer and never more than one for a sentence, and only \
+what fits what the sentence says: nothing playful about bad news. The user never sees or hears the word, so don't speak of \
+it. For a free evening: \"[cheerful] You have nothing on after five.\" Ids stay behind the things they belong to.";
+
+fn in_tone() -> String {
+    let tones = Tone::ALL.map(|t| format!("[{}]", t.word())).join(" ");
+    IN_TONE.replace("TONES", &tones)
+}
+
 /// One line, with what goes to the model besides what PM looked up.
 pub struct Turn<'a> {
     pub typed: &'a str,
@@ -710,6 +726,8 @@ pub struct Turn<'a> {
     pub web: Option<&'a str>,
     /// The line was said, and the answer is read aloud.
     pub aloud: bool,
+    /// By a voice that says a sentence in the tone it is told.
+    pub tone: bool,
 }
 
 impl Turn<'_> {
@@ -720,10 +738,9 @@ impl Turn<'_> {
             content,
         };
         let mut system = HOW.to_owned();
-        for more in [self.aloud.then_some(ALOUD), self.profile]
-            .into_iter()
-            .flatten()
-        {
+        let aloud = self.aloud.then_some(ALOUD);
+        let tone = (self.aloud && self.tone).then(in_tone);
+        for more in [aloud, tone.as_deref(), self.profile].into_iter().flatten() {
             system.push_str(&format!("\n\n{more}"));
         }
         // In the one message, as data, and not as turns of a conversation: a small model takes its own last
