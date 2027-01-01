@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.438.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings begins with General, then Look, then Accessibility.",
+      "A backup's name and the list of backups say which version of PM made it.",
+    ],
+  },
+  {
     version: "3.437.0-alpha",
     date: "2027-01-01",
     highlights: [

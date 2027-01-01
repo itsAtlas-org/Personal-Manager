@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use super::*;
 
 const MINE: &str = "pm-backup-abc123-";
-const NEW: &str = "pm-backup-abc123-20260702T161659Z.pmbackup";
+const NEW: &str = "pm-backup-abc123-20260702T161659Z-v3.420.0.pmbackup";
 
 fn never() -> Watch {
     Watch::new(|| false)
@@ -478,6 +478,34 @@ fn the_page_counts_what_trimming_counts() {
     assert_eq!(trim(counted), RetentionOutcome::default());
     assert_eq!(trim(counted - 1).trashed, 1);
     assert_eq!(list_and_count(&ground.place, MINE).unwrap().1, counted - 1);
+}
+
+/// The backups from before names had a version are listed, counted and trimmed with those that have one, by
+/// when they were made.
+#[test]
+fn backups_without_a_version_stand_in_one_row_with_those_that_have_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = [
+        "20260604T000000Z-v3.9.0",
+        "20260603T000000Z-v3.10.0",
+        "20260602T000000Z",
+        "20260601T000000Z",
+    ]
+    .map(|rest| format!("{MINE}{rest}.pmbackup"));
+    for name in &names {
+        archive(dir.path(), name);
+    }
+    let place = chosen(dir.path());
+    let there = || {
+        let (listed, counted) = list_and_count(&place, MINE).unwrap();
+        assert_eq!(listed.len(), counted);
+        listed.into_iter().map(|one| one.name).collect::<Vec<_>>()
+    };
+    assert_eq!(there(), names);
+    for keep in [3, 1] {
+        trim(&place, keep, MINE, Utc::now(), &never()).unwrap();
+        assert_eq!(there(), names[..keep]);
+    }
 }
 
 /// Only what is surely this vault's own is deleted, however much of it there is.

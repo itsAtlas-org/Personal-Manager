@@ -22,6 +22,14 @@ describe("the Settings rail and what is switched off", () => {
   const all = { localAi: true, apps: true, voice: true };
   const tab = (id: string) => SETTINGS_TABS.filter((t) => t.id === id);
 
+  it("begins with General, then Look, then Accessibility", () => {
+    expect(SETTINGS_TABS.slice(0, 3).map((t) => t.id)).toEqual([
+      "general",
+      "look",
+      "accessibility",
+    ]);
+  });
+
   it("shows every tab, in order, while everything is on", () => {
     expect(ids(visibleGroups(SETTINGS_GROUPS, all))).toEqual(SETTINGS_TABS.map((t) => t.id));
   });

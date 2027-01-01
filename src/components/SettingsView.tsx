@@ -47,7 +47,7 @@ interface Props {
   onClose: () => void;
   /** Open setup again over this vault. Closes Settings; it changes nothing by itself. */
   onRunSetup: () => void;
-  /** The page Settings opens on; Look when omitted. Read once, when
+  /** The page Settings opens on; General when omitted. Read once, when
    *  Settings opens: a page that isn't on the rail (Local AI while it is off) falls back like any
    *  other vanished tab. */
   initialTab?: SettingsTab;
@@ -102,7 +102,7 @@ export function SettingsView({
   const indexing = useIndexingSpeed(setError);
   // Active tab. The scrolling content pane is reset to the top on a
   // tab change so each tab opens from its first section.
-  const [chosenTab, setTab] = useState<SettingsTab>(initialTab ?? "look");
+  const [chosenTab, setTab] = useState<SettingsTab>(initialTab ?? "general");
   // The tab on screen. A chosen tab can vanish under the reader, and they then stand on the first tab
   // left in its group. Derived rather than written back, so no render ever shows a vanished tab.
   const tab = fallbackTab(chosenTab, SETTINGS_GROUPS, features);

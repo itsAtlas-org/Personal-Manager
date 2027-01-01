@@ -105,9 +105,9 @@ afterEach(cleanup);
 const railTab = (name: string) => screen.getByRole("button", { name });
 
 describe("the page Settings opens on", () => {
-  it("is Look when none is asked for", async () => {
+  it("is General, the first on the rail, when none is asked for", async () => {
     render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
-    expect(await screen.findByText("Look tab")).toBeTruthy();
+    expect(await screen.findByText("General tab")).toBeTruthy();
     expect(screen.queryByText("Developer tab")).toBeNull();
   });
 
@@ -165,7 +165,7 @@ describe("finding a setting", () => {
 
   it("goes to the section picked with the arrows and Enter, and takes the keyboard there", async () => {
     open();
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     type("chat model");
     expect(screen.queryByRole("navigation", { name: "Settings pages" })).toBeNull();
     const options = screen.getAllByRole("option");
@@ -183,7 +183,7 @@ describe("finding a setting", () => {
 
   it("says so when nothing matches", async () => {
     open();
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     type("aardvark");
     expect(screen.queryByRole("option")).toBeNull();
     expect(screen.getByText("No setting matches “aardvark”.")).toBeTruthy();
@@ -192,7 +192,7 @@ describe("finding a setting", () => {
   it("empties the box on the first Escape, and closes Settings on the next", async () => {
     const onClose = vi.fn();
     open(onClose);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     type("font");
     fireEvent.keyDown(box(), { key: "Escape" });
     expect((box() as HTMLInputElement).value).toBe("");
@@ -204,7 +204,7 @@ describe("finding a setting", () => {
   it("has a Back button that closes Settings", async () => {
     const onClose = vi.fn();
     open(onClose);
-    await screen.findByText("Look tab");
+    await screen.findByText("General tab");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -291,7 +291,7 @@ describe("App's way in", () => {
     // The opener also takes an element on the page to scroll to (the not-working card's "Edit my
     // list" lands on the role's own list), and every plain open clears it, as it clears the tab.
     expect(app).toMatch(
-      /const openSettings = \(\s*tab: SettingsTab = "look",\s*section: string \| null = null,?\s*\) => \{\s*setSettingsTab\(tab\);\s*setSettingsSection\(section\);\s*setShowSettings\(true\);\s*\}/,
+      /const openSettings = \(\s*tab: SettingsTab = "general",\s*section: string \| null = null,?\s*\) => \{\s*setSettingsTab\(tab\);\s*setSettingsSection\(section\);\s*setShowSettings\(true\);\s*\}/,
     );
     expect(app).toMatch(/onOpenSettings=\{\(tab\) => openSettings\(tab\)\}/);
     expect(app).toMatch(
