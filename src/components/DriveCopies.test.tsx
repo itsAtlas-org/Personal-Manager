@@ -27,6 +27,8 @@ const SETTINGS: CopySettings = {
   shared: false,
   space_mb: 5120,
   gone: "a_month",
+  both_changed: "join",
+  earlier: "a_month",
 };
 const copies = (
   sizes: Partial<FileCopies["sizes"]> = {},
@@ -76,6 +78,27 @@ describe("the copies PM keeps of a Drive account", () => {
     });
     await waitFor(() =>
       expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, largest_mb: 100 }),
+    );
+  });
+
+  it("asks what becomes of a document that both sides changed, copies or not", async () => {
+    ipc.fileCopies.mockResolvedValue(copies({}, { keep: "nothing" }));
+    render(<DriveCopies email={EMAIL} />);
+    const box = (name: RegExp) => screen.findByRole("combobox", { name });
+    fireEvent.change(await box(/change the same document/), { target: { value: "ask" } });
+    await waitFor(() =>
+      expect(ipc.setFileCopies).toHaveBeenLastCalledWith(EMAIL, {
+        ...SETTINGS,
+        keep: "nothing",
+        both_changed: "ask",
+      }),
+    );
+    fireEvent.change(await box(/before my edits/), { target: { value: "for_good" } });
+    await waitFor(() =>
+      expect(ipc.setFileCopies).toHaveBeenLastCalledWith(
+        EMAIL,
+        expect.objectContaining({ both_changed: "ask", earlier: "for_good" }),
+      ),
     );
   });
 
@@ -150,7 +173,7 @@ describe("the copies PM keeps of a Drive account", () => {
     expect(text).toContain("On this computer: 2 files, 1 MB.");
     expect(text).toContain("7 files still to come. PM waits while the computer runs on battery.");
     expect(text).toContain("Left out: 1 too large, 5 pictures and videos.");
-    expect(text).toContain("so 3 files didn’t fit");
+    expect(text).toContain("no room for 3 files");
   });
 
   it("looks again while files are to come", async () => {

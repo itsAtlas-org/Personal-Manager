@@ -142,9 +142,10 @@ release remain the open post-v1 work.
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
     the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
-    I-43), `connected_edit/` + `commands/connected_edit.rs` (editing a Word file, a Google Doc or a text
+    I-43), `connected_edit/` + `commands/connected_edit.rs` + `commands/kept_edits.rs` (editing a Word file, a Google Doc or a text
     file where it lives: a watched folder, Drive, OneDrive. The only code that changes a file of the
-    person's, gated by `just document-write-fence`), `splitter.rs` (structure-aware
+    person's, gated by `just document-write-fence`. An edit of a Drive document is kept here first, and
+    joined with what was changed there: I-55), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
     Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
     passages of the best few connected files, from the text PM keeps or read at their source),

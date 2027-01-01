@@ -740,6 +740,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: sayToFind("mods mod data saved include"),
           },
           {
+            id: "sec-backup-copies",
+            label: say("Copies of cloud files in your backups"),
+            hint: say("Whether PM’s copies of cloud files go in too"),
+            keywords: sayToFind("copies google drive files size include offline"),
+          },
+          {
             id: "sec-backup-restore",
             label: say("Restore a backup"),
             hint: say("Bring a backup back"),

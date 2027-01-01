@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.448.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Edits to documents in Google Drive are kept on this computer first, also without the internet, and joined with what changed in Drive.",
+      "Copies of Drive files can be of any size, and a backup can hold them.",
+    ],
+  },
+  {
     version: "3.447.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -129,6 +129,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-backup-places": "cloud",
   "sec-backup-auto": "repeat",
   "sec-backup-mods": "plug",
+  "sec-backup-copies": "cloud",
   "sec-backup-restore": "again",
   "sec-storage-builtin": "box",
   "sec-storage-mods": "plug",
