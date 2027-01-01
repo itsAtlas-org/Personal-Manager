@@ -4779,7 +4779,11 @@ mod tests {
             .split("complete(")
             .next()
             .unwrap()
-            .contains("look(app, typed, false)"));
+            .contains("look(app, typed, true)"));
+        // That is for the web, and then no mail is read and no health figure.
+        assert!(focus.contains("async fn look(app: &AppHandle, typed: &str, for_the_web: bool)"));
+        assert!(focus.contains("mail: !for_the_web,"));
+        assert!(focus.contains("about_health && yes.on && !for_the_web"));
     }
 
     /// Nothing leaves this computer before the person has answered, and `send_message` needs a running

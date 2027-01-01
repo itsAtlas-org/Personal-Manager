@@ -22,15 +22,18 @@ use tokio::sync::Notify;
 
 use crate::assistant::bundle::{Gathered, Room};
 use crate::assistant::focus::{self, Exchange, Sees, Turn};
+use crate::assistant::health_yes::HealthYes;
 use crate::assistant::lookup::FromWeb;
 use crate::assistant::{access, cite, daily, for_chat, lookup, watch_lines, Switches};
 use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
-use crate::llm_gateway::{self, ChatDelta, LlmOutcome, Plan, Provider, Role};
+use crate::llm_gateway::{self, ChatDelta, LlmOutcome, LocalArm, Plan, Provider, Role};
+use crate::openai_compat;
 use crate::own_record::asked::{self, Step};
 use crate::preferences::{self, PrefContext};
 use crate::retrieval::{Citation, RetrievedChunk};
+use crate::secret::Secret;
 use crate::{chat, db, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
@@ -216,6 +219,8 @@ struct Read {
     web_chats: BTreeSet<i64>,
     /// The chats whose words stay out of this one.
     told_of_mail: HashSet<i64>,
+    /// Health figures are in it.
+    health: bool,
 }
 
 /// What PM looked up for one line, and the model that is to read it.
@@ -225,9 +230,43 @@ struct Looked {
     chunks: Vec<RetrievedChunk>,
 }
 
-/// Look in all the person lets the assistant read, for one line. Without `mail` nothing of a mail is in it, nor
-/// what a chat wrote that was told of one.
-async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
+/// What one look-up may read beside the rest of PM.
+#[derive(Clone, Copy)]
+struct May {
+    mail: bool,
+    health: bool,
+}
+
+/// Whether an Ollama says that it hands this model on to its cloud, or to another computer. A server that doesn't
+/// answer, or is no Ollama, runs what it has itself.
+async fn hands_on(own: &LocalArm) -> bool {
+    let token = own.token.as_ref().map(Secret::expose);
+    let all = openai_compat::ollama_tags(&own.base_url, token).await;
+    let is_it = |name: &str| {
+        name.eq_ignore_ascii_case(&own.model)
+            || name
+                .strip_suffix(":latest")
+                .is_some_and(|n| n.eq_ignore_ascii_case(&own.model))
+    };
+    all.is_some_and(|all| all.iter().any(|tag| tag.remote && is_it(&tag.name)))
+}
+
+/// The models a line goes to, and whether the person's health figures go with it: only for a question about
+/// them, once they let the assistant see them, and then to no company they didn't name. With nobody left to
+/// answer it goes the usual way without them, and the answer says why.
+fn with_health(plan: Plan, about_health: bool, yes: &HealthYes, handed_on: bool) -> (Plan, bool) {
+    if !(about_health && yes.on) {
+        return (plan, false);
+    }
+    match yes.narrow(plan, handed_on) {
+        Ok(plan) => (plan, true),
+        Err(plan) => (*plan, false),
+    }
+}
+
+/// Look in all the person lets the assistant read, for one line. Not `for_the_web`: then nothing of a mail is in
+/// it, nor what a chat wrote that was told of one, and no health figure.
+async fn look(app: &AppHandle, typed: &str, for_the_web: bool) -> Result<Looked> {
     let state = app.state::<AppState>();
     let now = Utc::now();
     let device = crate::location::commands::this_device(app)?;
@@ -235,7 +274,7 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
         .while_somebody_waits();
 
-    let pinned = {
+    let (pinned, about_health, yes) = {
         let conn = state.conn()?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
@@ -243,7 +282,23 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
                     .into(),
             ));
         }
-        tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?
+        let today = crate::clock::today_in_at(resolve_zone(&conn), now);
+        let earlier = focus::earlier(&conn, now)?;
+        (
+            tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?,
+            focus::is_about_health(typed, &earlier, today),
+            HealthYes::read(&conn, &device)?,
+        )
+    };
+    let about_health = about_health && yes.on && !for_the_web;
+    let handed_on = match plan.own_server().filter(|_| about_health) {
+        Some(own) => hands_on(own).await,
+        None => false,
+    };
+    let (plan, health) = with_health(plan, about_health, &yes, handed_on);
+    let may = May {
+        mail: !for_the_web,
+        health,
     };
     let files = retrieve_grounding(
         app,
@@ -261,7 +316,7 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
             .map(|t| t.name.clone())
             .collect();
         spawn_blocking_result("the Focus box", move || {
-            read(&app, &device, &typed, &pinned, mail, now)
+            read(&app, &device, &typed, &pinned, may, now)
         })
     };
     let (files, read) = tokio::join!(files, look);
@@ -281,7 +336,7 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
 pub(super) async fn words_for(app: &AppHandle, typed: &str) -> Result<Option<String>> {
     let state = app.state::<AppState>();
     // Nothing from a mail may end up in a search.
-    let Looked { plan, read, chunks } = look(app, typed, false).await?;
+    let Looked { plan, read, chunks } = look(app, typed, true).await?;
     let room = match llm_gateway::prompt_ceiling_for(app, &plan) {
         Some(ceiling) => {
             let empty = lookup::words_request(typed, "");
@@ -325,7 +380,8 @@ pub(super) async fn answer(
     say: &(impl Fn(&str) + Send + Sync),
 ) -> Result<Exchange> {
     let state = app.state::<AppState>();
-    let Looked { plan, read, chunks } = look(app, typed, true).await?;
+    let Looked { plan, read, chunks } = look(app, typed, false).await?;
+    let health = read.health;
     let mut turn = Turn {
         typed,
         earlier: read.earlier,
@@ -381,6 +437,7 @@ pub(super) async fn answer(
             asked_at,
             about_pm: None,
             web: web.map(|(_, from)| from),
+            health,
         },
         Utc::now(),
     )
@@ -391,18 +448,23 @@ fn read(
     device: &str,
     typed: &str,
     pinned: &[String],
-    mail: bool,
+    may: May,
     now: chrono::DateTime<Utc>,
 ) -> Result<Read> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     let zone = resolve_zone(&conn);
-    let earlier = focus::earlier(&conn, now)?;
+    let mut earlier = focus::earlier(&conn, now)?;
+    if !may.health {
+        // An answer with health figures in it goes only where the figures may.
+        earlier.retain(|e| !e.health);
+    }
     let before = earlier.last().map(|e| e.question.as_str());
     let switches = Switches::read(&conn, device)?;
     let sees = Sees {
         contacts: switches.contacts,
-        mail,
+        mail: may.mail,
+        health: may.health,
     };
     let today = daily::plan_day(now, zone, daily::choices(&conn)?.hour).to_string();
     Ok(Read {
@@ -413,7 +475,8 @@ fn read(
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
         threshold: db::retrieval_confidence_threshold(&conn),
         web_chats: lookup::all(&conn)?,
-        told_of_mail: match mail {
+        health: may.health,
+        told_of_mail: match may.mail {
             true => HashSet::new(),
             false => access::told_of_mail(&conn)?,
         },
@@ -555,6 +618,38 @@ mod tests {
             .unwrap();
     }
 
+    /// Figures go along for a question about them alone, and with them nobody is asked who may not have them.
+    #[test]
+    fn health_goes_only_with_its_question_and_to_who_may_have_it() {
+        use crate::assistant::health_yes::Company;
+        use crate::llm_gateway::RoutePlan;
+        let plan = |model: &str| {
+            Plan::Route(RoutePlan::LocalOnly(LocalArm {
+                role: Role::Assistant,
+                base_url: "http://127.0.0.1:1".into(),
+                model: model.into(),
+                token: None,
+                waited_for: false,
+            }))
+        };
+        let yes = |on: bool, companies: &[Company]| HealthYes {
+            on,
+            companies: companies.to_vec(),
+        };
+        let goes = |model: &str, about: bool, yes: &HealthYes| {
+            with_health(plan(model), about, yes, false).1
+        };
+        assert!(goes("llama3", true, &yes(true, &[])));
+        assert!(!goes("llama3", false, &yes(true, &[])));
+        assert!(!goes("llama3", true, &yes(false, &[Company::Ollama])));
+        // Ollama's cloud is no computer of theirs.
+        assert!(!goes("gpt-oss:cloud", true, &yes(true, &[])));
+        assert!(goes("gpt-oss:cloud", true, &yes(true, &[Company::Ollama])));
+        // Nor is one that Ollama hands on under another name.
+        assert!(!with_health(plan("mine"), true, &yes(true, &[]), true).1);
+        assert!(with_health(plan("mine"), true, &yes(true, &[Company::Ollama]), true).1);
+    }
+
     /// The chat starts with the whole of what was said, in turns, without the links, and allowed to see
     /// nothing.
     #[test]
@@ -580,6 +675,7 @@ mod tests {
                     asked_at: now,
                     about_pm: None,
                     web: None,
+                    health: false,
                 };
                 last = focus::keep(&conn, &new, now).unwrap().id;
             }

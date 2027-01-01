@@ -144,8 +144,8 @@ export function FocusAnswer({
           )}
           {shown && (
             <>
-              {/* A chat knows nothing of PM itself. */}
-              {!shown.about_pm && (
+              {/* A chat knows nothing of PM itself, and sees no health figures. */}
+              {!shown.about_pm && !shown.health && (
                 <Button
                   size="sm"
                   // What was looked up has a chat already.

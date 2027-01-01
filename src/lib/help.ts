@@ -35,6 +35,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Turn the assistant on or off here; you talk to it in the box on Focus. It is off by default, and nothing is sent to an AI model before you ask for something. It reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
     ),
   },
+  "assistant-health": {
+    title: say("Your health and the assistant"),
+    body: say(
+      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
+    ),
+  },
   "assistant-waiting": {
     title: say("Waiting for your yes"),
     body: say(

@@ -156,6 +156,7 @@ const exchange = (id: number, question: string, answer: string, open = true): Fo
   open,
   about_pm: null,
   web: null,
+  health: false,
 });
 /** PM keeps an answer, and says that something changed. */
 const answered = async (e: FocusExchange) => {
@@ -716,6 +717,14 @@ describe("a question for the assistant", () => {
     await press("Open the chat");
     expect(m.intoChat).toHaveBeenCalledWith(3);
     expect(opened).toHaveBeenCalledWith("#pm-open/chat/31");
+  });
+
+  it("offers no chat under an answer with health figures in it", async () => {
+    const answer = { ...exchange(3, "how did I sleep?", "Seven hours a night."), health: true };
+    m.talk = { exchanges: [answer], running: null, lookups: [] };
+    show(true);
+    await screen.findByText("Seven hours a night.");
+    expect(screen.queryByRole("button", { name: "Continue in Chat" })).toBeNull();
   });
 
   it("shows all of them like messages when that is chosen, and follows the choice", async () => {

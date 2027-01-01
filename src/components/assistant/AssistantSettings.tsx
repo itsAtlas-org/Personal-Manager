@@ -24,6 +24,7 @@ import type { CalendarAsk } from "../../lib/calendarAsk";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain, SectionLabel } from "../ui";
 import { AssistantApps } from "./AssistantApps";
+import { AssistantHealth } from "./AssistantHealth";
 import { AssistantLog } from "./AssistantLog";
 import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
@@ -105,6 +106,7 @@ export function AssistantSettings({
           onContacts={(on) => void change(setAssistantContacts(on))}
           onSmall={(atOnce) => void change(setAssistantSmall(atOnce))}
         />
+        <AssistantHealth on={switches?.on ?? false} />
         <AssistantModel onOpenModels={onOpenModels} />
       </section>
       {switches?.on && <AssistantWaiting />}

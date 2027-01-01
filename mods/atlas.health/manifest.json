@@ -2,7 +2,7 @@
   "id": "atlas.health",
   "name": "Health",
   "description": "Your steps, sleep, workouts, heart rate and weight by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": {
     "min": "1.18",
     "target": "1.18"
@@ -37,7 +37,7 @@
       {
         "id": "health-short",
         "title": "Your health in short",
-        "body": "Averages of the days you look at, with the same of the week, month or year before under them. Steps of today don't count in an average, because the day isn't over.\nA figure comes from one source a day. PM never adds up two watches, and shows a run that Strava and your watch both have once.\nHealth stores none of your figures. It can't reach the internet, and no AI model reads what is on it. Where the figures come from is in Settings, under Connectors."
+        "body": "Averages of the days you look at, with the same of the week, month or year before under them. Steps of today don't count in an average, because the day isn't over.\nA figure comes from one source a day. PM never adds up two watches, and shows a run that Strava and your watch both have once.\nHealth stores none of your figures. It can't reach the internet, and no AI model reads this tab. Whether the assistant may answer about your health is in Settings, under Assistant. Where the figures come from is in Settings, under Connectors."
       },
       {
         "id": "health-movement",

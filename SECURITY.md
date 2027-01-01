@@ -237,14 +237,20 @@ read-only: activity (steps, distance, energy, workouts), sleep, and health metri
 with the ones you tick, and never asks for routes, heart traces, cycles or symptoms. It is not part of "Link
 everything at once". The sign-in is its own keychain entry, `google_oauth_token_health::<email>`, never the
 database, a backup or a log. What PM reads is in the encrypted database and in your encrypted backups, is given to
-nobody, and no AI model sees it. PM's use of information received from Google Health follows the
+nobody, and no AI model sees it until you let PM's assistant (below). PM's use of information received from Google Health follows the
 [Google Health API policy](https://developers.google.com/health/policy), its Limited Use requirements included:
-it is used only to show it to you. Removing the account deletes what PM read and the sign-in, and takes PM's access
+it is used only to show it to you, and to answer your questions about it once you let the assistant. Removing the account deletes what PM read and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
 
 **Health files.** An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
 you choose it. PM sends nothing anywhere for it, makes no copy of the file, and keeps its workouts, sleeps and day
 figures, encrypted, after you press **Add to PM**. Routes, notes and Whoop's journal are left out.
+
+**Your health and the assistant.** Off until you switch it on, for each computer, and off again after a restored
+backup. Then a question about your health typed in Focus is answered from the figures that fit it, by a model you run
+yourself. A company's model gets them only after a second switch with that company's name on it, Ollama's cloud
+included; PM leaves every other model out of such a question, and says so when none is left. The daily plan, chats,
+web searches, mods and connected apps never get them, and PM's log keeps that you asked, not the answer.
 
 **Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay

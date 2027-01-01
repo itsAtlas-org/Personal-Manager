@@ -94,6 +94,7 @@ const BY_KIND: readonly (readonly [begins: string, place: PlaceId])[] = [
 const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["assistant-", "settings/assistant"],
   ["assistant-switches", "settings/assistant/sec-assistant-may"],
+  ["assistant-health", "settings/assistant/sec-assistant-may"],
   ["assistant-waiting", "settings/assistant/sec-assistant-waiting"],
   ["assistant-log", "settings/assistant/sec-assistant-log"],
   ["assistant-apps", "settings/assistant/sec-assistant-apps"],

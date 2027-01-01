@@ -2552,7 +2552,7 @@ of PM's own and no mod gets the record; the first that does changes this entry i
 
 ---
 
-### I-51 · Health data is only read, holds no place, and nobody but the person sees it — **Enforced**
+### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**
 
 PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:
 
@@ -2575,11 +2575,18 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **Figures of two sources are never added up.** A day's figure is one source's and a run that two have is shown
   once (`health/together.rs`). The rows stay apart, so taking one source out leaves what the others said.
 - **No figure reaches an error or a log.** What stopped a pass is a `Trouble`, whose words are fixed.
-- **No model gets it, and one page does.** Nothing in `assistant/`, `llm_gateway/`, `mods/` or `mcp` reads
-  `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`; a test in `health/mod.rs` reads those
-  folders. Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage` and `ui.tab`
+- **Two files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
+  `mods/` or `mcp` reads `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`, and
+  `assistant/health_found.rs`, below.
+- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage` and `ui.tab`
   (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws the figures has no way to send
   them on. It is told the kind of source, never the account, and `health.changed` says only that something changed.
+- **A model gets it for a question about it, on two yeses.** `assistant/health_yes.rs` keeps them, off at first, for
+  each computer (`location/opt_in.rs`): one for the assistant, which covers a model the person runs, and one for
+  each company, Ollama's cloud included, by its tag or by what the server says of the model. `HealthYes::narrow`
+  takes every other row out of the assistant's list **before** anything is read, and with none left the figures
+  aren't read at all and the answer says so. Only a question typed in Focus can ask for them: no chat, no connected
+  app, no web search, no daily plan. Such an exchange can't go on in a chat, and the record keeps no answer.
   Letting another reader in is a decision of its own, for each.
 
 ## 6. Build tooling and dependencies

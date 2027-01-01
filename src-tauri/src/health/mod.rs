@@ -395,12 +395,18 @@ mod tests {
         }
     }
 
-    /// No model and no connected app reads health data, and one file of the mod API does, for a mod of Atlas's own
-    /// (I-51). Its test may plant some.
+    /// No connected app reads health data. One file of the mod API does, for a mod of Atlas's own, and one of the
+    /// assistant, for a question in Focus (I-51). Their tests may plant some.
     #[test]
-    fn nothing_that_a_model_or_an_app_reads_from_knows_health_and_one_call_of_the_mods_does() {
+    fn of_all_that_a_model_or_an_app_reads_from_two_files_know_health() {
         const CALL: &str = "mods/api/health_calls.rs";
-        const ITS_TEST: &str = "mods/api/health_tests.rs";
+        const FOUND: &str = "assistant/health_found.rs";
+        const MAY: [&str; 4] = [
+            CALL,
+            "mods/api/health_tests.rs",
+            FOUND,
+            "assistant/health_found_tests.rs",
+        ];
         fn all(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -417,9 +423,9 @@ mod tests {
         }
         assert!(files.len() > 100, "the folders are where they were");
         let before = files.len();
-        files.retain(|f| !f.ends_with(CALL) && !f.ends_with(ITS_TEST));
-        assert_eq!(before - files.len(), 2);
-        let call = std::fs::read_to_string(src.join(CALL)).unwrap();
+        files.retain(|f| !MAY.iter().any(|may| f.ends_with(may)));
+        assert_eq!(before - files.len(), MAY.len());
+        let read = |file: &str| std::fs::read_to_string(src.join(file)).unwrap();
         for word in [
             "llm",
             "assistant",
@@ -429,7 +435,20 @@ mod tests {
             "store::forget",
             "SELECT",
         ] {
-            assert!(!call.contains(word), "the call for mods has {word}");
+            assert!(!read(CALL).contains(word), "the call for mods has {word}");
+        }
+        for word in [
+            "llm",
+            "reqwest",
+            "http",
+            "store::take",
+            "store::forget",
+            "SELECT",
+        ] {
+            assert!(
+                !read(FOUND).contains(word),
+                "the assistant's reader has {word}"
+            );
         }
         for file in files
             .iter()

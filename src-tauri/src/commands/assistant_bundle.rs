@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::assistant::bundle::{Part, Room};
 use crate::assistant::gather::{self, Ask, Mode};
+use crate::assistant::health_yes::{Company, HealthYes};
 use crate::assistant::Switches;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
@@ -116,6 +117,33 @@ pub async fn set_assistant_small(window: tauri::Window, at_once: bool) -> Result
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         Switches::choose_small(&conn, &device, at_once)
+    })
+    .await
+}
+
+/// Whether the assistant may see the person's health figures, and whose models may.
+#[tauri::command]
+pub async fn assistant_health(window: tauri::Window) -> Result<HealthYes> {
+    on_the_store(window, HealthYes::read).await
+}
+
+#[tauri::command]
+pub async fn set_assistant_health(window: tauri::Window, enabled: bool) -> Result<HealthYes> {
+    on_the_store(window, move |conn, device| {
+        HealthYes::switch(conn, device, enabled)
+    })
+    .await
+}
+
+/// The same for one company's models.
+#[tauri::command]
+pub async fn set_assistant_health_company(
+    window: tauri::Window,
+    company: Company,
+    enabled: bool,
+) -> Result<HealthYes> {
+    on_the_store(window, move |conn, device| {
+        HealthYes::let_company(conn, device, company, enabled)
     })
     .await
 }
