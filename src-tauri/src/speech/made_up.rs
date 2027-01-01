@@ -15,22 +15,30 @@ use super::line::{Event, Line, News};
 
 /// Answer one request with `reply`, and give back all that was asked.
 pub(crate) fn once(reply: String) -> (String, Receiver<Vec<u8>>) {
+    each(vec![reply])
+}
+
+/// The same for as many requests as there are `replies`, one after the other.
+pub(crate) fn each(replies: Vec<String>) -> (String, Receiver<Vec<u8>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let (give, take) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
-        sock.set_read_timeout(Some(Duration::from_millis(300)))
-            .unwrap();
-        let (mut seen, mut buf) = (Vec::new(), [0; 4096]);
-        while let Ok(n) = sock.read(&mut buf) {
-            if n == 0 {
-                break;
+        for reply in replies {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.set_read_timeout(Some(Duration::from_millis(300)))
+                .unwrap();
+            let (mut seen, mut buf) = (Vec::new(), [0; 4096]);
+            while let Ok(n) = sock.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                seen.extend_from_slice(&buf[..n]);
             }
-            seen.extend_from_slice(&buf[..n]);
+            sock.write_all(reply.as_bytes()).unwrap();
+            // A test that looks at none of it may be over.
+            let _ = give.send(seen);
         }
-        sock.write_all(reply.as_bytes()).unwrap();
-        give.send(seen).unwrap();
     });
     (url, take)
 }

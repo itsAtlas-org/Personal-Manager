@@ -109,6 +109,31 @@ fn what_was_chosen_is_kept_on_this_computer() {
 }
 
 #[test]
+fn whose_voice_it_is_matters_only_when_the_user_wants_it() {
+    let (speech, _, tmp) = speech(fine);
+    let shown = |speech: &Speech| serde_json::to_value(speech.status()).unwrap();
+    let first = shown(&speech);
+    assert_eq!(first["ownVoice"]["whole"], false);
+    assert!(first["knowsVoice"] == false && first["onlyMe"] == false);
+    speech.choose_only_me(true).unwrap();
+    // It stays on without the voice, or PM would listen to everybody again and not say so.
+    let again = Speech::new(tmp.path().join("x"), tmp.path().to_path_buf());
+    let after = shown(&again);
+    assert!(after["knowsVoice"] == false && after["onlyMe"] == true);
+
+    // Nor does it go off with a file that is gone or can't be read, while PM knows the voice.
+    let file = tmp.path().join(SETTINGS_FILE);
+    std::fs::write(tmp.path().join(crate::voice_profile::FILENAME), b"sealed").unwrap();
+    let only_me = || Speech::new(tmp.path().join("x"), tmp.path().to_path_buf()).only_me();
+    std::fs::write(&file, b"{}").unwrap();
+    assert!(!only_me(), "it was never switched on");
+    std::fs::write(&file, b"\0\0").unwrap();
+    assert!(only_me());
+    std::fs::remove_file(&file).unwrap();
+    assert!(only_me());
+}
+
+#[test]
 fn a_session_hears_and_says() {
     let (speech, asked, _tmp) = speech(fine);
     let model = catalogue::first();

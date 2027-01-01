@@ -11,16 +11,38 @@ import { onOpenRequested, takeOpenRequest } from "./ipc";
 import type { NavEntryDef, View } from "./nav";
 import { subscribeUntilCleanup } from "./subscribe";
 import { panelOfTarget, targetOfPanel, USUAL_PANEL } from "./panelParts";
-import type { OpenAnywhereStatus, OpenPlace } from "./types";
+import type { HandedPage, OpenAnywhereStatus, OpenPlace } from "./types";
 import { say } from "../kit/lib/words";
 
 /** What a request does in the main window. Windows of their own are opened by Rust and never get here. */
 export type OpenAction =
-  { kind: "view"; view: View } | { kind: "new-document" } | { kind: "to-review" };
+  | { kind: "view"; view: View }
+  | { kind: "new-document" }
+  | { kind: "to-review" }
+  | { kind: "save-link"; page: HandedPage };
+
+const SAVE_LINK = "save-link:";
+
+/** The page the browser handed over (`open_anywhere/handed.rs`), or null. */
+function handedPage(word: string): HandedPage | null {
+  try {
+    const page = JSON.parse(word.slice(SAVE_LINK.length)) as Partial<HandedPage>;
+    const { url, title, text } = page;
+    return typeof url === "string" && typeof title === "string" && typeof text === "string"
+      ? { url, title, text }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The action a word names, or null for one this page doesn't know: PM is in front already, as it was. */
 export function openAction(word: string, entries: readonly NavEntryDef[]): OpenAction | null {
   if (word === "new-document") return { kind: "new-document" };
+  if (word.startsWith(SAVE_LINK)) {
+    const page = handedPage(word);
+    return page && { kind: "save-link", page };
+  }
   // Was a tab until it became a view of Documents; a key or command set up then still goes there.
   if (word === "review") return { kind: "to-review" };
   // A mod that isn't here any more lands on Focus, as any other link to it does (`isReachable`).

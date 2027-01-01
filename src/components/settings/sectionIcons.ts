@@ -107,6 +107,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-search-web": "globe",
   "sec-voice-by": "mic",
   "sec-voice-aloud": "speaker",
+  "sec-voice-own": "people",
   "sec-voice-tidy": "spark",
   "sec-connectors-device": "folder",
   "sec-connectors-google": "google",

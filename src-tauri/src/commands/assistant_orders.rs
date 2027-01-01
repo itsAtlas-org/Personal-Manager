@@ -14,18 +14,21 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::assistant::changes::{self, Change, Draft, From, Now, Origin, Proposed};
 use crate::assistant::events::{self, At};
 use crate::assistant::focus;
+use crate::assistant::memories;
 use crate::assistant::orders::{self, Asked, Before, Outcome};
 use crate::assistant::{Small, Switches};
 use crate::blocking::spawn_blocking_result;
 use crate::calendar::CalendarEvent;
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, LlmOutcome, Role};
+use crate::milestones::ops::Aftermath;
 use crate::openrouter::ChatMessage;
 use crate::own_record::asked::{self, Step};
+use crate::preferences::DraftPreference;
 use crate::reply_shape::ReplyShape;
 use crate::{clock, flags, AppState};
 
-use super::assistant_changes::{require_changes_window, require_on, ASSISTANT_CHANGED};
+use super::assistant_changes::{require_changes_window, require_on, write, ASSISTANT_CHANGED};
 use super::assistant_focus::before_it;
 use super::shared::resolve_zone;
 use super::spend::log_usage;
@@ -105,6 +108,36 @@ pub async fn change_from_focus(
     ordered
 }
 
+/// What else a line in the Focus box would change, asked about like any change (#1713): PM is to remember `draft`, or
+/// the reminder `flag` is done. The router found it, which the box has with the assistant off too, so this doesn't
+/// need it on either.
+#[tauri::command]
+pub async fn ask_about_focus_line(
+    window: tauri::Window,
+    text: String,
+    draft: Option<DraftPreference>,
+    flag: Option<i64>,
+) -> Result<Ordered> {
+    require_changes_window(&window)?;
+    let app = window.app_handle().clone();
+    let typed = focus::typed(&text)?;
+    let said = typed.clone();
+    let proposed = write(window, move |conn, _, now| {
+        let change = match (&draft, flag) {
+            (Some(draft), _) => memories::change_for(conn, draft)?,
+            (None, id) => id.map(|id| Change::ResolveFlag { id }),
+        };
+        let drafts = change.map(memories::plain).into_iter().collect();
+        let origin = Origin::of(From::Focus);
+        let proposed = changes::propose(conn, origin, &said, drafts, Small::Ask, now, None)?;
+        Ok((proposed, Aftermath::default()))
+    })
+    .await;
+    let ordered = proposed.map(ordered);
+    log_what_came(&app, &typed, &ordered);
+    ordered
+}
+
 /// The person picked which one they meant.
 #[tauri::command]
 pub async fn pick_focus_change(
@@ -168,7 +201,7 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
         })
         .await?
     };
-    let reply = ask(app, &typed, &asked.messages(), &orders::shape()).await?;
+    let reply = ask(app, &typed, &asked.messages(), &asked.shape()).await?;
     let reply = reply.ok_or_else(unusable)?;
     match asked.outcome(&reply.text).ok_or_else(unusable)? {
         Outcome::Changes(drafts) => {
@@ -319,11 +352,15 @@ async fn propose(
     };
     std::mem::take(&mut proposed.after).finish(&app.state::<AppState>(), app);
     let _ = app.emit(ASSISTANT_CHANGED, ());
-    Ok(if proposed.entries.is_empty() {
+    Ok(ordered(proposed))
+}
+
+fn ordered(proposed: Proposed) -> Ordered {
+    if proposed.entries.is_empty() {
         Ordered::Nothing {
             why: "It is like that already, or it can't be done. Nothing was changed.".into(),
         }
     } else {
         Ordered::Proposed { proposed }
-    })
+    }
 }

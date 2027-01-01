@@ -18,6 +18,7 @@
 //! note, the person's own, and nothing hands moods on. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod by_month;
 pub mod files;
 pub mod google;
 pub mod kept;

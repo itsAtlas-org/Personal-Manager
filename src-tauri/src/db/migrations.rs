@@ -2965,7 +2965,69 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
-    // v104: what became of each filing suggestion (`filing_answers.rs`), with what the suggestion itself has to
+    // v104: from when until when a mod's line stands on Focus (`mods::focus`), so that one about a meeting goes with
+    // it although the mod doesn't run. Two columns, no backfill: without them a line stands until the mod takes it
+    // away, as before.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mod_focus_lines ADD COLUMN shows_from TEXT;
+    ALTER TABLE mod_focus_lines ADD COLUMN shows_until TEXT;
+    "#,
+    // v105: another device of the person's that this one tells of its changes (`linked/mod.rs`, I-56): which
+    // ones, how far each has been told and has told us, what lost when both had changed the same, and ids that
+    // turned out to be one thing. `via` is the device a mark came from. Five new tables and a column, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE sync_marks ADD COLUMN via TEXT;     -- link_kinds.device; NULL is a change made here
+
+    CREATE TABLE sync_aliases (
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,                     -- no longer used
+        means    TEXT NOT NULL,                     -- the uid of the same thing
+        PRIMARY KEY (kind, uid)
+    ) WITHOUT ROWID;
+    CREATE TABLE sync_clashes (
+        id       TEXT PRIMARY KEY,                  -- the same on every device that saw it
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        field    TEXT NOT NULL,
+        kept     TEXT,                              -- JSON
+        lost     TEXT,                              -- JSON
+        lost_by  TEXT NOT NULL,                     -- the name of the device it was typed on
+        at       TEXT NOT NULL                      -- when it was typed
+    );
+    CREATE TABLE link_me (
+        one      INTEGER PRIMARY KEY CHECK (one = 1),
+        device   TEXT NOT NULL                      -- random, this store's name among the person's devices
+    );
+    CREATE TABLE link_peers (
+        link      TEXT PRIMARY KEY,                 -- pm_link::LinkId
+        peer      TEXT NOT NULL,                    -- JSON: how to find it and know it again, no secret
+        name      TEXT NOT NULL,
+        device    TEXT,                             -- its link_me, once it has said so
+        paired_at TEXT NOT NULL,
+        met_at    TEXT
+    );
+    CREATE TABLE link_kinds (
+        device   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        takes    TEXT NOT NULL,                     -- JSON: the fields it knows
+        sent     INTEGER NOT NULL DEFAULT 0,        -- the last turn of ours it has
+        had      INTEGER NOT NULL DEFAULT 0,        -- the last turn of its that we have
+        PRIMARY KEY (device, kind)
+    ) WITHOUT ROWID;
+    CREATE TABLE link_asks (                        -- what the device has to send whole
+        device   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        uid      TEXT NOT NULL,
+        than     TEXT NOT NULL,                     -- when it was deleted here, or empty
+        PRIMARY KEY (device, kind, uid)
+    ) WITHOUT ROWID;
+    "#,
+    // v106: what became of each filing suggestion (`filing_answers.rs`), with what the suggestion itself has to
     // carry for that until it is answered; the model behind a correction; and behind the assistant's own
     // suggestions, which a person may rewrite before the yes (`assistant::changes`). One new table, three
     // indexes, and columns that are NULL, or 0, for everything from before: nobody can say it now.
@@ -3001,7 +3063,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assistant_batches ADD COLUMN model TEXT;
     ALTER TABLE assistant_changes ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;  -- rewritten before the yes
     "#,
-    // v105: who wrote a document (`written_by.rs`, #1712): 'user', 'ai', 'other', or NULL for not known. Truth,
+    // v107: who wrote a document (`written_by.rs`, #1712): 'user', 'ai', 'other', or NULL for not known. Truth,
     // kept in the vault file's header too. Of the documents from before, only the notes of saved chat answers
     // say it, by their id (`WrittenBy::of_source` is the same rule).
     //
@@ -3012,7 +3074,180 @@ const MIGRATIONS: &[&str] = &[
     UPDATE documents SET written_by = 'ai'
      WHERE source_id GLOB 'note:chat-[0-9]*' AND substr(source_id, 11) NOT GLOB '*[^0-9]*';
     "#,
-    // v106: moods from the export of an app that logs them (`health/moods.rs`, I-51, #1729), and which of five
+    // v108: the pictures in PM's own documents (`pictures.rs`, I-15), which are files in the vault under these
+    // names: when each came, and since when no document has it. One new table, no backfill: a file without
+    // a row is given one. An older PM must not open the store: it would leave the folder behind when the
+    // vault's key changes.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE pictures (
+        name          TEXT PRIMARY KEY,
+        added_at      TEXT NOT NULL,
+        unused_since  TEXT
+    ) WITHOUT ROWID;
+    "#,
+    // v109: who a task is for, or about (`task_people.rs`, #1506). Beside the task and not a column of it, so
+    // that nothing that hands out a task hands out a person (I-40). One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE task_people (
+        task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        person_id  INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY (task_id, person_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_task_people_person ON task_people(person_id);
+    "#,
+    // v110: finds the mail with somebody by their addresses (`mail/store/with.rs`, I-47). It holds all that is
+    // read for it, so that a large mailbox isn't read from end to end, texts and all, for each person that is
+    // opened. One index, nothing else.
+    //
+    // To renumber: as v88, but its own test finds it by the index's name.
+    r#"
+    CREATE INDEX idx_mail_messages_with
+        ON mail_messages(received_at, from_address, recipients, folder_id, thread, message_id);
+    "#,
+    // v111: how often the user wants to be in touch with somebody (#1689, `people/in_touch.rs`, the only code
+    // that reads or writes them). NULL for everybody until the user says so, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the column's name.
+    r#"
+    ALTER TABLE people ADD COLUMN touch_every TEXT;    -- in_touch::Every, an ISO 8601 period: 'P6W'
+    ALTER TABLE people ADD COLUMN touch_since TEXT;    -- the day that was chosen
+    ALTER TABLE people ADD COLUMN touch_snoozed TEXT;  -- "Later": not before this day, NULL = not put off
+    "#,
+    // v112: what a mod lets the assistant know of its things, and the changes the person said yes to that the mod
+    // has yet to make (`mods::things`), with how far such a change has come in the assistant's own record
+    // (`assistant::changes`). One new table, and a column that is NULL for every change PM makes itself.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mod_things (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,  -- assistant_changes.target_id, so never given out twice
+        mod_id      TEXT NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+        thing       TEXT NOT NULL,                      -- the mod's own id for it
+        title       TEXT NOT NULL,
+        day         TEXT,                               -- YYYY-MM-DD, NULL for a thing without one
+        is_next     INTEGER NOT NULL DEFAULT 0,         -- 1 = day is when it comes up next, not a day of its own
+        fixed       INTEGER NOT NULL DEFAULT 0,         -- 1 = nobody but the mod moves its day
+        paused      INTEGER,                            -- NULL = it can't be paused
+        want_day    TEXT,                               -- what the mod is asked to make of it, NULL = nothing
+        want_paused INTEGER,
+        UNIQUE (mod_id, thing)
+    );
+    ALTER TABLE assistant_changes ADD COLUMN carried TEXT;  -- NULL = PM made it; waits, made, moved, gone
+    "#,
+    // v113: the documents of PM's own that stay in step with a file in the cloud (`connected_edit::linked`,
+    // I-63), as both were when they last said the same. By the file's id and not the document's number,
+    // which a Rebuild can give anew. One new table, no backfill. An older PM must not open the store: it
+    // would let such a document be changed and say nothing of it to the file.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE document_links (
+        source_id     TEXT PRIMARY KEY,         -- the file, as `documents.source_id` names it
+        kind          TEXT NOT NULL,
+        mark          TEXT NOT NULL,            -- names that version of it
+        page          BLOB NOT NULL,            -- its paragraphs, packed
+        base_at       TEXT NOT NULL,            -- when it was read
+        body          BLOB NOT NULL,            -- PM's text then, packed
+        content_hash  TEXT NOT NULL,            -- what the document's was with it
+        pictures      TEXT NOT NULL,            -- which picture there is which in the vault
+        seen          TEXT,                     -- what the provider called the version looked at last
+        looked_at     TEXT,
+        why           TEXT,                     -- why PM can't reach it
+        made_at       TEXT NOT NULL
+    );
+    "#,
+    // v114: lists kept somewhere else whose rows are milestones here (`tracked/`, where the rules are). Two new
+    // tables and nothing else: a milestone has had its `source_type` and `external_id` since v42. The second is
+    // there because a sheet has no id for a row, so PM has to know what each one was to find it again.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE tracked_sources (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_type TEXT NOT NULL CHECK (source_type IN ('sheets', 'notion')),
+        source_id   TEXT NOT NULL,                  -- assistant::source::key_of, or the data source's id
+        part        TEXT NOT NULL DEFAULT '',       -- the sheet's tab
+        name        TEXT NOT NULL,
+        project     TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        mapping     TEXT NOT NULL,                  -- JSON: tracked::columns::Mapping
+        columns     TEXT NOT NULL DEFAULT '[]',     -- JSON: their names at the last reading
+        sync_mode   TEXT NOT NULL DEFAULT 'read_only' CHECK (sync_mode IN ('read_only', 'two_way')),
+        version     TEXT,                           -- the source's word for what was read last
+        read_at     TEXT,
+        tried_at    TEXT,
+        error       TEXT,
+        created_at  TEXT NOT NULL,
+        UNIQUE (source_type, source_id, part)
+    );
+    CREATE INDEX idx_tracked_sources_project ON tracked_sources(project);
+    CREATE TABLE tracked_rows (
+        source_id   INTEGER NOT NULL REFERENCES tracked_sources(id) ON DELETE CASCADE,
+        external_id TEXT NOT NULL,                  -- the milestone's
+        place       INTEGER NOT NULL,
+        marks       TEXT NOT NULL,                  -- a mark per cell (tracked::same_row::mark)
+        title       TEXT NOT NULL,                  -- this and the next three: what the row said
+        status      TEXT,
+        due         TEXT,
+        project     TEXT,
+        made        INTEGER NOT NULL,               -- it has had a milestone
+        gone_at     TEXT,                           -- it isn't in the list any more
+        PRIMARY KEY (source_id, external_id)
+    ) WITHOUT ROWID;
+    "#,
+    // v115: how to join an event's meeting by phone (`calendar::DialIn`, #1493), as JSON. Derived like the
+    // rest of the row: NULL until the next sync reads the event again, and for a meeting without a number.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE calendar_events ADD COLUMN dial_in TEXT;
+    "#,
+    // v116: whose a Google birthday is (`calendar::SpecialDate`, #1722), as JSON: what kind of day, and the
+    // contact it was taken from. Derived like the rest of the row: NULL until the next sync reads the event
+    // again, and for every other event. The index finds the few there are among years of events.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE calendar_events ADD COLUMN special_date TEXT;
+    CREATE INDEX idx_calendar_events_special ON calendar_events(calendar_id, uid)
+        WHERE special_date IS NOT NULL;
+    "#,
+    // v117: who made a document's text out of its file (`readers.rs`, #1703). One column; empty for every
+    // document there is, which means not known.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE documents ADD COLUMN read_by TEXT;
+    "#,
+    // v118: photos and scans in connected accounts and watched folders that were looked at and have no text
+    // (`file_reading.rs`, #1704), so that they aren't fetched and looked at every time. Only hashes, which
+    // stay when an account goes. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE looks_without_text (
+        look TEXT PRIMARY KEY                       -- of the file's address, its version and who looked
+    ) WITHOUT ROWID;
+    "#,
+    // v119: the links the person saved (`saved_links/`, #1691): which document has which link, so that the
+    // same one isn't kept twice. What the link says is in the document, and nothing of it here.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE saved_links (
+        id         TEXT PRIMARY KEY,      -- random, so that it can mean the same on another device
+        url        TEXT NOT NULL UNIQUE,  -- as `saved_links::link` writes it: one address for one thing
+        came_from  TEXT NOT NULL,         -- 'paste', 'share' or 'browser'
+        document   TEXT NOT NULL,         -- documents.source_id; the document may be gone
+        saved_at   INTEGER NOT NULL       -- unix seconds
+    );
+    "#,
+    // v120: moods from the export of an app that logs them (`health/moods.rs`, I-51, #1729), and which of five
     // steps the person said each of their moods is. They go with their source. Two new tables and an index, no
     // backfill.
     //
@@ -3139,6 +3374,8 @@ mod tests {
              DROP INDEX idx_documents_version_key;
              DROP INDEX idx_documents_replaced_by;
              ALTER TABLE documents DROP COLUMN version_key;
+             DROP TABLE looks_without_text;
+             ALTER TABLE documents DROP COLUMN read_by;
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE documents DROP COLUMN written_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
@@ -3146,10 +3383,22 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE document_links;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
+             DROP TABLE link_asks;
+             DROP TABLE link_kinds;
+             DROP TABLE link_peers;
+             DROP TABLE link_me;
+             DROP TABLE sync_clashes;
+             DROP TABLE sync_aliases;
+             DROP INDEX idx_mail_messages_with;
+             DROP TABLE task_people;
              DROP TABLE health_files;
+             DROP TABLE tracked_rows;
+             DROP TABLE tracked_sources;
              DROP TABLE filing_answers;
+             DROP TABLE saved_links;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
              ALTER TABLE document_proposals DROP COLUMN known_project;
@@ -3198,6 +3447,7 @@ mod tests {
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
              DROP TABLE mod_focus_lines;
+             DROP TABLE mod_things;
              DROP TABLE focus_shown;
              DROP TABLE entry_filings;
              DROP TABLE work_names;
@@ -3224,6 +3474,7 @@ mod tests {
              DROP TABLE mail_messages;
              DROP TABLE chunk_words;
              DROP TABLE document_texts;
+             DROP TABLE pictures;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
@@ -3240,6 +3491,9 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id;
              ALTER TABLE calendar_events DROP COLUMN start_zone;
              ALTER TABLE calendar_events DROP COLUMN end_zone;
+             ALTER TABLE calendar_events DROP COLUMN dial_in;
+             DROP INDEX idx_calendar_events_special;
+             ALTER TABLE calendar_events DROP COLUMN special_date;
              ALTER TABLE calendars DROP COLUMN access_role;
              ALTER TABLE calendars DROP COLUMN time_zone;
              ALTER TABLE calendars DROP COLUMN default_reminders;
@@ -3506,7 +3760,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 106,
+            version, 120,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3560,7 +3814,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, what became of filing suggestions v104, who wrote a document v105, moods v106)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5354,6 +5608,7 @@ mod tests {
              INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.pinboard', 'w1:i1', '2026-12-01', 'ship');
              INSERT INTO mod_focus_lines(mod_id, id, text, updated_at)
                  VALUES ('atlas.pinboard', 'l1', 'ship it', '2026-12-01T09:00:00Z');
+             INSERT INTO mod_things(mod_id, thing, title) VALUES ('atlas.pinboard', 't1', 'ship it');
              INSERT INTO ai_reservations(mod_id, reserved_usd) VALUES ('atlas.pinboard', 0.02);
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id) VALUES ('atlas.pinboard', 'Pinboard', 'first', 'Atlas', 'r', 1, '0123456789abcdef', (SELECT id FROM tasks));
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, milestone_id)
@@ -5371,6 +5626,7 @@ mod tests {
             "mod_secrets",
             "mod_overlay",
             "mod_focus_lines",
+            "mod_things",
             "ai_reservations",
         ] {
             assert_eq!(
@@ -6860,6 +7116,23 @@ mod tests {
         }
     }
 
+    /// How long a line stands: two columns that may be empty, and nothing else is touched.
+    #[test]
+    fn the_focus_times_step_only_adds_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN shows_from"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(
+            sql.matches("ALTER TABLE MOD_FOCUS_LINES ADD COLUMN")
+                .count(),
+            2
+        );
+        assert_eq!(sql.matches(';').count(), 2);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
+    }
+
     /// What is watched: three new tables with their indexes, and nothing else is touched.
     #[test]
     fn the_watch_step_only_creates_its_tables() {
@@ -6933,6 +7206,19 @@ mod tests {
         }
     }
 
+    /// Three new columns, empty for everybody there is.
+    #[test]
+    fn the_keep_in_touch_step_only_adds_its_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN touch_every"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 3);
+        assert_eq!(sql.matches(';').count(), 3);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
+    }
+
     /// What is kept beside an event: two new tables and an index, and nothing else is touched.
     #[test]
     fn the_event_people_step_only_creates_its_tables() {
@@ -6954,6 +7240,44 @@ mod tests {
         ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
+    }
+
+    /// Who a task is for: one new table that goes with the task and with the person, and nothing else is
+    /// touched.
+    #[test]
+    fn the_task_people_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE task_people"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE ").count(), 2);
+        assert_eq!(sql.matches("ON DELETE CASCADE").count(), 2);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Finding the mail with somebody: one new index, and nothing of the mail is touched.
+    #[test]
+    fn the_mail_with_step_only_creates_its_index() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("idx_mail_messages_with"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        assert_eq!(sql.matches(';').count(), 1);
     }
 
     /// The mails being written and their files: two new tables that go with their account, and nothing else
@@ -7178,6 +7502,15 @@ mod tests {
         assert_eq!(sql.matches("CREATE UNIQUE INDEX").count(), 1);
     }
 
+    #[test]
+    fn the_read_by_step_only_adds_its_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN read_by"))
+            .expect("the step that adds read_by");
+        assert_eq!(sql.matches(';').count(), 1, "one statement: {sql}");
+    }
+
     fn file_copies_step() -> usize {
         super::MIGRATIONS
             .iter()
@@ -7227,6 +7560,42 @@ mod tests {
             sql.matches("ALTER TABLE").count(),
             sql.matches("ADD COLUMN").count()
         );
+    }
+
+    #[test]
+    fn the_step_for_the_things_of_mods_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mod_things"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+    }
+
+    #[test]
+    fn the_tracked_lists_step_only_adds_two_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE tracked_sources"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
     }
 
     #[test]

@@ -125,6 +125,12 @@ export function UninstallDialog({
     goes.push(
       say("Its panel on Focus, “{focusPanel}”", { focusPanel: modText(leaves.focusPanel) }),
     );
+  if (leaves.assistantThings)
+    goes.push(
+      say("What PM's assistant knows of it, “{assistantThings}”", {
+        assistantThings: modText(leaves.assistantThings),
+      }),
+    );
   // The model isn't the mod's, and is a long download.
   if (leaves.voiceInput) {
     goes.push(
