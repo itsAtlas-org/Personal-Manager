@@ -564,9 +564,11 @@ export function MailView({
     void filing.bin(rows.filter(binnable).map((r) => r.id));
   }
 
-  /** Mark the picked mails read, or unread, in PM. */
+  /** Mark the picked mails read, or unread. */
   async function mark(rows: readonly MailRow[], read: boolean) {
-    const ids = rows.filter((r) => (read ? r.unread : !r.unread && !r.read_there)).map((r) => r.id);
+    const these = rows.filter((r) => r.unread === read);
+    const ids = these.map((r) => r.id);
+    const told = these.every((r) => accountOf(r.source_id)?.can_mark);
     pickNone();
     try {
       await markMailOpened(ids, read);
@@ -575,8 +577,16 @@ export function MailView({
       data.patch(ids, { unread: !read });
       filing.could(
         read
-          ? say("Marked {n} read.", { n: ids.length })
-          : say("Marked {n} unread.", { n: ids.length }),
+          ? told
+            ? say("Marked {n} read.", { n: ids.length })
+            : say("Marked {n} read, some only in PM: it may not change that mailbox.", {
+                n: ids.length,
+              })
+          : told
+            ? say("Marked {n} unread.", { n: ids.length })
+            : say("Marked {n} unread, some only in PM: it may not change that mailbox.", {
+                n: ids.length,
+              }),
         () => markMailOpened(ids, !read),
       );
       void data.reload();
@@ -728,7 +738,7 @@ export function MailView({
           <Explain title={say("What does PM do with mail?")}>
             <p>
               {say(
-                "PM copies your mail to this computer, encrypted. A mail you open here stays unread there. A press on a folder moves the mail there, in your mailbox too, and marks it read if you read it here. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail you turn that on first; Outlook mail can’t be moved from here yet.",
+                "PM copies your mail to this computer, encrypted. A mail you open or mark unread here is read or unread in your mailbox too. A press on a folder moves the mail there, in your mailbox too. So does a rule you made, or a group you say yes to in Tidy up. Delete puts a mail in that account’s own bin, and PM never empties a bin. For Gmail you turn all that on first. In Outlook PM can’t move mail or mark it read yet.",
               )}
             </p>
             <p>

@@ -280,6 +280,8 @@ const COUNT_TABLES: &[&str] = &[
     "chunks",
     "chunk_vec",
     "chunks_fts",
+    "chunk_words",
+    "document_texts",
     "entities",
     "entity_aliases",
     "preferences",

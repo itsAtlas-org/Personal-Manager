@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail account you turn that on first, and in Outlook it can do neither yet. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -176,7 +176,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-select": {
     title: say("Several mails at once"),
     body: say(
-      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
+      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but for Outlook and for Gmail without filing turned on. Esc selects none.",
     ),
   },
   "mail-stack": {
@@ -928,6 +928,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. Zoom with − and +, or with Ctrl (⌘) and the wheel, + or -; the percentage goes back to 100%. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
     ),
   },
+  "document-edits": {
+    title: say("Edits and earlier versions"),
+    body: say(
+      "An edit of a Google Drive document is saved on this computer first and sent to Google Drive as soon as PM can reach it. Until then this strip says so. If the same was changed in Drive, PM does what you chose in Settings, Connectors, and keeps the version that didn't stay. Under Earlier versions you can look at it, make a document of it or delete it.",
+    ),
+  },
   "document-info": {
     title: say("Information about this document"),
     body: say(
@@ -1057,7 +1063,7 @@ export const HELP: Record<string, HelpEntry> = {
   "documents-source-badge": {
     title: say("Indexed-only, or a source problem"),
     body: say(
-      "A connected file: PM keeps a summary and search index, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
+      "A connected file: PM keeps a summary, a search index and as much of its text as you chose in Settings, under Search, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
     ),
   },
   "document-old-version": {
@@ -1404,6 +1410,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("OpenRouter API key"),
     body: say(
       "Powers chat. Stored only in your operating system's keychain. Get one at openrouter.ai/keys. Keys for other providers are under Your own keys.",
+    ),
+  },
+  "settings-file-choices": {
+    title: say("Reading and keeping files"),
+    body: say(
+      "Which files PM reads in full, and how much of a connected file's text it keeps on this computer. The more it reads and keeps, the more often it finds the right passage; the numbers are estimates from made-up files. Files added to PM itself are always kept whole.",
     ),
   },
   "settings-web-search": {
@@ -1799,7 +1811,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive": {
     title: "Google Drive",
     body: say(
-      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index, and keeps that, a short summary, and encrypted copies of the files you choose. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes what PM has from it. Tokens stay in your keychain.",
+      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index, and keeps that, a short summary, as much of the text as you choose in Settings, under Search, and encrypted copies of the files you choose. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes what PM has from it. Tokens stay in your keychain.",
     ),
   },
   "settings-drive-firstsync": {
@@ -1817,7 +1829,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive-copies": {
     title: say("Copies on this computer"),
     body: say(
-      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all. The copies are encrypted and only PM can open them. They are in no backup of PM, because Drive still has the files. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. Disconnecting the account deletes its copies.",
+      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all; you can allow files of any size. The copies are encrypted and only PM can open them, but the information about a document has a button that saves its copy as an ordinary file. They are in no backup of PM unless you turn that on under Backups. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. If you may edit a document, you can do so offline too, and PM sends the edit later; below you choose what happens when it was changed in Drive as well. Disconnecting the account deletes its copies.",
     ),
   },
   "settings-drive-report": {
@@ -1829,7 +1841,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-onedrive": {
     title: "OneDrive",
     body: say(
-      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps that, a short summary, and as much of the text as you choose in Settings, under Search. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
     ),
   },
   "settings-onedrive-firstsync": {
@@ -1940,6 +1952,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Mods in your backups"),
     body: say(
       "What mods save goes into your backups unless you turn this off; then a restored mod is empty. Exception: if your board moved from PM into the Pinboard mod, the backup still holds it as it was then. Mods' passwords, API keys and connected apps are never backed up or exported, so enter them again after a restore.",
+    ),
+  },
+  "settings-backup-copies": {
+    title: say("Copies of cloud files in your backups"),
+    body: say(
+      "PM can keep copies of your Google Drive files (Settings, Connectors). They are in no backup unless you turn this on, because Google Drive still has the files. Every backup holds all of them, so your backups grow by their size, as often as PM keeps one. What is only on this computer is in every backup either way: documents you made in PM, an edit that isn't in Google Drive yet, and a version of yours that lost to a later change.",
     ),
   },
   "settings-license": {

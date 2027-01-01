@@ -63,6 +63,7 @@ fn read(stored: &str) -> Result<Held> {
             .permissions()
             .readonly()
             .then_some("This file can only be read on this computer, so PM can't change it."),
+        changed_at: None,
     })
 }
 

@@ -803,7 +803,7 @@ pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Res
     // 1. Ensure the destination triage row exists BEFORE re-keying the FK children. INSERT OR IGNORE:
     //    absent (rename) -> carry the source row across (created_at preserved, updated_at stamped);
     //    present (merge survivor) -> keep the survivor's row untouched.
-    conn.execute(
+    let made = conn.execute(
         "INSERT OR IGNORE INTO projects \
              (name, deadline, size, blocked_by, importance, last_touched, entity_id, created_at, \
               updated_at, archived_at) \
@@ -812,6 +812,9 @@ pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Res
            FROM projects WHERE name = ?1",
         params![old, new],
     )?;
+    if made == 1 {
+        crate::marks::project_renamed(conn, old, new)?;
+    }
     // 2. Move the FK children keyed on the project name. Milestone ids are STABLE, so flag anchors
     //    (which reference milestone id, not project name) survive the move untouched.
     conn.execute(

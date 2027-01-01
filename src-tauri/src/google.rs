@@ -751,6 +751,23 @@ pub async fn authorized_get_dated(token_key: &str, url: &str, policy: SendPolicy
     Ok(Dated::Body { body, server_time })
 }
 
+/// How far Google's clock is ahead of this computer's, in milliseconds, at its last answer. `i64::MIN`: it
+/// hasn't answered since PM was started.
+static AHEAD: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
+
+/// How far Google's clock is ahead of this computer's (behind: less than nothing), to about a second.
+pub(crate) fn clock_ahead_ms() -> Option<i64> {
+    let ahead = AHEAD.load(std::sync::atomic::Ordering::Relaxed);
+    (ahead != i64::MIN).then_some(ahead)
+}
+
+fn note_the_clock(headers: &reqwest::header::HeaderMap) {
+    if let Some(there) = server_time_of(headers) {
+        let ahead = (there - chrono::Utc::now()).num_milliseconds();
+        AHEAD.store(ahead, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// When a reply says it was sent, from its HTTP `Date` header ("Sat, 10 Oct 2026 10:00:00 GMT").
 pub(crate) fn server_time_of(
     headers: &reqwest::header::HeaderMap,
@@ -782,13 +799,8 @@ pub async fn authorized_get_with_keys(
 }
 
 /// As [`authorized_get`], but returns the raw response BYTES — for Drive file downloads/exports,
-/// whose bodies are not JSON. Caps the body at `max_bytes` so a huge file can't balloon memory.
-pub async fn authorized_get_bytes(token_key: &str, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
-    authorized_get_bytes_with_keys(token_key, url, max_bytes, None).await
-}
-
-/// As [`authorized_get_bytes`], plus the `X-Goog-Drive-Resource-Keys` header (see
-/// [`authorized_get_with_keys`]) for downloading/exporting a link-shared item's body.
+/// whose bodies are not JSON. Caps the body at `max_bytes` so a huge file can't balloon memory. With the
+/// `X-Goog-Drive-Resource-Keys` header (see [`authorized_get_with_keys`]) for a link-shared item's body.
 pub async fn authorized_get_bytes_with_keys(
     token_key: &str,
     url: &str,
@@ -807,6 +819,37 @@ pub async fn authorized_get_bytes_with_keys(
         return Err(refused(resp).await);
     }
     read_capped_bytes(resp, max_bytes).await
+}
+
+/// The start of a download that may take hours: whoever reads the answer notices when nothing comes any
+/// more. From the byte `from` on, or an error when Google would begin again at the first.
+pub async fn authorized_get_from(
+    token_key: &str,
+    url: &str,
+    from: u64,
+    resource_keys: Option<&str>,
+) -> Result<reqwest::Response> {
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    let resp = authorized_read(token_key, SendPolicy::BACKGROUND, |c, bearer| {
+        let mut rb = c.get(url).timeout(LONGEST).bearer_auth(bearer);
+        if from > 0 {
+            rb = rb.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
+        match resource_keys {
+            Some(k) => rb.header("X-Goog-Drive-Resource-Keys", k),
+            None => rb,
+        }
+    })
+    .await?;
+    if !resp.status().is_success() {
+        return Err(refused(resp).await);
+    }
+    if from > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err(Error::Other(
+            "Google Drive can't go on with that download.".into(),
+        ));
+    }
+    Ok(resp)
 }
 
 /// One-shot authorised JSON GET using an IN-HAND token (not yet persisted) — used right after
@@ -954,6 +997,7 @@ where
         let bearer = valid_access_token(token_key).await?;
         resp = build(client, bearer.expose()).send().await?;
     }
+    note_the_clock(resp.headers());
     Ok(resp)
 }
 

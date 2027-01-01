@@ -229,12 +229,9 @@ export function MailReader({
               </span>
             )}
             {actions}
-            {/* Not for a mail that was read at the server: PM can't make that unread. */}
-            {!row.read_there && (
-              <IconButton label={say("Mark unread")} onClick={onUnread}>
-                <UnreadIcon />
-              </IconButton>
-            )}
+            <IconButton label={say("Mark unread")} onClick={onUnread}>
+              <UnreadIcon />
+            </IconButton>
             {(look || wordsOnly) && (
               <IconButton
                 label={wordsOnly ? say("Show formatting") : say("Words only")}

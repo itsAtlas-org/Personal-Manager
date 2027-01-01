@@ -157,8 +157,10 @@ fn any_of(ways: &[Vec<String>]) -> String {
 fn with_text(conn: &Connection, query: &str) -> Result<Vec<i64>> {
     let found = conn
         .prepare_cached(
-            "SELECT DISTINCT c.document_id FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid \
-              WHERE chunks_fts MATCH ?1",
+            "SELECT document_id FROM chunks WHERE id IN ( \
+               SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?1 \
+               UNION ALL SELECT rowid FROM chunk_words WHERE chunk_words MATCH ?1) \
+             GROUP BY document_id",
         )?
         .query_map([query], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?;

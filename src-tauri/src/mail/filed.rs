@@ -46,6 +46,16 @@ pub fn can_file(account: &Account) -> bool {
     }
 }
 
+/// Whether PM can tell an account's mailbox that a mail was read. Gmail allows it with the labels. A server
+/// a person named can be told even where it can't move a mail: the mark is in the first IMAP there was.
+pub fn can_mark(account: &Account) -> bool {
+    match account.provider {
+        Provider::Icloud | Provider::Server => true,
+        Provider::Gmail => account.sign_in.files,
+        Provider::Outlook => false,
+    }
+}
+
 /// The accounts [`can_file`] says yes to, by their rows' ids.
 fn that_can_file(conn: &Connection) -> Result<HashSet<String>> {
     Ok(store::accounts(conn)?
@@ -104,8 +114,7 @@ pub struct Item {
     pub remote_id: Option<String>,
     /// It wore the label a press put it in before that press, so taking the press back leaves it on.
     pub had_it: bool,
-    /// The read mark to set on the way: a mail read in PM is read once it is filed, and undoing that
-    /// makes it unread again.
+    /// The read mark to set on the way: what the server wasn't told yet.
     pub mark: Option<bool>,
     /// The filing this takes back.
     pub undoes: Option<i64>,
@@ -171,15 +180,16 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
     let mut out = Vec::new();
     let mut taken = HashSet::new();
     for w in wanted {
-        let found: Option<(i64, u32, bool, Option<String>)> = conn
+        let found: Option<(i64, u32, Option<bool>, Option<String>)> = conn
             .query_row(
-                "SELECT folder_id, uid, seen = 0 AND opened_at IS NOT NULL, remote_id \
-                   FROM mail_messages WHERE id = ?1",
+                &format!(
+                    "SELECT folder_id, uid, {OWED}, remote_id FROM mail_messages m WHERE id = ?1"
+                ),
                 [w.id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((folder, uid, read_here, remote_id)) = found else {
+        let Some((folder, uid, mark, remote_id)) = found else {
             continue;
         };
         let (to_source, role, to) = place(conn, w.folder)?
@@ -219,7 +229,7 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
                 uid,
                 remote_id,
                 had_it,
-                mark: read_here.then_some(true),
+                mark,
                 undoes: None,
             };
             add(&mut out, &source_id, from, to, item);
@@ -236,15 +246,16 @@ pub fn to_bin(conn: &Connection, mails: &[i64]) -> Result<Vec<Group>> {
     let mut out = Vec::new();
     let mut taken = HashSet::new();
     for mail in mails {
-        let found: Option<(i64, u32, bool, Option<String>)> = conn
+        let found: Option<(i64, u32, Option<bool>, Option<String>)> = conn
             .query_row(
-                "SELECT folder_id, uid, seen = 0 AND opened_at IS NOT NULL, remote_id \
-                   FROM mail_messages WHERE id = ?1",
+                &format!(
+                    "SELECT folder_id, uid, {OWED}, remote_id FROM mail_messages m WHERE id = ?1"
+                ),
                 [mail],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((folder, uid, read_here, remote_id)) = found else {
+        let Some((folder, uid, mark, remote_id)) = found else {
             continue;
         };
         let Some((source_id, role, mut from)) = place(conn, folder)? else {
@@ -277,7 +288,7 @@ pub fn to_bin(conn: &Connection, mails: &[i64]) -> Result<Vec<Group>> {
             uid,
             remote_id,
             had_it: false,
-            mark: read_here.then_some(true),
+            mark,
             undoes: None,
         };
         add(&mut out, &source_id, from, to, item);
@@ -319,7 +330,6 @@ struct Row {
     there: i64,
     back: Option<i64>,
     uid: Option<u32>,
-    marked: bool,
     remote_id: Option<String>,
     had_it: bool,
 }
@@ -369,7 +379,7 @@ pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
             "SELECT f.id, f.folder_id, f.from_folder_id, \
                     COALESCE(f.uid, (SELECT MAX(m.uid) FROM mail_messages m \
                                       WHERE m.folder_id = f.folder_id AND m.message_id = f.message_id)), \
-                    f.marked_seen, f.remote_id, f.had_it \
+                    f.remote_id, f.had_it \
                FROM mail_filings f WHERE f.press = ?1 AND f.undone = 0 ORDER BY f.id",
         )?
         .query_map([press], |r| {
@@ -378,9 +388,8 @@ pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
                 there: r.get(1)?,
                 back: r.get(2)?,
                 uid: r.get(3)?,
-                marked: r.get(4)?,
-                remote_id: r.get(5)?,
-                had_it: r.get(6)?,
+                remote_id: r.get(4)?,
+                had_it: r.get(5)?,
             })
         })?
         .collect::<std::result::Result<_, _>>()?;
@@ -434,7 +443,8 @@ pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
             uid,
             remote_id: row.remote_id,
             had_it: row.had_it,
-            mark: row.marked.then_some(false),
+            // It was read, wherever it lies.
+            mark: None,
             undoes: Some(row.filing),
         };
         add(&mut out.groups, &source_id, from, to, item);
@@ -508,10 +518,10 @@ pub fn settle(
                     params![group.to.id, uid, mail],
                 )?;
                 tx.execute(
-                    "UPDATE mail_messages SET folder_id = ?2, uid = ?3, seen = COALESCE(?4, seen) \
-                      WHERE id = ?1",
-                    params![mail, group.to.id, uid, item.mark],
+                    "UPDATE mail_messages SET folder_id = ?2, uid = ?3 WHERE id = ?1",
+                    params![mail, group.to.id, uid],
                 )?;
+                now_marked(&tx, item)?;
             }
             None => {
                 tx.execute("DELETE FROM mail_messages WHERE id = ?1", [mail])?;
@@ -561,10 +571,7 @@ pub fn relabelled(
                 store::wear(&tx, mail, group.to.id)?;
             }
         }
-        tx.execute(
-            "UPDATE mail_messages SET seen = COALESCE(?2, seen) WHERE id = ?1",
-            params![mail, item.mark],
-        )?;
+        now_marked(&tx, item)?;
     }
     tx.commit()?;
     Ok(())
@@ -633,54 +640,144 @@ pub fn was_a_rule(conn: &Connection, press: i64) -> Result<()> {
     Ok(())
 }
 
+/// What a rule that marks mail read has to ask for.
+const TO_READ: &str = "iif(m.seen = 0, 1, NULL)";
+
 /// Of these mails of an account the ones the server has as unread, by the folder they are in.
 pub fn unread_of(
     conn: &Connection,
     source_id: &str,
     mails: &[i64],
 ) -> Result<Vec<(Place, Vec<Item>)>> {
+    by_folder(conn, source_id, mails, TO_READ)
+}
+
+/// Of these mails of an account the ones with a `mark` to set, by the folder they are in.
+fn by_folder(
+    conn: &Connection,
+    source_id: &str,
+    mails: &[i64],
+    mark: &str,
+) -> Result<Vec<(Place, Vec<Item>)>> {
+    let mut of_one = conn.prepare(&format!(
+        "SELECT m.id, m.uid, m.remote_id, {mark}, m.folder_id \
+           FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+          WHERE m.id = ?1 AND f.source_id = ?2 AND {mark} IS NOT NULL"
+    ))?;
     let mut out: Vec<(Place, Vec<Item>)> = Vec::new();
     for mail in mails {
-        let found: Option<(i64, u32, Option<String>)> = conn
-            .query_row(
-                "SELECT folder_id, uid, remote_id FROM mail_messages WHERE id = ?1 AND seen = 0",
-                [mail],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+        let found = of_one
+            .query_row(params![mail, source_id], |r| {
+                Ok((to_mark(r)?, r.get::<_, i64>(4)?))
+            })
             .optional()?;
-        let Some((folder, uid, remote_id)) = found else {
+        let Some((item, folder)) = found else {
             continue;
-        };
-        let item = Item {
-            mail: Some(*mail),
-            uid,
-            remote_id,
-            had_it: false,
-            mark: Some(true),
-            undoes: None,
         };
         if let Some((_, items)) = out.iter_mut().find(|(p, _)| p.id == folder) {
             items.push(item);
-            continue;
-        }
-        if let Some((its, _, place)) = place(conn, folder)? {
-            if its == source_id {
-                out.push((place, vec![item]));
-            }
+        } else if let Some((_, _, place)) = place(conn, folder)? {
+            out.push((place, vec![item]));
         }
     }
     Ok(out)
 }
 
-/// The server has these as read now.
-pub fn now_read(conn: &Connection, items: &[Item]) -> Result<()> {
-    for item in items {
-        conn.execute(
-            "UPDATE mail_messages SET seen = 1 WHERE id = ?1",
-            [item.mail],
-        )?;
+/// A mail whose read mark is to be set, out of its row, number, Gmail's id and the mark.
+fn to_mark(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
+    Ok(Item {
+        mail: Some(r.get(0)?),
+        uid: r.get(1)?,
+        remote_id: r.get(2)?,
+        had_it: false,
+        mark: r.get(3)?,
+        undoes: None,
+    })
+}
+
+/// What the server still has to be told of a mail: that it was read (1), that it is unread again (0), or
+/// nothing. [`store::put_opened`] writes it.
+const OWED: &str = "CASE WHEN m.seen = 0 AND m.opened_at <> '' THEN 1 \
+                         WHEN m.seen = 1 AND m.opened_at = '' THEN 0 END";
+
+/// The mails of an account whose mailbox wasn't told yet what the person did with them, by the folder they are
+/// in: of all its mail, or `among` these.
+pub fn owed(
+    conn: &Connection,
+    source_id: &str,
+    among: Option<&[i64]>,
+) -> Result<Vec<(Place, Vec<Item>)>> {
+    if let Some(mails) = among {
+        return by_folder(conn, source_id, mails, OWED);
     }
+    let folders: Vec<i64> = conn
+        .prepare("SELECT id FROM mail_folders WHERE source_id = ?1 ORDER BY id")?
+        .query_map([source_id], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut of_one = conn.prepare(&format!(
+        "SELECT m.id, m.uid, m.remote_id, {OWED} FROM mail_messages m \
+          WHERE m.folder_id = ?1 AND {OWED} IS NOT NULL"
+    ))?;
+    let mut out: Vec<(Place, Vec<Item>)> = Vec::new();
+    for folder in folders {
+        let items: Vec<Item> = of_one
+            .query_map([folder], to_mark)?
+            .collect::<std::result::Result<_, _>>()?;
+        if items.is_empty() {
+            continue;
+        }
+        if let Some((_, _, place)) = place(conn, folder)? {
+            out.push((place, items));
+        }
+    }
+    Ok(out)
+}
+
+/// These mails by the account they are in, as far as its mailbox can be told.
+pub fn to_tell(conn: &Connection, mails: &[i64]) -> Result<HashMap<String, Vec<i64>>> {
+    let can: HashSet<String> = store::accounts(conn)?
+        .into_iter()
+        .filter(can_mark)
+        .map(|a| a.source_id)
+        .collect();
+    let mut out: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut of_one = conn.prepare(
+        "SELECT f.source_id FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id WHERE m.id = ?1",
+    )?;
+    for mail in mails {
+        let its: Option<String> = of_one.query_row([mail], |r| r.get(0)).optional()?;
+        if let Some(its) = its.filter(|s| can.contains(s)) {
+            out.entry(its).or_default().push(*mail);
+        }
+    }
+    Ok(out)
+}
+
+/// The server has a mail marked like this now. Whoever did the opposite while it was being told is heard: then
+/// the server is owed that.
+fn now_marked(conn: &Connection, item: &Item) -> Result<()> {
+    let sql = match item.mark {
+        None => return Ok(()),
+        Some(true) => {
+            "UPDATE mail_messages SET seen = 1, \
+                    opened_at = CASE WHEN seen = 0 AND opened_at IS NULL THEN '' ELSE opened_at END \
+              WHERE id = ?1"
+        }
+        Some(false) => {
+            "UPDATE mail_messages SET seen = 0, opened_at = NULLIF(opened_at, '') WHERE id = ?1"
+        }
+    };
+    conn.execute(sql, [item.mail])?;
     Ok(())
+}
+
+/// [`now_marked`] for several.
+pub fn are_marked(conn: &Connection, items: &[&Item]) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for item in items {
+        now_marked(&tx, item)?;
+    }
+    Ok(tx.commit()?)
 }
 
 /// Let go of mails the server doesn't have in their folder any more.
@@ -986,7 +1083,7 @@ pub fn ready(conn: &Connection) -> Result<Vec<Ready>> {
         .prepare("SELECT id, source_id FROM mail_folders WHERE role = 'inbox'")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
-    const READ: &str = "(m.seen = 1 OR m.opened_at IS NOT NULL) \
+    const READ: &str = "COALESCE(m.opened_at <> '', m.seen = 1) \
                         ORDER BY m.received_at DESC, m.id DESC LIMIT ?2";
     const SAID: &str = "m.id, m.from_name, m.from_address, m.subject, m.received_at, m.list_id";
     let can_file = that_can_file(conn)?;

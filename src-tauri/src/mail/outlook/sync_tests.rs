@@ -574,6 +574,13 @@ async fn a_moved_mail_stays_opened() {
     assert!(subjects(&store, Scope::Inboxes).contains(&"The flat".to_string()));
     assert!(subjects(&store, folder(&store, "Trips/Porto")).is_empty());
     assert!(!opened("Letter 5").1 && !opened("The flat").1);
+    // Marked unread in PM, of which Microsoft isn't told, it stays so too.
+    o.mark_read("m4", true);
+    read(&store, &o).await.unwrap();
+    store::put_opened(&store.conn, opened("Letter 4").0, false).unwrap();
+    o.move_to("m4", "trips");
+    read(&store, &o).await.unwrap();
+    assert!(opened("Letter 4").1);
     assert_eq!(subjects(&store, Scope::Everything).len(), 10);
 }
 

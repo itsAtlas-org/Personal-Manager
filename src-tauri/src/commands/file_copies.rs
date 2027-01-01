@@ -3,6 +3,8 @@
 
 //! What PM keeps of an account's cloud files on this computer, for Settings (`crate::file_copies`).
 
+use std::path::Path;
+
 use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -10,7 +12,7 @@ use tauri::{AppHandle, Manager};
 use super::vaults::require_vault_owner;
 use crate::blocking::spawn_blocking_result;
 use crate::error::Result;
-use crate::file_copies::{self as copies, Settings, Sizes};
+use crate::file_copies::{self as copies, Here, Settings, Sizes};
 use crate::{drive, paths, AppState};
 
 /// An account's settings, what they come to, and whether PM waits with the rest.
@@ -64,6 +66,26 @@ pub async fn set_file_copies(
 #[tauri::command]
 pub async fn delete_file_copies(app: AppHandle, email: String) -> Result<FileCopies> {
     change(app, email, copies::forget_copies).await
+}
+
+/// PM's copy of a document's file, when it has one.
+#[tauri::command]
+pub async fn document_copy(app: AppHandle, doc_id: i64) -> Result<Option<Here>> {
+    spawn_blocking_result("copy", move || {
+        copies::here(&*app.state::<AppState>().conn()?, doc_id)
+    })
+    .await
+}
+
+/// Save that copy as the file `path`, which the person chose.
+#[tauri::command]
+pub async fn save_document_copy(app: AppHandle, doc_id: i64, path: String) -> Result<()> {
+    spawn_blocking_result("save copy", move || {
+        let state = app.state::<AppState>();
+        let data_dir = paths::data_dir(&app)?;
+        copies::save_as(|| state.conn(), &data_dir, doc_id, Path::new(&path))
+    })
+    .await
 }
 
 async fn change(

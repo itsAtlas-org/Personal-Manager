@@ -45,6 +45,8 @@ import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentPlaces } from "./DocumentPlaces";
 import { DocumentVersion } from "./DocumentVersion";
 import { DocView } from "./docView/DocView";
+import { DocumentCopy } from "./docView/DocumentCopy";
+import { DocumentEdits, useDocumentEdits } from "./docView/DocumentEdits";
 import { useDocumentView } from "./docView/useDocumentView";
 import { ViewBar, type Shown } from "./docView/ViewBar";
 import { SpeakerNames } from "./meetings/SpeakerNames";
@@ -171,7 +173,9 @@ export function DocumentReader({
 
   // With its formatting, where its file has any; the text is read when it is asked for, or when there is
   // nothing else. Text changed in PM is newer than the file, so that document opens with it.
-  const viewed = useDocumentView(doc.id, written, !isMeeting(doc));
+  const held = useDocumentEdits(doc.id, isIndexOnly, written);
+  const seen = written + held.moved;
+  const viewed = useDocumentView(doc.id, seen, !isMeeting(doc));
   const [choice, setChoice] = useState<{ doc: number; shown: Shown } | null>(null);
   const chosen = choice?.doc === doc.id ? choice.shown : null;
   const shown: Shown =
@@ -268,7 +272,7 @@ export function DocumentReader({
     return () => {
       cancelled = true;
     };
-  }, [doc.id, doc.source_type, known, isIndexOnly, written, readText, viewFailed]);
+  }, [doc.id, doc.source_type, known, isIndexOnly, seen, readText, viewFailed]);
 
   // Whether the document can be edited here, and how. The last answer stays up until the next one: the
   // editor hands focus back to the Edit button, so it can't go while the editor is open over it.
@@ -285,7 +289,7 @@ export function DocumentReader({
     return () => {
       gone = true;
     };
-  }, [doc.id, written]);
+  }, [doc.id, seen]);
   // The reason helps where someone would look for Edit. A photo or a chat says it by being one.
   const whyNot =
     policy?.mode === "none" && ["vault", "index_only", "spreadsheet"].includes(doc.source_type)
@@ -341,7 +345,7 @@ export function DocumentReader({
   // The overlay only applies where the body is the full text the offsets index — never over an image,
   // and never over an index-only summary fallback (whose text the offsets don't align to).
   const renderedAsMarkdown = body != null && image == null && (!isIndexOnly || bodyFull);
-  const canOverlay = renderedAsMarkdown && showPower && shown === "text";
+  const canOverlay = viewed.text == null && renderedAsMarkdown && showPower && shown === "text";
 
   // Load the chunk spans for the current doc, tracking a loading/error state so the overlay panel can
   // say what's happening instead of silently rendering plain text (the old catch just turned the
@@ -530,6 +534,7 @@ export function DocumentReader({
               one place, which is nearly all of them — the source line above already said where it
               is, and "In 1 place" beneath it would be chrome restating the header. */}
           <DocumentPlaces docId={doc.id} />
+          {isIndexOnly && <DocumentCopy key={doc.id} doc={doc} />}
           {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
           {!doc.newer_version && <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />}
         </div>
@@ -549,6 +554,8 @@ export function DocumentReader({
       {isMeeting(doc) && policy?.mode === "in_place" && (
         <SpeakerNames key={doc.id} docId={doc.id} body={body} />
       )}
+
+      {isIndexOnly && <DocumentEdits key={doc.id} doc={doc} held={held} />}
 
       <div
         ref={atScroller}
@@ -570,7 +577,7 @@ export function DocumentReader({
                 </p>
               )}
               <DocView
-                key={`${doc.id}:${written}`}
+                key={`${doc.id}:${seen}`}
                 view={viewed.view}
                 docId={doc.id}
                 title={doc.title}
@@ -589,6 +596,11 @@ export function DocumentReader({
               </button>
             </p>
           )
+        ) : viewed.text != null ? (
+          // An edit that isn't where the file lives yet.
+          <div style={{ zoom: zoom.zoom }}>
+            <BodyView body={viewed.text} chunk={chunk} plain={isPlainText(doc)} />
+          </div>
         ) : loading || !readText ? (
           <p className="text-sm text-ink3">{say("Loading…")}</p>
         ) : error ? (
@@ -607,7 +619,10 @@ export function DocumentReader({
             )}
             {viewed.note && bodyFull && <p className="mb-3 text-xs text-ink3">{viewed.note}</p>}
             {isIndexOnly && !bodyFull ? (
-              <Summary body={body} fallbackReason={indexOnlyFallback} />
+              <>
+                <Summary body={body} fallbackReason={indexOnlyFallback} />
+                <DocumentCopy key={doc.id} doc={doc} />
+              </>
             ) : (
               <BodyView body={body} chunk={chunk} plain={isPlainText(doc)} />
             )}

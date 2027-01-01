@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Editing a connected document: a file in a watched folder, in Google Drive or in OneDrive. The file is
-//! the person's own, and where it lives is the truth: PM keeps no copy that could win over it.
+//! the person's own, and nothing but an edit they saved ever goes into it.
 //!
 //! What can be edited is Word files, Google Docs and plain text ([`Kind`]). A save reads the file again
 //! first. If it isn't, to the letter, the one that was opened, nothing is written and the newer one stands
@@ -11,6 +11,10 @@
 //! is sent only the requests for the difference (`pm_edit_google.py`), and a text file keeps its encoding
 //! and its line ends ([`text`]). The provider is told which version the change was made on, so an edit that
 //! lands in between is refused by it too, where it can do that.
+//!
+//! An edit of a document in Google Drive is kept on this computer first ([`kept`]) and then brought there
+//! ([`send`]), joined with what somebody else changed meanwhile ([`join`]): INVARIANTS.md I-55. The others
+//! are only saved while their file is as it was opened.
 //!
 //! Each account is asked for once, on the first Edit: the sign-in a sync uses can only read. Holding the
 //! permission isn't enough ([`allowed`]): a grant can outlive a disconnect, so PM keeps the person's own
@@ -21,7 +25,11 @@
 
 pub mod disk;
 pub mod drive_io;
+pub mod join;
+pub mod kept;
 pub mod onedrive_io;
+pub mod page;
+pub mod send;
 mod text;
 
 #[cfg(test)]
@@ -29,6 +37,7 @@ mod tests;
 
 use std::future::Future;
 
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -39,7 +48,7 @@ use crate::ingest::edit::{EditMode, EditPolicy};
 use crate::ingest::hex_digest;
 
 /// How a connected document is read and written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Word,
@@ -314,7 +323,7 @@ fn no(because: Because, message: impl Into<String>) -> No {
 /// An answer, or a refusal the page can show.
 pub(crate) type Answer<T> = std::result::Result<T, No>;
 
-fn stale(home: Home) -> No {
+pub(crate) fn stale(home: Home) -> No {
     let place = match home {
         Home::Computer => "on this computer",
         Home::GoogleDrive => "in Google Drive",
@@ -339,10 +348,28 @@ pub struct Opened {
     pub body: Option<String>,
     /// The engine's answer for the others: `{blocks, pictures, notes, tracked}`.
     pub page: Option<Value>,
+    /// The blocks the page shall show instead of its own: an edit made on it that isn't where the document
+    /// lives yet ([`kept`]). A text has it in `body` already.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edited: Option<Value>,
+    /// What was read.
+    #[serde(skip)]
+    pub raw: Raw,
+    /// When it was last changed where it lives, by the clock there.
+    #[serde(skip)]
+    pub changed_at: Option<DateTime<Utc>>,
+}
+
+/// A document as it was read from where it lives.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Raw {
+    File(Vec<u8>),
+    /// A Google Doc, as Google's own API describes it.
+    Doc(Value),
 }
 
 /// What the editor asks to have saved.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change {
     Text {
@@ -389,6 +416,8 @@ pub(crate) struct Held {
     pub version: String,
     /// `None`: it can be changed. Else why it can't.
     pub locked: Option<&'static str>,
+    /// When it was last changed, if the provider said.
+    pub changed_at: Option<DateTime<Utc>>,
 }
 
 /// How a write came out, when it came out.
@@ -409,10 +438,16 @@ pub(crate) trait Files: Sync {
     fn write(&self, held: &Held, bytes: Vec<u8>) -> impl Future<Output = Result<Wrote>> + Send;
 }
 
+/// What is known of a Google Doc before it is read.
+pub(crate) struct DocAbout {
+    pub locked: Option<&'static str>,
+    pub changed_at: Option<DateTime<Utc>>,
+}
+
 /// One Google Doc.
 pub(crate) trait Doc: Sync {
-    /// Why it can't be changed, if it can't.
-    fn locked(&self) -> impl Future<Output = Result<Option<&'static str>>> + Send;
+    /// Why it can't be changed, if it can't, and when it last was.
+    fn about(&self) -> impl Future<Output = Result<DocAbout>> + Send;
     /// The document as Google's own API describes it.
     fn read(&self) -> impl Future<Output = Result<Value>> + Send;
     /// Carries out `requests`, all or none, if the document is still at `revision`.
@@ -436,7 +471,12 @@ fn refusal(said: &Value) -> Option<No> {
 }
 
 /// The page out of the engine's answer, with the mark the answer carries.
-fn page_of(kind: Kind, mut said: Value) -> Result<Opened> {
+fn page_of(
+    kind: Kind,
+    mut said: Value,
+    raw: Raw,
+    changed_at: Option<DateTime<Utc>>,
+) -> Result<Opened> {
     let mark = said
         .as_object_mut()
         .and_then(|answer| answer.remove("mark"))
@@ -447,6 +487,9 @@ fn page_of(kind: Kind, mut said: Value) -> Result<Opened> {
         mark,
         body: None,
         page: Some(said),
+        edited: None,
+        raw,
+        changed_at,
     })
 }
 
@@ -461,37 +504,57 @@ pub(crate) async fn open_file(files: &impl Files, engine: &impl Engine) -> Resul
 
 async fn opened_from(held: Held, engine: &impl Engine) -> Result<Answer<Opened>> {
     match held.kind {
-        Some(Kind::Word) => {
-            let said = engine.ask("edit_open", json!({}), Some(held.bytes)).await?;
-            Ok(match refusal(&said) {
-                Some(no) => Err(no),
-                None => Ok(page_of(Kind::Word, said)?),
-            })
-        }
-        Some(kind @ (Kind::Markdown | Kind::Text)) => {
-            Ok(text::shown(&held.bytes).map(|body| Opened {
+        Some(kind) => opened(kind, Raw::File(held.bytes), held.changed_at, engine).await,
+        None => Ok(Err(no(Because::NotEditable, NOT_THIS_KIND))),
+    }
+}
+
+/// What was read, for the editor.
+pub(crate) async fn opened(
+    kind: Kind,
+    raw: Raw,
+    changed_at: Option<DateTime<Utc>>,
+    engine: &impl Engine,
+) -> Result<Answer<Opened>> {
+    let said = match (kind, &raw) {
+        (Kind::Markdown | Kind::Text, Raw::File(bytes)) => {
+            let mark = hex_digest(bytes);
+            return Ok(text::shown(bytes).map(|body| Opened {
                 kind,
-                mark: hex_digest(&held.bytes),
+                mark,
                 body: Some(body),
                 page: None,
-            }))
+                edited: None,
+                raw,
+                changed_at,
+            }));
         }
-        _ => Ok(Err(no(Because::NotEditable, NOT_THIS_KIND))),
-    }
+        (Kind::Word, Raw::File(bytes)) => {
+            engine
+                .ask("edit_open", json!({}), Some(bytes.clone()))
+                .await?
+        }
+        (Kind::GoogleDoc, Raw::Doc(doc)) => {
+            engine
+                .ask("edit_open", json!({ "google": doc }), None)
+                .await?
+        }
+        _ => return Ok(Err(no(Because::NotEditable, NOT_THIS_KIND))),
+    };
+    Ok(match refusal(&said) {
+        Some(no) => Err(no),
+        None => Ok(page_of(kind, said, raw, changed_at)?),
+    })
 }
 
 /// A Google Doc for the editor.
 pub(crate) async fn open_doc(doc: &impl Doc, engine: &impl Engine) -> Result<Answer<Opened>> {
-    if let Some(why) = doc.locked().await? {
+    let about = doc.about().await?;
+    if let Some(why) = about.locked {
         return Ok(Err(no(Because::NotEditable, why)));
     }
-    let said = engine
-        .ask("edit_open", json!({ "google": doc.read().await? }), None)
-        .await?;
-    Ok(match refusal(&said) {
-        Some(no) => Err(no),
-        None => Ok(page_of(Kind::GoogleDoc, said)?),
-    })
+    let raw = Raw::Doc(doc.read().await?);
+    opened(Kind::GoogleDoc, raw, about.changed_at, engine).await
 }
 
 // --- save ---------------------------------------------------------------------------------------
@@ -516,34 +579,18 @@ pub(crate) async fn save_file(
     if hex_digest(&held.bytes) != mark {
         return Ok(Err(stale(files.home())));
     }
-    let bytes = match (held.kind, change) {
-        (Some(Kind::Markdown | Kind::Text), Change::Text { text }) => {
-            match text::rewritten(&held.bytes, &text) {
-                Ok(bytes) => bytes,
-                Err(no) => return Ok(Err(no)),
-            }
-        }
-        (Some(Kind::Word), Change::Page { was, now }) => {
-            let asked = json!({ "mark": mark, "was": was, "now": now });
-            let said = engine
-                .ask("edit_save", asked, Some(held.bytes.clone()))
-                .await?;
-            if said["stale"] == true {
-                return Ok(Err(stale(files.home())));
-            }
-            if let Some(no) = refusal(&said) {
-                return Ok(Err(no));
-            }
-            if !anyway && said["differs"].as_u64().is_some_and(|places| places > 0) {
-                return Ok(Err(no(
-                    Because::LooksDifferent,
-                    "Word can't show some of this exactly as it looks here. Nothing has been saved \
-                     yet.",
-                )));
-            }
-            file_in(&said)?
-        }
-        _ => return Ok(Err(no(Because::NotEditable, NOT_THIS_KIND))),
+    let changed = changed_file(
+        held.kind,
+        &held.bytes,
+        mark,
+        &change,
+        anyway,
+        files.home(),
+        engine,
+    );
+    let bytes = match changed.await? {
+        Ok(bytes) => bytes,
+        Err(no) => return Ok(Err(no)),
     };
     if bytes == held.bytes {
         return Ok(opened_from(held, engine).await?.map(|opened| Saved {
@@ -591,6 +638,40 @@ pub(crate) async fn save_file(
     }))
 }
 
+/// A file's bytes with an edit in them.
+async fn changed_file(
+    kind: Option<Kind>,
+    held: &[u8],
+    mark: &str,
+    change: &Change,
+    anyway: bool,
+    home: Home,
+    engine: &impl Engine,
+) -> Result<Answer<Vec<u8>>> {
+    Ok(match (kind, change) {
+        (Some(Kind::Markdown | Kind::Text), Change::Text { text }) => text::rewritten(held, text),
+        (Some(Kind::Word), Change::Page { was, now }) => {
+            let asked = json!({ "mark": mark, "was": was, "now": now });
+            let said = engine.ask("edit_save", asked, Some(held.to_vec())).await?;
+            if said["stale"] == true {
+                return Ok(Err(stale(home)));
+            }
+            if let Some(no) = refusal(&said) {
+                return Ok(Err(no));
+            }
+            if !anyway && said["differs"].as_u64().is_some_and(|places| places > 0) {
+                return Ok(Err(no(
+                    Because::LooksDifferent,
+                    "Word can't show some of this exactly as it looks here. Nothing has been saved \
+                     yet.",
+                )));
+            }
+            Ok(file_in(&said)?)
+        }
+        _ => Err(no(Because::NotEditable, NOT_THIS_KIND)),
+    })
+}
+
 fn file_in(said: &Value) -> Result<Vec<u8>> {
     use base64::Engine;
     said["file"]
@@ -629,7 +710,7 @@ pub(crate) async fn save_doc(
             .ask("edit_open", json!({ "google": held }), None)
             .await?;
         return Ok(Ok(Saved {
-            opened: page_of(Kind::GoogleDoc, said)?,
+            opened: page_of(Kind::GoogleDoc, said, Raw::Doc(held), None)?,
             changed: false,
             came_back_different: false,
         }));
@@ -662,12 +743,10 @@ pub(crate) async fn save_doc(
         .ask("edit_check", json!({ "google": after, "now": now }), None)
         .await?;
     let same = checked["same"] == true;
-    let opened = page_of(
-        Kind::GoogleDoc,
-        engine
-            .ask("edit_open", json!({ "google": after }), None)
-            .await?,
-    )?;
+    let said = engine
+        .ask("edit_open", json!({ "google": after }), None)
+        .await?;
+    let opened = page_of(Kind::GoogleDoc, said, Raw::Doc(after), None)?;
     if let Some(e) = lost {
         if opened.mark == mark {
             return Err(Error::Http(e));

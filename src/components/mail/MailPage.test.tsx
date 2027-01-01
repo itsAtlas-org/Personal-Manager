@@ -35,7 +35,6 @@ const opened = (id = 7): OpenedMail => ({
       snippet: "",
       received_at: "2026-12-29T08:00:00Z",
       unread: false,
-      read_there: false,
       flagged: false,
       answered: false,
       files: 0,

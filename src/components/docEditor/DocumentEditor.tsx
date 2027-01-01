@@ -482,12 +482,13 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                   <span className="min-w-0 flex-1 basis-64">
                     <Refusal text={warning.text} />
                   </span>
-                  {warning.kind === "refused" &&
-                    ["stale", "gone", "not_editable"].includes(warning.because) && (
-                      <Button variant="secondary" size="xs" onClick={() => setSavingAs(true)}>
-                        {say("Save as…")}
-                      </Button>
-                    )}
+                  {(warning.kind === "kept" ||
+                    (warning.kind === "refused" &&
+                      ["stale", "gone", "not_editable"].includes(warning.because))) && (
+                    <Button variant="secondary" size="xs" onClick={() => setSavingAs(true)}>
+                      {say("Save as…")}
+                    </Button>
+                  )}
                   {warning.kind === "refused" && warning.because === "stale" && (
                     <Button
                       variant="tertiary"

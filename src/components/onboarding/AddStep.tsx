@@ -442,7 +442,7 @@ export function AddStep({
           <SectionInfo title={say("What does PM do with my files?")}>
             <p>
               {say(
-                "It keeps a searchable pointer and a short summary of each file. The file itself stays where it is and is read when it is needed. PM then keeps up with changes.",
+                "It keeps a searchable pointer and a short summary of each file, and its words, so it can find them. You can change that in Settings, under Search. The file itself stays where it is and is read when it is needed. PM then keeps up with changes.",
               )}
             </p>
             <p>

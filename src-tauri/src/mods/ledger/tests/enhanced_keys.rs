@@ -160,7 +160,8 @@ async fn a_backup_strip_removes_the_new_key_and_keeps_the_settings() {
     let work = host.dir().join("work.sqlite");
     let out = host.dir().join("leaves.sqlite");
     crate::vault::migrate::vacuum_into(&host.store().conn().unwrap(), &work).unwrap();
-    crate::backup::strip::strip_snapshot(&work, &out, HOST_KEY, true).unwrap();
+    crate::backup::strip::strip_snapshot(&work, &out, HOST_KEY, crate::backup::strip::Keeps::MODS)
+        .unwrap();
 
     let c = crate::db::open_snapshot(&out, HOST_KEY).unwrap();
     let keys: Vec<String> = c
@@ -183,7 +184,8 @@ async fn declared_as_content_instead_the_new_key_would_travel_in_a_backup() {
     let work = host.dir().join("work.sqlite");
     let out = host.dir().join("leaves.sqlite");
     crate::vault::migrate::vacuum_into(&host.store().conn().unwrap(), &work).unwrap();
-    crate::backup::strip::strip_snapshot(&work, &out, HOST_KEY, true).unwrap();
+    crate::backup::strip::strip_snapshot(&work, &out, HOST_KEY, crate::backup::strip::Keeps::MODS)
+        .unwrap();
     let c = crate::db::open_snapshot(&out, HOST_KEY).unwrap();
     let keys: Vec<String> = c
         .prepare("SELECT key FROM mod_kv WHERE mod_id = 'atlas.map' ORDER BY key")
