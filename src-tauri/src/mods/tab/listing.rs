@@ -941,7 +941,7 @@ mod tests {
         assert!(p.off_because.unwrap().contains("sealed"));
         // What only first party may hold is off for everyone else and says why, even over the person's
         // own no: turning it back on isn't theirs to do.
-        for id in ["map.tiles", "people.places"] {
+        for id in ["map.tiles", "people.places", "people.relations"] {
             for tier in [PolicyTier::Second, PolicyTier::Unsigned] {
                 for decision in [None, Some(Decision::Granted), Some(Decision::Denied)] {
                     let p = show(id, tier, decision, &held_read, true);

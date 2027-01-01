@@ -774,8 +774,8 @@ processed.
 
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
-mod or behind the MCP server names `people::` or `commands::people`, but for four things: the read a
-map of Atlas's own has, a yes or no that stops a web search, the assistant's read, and the read of a chat
+mod or behind the MCP server names `people::` or `commands::people`, but for four things: the two reads that
+maps of Atlas's own have, a yes or no that stops a web search, the assistant's read, and the read of a chat
 that was allowed to see contacts (I-40).
 
 **PM's own public list is a stranger's text too.** When somebody asks PM for something it doesn't have,
@@ -1450,8 +1450,8 @@ permission asked at install, none for a permission the mod didn't declare, so a 
 grant for something else; a yes writes a `mod_grants` row only for what is asked at install (a
 first-use permission waits for its prompt), a no is always recorded. D3 and the sealed-engine rule
 run at grant time, so a forbidden pair can't be recorded either. One update no answer allows: a mod
-that has had `people.places` keeps its storage from version to version, so a version that could pass on
-what it holds is refused until the mod is uninstalled (`policy::may_pass_on_places`; a developer's test
+that has had `people.places` or `people.relations` keeps its storage from version to version, so a version that could pass on
+what it holds is refused until the mod is uninstalled (`policy::may_pass_on_people`; a developer's test
 folder, loaded again with another manifest, isn't held to it). A signed install
 or repair is refused outright while this machine's record of the safety list is unusable (`tab::commands`'s
 `View::for_install`): with the revoked keys unknown, a revoked key could still sign. The
@@ -1563,7 +1563,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -1855,7 +1855,7 @@ detail of anybody only where the person's own words name them and ask for it. Ne
 who "email Ann" means and gives names and addresses to the person, not to a model. `assistant/letters.rs` alone
 may name the two, with the assistant's contacts switch on.
 
-**A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
+**A mod has two reads, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
 the addresses that hold today, where they are now, those rows' own ids and labels, since when for the last,
 and for each row its position, as PM worked it out, or the country whose list would give one (`needs`). A
@@ -1877,7 +1877,15 @@ network. What keeps the addresses on this computer:
 or a position, and goes to the one frame of the tab that opens. PM's page holds one such press in memory,
 the newest, until that frame can hear it, and drops it when the tab is left, the mod stops or may no longer
 know where people are, PM locks or the vault closes (`src/lib/showPlace.ts`).
-The MCP server has no such tool, and the fence's rule 9 fails the build when another file names the read.
+The second read is `people.relations` (#1406), for Atlas's own map of who knows whom, granted by the person: for
+each person outside Trash who has a relation or is one, their id, what PM calls them (or "No name", as above), what
+they are to the user, their labels, and their relations, each a word and either another person's id or a name that is
+only typed; and how many people have none. No phone, email, address, note, birthday or photo is in it
+(`people/relations_for_mods.rs`, which `mods/api/relation_calls.rs` alone may name). Its mod can hold nothing beside it but
+`storage` and `ui.tab` (`BESIDE_PEOPLE_RELATIONS`), so not `people.places` either, and this too is held for its later
+versions. It has no way out of this computer, no model reads what it is told, and `people.relationsChanged` says
+nothing but that it should ask again.
+The MCP server has no such tool, and the fence's rule 9 fails the build when another file names one of the reads.
 
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper

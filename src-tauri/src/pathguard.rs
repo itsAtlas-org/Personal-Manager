@@ -138,6 +138,47 @@ pub fn is_allowed(app: &AppHandle, conn: &Connection, candidate: &str) -> Result
     }
 }
 
+/// A file's name as one the computer can have: no folder in it, nothing hidden, and not one of the few names
+/// Windows keeps for itself. What it ends in stays, as that says what it is.
+pub fn plain_file_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let name = name
+        .trim_start_matches(['.', ' '])
+        .trim_end_matches(['.', ' ']);
+    let (stem, end) = match name.rsplit_once('.') {
+        Some((stem, end)) if end.chars().count() <= 12 => (stem, format!(".{end}")),
+        _ => (name, String::new()),
+    };
+    // As long as every disk takes, in letters of any alphabet.
+    let mut stem = stem.to_string();
+    while stem.len() > 180 {
+        stem.pop();
+    }
+    let first = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let kept = ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str())
+        || ["COM", "LPT"].iter().any(|k| {
+            first
+                .strip_prefix(k)
+                .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        });
+    match (stem.is_empty(), kept) {
+        (true, _) => format!("File{end}"),
+        (_, true) => format!("_{stem}{end}"),
+        _ => format!("{stem}{end}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +277,28 @@ mod tests {
         assert!(is_windows_reserved("CON"));
         assert!(is_windows_reserved("nul.txt"));
         assert!(!is_windows_reserved("contacts"));
+    }
+
+    #[test]
+    fn a_name_from_a_stranger_is_only_a_name() {
+        for (name, is) in [
+            ("Pier 4 caf\u{e9}.pdf", "Pier 4 caf\u{e9}.pdf"),
+            ("../../.ssh/config", "_.._.ssh_config"),
+            ("C:\\Windows\\a.exe", "C__Windows_a.exe"),
+            ("file.txt:hidden", "file.txt_hidden"),
+            (".bashrc", "bashrc"),
+            ("..", "File"),
+            ("", "File"),
+            ("a\nb.txt", "a_b.txt"),
+            ("report.pdf. . ", "report.pdf"),
+            ("con", "_con"),
+            ("COM1.txt", "_COM1.txt"),
+            ("aux.tar.gz", "_aux.tar.gz"),
+            ("command.txt", "command.txt"),
+        ] {
+            assert_eq!(plain_file_name(name), is, "{name}");
+        }
+        let long = plain_file_name(&format!("{}.pdf", "\u{6771}".repeat(300)));
+        assert!(long.len() <= 200 && long.ends_with(".pdf"));
     }
 }

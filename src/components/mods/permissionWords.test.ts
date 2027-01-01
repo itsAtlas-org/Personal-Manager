@@ -75,8 +75,19 @@ describe("permissionWords", () => {
       "map.layers",
       "bookings.pick",
       "documents.pick",
+      "people.relations",
+      "pictures.save",
     ]);
     expect(permissionNote("constructor")).toBeNull();
+  });
+
+  it("says more under people.relations, and only what the package check holds to", () => {
+    expect(permissionNote("people.relations")).toBe(
+      "It can't read phone numbers, emails, addresses or notes, and it has no internet access: PM refuses that to any mod that asks for this.",
+    );
+    const beside = /pub const BESIDE_PEOPLE_RELATIONS: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
+    const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(may).toEqual(["storage", "ui.tab"]);
   });
 
   it("says under map.tiles what a mod is told of the person's areas, and what it never is", () => {

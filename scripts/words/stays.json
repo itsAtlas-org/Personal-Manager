@@ -24,6 +24,9 @@
     "Scaron",
     "address article aside blockquote br caption dd details div dl dt fieldset figcaption figur"
   ],
+  "mods/atlas.people-map/src/frame/boot.tsx": [
+    "People Map runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
   "mods/atlas.pinboard/src/components/PinboardView.tsx": ["{}deleted"],
   "mods/atlas.pinboard/src/frame/boot.tsx": [
     "The Pinboard runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
@@ -38,6 +41,21 @@
   ],
   "mods/atlas.travel/src/places/airlines.ts": [
     "\n0B Blue Air\n2J Air Burkina\n3K Jetstar\n3L Air Arabia\n3O Air Arabia\n3U Sichuan Airlines\n4O "
+  ],
+  "mods/atlas.travel/src/places/continents.ts": [
+    "AD AL AT BA BE BG BY CH CZ DE DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MC MD ME MK ",
+    "AX FO GG GI IM JE SJ XK",
+    "AE AF AM AZ BD BH BN BT CN CY GE ID IL IN IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MV ",
+    "HK MO TW",
+    "AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML ",
+    "EH IO RE SH TF YT",
+    "AG BB BS BZ CA CR CU DM DO GD GT HN HT JM KN LC MX NI PA SV TT US VC",
+    "AI AW BL BM BQ CW GL GP KY MF MQ MS PM PR SX TC VG VI",
+    "AR BO BR CL CO EC GY PE PY SR UY VE",
+    "FK GF GS",
+    "AU FJ FM KI MH NR NZ PG PW SB TO TV VU WS",
+    "AS CC CK CX GU HM MP NC NF NU PF PN TK UM WF",
+    "AQ BV"
   ],
   "mods/atlas.travel/src/places/world.data.ts": [
     "AD:2,43 AE:55,23 AF:66,34 AG:-62,17 AI:-63,18 AL:20,41 AM:45,40 AO:18,-12 AQ:36,-80 AR:-64"
@@ -110,6 +128,7 @@
     "resize takes a number of pixels",
     "resize takes a finite number of pixels"
   ],
+  "src/kit/relationData.ts": ["PM's answer to people.relations wasn't in the shape it promises"],
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
   ],

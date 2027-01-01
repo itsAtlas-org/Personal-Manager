@@ -1,8 +1,8 @@
 {
   "id": "atlas.world-map",
   "name": "World Map",
-  "description": "A map of the world in PM's own colours, with the people you know and the places you've been on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
-  "version": "1.6.0",
+  "description": "A map of the world in PM's own colours, with the people you know and the places you've been or saved on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
+  "version": "1.7.0",
   "apiVersion": { "min": "1.12", "target": "1.12" },
   "publisher": {
     "tier": "first",
@@ -13,7 +13,10 @@
   "authors": ["Bobby Yu"],
   "licence": "AGPL-3.0-or-later",
   "permissions": [
-    { "id": "storage", "why": "Remembers where you left the map and what you chose to show." },
+    {
+      "id": "storage",
+      "why": "Remembers where you left the map, what you chose to show, and the saved places you brought in."
+    },
     { "id": "ui.tab", "why": "Shows the map in its own tab." },
     {
       "id": "map.tiles",
@@ -62,6 +65,11 @@
         "body": "Plane routes draws a line for every way you have flown, thicker the more often you flew it. Each is the shortest way over the globe, so a long one looks bent on a flat map. Hotspots shows where you've been, warmer the more photos or visits there are from there. Go closer, and each spot is a dot of its own. Both are off until you turn them on, and with more than one year you can choose which to see.\nThey come from the Travel mod: the flights in your trips, the places you stayed in, and what you brought in from Google Photos and Timeline there. If you kept the exact spots in Travel, the dots are at those; if you kept only towns, each is at its town. What you change in Travel is on the map the next time you open it.\nHotspots can show where you live. So while either is on, PM streams the map no closer than a town, as it does for people. World Map stores nothing of your travels but whether you had them on."
       },
       {
+        "id": "world-map-saved",
+        "title": "Your saved places from Google Maps",
+        "body": "Shows the places you saved in Google Maps: the starred ones, and those in your lists. Google lets no app read them, but it gives them to you as a file. Press Saved places on the map: the window says how to get the file from takeout.google.com, step by step. Choose the .zip there, or a single list out of it.\nAfter that, Saved places turns them on and off, and with more than one list you can choose which to see. Press a dot to see what it is. Find one opens the window again: type a part of a name or of a list, and pick a place to go there.\nA full dot is exactly there. A ring is about there: Google's lists have no position in them, only a sign for the neighbourhood, so the place is a few hundred metres away as a rule, and up to a few kilometres. A place whose file says nothing of where it is can't be shown, and the window says how many those are.\nIt is a copy from the day you made the export. A new export takes the place of the lists that are in it, and the others stay. Remove all, in the same window, takes them off the map; in Google Maps nothing changes.\nThe places stay in PM on your computer, and in PM's backups. If you let PM's assistant read this mod's data, it can read them too. While you stream the map, the map service sees which part of it you look at, as always, but not that you saved a place there."
+      },
+      {
         "id": "world-map-credit",
         "title": "Where the map comes from",
         "body": "The map is served by OpenFreeMap (https://openfreemap.org) and made with OpenMapTiles (https://openmaptiles.org) from OpenStreetMap, a map of the world that volunteers make. Its data is © OpenStreetMap contributors, under the Open Database Licence: https://www.openstreetmap.org/copyright\nThe outline of the world's land is from Natural Earth (https://www.naturalearthdata.com), which is in the public domain.\nPostcodes and towns, also the names of your hotspots, are from lists by GeoNames (https://www.geonames.org), under the Creative Commons Attribution 4.0 licence: https://creativecommons.org/licenses/by/4.0/\nNames and borders come from that data; World Map doesn't make or change any. Where a place has an English name in it, the map shows that one. Streets keep their own name, in Latin letters where there are any."
@@ -71,6 +79,7 @@
   "data": {
     "keys": [
       { "key": "settings", "class": "content" },
+      { "key": "saved", "class": "content" },
       { "key": "view", "class": "cache" }
     ]
   },

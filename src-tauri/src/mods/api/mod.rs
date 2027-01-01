@@ -119,6 +119,9 @@ pub mod permissions;
 mod pick_calls;
 #[cfg(test)]
 mod pick_tests;
+mod picture_calls;
+#[cfg(test)]
+mod picture_tests;
 mod place_calls;
 #[cfg(test)]
 mod place_tests;
@@ -126,6 +129,9 @@ pub(crate) mod project_calls;
 #[cfg(test)]
 mod project_tests;
 pub mod projection;
+mod relation_calls;
+#[cfg(test)]
+mod relation_tests;
 pub(crate) mod search_calls;
 #[cfg(test)]
 mod search_tests;
@@ -165,6 +171,7 @@ pub use document_calls::hand_documents;
 pub use error::{Code, ModError};
 pub use limits::Calls;
 pub use pick_calls::hand_events;
+pub use picture_calls::{file_name as picture_name, picture};
 pub use place_calls::show_place;
 pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
 pub use voice_calls::{tell_heard, voice_changed};
@@ -436,6 +443,10 @@ pub enum PageAction {
     /// `documents.picked`.
     #[serde(rename = "ui.pickDocuments")]
     UiPickDocuments,
+    /// The system's own window for saving a picture the mod drew (`ui.savePicture`). The page answers once the person
+    /// has said where it goes, or closed the window.
+    #[serde(rename = "ui.savePicture")]
+    UiSavePicture,
     /// PM's own window where the person turns the sync with Google Calendar on or off
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
@@ -451,7 +462,7 @@ pub enum PageAction {
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 13] = [
+    pub const ALL: [PageAction; 14] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -462,6 +473,7 @@ impl PageAction {
         Self::UiPickCalendarEvents,
         Self::UiPickBookings,
         Self::UiPickDocuments,
+        Self::UiSavePicture,
         Self::UiOpenCalendarSync,
         Self::VoiceStart,
         Self::VoiceStop,
@@ -480,6 +492,7 @@ impl PageAction {
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
             Self::UiPickBookings => "ui.pickBookings",
             Self::UiPickDocuments => "ui.pickDocuments",
+            Self::UiSavePicture => "ui.savePicture",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
             Self::VoiceStart => "voice.start",
             Self::VoiceStop => "voice.stop",

@@ -132,6 +132,12 @@ export type Area = MapArea;
 export type TileId = TileAddress;
 export type TileAnswer = MapTile;
 
+/** Store `value` whatever was there: over the newest revision, which another window may have written. */
+export async function replaceStored(key: string, value: unknown): Promise<void> {
+  await getStored(key);
+  await setStored(key, value);
+}
+
 /** The closest zoom PM has map data for; closer than that, the same data is drawn larger. */
 export const DEEPEST_ZOOM = MAX_ZOOM;
 

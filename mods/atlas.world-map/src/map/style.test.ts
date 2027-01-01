@@ -18,6 +18,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   hasData: true,
   areas: [],
   travels: null,
+  saved: null,
   pins: [],
   chosen: null,
   ...over,

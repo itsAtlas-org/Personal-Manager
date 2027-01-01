@@ -12,7 +12,7 @@ import { Passing, useWished, type Wish } from "./keyboard";
 import { PlaceList, nameOf } from "./PlaceList";
 import { say } from "../../../../src/kit/lib/words";
 
-function Card({
+export function Card({
   title,
   wish,
   onClose,

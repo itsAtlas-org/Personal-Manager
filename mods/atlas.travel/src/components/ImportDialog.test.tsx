@@ -72,11 +72,11 @@ const timeline = {
   ],
 };
 
-async function choose(raw: unknown, name = "Timeline.json") {
-  const text = JSON.stringify(raw);
+const choose = (raw: unknown) => chooseText(JSON.stringify(raw), "Timeline.json");
+async function chooseText(text: string, name: string) {
   const file = Object.assign(new File([text], name), { text: async () => text });
   await act(async () => {
-    fireEvent.change(screen.getByLabelText("Files from Google"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Files to bring in"), { target: { files: [file] } });
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
 }
@@ -90,7 +90,7 @@ const keep = async () => {
 const stored = (key: string) => JSON.stringify(pm.storage.get(key)?.value);
 
 it("finds the trips, and keeps the ones that stay ticked, with only the towns", async () => {
-  press("Bring in from Google");
+  press("Bring in past trips");
   await choose(timeline);
   expect(screen.getByText(/^Found 20 days in 3 towns\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: /^Paris/ }));
@@ -110,7 +110,7 @@ it("finds the trips, and keeps the ones that stay ticked, with only the towns", 
 });
 
 it("keeps the exact spots when that is chosen, until they are to be forgotten", async () => {
-  press("Bring in from Google");
+  press("Bring in past trips");
   fireEvent.click(screen.getByRole("radio", { name: /^The exact spot/ }));
   await choose(timeline);
   await keep();
@@ -126,14 +126,14 @@ it("keeps the exact spots when that is chosen, until they are to be forgotten", 
 });
 
 it("has the days again when the page is opened again, offers no trip twice, and deletes them", async () => {
-  press("Bring in from Google");
+  press("Bring in past trips");
   await choose(timeline);
   await keep();
   store.close();
   cleanup();
   await show();
   expect(store.get().seen.size).toBe(20);
-  press("Bring in from Google");
+  press("Bring in past trips");
   await choose(timeline);
   expect(screen.getByText(/no trip in them that isn't in Travel already/)).toBeTruthy();
   press("Cancel");
@@ -161,7 +161,7 @@ it("takes the country they were in the most as home, until they say another", as
     await pm.quiet();
   });
   expect(store.get().home).toBe("US");
-  press("Bring in from Google");
+  press("Bring in past trips");
   await choose(timeline);
   await keep();
   expect(store.get()).toMatchObject({ home: "GB", homeGuessed: true });
@@ -174,8 +174,38 @@ it("takes the country they were in the most as home, until they say another", as
   expect(store.get()).toMatchObject({ home: "PT", homeGuessed: false });
 });
 
+it("brings in a flight log, as trips of which the wrong ones are unticked", async () => {
+  press("Bring in past trips");
+  const lines = [
+    "Date,From,To,Flight_Number",
+    "2026-03-10,LIS,LHR,XY305",
+    "2026-03-03,LHR,LIS,XY304",
+    "2025-05-02,LHR,ATH,XY1",
+    "2019,LHR,ATH,XY1",
+    "2018-02-02,LHR,QQQ,XY9",
+  ].join("\n");
+  await chooseText(lines, "flights.csv");
+  expect(
+    screen.getByText("Found 3 flights in the flight log. Untick what isn't right."),
+  ).toBeTruthy();
+  expect(screen.getByText("1 line without a whole date was left out.")).toBeTruthy();
+  expect(screen.getByText(/^1 line has an airport .* left out: QQQ\.$/)).toBeTruthy();
+  expect(screen.queryByText(/days in/)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Athens/ }));
+  await keep();
+  expect(store.get().trips).toHaveLength(1);
+  expect(store.get().trips[0]).toMatchObject({ from: "2026-03-03", to: "2026-03-10" });
+  expect(store.get().trips[0].journeys).toHaveLength(2);
+  // Nothing was brought in from Google, so nothing says so.
+  expect(screen.queryByText(/^From Google/)).toBeNull();
+  press("Bring in past trips");
+  await chooseText(lines.split("\n").slice(0, 3).join("\n"), "flights.csv");
+  expect(screen.getByText("Travel has every flight in the flight log already.")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Keep them" }).disabled).toBe(true);
+});
+
 it("says what is wrong with a file, and another can be chosen", async () => {
-  press("Bring in from Google");
+  press("Bring in past trips");
   await choose({ hello: 1 });
   expect(screen.getByText("That isn't a Timeline file from Google.")).toBeTruthy();
   await choose(timeline);

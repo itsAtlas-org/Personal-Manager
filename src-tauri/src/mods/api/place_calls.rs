@@ -6,8 +6,8 @@
 //! (`map.showPlace`, API 1.4). The shapes are promised in `src/kit/mapData.ts` and held to
 //! `tests/map-data-fixtures.json` on both sides.
 //!
-//! **This is the only file of the mod API that may name the address book**, and only the one read in
-//! `people/for_mods.rs` (`scripts/check-contacts-write-fence.mjs`, rules 4 and 9; INVARIANTS.md I-40). It has
+//! **This is one of the two files of the mod API that may name the address book** (the other is
+//! `relation_calls.rs`), and only the one read in `people/for_mods.rs` (`scripts/check-contacts-write-fence.mjs`, rules 4 and 9; INVARIANTS.md I-40). It has
 //! both a person's address and the lists that say where one is, so it has no way to the network: the lists
 //! are looked in through `map_data::geo`, on this computer.
 //!
@@ -162,7 +162,7 @@ struct PersonArgs {
     person: String,
 }
 
-/// `ui.openPerson({person})`: PM's own People tab, on that person. Whether there still is one by that uid
+/// `ui.openPerson({person})`, and `ui.openContact({person})` for a mod that knows who is related to whom: PM's own People tab, on that person. Whether there still is one by that uid
 /// isn't said, and isn't looked up here: the tab is simply open when there isn't.
 pub(super) fn open_person(args: &Value) -> Result<Reply, ModError> {
     let person = Some(args)
@@ -170,7 +170,7 @@ pub(super) fn open_person(args: &Value) -> Result<Reply, ModError> {
         .and_then(|args| PersonArgs::deserialize(args).ok())
         .map(|args| args.person)
         .filter(|uid| is_uid(uid))
-        .ok_or_else(|| ModError::bad_args("Name a person as `people.places` does."))?;
+        .ok_or_else(|| ModError::bad_args("Name a person as PM named them."))?;
     Ok(Reply::Page {
         action: PageAction::UiOpenPerson,
         args: json!({ "person": person }),

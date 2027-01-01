@@ -81,6 +81,7 @@ import { createPortal } from "react-dom";
 
 import {
   modCall,
+  modSavePicture,
   modConfirm,
   modEventsAck,
   modFrameClose,
@@ -111,6 +112,7 @@ import {
   readPerson,
   readSecretAsk,
   readDocumentsWanted,
+  readPicture,
   readTaskEditorRequest,
   type ModPageHooks,
   type ModSource,
@@ -264,6 +266,9 @@ interface PageContext {
   onEngineMissing: () => void;
 }
 
+/** Whether the system's window for saving a mod's picture is open. */
+let savingPicture = false;
+
 /** What the page answers for an action the backend authorised, or a promise of it. The arguments are the
  *  backend's (it checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
 function performPageAction(
@@ -387,6 +392,22 @@ function performPageAction(
         );
       }
       return { opened: true };
+    }
+    case "ui.savePicture": {
+      // The system's own window for saving, one at a time. The frame hears how it ended, not where the picture went.
+      const { name, png } = readPicture(args);
+      if (savingPicture) {
+        throw new PageRefusal("rateLimited", say("Another picture is being saved."));
+      }
+      savingPicture = true;
+      return modSavePicture(name, png)
+        .then(
+          (saved) => ({ saved }),
+          (e: unknown) => {
+            throw new PageRefusal("internal", String(e));
+          },
+        )
+        .finally(() => (savingPicture = false));
     }
     case "voice.start":
       return voice.start(args);

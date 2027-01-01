@@ -103,19 +103,22 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `links` | Open web links in the person's browser. |
 | `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
+| `people.relations` | PM's own mods only. Read the names and labels in the address book, and who is related to whom. |
 | `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
 | `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
 | `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
 | `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
+| `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
-They hold for later versions as well: an update of a mod that has had `people.places` may ask for
-nothing outside them, even once it no longer asks for that, because its storage may still hold what it
+A mod that asks for `people.relations` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
+They hold for later versions as well: an update of a mod that has had one of the two may ask for
+nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
 that when you load it again with another manifest: it keeps its storage, in a build and a `PM_DATA_DIR`
 that are yours alone.
@@ -202,7 +205,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.13.
+This PM serves mod API 1.15.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -237,6 +240,9 @@ This PM serves mod API 1.13.
 - **1.13** added the person's own pick of the flights, trains and stays in their calendars and mail (`ui.pickBookings` and
   `bookings.picked`, [below](#picking-flights-trains-and-stays)), and of documents (`ui.pickDocuments`, `documents.picked` and
   `ui.openPickedDocument`, [below](#picking-documents)), for PM's own mods.
+- **1.14** added who knows whom in the address book (`people.relations`, `ui.openContact` and
+  `people.relationsChanged`, [below](#who-knows-whom)), for PM's own mods.
+- **1.15** added saving a picture your page drew (`ui.savePicture`, [below](#saving-a-picture)), for PM's own mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -395,6 +401,9 @@ lasting on them yet:
 | `ui.openPerson` | `people.places` | Show PM's own People tab on somebody. |
 | `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
 | `map.showPlace` (event) | `people.places` | The person pressed "Show on map" beside an address on somebody's record; open your map on it. |
+| `people.relations` | `people.relations` | Who is related to whom in the address book, up to 500 people a page. |
+| `ui.openContact` | `people.relations` | Show PM's own People tab on somebody. |
+| `people.relationsChanged` (event) | `people.relations` | The address book changed; ask `people.relations` again from the start. |
 | `map.layer.set` | `map.share` | Leave places, flights and spots for the map, in place of the ones before; an empty set takes them away. |
 | `map.layers` | `map.layers` | What the person's other mods left for the map. |
 | `map.layersDone` | `map.layers` | Say that your page shows neither that nor anybody any more, so that PM may stream streets to it again. |
@@ -406,6 +415,7 @@ lasting on them yet:
 | `ui.pickDocuments` | `documents.pick` | Open PM's own list of the person's documents, for them to tick some. |
 | `documents.picked` (event) | `documents.pick` | The ones the person ticked there. |
 | `ui.openPickedDocument` | `documents.pick` | Open one of those in PM's own reader. |
+| `ui.savePicture` | `pictures.save` | Save a picture your page drew, where the person says. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -554,6 +564,18 @@ What they ticked, at most 50, comes to the page that asked as `documents.picked`
 `ui.openPickedDocument({ key })` shows that document in PM's own reader. You get nothing of what is in it.
 `MOD-4002` says that the key finds nothing any more.
 
+### Saving a picture
+
+Your page can write no file and start no download. `ui.savePicture({ name, png })` opens the system's own window for
+saving, where the person says where the picture goes:
+
+- `name` is one line of at most 100 characters. PM puts `.png` behind it, and the person can change it.
+- `png` is the whole file as base64, as `canvas.toDataURL("image/png")` has it after the comma. It is a PNG of at most
+  4,096 points a side, and the call holds 1 MB at most, like every other.
+
+It answers `{ saved }` once the window has closed: `false` when the person closed it without saving. You aren't told
+where the file is. While one such window is open, the next call is refused with `MOD-3001`.
+
 ### A list in Google Calendar
 
 For PM's own mods. The mod says what should be there and PM writes it: the mod names no calendar, sees no
@@ -651,6 +673,24 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   routes, spots }`. **It holds streets back exactly as `people.places` does**, since a map of where somebody was
   shows where they live. There is one mark for both, so say `map.layersDone()` or `people.done()`, whichever you
   may, only when neither is on the map. Keep nothing of the answer.
+
+### Who knows whom
+
+For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a strict reader. People Map
+(`mods/atlas.people-map/`) is the one that uses it.
+
+- `people.relations({ cursor? })` answers `{ people, next, others }`: everybody who has a relation or is one, up
+  to 500 of them, the cursor of the next page or `null`, and how many contacts are on no page because
+  nothing says who they are to anybody. Somebody is `{ person, name, me, toYou, labels, relations }`. `toYou` is
+  what they are to the user, as PM stores it (`"close friend"`), and `labels` are whole paths (`"Friends/Choir"`).
+- A relation is `{ word, person, name }`, as it is written on that person's record: `word` is what the **other** one
+  is to them. `person` is set when the relation is linked to a contact, who can be on another page, and else
+  `name` is what was typed. Don't guess who a typed name is: two records with the same one can mean two people.
+- Nobody in Trash has a row. A relation to one of them is a name. `name` is `"No name"` for somebody PM knows only
+  by an email address or a phone number.
+- Keep nothing of it. Ask again on `people.relationsChanged`, from the first page. Names, labels and words are
+  other people's: draw them as plain text.
+- `ui.openContact({ person })` shows PM's People tab on that person. Ask for it on a click.
 
 ## Connected apps are not mods
 

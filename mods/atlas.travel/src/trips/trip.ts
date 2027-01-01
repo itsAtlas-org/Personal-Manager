@@ -101,7 +101,7 @@ export function widened(trip: Trip): Trip {
 }
 
 /** The longest somebody is away between two journeys that are taken for one trip. */
-const AWAY_MOST = 60;
+export const AWAY_MOST = 60;
 
 /** The trip a new journey belongs to: the one it falls in, or the day before or after; or else the last one
  *  that ended where it sets out from and hasn't come home yet. Null when it begins a trip of its own. */

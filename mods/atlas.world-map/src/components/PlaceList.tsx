@@ -20,7 +20,7 @@ export const nameOf = ({ name }: Spot): string => name.trim() || say("No name");
 
 const rowsOf = (list: HTMLElement): HTMLElement[] => [...list.querySelectorAll("button")];
 
-function onArrows(event: KeyboardEvent<HTMLUListElement>): void {
+export function onArrows(event: KeyboardEvent<HTMLUListElement>): void {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (step === undefined) return;
   const rows = rowsOf(event.currentTarget);

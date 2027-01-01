@@ -150,9 +150,16 @@
       "An overlay entry's {what} is not allowed.",
       "This mod hasn't declared a calendar overlay."
     ],
+    "mods/api/picture_calls.rs": [
+      "A picture is a whole PNG file, written as base64.",
+      "A picture's name is one line of at most {NAME_MAX_CHARS} characters."
+    ],
     "mods/api/place_calls.rs": [
       "Ask with the cursor of the page before it, or with nothing at first.",
-      "Name a person as `people.places` does."
+      "Name a person as PM named them."
+    ],
+    "mods/api/relation_calls.rs": [
+      "Ask with the cursor of the page before it, or with nothing at first."
     ],
     "mods/api/storage.rs": [
       "A storage key is a lowercase letter, then up to 63 lowercase letters, digits, '_', '.' or '-'."
@@ -530,7 +537,7 @@
       "it has the installed version's number but isn't the installed file",
       "it needs mod API {0}.{1}, newer than this PM's {2}.{3}: update PM to install it",
       "it was built for a mod API this PM no longer serves: it needs an update",
-      "the installed mod may have kept where the people in your address book live, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
+      "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept",
       "the installed mods changed while it was installing",
       "the mod it would update is no longer installed",
       "this update asks for more and waits for you",

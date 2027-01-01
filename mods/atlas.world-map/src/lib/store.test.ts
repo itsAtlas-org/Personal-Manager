@@ -1113,7 +1113,7 @@ describe("the people", () => {
     for (const { key, value } of kept.filter((write) => write.key !== "view")) {
       expect([key, Object.keys(value as object).sort()]).toEqual([
         "settings",
-        ["hidden", "look", "showAreas", "showPeople", "showRoutes", "showSpots"],
+        ["hidden", "look", "showAreas", "showPeople", "showRoutes", "showSaved", "showSpots"],
       ]);
     }
     const written = JSON.stringify(kept);
@@ -1146,7 +1146,7 @@ describe("the people", () => {
     await pm.quiet();
     expect(pm.storage.get("settings")?.value).toEqual({
       ...{ look: "plain", showAreas: true, showPeople: true },
-      ...{ showRoutes: false, showSpots: false },
+      ...{ showRoutes: false, showSpots: false, showSaved: false },
       hidden: ["now"],
     });
     const odd = await started({

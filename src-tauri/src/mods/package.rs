@@ -65,7 +65,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
-/// `map.layers`, and 1.13's `bookings.pick` and `documents.pick` (first party's too).
+/// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations` and
+/// 1.15's `pictures.save` (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -93,6 +94,8 @@ pub const PERMISSIONS: &[&str] = &[
     "map.layers",
     "bookings.pick",
     "documents.pick",
+    "people.relations",
+    "pictures.save",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -108,7 +111,7 @@ pub fn is_permission_id(s: &str) -> bool {
 }
 
 /// The permissions only a first-party manifest may declare, so no other package or folder that asks for
-/// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next two, its test
+/// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next three, its test
 /// and `scripts/check-mods.mjs` hold them equal, and `tests/mod-permission-rules.json` is read by both
 /// sides' tests.
 pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
@@ -120,10 +123,16 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "map.layers",
     "bookings.pick",
     "documents.pick",
+    "people.relations",
+    "pictures.save",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
 pub const PEOPLE_PLACES: &str = "people.places";
+
+/// Who knows whom in the address book (#1406): names, labels and the relations between them. The same
+/// holds: no way to pass it on.
+pub const PEOPLE_RELATIONS: &str = "people.relations";
 
 /// To leave places of the person's for the map of another mod of Atlas's, and to read what was left.
 pub const MAP_SHARE: &str = "map.share";
@@ -136,13 +145,23 @@ pub const CALENDAR_PICK: &str = "calendar.pick";
 /// what may not: a permission added later is shut out until someone puts it here on purpose.
 pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "map.layers"];
 
-/// The contributions such a manifest may have, by the same rule: a tab and help pages, whose words are
+/// The same for [`PEOPLE_RELATIONS`]: what a mod needs to be a tab, and nothing else. Neither list names the
+/// other permission, so no one mod knows both where people live and who they are to each other.
+pub const BESIDE_PEOPLE_RELATIONS: &[&str] = &["storage", "ui.tab"];
+
+/// The permissions that say something about the people in the address book, each with its list.
+pub const ABOUT_PEOPLE: &[(&str, &[&str])] = &[
+    (PEOPLE_PLACES, BESIDE_PEOPLE_PLACES),
+    (PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS),
+];
+
+/// The contributions a manifest that asks for either may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
 /// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
 /// `voice.input` and `voice.meetings` give the mod nothing at all; they have no business beside people's
 /// homes, so they aren't either.
-pub const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES: &[&str] = &["nav.tab", "help"];
+pub const CONTRIBUTIONS_BESIDE_PEOPLE: &[&str] = &["nav.tab", "help"];
 
 /// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
 /// it: what it turns on is PM's microphone.
@@ -150,30 +169,32 @@ pub const VOICE_INPUT: &str = "voice.input";
 /// The same for PM's meeting recorder.
 pub const VOICE_MEETINGS: &str = "voice.meetings";
 
-/// What may not stand beside [`PEOPLE_PLACES`].
+/// What may not stand beside a permission of [`ABOUT_PEOPLE`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotBeside<'a> {
     Permission(&'a str),
     Contribution(&'a str),
 }
 
-/// The first of `permissions`, else of `contributions`, that is on neither list above. One rule, asked
-/// three times: of a manifest that wants in ([`permission_fault`]), of the stored one whenever the
-/// permission is used or given (`api::grants`), and of an update to a mod that has had it
-/// (`policy::may_pass_on_places`).
+/// The first of `permissions`, else of `contributions`, that may not stand beside `about`, one of
+/// [`ABOUT_PEOPLE`]. Nothing for any other permission. One rule, asked three times: of a manifest that
+/// wants in ([`permission_fault`]), of the stored one whenever the permission is used or given
+/// (`api::grants`), and of an update to a mod that has had it (`policy::may_pass_on_people`).
 ///
 /// The names needn't be ones PM knows.
-pub fn not_beside_people_places<'a>(
+pub fn not_beside_people<'a>(
+    about: &str,
     permissions: impl IntoIterator<Item = &'a str>,
     contributions: impl IntoIterator<Item = &'a str>,
 ) -> Option<NotBeside<'a>> {
+    let (_, beside) = ABOUT_PEOPLE.iter().find(|(p, _)| *p == about)?;
     let permission = permissions
         .into_iter()
-        .find(|p| *p != PEOPLE_PLACES && !BESIDE_PEOPLE_PLACES.contains(p));
+        .find(|p| *p != about && !beside.contains(p));
     let contribution = || {
         contributions
             .into_iter()
-            .find(|c| !CONTRIBUTIONS_BESIDE_PEOPLE_PLACES.contains(c))
+            .find(|c| !CONTRIBUTIONS_BESIDE_PEOPLE.contains(c))
     };
     permission
         .map(NotBeside::Permission)
@@ -417,7 +438,7 @@ pub struct Contributions {
 impl Contributions {
     /// The ones it has, by the names a manifest gives them. The struct is taken apart without `..`, so a
     /// contribution added to it doesn't compile until it has a name here, and then
-    /// [`CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`] shuts it out until someone puts it there on purpose.
+    /// [`CONTRIBUTIONS_BESIDE_PEOPLE`] shuts it out until someone puts it there on purpose.
     pub fn names(&self) -> Vec<&'static str> {
         let Self {
             nav_tab,
@@ -1467,8 +1488,8 @@ fn parse_manifest(
 }
 
 /// Why a `tier` manifest may not ask for `asked` together, if it may not: [`FIRST_PARTY_PERMISSIONS`]
-/// outside first party, and [`PEOPLE_PLACES`] beside anything [`not_beside_people_places`] names, one of
-/// its `contributions` included.
+/// outside first party, and a permission of [`ABOUT_PEOPLE`] beside anything [`not_beside_people`] names,
+/// one of its `contributions` included.
 ///
 /// The ids needn't be ones PM knows: the caller has refused those already, and a test asks about one
 /// PM doesn't have yet.
@@ -1482,13 +1503,16 @@ fn permission_fault(tier: Tier, asked: &BTreeSet<&str>, contributions: &[&str]) 
             return Some(format!("only an Atlas mod may have a {switch}"));
         }
     }
-    if !asked.contains(PEOPLE_PLACES) {
-        return None;
-    }
-    let beside = not_beside_people_places(asked.iter().copied(), contributions.iter().copied())?;
+    let (about, beside) = ABOUT_PEOPLE
+        .iter()
+        .filter(|(about, _)| asked.contains(about))
+        .find_map(|(about, _)| {
+            not_beside_people(about, asked.iter().copied(), contributions.iter().copied())
+                .map(|beside| (about, beside))
+        })?;
     Some(format!(
         "a mod that asks for {} may not {}",
-        quote(PEOPLE_PLACES),
+        quote(about),
         match beside {
             NotBeside::Permission(p) => format!("ask for {} too", quote(p)),
             NotBeside::Contribution(c) => format!("have a {c}"),
@@ -3402,7 +3426,7 @@ pub(crate) mod tests {
 
     /// The shared table (`tests/mod-permission-rules.json`, also read by `scripts/pack-mod.test.mjs` and
     /// `scripts/check-mods.test.mjs`): who may ask for first party's permissions, and what may stand
-    /// beside `people.places`. The verifiers can't drift apart without one of the three failing.
+    /// beside `people.places` and `people.relations`. The verifiers can't drift apart without one of the three failing.
     #[test]
     fn first_party_permissions_follow_the_shared_table() {
         let table: Value =
@@ -3417,8 +3441,12 @@ pub(crate) mod tests {
         assert_eq!(list(&table["firstPartyOnly"]), FIRST_PARTY_PERMISSIONS);
         assert_eq!(list(&table["besidePeoplePlaces"]), BESIDE_PEOPLE_PLACES);
         assert_eq!(
-            list(&table["contributionsBesidePeoplePlaces"]),
-            CONTRIBUTIONS_BESIDE_PEOPLE_PLACES
+            list(&table["besidePeopleRelations"]),
+            BESIDE_PEOPLE_RELATIONS
+        );
+        assert_eq!(
+            list(&table["contributionsBesidePeople"]),
+            CONTRIBUTIONS_BESIDE_PEOPLE
         );
         fn contributions(case: &Value) -> Vec<&str> {
             case.get("contributions").map(list).unwrap_or_default()
@@ -3484,37 +3512,39 @@ pub(crate) mod tests {
         }
     }
 
-    /// `people.places` beside every other permission PM has, one at a time: the three that may stay, and
-    /// a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
+    /// `people.places`, then `people.relations`, beside every other permission PM has, one at a time: the
+    /// few that may stay, and a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
     /// (`parse_manifest` turns an unknown id away before it): what may stand there is a list, so a
     /// permission added later is shut out until someone adds it on purpose.
     #[test]
-    fn nothing_that_could_carry_an_address_out_stands_beside_people_places() {
-        let mut stay = Vec::new();
-        for p in PERMISSIONS.iter().copied().filter(|p| *p != PEOPLE_PLACES) {
-            match ways_in("first", &[p, PEOPLE_PLACES], &[]).remove(0) {
-                Ok(()) => stay.push(p),
-                Err(e) => {
-                    assert_eq!(e.refusal, Refusal::Manifest, "{p}");
-                    assert!(
-                        e.detail
-                            .contains(&format!("may not ask for {} too", quote(p))),
-                        "{e}"
-                    );
-                }
-            }
-        }
-        let may: BTreeSet<&str> = BESIDE_PEOPLE_PLACES.iter().copied().collect();
-        assert_eq!(stay.iter().copied().collect::<BTreeSet<_>>(), may);
-        assert_eq!(stay.len(), 4);
-
+    fn nothing_that_could_carry_people_out_stands_beside_what_says_something_about_them() {
         let table: Value =
             serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
-        let beside = BTreeSet::from([PEOPLE_PLACES, later]);
-        let fault = permission_fault(Tier::First, &beside, &[]).expect("refused");
-        assert!(fault.contains(later), "{fault}");
+        for (about, few) in [(PEOPLE_PLACES, 4), (PEOPLE_RELATIONS, 2)] {
+            let mut stay = Vec::new();
+            for p in PERMISSIONS.iter().copied().filter(|p| *p != about) {
+                match ways_in("first", &[p, about], &[]).remove(0) {
+                    Ok(()) => stay.push(p),
+                    Err(e) => {
+                        assert_eq!(e.refusal, Refusal::Manifest, "{p}");
+                        // Two of these permissions together are refused in the name of the first.
+                        let too = [p, about].map(|p| format!("may not ask for {} too", quote(p)));
+                        assert!(too.iter().any(|t| e.detail.contains(t)), "{e}");
+                    }
+                }
+            }
+            let (_, may) = ABOUT_PEOPLE.iter().find(|(p, _)| *p == about).unwrap();
+            assert_eq!(
+                stay.iter().copied().collect::<BTreeSet<_>>(),
+                may.iter().copied().collect::<BTreeSet<_>>()
+            );
+            assert_eq!(stay.len(), few, "{about}");
+            let beside = BTreeSet::from([about, later]);
+            let fault = permission_fault(Tier::First, &beside, &[]).expect("refused");
+            assert!(fault.contains(later), "{fault}");
+        }
         assert_eq!(
             permission_fault(Tier::First, &BTreeSet::from([later]), &["calendar.overlay"]),
             None,
@@ -3526,7 +3556,7 @@ pub(crate) mod tests {
     /// yet. Each has its name in [`Contributions::names`], which is what makes the next one compile only
     /// once it has one too.
     #[test]
-    fn people_places_stands_beside_a_tab_and_help_and_no_other_contribution() {
+    fn people_stand_beside_a_tab_and_help_and_no_other_contribution() {
         let all = Contributions {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
@@ -3551,21 +3581,23 @@ pub(crate) mod tests {
             ]
         );
         assert!(Contributions::default().names().is_empty());
-        let mut stay = Vec::new();
-        for c in all.names() {
-            let asks = ["storage", "ui.tab", PEOPLE_PLACES];
-            match ways_in("first", &asks, &[c]).remove(0) {
-                Ok(()) => stay.push(c),
-                Err(e) => {
-                    assert_eq!(e.refusal, Refusal::Manifest, "{c}");
-                    assert!(e.detail.contains(&format!("may not have a {c}")), "{e}");
+        for (about, _) in ABOUT_PEOPLE {
+            let mut stay = Vec::new();
+            for c in all.names() {
+                let asks = ["storage", "ui.tab", about];
+                match ways_in("first", &asks, &[c]).remove(0) {
+                    Ok(()) => stay.push(c),
+                    Err(e) => {
+                        assert_eq!(e.refusal, Refusal::Manifest, "{c}");
+                        assert!(e.detail.contains(&format!("may not have a {c}")), "{e}");
+                    }
                 }
             }
+            assert_eq!(stay, CONTRIBUTIONS_BESIDE_PEOPLE, "{about}");
+            let asked = BTreeSet::from([*about]);
+            let fault = permission_fault(Tier::First, &asked, &["nav.tab", "nav.badge"]);
+            assert!(fault.expect("refused").contains("nav.badge"));
         }
-        assert_eq!(stay, CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
-        let asked = BTreeSet::from([PEOPLE_PLACES]);
-        let fault = permission_fault(Tier::First, &asked, &["nav.tab", "nav.badge"]);
-        assert!(fault.expect("refused").contains("nav.badge"));
     }
 
     fn with_internet(m: &mut Value) {

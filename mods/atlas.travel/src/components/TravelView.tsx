@@ -8,6 +8,7 @@ import { Button, Callout, ConfirmDialog, Select } from "../../../../src/kit";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
+import { byContinent, continentName, shareOfWorld } from "../places/continents";
 import { countries, countryName } from "../places/world";
 import { been, isIn, years } from "../trips/been";
 import { tripName } from "../trips/trip";
@@ -16,6 +17,7 @@ import type { Day, TravelStore, Trip } from "../trips/types";
 import { Field } from "./Field";
 import { ImportDialog } from "./ImportDialog";
 import { JourneyForm, StayForm, TripForm } from "./forms";
+import { PictureDialog } from "./PictureDialog";
 import { Section } from "./Section";
 import { TicketsDialog } from "./TicketsDialog";
 import { TripRow, type Opened } from "./TripRow";
@@ -58,7 +60,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           {say("Add a flight or journey")}
         </Button>
         <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
-          {say("Bring in from Google")}
+          {say("Bring in past trips")}
         </Button>
         <Button data-help="travel-tickets" onClick={store.askForTickets}>
           {say("Bring in tickets")}
@@ -71,7 +73,7 @@ export function TravelView({ store }: { store: TravelStore }) {
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">{say("No trips yet")}</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
             {say(
-              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos or Timeline, and the flights, trains and hotels in your calendar and your mail.",
+              "Add a trip you have planned, or one you have been on. Travel keeps its flights, places and booking references together, puts the dates on PM's Calendar, and counts where you have been each year. It can also find your past trips in an export from Google Photos, Timeline, OpenFlights or myFlightradar24, and the flights, trains and hotels in your calendar and your mail.",
             )}
           </p>
           {add}
@@ -252,6 +254,7 @@ function WhereYouHaveBeen({
   const offered = years(trips, seen, today);
   /** Null is every year. */
   const [chosen, setChosen] = useState<number | null | undefined>(undefined);
+  const [picturing, setPicturing] = useState(false);
   const newest = offered.length > 0 ? offered[0] : null;
   const year =
     chosen === undefined || (chosen !== null && !offered.includes(chosen)) ? newest : chosen;
@@ -266,6 +269,7 @@ function WhereYouHaveBeen({
     .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
   const numbers: [string, string][] = [
     [say("Countries"), formatNumber(found.countries.length)],
+    [say("Of the world"), say("{n}%", { n: formatNumber(shareOfWorld(found.countries)) })],
     [say("Towns"), formatNumber(found.towns.length)],
     [say("Nights away"), formatNumber(found.nights)],
     [say("Flights"), formatNumber(found.flights)],
@@ -277,19 +281,24 @@ function WhereYouHaveBeen({
       title={say("Where you've been")}
       help="travel-been"
       beside={
-        <Select
-          compact
-          aria-label={say("Year")}
-          value={year ?? ALL}
-          onChange={(e) => setChosen(e.target.value === ALL ? null : Number(e.target.value))}
-        >
-          {offered.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-          <option value={ALL}>{say("All years")}</option>
-        </Select>
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => setPicturing(true)}>
+            {say("Make a picture")}
+          </Button>
+          <Select
+            compact
+            aria-label={say("Year")}
+            value={year ?? ALL}
+            onChange={(e) => setChosen(e.target.value === ALL ? null : Number(e.target.value))}
+          >
+            {offered.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+            <option value={ALL}>{say("All years")}</option>
+          </Select>
+        </div>
       }
     >
       <dl className="flex flex-wrap gap-x-10 gap-y-3 py-4">
@@ -301,12 +310,27 @@ function WhereYouHaveBeen({
         ))}
       </dl>
       <WorldPicture been={found} />
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <p className="min-w-0 flex-1 basis-56 text-sm text-ink2">
-          {found.countries.length === 0
-            ? say("No other countries.")
-            : sayCommas(found.countries.map(countryName))}
-        </p>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        {found.countries.length === 0 ? (
+          <p className="min-w-0 flex-1 basis-56 text-sm text-ink2">{say("No other countries.")}</p>
+        ) : (
+          <dl className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
+            {byContinent(found.countries).map(({ continent, countries: here, counted, of }) => (
+              <div key={continent}>
+                <dt className="text-xs text-ink3">
+                  {counted === 0
+                    ? continentName(continent)
+                    : say("{continent}, {n} of {of}", {
+                        continent: continentName(continent),
+                        n: formatNumber(counted),
+                        of: formatNumber(of),
+                      })}
+                </dt>
+                <dd className="text-ink2">{sayCommas(here.map(countryName))}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <Field label={say("Where you live, which isn't counted")}>
           {(field) => (
             <Select
@@ -361,6 +385,14 @@ function WhereYouHaveBeen({
             <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={onOpen} />
           ))}
         </ul>
+      )}
+      {picturing && (
+        <PictureDialog
+          year={year}
+          been={found}
+          numbers={numbers}
+          onClose={() => setPicturing(false)}
+        />
       )}
     </Section>
   );

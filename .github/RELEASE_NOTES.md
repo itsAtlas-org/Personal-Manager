@@ -1,4 +1,4 @@
-PM desktop release — **v3.361.1-alpha**.
+PM desktop release — **v3.408.1-alpha**.
 
 ## Install
 
@@ -33,37 +33,41 @@ Already clicked **Restart now** on macOS 13 or older, and PM won't open? Update 
 
 **🐧 Linux.** The **AppImage** updates itself exactly like the Windows app. A **package** install (**`.rpm`** or **`.deb`**) can't self-update — PM only shows a small "reinstall to update" note when a new version lands; download the new package (see the Linux guide below) and run the same install command. Your notes, projects and settings are kept.
 
-## What's new in 3.361.1-alpha
+## What's new in 3.408.1-alpha
 
-**A Mail tab, an assistant that plans your day, documents you can change where they live, and a new design in seven looks**, with much more since v3.266.6.
+**Mail from more providers, help with writing it, one sign-in for everything, and two new mods for your travels and the people you know**, with many repairs since v3.361.1.
 
 Three things to know when you update:
 
 - **Update PM everywhere you use it.** If you share your vault with another account on this computer, update PM there too: once this version has opened the vault, an older one can't, and says to update. The same goes for backups: update PM on any computer before you restore a new backup there.
-- **Chats see nothing of what you keep in PM until you allow it**, old chats included. When a question needs your files, calendar, tasks or contacts, PM asks first, and you allow it for that chat or for every chat. To have chats work as before without being asked, open **What chats can see** in **Settings › Assistant** and set **Files and past chats**, **Calendar** and **What PM learned about you** to **Always**. Without the last one, chats no longer follow the preferences you taught PM, such as the language to answer in.
-- **PM looks different.** Slate became Daybook, Editorial became Front Page and Terminal became Strip Bay. Everything you have is still there, and you choose another look in **Settings › Look**.
+- **PM now keeps a record of its own failures and slow moments**, so that a problem can be looked up later. It stays on your computer, isn't in backups, and PM sends it nowhere. What you do in PM is recorded only if you say yes: PM asks once. **Settings › Data & Security › What PM records** shows it, turns it off, deletes it, or makes a report you can read before you hand it on.
+- **The Review tab is now part of Documents.** New files wait under **To review**, one line each. You can approve them in **All files**, **Folders** and **Projects** too, and for half a minute **Undo** puts back what you approved by mistake. **Teach** is a tab of its own.
 
 And here's what's new:
 
-- **Mail.** Read Gmail, Outlook and iCloud Mail in one place, with the look their senders gave them. Answer and write, save and attach files, and see who waits for whom. Make rules in your own words, and put your own tags on mail. In Gmail and iCloud, file a mail with one press in the folder PM expects, and let PM tidy up a full inbox by sender. PM can't move Outlook mail yet, except by a rule that runs in Outlook itself. You link each account yourself in **Settings › Connectors**. Sending, filing in Gmail, and rules that run at Google or Microsoft are each off until you turn them on. In iCloud Mail, filing works once you link it, but only when you press or by a rule you made. Before a mail goes, PM shows every word and everyone who gets it, and nothing is sent until you press **Send** there. Your mail is encrypted on your computer. It isn't in PM's backups, and neither are your tags, rules and unsent drafts. The first copy of a big mailbox can take hours: recent mail comes first, and PM goes on where it stopped. For Gmail you turn on the Gmail API in your own Google project first, and many organisations let only an admin allow it for Outlook.
+- **Mail from more providers.** Link Yahoo, Fastmail, GMX, your work or a domain of your own in **Settings › Connectors › Other email**, with its password. PM looks for the server and says what the provider wants first, such as an app password. You can file mail there if the server allows it, and send from it once you turn that on. Work mail that Google or Microsoft runs is linked under their names instead. Proton, Tuta and HEY can't be linked.
 
-- **An assistant.** Turn it on in **Settings › Assistant** and it plans your day: what to do first and why, and what you may have missed. Ask it things in the **Focus** box, or tell it "add a task to renew the insurance by Friday" or "move the dentist to Friday at 10". It shows what will change first, unless you let it do small task changes at once, and there is **Undo**. It reads everything you keep in PM, your contacts too unless you switch that off, but not your mail. It uses your Background model until you choose another, and Settings says where your data goes with that model. Press **Plan my day** once and it makes a plan every day, which your AI company may charge for. You can set the most it may cost in a month.
+- **Help with your mail.** With the assistant on, say what a mail should say, under the text or in the **Focus** box, and the assistant writes it. You read it, change it and send it yourself: the assistant never sends. Chats and the Focus box can also answer from your mail, with a link to each mail they used. All of this reads only the accounts you allow, and what it reads goes to the AI model you chose, which can be a company on the internet.
 
-- **Documents.** They open looking like the file they are: Word files, Google Docs, PDFs, slides, spreadsheets and photos. Change a Word file, a Google Doc or a text file right in PM, and **Save** writes it back where it lives, in a watched folder, Google Drive or OneDrive. For Google Drive and OneDrive, PM asks for that permission the first time, for each account. It writes nothing over a file that changed in the meantime. PM's own documents have colours, highlights, alignment, and find and replace.
+- **A quicker Mail tab.** Select several mails and archive, move, tag or mark them together. One **Undo** takes back an archive, a move or a mark for all of them. Outlook mail can be tagged and marked, but not moved yet. Stack a conversation in one row if you like. Unread mail is bolder. The first copy of a Gmail mailbox is faster, and new mail arrives while it runs.
 
-- **Documents you watch.** With the assistant on, PM can tell you what was added to a document or a folder you watch, and suggest a project for each new entry. You say yes first, unless you let PM file that document's entries by itself.
+- **One sign-in.** Link Google or Microsoft once and allow everything: calendar, contacts, files and mail. An account you linked before has **Allow everything**, which asks only for what is missing. Setup asks how much to go through: quick, detailed, or every setting. You find it again in **Settings › General**, **Run setup again**.
 
-- **Calendars.** PM can change **Outlook** and **iCloud** calendars too, not only Google's, once you turn it on for each account. Outlook emails a meeting's guests by itself when you change it, so PM says who before you save. iCloud events with guests stay read-only. Put people on an event without inviting them, and let Focus remind you ahead of time.
+- **Open PM from anywhere.** The keyboard shortcut can open a small window with only what you tick: today's briefing, your tasks, what is coming up, and the assistant. Where your computer allows it, it comes up on the desktop you are on or at the mouse pointer. On KDE the Copilot key can open PM too.
 
-- **Seven looks**, each in light and dark with three sets of colours: Daybook, Front Page, Strip Bay, Skylight, Plain, Poster and Margin. You can change the font, the corners and how much moves in any of them.
+- **Calendar and Focus.** PM suggests who a new meeting is with, from your own calendars and contacts, and adds nobody by itself. An event you move or add from Focus stands in the list of what the assistant changed, with **Undo**, and it keeps the end and the time zone you typed. In **Day** and **Week**, the ← and → keys now move one day instead of everything on screen. **Options** in the Calendar changes that.
 
-- **Setup and Connectors.** Setup is five short steps and can link your accounts. **Settings › Connectors** shows one card for each account, and **Sync everything** asks them all. PM can bring your **Outlook contacts** into **People**, and read **iCloud Drive** on a Mac, or on a PC with iCloud for Windows.
+- **Documents.** Close a document while it is still being saved: PM goes on saving, and if it can't, it says so and keeps your text.
 
-- **Answers.** For a file in Google Drive, OneDrive or a watched folder, PM now reads the file itself and not only a summary. You can also say that one document replaces another.
+- **Times and numbers your way.** **Settings › General** has a **Region format**: the same as your computer, British (15:30) or American (3:30 PM).
 
-- **Your other AI apps.** Claude Code, or another AI app on your computer, can ask PM's assistant, leave suggestions, and add or change tasks and milestones, if you tick that for it in **Settings › Connected apps**. An app you connected before has to be revoked and connected again first. You can undo what it changed.
+- **Smoother.** PM does less work for each picture it draws, most of all on Linux. The soft light that follows the pointer can be switched off in **Settings › Look**.
 
-- **Mods.** New versions follow shortly after this release, with four new mods. **Voice** lets you speak instead of typing, **Meetings** writes down what was said, **Finances** keeps your subscriptions and bank statements, and **Daily quote** shows one a day on Focus. The mods you have go on working until then. Voice and Meetings use a speech model on your own computer (a 651 MB download, once you ask for it), unless you choose a company for it. Tell everyone before you record a meeting.
+- **German, Hindi and Simplified Chinese.** PM finds their words in search, and understands them in questions and in photos. At the first start it goes once, by itself, through what is already indexed, so that Hindi and Chinese words are found. If your search was already set to **Multilingual** and you have files in Hindi, press **Rebuild now** in **Documents** instead. To find things by meaning in these languages, choose **Multilingual** in **Settings › Search** (about 1 GB, once). PM's own screens can be tried in the three languages: turn on **Test more languages** in **Settings › Developer**. No native speaker has checked the texts yet.
+
+- **Meetings.** If you have the Meetings mod, a call's document now says who spoke: You or Others. With a model on your own computer (a 101 MB download, once you ask for it) it tells each voice apart, also in a room, and you give the speakers their names. **Say who spoke** in the Meetings tab turns it off.
+
+- **Mods.** New versions follow shortly after this release, with two new mods. **Travel** keeps your flights, trips and tickets, and shows where you've been. It can bring them in from your calendar, your mail, or an export from Google, when you ask it to. **People Map** shows who knows whom in your contacts. **World Map** can show the flights you have in Travel, and the places you saved in Google Maps. It asks for a new permission, so its update waits for your yes in the **Mods** tab. The mods you have go on working until then.
 
 Every line above has its full story inside the app: open **What's New** from the sidebar for the release-by-release detail.
 

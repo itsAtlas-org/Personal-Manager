@@ -3368,6 +3368,7 @@ fn start(context: tauri::Context) {
             mods::mod_hand_bookings,
             mods::mod_documents,
             mods::mod_hand_documents,
+            mods::mod_save_picture,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

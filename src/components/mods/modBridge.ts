@@ -118,6 +118,7 @@ export const PAGE_ACTIONS = [
   "voice.stop",
   "ui.pickBookings",
   "ui.pickDocuments",
+  "ui.savePicture",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -146,6 +147,7 @@ export const MOD_EVENTS = [
   "lifecycle.suspend",
   "bookings.picked",
   "documents.picked",
+  "people.relationsChanged",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];

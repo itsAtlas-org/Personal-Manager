@@ -4213,6 +4213,10 @@ export const modDocuments = (wanted: DocumentsWanted) =>
 export const modHandDocuments = (session: string, keys: string[]) =>
   invoke<boolean>("mod_hand_documents", { session, keys });
 
+/** Save the picture a mod drew where the person says (`ui.savePicture`). False when they closed the window. */
+export const modSavePicture = (name: string, png: string) =>
+  invoke<boolean>("mod_save_picture", { name, png });
+
 /** Look for bookings in the next few mails that may hold one, when the person asked for it. It leaves out the
  *  accounts of `without`, which didn't answer before. */
 export const mailLookForBookings = (without: string[]) =>

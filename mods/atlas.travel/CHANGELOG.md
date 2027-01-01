@@ -2,6 +2,23 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.8.1
+
+- The part that reads .zip and CSV files is shared with the World Map now. Nothing looks or works differently.
+
+## 1.8.0
+
+- Where you've been says how much of the world you have seen, out of 195 countries, and lists your countries by
+  continent.
+- Make a picture draws your year, or all of them, as one picture with the map, the numbers and the countries. You
+  say where it is saved, and whether your flights are on it.
+
+## 1.7.0
+
+- Bring in past trips, which was called Bring in from Google, also reads the flights in a file from OpenFlights
+  or myFlightradar24, and puts them together as trips. You untick what isn't right.
+- Travel knows airports that closed or got other letters, such as Berlin Tegel (TXL), when a flight names one.
+
 ## 1.6.0
 
 - Where you've been shows how long you were in the air, as an estimate from the distance, and the airports and

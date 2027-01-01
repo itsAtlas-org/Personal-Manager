@@ -54,7 +54,7 @@ pub async fn save_mail_file(
     let wanted = known
         .get(file)
         .ok_or_else(|| said("This mail has no such file."))?;
-    let name = files::plain_name(&wanted.name);
+    let name = crate::pathguard::plain_file_name(&wanted.name);
     #[cfg(mobile)]
     return crate::phone::files::save(&app, &at, &known, file, name)
         .await

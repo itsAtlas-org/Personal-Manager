@@ -24,6 +24,8 @@ const say = (over: Partial<MapState>, isListOpen = false) =>
       travels: null,
       travelsProblem: null,
       year: null,
+      saved: [],
+      savedList: null,
       asked: null,
       hasPieces: true,
       wantsArea: null,

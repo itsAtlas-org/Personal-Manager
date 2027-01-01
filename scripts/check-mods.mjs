@@ -78,10 +78,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   BESIDE_PEOPLE_PLACES as PACK_MOD_BESIDE_PEOPLE_PLACES,
-  CONTRIBUTIONS_BESIDE_PEOPLE_PLACES as PACK_MOD_CONTRIBUTIONS,
+  BESIDE_PEOPLE_RELATIONS as PACK_MOD_BESIDE_PEOPLE_RELATIONS,
+  CONTRIBUTIONS_BESIDE_PEOPLE as PACK_MOD_CONTRIBUTIONS,
   FIRST_PARTY_PERMISSIONS as PACK_MOD_FIRST_PARTY_PERMISSIONS,
   MANIFEST_CAP,
   PEOPLE_PLACES,
+  PEOPLE_RELATIONS,
   PERMISSIONS as PACK_MOD_PERMISSIONS,
   PackError,
   checkManifest,
@@ -155,14 +157,16 @@ export function rustConstants(root) {
   const permissions = list("PERMISSIONS");
   const firstParty = list("FIRST_PARTY_PERMISSIONS");
   const besidePeoplePlaces = list("BESIDE_PEOPLE_PLACES");
-  const contributions = list("CONTRIBUTIONS_BESIDE_PEOPLE_PLACES");
+  const besidePeopleRelations = list("BESIDE_PEOPLE_RELATIONS");
+  const contributions = list("CONTRIBUTIONS_BESIDE_PEOPLE");
   const peoplePlaces = /pub const PEOPLE_PLACES: &str = "([^"]+)";/.exec(pkg);
+  const peopleRelations = /pub const PEOPLE_RELATIONS: &str = "([^"]+)";/.exec(pkg);
   const version = /pub const MOD_API_VERSION: \(u16, u16\) = \((\d+), (\d+)\);/.exec(policy);
-  const lists = [permissions, firstParty, besidePeoplePlaces, contributions];
-  if (lists.includes(null) || !peoplePlaces || !version) {
+  const lists = [permissions, firstParty, besidePeoplePlaces, besidePeopleRelations, contributions];
+  if (lists.includes(null) || !peoplePlaces || !peopleRelations || !version) {
     throw new Error(
-      `could not read PERMISSIONS, FIRST_PARTY_PERMISSIONS, PEOPLE_PLACES, BESIDE_PEOPLE_PLACES or ` +
-        `CONTRIBUTIONS_BESIDE_PEOPLE_PLACES from ${PACKAGE_RS} or MOD_API_VERSION from ` +
+      `could not read PERMISSIONS, FIRST_PARTY_PERMISSIONS, PEOPLE_PLACES, BESIDE_PEOPLE_PLACES, ` +
+        `PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS or CONTRIBUTIONS_BESIDE_PEOPLE from ${PACKAGE_RS} or MOD_API_VERSION from ` +
         `${POLICY_RS}: a constant was renamed or reshaped, so this gate's pattern needs updating`,
     );
   }
@@ -171,7 +175,9 @@ export function rustConstants(root) {
     firstParty,
     peoplePlaces: peoplePlaces[1],
     besidePeoplePlaces,
-    contributionsBesidePeoplePlaces: contributions,
+    peopleRelations: peopleRelations[1],
+    besidePeopleRelations,
+    contributionsBesidePeople: contributions,
     api: [Number(version[1]), Number(version[2])],
   };
 }
@@ -1041,11 +1047,9 @@ export function checkMods(root = repoRoot) {
     ["FIRST_PARTY_PERMISSIONS", rust.firstParty, PACK_MOD_FIRST_PARTY_PERMISSIONS],
     ["PEOPLE_PLACES", rust.peoplePlaces, PEOPLE_PLACES],
     ["BESIDE_PEOPLE_PLACES", rust.besidePeoplePlaces, PACK_MOD_BESIDE_PEOPLE_PLACES],
-    [
-      "CONTRIBUTIONS_BESIDE_PEOPLE_PLACES",
-      rust.contributionsBesidePeoplePlaces,
-      PACK_MOD_CONTRIBUTIONS,
-    ],
+    ["PEOPLE_RELATIONS", rust.peopleRelations, PEOPLE_RELATIONS],
+    ["BESIDE_PEOPLE_RELATIONS", rust.besidePeopleRelations, PACK_MOD_BESIDE_PEOPLE_RELATIONS],
+    ["CONTRIBUTIONS_BESIDE_PEOPLE", rust.contributionsBesidePeople, PACK_MOD_CONTRIBUTIONS],
   ]) {
     if (JSON.stringify(theirs) !== JSON.stringify(ours)) {
       problems.push(

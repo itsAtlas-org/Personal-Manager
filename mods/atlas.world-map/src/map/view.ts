@@ -105,6 +105,19 @@ export function zoomToward(
   return Math.min(WISHED_ZOOM[precision], Math.max(TOWN_ZOOM, ...here));
 }
 
+/** The same for a place the person saved: down to its street, or its part of the town when it is only about there.
+ *  It says nothing of where anybody lives, so there only PM itself holds the map back. */
+export const zoomToSaved = (
+  { lon, lat, isExact }: { lon: number; lat: number; isExact: boolean },
+  status: MapStatus | null,
+  hasPieces: boolean | null,
+): number => {
+  const precision = isExact ? "street" : "postcode";
+  return status?.streaming && status.streamMaxZoom > TOWN_ZOOM
+    ? WISHED_ZOOM[precision]
+    : zoomToward({ lon, lat, precision }, status, hasPieces);
+};
+
 /** Which columns and rows of squares, `count` each way, a part of the world lies in: the first and the last. The
  *  columns go on past the world's own edge on both sides. */
 function spanOf([w, s, e, n]: Bounds, count: number) {

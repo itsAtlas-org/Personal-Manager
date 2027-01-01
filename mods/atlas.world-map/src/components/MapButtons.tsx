@@ -7,6 +7,7 @@
 import type { ReactNode } from "react";
 import { Button, SegmentedControl, Select } from "../../../../src/kit";
 import { showsTravels, type Look, type MapState, type MapStore } from "../lib/store";
+import { listName, listsOf } from "../lib/saved";
 import type { MapEngine } from "../map/engine";
 import { yearsOf } from "../map/travels";
 import { CLOSEST_ZOOM } from "../map/view";
@@ -82,6 +83,56 @@ function Travels({
   );
 }
 
+/** The places they saved in Google Maps, and which list of them. Before there are any, the way to bring them in. */
+function Saved({
+  state: { saved, showSaved, savedList },
+  store,
+  onOpen,
+}: {
+  state: MapState;
+  store: MapStore;
+  onOpen: () => void;
+}) {
+  const lists = listsOf(saved);
+  return (
+    <OnMap>
+      <div
+        data-help="world-map-saved"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 has-[label]:px-2 has-[label]:py-0.5"
+      >
+        {saved.length > 0 && (
+          <Switch
+            label={say("Saved places")}
+            checked={showSaved}
+            onChange={(on) => store.setShowSaved(on)}
+          />
+        )}
+        {showSaved && lists.length > 1 && (
+          <Select
+            compact
+            aria-label={say("Which list of your saved places")}
+            // A list's name can be anything, so each stands by its number.
+            value={savedList === null ? "" : lists.indexOf(savedList)}
+            onChange={({ target: { value } }) =>
+              store.setSavedList(value === "" ? null : lists[Number(value)])
+            }
+          >
+            <option value="">{say("All lists")}</option>
+            {lists.map((list, n) => (
+              <option key={list} value={n}>
+                {listName(list)}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Button size={saved.length > 0 ? "xs" : "sm"} onClick={onOpen}>
+          {saved.length > 0 ? say("Find one") : say("Saved places")}
+        </Button>
+      </div>
+    </OnMap>
+  );
+}
+
 export function MapButtons({
   state,
   store,
@@ -94,6 +145,7 @@ export function MapButtons({
   onOpenHere,
   onShowPeople,
   onShowTravels,
+  onOpenSaved,
   onShowList,
 }: {
   state: MapState;
@@ -110,6 +162,8 @@ export function MapButtons({
   onOpenHere: () => void;
   onShowPeople: (on: boolean) => void;
   onShowTravels: (change: { showRoutes?: boolean; showSpots?: boolean }) => void;
+  /** Open the window with the saved places. */
+  onOpenSaved: () => void;
   /** There while the list of people could be shown and isn't. */
   onShowList?: () => void;
 }) {
@@ -169,6 +223,7 @@ export function MapButtons({
         {isReady && (
           <Travels state={state} onShow={onShowTravels} onYear={(year) => store.setYear(year)} />
         )}
+        {isReady && <Saved state={state} store={store} onOpen={onOpenSaved} />}
         {onShowList && (
           <Passing engine={engine}>
             <OnMap>

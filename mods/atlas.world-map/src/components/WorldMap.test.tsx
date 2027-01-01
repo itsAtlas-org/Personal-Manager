@@ -55,11 +55,11 @@ describe("the first time", () => {
     const page = await open();
     // Not known yet: neither the choice nor the buttons of a map are shown, to go away again at once.
     expect(screen.queryByRole("heading")).toBeNull();
-    expect(buttons()).toEqual(["Closer", "Further away"]);
+    expect(buttons()).toEqual(["Saved places", "Closer", "Further away"]);
     await rest(page, IN_VIEW);
     expect(screen.getByRole("heading").textContent).toBe("Choose a map");
     expect(buttons()).toEqual([
-      ...["Closer", "Further away"],
+      ...["Saved places", "Closer", "Further away"],
       "▸Can I do both?",
       ...["Stream the map", "Download an area", "Do both"],
     ]);
@@ -186,6 +186,7 @@ describe("the map", () => {
       "Download this area",
       "PM's colours",
       "Street map",
+      "Saved places",
       "Closer",
       "Further away",
     ]);
