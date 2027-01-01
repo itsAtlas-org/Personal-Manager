@@ -967,7 +967,12 @@ export function MailView({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <aside className="pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border">
+        <aside
+          className={cn(
+            "pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border",
+            PANE_LAYER,
+          )}
+        >
           <MailBoxes
             accounts={accounts}
             colors={colors}
