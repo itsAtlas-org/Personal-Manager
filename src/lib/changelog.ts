@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.413.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      '"Make a report" now makes one with nothing private in it, for whoever fixes PM, and another for yourself.',
+    ],
+  },
+  {
     version: "3.412.0-alpha",
     date: "2027-01-01",
     highlights: [
