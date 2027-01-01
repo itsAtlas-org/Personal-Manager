@@ -66,6 +66,19 @@ class HearArgs {
     [
       Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
       Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+      Permission(
+        strings =
+          [
+            "android.permission.health.READ_STEPS",
+            "android.permission.health.READ_DISTANCE",
+            "android.permission.health.READ_SLEEP",
+            "android.permission.health.READ_EXERCISE",
+            "android.permission.health.READ_WEIGHT",
+            "android.permission.health.READ_RESTING_HEART_RATE",
+            "android.permission.health.READ_HEALTH_DATA_HISTORY",
+          ],
+        alias = "health",
+      ),
     ]
 )
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
@@ -85,6 +98,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("text", text)
         .put("title", intent.getStringExtra(Intent.EXTRA_SUBJECT))
     }
+    if (intent.action == Intent.ACTION_VIEW_PERMISSION_USAGE) return JSObject().put("kind", "health")
     val event = intent.getStringExtra("pm.event")
     if (event != null) return JSObject().put("kind", "event").put("id", event)
     val account = intent.getStringExtra("pm.account") ?: return null
@@ -154,6 +168,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("face", has(PackageManager.FEATURE_FACE))
         .put("enrolled", can(OWN))
         .put("code", Code.kind(activity))
+        .put("health", Health.allowed(activity))
         .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
     )
@@ -187,6 +202,30 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
       activity.window.decorView.postDelayed({ WatchService.run(activity) }, 1500)
     }
     invoke.resolve()
+  }
+
+  /** Health Connect's own question, what PM may read there. */
+  @Command
+  fun healthask(invoke: Invoke) {
+    if (Health.allowed(activity) == null) healthAsked(invoke)
+    else requestPermissionForAlias("health", invoke, "healthAsked")
+  }
+
+  @PermissionCallback
+  fun healthAsked(invoke: Invoke) =
+    invoke.resolve(JSObject().put("health", Health.allowed(activity)))
+
+  /** The engine alone: a page of what Health Connect holds. */
+  @Command
+  fun health(invoke: Invoke) {
+    val what = invoke.getArgs()
+    thread {
+      try {
+        invoke.resolve(JSObject(Health.ask(activity, what).toString()))
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "Health Connect didn't answer.")
+      }
+    }
   }
 
   /** The engine alone: how far its first copy of the mail is, or nothing when that is done. */
