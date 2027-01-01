@@ -302,6 +302,7 @@ mod window_ground;
 mod windows_zones;
 mod wipe;
 mod wire_mark;
+mod written_by;
 
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;

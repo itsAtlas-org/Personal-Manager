@@ -1362,6 +1362,9 @@ export interface Document {
   linked_projects: string[];
   /** The current version, when you marked this document as an old one (#1452). */
   newer_version?: { id: number; title: string } | null;
+  /** Who wrote it, where PM knows (#1712): "ai" for an answer saved from a chat. Null is not known, and never
+   *  a reason to take a text for your own words. */
+  written_by?: "user" | "ai" | "other" | null;
   tags: string[];
   importance: Importance;
   reviewed: boolean;

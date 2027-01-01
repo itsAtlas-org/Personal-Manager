@@ -128,6 +128,17 @@ describe("a document with its formatting", () => {
     expect(ipc.readDocumentBody).toHaveBeenCalledOnce();
   });
 
+  it("says who wrote it where PM knows, and nothing where it doesn't", async () => {
+    answers(flow());
+    await read(row({ id: 8, source_id: "note:chat-8", written_by: "ai" }));
+    expect(screen.getByText(/Written by an AI/)).toBeTruthy();
+    for (const written_by of [null, undefined, "user"] as const) {
+      cleanup();
+      await read(row({ id: 9, written_by }));
+      expect(screen.queryByText(/Written by/)).toBeNull();
+    }
+  });
+
   it("has the speakers above the text of a meeting, and of nothing else", async () => {
     ipc.readDocumentBody.mockResolvedValue("**Speaker 1** (0:04) Hello.");
     await read(row({ id: 8, source_id: "mod:atlas.meetings:20260701-100000" }));

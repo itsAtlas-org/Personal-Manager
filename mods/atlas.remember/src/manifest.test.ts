@@ -103,6 +103,7 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect(manifest.data.keys).toEqual([
       { key: "sets", class: "content" },
       { key: "private-people", class: "content" },
+      { key: "settings", class: "content" },
     ]);
     const stored = run.of("storage.set").map((c) => c.args as { key: string; value: unknown });
     expect(new Set(stored.map(({ key }) => key))).toEqual(new Set(["sets", "private-people"]));
