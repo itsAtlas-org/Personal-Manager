@@ -91,8 +91,11 @@ fn a_running_mod_that_declares_a_panel_has_one_with_or_without_lines() {
         text: text.into(),
         detail: Some("small".into()),
         site: site.map(str::to_owned),
+        from: None,
+        until: None,
     };
     let panel = |mod_id: &str, updated_at: Option<&str>, lines| Panel {
+        opens_here: false,
         mod_id: mod_id.into(),
         label: "Headlines".into(),
         tab: Some("News".into()),
@@ -237,5 +240,52 @@ fn another_makers_mod_asks_first_and_a_yes_is_to_the_address_that_was_shown() {
     assert_eq!(
         go(Some(shown)),
         Press::Ask("https://example.org/b?what=they-read".into())
+    );
+}
+
+/// A line says from when until when it stands, and one whose times nobody can read isn't drawn at all: it might be
+/// one that is over.
+#[test]
+fn a_line_says_how_long_it_stands() {
+    let (_dir, conn) = store();
+    install(&conn, "atlas.remember", "first", &["storage"]);
+    for id in ["always", "a-while", "broken"] {
+        put(&conn, "atlas.remember", id, "Get ready", None);
+    }
+    let until = |id: &str, at: &str| {
+        conn.execute(
+            "UPDATE mod_focus_lines SET shows_until = ?2 WHERE id = ?1",
+            [id, at],
+        )
+        .unwrap();
+    };
+    until("a-while", AT);
+    until("broken", "tomorrow");
+    let lines = panels(&conn, true).unwrap().remove(0).lines;
+    let said: Vec<_> = lines
+        .iter()
+        .map(|l| (l.id.as_str(), l.from.as_deref(), l.until.as_deref()))
+        .collect();
+    assert_eq!(said, [("always", None, None), ("a-while", None, Some(AT))]);
+}
+
+#[test]
+fn a_panel_shaped_page_opens_its_mod_in_place_and_is_no_strip() {
+    let (_dir, conn) = store();
+    for (id, shape) in [("atlas.cards", "page"), ("atlas.lines", "panel")] {
+        install_as(
+            &conn,
+            &ModRow::signed(id, "first", &["storage"]),
+            json!({"focus.panel": {"label": "Lines", "shape": shape}}),
+        );
+    }
+    let opens: Vec<(String, bool)> = panels(&conn, true)
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.mod_id, p.opens_here))
+        .collect();
+    assert_eq!(
+        opens,
+        [("atlas.cards".into(), true), ("atlas.lines".into(), false)]
     );
 }

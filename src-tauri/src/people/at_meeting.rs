@@ -74,7 +74,7 @@ impl Found {
     }
 }
 
-fn time(text: &str) -> Option<DateTime<Utc>> {
+pub(super) fn time(text: &str) -> Option<DateTime<Utc>> {
     let at = DateTime::parse_from_rfc3339(text).ok()?;
     Some(at.with_timezone(&Utc))
 }
@@ -191,7 +191,7 @@ fn from_address(email: &str) -> String {
 }
 
 /// A guest as the invitation has them.
-fn invited(name: &str, email: &str) -> Option<Attended> {
+pub(super) fn invited(name: &str, email: &str) -> Option<Attended> {
     let name = match name.trim() {
         // Some calendars give the address for the name.
         name if name.is_empty() || name.contains('@') => from_address(email),

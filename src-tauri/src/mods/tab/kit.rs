@@ -441,6 +441,8 @@ mod tests {
                 "ui.savePicture",
                 "ui.saveFile",
                 "health.read",
+                "ui.pickDocumentText",
+                "ui.pickPeople",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -454,6 +456,8 @@ mod tests {
                 "documents.picked",
                 "people.relationsChanged",
                 "health.changed",
+                "document.text",
+                "people.picked",
                 "storage.changed"
             ]
         );

@@ -397,12 +397,15 @@ release remain the open post-v1 work.
     the ticked ones again and tells the one frame that asked. `bookings.pick` does the same for flights,
     trains and stays (`calendar_bookings.rs`, `PickBookingsWindow.tsx`, `api/booking_calls.rs`), and `documents.pick` for
     documents (`document_picks.rs`, `PickDocumentsWindow.tsx`, `api/document_calls.rs`), both for Travel.
+    `people.pick` does it for people and what PM knows of them (`people/for_remembering.rs`, `commands/mod_people.rs`,
+    `PickPeopleWindow.tsx`, `api/people_pick_calls.rs`; I-40), and `documents.words` for the text of one document, both for
+    Remember (`mods/atlas.remember/`).
     `pictures.save` keeps a picture a mod drew where the person says, in the system's own window (`api/picture_calls.rs`),
     and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save` and `voice.words` are
-    first party's alone, and what may stand beside `people.places`, `people.relations` and `health.read` (permissions and contributions) is
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
+    first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_people`).

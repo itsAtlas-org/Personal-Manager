@@ -2965,7 +2965,16 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
-    // v104: another device of the person's that this one tells of its changes (`linked/mod.rs`, I-56): which
+    // v104: from when until when a mod's line stands on Focus (`mods::focus`), so that one about a meeting goes with
+    // it although the mod doesn't run. Two columns, no backfill: without them a line stands until the mod takes it
+    // away, as before.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mod_focus_lines ADD COLUMN shows_from TEXT;
+    ALTER TABLE mod_focus_lines ADD COLUMN shows_until TEXT;
+    "#,
+    // v105: another device of the person's that this one tells of its changes (`linked/mod.rs`, I-56): which
     // ones, how far each has been told and has told us, what lost when both had changed the same, and ids that
     // turned out to be one thing. `via` is the device a mark came from. Five new tables and a column, no
     // backfill.
@@ -3483,7 +3492,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 104,
+            version, 105,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3537,7 +3546,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, the person's linked devices v104)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6835,6 +6844,23 @@ mod tests {
         ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
+    }
+
+    /// How long a line stands: two columns that may be empty, and nothing else is touched.
+    #[test]
+    fn the_focus_times_step_only_adds_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN shows_from"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(
+            sql.matches("ALTER TABLE MOD_FOCUS_LINES ADD COLUMN")
+                .count(),
+            2
+        );
+        assert_eq!(sql.matches(';').count(), 2);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
     }
 
     /// What is watched: three new tables with their indexes, and nothing else is touched.

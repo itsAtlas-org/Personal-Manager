@@ -2,7 +2,7 @@
   "id": "atlas.health",
   "name": "Health",
   "description": "Your night and your day beside what is usual for you, and your steps, sleep, workouts and body figures by week, month and year, from the services and files you linked in Settings. It shows what they say and changes nothing.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "apiVersion": {
     "min": "1.18",
     "target": "1.18"
@@ -52,7 +52,7 @@
       {
         "id": "health-bed",
         "title": "When you slept",
-        "body": "One bar for each night of the last two weeks, from going to bed at its top to getting up at its bottom. The times above it are your averages of the 30 days before. Point at a bar to read it, or use the arrow keys."
+        "body": "One bar for each night, from going to bed at its top to getting up at its bottom. Looking at one day, they are the nights of the two weeks up to it; looking at a year, a bar is a month's average. The two dotted lines are when you went to bed and when you got up on average of the nights in the chart. Point at a bar to read it, or use the arrow keys."
       },
       {
         "id": "health-usual",
@@ -67,17 +67,17 @@
       {
         "id": "health-movement",
         "title": "Movement",
-        "body": "Steps, active time, distance or energy, one bar for each day. Looking at one day, the bars are the two weeks up to it, and the band is your usual range. Looking at a year, a bar is a month's average day. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
+        "body": "Steps, active time, distance or energy, one bar for each day. Looking at one day, the bars are the two weeks up to it, and the band is your usual range. Looking at a year, a bar is a month's average day. The dotted line is the average day of the days in the chart, without today, which isn't over. Energy includes what your body uses at rest.\nPoint at a bar to read it. With the keyboard, press Tab until the chart has a line round it, then use the arrow keys. Tables says the same in numbers."
       },
       {
         "id": "health-sleep",
         "title": "Sleep",
-        "body": "A night counts for the morning it ended. The bar is the time you were asleep, split into deep, light and REM sleep where your watch tells them apart; a grey bar is a night without stages. Time awake and naps aren't in the bar: point at it to read them."
+        "body": "A night counts for the morning it ended. The bar is the time you were asleep, split into deep, light and REM sleep where your watch tells them apart; a grey bar is a night without stages. The dotted line is the average of the nights in the chart. Time awake and naps aren't in the bar: point at it to read them."
       },
       {
         "id": "health-body",
         "title": "Body",
-        "body": "Resting heart rate, heart rate variability, weight, body fat, VO2 max, breathing rate, blood oxygen, skin temperature, and Whoop's recovery and strain, as far as your sources measure them. Press one to see it day by day. The band is your usual range, looking at one day.\nEach dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots. Weight, body fat and VO2 max aren't measured every day, so the last one stands with its day."
+        "body": "Resting heart rate, heart rate variability, weight, body fat, VO2 max, breathing rate, blood oxygen, skin temperature, and Whoop's recovery and strain, as far as your sources measure them. Press one to see it day by day. The band is your usual range, looking at one day, and the dotted line is the average of the days in the chart.\nEach dot is a day it was measured, or a month's average looking at a year. Nothing was measured on the line between two dots. Weight, body fat and VO2 max aren't measured every day, so the last one stands with its day."
       },
       {
         "id": "health-workouts",
