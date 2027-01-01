@@ -762,7 +762,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-panels": {
     title: say("Panels"),
     body: say(
-      "Choose what the Focus tab shows: what needs you first, today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, up beside the top one too, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
+      "Choose what the Focus tab shows: what needs you first, today's briefing, the Focus box in its window, today's tasks, Who did you meet?, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, up beside the top one too, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
     ),
   },
   "settings-briefing-sidebar": {
@@ -2056,7 +2056,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-briefing": {
     title: say("Today's briefing"),
     body: say(
-      "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead.",
+      "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead, with a bar while it is made. Show more stays as you left it.",
     ),
   },
   "focus-today": {

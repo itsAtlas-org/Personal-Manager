@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.414.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant's box and the daily briefing are one window on Focus, and the briefing is easier to read.",
+      "A bar shows how far your daily plan is while it is made.",
+      "Day on Focus shows today and tomorrow, Everything shows it all.",
+    ],
+  },
+  {
     version: "3.413.0-alpha",
     date: "2027-01-01",
     highlights: [
