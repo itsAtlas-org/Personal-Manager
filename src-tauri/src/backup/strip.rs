@@ -2834,6 +2834,8 @@ mod tests {
             "mods/ledger/tests/test_folder.rs",
             // A test of the new key's class: it makes the backup's copy to hand it to the strip.
             "mods/ledger/tests/enhanced_keys.rs",
+            // A test that puts an older copy of a made-up store back, as after a restore.
+            "linked/tests.rs",
         ];
         let mut stack = vec![root.clone()];
         while let Some(dir) = stack.pop() {
