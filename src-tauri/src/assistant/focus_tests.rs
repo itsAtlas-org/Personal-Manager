@@ -148,6 +148,7 @@ fn what_the_web_said_steers_nothing() {
         profile: None,
         web: Some("WHAT A CHAT FOUND"),
         aloud: false,
+        tone: false,
     };
     let all = turn.messages(&text);
     let whole: String = all.iter().map(|m| m.content.as_str()).collect();
@@ -317,6 +318,7 @@ fn turn(earlier: Vec<Exchange>) -> Turn<'static> {
         profile: None,
         web: None,
         aloud: false,
+        tone: false,
     }
 }
 
@@ -331,6 +333,22 @@ fn an_answer_that_is_heard_is_asked_for_as_one() {
     let rules = turn.messages("")[0].content.clone();
     assert!(rules.starts_with(HOW));
     assert!(rules.find(ALOUD).unwrap() < rules.find("THEY LIKE IT SHORT").unwrap());
+}
+
+/// The words for a tone are asked for only where a voice that takes them reads the answer.
+#[test]
+fn a_tone_is_asked_for_only_where_it_is_heard() {
+    let mut turn = turn(Vec::new());
+    let asks = |turn: &Turn| turn.messages("")[0].content.contains("[cheerful]");
+    for (aloud, tone, expected) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
+        (turn.aloud, turn.tone) = (aloud, tone);
+        assert_eq!(asks(&turn), expected, "{aloud} {tone}");
+    }
 }
 
 /// PM's words are the same for everybody, what was read stays in the user's message, and the line itself

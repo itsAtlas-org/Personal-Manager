@@ -40,6 +40,7 @@ import { FocusBox } from "./FocusBox";
 import type { CalendarAsk } from "../lib/calendarAsk";
 import { FocusLead } from "./FocusLead";
 import { FocusModPanel } from "./FocusModPanel";
+import { AddsUp } from "./AddsUp";
 import { EventReminders } from "./EventReminders";
 import { FocusStrip } from "./FocusStrip";
 import { FocusSection } from "./FocusSection";
@@ -96,6 +97,7 @@ import {
   placeOf,
   readFocusArrangement,
   readFocusHiddenPanels,
+  readFocusAddsUpOn,
   readFocusStripOn,
   readFocusLayout,
   readFocusSplit,
@@ -103,6 +105,7 @@ import {
   withModPanels,
   writeFocusArrangement,
   writeFocusHiddenPanels,
+  writeFocusAddsUpOn,
   writeFocusStripOn,
   writeFocusLayout,
   writeFocusSplit,
@@ -114,7 +117,7 @@ import {
   type FocusPanel,
   type FocusStep,
 } from "../lib/focusPrefs";
-import { upcomingRows, useUpcomingOverlays } from "../lib/upcoming";
+import { upcomingOf, useUpcomingOverlays } from "../lib/upcoming";
 import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
 import { importanceWord } from "../lib/importance";
@@ -232,10 +235,7 @@ export function FocusView({
   const [calendars, setCalendars] = useState<Calendar[]>([]);
   // What Upcoming shows beside them: tasks, milestones and mods' dates.
   const overlays = useUpcomingOverlays(!!onOpenMod);
-  const hasUpcoming = useMemo(
-    () => upcomingRows(events, overlays.events, overlays.today).length > 0,
-    [events, overlays],
-  );
+  const hasUpcoming = useMemo(() => upcomingOf(events, overlays).length > 0, [events, overlays]);
   // The briefing is owned by the app-scope provider (it has up to three surfaces mounted at once);
   // this view only needs to re-trigger it when a flag is resolved.
   const { refresh: regenerateBriefing, briefing } = useBriefing();
@@ -368,6 +368,7 @@ export function FocusView({
     const onChanged = () => {
       setHiddenPanels(readFocusHiddenPanels());
       setStripOn(readFocusStripOn());
+      setAddsUpOn(readFocusAddsUpOn());
     };
     window.addEventListener("pm:settings-changed", onChanged);
     return () => window.removeEventListener("pm:settings-changed", onChanged);
@@ -376,6 +377,7 @@ export function FocusView({
   const { value: modPanels, loaded: modPanelsRead } = useFocusModPanels();
   const strip = useFocusStrip(zone);
   const [stripOn, setStripOn] = useState(readFocusStripOn);
+  const [addsUpOn, setAddsUpOn] = useState(readFocusAddsUpOn);
   const modIds = useMemo(() => modPanels.map(modView), [modPanels]);
   const panelIds: FocusPanel[] = [...FOCUS_PANELS.map((p) => p.id), ...modIds];
   const exists = (id: FocusPanel) => !isModPanel(id) || modIds.includes(id);
@@ -855,6 +857,7 @@ export function FocusView({
         calendars={calendars}
         overlays={overlays}
         onOpenProject={onOpenProject}
+        onOpenPerson={onOpenPerson}
         onOpenMod={onOpenMod}
         onConnectCalendar={noCalendar ? onConnectCalendar : undefined}
         near={!showPower}
@@ -1073,6 +1076,17 @@ export function FocusView({
                   <span className={stripOn ? "" : "text-ink3"}>{say("Line of the day")}</span>
                 </label>
               )}
+              <label
+                className={`flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink hover:bg-surface ${strip ? "" : "mt-1 border-t border-border pt-2"}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={addsUpOn}
+                  onChange={() => writeFocusAddsUpOn(!addsUpOn)}
+                  className="accent-[var(--accent)]"
+                />
+                <span className={addsUpOn ? "" : "text-ink3"}>{say("What adds up")}</span>
+              </label>
               <p className="max-w-52 px-2 pt-2 text-xs text-ink3">
                 {say(
                   "Drag a heading to move its panel, or press {altname} with an arrow key here.",
@@ -1120,6 +1134,7 @@ export function FocusView({
               </Callout>
             )}
             <EventReminders onOpenPerson={onOpenPerson} />
+            {addsUpOn && !glance && <AddsUp />}
             {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>

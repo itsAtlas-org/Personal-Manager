@@ -217,12 +217,18 @@ mod tests {
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const OTHER: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
-    const FILES: [&str; 3] = ["a.md.pmenc", "chats/b.md.pmenc", "photos/c.png.pmenc"];
+    const FILES: [&str; 4] = [
+        "a.md.pmenc",
+        "chats/b.md.pmenc",
+        "photos/c.png.pmenc",
+        "pictures/d.png.pmenc",
+    ];
 
     fn vault(root: &Path) -> (VaultMeta, MarkdownCipher) {
         let folder = root.join(MARKDOWN_DIRNAME);
         std::fs::create_dir_all(folder.join(ingest::CHATS_SUBDIR)).unwrap();
         std::fs::create_dir_all(folder.join("photos")).unwrap();
+        std::fs::create_dir_all(folder.join(ingest::PICTURES_SUBDIR)).unwrap();
         let conn = db::open(&root.join(DB_FILENAME), KEY).unwrap();
         conn.execute_batch(
             "INSERT INTO documents(vault_path, title, content_hash) VALUES \

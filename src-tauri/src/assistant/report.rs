@@ -152,7 +152,7 @@ Besides the lists, \"pick\" is the id of the one line under \"Lines for the top 
 best. On a full day that is a quote or a reminder, on a quiet day an idea they could start. When none does, \
 it is \"\". Those lines are for this only: they are no part of the plan.";
 
-const FORM_PICK: &str = ",\"pick\":\"L1\"";
+const FORM_PICK: &str = ",\"pick\":\"Q1\"";
 
 const HOW_ONE: &str = "\
 You are the user's assistant, getting to know one of their projects before you plan their day. Every line \
@@ -506,7 +506,8 @@ pub fn notes_section(notes: Vec<Item>) -> Gathered {
 
 // --- how it stands since ---
 
-/// Whether the thing is over since: a task done or gone, a milestone met or gone, an event that has ended.
+/// Whether the thing is over since: a task done or gone, a milestone met or gone, an event that has ended, a
+/// mail nobody waits for an answer to.
 /// The rest is never over.
 pub fn is_over(conn: &Connection, target: &Target, now: DateTime<Utc>) -> Result<bool> {
     let state = |sql: &str, id: &dyn rusqlite::ToSql| -> Result<Option<Option<String>>> {
@@ -531,6 +532,7 @@ pub fn is_over(conn: &Connection, target: &Target, now: DateTime<Utc>) -> Result
                 .and_then(|at| DateTime::parse_from_rfc3339(&at).ok())
                 .is_some_and(|at| at < now)
         }
+        Target::Mail { id } => super::mail_today::is_over(conn, *id)?,
         _ => false,
     })
 }

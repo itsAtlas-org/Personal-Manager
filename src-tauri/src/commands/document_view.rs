@@ -366,6 +366,43 @@ fn with_path<T>(file: &Original, read: impl FnOnce(&Path, &str) -> Result<T>) ->
     }
 }
 
+/// The longest a spreadsheet may take to arrive and be read.
+const LONGEST: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// The tabs of a connected spreadsheet as it is at its source now, for the rows PM follows
+/// (`super::tracked`). Never PM's own copy of a file that can't be reached: what is new there would be
+/// missing, and what is gone would still be there.
+pub(super) async fn tabs_of(
+    app: &AppHandle,
+    doc_id: i64,
+) -> Result<Vec<crate::spreadsheets::SheetData>> {
+    let read = async {
+        let found = match original_of(app, doc_id).await? {
+            Ok(found) if found.copy.is_none() => found.file,
+            _ => {
+                return Err(Error::Other(
+                    "PM can't reach the spreadsheet right now.".into(),
+                ))
+            }
+        };
+        let app = app.clone();
+        spawn_blocking_result("read spreadsheet", move || {
+            let state = app.state::<AppState>();
+            state.sidecar.ensure_installed()?;
+            with_path(&found, |path, ext| {
+                if !matches!(ext, "xlsx" | "xlsm" | "csv") {
+                    return Err(Error::Other("This isn't a spreadsheet PM can read.".into()));
+                }
+                state.sidecar.analyze_spreadsheet(path, ext)
+            })
+        })
+        .await
+    };
+    tokio::time::timeout(LONGEST, read)
+        .await
+        .unwrap_or_else(|_| Err(Error::Other("The source took too long to answer.".into())))
+}
+
 /// The view of a file PM holds in memory.
 pub(super) fn view_bytes(app: &AppHandle, bytes: Vec<u8>, ext: &str) -> Result<Value> {
     let state = app.state::<AppState>();

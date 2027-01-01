@@ -418,6 +418,10 @@ const TOPICS: &[(Kind, &[&str])] = &[
             "far did i walk",
             "far have i run",
             "far have i walked",
+            "did i walk",
+            "have i walked",
+            "i walk more",
+            "walked more",
             "i go running",
             "i went running",
             "went for a run",
@@ -946,6 +950,7 @@ fn listing(spaced: &str) -> Option<Listing> {
         "haven t spoken",
         "lost touch",
         "in touch",
+        "reach out to",
         "catch up with",
         "seen lately",
         "seen recently",
@@ -960,6 +965,7 @@ fn listing(spaced: &str) -> Option<Listing> {
             "haven t spoken",
             "lost touch",
             "in touch",
+            "reach out to",
             "catch up with",
         ];
         return Some(Listing::LastSeen {

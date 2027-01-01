@@ -5740,6 +5740,11 @@ mod tests {
         ];
         let body = build_sheet_body(&file, "Q2 Budget", &tabs, &headers);
         assert!(body.starts_with("Google Sheet \"Q2 Budget\" (last modified 2026-07-01) — 2 tabs."));
+        assert_eq!(
+            crate::spreadsheets::columns_in(&body),
+            [["Project", "Amount"]],
+            "what it looks like is read back out of this text"
+        );
         assert!(body.contains("Tab \"Summary\" (grid 128x3); columns: Project, Amount."));
         // A tab with no header row shows just its grid dimensions, no "columns:".
         assert!(

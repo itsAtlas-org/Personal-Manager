@@ -1,29 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The small version of the review (#1445): one or two changes, under the line that asked for them. What
-// will change, then Yes, Edit or No; after a yes, Undo. After the first yes to a small one it asks once
-// what to do with small ones from now on (Atlas, 29-12-2026). For the Focus box, on the Focus tab and in
-// the small briefing window (#1446), so it may only bring along what that window has already.
+// The one way PM asks before it changes what it stores (#1445, #1713; INVARIANTS.md I-58): what will change, the old
+// side beside the new one, why, and Yes, Edit or No; after a yes, Undo. Under the Focus box, with the day's plan,
+// in a chat, in Teach and in Settings. The words are PM's own, made of what is stored: a model's are only ever the
+// quoted reason. After the first yes to a small one it asks once what to do with small ones from now on (Atlas,
+// 29-12-2026). The small briefing window (#1446) has it too, so it may only bring along what that has already.
 //
 // Mount it with a `key` for each new suggestion: it keeps what happened to the one it was given.
 
-import { useState } from "react";
-import { decideAssistantChanges, setAssistantSmall, undoAssistantChanges } from "../../lib/ipc";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  assistantLog,
+  decideAssistantChanges,
+  onAssistantChanged,
+  setAssistantSmall,
+  undoAssistantChanges,
+} from "../../lib/ipc";
 import type { AssistantEntry, AssistantOutcome, AssistantProposed } from "../../lib/types";
 import { Button, Callout } from "../ui";
+import { ChangeFrame } from "./ChangeFrame";
 import { canEdit, ChangeEditor } from "./ChangeEditor";
 import { ChangeText, MovedOn } from "./ChangeText";
+import { heading, origin, verb } from "./changeWords";
 import { say, sayCommas, sayCount } from "../../kit/lib/words";
+
+/** A press that was meant: not Enter still held down from before, and not the second half of a double click, which
+ *  could be on what moved up into the place of the one before. */
+export const onPurpose = (act: () => void) => ({
+  onKeyDown: (e: KeyboardEvent) => e.repeat && e.preventDefault(),
+  onClick: (e: MouseEvent) => {
+    if (e.detail < 2) act();
+  },
+});
+
+/** How far down the log what was just said yes to can be. */
+const LOG_ROWS = 50;
 
 type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
 
-export function AssistantAsk({
+export function ChangePrompt({
   proposed,
   onYes,
   onNow,
   onDone,
   spoken = false,
+  arrives = true,
+  from = false,
+  warning,
 }: {
   proposed: AssistantProposed;
   /** How it stands after each press, for a host that has to show it again later. */
@@ -34,9 +58,28 @@ export function AssistantAsk({
   onDone: () => void;
   /** PM reads it out itself, in a talk: a screen reader would say it into the microphone. */
   spoken?: boolean;
+  /** It came up by itself or after a line: a screen reader says so. Not for one that was there already. */
+  arrives?: boolean;
+  /** Say where it came from, where that isn't plain from where it stands. */
+  from?: boolean;
+  /** One line that warns about it, in PM's own words. */
+  warning?: string;
 }) {
   const [entries, setEntries] = useState(proposed.entries);
   const [offer, setOffer] = useState(proposed.offer);
+  // One that waits can change while it is shown, when something else does.
+  const fresh = JSON.stringify(proposed.entries);
+  const [seen, setSeen] = useState(fresh);
+  if (fresh !== seen) {
+    setSeen(fresh);
+    setEntries((all) =>
+      all.map((e) =>
+        e.state === "proposed" ? (proposed.entries.find((p) => p.id === e.id) ?? e) : e,
+      ),
+    );
+  }
+  const frame = useRef<HTMLDivElement>(null);
+  const [said, setSaid] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,10 +88,30 @@ export function AssistantAsk({
     setOffer(offer);
     onNow?.({ ...proposed, entries, offer });
   };
+  // A mod makes its changes itself, a moment later where its page is open: how far it is stands in the log.
+  const byMod = entries.some((e) => e.carrier !== null && e.state !== "proposed");
+  useEffect(() => {
+    if (!byMod) return;
+    let here = true;
+    const read = async () => {
+      const log = (await assistantLog(0, LOG_ROWS).catch(() => null))?.entries ?? [];
+      if (here) setEntries((was) => was.map((e) => log.find((l) => l.id === e.id) ?? e));
+    };
+    void read();
+    const stop = onAssistantChanged(() => void read());
+    return () => {
+      here = false;
+      void stop.then((off) => off());
+    };
+  }, [byMod]);
   /** What didn't go through, by the change's id. */
   const [held, setHeld] = useState<Record<number, Held>>({});
 
+  const line = (e: AssistantEntry) => `${verb(e)} ${e.about}`;
+
   async function run(work: () => Promise<void>) {
+    // The button that was pressed goes, and the keyboard with it: back to the frame, not on to another button.
+    if (frame.current?.contains(document.activeElement)) frame.current.focus();
     setBusy(true);
     setError(null);
     try {
@@ -69,10 +132,9 @@ export function AssistantAsk({
           : await undoAssistantChanges(ids, anyway);
       const state = action === "yes" ? "applied" : "undone";
       const done = new Set(outcomes.filter((o) => o.result === "done").map((o) => o.id));
-      stands(
-        entries.map((e) => (done.has(e.id) ? { ...e, state } : e)),
-        offer,
-      );
+      const now = entries.map((e) => (done.has(e.id) ? { ...e, state } : e) as AssistantEntry);
+      stands(now, offer);
+      if (done.size > 0) setSaid(heading(now));
       setHeld(
         Object.fromEntries(
           outcomes.filter((o) => o.result !== "done").map((o) => [o.id, { action, outcome: o }]),
@@ -85,35 +147,51 @@ export function AssistantAsk({
   const ids = (of: AssistantEntry[]) => of.map((e) => e.id);
   if (entries.length === 0) return null;
 
+  /** What is different since it was suggested, or since it was made. The choice then stands at that one. */
+  const since = (e: AssistantEntry) => {
+    const outcome = held[e.id]?.outcome;
+    if (outcome?.result === "changed") return outcome.since;
+    return e.state === "proposed" ? e.since : [];
+  };
+  const asks = waits.filter((e) => since(e).length === 0);
+  const refuse = (of: AssistantEntry[]) =>
+    run(async () => {
+      await decideAssistantChanges(ids(of), false);
+      const left = entries.filter((e) => !of.includes(e));
+      if (left.length > 0) stands(left, offer);
+      else onDone();
+    });
+  const title = heading(entries);
   return (
-    <div
-      className="mt-2"
-      role="group"
-      // With its name: several can stand in one list, each with the same buttons.
-      aria-label={say("The assistant's change: {join}", {
-        join: sayCommas(entries.map((e) => e.about)),
-      })}
-      aria-busy={busy}
+    <ChangeFrame
+      ref={frame}
+      title={title}
+      name={sayCommas(entries.map((e) => e.about))}
+      done={waits.length === 0}
+      busy={busy}
+      said={spoken ? "" : (said ?? (arrives ? sayCommas([title, ...entries.map(line)]) : ""))}
     >
       {/* In a talk it is read out, and answered by voice (lib/talk/screen.ts). */}
-      <ul
-        className="flex flex-col gap-2"
-        role="status"
-        aria-live={spoken ? "off" : undefined}
-        data-aloud=""
-      >
+      <ul className="flex flex-col gap-2" data-aloud="">
         {entries.map((entry) => {
           const stop = held[entry.id];
+          const waiting = entry.state === "proposed";
           return (
             <li key={entry.id}>
-              <ChangeText entry={entry} why={entry.state === "proposed"} />
-              {entry.state === "undone" && <p className="text-xs text-ink3">{say("Undone.")}</p>}
-              {stop?.outcome.result === "changed" && (
+              <ChangeText entry={entry} asks />
+              {from && (
+                <p data-origin="" className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
+                  {origin(entry)}
+                </p>
+              )}
+              {since(entry).length > 0 && (
                 <MovedOn
-                  since={stop.outcome.since}
-                  goAhead={stop.action === "yes" ? say("Do it anyway") : say("Undo anyway")}
+                  since={since(entry)}
+                  goAhead={waiting ? say("Do it anyway") : say("Undo anyway")}
+                  leave={say("No")}
                   busy={busy}
-                  onGoAhead={() => void act(stop.action, [entry.id], true)}
+                  onGoAhead={() => void act(waiting ? "yes" : "undo", [entry.id], true)}
+                  onLeave={waiting ? () => void refuse([entry]) : undefined}
                 />
               )}
               {stop?.outcome.result === "refused" && (
@@ -123,6 +201,11 @@ export function AssistantAsk({
           );
         })}
       </ul>
+      {warning && waits.length > 0 && (
+        <Callout tone="warning" body="ink" className="mt-2" data-aloud="">
+          {warning}
+        </Callout>
+      )}
 
       {editing && entries.length === 1 ? (
         <ChangeEditor
@@ -136,17 +219,17 @@ export function AssistantAsk({
         />
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {waits.length > 0 && (
+          {asks.length > 0 && (
             <>
               <Button
                 variant="primary"
                 size="sm"
                 disabled={busy}
                 data-say="yes"
-                data-ask={sayCount(waits.length, "Shall I do that?", "Shall I do all of that?")}
-                onClick={() => void act("yes", ids(waits))}
+                data-ask={sayCount(asks.length, "Shall I do that?", "Shall I do all of that?")}
+                {...onPurpose(() => void act("yes", ids(asks)))}
               >
-                {sayCount(waits.length, "Yes", "Yes, all")}
+                {sayCount(asks.length, "Yes", "Yes, all")}
               </Button>
               {entries.length === 1 && canEdit(entries[0]) && (
                 <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>
@@ -158,12 +241,7 @@ export function AssistantAsk({
                 size="sm"
                 disabled={busy}
                 data-say="no"
-                onClick={() =>
-                  void run(async () => {
-                    await decideAssistantChanges(ids(waits), false);
-                    onDone();
-                  })
-                }
+                onClick={() => void refuse(asks)}
               >
                 {say("No")}
               </Button>
@@ -215,6 +293,6 @@ export function AssistantAsk({
           {error}
         </Callout>
       )}
-    </div>
+    </ChangeFrame>
   );
 }
