@@ -885,13 +885,14 @@ fn plan_keychain_wipe(
 ) -> KeychainWipePlan {
     // An unreadable backup setting stays an error here (`Err`), never "no backups": it decides which
     // grants may be revoked, and a revoke can't be undone.
-    let (accounts, copied_apple_ids, backup) = match state.conn() {
+    let (accounts, copied_apple_ids, backup, links) = match state.conn() {
         Ok(conn) => (
             enumerate_oauth_accounts(&conn).unwrap_or_default(),
             recorded_apple_ids(&conn),
             crate::backup::schedule::gdrive_account(&conn),
+            crate::linked::keep::key_names(&conn).unwrap_or_default(),
         ),
-        Err(_) => (Vec::new(), Vec::new(), Ok(None)),
+        Err(_) => (Vec::new(), Vec::new(), Ok(None), Vec::new()),
     };
     // Every vault whose key this profile has cached (`vault_key::<id>`) — not just the current
     // one. The keychain can't be enumerated, so a key survives unless the wipe can NAME it, and
@@ -945,6 +946,7 @@ fn plan_keychain_wipe(
     token_keys.extend(microsoft_token_keys);
     token_keys.extend(apple_token_keys);
     token_keys.extend(mail_server_keys);
+    token_keys.extend(links);
 
     KeychainWipePlan {
         token_keys,

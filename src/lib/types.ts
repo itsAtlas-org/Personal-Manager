@@ -2181,6 +2181,63 @@ export interface HealthHeld {
   last: string | null;
 }
 
+/** One of the person's other devices, or a code that waits for one (Rust `linked::run::View`). */
+export interface LinkedDevice {
+  link: string;
+  stage: "inviting" | "joining" | "check" | "linked";
+  /** The code as text, and as rows of 0 and 1, while it waits. */
+  code: string | null;
+  picture: string[];
+  /** Unix seconds. */
+  code_ends: number | null;
+  name: string;
+  check_number: string | null;
+  paired_at: string | null;
+  met_at: string | null;
+  phase: "paused" | "looking" | "met" | "open" | "stopped" | null;
+  route: "direct" | "relay" | null;
+  why:
+    | "helper_unreachable"
+    | "other_away"
+    | "no_direct_path"
+    | "direct_path_lost"
+    | "dropped"
+    | "other_paused"
+    | "version"
+    | "refused"
+    | "invite_expired"
+    | null;
+  /** Whether all that changed here is known to be there. Null while the two aren't connected. */
+  up_to_date: boolean | null;
+  trouble: string | null;
+  /** The vault was linked on another computer, which has the key. */
+  elsewhere: boolean;
+}
+
+export interface LinkedDevices {
+  /** What this computer calls itself. */
+  name: string;
+  relay: boolean;
+  takes_health: boolean;
+  /** What a device was called that ended the link itself. */
+  ended: string | null;
+  /** Devices that another one of the person's was linked with. */
+  joined: { name: string; with: string }[];
+  links: LinkedDevice[];
+}
+
+/** Something that two devices changed before they met (Rust `linked::differ::Difference`). */
+export interface LinkDifference {
+  id: string;
+  kind: string;
+  name: string | null;
+  field: string;
+  kept: string | null;
+  lost: string | null;
+  lost_by: string;
+  at: string;
+}
+
 /** A Google account whose Google Health PM reads (Rust `commands::health::HealthAccount`). */
 export interface HealthAccount {
   email: string;

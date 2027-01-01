@@ -49,6 +49,7 @@ export const NO_WRAPPER_EXPECTED = new Set([
   // probes. scripts/check-calendar-write-fence.mjs also refuses any mention of it in ipc.ts.
   "dev_series_report",
   // Only on a phone, and asked by the phone's own page: phone/try/engine.test.mjs checks its requests.
+  "linked_join",
   "phone",
   "phone_health",
   "phone_health_forget",

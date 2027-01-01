@@ -67,7 +67,8 @@ Docs API, `docs.googleapis.com`, joins the hosts then), and encrypted backups to
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
 which stays when you stop using the folder and which you can delete once no PM backs up there,
-and needs the passphrase to open a backup). PM itself has no
+and needs the passphrase to open a backup), and, once you link your phone, what the two tell each other (straight
+from one to the other; to find each other they ask a public relay, `*.relay.n0.iroh.link`; see "A linked phone" below). PM itself has no
 telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
 about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. The report to send has nothing of yours in it: no names, words, files or accounts, nothing you did, and no times of day. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
 It also switches off the usage reporting of the libraries in
@@ -452,7 +453,26 @@ you tick: what was booked, where, when, its number and its reference, not the ma
 the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
 somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 
-**Connected apps: the one standing inbound surface.** Everything above is traffic PM sends. PM can also
+**A linked phone.** Off until you link one under Settings → Devices. This computer shows a code, the phone scans
+it, and both show six digits that are the same only if nobody sits between them; nothing of yours is sent before
+you said on both that they are. The code works once, for one day. From then on tasks, projects, milestones and the Pinboard go both ways, and
+the health figures your phone reads come here, unless you turn that off. No password, key, mail, calendar, file,
+chat or spend is ever sent, and the other side can ask for nothing else. Each link has keys of its own, in the OS
+keychain (`link_key::<link>`) and in no backup, so a copied or restored store is linked with nothing.
+It is encrypted from one device to the other (TLS 1.3 in QUIC, X25519 with ML-KEM-768). The relays are run by the makers
+of iroh, the library underneath (`link/`). One sees your devices' internet addresses, that the two talk, when and how much,
+never what. It carries only the first greeting: content waits for a direct way, and while that
+is open PM cuts the line to the relay (`link/src/valve.rs`). Without a direct way nothing is sent, unless you
+allow it on **both** devices; then the relay passes on what it can't read. While a link exists, PM has a network
+port open for it, may ask your router to let the phone through (UPnP, PCP or NAT-PMP), and hangs up on whoever
+can't prove that they hold the other device's key. "Remove" on this computer ends the link at once. The
+phone then deletes everything it has in common with this computer, as soon as the two can reach each other (PM waits 90 days for that), and only
+then the key goes; what was written on the phone and never came over stays there. Another device that is linked
+with this computer says when a new one joins. "Remove" on the phone ends the link and deletes nothing. It guards against somebody on the network, the relay, and a stranger with a code
+that was used or has run out. It does not guard against somebody who holds your unlocked phone and keeps it offline.
+No outsider has reviewed the protocol yet.
+
+**Connected apps: the one standing way in for other programs.** Everything above is traffic PM sends, or a device you linked. PM can also
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network
 port; Linux and macOS only for now, Windows has no version of it yet). It is **off by default, per
 device and per vault**: a restored backup, a copied database or a shared vault never switches it

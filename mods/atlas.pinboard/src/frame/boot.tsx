@@ -63,7 +63,8 @@ function prefsSaver(): { save: (prefs: Prefs) => void; idle: () => Promise<void>
  *  board and the preferences are written, then PM is told so with the port message `{flushed: true}`
  *  (`host.flushed()`). It is told even when a write failed (the header says so, and PM would only
  *  wait out its own deadline), once per suspend. Another event about a project being renamed, merged
- *  or deleted makes the page read the board again, because PM rewrites the names inside it. */
+ *  or deleted makes the page read the board again, because PM rewrites the names inside it, and so does
+ *  a change of the board on another device of the person's. */
 function answerEvents(host: ModHost, prefs: { idle: () => Promise<void> }): void {
   host.onEvent((event: HostEvent) => {
     if (event.name === "lifecycle.suspend") {
@@ -71,7 +72,8 @@ function answerEvents(host: ModHost, prefs: { idle: () => Promise<void> }): void
     } else if (
       event.name === "projects.renamed" ||
       event.name === "projects.merged" ||
-      event.name === "projects.deleted"
+      event.name === "projects.deleted" ||
+      event.name === "storage.changed"
     ) {
       void refreshBoard();
     }
