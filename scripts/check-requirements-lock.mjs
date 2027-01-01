@@ -46,7 +46,7 @@ const VOICE_LOCK = "sidecar/requirements-voice.lock";
  *  clean scan of nothing; the floors turn that into a failure. Same guard as check-action-pins. */
 const ENTRY_FLOOR = {
   [BASE_LOCK]: 40,
-  "sidecar/requirements-ocr.lock": 5,
+  "sidecar/requirements-ocr.lock": 2,
   [VOICE_LOCK]: 2,
 };
 

@@ -2096,7 +2096,7 @@
   "For talking with the assistant, which is off. Turn it on in Settings under Assistant, and Focus has a Talk button.": "असिस्टेंट से बात करने के लिए, जो अभी बंद है। उसे सेटिंग में असिस्टेंट के अंतर्गत चालू करें, फिर फ़ोकस में “बात करें” बटन होगा।",
   "For talking with the assistant, which needs the Voice mod. You find it in the Mods tab.": "असिस्टेंट से बात करने के लिए। इसके लिए वॉइस मॉड चाहिए, जो मॉड टैब में मिलता है।",
   "For the compressed cache, also add `-fa on -ctk q8_0 -ctv q8_0`.": "संपीड़ित कैश के लिए `-fa on -ctk q8_0 -ctv q8_0` भी जोड़ें।",
-  "For this PM needs its text recognition, a download of about 205 MB.": "इसके लिए PM को अपनी पाठ पहचान चाहिए, क़रीब 205 MB का डाउनलोड।",
+  "For this PM needs its text recognition, a download of about 40 MB.": "इसके लिए PM को अपनी पाठ पहचान चाहिए, क़रीब 40 MB का डाउनलोड।",
   "For when this can't be put right: its drive won't come back, or PM can't tell what state it is in. Nothing is deleted.": "जब इसे ठीक न किया जा सके: ड्राइव वापस न आए, या PM न बता सके कि यह किस हाल में है। कुछ नहीं मिटता।",
   "For your language": "आपकी भाषा के लिए",
   "For yourself, or if you work on PM or a mod: which tabs you use, what you have PM do, and when. Not your words or names. The report to send leaves it out.": "आपके अपने लिए, या अगर आप PM या किसी मॉड पर काम करते हैं: आप कौन-से टैब इस्तेमाल करते हैं, PM से क्या करवाते हैं और कब। आपके शब्द या नाम नहीं। भेजने वाली रिपोर्ट में यह नहीं होता।",
