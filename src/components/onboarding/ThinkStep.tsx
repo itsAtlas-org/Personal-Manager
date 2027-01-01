@@ -1,40 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Setup's "who should do the thinking?": a cloud model, this computer, or nobody yet. On a first run a
-// press on a card is the choice (and "This computer" switches Local AI on, since everything the local
-// pane does is refused while it is off). Run again over a vault in use, a press only opens the card:
-// nothing changes until a button that says what it does is pressed.
+// Setup's "Where should PM's AI run?": in the cloud, on this computer, both, or nowhere yet. Under a
+// ticked card stands what it needs: the keys, or the way to a model here. On a first run a tick is the
+// choice (and "On this computer" switches Local AI on, since everything its guide does is refused while it
+// is off). Run again over a vault in use, a tick only opens the card: who answers stays as it is until the
+// button that says so is pressed.
 
-import type { AiProviderStatus, LocalAiSwitch } from "../../lib/types";
+import type { LocalAiSwitch } from "../../lib/types";
 import type { UseDirectProviders } from "../../lib/useDirectProviders";
-import { radioKeys } from "../look/radioKeys";
-import { OnboardingModels } from "../settings/OnboardingModels";
+import { OnboardingDirectKey } from "../settings/OnboardingDirectKey";
 import { Button, Explain, Input, useFieldA11y } from "../ui";
-import { OnboardingLocalConnect } from "./OnboardingLocalConnect";
+import { LocalGuide } from "./LocalGuide";
 import { SetupIcon, type SetupIconName } from "./setupIcons";
-import { say, sayList } from "../../kit/lib/words";
+import { say } from "../../kit/lib/words";
 
-export type Thinker = "cloud" | "local" | "none";
+/** What is ticked. Nothing yet is none of them; `later` excludes the other two. */
+export interface Places {
+  cloud: boolean;
+  local: boolean;
+  later: boolean;
+}
+export const NOWHERE: Places = { cloud: false, local: false, later: false };
+export const LATER: Places = { cloud: false, local: false, later: true };
 
-const CHOICES: { id: Thinker; icon: SetupIconName; name: string; line: string }[] = [
+/** `p` after a press on `card`. */
+export function ticked(p: Places, card: keyof Places): Places {
+  if (card === "later") return p.later ? NOWHERE : LATER;
+  return { ...p, later: false, [card]: !p[card] };
+}
+
+const CARDS: { id: keyof Places; icon: SetupIconName; name: string; line: string }[] = [
   {
     id: "cloud",
     icon: "cloud",
-    name: say("A cloud model"),
-    line: say("Your question is sent, with the text it needs from your files."),
+    name: say("In the cloud"),
+    line: say("The strongest models, paid by use. Your question is sent, with the text it needs."),
   },
   {
     id: "local",
     icon: "computer",
-    name: say("This computer"),
-    line: say("Questions and files stay here. Needs a model server."),
+    name: say("On this computer"),
+    line: say("Free and private: nothing leaves it. PM helps you set it up."),
   },
   {
-    id: "none",
+    id: "later",
     icon: "later",
-    name: say("Nobody yet"),
-    line: say("Projects, calendar and search all work without one."),
+    name: say("Pick later"),
+    line: say("PM works without any AI. Add it in Settings when you like."),
   },
 ];
 
@@ -42,208 +55,214 @@ const link = "text-accent-text underline hover:brightness-110";
 
 export function ThinkStep({
   again,
-  choice,
-  onChoose,
+  places,
+  onTick,
   apiKey,
   setApiKey,
   keySaved,
-  status,
+  models,
   localAi,
   localReady,
   onLocalReady,
   dp,
   hasKey,
+  cloudReady,
   onError,
   onSaveKey,
-  onUseCloud,
+  onUse,
   onTurnOnLocal,
   busy,
+  used,
 }: {
   again: boolean;
-  choice: Thinker;
-  onChoose: (next: Thinker) => void;
+  places: Places;
+  onTick: (card: keyof Places) => void;
   apiKey: string;
   setApiKey: (next: string) => void;
   /** An OpenRouter key is already kept. */
   keySaved: boolean;
-  /** What answers today (`again`), or null while unknown. */
-  status: AiProviderStatus | null;
+  /** The model each job would use on OpenRouter. */
+  models: { chat?: string; background?: string };
   localAi: LocalAiSwitch | null;
   localReady: boolean;
   onLocalReady: (ready: boolean) => void;
   dp: UseDirectProviders;
   /** A key is kept or typed. */
   hasKey: boolean;
+  cloudReady: boolean;
   onError: (message: string | null) => void;
   onSaveKey: () => void;
-  onUseCloud: () => void;
+  /** Run again: who answers becomes what is ticked. */
+  onUse: () => void;
   onTurnOnLocal: () => void;
   busy: boolean;
+  /** `onUse` has just been done. */
+  used: boolean;
 }) {
   const field = useFieldA11y();
-  const ids = CHOICES.map((c) => c.id);
-  // Run again, "Nobody yet" writes nothing: a model already set up goes on answering.
-  const answering =
-    !!status &&
-    (status.has_cloud_key ||
-      status.background_has_cloud_key ||
-      status.local_configured ||
-      status.background_local_configured);
+  const { cloud, local, later } = places;
 
   return (
     <div>
-      {again && status && (
-        <p className="mb-3 text-sm text-ink2">
-          {say("Set up now: {x}. Nothing here changes until you press a button that says so.", {
-            x:
-              sayList(
-                [
-                  // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
-                  keySaved
-                    ? say("an OpenRouter key")
-                    : status.has_cloud_key && say("a cloud model"),
-                  status.local_configured && say("a model on this computer"),
-                ].filter((s) => typeof s === "string"),
-              ) || say("no cloud model and no model on this computer"),
-          })}
-        </p>
-      )}
-
       <div
-        role="radiogroup"
-        aria-label={say("Who does the thinking")}
-        onKeyDown={radioKeys(ids, choice, onChoose)}
+        role="group"
+        aria-label={say("Where PM's AI runs")}
         className="grid gap-4 sm:grid-cols-3"
       >
-        {CHOICES.map((c) => {
-          const on = c.id === choice;
+        {CARDS.map((c) => {
+          const on = places[c.id];
           return (
             <button
               key={c.id}
               type="button"
-              role="radio"
+              role="checkbox"
               aria-checked={on}
               aria-label={c.name}
-              aria-describedby={`setup-thinker-${c.id}`}
-              tabIndex={on ? 0 : -1}
-              onClick={() => onChoose(c.id)}
+              aria-describedby={`setup-place-${c.id}`}
+              onClick={() => onTick(c.id)}
               className="setup-choice setup-thinker"
             >
               <span className="flex w-full items-start justify-between">
                 <SetupIcon name={c.icon} className="setup-thinker-icon" />
-                <span aria-hidden className={on ? "text-lg font-semibold" : "invisible"}>
-                  ✓
+                <span aria-hidden className="setup-tick">
+                  {on && "✓"}
                 </span>
               </span>
               <span className="mt-auto font-head text-xl font-semibold">{c.name}</span>
-              <span id={`setup-thinker-${c.id}`} className="setup-thinker-line text-sm">
-                {again && c.id === "none" ? say("Leaves your models as they are.") : c.line}
+              <span id={`setup-place-${c.id}`} className="setup-thinker-line text-sm">
+                {again && c.id === "later" ? say("Leaves your models as they are.") : c.line}
               </span>
             </button>
           );
         })}
       </div>
 
-      {choice === "cloud" && (
-        <div className="setup-panel mt-4">
-          <div className="flex items-center gap-2">
-            <SetupIcon name="key" className="h-5 w-5 text-ink2" />
-            <label {...field.labelProps} className="text-sm font-medium text-ink">
-              {say("OpenRouter API key")}
-            </label>
-            <Explain title={say("What is OpenRouter?")}>
-              <p>
-                {say(
-                  "One account that reaches models from OpenAI, Anthropic, Google and others, some of them free. It is free to start.",
+      {cloud && (
+        <section aria-labelledby="setup-keys" className="setup-panel mt-4">
+          <div>
+            <h2 id="setup-keys" className="font-head text-lg font-semibold text-ink">
+              {say("Your keys")}
+            </h2>
+            <p className="text-sm text-ink2">
+              {say("One is enough. A key is like a password that lets PM use your account there.")}
+            </p>
+          </div>
+          <div>
+            <div className="border-t border-rule py-3">
+              <div className="flex items-center gap-1">
+                <label {...field.labelProps} className="text-sm font-medium text-ink">
+                  {say("OpenRouter")}
+                </label>
+                <Explain title={say("What is OpenRouter?")}>
+                  <p>
+                    {say(
+                      "One account that reaches models from OpenAI, Anthropic, Google and others, some of them free. It is free to start.",
+                    )}
+                  </p>
+                  <p>{say("PM asks for zero data retention on every request.")}</p>
+                  <p>
+                    <a
+                      href="https://openrouter.ai"
+                      target="_blank"
+                      rel="noreferrer"
+                      className={link}
+                    >
+                      {say("openrouter.ai")}
+                    </a>
+                  </p>
+                </Explain>
+              </div>
+              <p className="text-xs text-ink3">
+                {say("One key for models of every company. Easiest to start.")}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Input
+                  {...field.controlProps}
+                  type="password"
+                  autoComplete="off"
+                  data-help="settings-api-key"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={
+                    keySaved ? say("•••••••• (saved, type to replace)") : say("Paste the key")
+                  }
+                  className="min-w-0 flex-1 basis-64"
+                />
+                {again && (
+                  <Button onClick={onSaveKey} disabled={busy || !apiKey.trim()}>
+                    {say("Save this key")}
+                  </Button>
                 )}
-              </p>
-              <p>
-                <a href="https://openrouter.ai" target="_blank" rel="noreferrer" className={link}>
-                  {say("openrouter.ai")}
+                <a
+                  href="https://openrouter.ai/keys"
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`text-sm ${link}`}
+                >
+                  {say("Get a key")}
                 </a>
-              </p>
-            </Explain>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Input
-              {...field.controlProps}
-              type="password"
-              autoComplete="off"
-              data-help="settings-api-key"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={keySaved ? say("•••••••• (saved, type to replace)") : say("sk-or-...")}
-              className="min-w-0 flex-1 basis-64"
-            />
-            <a
-              href="https://openrouter.ai/keys"
-              target="_blank"
-              rel="noreferrer"
-              className={`text-sm ${link}`}
-            >
-              {say("Get a key at openrouter.ai/keys")}
-            </a>
-          </div>
-          <p className="-mt-1 text-xs text-ink3">
-            {say("PM asks for zero data retention on every request.")}
-          </p>
-          {again && (
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={onSaveKey} disabled={busy || !apiKey.trim()}>
-                {say("Save this key")}
-              </Button>
-              {status?.local_configured && (
-                <Button onClick={onUseCloud} disabled={busy || !hasKey}>
-                  {say("Use the cloud for chat and background work")}
-                </Button>
-              )}
+              </div>
             </div>
-          )}
-          <OnboardingModels dp={dp} openRouterKey={hasKey} onError={onError} keepRoutes={again} />
-        </div>
+            <OnboardingDirectKey
+              dp={dp}
+              hasOpenRouterKey={hasKey}
+              openRouterModels={models}
+              onError={onError}
+              keepRoutes={again}
+            />
+          </div>
+        </section>
       )}
 
-      {choice === "local" &&
-        (localAi?.on ? (
-          <div className="setup-panel mt-4">
-            {again && (
-              <p className="text-sm text-ink3">
-                {say(
-                  "Picking a model here moves chat and background work to this computer. Connect saves the server’s address.",
-                )}
-              </p>
-            )}
-            {localReady && (
-              <p role="status" className="text-sm text-ink2">
-                {say("✓ A model on this computer is set up.")}
-              </p>
-            )}
-            <OnboardingLocalConnect onConfigured={onLocalReady} askFirst={again} />
-          </div>
-        ) : again ? (
-          <div className="mt-4">
+      {local && (
+        <div className="mt-4">
+          {localAi?.on ? (
+            <LocalGuide again={again} onReady={onLocalReady} />
+          ) : again ? (
             <Button onClick={onTurnOnLocal} disabled={busy}>
               {say("Turn on Local AI")}
             </Button>
-          </div>
-        ) : (
-          // Mounted only once Local AI is on, so its first act (finding a running server) isn't
-          // refused. A switch that failed says so below, and this line stays.
-          <p className="mt-4 text-sm text-ink3">{say("Turning on Local AI…")}</p>
-        ))}
+          ) : (
+            // Mounted only once Local AI is on, so its first act (finding a running server) isn't
+            // refused. A switch that failed says so below, and this line stays.
+            <p className="text-sm text-ink3">{say("Turning on Local AI…")}</p>
+          )}
+        </div>
+      )}
 
-      {choice === "none" && (
-        <p className="mt-4 text-sm text-ink2">
-          {!again
-            ? say(
-                "Chat and PM’s own sorting and summaries stay off until you add a model, in Settings → AI & Models.",
-              )
-            : answering
-              ? say(
-                  "Nothing changes: what is set up keeps working. To change or remove a model, go to Settings → AI & Models.",
-                )
-              : say("Nothing changes. You can add or change a model in Settings → AI & Models.")}
-        </p>
+      {again && (cloud || local) && (
+        <div className="setup-panel mt-4">
+          <p className="text-sm text-ink2" role="status">
+            {used
+              ? say("✓ Chat and background work now use this.")
+              : say("Chat and background work stay as they are until you press this.")}
+          </p>
+          <div>
+            <Button
+              onClick={onUse}
+              disabled={busy || (cloud && !cloudReady) || (local && !(localAi?.on && localReady))}
+            >
+              {cloud && local
+                ? say("Use both")
+                : cloud
+                  ? say("Use the cloud only")
+                  : say("Use this computer only")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {later && !again && (
+        <section aria-labelledby="setup-later" className="setup-panel mt-4">
+          <h2 id="setup-later" className="font-head text-lg font-semibold text-ink">
+            {say("PM without any AI")}
+          </h2>
+          <p className="text-sm text-ink2">
+            {say(
+              "Tasks, calendar, mail, documents and search all work. Chat, the assistant and summaries stay off until you add a model.",
+            )}
+          </p>
+        </section>
       )}
     </div>
   );

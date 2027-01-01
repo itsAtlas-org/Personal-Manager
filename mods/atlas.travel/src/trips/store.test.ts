@@ -69,6 +69,70 @@ describe("the store", () => {
     ]);
   });
 
+  it("keeps a budget, a diary in the order of its days, and a checklist", async () => {
+    const pm = await open({ trips: { v: 1, items: [trip({ stays: [stay()] })] } });
+    store.setBudget("t1", { amount: 50000, currency: "EUR" });
+    store.writeDay("t1", "2026-03-05", "  Rain.  ");
+    store.writeDay("t1", "2026-03-04", "Sun.");
+    store.writeDay("t1", "2026-03-05", "More rain.");
+    store.addToDo("t1", "Plug adapter");
+    store.addToDo("t1", "Tickets");
+    store.tickToDo("t1", "new1", true);
+    store.removeToDo("t1", "new2");
+    await settled(pm);
+    expect(kept(pm)?.items).toMatchObject([
+      {
+        budget: { amount: 50000, currency: "EUR" },
+        diary: [
+          { day: "2026-03-04", text: "Sun." },
+          { day: "2026-03-05", text: "More rain." },
+        ],
+        todos: [{ id: "new1", text: "Plug adapter", done: true }],
+      },
+    ]);
+    store.writeDay("t1", "2026-03-04", "");
+    store.setBudget("t1", null);
+    expect(store.get().trips[0]).toMatchObject({ budget: null, diary: [{ text: "More rain." }] });
+  });
+
+  it("keeps a picture beside the trips, where the assistant can't read it, and clears it after use", async () => {
+    const pm = await open({ trips: { v: 1, items: [trip({ stays: [stay()] })] } });
+    store.setCover("t1", "AAAA");
+    await settled(pm);
+    const { cover } = store.get().trips[0];
+    expect(cover).not.toBe("");
+    expect(pm.storage.get(`private-cover-${cover}`)?.value).toEqual({ v: 1, jpeg: "AAAA" });
+    expect(await store.cover("t1")).toBe("AAAA");
+    expect(JSON.stringify(kept(pm))).not.toContain("AAAA");
+    store.setCover("t1", null);
+    await settled(pm);
+    expect(store.get().trips[0].cover).toBe("");
+    expect(pm.storage.get(`private-cover-${cover}`)?.value).toEqual({ v: 1, jpeg: "" });
+  });
+
+  it("keeps the map on a trip whose picture couldn't be kept, and says so", async () => {
+    const pm = await open({ trips: { v: 1, items: [trip({ stays: [stay()] })] } });
+    pm.answer("storage.set", refuse("MOD-4002", "There is no room."));
+    store.setCover("t1", "AAAA");
+    await settled(pm);
+    expect(store.get().trips[0].cover).toBe("");
+    expect(store.get().notice).not.toBeNull();
+  });
+
+  it("keeps the wishes, each once", async () => {
+    const pm = await open();
+    store.addWish({ town: "Kyoto", country: "JP", note: "" });
+    store.addWish({ town: "", country: "NZ", note: "In summer" });
+    store.addWish({ town: "Kyoto", country: "JP", note: "" });
+    await settled(pm);
+    expect(pm.storage.get("wishes")?.value).toMatchObject({
+      v: 1,
+      items: [{ town: "Kyoto" }, { country: "NZ", note: "In summer" }],
+    });
+    store.removeWish(store.get().wishes[0].id);
+    expect(store.get().wishes).toMatchObject([{ country: "NZ" }]);
+  });
+
   it("begins a trip with a flight, and the flight back joins it", async () => {
     const pm = await open();
     store.addJourney(null, flight());
@@ -107,6 +171,27 @@ describe("the store", () => {
     expect(pm.storage.get("settings")?.value).toEqual({ v: 2, home: "NL", rates: null });
     store.setHome(null);
     expect(store.get().home).toBeNull();
+  });
+
+  it("remembers where lines end, and World Map gets them so", async () => {
+    const pm = await open({
+      trips: {
+        v: 1,
+        items: [
+          trip({
+            from: "2026-01-03",
+            to: "2026-01-10",
+            stays: [],
+            journeys: [flight({ day: "2026-01-03" })],
+          }),
+        ],
+      },
+    });
+    store.setLines("towns");
+    await settled(pm);
+    expect(pm.storage.get("settings")?.value).toMatchObject({ lines: "towns" });
+    const [last] = pm.of("map.layer.set").slice(-1);
+    expect((last.args as MapLayer).places.map(({ name }) => name)).toEqual(["London", "Lisbon"]);
   });
 });
 

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Setup's "Your own key (optional)" block, and the vault questions beside it. What matters: "Continue"
+// Setup's rows for a company's own key, and the vault questions beside it. What matters: "Continue"
 // opens for a person with only a direct key ONLY once both roles resolve to a provider that has one (else
 // onboarding would end with an app that has nothing to answer with); a good direct key points the
 // roles at itself only when there is no OpenRouter key to land on; and saving the wizard never
@@ -129,6 +129,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   setTimeZone: rec("setTimeZone"),
   setOpenRouterKey: rec("setOpenRouterKey"),
   setOnboardingDone: rec("setOnboardingDone"),
+  setSetupLeft: () => Promise.resolve(),
   setIndexingSpeed: rec("setIndexingSpeed"),
   setVaultEmbedder: rec("setVaultEmbedder"),
   setFilesEncrypted: rec("setFilesEncrypted"),
@@ -137,10 +138,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   listIcsFeeds: () => Promise.resolve([]),
 }));
 
-vi.mock("./OnboardingLocalConnect", () => ({
-  OnboardingLocalConnect: () => <p>Connect your local server</p>,
-}));
-vi.mock("../settings/RoleRoute", () => ({ RoleRoute: () => null }));
+vi.mock("./LocalGuide", () => ({ LocalGuide: () => null }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
@@ -190,20 +188,23 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 const carryOn = () => screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
 const keyField = () => screen.getByLabelText("OpenAI API key") as HTMLInputElement;
 
-/** Opens setup and goes to "Who should do the thinking?". */
+const tick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
+/** Opens setup, goes to "Where should PM's AI run?" and ticks the cloud. */
 async function mount(state: DirectProvidersState, onClose = vi.fn()) {
   world.state = state;
   render(<SetupFlow onDone={onClose} />);
   press("Continue");
   press("Continue");
   press("Continue");
-  await screen.findByText("Your own key (optional)");
+  tick("In the cloud");
+  await screen.findByText("For GPT").catch(() => screen.findByText("For Gemini"));
   return onClose;
 }
 
 /** Past the models, to the vault's questions. */
 async function toVault() {
-  press("Set up AI later");
+  tick("Pick later");
+  press("Continue");
   await screen.findByRole("button", { name: "Change look" }).catch(() => null);
 }
 
@@ -221,19 +222,15 @@ async function typeAndSaveKey() {
 }
 
 describe("the cloud pane's words", () => {
-  it("calls the choice A cloud model and says OpenRouter is the default, and what it asks for", async () => {
+  it("offers OpenRouter first and says what each key is for", async () => {
     await mount(
       directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) }),
     );
-    expect(screen.getByRole("radio", { name: "A cloud model" })).toBeTruthy();
-    expect(
-      screen.getByText(/PM asks for zero data retention on every request\./, { exact: false }),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Rather not use OpenRouter? Use your own OpenAI, Google Gemini or Anthropic key. It's off unless you turn it on, and it isn't zero data retention.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByLabelText("OpenRouter")).toBeTruthy();
+    expect(screen.getByText("One key for models of every company. Easiest to start.")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "OpenAI" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "What is OpenRouter?" }));
+    expect(screen.getByText("PM asks for zero data retention on every request.")).toBeTruthy();
   });
 
   it("starts the own-key card closed: no key field and no warning until the switch is turned on", async () => {
@@ -371,7 +368,7 @@ describe("going on from the models", () => {
     await mount(
       directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) }),
     );
-    fireEvent.change(screen.getByPlaceholderText("sk-or-..."), { target: { value: "sk-or-x" } });
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-x" } });
     expect(carryOn().disabled).toBe(false);
   });
 });
@@ -395,7 +392,7 @@ describe("a good own key", () => {
 
   it("leaves both roles on OpenRouter when an OpenRouter key is typed, and has no setter of its own to move them", async () => {
     await mount(directState({ view: openaiView({ key: "absent", key_check: null }) }));
-    fireEvent.change(screen.getByPlaceholderText("sk-or-..."), { target: { value: "sk-or-x" } });
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-x" } });
     await typeAndSaveKey();
     await screen.findByText("✓ Saved to your keychain.");
     expect(calls.some((c) => c.startsWith("routeAdd(") || c.startsWith("routeRemove("))).toBe(
@@ -460,7 +457,7 @@ describe("a Google Gemini key in the wizard", () => {
       savesAs(tier);
       await typeGemini();
       await screen.findByText(
-        "Background work isn't set up yet. Add a model to Background above, or add an OpenRouter key.",
+        "Background work isn't set up yet. Add a key that covers it too, or a model on this computer.",
       );
       expect(keys("chat")).toEqual([expect.stringMatching(/^gemini:/)]);
       // Background is left exactly as it was: documents are never sent to be trained on unasked.

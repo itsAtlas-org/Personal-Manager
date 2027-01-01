@@ -22,7 +22,6 @@
 import type { ConnectorGrouping } from "../../lib/connectorGrouping";
 import type { ComponentType, SVGProps } from "react";
 
-import { LOCALAI_SECTIONS, type SectionId } from "../localai/sections";
 import {
   AccessibilityIcon,
   AiIcon,
@@ -33,7 +32,6 @@ import {
   DataIcon,
   DeveloperIcon,
   GeneralIcon,
-  LocalAiIcon,
   LookIcon,
   SearchIcon,
   StorageIcon,
@@ -66,6 +64,7 @@ export const CONNECTOR_ANCHORS = {
   people: "sec-connectors-people",
   files: "sec-connectors-files",
   mail: "sec-connectors-mail",
+  healthFiles: "sec-connectors-health-files",
   health: "sec-connectors-health",
   signIns: "sec-connectors-sign-ins",
   /** The iCloud mailboxes, only there when the page is sorted by kind. */
@@ -73,49 +72,12 @@ export const CONNECTOR_ANCHORS = {
   speed: "sec-connectors-speed",
 } as const;
 
-/** What search needs for each Local AI section, beside the tab's own list of them. */
-const LOCALAI_FINDING: Record<SectionId, { hint: string; keywords: string }> = {
-  "sec-localai-start": {
-    hint: say("Where you are and what to do next"),
-    keywords: sayToFind("local offline ollama start set up status"),
-  },
-  "sec-localai-endpoint": {
-    hint: say("The program that runs models here"),
-    keywords: sayToFind("server endpoint ollama lm studio llama address url port"),
-  },
-  "sec-localai-roles": {
-    hint: say("Which jobs run on this computer"),
-    keywords: sayToFind("roles assign chat background offline private"),
-  },
-  "sec-localai-power": {
-    hint: say("What changes when you unplug"),
-    keywords: sayToFind("battery power laptop energy"),
-  },
-  "sec-localai-lifecycle": {
-    hint: say("When a model is loaded and released"),
-    keywords: sayToFind("memory ram vram unload release tray idle"),
-  },
-  "sec-localai-models": {
-    hint: say("Models you can get"),
-    keywords: sayToFind("models download install catalogue"),
-  },
-  "sec-localai-downloaded": {
-    hint: say("Models already here"),
-    keywords: sayToFind("downloaded installed delete models disk"),
-  },
-  "sec-localai-machine": {
-    hint: say("What this computer can run"),
-    keywords: sayToFind("hardware gpu ram processor specs"),
-  },
-};
-
 export type SettingsTab =
   | "look"
   | "accessibility"
   | "general"
   | "ai"
   | "assistant"
-  | "localai"
   | "search"
   | "voice"
   | "connectors"
@@ -137,6 +99,8 @@ export interface SettingsSectionDef {
   by?: ConnectorGrouping;
   /** There only while the languages PM is being translated into can be chosen (`lib/moreLanguages.ts`). */
   withMoreLanguages?: true;
+  /** There only while Local AI is on. */
+  withLocalAi?: true;
 }
 
 export interface SettingsTabDef {
@@ -160,6 +124,73 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
   {
     header: say("Look and feel"),
     tabs: [
+      {
+        id: "general",
+        label: say("General"),
+        Icon: GeneralIcon,
+        hint: say("Focus, opening PM, time zone, region format, help and setup"),
+        keywords: "preferences",
+        sections: [
+          {
+            id: "sec-general-language",
+            label: say("Language"),
+            hint: say("The language PM is shown in"),
+            withMoreLanguages: true,
+            keywords:
+              "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation",
+          },
+          {
+            id: "sec-general-focus",
+            label: say("Focus"),
+            hint: say("Where the daily briefing shows"),
+            keywords: sayToFind(
+              "briefing floating sidebar always on top tray menu bar icon dashboard today",
+            ),
+          },
+          {
+            id: "sec-general-open",
+            label: say("Open from anywhere"),
+            hint: say("A keyboard shortcut that opens PM"),
+            keywords: sayToFind("hotkey shortcut global key copilot quick open desktop"),
+          },
+          {
+            id: "sec-general-nav",
+            label: say("Sidebar and calendar"),
+            hint: say("Sidebar tabs and how the calendar opens"),
+            keywords: sayToFind(
+              "tabs pin hide order navigation calendar swipe scroll arrow keys days opens where you left it mods notice",
+            ),
+          },
+          {
+            id: "sec-general-timezone",
+            label: say("Time zone"),
+            hint: say("Which day counts as today"),
+            keywords: sayToFind("timezone time zone travel location clock region today"),
+          },
+          {
+            id: "sec-general-region",
+            label: say("Region format"),
+            hint: say("How times, numbers and money are written"),
+            keywords: sayToFind(
+              "region format locale clock 12 24 hour am pm british american german european french swiss indian chinese lakh uk us numbers money currency month weekday names",
+            ),
+          },
+          {
+            id: "sec-general-help",
+            label: say("Help mode"),
+            hint: say("Hover to see what things do"),
+            keywords: sayToFind("help explain tips tooltips hints"),
+          },
+          {
+            id: "sec-general-setup",
+            label: say("Run setup again"),
+            hint: say("The setup steps again, or every setting in turn"),
+            keywords: sayToFind(
+              "onboarding setup wizard first run start again tour welcome all settings",
+            ),
+          },
+        ],
+      },
       {
         id: "look",
         label: say("Look"),
@@ -260,73 +291,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           },
         ],
       },
-      {
-        id: "general",
-        label: say("General"),
-        Icon: GeneralIcon,
-        hint: say("Focus, opening PM, time zone, region format, help and setup"),
-        keywords: "preferences",
-        sections: [
-          {
-            id: "sec-general-language",
-            label: say("Language"),
-            hint: say("The language PM is shown in"),
-            withMoreLanguages: true,
-            keywords:
-              "language english german deutsch hindi हिन्दी chinese 中文 简体中文 sprache 语言 भाषा translate translation",
-          },
-          {
-            id: "sec-general-focus",
-            label: say("Focus"),
-            hint: say("Where the daily briefing shows"),
-            keywords: sayToFind(
-              "briefing floating sidebar always on top tray menu bar icon dashboard today",
-            ),
-          },
-          {
-            id: "sec-general-open",
-            label: say("Open from anywhere"),
-            hint: say("A keyboard shortcut that opens PM"),
-            keywords: sayToFind("hotkey shortcut global key copilot quick open desktop"),
-          },
-          {
-            id: "sec-general-nav",
-            label: say("Sidebar and calendar"),
-            hint: say("Sidebar tabs and how the calendar opens"),
-            keywords: sayToFind(
-              "tabs pin hide order navigation calendar swipe scroll arrow keys days opens where you left it mods notice",
-            ),
-          },
-          {
-            id: "sec-general-timezone",
-            label: say("Time zone"),
-            hint: say("Which day counts as today"),
-            keywords: sayToFind("timezone time zone travel location clock region today"),
-          },
-          {
-            id: "sec-general-region",
-            label: say("Region format"),
-            hint: say("How times, numbers and money are written"),
-            keywords: sayToFind(
-              "region format locale clock 12 24 hour am pm british american uk us numbers money currency month weekday names",
-            ),
-          },
-          {
-            id: "sec-general-help",
-            label: say("Help mode"),
-            hint: say("Hover to see what things do"),
-            keywords: sayToFind("help explain tips tooltips hints"),
-          },
-          {
-            id: "sec-general-setup",
-            label: say("Run setup again"),
-            hint: say("The setup steps again, or every setting in turn"),
-            keywords: sayToFind(
-              "onboarding setup wizard first run start again tour welcome all settings",
-            ),
-          },
-        ],
-      },
     ],
   },
   {
@@ -336,26 +300,55 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "ai",
         label: say("AI & Models"),
         Icon: AiIcon,
-        hint: say("Keys, models and what they cost"),
-        keywords: sayToFind("llm assistant openrouter anthropic claude gemini openai"),
+        hint: say("Keys, this computer, models and what they cost"),
+        keywords: sayToFind("llm assistant openrouter anthropic claude gemini openai local ollama"),
         sections: [
           {
-            id: "sec-ai-models",
-            label: say("Models"),
-            hint: say("Which models chat, background work and the assistant use"),
-            keywords: sayToFind("model chat background assistant cloud fallback switch list free"),
-          },
-          {
             id: "sec-ai-keys",
-            label: say("API keys"),
-            hint: say("Your OpenRouter key"),
-            keywords: sayToFind("api key openrouter sign in account token credentials"),
+            label: say("Your keys"),
+            hint: say("OpenRouter, Anthropic, OpenAI and Google"),
+            keywords: sayToFind(
+              "api key openrouter anthropic claude gemini google openai gpt direct provider sign in account token credentials",
+            ),
           },
           {
-            id: "sec-ai-direct",
-            label: say("Your own keys"),
-            hint: say("Keys from the model makers"),
-            keywords: sayToFind("anthropic claude gemini google direct api key provider"),
+            id: "sec-ai-computer",
+            label: say("This computer"),
+            hint: say("Run models here with Ollama or another program"),
+            keywords: sayToFind(
+              "local ai offline private ollama lm studio llama start set up status server endpoint address url port hardware gpu ram processor specs speed",
+            ),
+          },
+          {
+            id: "sec-ai-models",
+            label: say("Which model does what"),
+            hint: say("For chat, background work and the assistant"),
+            keywords: sayToFind(
+              "model models roles assign chat background assistant cloud local fallback switch list free",
+            ),
+          },
+          {
+            id: "sec-localai-power",
+            label: say("On battery"),
+            hint: say("Move to the cloud when you unplug"),
+            keywords: sayToFind("battery power laptop energy unplug plug"),
+            withLocalAi: true,
+          },
+          {
+            id: "sec-ai-local-models",
+            label: say("Models on this computer"),
+            hint: say("The ones you have and the ones you can get"),
+            keywords: sayToFind(
+              "models download install catalogue downloaded installed delete disk",
+            ),
+            withLocalAi: true,
+          },
+          {
+            id: "sec-localai-lifecycle",
+            label: say("Model memory"),
+            hint: say("When a model is loaded and released"),
+            keywords: sayToFind("memory ram vram unload release tray idle"),
+            withLocalAi: true,
           },
           {
             id: "sec-ai-review",
@@ -387,9 +380,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-assistant-may",
             label: say("What it may do"),
-            hint: say("On or off, contacts, small changes and its model"),
+            hint: say("On or off, contacts, health, small changes and its model"),
             keywords: sayToFind(
-              "assistant on off switch contacts ask first just do it permission texting answers focus model",
+              "assistant on off switch contacts health ask first just do it permission texting answers focus model",
             ),
           },
           {
@@ -443,18 +436,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: sayToFind("developer try test suggest"),
           },
         ],
-      },
-      {
-        id: "localai",
-        label: say("Local AI"),
-        Icon: LocalAiIcon,
-        hint: say("Run models on this computer"),
-        keywords: sayToFind(
-          "local offline ollama private on this computer device llm model server",
-        ),
-        // From the tab's own list, so the rail, the tab's order and the copy that names a section
-        // can't drift apart. Add or rename a Local AI section there, not here.
-        sections: LOCALAI_SECTIONS.map(({ id, label }) => ({ id, label, ...LOCALAI_FINDING[id] })),
       },
       {
         id: "search",
@@ -567,6 +548,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             by: "company",
           },
           {
+            id: CONNECTOR_ANCHORS.healthFiles,
+            label: say("Health files"),
+            hint: say("From Strava, Whoop, Fitbit and Google Fit"),
+            keywords: sayToFind(
+              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts",
+            ),
+            by: "company",
+          },
+          {
             id: CONNECTOR_ANCHORS.device,
             label: say("Folders on this computer"),
             hint: say("Files in the folders you choose"),
@@ -619,9 +609,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.health,
             label: say("Health"),
-            hint: say("Google Health, with Fitbit and Google Fit"),
+            hint: say("Google Health, Fitbit, Strava and Whoop"),
             keywords: sayToFind(
-              "health google fit fitbit steps sleep workouts running weight heart rate watch account sign in link sync",
+              "health google fit fitbit strava whoop steps sleep workouts running weight heart rate watch account sign in link sync",
             ),
             by: "kind",
           },
@@ -852,9 +842,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
 /** Every tab, flattened out of the groups — the order the rail renders them in. */
 export const SETTINGS_TABS: readonly SettingsTabDef[] = SETTINGS_GROUPS.flatMap((g) => g.tabs);
 
-/** The switches that decide whether a tab exists at all (Mods spec §2: when a feature is off, its
- *  UI is gone). Only Local AI today; a new switched feature adds a field and its tab's line in
- *  `tabShown`. */
+/** The switches that decide whether a tab or a section exists at all (Mods spec §2: when a feature is
+ *  off, its UI is gone). A new switched feature adds a field, and its line in `tabShown` or
+ *  `sectionThere`. */
 export interface SettingsFeatures {
   localAi: boolean;
   /** Whether PM offers connected apps on this computer (`mcpOffered`, decided in Rust). */
@@ -870,12 +860,14 @@ export interface SettingsFeatures {
 /** Whether a page has this section with these features: what search offers and the assistant names. */
 export const sectionThere = (
   s: SettingsSectionDef,
-  { connectorsBy = "company", languages = false }: Partial<SettingsFeatures>,
-): boolean => (!s.by || s.by === connectorsBy) && (!s.withMoreLanguages || languages);
+  { connectorsBy = "company", languages = false, localAi = true }: Partial<SettingsFeatures>,
+): boolean =>
+  (!s.by || s.by === connectorsBy) &&
+  (!s.withMoreLanguages || languages) &&
+  (!s.withLocalAi || localAi);
 
 /** Whether a tab is on the rail with these features. */
 export function tabShown(id: SettingsTab, features: SettingsFeatures): boolean {
-  if (id === "localai") return features.localAi;
   if (id === "apps") return features.apps;
   if (id === "voice") return features.voice;
   return true;
@@ -892,8 +884,8 @@ export function visibleGroups(
     .filter((g) => g.tabs.length > 0);
 }
 
-/** Where the reader lands when the open tab vanishes: the first tab left in its group, which for
- *  Local AI is AI & Models, where the switch's way back on lives; the first page of all if the whole group went.
+/** Where the reader lands when the open tab vanishes: the first tab left in its group, or the first
+ *  page of all if the whole group went.
  *  The open tab itself while it is still shown. */
 export function fallbackTab(
   open: SettingsTab,

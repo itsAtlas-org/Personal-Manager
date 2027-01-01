@@ -148,6 +148,75 @@ impl Plan {
         self
     }
 
+    /// The person's own server in it, wherever it stands.
+    pub fn own_server(&self) -> Option<&LocalArm> {
+        match self {
+            Plan::Route(
+                RoutePlan::LocalOnly(own) | RoutePlan::LocalThenCloud { local: own, .. },
+            ) => Some(own),
+            Plan::Route(RoutePlan::Cloud(_) | RoutePlan::CloudForPower { .. }) => None,
+            Plan::Ladder(ladder) => ladder.rungs.iter().find_map(|rung| match rung {
+                Rung::Local(own) => Some(own),
+                Rung::Cloud(_) | Rung::Unusable { .. } => None,
+            }),
+        }
+    }
+
+    /// The same plan with only the rows that may have this request, for one that holds what the others must not
+    /// get: `local` is asked for a server of the person's own, by its model, and `cloud` for a company. `Err` is
+    /// the plan as it was, when no row that could answer is left.
+    pub fn only(
+        self,
+        local: impl Fn(&str) -> bool,
+        cloud: impl Fn(CloudProvider) -> bool,
+    ) -> std::result::Result<Self, Box<Self>> {
+        match self {
+            Plan::Route(RoutePlan::LocalThenCloud {
+                local: own,
+                cloud: arm,
+            }) => match (local(&own.model), cloud(arm.provider)) {
+                (true, true) => Ok(Plan::Route(RoutePlan::LocalThenCloud {
+                    local: own,
+                    cloud: arm,
+                })),
+                (true, false) => Ok(Plan::Route(RoutePlan::LocalOnly(own))),
+                (false, true) => Ok(Plan::Route(RoutePlan::Cloud(arm))),
+                (false, false) => Err(Box::new(Plan::Route(RoutePlan::LocalThenCloud {
+                    local: own,
+                    cloud: arm,
+                }))),
+            },
+            Plan::Route(route) => {
+                let fits = match &route {
+                    RoutePlan::LocalOnly(own) | RoutePlan::LocalThenCloud { local: own, .. } => {
+                        local(&own.model)
+                    }
+                    RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. } => {
+                        cloud(arm.provider)
+                    }
+                };
+                match fits {
+                    true => Ok(Plan::Route(route)),
+                    false => Err(Box::new(Plan::Route(route))),
+                }
+            }
+            Plan::Ladder(ladder) => {
+                let fits = |rung: &Rung| match rung {
+                    Rung::Local(own) => local(&own.model),
+                    Rung::Cloud(arm) => cloud(arm.provider),
+                    // It is sent nothing, and the notes still say that it was passed over.
+                    Rung::Unusable { .. } => true,
+                };
+                let can_answer = |rung: &Rung| !matches!(rung, Rung::Unusable { .. });
+                if !ladder.rungs.iter().any(|r| can_answer(r) && fits(r)) {
+                    return Err(Box::new(Plan::Ladder(ladder)));
+                }
+                let rungs = ladder.rungs.into_iter().filter(fits).collect();
+                Ok(Plan::Ladder(Ladder::new(rungs)))
+            }
+        }
+    }
+
     /// Every model the plan may use, in order, for the cost logger.
     pub fn models(&self) -> &[String] {
         match self {
@@ -213,7 +282,11 @@ pub(crate) struct Seat {
 }
 
 pub(crate) struct Inputs<'a> {
+    /// The role whose list this is.
     pub role: Role,
+    /// Who is asking. The same role, except for an assistant that follows Background's list: whether
+    /// it may move to the cloud on battery is its own question, as it reads all of PM.
+    pub asked: Role,
     pub route: &'a RoleRoute,
     pub prefs: &'a RoutingPrefs,
     pub ctx: &'a RuntimeContext,
@@ -345,6 +418,7 @@ pub(crate) fn plan(
 ) -> Result<Option<Plan>> {
     let Inputs {
         role,
+        asked,
         route,
         prefs,
         ctx,
@@ -517,7 +591,7 @@ pub(crate) fn plan(
                 }
         )
     });
-    if head_is_local && ctx.moves(role) {
+    if head_is_local && ctx.moves(asked) {
         if let Some(i) = first_cloud {
             let ok = matches!(&rungs[i], Rung::Cloud(a) if power_ok(a));
             if ok {
@@ -688,6 +762,74 @@ mod tests {
         assert!(
             matches!(ladder, Plan::Ladder(l) if matches!(&l.rungs[0], Rung::Local(l) if l.waited_for))
         );
+    }
+
+    /// A request that only some may have goes to those and to no other, in every shape a list can have.
+    #[test]
+    fn a_plan_can_be_cut_down_to_the_rows_that_may_have_a_request() {
+        let arm = |provider: CloudProvider| CloudArm {
+            provider,
+            key: Secret::from(FAKE.to_string()),
+            models: vec![provider.as_str().into()],
+            effort: None,
+            tier: None,
+            role: None,
+        };
+        let (own, gemini) = (local_arm, || arm(CloudProvider::Gemini));
+        let shapes = || -> Vec<(Plan, &[&str])> {
+            vec![
+                (Plan::Route(RoutePlan::LocalOnly(own())), &["llama3"]),
+                (Plan::Route(RoutePlan::Cloud(gemini())), &["gemini"]),
+                (
+                    Plan::Route(RoutePlan::CloudForPower {
+                        cloud: gemini(),
+                        displaced_local_model: "llama3".into(),
+                    }),
+                    &["gemini"],
+                ),
+                (
+                    Plan::Route(RoutePlan::LocalThenCloud {
+                        local: own(),
+                        cloud: gemini(),
+                    }),
+                    &["llama3", "gemini"],
+                ),
+                (
+                    Plan::Ladder(Ladder::new(vec![
+                        Rung::Cloud(arm(CloudProvider::OpenAi)),
+                        Rung::Local(own()),
+                        Rung::Cloud(gemini()),
+                    ])),
+                    &["openai", "llama3", "gemini"],
+                ),
+            ]
+        };
+        // What every rung would be sent to, whatever `models` leaves out.
+        let all = |plan: &Plan| -> Vec<String> {
+            match plan {
+                Plan::Route(RoutePlan::LocalThenCloud { local, cloud }) => {
+                    vec![local.model.clone(), cloud.models[0].clone()]
+                }
+                plan => plan.models().to_vec(),
+            }
+        };
+        for (local, company) in [(true, false), (false, true), (false, false), (true, true)] {
+            for (plan, models) in shapes() {
+                let may = |model: &&&str| match **model {
+                    "llama3" => local,
+                    "gemini" => company,
+                    _ => false,
+                };
+                let left: Vec<&str> = models.iter().filter(may).copied().collect();
+                match plan.only(|_| local, |p| company && p == CloudProvider::Gemini) {
+                    Ok(plan) => assert_eq!(all(&plan), left),
+                    Err(plan) => {
+                        assert!(left.is_empty());
+                        assert_eq!(all(&plan), models);
+                    }
+                }
+            }
+        }
     }
 
     fn arm_text(a: &CloudArm) -> String {
@@ -872,7 +1014,7 @@ mod tests {
         let all_consent = {
             let mut d = DirectConsent::NONE;
             for p in direct_ps {
-                d = d.with(p, PowerScope::Both);
+                d = d.with(p, PowerScope::BOTH);
             }
             d
         };
@@ -968,8 +1110,8 @@ mod tests {
                                         } else {
                                             RuntimeContext {
                                                 battery_low: true,
-                                                scope: PowerScope::Both,
-                                                consent: Consent::ALL,
+                                                scope: PowerScope::BOTH,
+                                                consent: Consent::BOTH,
                                                 direct_consent: all_consent,
                                                 providers,
                                                 keep_local: false,
@@ -990,6 +1132,7 @@ mod tests {
                                         let got = plan_text(plan(
                                             Inputs {
                                                 role,
+                                                asked: role,
                                                 route: &route,
                                                 prefs: &prefs,
                                                 ctx: &ctx,
@@ -1070,6 +1213,7 @@ mod tests {
         plan(
             Inputs {
                 role: Role::Chat,
+                asked: Role::Chat,
                 route,
                 prefs: &prefs,
                 ctx,
@@ -1113,7 +1257,7 @@ mod tests {
 
     const INERT: RuntimeContext = RuntimeContext {
         battery_low: false,
-        scope: PowerScope::Both,
+        scope: PowerScope::BOTH,
         consent: Consent::NONE,
         direct_consent: DirectConsent::NONE,
         providers: RoleProviders::OPENROUTER,
@@ -1301,6 +1445,7 @@ mod tests {
         let p = plan(
             Inputs {
                 role: Role::Chat,
+                asked: Role::Chat,
                 route: &route,
                 prefs: &prefs,
                 ctx: &INERT,
@@ -1399,6 +1544,7 @@ mod tests {
         let p = plan(
             Inputs {
                 role: Role::Chat,
+                asked: Role::Chat,
                 route: &route,
                 prefs: &prefs,
                 ctx: &INERT,
@@ -1528,12 +1674,13 @@ mod tests {
         let at = CloudProvider::Anthropic;
         let ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
-            direct_consent: DirectConsent::NONE.with(at, PowerScope::Both),
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
+            direct_consent: DirectConsent::NONE.with(at, PowerScope::BOTH),
             providers: RoleProviders {
                 chat: at,
                 background: at,
+                assistant: at,
             },
             keep_local: false,
         };
@@ -1619,20 +1766,22 @@ mod tests {
         .starts_with("CloudForPower"));
     }
 
-    /// The battery question names Chat and background work, so even a yes to both moves nothing for
-    /// an assistant with a list of its own. And one that may only use this computer has no cloud
-    /// model in its plan at all, whatever is wrong with the local one.
+    /// A yes about Chat and background work moves nothing for the assistant, with a list of its own
+    /// or while it follows Background's: it reads all of PM, so it is asked about by name. And one
+    /// that may only use this computer has no cloud model in its plan at all, whatever is wrong with
+    /// the local one.
     #[test]
     fn an_assistant_with_its_own_list_never_goes_to_a_company_it_was_not_given() {
         let at = CloudProvider::Anthropic;
         let ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
-            direct_consent: DirectConsent::NONE.with(at, PowerScope::Both),
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
+            direct_consent: DirectConsent::NONE.with(at, PowerScope::BOTH),
             providers: RoleProviders {
                 chat: at,
                 background: at,
+                assistant: at,
             },
             keep_local: false,
         };
@@ -1645,6 +1794,7 @@ mod tests {
             let p = plan(
                 Inputs {
                     role: Role::Assistant,
+                    asked: Role::Assistant,
                     route: &stored(entries),
                     prefs,
                     ctx: &ctx,
@@ -1674,6 +1824,52 @@ mod tests {
         prefs.local_ai_on = true;
         prefs.emptied.assistant = true;
         assert_eq!(go(only(), &prefs, None), ("nothing".into(), 0));
+    }
+
+    /// The assistant on battery goes by its own yes, whichever list it uses: following Background's
+    /// it stays while Background moves, and with its own yes it moves by itself.
+    #[test]
+    fn the_assistant_moves_on_battery_by_its_own_yes() {
+        let at = CloudProvider::Anthropic;
+        let ctx = |yes: PowerScope| RuntimeContext {
+            battery_low: true,
+            scope: PowerScope::ALL,
+            consent: Consent::NONE,
+            direct_consent: DirectConsent::NONE.with(at, yes),
+            providers: RoleProviders {
+                chat: at,
+                background: at,
+                assistant: at,
+            },
+            keep_local: false,
+        };
+        let prefs = llm_gateway::RoutingPrefs::uniform(llm_gateway::ProviderPref::LocalThenCloud);
+        let route = stored(vec![Entry::Local, direct(at)]);
+        let go = |role: Role, asked: Role, ctx: &RuntimeContext| {
+            let p = plan(
+                Inputs {
+                    role,
+                    asked,
+                    route: &route,
+                    prefs: &prefs,
+                    ctx,
+                    local: Some(local_arm()),
+                },
+                Mode::Person,
+                &mut all_keyed,
+                &|_| true,
+            )
+            .unwrap();
+            shape(&p).starts_with("CloudForPower[")
+        };
+        let work = ctx(PowerScope::BACKGROUND);
+        assert!(go(Role::Background, Role::Background, &work));
+        assert!(!go(Role::Background, Role::Assistant, &work));
+        assert!(!go(Role::Assistant, Role::Assistant, &work));
+        let mine = ctx(PowerScope::ASSISTANT);
+        assert!(!go(Role::Background, Role::Background, &mine));
+        assert!(go(Role::Background, Role::Assistant, &mine));
+        assert!(go(Role::Assistant, Role::Assistant, &mine));
     }
 
     /// The plan answers for the models it may use (the cost logger) and for whether it needs Local AI.

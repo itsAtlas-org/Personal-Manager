@@ -3,10 +3,17 @@
 
 import { useEffect, useState } from "react";
 
-import { keepLocalOnBattery, setLocalPowerPolicy } from "../lib/ipc";
-import { anyInCloud, consentText, powerOf, scopeOf } from "../lib/powerRoute";
+import { answerBatteryMove, keepLocalOnBattery, setLocalPowerPolicy } from "../lib/ipc";
+import {
+  anyInCloud,
+  askedAbout,
+  consentText,
+  movingLine,
+  powerOf,
+  scopeOf,
+} from "../lib/powerRoute";
 import type { LocalLlmStatus, PowerView } from "../lib/types";
-import { Button, Callout } from "./ui";
+import { Button, Callout, VisuallyHidden } from "./ui";
 import { say } from "../kit/lib/words";
 
 /**
@@ -41,7 +48,57 @@ export function PowerConsentStrip({ status }: { status: LocalLlmStatus | null })
 }
 
 /**
- * The question and its three answers, shared by the strip and Settings → Local AI → On battery
+ * The count after the plug was pulled: what is about to move, and the two ways to answer it. Someone
+ * who does nothing gets what they chose in Settings.
+ *
+ * It floats above everything, Settings and setup included, because five seconds are over before
+ * anybody finds a strip behind a page. Never focused, for the same reason as the question above. The
+ * seconds are counted here from the one snapshot that said so; a screen reader hears them once.
+ */
+export function PowerMoveCard({ status }: { status: LocalLlmStatus | null }) {
+  const power = status ? powerOf(status) : null;
+  const from = power?.moving ? power.moves_in : null;
+  const [left, setLeft] = useState<number | null>(from);
+  const [answered, setAnswered] = useState(false);
+
+  useEffect(() => {
+    setLeft(from);
+    setAnswered(false);
+    if (from === null) return;
+    const end = Date.now() + from * 1000;
+    const tick = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 250);
+    return () => clearInterval(tick);
+    // A new snapshot is a new count, also when it says the same number.
+  }, [from, status]);
+
+  if (!power || from === null || left === null || answered) return null;
+  const answer = (toCloud: boolean) => {
+    setAnswered(true);
+    void answerBatteryMove(toCloud).catch(() => setAnswered(false));
+  };
+  return (
+    <div
+      role="status"
+      className="pm-paper fixed bottom-4 left-1/2 z-[60] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-3 rounded-[var(--radius)] border border-border2 bg-bg px-4 py-3 text-sm text-ink shadow-lg"
+    >
+      <VisuallyHidden>{movingLine(power, from)}</VisuallyHidden>
+      <span aria-hidden className="tabular-nums">
+        {movingLine(power, left)}
+      </span>
+      <span className="flex gap-2">
+        <Button variant="primary" size="sm" onClick={() => answer(true)}>
+          {say("Switch now")}
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => answer(false)}>
+          {say("Stay here")}
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The question and its three answers, shared by the strip and Settings → AI & Models → On battery
  * (the Settings overlay covers the strip, so the section asks inline too). Renders two siblings —
  * the words and the buttons — for the caller's own flex row to lay out.
  *
@@ -80,10 +137,7 @@ export function PowerConsentAsk({
     );
   }
 
-  const asked = scopeOf(
-    power.chat.route === "needs_consent",
-    power.background.route === "needs_consent",
-  );
+  const asked = scopeOf(askedAbout(power));
   const disabled = busy !== null;
   // A model in Ollama's cloud is never called local, and the setting is named to match.
   const keep = anyInCloud(power) ? say("Don't move it") : say("Keep using local");
@@ -98,7 +152,7 @@ export function PowerConsentAsk({
                 { keep },
               )
             : say(
-                'PM asks this once. If something else becomes able to move later, it asks once about that too. "{keep}" lasts until you quit PM, and PM asks again next time. You can change any of this in Settings → Local AI → On battery.',
+                'PM asks this once. If something else becomes able to move later, it asks once about that too. "{keep}" lasts until you quit PM, and PM asks again next time. You can change any of this in Settings → AI & Models → On battery.',
                 { keep },
               )}
         </p>

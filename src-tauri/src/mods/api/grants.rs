@@ -14,7 +14,7 @@
 //! - **First party's alone.** A permission whose cell for the mod's tier is `Never` is refused before
 //!   anything the user said is looked at, and no grant for it is written: the manifest check already
 //!   keeps such a mod out (`package.rs`), and this holds for a row that got in some other way.
-//! - **`people.places` and `people.relations` beside little else.** The same twice over: a manifest that has
+//! - **`people.places`, `people.relations` and `health.read` beside little else.** The same twice over: a manifest that has
 //!   anything `package::not_beside_people` names gets no such grant and no use of one ([`check`],
 //!   [`grantable`]), however the row got in.
 //! - **D3 and the engine.** Unsigned mods are judged together ([`permissions::EXCLUSIONS`]), on every
@@ -69,7 +69,7 @@ pub enum Refused {
     Undeclared,
     /// Only a first-party mod may ever hold it ([`When::Never`] for this one's tier).
     FirstPartyOnly,
-    /// `people.places` or `people.relations`, for a mod whose manifest has something that may not stand
+    /// One of `package::ABOUT_PEOPLE`, for a mod whose manifest has something that may not stand
     /// beside it.
     NotBeside,
     /// The user said no.
@@ -777,14 +777,20 @@ mod tests {
             "people.relations",
             "pictures.save",
             "files.save",
+            "health.read",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
-        // The two about people stand beside short lists only, so no one mod may hold all of them.
+        // The three about people stand beside short lists only, so no one mod may hold all of them.
         let people_asks = ["storage", "people.relations"];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.people-map", "first", &people_asks),
+        );
+        let health_asks = ["storage", "health.read"];
+        insert_mod(
+            &conn,
+            &ModRow::signed("atlas.health", "first", &health_asks),
         );
         let map_asks = ["storage", "map.tiles", "people.places", "map.layers"];
         let list_asks = [
@@ -843,6 +849,7 @@ mod tests {
             ("atlas.world-map", &map_asks[..]),
             ("atlas.finances", &list_asks[..]),
             ("atlas.people-map", &people_asks[..]),
+            ("atlas.health", &health_asks[..]),
         ] {
             let m = id(m);
             let facts = read_mod(&conn, &m).unwrap().unwrap();

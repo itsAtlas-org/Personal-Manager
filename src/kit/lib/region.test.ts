@@ -64,6 +64,7 @@ describe("what is written in each region", () => {
     expect(dayInWords(at)).toBe("Thursday, December 31");
     setRegionLocale("de-DE");
     expect(formatNumber(1234.5)).toBe("1.234,5");
+    expect(dayInWords(at)).toBe("Thursday 31 December");
   });
 
   it("is a time of day as the editors hold it", () => {

@@ -368,6 +368,66 @@ const TOPICS: &[(Kind, &[&str])] = &[
             "waiting for me",
         ],
     ),
+    (
+        Kind::Health,
+        &[
+            "sleep",
+            "slept",
+            "sleeping",
+            "asleep",
+            "nap",
+            "naps",
+            "rem",
+            "many steps",
+            "step count",
+            "daily steps",
+            "steps did i",
+            "steps have i",
+            "steps a day",
+            "steps per day",
+            "steps today",
+            "steps yesterday",
+            "workout",
+            "workouts",
+            "did i work out",
+            "exercise",
+            "exercised",
+            "heart rate",
+            "heart rate variability",
+            "hrv",
+            "pulse",
+            "weight",
+            "weigh",
+            "weighed",
+            "calories",
+            "kcal",
+            "my health",
+            "health figures",
+            "fitness",
+            "my recovery",
+            "my strain",
+            "strava",
+            "whoop",
+            "fitbit",
+            "google fit",
+            "google health",
+            "my run",
+            "my runs",
+            "my last run",
+            "far did i run",
+            "far did i walk",
+            "far have i run",
+            "far have i walked",
+            "i go running",
+            "i went running",
+            "went for a run",
+            "go for a run",
+            "many runs",
+            "i swim",
+            "i cycle",
+            "active minutes",
+        ],
+    ),
 ];
 
 /// What asks for the whole picture.
@@ -496,6 +556,9 @@ const NEW_MAIL: &[&str] = &[
     "heard back",
 ];
 
+/// Said of oneself, these are about what was: "I slept", with the day in between in another language.
+const HEALTH_DONE: &[&str] = &["slept", "exercised", "weighed", "many steps"];
+
 /// How many words after "my" may stand before the thing: "my last two meetings".
 const MY_REACHES: usize = 4;
 
@@ -621,8 +684,8 @@ impl Question {
             about.retain(|k| *k != Kind::Mail);
         }
         let span = span_in(&folded, today);
-        // A day alone is a question about that day.
-        if span.is_some() {
+        // A day alone is a question about that day. "How did I sleep on Monday?" isn't.
+        if span.is_some() && about != [Kind::Health] {
             for kind in [Kind::Calendar, Kind::Tasks] {
                 if !about.contains(&kind) {
                     about.push(kind);
@@ -648,6 +711,8 @@ impl Question {
         let empty: HashSet<&str> = EMPTY_WORDS.split_whitespace().collect();
         let topical: HashSet<&str> = TOPICS
             .iter()
+            // "Weight" is as often a word of a document.
+            .filter(|(kind, _)| *kind != Kind::Health)
             .flat_map(|(_, phrases)| phrases.iter().copied())
             .filter(|p| !p.contains(' '))
             // These name a thing as often as they ask after a part of PM.
@@ -810,6 +875,9 @@ fn own_among(about: &[Kind], names_a_day: bool, tokens: &[&str], spaced: &str) -
         *kind == Kind::Preferences
             // "Any new emails?" is about nobody else's.
             || (*kind == Kind::Mail && says_any(&said, NEW_MAIL))
+            || (*kind == Kind::Health
+                && says_any(&said, ONESELF)
+                && says_any(&said, HEALTH_DONE))
             || after_my.iter().any(|near| says_any(near, phrases))
             || (plainly && (by_day || phrases.iter().any(named)))
     };

@@ -2,6 +2,53 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.15.0
+
+- Bring in a list of your own: notes, a table or a Notion export. A model makes trips of it. You see each trip with the
+  lines it came from, what isn't in those lines, and every line that no trip was made from.
+- Ask for ideas: a model suggests names for trips without one, and where one trip may be two or two may be one. You tick
+  what is right.
+- Both ask only a model on this computer, unless you let an online one read it.
+
+## 1.14.0
+
+- Flights end at their airports on the maps again. From afar the town's dot is large enough to cover them, and closer by
+  each airport has its own dot and its name.
+- If you like the lines on the towns' dots better, choose it under Where the lines of flights end, beside the map. World
+  Map follows that too.
+
+## 1.13.0
+
+- Trips are found by where you spent your nights. Travel asks first where you lived, and you can have several homes,
+  each with its days. Visits to one of them are no trips.
+- A night away counts in a town close by too. A day out without a night still isn't a trip.
+- Trips that came out as one can be split and joined, and Travel says where one may be two. The same works for a trip
+  you have, on its own page.
+- A place goes by the main town, not by a small neighbour or the airport's town.
+- Long journeys by train, coach, car and ferry from Timeline are offered too, not only flights.
+- The lines on the maps end on the dots of the places, not at an airport beside them. All of a trip is drawn: flights,
+  trains, coaches, ferries and drives, and dotted where nobody wrote down how you got from one place to the next.
+
+## 1.12.0
+
+- Bring in trips reads Snapchat's export too: the places in your location history and in your memories. Nothing
+  else in it is opened, so no chat, friend or picture.
+
+## 1.11.0
+
+- Travel uses the whole window now and has four parts: Trips, Map, Passport and Costs.
+- Trips are cards with a small map, or a picture of yours, and how long it is until then or ago. Past trips are by
+  year and can be searched.
+- A trip has a page of its own: day by day with a diary, a checklist for before you go, a budget and what is left
+  of it, its documents, and a map.
+- The map can be moved and zoomed. Press a country or a town to see your trips there. Flight paths, hotspots, towns
+  and wishes can each be shown or hidden.
+- The passport has a stamp for each country, challenges that count by themselves, the regions of 18 countries such as
+  the states of the US, and a wish list that ticks itself.
+- Costs adds up all trips year by year, trip by trip and by what it was for.
+- The file with all trips has the budget, the diary and the checklist too. An older Travel leaves trips from this
+  version as they are and can't open them.
+
 ## 1.10.0
 
 - A trip can hold more: what kind it was, such as a cruise or a conference, how many went, details by your own

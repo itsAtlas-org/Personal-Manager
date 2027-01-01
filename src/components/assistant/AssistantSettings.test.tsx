@@ -29,6 +29,7 @@ vi.mock("../../lib/ipc", () => ({
   watchList: async () => ({ on: false, watches: [] }),
   onWatchChanged: async () => () => {},
   chatAccess: () => Promise.resolve([]),
+  assistantHealth: async () => ({ on: false, companies: [] }),
   routeStatus: () => routes(),
   onRouteChanged: () => Promise.resolve(() => {}),
 }));

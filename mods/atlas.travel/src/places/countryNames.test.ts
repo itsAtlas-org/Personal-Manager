@@ -30,6 +30,8 @@ it("offers a country's large towns", () => {
   expect(found[0]).toEqual({ town: "Shanghai", country: "CN" });
   expect(new Set(found.map((t) => t.country))).toEqual(new Set(["CN"]));
   expect(offeredTowns("lond", 6)).toContainEqual({ town: "London", country: "GB" });
+  // A town without an airport of its own.
+  expect(offeredTowns("kyo", 6)).toContainEqual({ town: "Kyoto", country: "JP" });
 });
 
 it("knows a country by its name in English, in the person's language, and by others", () => {

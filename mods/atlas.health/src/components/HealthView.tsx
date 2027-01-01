@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The page: which days, then what was known of them in numbers, and a card each for movement, sleep, workouts and
+// what was measured. Only what there is something of.
+
+import { useSyncExternalStore } from "react";
+import { Button, SegmentedControl } from "../../../../src/kit";
+import { formatDateOnly, formatNumber } from "../../../../src/kit/lib/format";
+import { useRegionLocale } from "../../../../src/kit/lib/region";
+import { say, sayList } from "../../../../src/kit/lib/words";
+import { movedBy, stepsOf, titleOf } from "../health/days";
+import {
+  BODY,
+  figureIn,
+  hasAnything,
+  minutesOf,
+  MOVEMENT,
+  nightIn,
+  workoutsIn,
+} from "../health/figures";
+import type { HealthStore } from "../health/store";
+import { figureName, figureText, sourceName, timeText } from "../health/words";
+import { Figures, type Looked } from "./Figures";
+import { Sleep } from "./Sleep";
+import { Tile } from "./Tile";
+import { Workouts } from "./Workouts";
+
+export function HealthView({ store }: { store: HealthStore }) {
+  useRegionLocale();
+  const { settings, today, shown, answer, problem } = useSyncExternalStore(
+    store.subscribe,
+    store.get,
+  );
+  const { span, as, movement, body } = settings;
+
+  if (answer === null) {
+    return (
+      <main className="flex-1 p-4" aria-busy={problem === null} aria-label={say("Health")}>
+        {problem && (
+          <div role="alert" className="max-w-prose space-y-3 text-sm text-ink2">
+            <p>{problem.text}</p>
+            <Button variant="secondary" size="sm" onClick={() => void store.refresh()}>
+              {say("Try again")}
+            </Button>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  const { said, of } = answer;
+  if (said.first === null || said.last === null) {
+    return (
+      <main className="flex-1 p-4" aria-label={say("Health")}>
+        <div className="max-w-prose space-y-2 text-sm text-ink2">
+          <p>{say("PM has no steps, sleep or workouts of yours yet.")}</p>
+          <p>
+            {say(
+              "Open Settings, then Connectors. Connect Google Health there, or choose a file you exported from Strava, Whoop, Google Fit or Fitbit.",
+            )}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const look: Looked = {
+    answer: said,
+    of,
+    steps: stepsOf(answer.span, of),
+    months: answer.span === "year",
+    today,
+    as,
+  };
+  const inIt = today >= shown.from && today < shown.to;
+  const before = movedBy(answer.span, of, -1);
+  const then = (value: string | null | undefined): string | null => {
+    if (!value) return null;
+    if (answer.span === "week") return say("{value} the week before", { value });
+    return answer.span === "month"
+      ? say("{value} the month before", { value })
+      : say("{value} the year before", { value });
+  };
+  const average = (figure: "steps" | "resting_heart_rate", when: typeof of) => {
+    const value = figureIn(said, figure, when, today);
+    return value === null ? null : figureText(figure, value);
+  };
+  const sleep = (when: typeof of) => {
+    const night = nightIn(said, when);
+    return night && timeText(night.asleep);
+  };
+  const workouts = (when: typeof of) => {
+    const all = workoutsIn(said, when);
+    return all.length === 0
+      ? null
+      : {
+          n: formatNumber(all.length),
+          time: timeText(all.reduce((sum, w) => sum + minutesOf(w), 0)),
+        };
+  };
+  const [trained, trainedBefore] = [workouts(of), workouts(before)];
+
+  return (
+    <main className="flex min-h-0 flex-1 flex-col" aria-label={say("Health")}>
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-rule px-4 py-2">
+        <SegmentedControl
+          ariaLabel={say("How much at once")}
+          value={span}
+          options={[
+            { value: "week", label: say("Week") },
+            { value: "month", label: say("Month") },
+            { value: "year", label: say("Year") },
+          ]}
+          onChange={(span) => store.change({ span })}
+        />
+        <div className="flex items-center gap-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={shown.from <= said.first}
+            onClick={() => store.move(-1)}
+          >
+            {say("Earlier")}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={shown.to > today}
+            onClick={() => store.move(1)}
+          >
+            {say("Later")}
+          </Button>
+          {!inIt && (
+            <Button variant="secondary" size="sm" onClick={() => store.goTo(today)}>
+              {say("Today")}
+            </Button>
+          )}
+        </div>
+        <h1 aria-live="polite" className="font-head text-base font-semibold text-ink">
+          {titleOf(span, shown)}
+        </h1>
+        <SegmentedControl
+          ariaLabel={say("Show as")}
+          className="ml-auto"
+          value={as}
+          options={[
+            { value: "chart", label: say("Charts") },
+            { value: "table", label: say("Tables") },
+          ]}
+          onChange={(as) => store.change({ as })}
+        />
+      </div>
+      {problem && (
+        <p role="alert" className="shrink-0 px-4 py-2 text-xs text-hot-text">
+          {problem.text}
+        </p>
+      )}
+      <div className="pm-scrollbars min-h-0 flex-1 overflow-y-auto p-4">
+        {hasAnything(said, of) ? (
+          <div className="mx-auto max-w-6xl space-y-4">
+            <dl
+              aria-label={say("In short")}
+              className="grid grid-cols-2 gap-4 lg:grid-cols-4"
+              data-help="health-short"
+            >
+              <Tile
+                name={say("Steps a day")}
+                value={average("steps", of)}
+                before={then(average("steps", before))}
+              />
+              <Tile name={say("Sleep a night")} value={sleep(of)} before={then(sleep(before))} />
+              <Tile
+                name={say("Workouts")}
+                value={trained && trained.n}
+                more={trained?.time}
+                before={then(trainedBefore?.n)}
+              />
+              <Tile
+                name={figureName("resting_heart_rate")}
+                value={average("resting_heart_rate", of)}
+                before={then(average("resting_heart_rate", before))}
+              />
+            </dl>
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              <div className="grid min-w-0 gap-4">
+                <Figures
+                  title={say("Movement")}
+                  help="health-movement"
+                  kind="bars"
+                  from={MOVEMENT}
+                  chosen={movement}
+                  onChoose={(movement) => store.change({ movement })}
+                  look={look}
+                />
+                <Figures
+                  title={say("Body")}
+                  help="health-body"
+                  kind="line"
+                  from={BODY}
+                  chosen={body}
+                  onChoose={(body) => store.change({ body })}
+                  look={look}
+                />
+              </div>
+              <div className="grid min-w-0 gap-4">
+                <Sleep look={look} />
+                <Workouts look={look} />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-prose space-y-3 text-sm text-ink2">
+            <p>{say("PM knows nothing of these days.")}</p>
+            <Button variant="secondary" size="sm" onClick={() => store.goTo(said.last ?? today)}>
+              {say("Go to {day}", { day: formatDateOnly(said.last) })}
+            </Button>
+          </div>
+        )}
+        <p className="mx-auto mt-4 max-w-6xl text-xs text-ink3">
+          {say("From {sources}. These are your sources' own figures, and no medical advice.", {
+            sources: sayList(said.sources.map(sourceName)),
+          })}
+        </p>
+      </div>
+    </main>
+  );
+}

@@ -1,7 +1,7 @@
 # The file with your trips
 
 "Save all trips to a file" in Travel writes a file, and "Bring in trips" reads it. You can also write one yourself, or
-have a program do it, to bring in an old list. This is the whole format.
+have a program do it, to bring in an old list. This is the whole format. Pictures you put on your trips aren't in it.
 
 It is a JSON file (`.json`, in UTF-8):
 
@@ -33,7 +33,10 @@ It is a JSON file (`.json`, in UTF-8):
       "costs": [
         { "category": "accommodation", "amount": 240.5, "currency": "EUR", "what": "Two nights, both rooms" },
         { "category": "food", "amount": 900, "currency": "NOK" }
-      ]
+      ],
+      "budget": { "amount": 2500, "currency": "EUR" },
+      "diary": [{ "day": "2019-05-04", "text": "Up the hill behind the harbour.\nRain again." }],
+      "checklist": [{ "text": "Binoculars", "done": true }, { "text": "Book the cabin" }]
     },
     { "name": "Skiing", "kind": "ski", "from": "2004-02", "places": [{ "town": "Example Peak", "country": "AT" }] },
     { "name": "Camping by a lake", "from": "1998" },
@@ -58,6 +61,9 @@ you don't know it: don't write "unknown".
 | `places` | Where you stayed, at most 100. |
 | `journeys` | How you travelled, at most 100. |
 | `costs` | What you paid for, at most 500. |
+| `budget` | What the trip may cost: an `amount` and a `currency`, as in a cost. |
+| `diary` | What you wrote about its days: a `day` (`"2019-05-04"`), each once, and a `text` of at most 5,000 characters, and 100,000 in a trip. `\n` begins a new line. |
+| `checklist` | What to do or to pack, at most 200: a `text` of at most 200 characters, and `"done": true` once it is ticked. |
 | `id`, `documents` | Only Travel writes these. `id` is how it knows the trip again, and `documents` are the ones you added from PM. Leave them out of a file of your own. |
 
 ## When it was
@@ -66,7 +72,7 @@ you don't know it: don't write "unknown".
 
 - `"2019-05-03"` is a day, `"2019-05"` only a month, and `"2019"` only a year.
 - Without `to`, it is the same as `from`: one day, one month or one year.
-- Without either, Travel keeps the trip without a date. You find it under All years.
+- Without either, Travel keeps the trip without a date. You find it at the end of Past trips.
 - If one is less exact than the other, Travel keeps only what both say: from `"2019-05-03"` to `"2019-06"` is May to June
   2019.
 
@@ -91,7 +97,8 @@ you don't know it: don't write "unknown".
 | `number` | The flight or train number, at most 20 characters. |
 | `reference` | The booking reference, at most 40 characters. |
 
-Only a flight between two airports that Travel knows is on the map and counts in the distance.
+Each journey between two places that Travel knows is a line on the map. Only a flight between two airports that it knows
+counts in the distance flown.
 
 ## Costs
 

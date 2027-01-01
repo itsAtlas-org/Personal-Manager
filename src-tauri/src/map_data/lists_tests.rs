@@ -58,6 +58,7 @@ async fn a_press_asks_geonames_for_that_one_file_and_says_nothing_else() {
         ("GB", "/export/zip/GB_full.csv.zip"),
         ("DE", "/export/zip/DE.zip"),
         (TOWNS, "/export/dump/cities500.zip"),
+        (WORLD, "/export/zip/allCountries.zip"),
     ] {
         let before = map.net().seen().len();
         map.fetch_list(name).await.unwrap();
@@ -72,14 +73,14 @@ async fn a_press_asks_geonames_for_that_one_file_and_says_nothing_else() {
             "{headers:?}"
         );
     }
-    assert_eq!(names(&map), ["DE", "GB", "towns"]);
+    assert_eq!(names(&map), ["DE", "GB", "IE", "towns", "world"]);
     assert!(map.list_bytes() > 0);
-    assert_eq!(files(dir.path()), ["DE.db", "GB.db", "towns.db"]);
+    assert_eq!(files(dir.path()).len(), 5);
     // Not the map's switch, nor is there anything of the map.
     assert!(!map.streaming());
-    map.delete_list("GB").unwrap();
-    map.delete_list("GB").unwrap();
-    assert_eq!(names(&map), ["DE", "towns"]);
+    map.delete_lists().unwrap();
+    map.delete_lists().unwrap();
+    assert!(names(&map).is_empty());
 }
 
 #[tokio::test]
@@ -87,7 +88,6 @@ async fn only_a_country_or_the_towns_can_be_asked_for() {
     let (_dir, map) = map();
     for name in ["", "gb", "GBR", "../x", "G/", "towns2", "allCountries"] {
         assert_eq!(map.fetch_list(name).await, Err(Trouble::NoSuchList));
-        map.delete_list(name).unwrap();
     }
     assert_eq!(map.net().looked_up().len(), 0);
 }
@@ -231,7 +231,7 @@ async fn the_lists_of_one_press_come_one_after_another_and_a_failure_stops_none(
         assert_eq!(one.await.unwrap(), Err(Trouble::NoSuchList));
     }
     assert_eq!(missed(&map).len(), 1);
-    map.delete_list("FR").unwrap();
+    map.delete_lists().unwrap();
     assert!(missed(&map).is_empty());
 }
 
@@ -258,41 +258,109 @@ async fn a_list_that_doesnt_come_is_said_before_the_next_has_its_turn() {
     }
 }
 
-/// The person takes one back that waits, and stops the one that is coming: the others come all the same.
+/// The person stops them: the one that comes and those that wait. What is here stays, and no trouble is said.
 #[tokio::test(start_paused = true)]
-async fn one_that_waits_can_be_taken_back_and_the_one_that_comes_stopped() {
+async fn all_that_are_on_their_way_are_stopped_and_what_is_here_stays() {
     let (dir, map) = map();
+    map.fetch_list("DE").await.unwrap();
     map.net().send_takes(Duration::from_secs(5));
-    let going = press(&map, &["GB", "DE", TOWNS]);
+    let going = press(&map, &["GB", TOWNS]);
     tokio::time::sleep(Duration::from_secs(1)).await;
-    map.stop_list("DE");
-    map.stop_list("FR");
-    assert_eq!(map.lists_on_their_way(), ["GB", "towns"]);
-    map.stop_list("GB");
-    let mut went = Vec::new();
+    map.stop_lists();
     for one in going {
-        went.push(one.await.unwrap());
+        assert_eq!(one.await.unwrap(), Err(Trouble::Stopped));
     }
-    assert_eq!(went, [Err(Trouble::Stopped), Err(Trouble::Stopped), Ok(())]);
-    assert_eq!(files(dir.path()), ["towns.db"]);
-    assert_eq!(urls(&map).len(), 2, "nobody was asked for Germany's");
+    assert_eq!(files(dir.path()), ["DE.db"]);
+    assert_eq!(urls(&map).len(), 2, "nobody was asked for the towns");
     assert!(missed(&map).is_empty(), "their own press is no trouble");
 }
 
-/// "Delete" while the same list is on its way: it is gone, and doesn't come back with what was asked for.
-#[tokio::test(start_paused = true)]
-async fn a_list_that_is_deleted_isnt_downloaded_any_more() {
+/// "Delete" while some are on their way: all are gone, and none comes back with what was asked for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lists_that_are_deleted_arent_downloaded_any_more() {
     let (dir, map) = map();
     map.fetch_list("GB").await.unwrap();
-    map.net().send_takes(Duration::from_secs(5));
-    let going = press(&map, &["DE", "GB"]);
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    map.delete_list("DE").unwrap();
-    map.delete_list("GB").unwrap();
+    map.net().send_takes(Duration::from_millis(400));
+    let going = press(&map, &["DE", TOWNS]);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let deleting = Arc::clone(&map);
+    tokio::task::spawn_blocking(move || deleting.delete_lists().unwrap())
+        .await
+        .unwrap();
     for one in going {
         assert_eq!(one.await.unwrap(), Err(Trouble::Stopped));
     }
     assert!(files(dir.path()).is_empty() && map.lists_on_their_way().is_empty());
+}
+
+/// One press gets the whole world, in five files, and says of no country that somebody is known there. The next
+/// press gets what is still lacking.
+#[tokio::test]
+async fn a_press_gets_everything_that_isnt_here() {
+    let (_dir, map) = map();
+    assert_eq!(map.lists_to_get(), ALL);
+    let waiting = map.want_lists([TOWNS]);
+    assert_eq!(map.lists_to_get(), ["world", "GB", "NL", "CA"], "not twice");
+    drop(waiting);
+    for (name, went) in ALL.into_iter().zip([
+        Ok(()),
+        Ok(()),
+        Ok(()),
+        // Neither is among the lists here.
+        Err(Trouble::NoSuchList),
+        Err(Trouble::NoSuchList),
+    ]) {
+        assert_eq!(map.fetch_list(name).await, went, "{name}");
+    }
+    assert_eq!(map.lists_to_get(), ["NL", "CA"]);
+}
+
+/// A country's database out of the world's file is the same as out of its own.
+#[tokio::test]
+async fn the_worlds_file_makes_a_list_of_each_country() {
+    let (dir, map) = map();
+    let rows = |name: &str| {
+        let conn = Connection::open(path_of(dir.path(), name)).unwrap();
+        ["codes", "places", "spots", "areas"].map(|table| {
+            let sql = ["SELECT count(*) FROM ", table].concat();
+            conn.query_row(&sql, [], |r| r.get::<_, i64>(0)).unwrap()
+        })
+    };
+    let mut alone = Vec::new();
+    for name in ["DE", "IE"] {
+        map.fetch_list(name).await.unwrap();
+        alone.push(rows(name));
+    }
+    map.delete_lists().unwrap();
+    map.fetch_list(WORLD).await.unwrap();
+    assert_eq!(files(dir.path()), ["DE.db", "IE.db", "world.db"]);
+    assert_eq!([rows("DE"), rows("IE")].as_slice(), alone);
+    assert!(alone.iter().all(|counts| counts[0] > 0));
+}
+
+/// A file that goes on after another country with one it had before would leave half of that one out.
+#[tokio::test]
+async fn a_world_that_isnt_in_order_or_isnt_whole_leaves_what_is_here() {
+    let (dir, map) = map();
+    let line =
+        |country: &str| country_line(country, "10115", "Exampleton", ["", "", ""], 48.0, 12.0);
+    let line = |country: &str| line(country).trim_end().to_owned();
+    let answer = |lines: &[String]| {
+        let zip = zipped("allCountries.txt", &lines.join("\n"));
+        map.net().answer(move |_| Ok(reply(200, &[], &zip)));
+    };
+    // A bad line in the middle of a country doesn't end it.
+    let bad = || "DE\tshort".to_owned();
+    answer(&[line("DE"), bad(), line("DE"), line("FR"), line("DE")]);
+    assert_eq!(map.fetch_list(WORLD).await, Err(Trouble::Site));
+    assert!(files(dir.path()).is_empty(), "and nothing half made");
+    answer(&[line("DE"), bad(), "what".to_owned(), line("DE"), line("FR")]);
+    map.fetch_list(WORLD).await.unwrap();
+    let was = fs::read(path_of(dir.path(), "FR")).unwrap();
+    answer(&[line("FR"), bad(), bad(), bad()]);
+    assert_eq!(map.fetch_list(WORLD).await, Err(Trouble::Site));
+    assert_eq!(files(dir.path()), ["DE.db", "FR.db", "world.db"]);
+    assert!(fs::read(path_of(dir.path(), "FR")).unwrap() == was);
 }
 
 /// "Remove PM data" and the last map mod's uninstall: nothing of them is left, and one that was on its way

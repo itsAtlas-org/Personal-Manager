@@ -453,9 +453,9 @@ export function Sidebar({
     // The Personal Manager rows take the colours their entries have on the calendar (as
     // CalendarView's `colorOf` does), not the grey fallback for an unknown calendar.
     return (id: string) => {
-      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system);
-      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system);
-      if (id === TASK_CALENDAR_ID) return taskColor(system);
+      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
+      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
+      if (id === TASK_CALENDAR_ID) return taskColor(system, colorblind);
       return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
   }, [calOverview, calOverlays, system, accent, colorblind]);

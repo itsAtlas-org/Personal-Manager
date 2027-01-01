@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { deviceTimeZone, deviceTimeZoneOrNull } from "./timezones";
+import { allTimeZones, coordsForTimezone, deviceTimeZone, deviceTimeZoneOrNull } from "./timezones";
 
 describe("the device zone", () => {
   afterEach(() => {
@@ -32,4 +32,8 @@ describe("the device zone", () => {
       expect(deviceTimeZone()).toBe("UTC");
     }
   });
+});
+
+it("has a place for every zone this runtime can report", () => {
+  expect(allTimeZones().filter((zone) => coordsForTimezone(zone) === null)).toEqual([]);
 });

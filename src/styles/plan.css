@@ -16,6 +16,19 @@
   gap: 0.625rem;
   line-height: 1.45;
 }
+/* A row about one thing opens it wherever it is pressed (`data-opens`, lib/targets.ts). */
+.pm-plan-row[data-opens] {
+  cursor: pointer;
+}
+.pm-plan-row[data-opens]:hover .pm-plan-text > a {
+  text-decoration: underline;
+}
+/* The one small button at the end of a row, in line with its first line. */
+.pm-plan-row > .pm-plan-end,
+.pm-plan-row > .pm-plan-tick {
+  align-self: flex-start;
+  margin-block: -0.125rem;
+}
 .pm-plan-mark {
   display: inline-flex;
   width: 1.5rem;
@@ -305,4 +318,28 @@
   color: var(--hot-text);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ── The event that was pressed in the briefing, in Upcoming (FocusUpcoming.tsx) ──────────── */
+[data-piece-of][data-ringed] {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+/* The day of one further on, under the list's first rows. */
+.pm-upcoming-gap {
+  border-top: 1px solid var(--border);
+  padding-top: 0.375rem;
+}
+:root[data-system="margin"] .pm-upcoming-gap {
+  border-top: 0;
+  padding-top: 0;
+}
+:root[data-system="margin"] .pm-plan-row > :is(.pm-plan-end, .pm-plan-tick) {
+  height: var(--line);
+  margin-block: 0;
+}
+/* An empty box shows the colour of its row. */
+.pm-plan-tick .pm-check:not(.bg-accent) {
+  border-color: var(--ink2);
+  background: transparent;
 }

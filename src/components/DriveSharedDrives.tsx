@@ -13,6 +13,7 @@ import {
 } from "../lib/ipc";
 import type { DriveScope, SharedDrive, SharedSelection, SwmRoot } from "../lib/types";
 import { FolderPicker } from "./FolderPicker";
+import { ReadWhat, type Reads } from "./ReadWhat";
 import { SegmentedControl } from "./ui";
 import { keepUnmarked, useTickRun } from "../kit/lib/useTickRun";
 import { say, sayCount, sayWith } from "../kit/lib/words";
@@ -31,7 +32,16 @@ const MY_DRIVE_ROOT = "root";
  * newly-in-scope files, soft-removes — kept findable, flagged source-missing — those that fell out of
  * scope), so there's one sync action for the whole account rather than a separate one per shared drive.
  */
-export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved: () => void }) {
+export function SharedDrivesManager({
+  email,
+  onSaved,
+  inSetup = false,
+}: {
+  email: string;
+  onSaved: () => void;
+  /** No "Sync now" stands above it there. */
+  inSetup?: boolean;
+}) {
   const [scope, setScope] = useState<DriveScope | null>(null);
   const [drives, setDrives] = useState<SharedDrive[] | null>(null);
   // Shared drives already indexed by another connected account → owner email. Those rows are greyed
@@ -123,13 +133,18 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
   // rows below come from Google's list, so without these there would be nothing left to untick.
   const lost = drives ? scope.shared.filter((s) => !drives.some((d) => d.id === s.drive_id)) : [];
 
-  const setMyDrive = (on: boolean) => commit({ ...scope, my_drive: on });
-
   const myWhole = scope.my_drive_folders == null;
 
-  // A mode switch resets any excludes (they only mean anything alongside chosen folders).
-  const setMyDriveWhole = (whole: boolean) =>
-    commit({ ...scope, my_drive_folders: whole ? null : [], my_drive_exclude: [] });
+  // Another answer resets any excludes (they only mean anything alongside chosen folders); "nothing" keeps
+  // the folders, for whoever comes back to them.
+  const setMyDrive = (reads: Reads) =>
+    commit(
+      reads === "nothing"
+        ? { ...scope, my_drive: false }
+        : reads === "all"
+          ? { ...scope, my_drive: true, my_drive_folders: null, my_drive_exclude: [] }
+          : { ...scope, my_drive: true, my_drive_folders: scope.my_drive_folders ?? [] },
+    );
 
   const setMyFolders = (selected: string[], excluded: string[]) =>
     commit({ ...scope, my_drive_folders: selected, my_drive_exclude: excluded });
@@ -190,52 +205,31 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
   return (
     <div className="mt-2 space-y-3" data-help="settings-drive-shared">
       <div>
-        <label className="flex items-start gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={scope.my_drive}
-            onChange={(e) => setMyDrive(e.target.checked)}
-            className="mt-0.5"
+        <div className="mb-2 text-xs font-semibold text-ink2">{say("My Drive")}</div>
+        <ReadWhat
+          label={say("What PM reads of My Drive")}
+          reads={!scope.my_drive ? "nothing" : myWhole ? "all" : "folders"}
+          onChange={setMyDrive}
+          all={say("All of My Drive")}
+          allLine={say("Every file, also if there are thousands. It can take hours.")}
+          nothingLine={
+            inSetup
+              ? say("You can choose later, in Settings.")
+              : say("What PM read before stays findable, and nothing new comes.")
+          }
+        >
+          <DriveFolderPicker
+            email={email}
+            driveId={MY_DRIVE_ROOT}
+            selected={scope.my_drive_folders ?? []}
+            excluded={scope.my_drive_exclude ?? []}
+            onChange={setMyFolders}
           />
-          <span>
-            {sayWith("<span>My Drive (personal)</span>: index your personal drive.", {
-              span: (c) => <span className="text-ink2">{c}</span>,
-            })}{" "}
-            {!scope.my_drive && (
-              <span className="text-ink4">
-                {say("Off: existing My Drive items stay findable, but new changes won’t sync.")}
-              </span>
-            )}
-          </span>
-        </label>
-        {scope.my_drive && (
-          <div className="mt-2 pl-5">
-            <SegmentedControl
-              ariaLabel={say("My Drive scope")}
-              value={myWhole ? "whole" : "folders"}
-              onChange={(v) => setMyDriveWhole(v === "whole")}
-              options={[
-                { value: "whole", label: say("Entire drive") },
-                { value: "folders", label: say("Choose folders") },
-              ]}
-            />
-            {!myWhole && (
-              <>
-                <DriveFolderPicker
-                  email={email}
-                  driveId={MY_DRIVE_ROOT}
-                  selected={scope.my_drive_folders ?? []}
-                  excluded={scope.my_drive_exclude ?? []}
-                  onChange={setMyFolders}
-                />
-                <RootFilesToggle
-                  checked={scope.my_drive_include_root_files ?? false}
-                  onChange={setMyRootFiles}
-                />
-              </>
-            )}
-          </div>
-        )}
+          <RootFilesToggle
+            checked={scope.my_drive_include_root_files ?? false}
+            onChange={setMyRootFiles}
+          />
+        </ReadWhat>
       </div>
 
       <div>
@@ -386,15 +380,17 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
 
       {error && <p className="text-xs text-st-due">{error}</p>}
 
-      <p className="text-[0.6875rem] text-ink4">
-        {saving
-          ? sayWith("Saving…. Applied next time you <span>Sync now</span> above.", {
-              span: (c) => <span className="text-ink3">{c}</span>,
-            })
-          : sayWith("Changes saved. Applied next time you <span>Sync now</span> above.", {
-              span: (c) => <span className="text-ink3">{c}</span>,
-            })}
-      </p>
+      {!inSetup && (
+        <p className="text-[0.6875rem] text-ink4">
+          {saving
+            ? sayWith("Saving…. Applied next time you <span>Sync now</span> above.", {
+                span: (c) => <span className="text-ink3">{c}</span>,
+              })
+            : sayWith("Changes saved. Applied next time you <span>Sync now</span> above.", {
+                span: (c) => <span className="text-ink3">{c}</span>,
+              })}
+        </p>
+      )}
     </div>
   );
 }

@@ -23,7 +23,8 @@
 //! a mod's own text box (`voice.status`, `voice.start` and `voice.stop`, and the events `voice.heard` and
 //! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`),
 //! and API 1.14 who is related to whom in the address book (`people.relations`, `ui.openContact`, and the event
-//! `people.relationsChanged`).
+//! `people.relationsChanged`). API 1.18 adds how the person walked, slept and trained (`health.read` and the event
+//! `health.changed`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -141,8 +142,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// 1.4 one event more, 1.5 `focus.panel.set`, 1.6 a call and an event for a pick from the calendar and
 /// five rows for a list kept in one, 1.9 three calls and two events for spoken words, 1.10 `ai.kept`, 1.12
 /// three calls for what one mod puts on the map of another, and 1.13 a call and an event for a pick of bookings
-/// two calls and an event for one of documents, and 1.14 two calls and an event for who is related to whom, all
-/// experimental.
+/// two calls and an event for one of documents, 1.14 two calls and an event for who is related to whom, and
+/// 1.18 a call and an event for the person's health, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -423,6 +424,12 @@ pub const ROWS: &[Row] = &[
         (1, 17),
         experimental_call("ui.saveFile", "files.save", Class::Local, Family::General),
     ),
+    // How the person walked, slept and trained, for the Health tab. What may stand beside the permission is a short
+    // list too.
+    since(
+        (1, 18),
+        experimental_call("health.read", "health.read", Class::Read, Family::General),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -506,6 +513,11 @@ pub const ROWS: &[Row] = &[
             Class::Read,
         ),
     ),
+    // Something of it changed: the frame asks `health.read` again.
+    since(
+        (1, 18),
+        experimental_event("health.changed", Some("health.read"), Class::Read),
+    ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
 ];
@@ -546,7 +558,8 @@ mod tests {
     use crate::mods::api::handlers::Method;
     use crate::mods::api::permissions;
     use crate::mods::package::{
-        BESIDE_PEOPLE_PLACES, BESIDE_PEOPLE_RELATIONS, PEOPLE_PLACES, PEOPLE_RELATIONS,
+        BESIDE_HEALTH_READ, BESIDE_PEOPLE_PLACES, BESIDE_PEOPLE_RELATIONS, HEALTH_READ,
+        PEOPLE_PLACES, PEOPLE_RELATIONS,
     };
     use crate::mods::policy::MOD_API_VERSION;
     use std::collections::BTreeSet;
@@ -686,6 +699,33 @@ mod tests {
         assert_eq!(BESIDE_PEOPLE_RELATIONS, ["storage", "ui.tab"]);
     }
 
+    /// The same for a mod that knows the person's health: one read, and nothing that takes it further.
+    #[test]
+    fn the_calls_beside_health_are_these() {
+        let mut reachable: Vec<&str> = ROWS
+            .iter()
+            .filter(|r| r.kind == Kind::Call && r.removed.is_none())
+            .filter(|r| {
+                r.permission
+                    .is_none_or(|p| p == HEALTH_READ || BESIDE_HEALTH_READ.contains(&p))
+            })
+            .map(|r| r.name)
+            .collect();
+        reachable.sort_unstable();
+        assert_eq!(
+            reachable,
+            [
+                "calendar.overlay.set",
+                "focus.panel.set",
+                "health.read",
+                "storage.get",
+                "storage.set",
+                "theme.get",
+            ]
+        );
+        assert_eq!(BESIDE_HEALTH_READ, ["storage", "ui.tab"]);
+    }
+
     /// The coverage gate (spec §1.5): every handler has a call row, every call row a handler (but a
     /// removed one, which is answered by its row), and every event row a registered event and the
     /// reverse.
@@ -782,8 +822,8 @@ mod tests {
     /// The only experimental rows the live table may ever carry are PR B's four calls and `ai.kept`, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
-    /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, the call and the event of a pick of bookings, the two calls and the event of one of documents, and the two
-    /// calls and the event of who is related to whom, each under the family its limits are written for; every other row is
+    /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, the call and the event of a pick of bookings, the two calls and the event of one of documents, the two
+    /// calls and the event of who is related to whom, and the call and the event of the person's health, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -825,16 +865,19 @@ mod tests {
                     | "people.relations"
                     | "ui.openContact"
                     | "ui.savePicture"
-                    | "ui.saveFile" => (Family::General, Kind::Call),
-                    "bookings.picked" | "documents.picked" | "people.relationsChanged" => {
-                        (Family::General, Kind::Event)
-                    }
-                    other => panic!("{other} is experimental but isn't one of the forty-three"),
+                    | "ui.saveFile"
+                    | "health.read" => (Family::General, Kind::Call),
+                    "bookings.picked"
+                    | "documents.picked"
+                    | "people.relationsChanged"
+                    | "health.changed" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the forty-five"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
-                // is related to whom with 1.14 and the saving of a picture with 1.15, and of a file with 1.17; the others were there from the first.
+                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17 and health with 1.18; the
+                // others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
@@ -848,6 +891,7 @@ mod tests {
                     (_, Some("people.relations")) => (1, 14),
                     (_, Some("pictures.save")) => (1, 15),
                     (_, Some("files.save")) => (1, 17),
+                    (_, Some("health.read")) => (1, 18),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -862,7 +906,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these forty-three, in table order (the Developer tab lists them so).
+        // Exactly these forty-five, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -897,6 +941,7 @@ mod tests {
                 "ui.openContact",
                 "ui.savePicture",
                 "ui.saveFile",
+                "health.read",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -908,7 +953,8 @@ mod tests {
                 "voice.changed",
                 "bookings.picked",
                 "documents.picked",
-                "people.relationsChanged"
+                "people.relationsChanged",
+                "health.changed"
             ]
         );
     }

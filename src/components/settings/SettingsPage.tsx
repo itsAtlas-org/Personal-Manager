@@ -8,7 +8,6 @@ import type { CalendarAsk } from "../../lib/calendarAsk";
 import { AssistantSettings } from "../assistant/AssistantSettings";
 import { BackupSettings } from "../BackupSettings";
 import { ConnectorsSettings } from "../ConnectorsSettings";
-import { LocalAiSettings } from "../localai/LocalAiSettings";
 import { StorageSettings } from "../StorageSettings";
 import { AccessibilitySettings } from "./AccessibilitySettings";
 import { AiModelsSettings } from "./AiModelsSettings";
@@ -24,7 +23,7 @@ import { VoiceSettings } from "./VoiceSettings";
 
 export interface SettingsPageProps {
   tab: SettingsTab;
-  features: Pick<SettingsFeatures, "localAi" | "apps" | "voice">;
+  features: Pick<SettingsFeatures, "apps" | "voice">;
   indexing: IndexingSpeed;
   /** Go to another page, and to a place on it. */
   onTab: (tab: SettingsTab, place?: string) => void;
@@ -35,6 +34,9 @@ export interface SettingsPageProps {
   onOpenTeach?: () => void;
   onCalendar?: (ask: CalendarAsk) => void;
   onBetterFitChange?: () => void;
+  /** Drawn in setup, where a pointer to another page of Settings has no place: that page's choices have a
+   *  step of their own. */
+  inSetup?: boolean;
 }
 
 export function SettingsPage({
@@ -48,16 +50,25 @@ export function SettingsPage({
   onOpenTeach,
   onCalendar,
   onBetterFitChange,
+  inSetup = false,
 }: SettingsPageProps) {
   switch (tab) {
     case "look":
-      return <LookSettings onOpenAccessibility={() => onTab("accessibility")} />;
+      return (
+        <LookSettings onOpenAccessibility={inSetup ? undefined : () => onTab("accessibility")} />
+      );
     case "general":
       return <GeneralSettings onRunSetup={onRunSetup} />;
     case "accessibility":
       return <AccessibilitySettings />;
     case "ai":
-      return <AiModelsSettings onOpenTeach={onOpenTeach} onOpenLocalAi={() => onTab("localai")} />;
+      return (
+        <AiModelsSettings
+          onOpenTeach={onOpenTeach}
+          onLocate={onLocate}
+          onBetterFitChange={onBetterFitChange}
+        />
+      );
     case "assistant":
       return (
         <AssistantSettings
@@ -65,14 +76,6 @@ export function SettingsPage({
           onOpenModels={() => onTab("ai", "sec-ai-route-assistant")}
         />
       );
-    case "localai":
-      return features.localAi ? (
-        <LocalAiSettings
-          onBetterFitChange={onBetterFitChange}
-          onLocate={onLocate}
-          onOpenAiModels={() => onTab("ai")}
-        />
-      ) : null;
     case "search":
       return <SearchSettings />;
     case "voice":

@@ -3,6 +3,13 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.7.0
+
+- The board fills the whole tab, with the same narrow margin on every side. The gap at the right and the bottom is
+  gone, in an opened folder too.
+- Standard colours are lighter in dark mode, and a card's colour shows more. They were nearly black.
+- In Skylight, Daybook and Plain the board's dots are where cards snap to. They were half a square off.
+
 ## 1.6.3
 
 - In German, Hindi and Simplified Chinese too, in the language PM is set to (Settings, General). An older PM shows
