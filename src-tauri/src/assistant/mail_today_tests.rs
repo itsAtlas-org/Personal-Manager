@@ -225,3 +225,29 @@ fn a_mail_is_over_once_it_is_answered_settled_or_gone() {
         .unwrap();
     assert!(is_over(&m.conn, lunch).unwrap());
 }
+
+#[test]
+fn it_goes_along_with_everything_else_for_the_plan() {
+    let m = mailbox();
+    let id = m.put(SAM, ANN, "20T09:00", "Boat", "Shall we paint it?");
+    let ask = gather::Ask {
+        mode: gather::Mode::Everything,
+        room: crate::assistant::bundle::Room::for_window(None),
+        contacts: false,
+        zone: chrono_tz::Asia::Tokyo,
+        now: now(),
+        since: None,
+    };
+    let mail = |m: &Mailbox| {
+        let read = gather::read(&m.conn, &ask).unwrap();
+        let mut all = read.sections.into_iter().filter(|s| s.kind == Kind::Mail);
+        let one = all.next().unwrap();
+        assert!(all.next().is_none(), "one part on mail");
+        one.items
+    };
+    let items = mail(&m);
+    assert_eq!(items.len(), 1);
+    assert!(items[0].about.as_ref().unwrap().target == Target::Mail { id });
+    store::let_assistant(&m.conn, SAM, false).unwrap();
+    assert!(mail(&m).is_empty());
+}

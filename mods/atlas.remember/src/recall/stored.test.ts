@@ -8,8 +8,10 @@ import { answered } from "./timing";
 import {
   readDecks,
   readPeople,
+  readSettings,
   writeDecks,
   writePeople,
+  writeSettings,
   type Placed,
   type Shelved,
 } from "./stored";
@@ -38,6 +40,10 @@ it("reads back what it wrote", () => {
   expect(readDecks(kept(writeDecks(sets)))).toEqual({ kind: "ok", value: sets });
   expect(readPeople(kept(writePeople(people)))).toEqual({ kind: "ok", value: people });
   expect(readDecks(null)).toEqual({ kind: "none" });
+  const settings = { choices: true };
+  expect(readSettings(kept(writeSettings(settings)))).toEqual({ kind: "ok", value: settings });
+  expect(readSettings(null)).toEqual({ kind: "none" });
+  expect(readSettings({ v: 1, choices: "yes" })).toEqual({ kind: "unreadable" });
 });
 
 it("stores times as words, which PM's assistant can read", () => {

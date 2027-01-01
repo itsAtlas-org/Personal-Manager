@@ -97,6 +97,9 @@ export async function askWhere(): Promise<{ line: string } | null> {
   return { line: reply.line };
 }
 
+/** How tall the page is: PM's box round it on Focus is as tall as this. */
+export const sayHeight = (height: number): void => current?.resize(height);
+
 /** As far ahead as PM looks, and as much as it gives. */
 const AGENDA = { days: 60, limit: 250 };
 
