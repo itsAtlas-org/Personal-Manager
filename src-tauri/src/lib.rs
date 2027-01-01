@@ -196,6 +196,7 @@ mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
 mod mod_calendar_sync;
 mod mods;
+mod mood_reminder;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
 mod notes;
@@ -2690,6 +2691,9 @@ pub fn run() {
             // it fires after unlock, when the store is actually open.
             briefing::spawn_briefing_scheduler(handle.clone());
 
+            // Ask how the day was, once a day at the time the person set. Off until they do.
+            mood_reminder::spawn(handle.clone());
+
             // Keep Google Contacts accounts that are kept in sync current: a 60-second tick that
             // reads each account that is due (every 15 minutes while PM is open). Skipped while no
             // store is open or a vCard import is committing; never holds the DB guard across an
@@ -3183,6 +3187,11 @@ pub fn run() {
             commands::delete_mood,
             commands::change_mood_choices,
             commands::take_over_moods,
+            commands::mood_reminder,
+            commands::set_mood_reminder,
+            commands::mood_question,
+            commands::answer_mood_question,
+            commands::close_mood_question,
             commands::remove_health_files,
             commands::kept_health_files,
             commands::read_kept_health_file,

@@ -2273,6 +2273,13 @@ export interface MoodDraft {
   note: string;
 }
 
+/** The question how a day was (Rust `commands::mood_reminder::Question`). */
+export interface MoodQuestion {
+  day: string;
+  /** The words for the steps 1 to 5. */
+  words: string[];
+}
+
 /** One change to what can be picked (Rust `health::diary::Change`). */
 export type MoodChange =
   | { kind: "word"; step: number; name: string }

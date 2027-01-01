@@ -20,7 +20,7 @@ use super::vaults::require_vault_owner;
 /// The most days one look covers: a year and the weeks around it.
 const DAYS_MOST: i64 = 400;
 
-fn require_main_window(window: &tauri::Window) -> Result<()> {
+pub(super) fn require_main_window(window: &tauri::Window) -> Result<()> {
     if super::shared::main_window_ok(window.label()) {
         return Ok(());
     }
@@ -105,7 +105,7 @@ pub fn take_over_moods(window: tauri::Window, app: AppHandle, only: bool) -> Res
 }
 
 /// All of `work` or, when something fails, nothing of it. Then the Calendar and the Health page are told.
-fn write<T>(
+pub(super) fn write<T>(
     app: &AppHandle,
     work: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
 ) -> Result<T> {

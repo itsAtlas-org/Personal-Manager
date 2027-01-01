@@ -114,6 +114,7 @@ fn an_entry_is_kept_changed_and_deleted() {
         (1, "2026-05-19", 2)
     );
     assert_eq!((&all[0].time, &all[0].note), (&None, &None));
+    assert!(has(&conn, day("2026-05-19")).unwrap() && !has(&conn, day(TODAY)).unwrap());
 
     delete(&conn, &id).unwrap();
     assert!(read(&conn, days()).unwrap().is_empty());

@@ -32,7 +32,6 @@ interface Props {
   entries: readonly MoodEntry[];
   /** The words for the steps 1 to 5. */
   words: readonly string[];
-  className?: string;
 }
 
 export function MoodCalendar(props: Props) {
@@ -43,10 +42,7 @@ export function MoodCalendar(props: Props) {
     onAt(shown === "year" ? new Date(year + by, 0, 1) : new Date(year, at.getMonth() + by, 1));
   const last = shown === "year" ? new Date(year + 1, 0, 1) : new Date(year, at.getMonth() + 1, 1);
   return (
-    <section
-      aria-label={say("Your moods in a calendar")}
-      className={cn("flex flex-col gap-3", props.className)}
-    >
+    <section aria-label={say("Your moods in a calendar")} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <IconButton
           label={shown === "year" ? say("The year before") : say("The month before")}

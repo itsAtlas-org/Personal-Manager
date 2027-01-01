@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
 use super::moods::{BEST, LOWEST};
@@ -922,6 +922,18 @@ pub fn read(conn: &Connection, days: Days) -> Result<Vec<Written>> {
         });
     }
     Ok(all)
+}
+
+/// Whether `day` has a mood, from anywhere.
+pub fn has(conn: &Connection, day: NaiveDate) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM mood_entries WHERE day = ?1 LIMIT 1",
+            [day.to_string()],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 #[cfg(test)]

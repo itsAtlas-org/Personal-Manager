@@ -14,6 +14,8 @@ const ipc = vi.hoisted(() => ({
   deleteMood: vi.fn(),
   changeMoodChoices: vi.fn(),
   takeOverMoods: vi.fn(),
+  moodReminder: vi.fn(),
+  setMoodReminder: vi.fn(),
   onHealthChanged: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
@@ -94,6 +96,8 @@ beforeEach(() => {
   ipc.moodEntries.mockImplementation(async (from: string, to: string) =>
     stored.filter(({ day }) => day >= from && day < to),
   );
+  ipc.moodReminder.mockResolvedValue(null);
+  ipc.setMoodReminder.mockResolvedValue(undefined);
   ipc.saveMood.mockImplementation(save);
   ipc.deleteMood.mockImplementation(async (id: string) => {
     stored = stored.filter((e) => e.id !== id);
@@ -338,5 +342,22 @@ describe("what can be picked", () => {
     fireEvent.blur(name);
     await screen.findByText("There is one with this name already.");
     expect(name.value).toBe("What you did");
+  });
+});
+
+describe("the daily question", () => {
+  it("is off until somebody turns it on, and then comes at the time they set", async () => {
+    await open();
+    const on = screen.getByRole("switch", { name: "Ask me every day" });
+    await waitFor(() => expect(on).toHaveProperty("disabled", false));
+    expect(on.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(on);
+    expect(ipc.setMoodReminder).toHaveBeenLastCalledWith("20:00");
+    fireEvent.change(screen.getByLabelText("When PM asks how your day was"), {
+      target: { value: "21:30" },
+    });
+    expect(ipc.setMoodReminder).toHaveBeenLastCalledWith("21:30");
+    fireEvent.click(on);
+    expect(ipc.setMoodReminder).toHaveBeenLastCalledWith(null);
   });
 });

@@ -1152,8 +1152,8 @@ Rust tests (`keys.rs`, `api/table.rs`), not repeated here.
 ### I-26 · Every PM window is built through `mods::build_window` — **Held**
 
 The main window (`tauri.conf.json` says `"create": false`, and `setup()` builds it through
-`mods::build_main_window`), the briefing panel (`tray.rs`), the pop-out Calendar (`popout.rs`) and
-the pill of a meeting's recording (`pill.rs`) are each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
+`mods::build_main_window`), the briefing panel (`tray.rs`), the pop-out Calendar (`popout.rs`),
+the pill of a meeting's recording (`pill.rs`) and the daily question about moods (`mood_reminder.rs`) are each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
 (`src-tauri/src/mods/mod.rs`). It adds the navigation guard, the download refusal, the top-frame and
 WebRTC init scripts, WebView2's browser args (which point at PM's sinkhole proxy, or at a dead port
 when the sinkhole couldn't be bound), on Windows PM's one WebView2 environment (which carries those
@@ -2763,8 +2763,10 @@ came from, and:
   five moods are called is in three tables of its own, `mood_groups`, `mood_activities` and `mood_words`. An entry
   holds the id of what was picked and never its name, and what some day has can't be deleted, only hidden, so no
   change to the list changes a day gone by. The day is the one the person's clock showed, kept in words and never
-  moved by a time zone. Only the main window writes (`commands/mood_diary.rs`); no mod, no model and no other app
-  can.
+  moved by a time zone. Only the main window writes (`commands/mood_diary.rs`),
+  and the window of the daily question, which can answer with one of the five steps for the one day PM asks about
+  (`commands/mood_reminder.rs`); no mod, no model and no other app can. That question is a window of PM's own and never
+  a notification, whose text the system and other programs could read, and it isn't asked while PM is locked.
 - **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit,
   Fitbit and Daylio on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
   recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM

@@ -1553,6 +1553,7 @@ export default function App() {
                       }}
                       onOpenDocuments={() => setView("documents")}
                       onOpenMod={setView}
+                      onOpenMoods={() => setView("moods")}
                       onConnectCalendar={() => openSettings("connectors")}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                       owed={owedMeetings.meetings}

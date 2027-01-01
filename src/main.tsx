@@ -24,6 +24,7 @@ import { watchRegionFormat } from "./lib/regionFormat";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
 import { PillRoot } from "./PillRoot";
+import { MoodRoot } from "./MoodRoot";
 import "./theme/fonts";
 import "./index.css";
 import { say } from "./kit/lib/words";
@@ -42,6 +43,8 @@ const windowKind = new URLSearchParams(window.location.search).get("window");
 const isBriefingWindow = windowKind === "briefing";
 const isCalendarWindow = windowKind === "calendar";
 const isPillWindow = windowKind === "pill";
+// And so has the daily question how the day was (`?window=mood`, mood_reminder.rs).
+const isMoodWindow = windowKind === "mood";
 if (isPillWindow) document.documentElement.dataset.window = "pill";
 const App = lazy(() => {
   if (isCalendarWindow) return import("./CalendarWindow");
@@ -73,6 +76,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <PopoverRoot />
     ) : isPillWindow ? (
       <PillRoot />
+    ) : isMoodWindow ? (
+      <MoodRoot />
     ) : (
       <ThemeProvider>
         {/* The main window keeps the stored time zone following this computer (Auto); the pop-out
