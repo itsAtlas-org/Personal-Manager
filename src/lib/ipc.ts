@@ -2125,10 +2125,10 @@ export const addSnapchatChat = (previewId: string, n: number) =>
 export const discardSnapchatExport = (previewId: string) =>
   invoke<void>("discard_snapchat_export", { previewId });
 
-/** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
+/** Write people as a vCard file, with their photos if `photos`, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
-export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
-  invoke<PeopleExportDone | null>("export_people", { scope, timeline });
+export const exportPeople = (scope: PeopleExportScope, timeline: boolean, photos: boolean) =>
+  invoke<PeopleExportDone | null>("export_people", { scope, timeline, photos });
 
 /** These people's rows for "Copy as table", in the order asked for. */
 export const peopleTableRows = (ids: number[]) =>

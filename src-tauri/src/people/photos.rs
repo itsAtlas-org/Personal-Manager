@@ -18,12 +18,16 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, Rgb, RgbImage};
 use rusqlite::{params, Connection};
+use sha2::{Digest, Sha256};
 
-use super::{require_transaction, STATE_LINKED};
+use super::vcard::{photo_of, CardPhoto};
+use super::{require_transaction, PROVIDER_VCARD, STATE_LINKED};
 use crate::contacts_accounts::Acct;
 use crate::error::Result;
 
@@ -39,10 +43,12 @@ const QUALITY: u8 = 85;
 /// The most photos one read for a list answers.
 pub const LIST_MAX: usize = 200;
 
-/// Which of somebody's photos is seen: the one that changed last.
-const SHOWN: &str = "small IS NOT NULL ORDER BY changed_at DESC, id DESC";
+/// Which of somebody's photos is seen: the one that changed last, and one from a contact file only where no
+/// linked contact has any.
+const SHOWN: &str = "small IS NOT NULL ORDER BY provider = 'vcard', changed_at DESC, id DESC";
 
 /// A photo as PM keeps it. Somebody's face: no `Debug`.
+#[derive(Clone)]
 pub struct Photo {
     large: Vec<u8>,
     small: Vec<u8>,
@@ -221,6 +227,139 @@ fn put(tx: &Connection, of: &Owed, provider: &str, account: &str, found: Found) 
     Ok(changed)
 }
 
+// --- the photos of a contact file -------------------------------------------------------------------------
+
+/// The longest PM draws the photos of one file, and the most of them it holds until the import is confirmed.
+/// A file can name pictures that are far larger than it is. What is left then goes without.
+const FILE_TIME: Duration = Duration::from_secs(60);
+const FILE_HELD: usize = 128 * 1024 * 1024;
+
+/// The photo of one card of a file, ready to keep.
+pub struct FilePhoto {
+    /// The hash of the picture as the file has it.
+    mark: String,
+    photo: Photo,
+}
+
+fn mark_of(file: &[u8]) -> String {
+    hex::encode(Sha256::digest(file))
+}
+
+/// The photos a file's cards have, drawn again: `text` is the file's and `places` where each card's photo
+/// begins in it ([`VcfParse::photos`]). None for a card without one, with an address in its place (never
+/// asked for), or with something PM can't draw. Takes several threads for a while: never under the database.
+///
+/// [`VcfParse::photos`]: super::vcard::VcfParse::photos
+pub fn of_file(text: &[u8], places: &[Option<usize>]) -> Vec<Option<FilePhoto>> {
+    of_file_in(text, places, FILE_TIME, FILE_HELD)
+}
+
+fn of_file_in(
+    text: &[u8],
+    places: &[Option<usize>],
+    time: Duration,
+    most: usize,
+) -> Vec<Option<FilePhoto>> {
+    let (next, held) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let began = Instant::now();
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let n = next.fetch_add(1, Ordering::Relaxed);
+            let Some(place) = places.get(n) else {
+                return done;
+            };
+            if began.elapsed() >= time || held.load(Ordering::Relaxed) >= most {
+                return done;
+            }
+            let Some(CardPhoto::File(file)) = place.and_then(|at| photo_of(text.get(at..)?)) else {
+                continue;
+            };
+            // A picture that breaks the reader is one PM can't draw.
+            let drawn = std::panic::catch_unwind(|| shrink(&file)).ok().flatten();
+            if let Some(photo) = drawn {
+                held.fetch_add(photo.large.len() + photo.small.len(), Ordering::Relaxed);
+                let mark = mark_of(&file);
+                done.push((n, FilePhoto { mark, photo }));
+            }
+        }
+    };
+    let mut all: Vec<Option<FilePhoto>> = places.iter().map(|_| None).collect();
+    let hands = std::thread::available_parallelism().map_or(2, |n| n.get().min(4));
+    std::thread::scope(|scope| {
+        let working: Vec<_> = (0..hands).map(|_| scope.spawn(work)).collect();
+        for (n, photo) in working.into_iter().filter_map(|w| w.join().ok()).flatten() {
+            all[n] = Some(photo);
+        }
+    });
+    all
+}
+
+/// Keep the photo a contact file has of `person`, by the card's id (or, for a card without one, theirs). Says
+/// whether it is new. One PM itself wrote into the file is not kept twice.
+pub fn keep_from_file(
+    tx: &Connection,
+    person: i64,
+    card: Option<&str>,
+    photo: &FilePhoto,
+) -> Result<bool> {
+    require_transaction(tx)?;
+    let mut stmt = tx.prepare_cached(
+        "SELECT mark, picture FROM person_photos WHERE person_id = ?1 AND small IS NOT NULL",
+    )?;
+    let had = stmt
+        .query_map(params![person], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Vec<u8>>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let same = |(mark, picture): &(Option<String>, Vec<u8>)| {
+        mark.as_deref() == Some(&photo.mark) || mark_of(picture) == photo.mark
+    };
+    if had.iter().any(same) {
+        return Ok(false);
+    }
+    let external_id = match card {
+        Some(card) => card.to_string(),
+        None => tx.query_row("SELECT uid FROM people WHERE id = ?1", [person], |r| {
+            r.get(0)
+        })?,
+    };
+    let of = Owed {
+        person_id: person,
+        external_id,
+        version: None,
+        mark: None,
+    };
+    let found = Found::New {
+        mark: photo.mark.clone(),
+        photo: photo.photo.clone(),
+    };
+    put(tx, &of, PROVIDER_VCARD, "", found)
+}
+
+/// The most the photos of one exported file may come to. PM reads no file over 128 MB, its own included.
+const EXPORT_MOST: i64 = 90 * 1024 * 1024;
+
+/// Reads one person's photo.
+type Read = fn(&Connection, i64) -> Result<Option<Vec<u8>>>;
+
+/// Reads the photos an export of `people` takes along: the large ones, or the small ones where the large ones
+/// would make a file PM itself can't read.
+pub fn for_export(conn: &Connection, people: &[i64]) -> Result<Read> {
+    let mut all: i64 = 0;
+    for id in people {
+        all += one(conn, *id, "LENGTH(picture)")?.unwrap_or(0);
+    }
+    Ok(if all <= EXPORT_MOST { large } else { small })
+}
+
+#[cfg(test)]
+pub(super) fn of_file_within(text: &[u8], places: &[Option<usize>], most: usize) -> usize {
+    let taken = |time| of_file_in(text, places, time, most);
+    assert!(taken(Duration::ZERO).iter().all(Option::is_none));
+    taken(FILE_TIME).iter().flatten().count()
+}
+
 // --- what is seen ----------------------------------------------------------------------------------------
 
 /// The photo of each person who has one, by its number: another number is another picture, so a screen
@@ -228,7 +367,7 @@ fn put(tx: &Connection, of: &Owed, provider: &str, account: &str, found: Found) 
 pub fn numbers(conn: &Connection) -> Result<HashMap<i64, String>> {
     let mut stmt = conn.prepare(
         "SELECT person_id, id, changed_at FROM person_photos WHERE small IS NOT NULL \
-          ORDER BY changed_at, id",
+          ORDER BY provider <> 'vcard', changed_at, id",
     )?;
     let rows = stmt.query_map([], |r| {
         let (id, at): (i64, String) = (r.get(1)?, r.get(2)?);

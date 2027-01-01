@@ -1088,7 +1088,7 @@ mod tests {
             is_current: false,
         });
         let mut text = String::new();
-        crate::people::export::write_card(&mut text, &card);
+        crate::people::export::write_card(&mut text, &card, None);
         for name in ["X-PM-MET-WHERE:", "X-PM-MET-ON:", "X-PM-LOCATION:"] {
             assert!(
                 text.lines().any(|l| l.starts_with(name)),

@@ -275,7 +275,8 @@ release remain the open post-v1 work.
     needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
   - **Photos of contacts**, **read only** — `contacts_sync/photos.rs` asks after an account's pass, once for each
     version of a contact, and only at the provider itself: an address in a contact that points anywhere else is
-    never asked. `people/photos.rs` draws the picture again, small, and keeps it in `person_photos`.
+    never asked. `people/photos.rs` draws the picture again, small, and keeps it in `person_photos`; it does the
+    same for the photos in a contact file, which are shown where no linked contact has one.
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
     `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
     changes filing can make; everything PM asks an account goes through its one `pace.rs`, which keeps it under

@@ -561,7 +561,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        write_card(&mut out, &card);
+        write_card(&mut out, &card, None);
         let out = out.replace("\r\n ", "");
         // The forms an iPhone keeps: the name for Instagram and WhatsApp, the address for the rest.
         for line in [

@@ -439,7 +439,8 @@ Microsoft's own list at account.live.com. The contacts are guarded as Google's a
 only the provider itself: an address in a contact that points anywhere else is never asked, because whoever gave
 you that contact would learn your internet address, or could make PM ask something inside your network. PM keeps no file
 as it came: it draws the picture again, at most 512 pixels, without the place or anything else the camera wrote, and
-keeps it in the encrypted database. No model, mod or connected app is given one.
+keeps it in the encrypted database. A contact file you import is read by the same rules, and an address in it is
+never asked at all. Exporting people puts PM's copy of their photos in the file unless you untick it. No model, mod or connected app is given one.
 
 **Mail.** PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
 A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only

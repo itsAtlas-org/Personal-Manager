@@ -30,9 +30,9 @@
 //!    "no year".
 //! 8. **Ignored and counted by property name only**, never by value.
 //!
-//! **Nothing here ever fetches anything**: a `PHOTO;VALUE=uri`, `SOURCE`, `FBURL` and the rest are
-//! ignored, so a hostile file can't make PM connect anywhere (a test scans this module's imports).
-//! URLs are kept as inert text. No contact value reaches a log or a warning: the warnings and the
+//! **Nothing here ever fetches anything**: a `SOURCE`, `FBURL` and the rest are ignored, and a photo is
+//! only noted ([`VcfParse::photos`]); one that is an address (`PHOTO;VALUE=uri`) is never asked for, so a
+//! hostile file can't make PM connect anywhere (a test scans this module's imports). URLs are kept as inert text. No contact value reaches a log or a warning: the warnings and the
 //! ignored list hold property names and counts only.
 
 use std::borrow::Cow;
@@ -143,6 +143,8 @@ pub struct VcfParse {
     pub warnings: BTreeMap<Warning, usize>,
     /// Properties set aside, by name (`PHOTO`, `X-ABUID`, ...) and how many of each.
     pub ignored: BTreeMap<String, usize>,
+    /// Where each card's first photo begins in [`text_of`] the file, in the order of `cards`.
+    pub photos: Vec<Option<usize>>,
 }
 
 impl std::fmt::Debug for VcfParse {
@@ -176,6 +178,7 @@ pub fn parse_vcf_capped(bytes: &[u8], caps: Caps) -> VcfParse {
         card: None,
         warnings,
         ignored: BTreeMap::new(),
+        photos: Vec::new(),
         props_total: 0,
         complete: true,
         stop: false,
@@ -185,8 +188,9 @@ pub fn parse_vcf_capped(bytes: &[u8], caps: Caps) -> VcfParse {
         if parser.stop {
             break;
         }
+        let at = lines.pos;
         lines.pos = next;
-        parser.logical_line(first, &mut lines);
+        parser.logical_line(first, at, &mut lines);
     }
     if parser.card.is_some() {
         // The file ends inside a card: half a card is never imported.
@@ -198,6 +202,17 @@ pub fn parse_vcf_capped(bytes: &[u8], caps: Caps) -> VcfParse {
         complete: parser.complete,
         warnings: parser.warnings,
         ignored: parser.ignored,
+        photos: parser.photos,
+    }
+}
+
+/// The text a parse reads in `bytes`, for [`photo_of`].
+pub fn text_of(bytes: &[u8]) -> Cow<'_, [u8]> {
+    match sniff(bytes) {
+        Encoding::Utf8Bom(rest) | Encoding::Plain(rest) => Cow::Borrowed(rest),
+        Encoding::Utf16(rest, little) => {
+            Cow::Owned(utf16_to_utf8(rest, little, &mut BTreeMap::new()))
+        }
     }
 }
 
@@ -384,7 +399,7 @@ pub enum CardPhoto {
     At(String),
 }
 
-/// The first photo in the text of one card. The parser steps over it ([`parse_vcf`]); this builds its line,
+/// The first photo in `card`, the text of a card or what is left of it. The parser steps over it ([`parse_vcf`]); this builds its line,
 /// up to what a photo may weigh ([`super::photos::MAX_BYTES`]).
 pub fn photo_of(card: &[u8]) -> Option<CardPhoto> {
     let mut lines = Lines { data: card, pos: 0 };
@@ -848,6 +863,7 @@ impl Prop {
 struct CardState {
     props: Vec<Prop>,
     over: bool,
+    photo: Option<usize>,
 }
 
 struct Parser {
@@ -856,6 +872,7 @@ struct Parser {
     card: Option<CardState>,
     warnings: BTreeMap<Warning, usize>,
     ignored: BTreeMap<String, usize>,
+    photos: Vec<Option<usize>>,
     props_total: usize,
     complete: bool,
     stop: bool,
@@ -926,7 +943,8 @@ impl Parser {
     }
 
     /// Read one logical line starting at `first`, unfolding it, and handle it.
-    fn logical_line(&mut self, first: &[u8], lines: &mut Lines<'_>) {
+    /// One property, whose first line `first` begins at `at`.
+    fn logical_line(&mut self, first: &[u8], at: usize, lines: &mut Lines<'_>) {
         if first.is_empty() {
             return;
         }
@@ -942,7 +960,10 @@ impl Parser {
                     break;
                 }
             }
-            if self.card.is_some() {
+            if let Some(card) = &mut self.card {
+                if name == "PHOTO" && card.photo.is_none() {
+                    card.photo = Some(at);
+                }
                 self.ignore(name);
             }
             return;
@@ -1111,7 +1132,10 @@ impl Parser {
             return;
         };
         match build_card(&state.props, &mut self.warnings) {
-            Built::Card(card) => self.cards.push(*card),
+            Built::Card(card) => {
+                self.cards.push(*card);
+                self.photos.push(state.photo);
+            }
             Built::NoName => self.warn(Warning::NoName),
             Built::NotAPerson(said_by) => self.ignore(said_by),
         }

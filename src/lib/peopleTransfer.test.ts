@@ -32,7 +32,8 @@ function preview(over: Partial<PeopleImportPreview> = {}): PeopleImportPreview {
     look_alike: 0,
     no_name: 0,
     repeated: 0,
-    photos_skipped: false,
+    photos: 0,
+    photos_left: 0,
     complete: true,
     warnings: [],
     ignored: [],
@@ -97,7 +98,10 @@ describe("the preview", () => {
     expect(texts(preview({ repeated: 3 }))).toEqual([
       "3 cards repeated an earlier card's id, so they were added as new people.",
     ]);
-    expect(texts(preview({ photos_skipped: true }))).toEqual(["Photos are skipped."]);
+    expect(texts(preview({ photos: 1 }))).toEqual(["1 photo comes along."]);
+    expect(texts(preview({ photos_left: 3 }))).toEqual([
+      "3 photos are left out: they are only web addresses, which PM never opens from a file, or nothing PM can read.",
+    ]);
   });
 
   it("does not say the no-name warning twice", () => {

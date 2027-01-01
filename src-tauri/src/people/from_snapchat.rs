@@ -186,6 +186,7 @@ pub fn add(
             card.display_name = String::new();
         }
         cards.push(HeldCard {
+            photo: None,
             card,
             repeated: false,
             onto: pick.onto,
