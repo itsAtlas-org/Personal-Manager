@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // One figure along days or months: bars for what is counted, a line for what is measured, and spans from one time of
-// day to another. Above it stands what the
-// place under the pointer says, or the whole of it. Every place is as wide as its share of the chart, so there is
+// day to another. Above it stands what the place under the pointer says, or the whole of it. Every place is as wide as its share of the chart, so there is
 // nothing small to hit, and the arrow keys go along it.
 
 import { useState, type ReactNode } from "react";
@@ -11,7 +10,7 @@ import { say } from "../../../../src/kit/lib/words";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import type { Step } from "../health/days";
 import { scaleOf } from "../health/figures";
-import { SERIES } from "../health/palette";
+import { colourOf, washOf, type Area } from "../health/palette";
 
 export interface Place {
   step: Step;
@@ -33,33 +32,41 @@ export function Chart({
   kind,
   places,
   whole,
-  legend,
   lines: rows = 2,
   scale,
+  area,
+  band = null,
+  focus,
 }: {
   name: string;
   kind: "bars" | "line" | "spans";
+  area: Area;
   places: readonly Place[];
   /** What the page says while nothing is pointed at. */
   whole: ReactNode;
-  legend?: ReactNode;
   /** How many lines of text it says at most, so that nothing moves while it is pointed at. */
   lines?: 2 | 3;
   /** The lines of spans, from the top down, and what each is called. */
   scale?: { at: readonly number[]; text: (line: number) => string };
+  /** What is usual, as a band behind it all, in the unit of the lines. */
+  band?: { from: number; to: number } | null;
+  /** The day the page is about: the others step back behind it. */
+  focus?: string;
 }) {
   const [at, setAt] = useState<number | null>(null);
   const known = places.flatMap(({ value }, i) => (value === null ? [] : [{ i, value }]));
   const lines =
     scale?.at ??
-    scaleOf(
-      known.map(({ value }) => value),
-      { zero: kind === "bars" },
-    );
+    scaleOf([...known.map(({ value }) => value), ...(band ? [band.from, band.to] : [])], {
+      zero: kind === "bars",
+    });
   const [bottom, top] = [lines[0], lines[lines.length - 1]];
   const share = (value: number) => ((value - bottom) / (top - bottom)) * 100;
   /** How far up a value stands. Time goes down a chart of spans. */
   const height = (value: number) => (kind === "spans" ? 100 - share(value) : share(value));
+  const colour = colourOf(area);
+  const back = (day: string, i: number) =>
+    focus !== undefined && day !== focus && at !== i ? 0.45 : undefined;
   const pointed = at === null ? undefined : places[at];
   const nth = everyNth(places.length);
 
@@ -88,7 +95,6 @@ export function Chart({
           whole
         )}
       </div>
-      {legend}
       <div
         role="group"
         tabIndex={0}
@@ -105,7 +111,7 @@ export function Chart({
       >
         <div
           aria-hidden
-          className="relative h-40 w-10 shrink-0 text-right font-num text-xs text-ink3"
+          className="relative h-44 w-10 shrink-0 text-right font-num text-xs text-ink3"
         >
           {lines.map((line) => (
             <span
@@ -118,7 +124,19 @@ export function Chart({
           ))}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="relative h-40">
+          <div className="relative h-44">
+            {band && (
+              <div
+                aria-hidden
+                data-band
+                className="absolute inset-x-0 min-h-1"
+                style={{
+                  top: `${100 - height(band.to)}%`,
+                  height: `${height(band.to) - height(band.from)}%`,
+                  background: washOf(area, 14),
+                }}
+              />
+            )}
             {lines.map((line) => (
               <div
                 key={line}
@@ -127,7 +145,7 @@ export function Chart({
                 style={{ top: `${100 - height(line)}%` }}
               />
             ))}
-            {kind === "line" && <Line places={places} height={height} at={at} />}
+            {kind === "line" && <Line places={places} height={height} at={at} colour={colour} />}
             <div className="absolute inset-0 flex items-stretch">
               {places.map(({ step, value, from, parts }, i) => (
                 <div
@@ -140,21 +158,22 @@ export function Chart({
                   {kind === "spans" && value !== null && from !== undefined && (
                     <div
                       data-span={step.from}
-                      className="absolute w-[50%] max-w-4 rounded-[4px]"
+                      className="absolute w-[50%] max-w-4 rounded-full"
                       style={{
                         top: `${share(from)}%`,
                         height: `${share(value) - share(from)}%`,
-                        background: SERIES,
+                        background: colour,
+                        opacity: back(step.from, i),
                       }}
                     />
                   )}
                   {kind === "bars" && value !== null && value > 0 && (
                     <div
                       data-bar={step.from}
-                      className="flex min-h-[2px] w-[70%] max-w-6 flex-col-reverse gap-[2px] overflow-hidden rounded-t-[4px]"
-                      style={{ height: `${height(value)}%` }}
+                      className="flex min-h-[2px] w-[70%] max-w-8 flex-col-reverse gap-[2px] overflow-hidden rounded-t-[4px]"
+                      style={{ height: `${height(value)}%`, opacity: back(step.from, i) }}
                     >
-                      {(parts ?? [{ key: "all", share: 1, colour: SERIES }])
+                      {(parts ?? [{ key: "all", share: 1, colour }])
                         .filter(({ share }) => share > 0)
                         .map(({ key, share, colour }) => (
                           <div key={key} style={{ flex: `${share} 1 0%`, background: colour }} />
@@ -186,10 +205,12 @@ function Line({
   places,
   height,
   at,
+  colour,
 }: {
   places: readonly Place[];
   height: (value: number) => number;
   at: number | null;
+  colour: string;
 }) {
   const dots = places.flatMap(({ step, value }, i) =>
     value === null
@@ -206,7 +227,7 @@ function Line({
         <polyline
           points={dots.map(({ x, y }) => `${x},${y}`).join(" ")}
           fill="none"
-          stroke={SERIES}
+          stroke={colour}
           strokeWidth={2}
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
@@ -217,7 +238,7 @@ function Line({
           key={day}
           data-dot={day}
           className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface ${at === i ? "size-3" : "size-2"}`}
-          style={{ left: `${x}%`, top: `${y}%`, background: SERIES }}
+          style={{ left: `${x}%`, top: `${y}%`, background: colour }}
         />
       ))}
     </div>
