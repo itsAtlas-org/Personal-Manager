@@ -370,6 +370,14 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
   ],
   [
+    "src-tauri/src/commands/network_export.rs",
+    "the LinkedIn and Instagram import: who PM knows already, and the ones the person chose, for the user's own eyes",
+  ],
+  [
+    "src-tauri/src/network_export.rs",
+    "reads LinkedIn's and Instagram's export: borrows the address book's rule for a profile's link, no contact value",
+  ],
+  [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",
   ],

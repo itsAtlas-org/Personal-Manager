@@ -229,7 +229,8 @@ release remain the open post-v1 work.
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
     people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
-    once ticked. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
+    once ticked. `network_export.rs` + `commands/network_export.rs` read who somebody is connected with on LinkedIn
+    or Instagram; `people/from_network.rs` matches all three to the address book and never guesses. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
     Documents (`people/from_chat.rs` says who in one may be a contact). What such imports share is
     `held_export.rs` (the chosen file, in memory while its window is open), `chat_documents.rs` +
     `commands/chat_documents.rs` (a chat as a document that a later export goes on in) and, in the page,

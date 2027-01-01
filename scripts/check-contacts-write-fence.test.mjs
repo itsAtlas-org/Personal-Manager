@@ -89,6 +89,8 @@ function fixture(extra = {}) {
     "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
     "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
     "src-tauri/src/commands/event_people.rs": `use crate::people::on_events;`,
+    "src-tauri/src/commands/network_export.rs": `use crate::people::from_network;`,
+    "src-tauri/src/network_export.rs": `use crate::people::social;`,
     "src-tauri/src/commands/snapchat.rs": `use crate::people::from_snapchat;`,
     "src-tauri/src/commands/whatsapp.rs": `use crate::people::from_chat;`,
     "src-tauri/src/commands/whatsapp_tests.rs": `use crate::people::create_person;`,

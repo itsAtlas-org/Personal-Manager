@@ -174,7 +174,7 @@ describe("social profiles", () => {
   });
 
   it("keeps a network people add by name under Social", () => {
-    for (const label of ["Signal", "Telegram", "Snapchat", "Mastodon", "Bluesky"]) {
+    for (const label of ["Signal", "Telegram", "Snapchat", "Mastodon", "Bluesky", "WeChat"]) {
       expect(isSocial(label, "ada.example"), label).toBe(true);
     }
   });

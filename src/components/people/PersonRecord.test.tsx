@@ -671,6 +671,14 @@ describe("links and Copy", () => {
     expect(copied).toHaveBeenLastCalledWith("ada@example.com", "Email address copied");
   });
 
+  it("keeps a WeChat ID as text to copy, and doesn't call it a link", async () => {
+    await show(bare({ details: [detail("web", "ada_wx", { label: "WeChat" })] }));
+    const social = within(region("Social")!);
+    expect(social.queryByRole("button", { name: "ada_wx" })).toBeNull();
+    fireEvent.click(social.getByRole("button", { name: "Copy ada_wx" }));
+    expect(copied).toHaveBeenLastCalledWith("ada_wx", "Copied");
+  });
+
   it("renders markup in a value as text", async () => {
     await show(
       bare({

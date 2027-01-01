@@ -6832,7 +6832,7 @@ export interface PeopleImportOptions {
   label?: string | null;
 }
 
-/** What PM knows of a friend in a Snapchat export (`people::from_snapchat::Known`). */
+/** What PM knows of a friend in a Snapchat export (`people::from_network::Known`, without its `unsure`). */
 export type SnapchatKnown =
   { is: "already" } | { is: "same_name"; who: { id: number; name: string } } | { is: "new" };
 
@@ -6848,8 +6848,29 @@ export interface SnapchatPreview {
   places: number;
 }
 
-/** A ticked friend: which one, and the contact they are, or null for a new person. */
-export interface SnapchatPick {
+/** The networks whose export is a list of people (`network_export::Network`). */
+export type PeopleNetwork = "linkedin" | "instagram";
+
+/** What a LinkedIn or Instagram export holds (`commands::network_export::NetworkPreview`). A row is named by its
+ *  place. `unsure` is a name that several contacts have, or several people in the export. */
+export interface NetworkPreview {
+  preview_id: string;
+  people: {
+    name: string;
+    username: string;
+    /** Their job and company, where the file says. */
+    about: string;
+    follows: "each_other" | "you" | "by_you" | null;
+    known: SnapchatKnown | { is: "unsure" };
+  }[];
+  /** Lines without a name or a link. */
+  unread: number;
+  /** The person's own jobs and schools are in the file too, and stay out. */
+  own: boolean;
+}
+
+/** Somebody ticked in an export: which one, and the contact they are, or null for a new person. */
+export interface ExportPick {
   n: number;
   onto: number | null;
 }

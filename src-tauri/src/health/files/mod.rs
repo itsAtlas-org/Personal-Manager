@@ -12,7 +12,7 @@
 //! None of these formats is promised by the service behind it. A row PM can't read is counted and the rest
 //! is used, so the person is told rather than left with less than they think.
 
-mod csv;
+pub mod csv;
 mod google;
 mod strava;
 mod when;

@@ -1329,6 +1329,8 @@
   "There is more in there than PM reads at once.": "उसमें PM के एक बार में पढ़ने से ज़्यादा है।",
   "There is no Snapchat data in that file that PM can read. In Snapchat, ask for My Data again and switch on Export JSON Files.": "उस फ़ाइल में Snapchat का कोई डेटा नहीं है जिसे PM पढ़ सके। Snapchat में My Data फिर से माँगें और Export JSON Files चालू करें।",
   "There is no board to save.": "सहेजने के लिए कोई बोर्ड नहीं है।",
+  "There is no list of connections in that file. On LinkedIn, ask for your data again and choose Connections.": "इस फ़ाइल में कनेक्शन की कोई सूची नहीं है। LinkedIn पर अपना डेटा फिर से माँगें और Connections चुनें।",
+  "There is no list of followers in that file. On Instagram, export your information again and choose Followers and following.": "इस फ़ाइल में फ़ॉलोअर की कोई सूची नहीं है। Instagram पर अपनी जानकारी फिर से एक्सपोर्ट करें और Followers and following चुनें।",
   "There is no recording.": "कोई रिकॉर्डिंग नहीं है।",
   "There is no report to save. Make one first.": "सहेजने के लिए कोई रिपोर्ट नहीं है। पहले एक बनाएँ।",
   "There is no room left there.": "वहाँ जगह नहीं बची है।",
