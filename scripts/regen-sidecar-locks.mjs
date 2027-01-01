@@ -262,14 +262,17 @@ function main() {
 
   // The optional locks resolve AGAINST the base lock. Without that constraint an on-demand
   // install could move a package the base venv already depends on — pip would happily swap the
-  // numpy that fastembed and onnxruntime are running on, mid-session, to satisfy rapidocr.
+  // numpy that fastembed and onnxruntime are running on, mid-session.
   const baseLockHash = sha256(base);
   const optionalInputHash = sha256(read("sidecar/requirements-optional.txt"));
   for (const [name, list] of [["ocr", pins.ocr]]) {
     const out = `sidecar/requirements-${name}.lock`;
     const body = compile({
       label: out,
-      args: [...UV, "-", "--python-version", floor, "--constraint", BASE_LOCK],
+      // `--no-deps`: what PM runs of these packages needs nothing that isn't in the base lock.
+      // rapidocr is here for the models in its wheel, and would bring OpenCV (see sidecar.rs,
+      // OPTIONAL_OCR_PINS). A new pin that does need a package has to pin that too.
+      args: [...UV, "-", "--no-deps", "--python-version", floor, "--constraint", BASE_LOCK],
       age,
       floor,
       stdin: list.join("\n") + "\n",

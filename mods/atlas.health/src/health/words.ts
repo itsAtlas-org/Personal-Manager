@@ -11,7 +11,7 @@ import type {
 } from "../../../../src/kit/healthData";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { AMERICAN, regionLocale } from "../../../../src/kit/lib/region";
-import { say } from "../../../../src/kit/lib/words";
+import { say, sayCommas } from "../../../../src/kit/lib/words";
 import type { Stage } from "./figures";
 
 const american = (): boolean => regionLocale() === AMERICAN;
@@ -40,6 +40,9 @@ export const STAGE_NAMES: Record<Stage, string> = {
   light: say("Light"),
   rem: say("REM"),
 };
+
+/** A day with the town it was spent in. */
+export const placed = (day: string, place: string): string => sayCommas([day, place]);
 
 /** "7 h 12 min", "45 min". */
 export function timeText(minutes: number): string {

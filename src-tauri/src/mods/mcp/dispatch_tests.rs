@@ -459,7 +459,14 @@ async fn search_answers_with_the_allowed_fields_and_the_projects_one_only_with_i
         let v = ok(&host, &app, "search", json!({"query": "rent due"})).await;
         let hits = v["hits"].as_array().unwrap();
         assert_eq!(hits.len(), 1, "{scopes:?}");
-        let mut expected = set(&["documentId", "title", "heading", "snippet", "indexOnly"]);
+        let mut expected = set(&[
+            "documentId",
+            "title",
+            "heading",
+            "snippet",
+            "indexOnly",
+            "writtenBy",
+        ]);
         if with_project {
             expected.insert("project".into());
         }
@@ -687,6 +694,8 @@ async fn no_scope_answers_where_people_are() {
         "people.relations",
         "ui.openContact",
         "health.read",
+        "trips.read",
+        "trips.set",
         "places",
         "people",
     ] {
@@ -706,6 +715,28 @@ async fn no_scope_answers_where_people_are() {
     assert!(host
         .sql(|c| super::clients::verify(c, &here, &app.token))
         .is_none());
+}
+
+/// The other door a task leaves PM through (INVARIANTS.md I-40; the mods' is in `mods/api/task_tests.rs`): an
+/// app that reads the tasks, with every scope there is, is told nothing of the people on them, not even that
+/// there are some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_is_not_told_who_a_task_is_for() {
+    let (host, _here, app) = app_only(&SCOPES);
+    seed_linked(&host);
+    let before = ok(&host, &app, "tasks", json!({})).await;
+    let ids: Vec<i64> = before["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        host.sql(|c| crate::tasks::put_two_people_on(c, &ids)),
+        2 * ids.len()
+    );
+    assert!(!ids.is_empty());
+    assert_eq!(before, ok(&host, &app, "tasks", json!({})).await);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

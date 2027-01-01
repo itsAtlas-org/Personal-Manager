@@ -1107,6 +1107,23 @@ pub fn clear_icloud_secret_for(key: &str) -> Result<()> {
     delete(key)
 }
 
+// --- the person's other devices ----------------------------------------------------------------
+/// The key that proves to one linked device that this is the one it was linked with
+/// (`<prefix><link id>`, `linked::keep`). One for each link, and never the vault's own.
+pub const LINK_KEY_PREFIX: &str = "link_key::";
+
+pub fn get_link_key(link: &str) -> Result<Option<Secret>> {
+    Ok(get(&format!("{LINK_KEY_PREFIX}{link}"))?.map(Secret::from))
+}
+
+pub fn set_link_key(link: &str, value: &str) -> Result<()> {
+    set(&format!("{LINK_KEY_PREFIX}{link}"), value)
+}
+
+pub fn delete_link_key(link: &str) -> Result<()> {
+    delete(&format!("{LINK_KEY_PREFIX}{link}"))
+}
+
 /// Read the blob with a named mail server's password by its keychain key.
 pub fn get_mail_server_secret_for(key: &str) -> Result<Option<Secret>> {
     Ok(get(key)?.map(Secret::from))

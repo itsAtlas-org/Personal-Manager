@@ -3,7 +3,7 @@
 
 // Developer mode (issue #78): the dedicated, cross-cutting inspection tab. Read-only — every
 // panel displays internal state pulled from the backend's redacting `dev_*` commands; nothing
-// here mutates data, but for the panels under Trials, which try a feature before it has a place, and the logs' own switches. Shown only when the runtime `devMode` capability is on (App gates both the
+// here mutates data, but for the linked phone and the panels under Trials, which try a feature before it has a place, and the logs' own switches. Shown only when the runtime `devMode` capability is on (App gates both the
 // nav entry and this view). As future features ship, they add their own DevPanel here (or an
 // in-context one behind `useDevMode()`), so the maintainer can confirm each one from the UI.
 
@@ -38,6 +38,7 @@ import { FlightProbePanel } from "./dev/FlightProbePanel";
 import { AssistantLogPanel, DebugLogPanel } from "./dev/LogPanels";
 import { WorkLogPanel } from "./dev/WorkLogPanel";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
+import { DevicesSettings } from "./settings/DevicesSettings";
 
 const PAGE = 50;
 
@@ -222,8 +223,8 @@ export function DevView() {
         <div>
           <h1 className="pm-h1 font-head text-xl font-semibold text-ink">Developer</h1>
           <p className="text-xs text-ink3">
-            Read-only, apart from the chat identity check, which repairs what it finds, the logs and
-            the trials.
+            Read-only, apart from the linked phone, the chat identity check, which repairs what it
+            finds, the logs and the trials.
           </p>
         </div>
         <Button variant="tertiary" onClick={refresh}>
@@ -234,6 +235,10 @@ export function DevView() {
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         <div className="mx-auto flex max-w-3xl flex-col gap-8">
           {error && <p className="text-xs text-[var(--st-due)]">{error}</p>}
+
+          <Group title="Linked phone">
+            <DevicesSettings />
+          </Group>
 
           <Group title="This build">
             <DevPanel

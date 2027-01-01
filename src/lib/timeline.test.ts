@@ -13,6 +13,7 @@ import {
   kindNoun,
   kindWord,
   newEntryDraft,
+  withMail,
 } from "./timeline";
 import type { TimelineEntry } from "./types";
 
@@ -96,5 +97,41 @@ describe("the drafts", () => {
     const e = entry({ at: "2026-11-20T09:30:00Z", on_date: "2026-11-20" });
     expect(editEntryDraft(e, 7, v).at).toBe("2026-11-20T09:30:00Z");
     expect(editEntryDraft(e, 7, { ...v, on_date: "2026-11-21" }).at).toBeNull();
+  });
+});
+
+describe("mail among what was logged (#1506)", () => {
+  const logged = (id: number, on_date: string, at: string | null = null) =>
+    ({ id, kind: "met", on_date, at, note: "", others: [] }) as unknown as TimelineEntry;
+  const came = (id: number, received_at: string) => ({
+    id,
+    received_at,
+    subject: "",
+    from_them: true,
+    mails: 1,
+  });
+  const order = (entries: TimelineEntry[], mail: ReturnType<typeof came>[]) =>
+    withMail(entries, mail).map((i) => ("mail" in i ? `m${i.mail.id}` : `e${i.entry.id}`));
+  /** An instant on that local day. */
+  const on = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString();
+
+  it("is one list, newest first", () => {
+    expect(
+      order(
+        [logged(1, "2026-11-20"), logged(2, "2026-11-10")],
+        [came(1, on(25, 9)), came(2, on(15, 9)), came(3, on(1, 9))],
+      ),
+    ).toEqual(["m1", "e1", "m2", "e2", "m3"]);
+    expect(order([], [came(1, on(1, 9))])).toEqual(["m1"]);
+    expect(order([logged(1, "2026-11-20")], [])).toEqual(["e1"]);
+  });
+
+  it("goes by the time on one day, and what has no time comes last", () => {
+    expect(
+      order(
+        [logged(1, "2026-11-20", on(20, 12)), logged(2, "2026-11-20")],
+        [came(1, on(20, 15)), came(2, on(20, 9))],
+      ),
+    ).toEqual(["m1", "e1", "m2", "e2"]);
   });
 });

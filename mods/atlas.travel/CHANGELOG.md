@@ -2,6 +2,15 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.16.0
+
+- Health can show your trips beside your steps, sleep and heart rate, once you turn that on in Health. Travel leaves it
+  the name, the days and the towns of your trips, never an exact place, and gets nothing back.
+
+## 1.15.1
+
+- Some words come from PM's own translations now. Nothing looks different.
+
 ## 1.15.0
 
 - Bring in a list of your own: notes, a table or a Notion export. A model makes trips of it. You see each trip with the

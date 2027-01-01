@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The page's one source of truth: what is kept, with what the person just did to it, and the dates that
-// puts on PM's Calendar, and what World Map may draw of it. Both get the whole of it each time, after what it is
-// made of is stored.
+// puts on PM's Calendar, and what World Map may draw of it and Health may read of it. Each gets the whole of it each
+// time, after what it is made of is stored.
 
 import {
   byYear,
@@ -34,11 +34,13 @@ import {
   setCalendar,
   setMapLayer,
   setStored,
+  setTrips,
 } from "../lib/pm";
 import { reasonOf, shelf, type Queue, type Shelf } from "../lib/shelf";
 import { haveOf } from "../tickets/have";
 import type { Picked } from "../tickets/picked";
 import { calendarEntries } from "./calendar";
+import { daysAway } from "./daysAway";
 import { tidyLines } from "./line";
 import { mapLayer } from "./mapLayer";
 import { wantedFor, withPapers } from "./papers";
@@ -87,6 +89,7 @@ export interface StoreEnv {
 const NOT_SAVED = say("Your change wasn't saved.");
 const NOT_ON_CALENDAR = say("The dates on PM's Calendar couldn't be brought up to date.");
 const NOT_ON_MAP = say("World Map couldn't be brought up to date.");
+const NOT_IN_HEALTH = say("The trips that Health may show couldn't be brought up to date.");
 const NOT_VALID = say("That can't be kept as it is.");
 const FULL = say(
   "You have {tripsmost} trips, which is as many as Travel keeps. Delete one to add another.",
@@ -146,6 +149,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   let closed = false;
   let sending = false;
   let leaving = false;
+  let telling = false;
   /** What came of PM's list, until the last of it is here. */
   let coming: readonly Picked[] = [];
   /** The trip that PM's list of documents was opened for. */
@@ -197,6 +201,28 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     });
   }
 
+  /** And for Health, whose right to it is as much the person's. */
+  function sendTrips() {
+    if (telling) return;
+    telling = true;
+    void queue(async () => {
+      telling = false;
+      if (state.locked) return;
+      try {
+        const homes = livedIn(state.homes, state.seen, state.home);
+        await setTrips(daysAway(state.trips, state.seen, homes, env.today()));
+      } catch (error) {
+        if (error instanceof PmError && error.code === PERMISSION_OFF) return;
+        set({ notice: `${NOT_IN_HEALTH} ${reasonOf(error)}` });
+      }
+    });
+  }
+  /** What another mod may show of it. */
+  function sendOthers() {
+    sendMap();
+    sendTrips();
+  }
+
   /** Where they live by the days they brought in, or else by their language. */
   const guessed = (
     seen: Seen,
@@ -215,7 +241,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       // What wasn't kept is not on the page any more, so it goes from the Calendar too.
       if (problem !== null) {
         sendDates();
-        sendMap();
+        sendOthers();
       }
     },
     onLate: () => changed(),
@@ -290,7 +316,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   const showDays = (problem: string | null) => {
     const seen = new Map([...days.values()].flatMap(({ seen }) => [...(seen ?? [])]));
     set({ seen, ...(state.homeGuessed ? guessed(seen) : {}), ...unsaved(problem) });
-    if (state.ready) sendMap();
+    if (state.ready) sendOthers();
   };
   let yearList: readonly number[] = [];
   const years = shelf<readonly number[]>({
@@ -337,7 +363,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
 
   function changed() {
     sendDates();
-    sendMap();
+    sendOthers();
   }
   function add(trips: readonly Trip[]) {
     kept.add(trips);
@@ -383,7 +409,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       set({ ready: true });
       if (closed || state.locked) return;
       sendDates();
-      sendMap();
+      sendOthers();
     },
     addTrip(draft, place, journeys) {
       const good = checked(readTripDraft(draft));
@@ -719,7 +745,10 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         set({ notice: gone ? PAPER_GONE : reasonOf(error) });
       });
     },
-    setHomes: (list) => homes.change(() => list),
+    setHomes(list) {
+      homes.change(() => list);
+      sendTrips();
+    },
     forgetSpots: () =>
       changeDays(
         () => [...days.keys()],
@@ -732,7 +761,10 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         () => NOWHERE,
       );
     },
-    setHome: (home) => settings.change((have) => ({ ...(have ?? NO_SETTINGS), home })),
+    setHome(home) {
+      settings.change((have) => ({ ...(have ?? NO_SETTINGS), home }));
+      sendTrips();
+    },
     setRates: (rates) => settings.change((have) => ({ ...(have ?? NO_SETTINGS), rates })),
     setLines(lines) {
       settings.change((have) => ({ ...(have ?? NO_SETTINGS), lines }));

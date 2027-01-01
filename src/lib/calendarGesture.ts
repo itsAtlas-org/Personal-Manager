@@ -52,7 +52,10 @@ export type GestureAction =
   | { type: "press"; press: Press }
   /** `plan` is `planGesture` at the pointer; null keeps the last frame's. */
   | { type: "frame"; x: number; y: number; plan: Plan | null }
-  | { type: "release"; x: number; y: number; plan: Plan | null }
+  /** A finger has rested where it went down (`HOLD_MS`): picked up, before it moves. */
+  | { type: "hold"; plan: Plan | null }
+  /** `still`: a finger that never left where it was held, so nothing was dragged. */
+  | { type: "release"; x: number; y: number; plan: Plan | null; still?: boolean }
   | { type: "cancel"; why: CancelWhy };
 
 export type GestureEffect =
@@ -115,6 +118,8 @@ function fromPressed(s: Pressed, a: GestureAction): GestureStep {
       return stay(s); // another pointer: this press goes on
     case "cancel":
       return idle();
+    case "hold":
+      return pickUp(press, a.plan);
     case "frame":
       return pastThreshold(press, a.x, a.y) ? pickUp(press, a.plan) : stay(s);
     case "release": {
@@ -174,6 +179,7 @@ function fromDragging(s: Dragging, a: GestureAction): GestureStep {
   const acting = on.kind === "empty" || canAct(on);
   switch (a.type) {
     case "press":
+    case "hold":
       return stay(s);
     case "frame": {
       if (!acting) return stay(s); // nothing to plan; the reason stays by the pointer
@@ -188,8 +194,15 @@ function fromDragging(s: Dragging, a: GestureAction): GestureStep {
         ...(on.kind === "event" && acting ? [announce(PUT_BACK)] : []),
       ]);
     case "release":
-      return letGo(s, a.plan ?? s.plan);
+      return a.still ? letGoStill(s) : letGo(s, a.plan ?? s.plan);
   }
+}
+
+/** A finger held and let go without moving: an event stays where it was, and empty space creates as a
+ *  tap on it does. */
+function letGoStill(s: Dragging): GestureStep {
+  const done: GestureEffect[] = [{ effect: "uncapture" }, { effect: "swallowClick" }];
+  return idle(s.press.on.kind === "empty" ? [...done, ...click(s.press).effects] : done);
 }
 
 function letGo(s: Dragging, plan: Plan | null): GestureStep {

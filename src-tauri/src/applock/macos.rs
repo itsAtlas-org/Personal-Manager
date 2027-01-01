@@ -63,7 +63,7 @@ pub fn verify(_window_handle: isize, reason: Reason) -> Result<bool> {
         Reason::RemoveData => say("remove its data"),
         Reason::Allow(What::Export) => say("export your data"),
         Reason::Allow(What::Backup) => say("change or make your backups"),
-        Reason::Allow(What::ConnectApp) => say("let another app read it"),
+        Reason::Allow(What::ConnectApp) => say("let another app or device read it"),
         Reason::Allow(What::LoosenLock) => say("change its app lock"),
         Reason::Allow(What::OpenVault) => say("change who can open your data"),
         Reason::Allow(What::Voice) => say("change whose voice it listens to"),
