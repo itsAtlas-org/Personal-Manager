@@ -3250,6 +3250,7 @@ pub fn run() {
             commands::linked_remove,
             commands::linked_settings,
             commands::linked_ended_read,
+            commands::linked_report,
             commands::linked_differences,
             commands::preview_health_files,
             commands::import_health_files,

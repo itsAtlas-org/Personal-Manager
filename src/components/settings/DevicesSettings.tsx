@@ -17,6 +17,7 @@ import {
   linkedEndedRead,
   linkedInvite,
   linkedRemove,
+  linkedReport,
   linkedSettings,
   onLinkedChanged,
 } from "../../lib/ipc";
@@ -25,7 +26,14 @@ import type { LinkDifference, LinkedDevice, LinkedDevices } from "../../lib/type
 import { formatWhen } from "../../lib/format";
 import { Button, Callout, ConfirmDialog, Explain, Input, SettingRow, Toggle } from "../ui";
 import { DevPanel } from "../dev/DevPanel";
-import { differenceName, differencePart, isDown, isWaiting, linkText } from "./devicesWords";
+import {
+  differenceName,
+  differencePart,
+  isDown,
+  isWaiting,
+  linkText,
+  linkTips,
+} from "./devicesWords";
 
 export function DevicesSettings() {
   const [all, setAll] = useState<LinkedDevices | null>(null);
@@ -116,6 +124,11 @@ export function DevicesSettings() {
             </p>
             <p>
               {say(
+                "If you choose it on the phone, PM’s assistant there asks this computer’s own AI model. The question comes here with the parts of PM it is about, is answered here, and isn’t kept.",
+              )}
+            </p>
+            <p>
+              {say(
                 "All of it is encrypted from one device to the other, and only the two of them can read it.",
               )}
             </p>
@@ -128,6 +141,7 @@ export function DevicesSettings() {
             <Device
               key={d.link}
               device={d}
+              tips={all ? linkTips(d, all) : []}
               busy={busy}
               onAgree={() => void run(() => linkedAgree(d.link))}
               onRemove={() => setLeaving(d)}
@@ -200,7 +214,23 @@ export function DevicesSettings() {
               />
             )}
           </SettingRow>
+          <SettingRow
+            label={say("Answer my phone’s questions")}
+            description={say(
+              "PM’s assistant on the phone may use the AI model that runs on this computer.",
+            )}
+          >
+            {(a11y) => (
+              <Toggle
+                {...a11y}
+                checked={!!all?.lends_model}
+                disabled={!all}
+                onChange={(lendsModel) => void run(() => linkedSettings({ lendsModel }))}
+              />
+            )}
+          </SettingRow>
         </div>
+        {devices.length > 0 && <Report />}
       </DevPanel>
 
       <DevPanel title={say("Changed on both")}>
@@ -258,13 +288,54 @@ export function DevicesSettings() {
   );
 }
 
+/** What the links did lately and how the network is, for whoever looks for the fault. */
+function Report() {
+  const [text, setText] = useState<string | null>(null);
+  const [state, setState] = useState<"" | "busy" | "copied">("");
+  async function make() {
+    setState("busy");
+    const text = await linkedReport().catch(String);
+    setText(text);
+    const copied = await (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(
+      () => true,
+      () => false,
+    );
+    setState(copied ? "copied" : "");
+  }
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-sm text-ink3">
+          {say(
+            "When the two don’t connect, a report says what happened lately. No address and no name of a device or network is in it.",
+          )}
+        </p>
+        <Button size="sm" disabled={state === "busy"} onClick={() => void make()}>
+          {state === "busy"
+            ? say("Looking at the network…")
+            : state === "copied"
+              ? say("Copied")
+              : say("Copy a report")}
+        </Button>
+      </div>
+      {text && (
+        <pre className="mt-3 max-h-64 overflow-auto rounded-[var(--radius-sm)] border border-border p-3 font-mono text-xs whitespace-pre-wrap text-ink2">
+          {text}
+        </pre>
+      )}
+    </div>
+  );
+}
+
 function Device({
   device,
+  tips,
   busy,
   onAgree,
   onRemove,
 }: {
   device: LinkedDevice;
+  tips: string[];
   busy: boolean;
   onAgree: () => void;
   onRemove: () => void;
@@ -304,6 +375,16 @@ function Device({
           <p className="text-sm text-ink3">
             {say("Last met {when}.", { when: formatWhen(device.met_at) })}
           </p>
+        )}
+        {tips.length > 0 && (
+          <>
+            <p className="mt-3 text-sm font-medium text-ink">{say("What you can try")}</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-ink2">
+              {tips.map((tip) => (
+                <li key={tip}>{tip}</li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
       <Button size="sm" variant="tertiary" disabled={busy} onClick={onRemove}>

@@ -2337,6 +2337,7 @@ dependencies = [
  "futures-core",
  "iroh",
  "iroh-relay",
+ "netdev",
  "rcgen",
  "ring",
  "rustls",

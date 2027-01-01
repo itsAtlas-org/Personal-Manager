@@ -9,14 +9,19 @@
 //! have arrived. None of them knows how the two are connected, so that all of it can be tried between two
 //! stores on one computer, with a connection that breaks off at any moment (`tests`).
 //!
+//! [`lend`] and [`borrow`] are for something else: the computer's model answers for the phone's assistant.
+//!
 //! [`keep`] holds which devices are linked, and [`run`] the connections: the `pm-link` crate (`link/`) finds
 //! the other device and carries what is said.
 
+pub(crate) mod borrow;
 mod cards;
 pub(crate) mod differ;
 mod health;
 pub(crate) mod keep;
 mod leave;
+mod lend;
+pub(crate) mod record;
 pub(crate) mod run;
 mod say;
 mod store;
@@ -27,6 +32,7 @@ mod tell;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use lend::LENDS;
 use take::Changed;
 pub(crate) use talk::TAKES_HEALTH;
 

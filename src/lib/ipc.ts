@@ -4472,12 +4472,20 @@ export const linkedAgree = (link: string) => invoke<void>("linked_agree", { link
 /** End a link. What came over it stays. */
 export const linkedRemove = (link: string) => invoke<void>("linked_remove", { link });
 /** What is left out stays as it is. An empty name is the computer's own again. */
-export const linkedSettings = (p: { name?: string; relay?: boolean; takesHealth?: boolean }) =>
+export const linkedSettings = (p: {
+  name?: string;
+  relay?: boolean;
+  takesHealth?: boolean;
+  lendsModel?: boolean;
+}) =>
   invoke<void>("linked_settings", {
     name: p.name ?? null,
     relay: p.relay ?? null,
     takesHealth: p.takesHealth ?? null,
+    lendsModel: p.lendsModel ?? null,
   });
+/** How the network is and what the links did lately, as text to copy. It takes some seconds. */
+export const linkedReport = () => invoke<string>("linked_report");
 /** The person read that a device ended the link. */
 export const linkedEndedRead = () => invoke<void>("linked_ended_read");
 /** What two devices changed before they met, and which version stayed. */

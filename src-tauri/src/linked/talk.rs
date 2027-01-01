@@ -16,7 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::cards;
 use super::say::{Again, Hello, Part, Say, Thing, Took, Upto, PART, VERSION};
 use super::take::{self, Changed};
-use super::{health, keep, store, tell};
+use super::{health, keep, lend, store, tell};
 use crate::error::{Error, Result};
 use crate::marks::{self, CARD};
 
@@ -110,6 +110,9 @@ impl Talk {
         if !reads_health && crate::db::get_bool(conn, TAKES_HEALTH, true)? {
             takes.insert(health::KIND.to_owned(), Vec::new());
         }
+        if reads_health {
+            takes.insert(lend::KIND.to_owned(), Vec::new());
+        }
         let hello = Say::Hello(Hello {
             version: VERSION,
             device: me.clone(),
@@ -157,6 +160,12 @@ impl Talk {
     /// Whether everything that was sent is known to have arrived.
     pub fn is_settled(&self) -> bool {
         self.other.is_some() && self.out.is_none()
+    }
+
+    /// Whether it is a phone that can ask this computer's model.
+    pub fn may_borrow(&self) -> bool {
+        let phone = |other: &Other| other.takes.contains_key(lend::KIND);
+        !self.reads_health && self.other.as_ref().is_some_and(phone)
     }
 
     /// Take a message in, and say what goes back. What it changes is in the store before the answer is out.

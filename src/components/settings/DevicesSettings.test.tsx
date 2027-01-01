@@ -34,6 +34,7 @@ const rust = vi.hoisted(() => ({
   cancel: vi.fn(async () => {}),
   settings: vi.fn(async () => {}),
   ended: vi.fn(async () => {}),
+  report: vi.fn(async () => "PM on linux: the link\nHere: VPN on"),
 }));
 vi.mock("../../lib/ipc", async (original) => ({
   ...(await original<typeof import("../../lib/ipc")>()),
@@ -45,6 +46,7 @@ vi.mock("../../lib/ipc", async (original) => ({
   linkedCancel: rust.cancel,
   linkedSettings: rust.settings,
   linkedEndedRead: rust.ended,
+  linkedReport: rust.report,
   onLinkedChanged: async (then: () => void) => {
     rust.changed = then;
     return () => {};
@@ -58,6 +60,8 @@ const made = (links: Partial<LinkedDevice>[], more: Partial<LinkedDevices> = {})
     name: "Laptop",
     relay: false,
     takes_health: true,
+    lends_model: true,
+    here: { vpn: false, mesh: false, drops: 0 },
     ended: null,
     joined: [],
     links: links.map((l) => ({ ...PHONE, ...l })),
@@ -81,6 +85,45 @@ afterEach(() => {
 });
 
 describe("The linked phone on the Dev tab", () => {
+  it("says what to try when the two don't connect, and nothing when they do", async () => {
+    const shown = async (link: Partial<LinkedDevice>, here = {}, relay = false) => {
+      made([link], { relay, here: { vpn: false, mesh: false, drops: 0, ...here } });
+      const { container } = await open();
+      const text = container.textContent ?? "";
+      cleanup();
+      return text;
+    };
+    const apart = { phase: "met", why: "no_direct_path" } as const;
+    expect(await shown({})).not.toContain("What you can try");
+    expect(await shown({}, { drops: 3 })).toContain("lost 3 times in the last half hour");
+    const vpn = await shown(apart, { vpn: true });
+    expect(vpn).toContain("A VPN is on here");
+    expect(vpn).toContain("Meshnet or Tailscale, on both");
+    expect(vpn).toContain("Or switch on “Allow the long way”");
+    const mesh = await shown(apart, { mesh: true }, true);
+    expect(mesh).toContain("Check that it is on at the phone too");
+    expect(mesh).not.toContain("Tailscale, on both");
+    expect(mesh).toContain("It has to be on at the phone too");
+    expect(await shown({ phase: "looking", why: "other_away" })).toContain("Open PM on the phone");
+    expect(await shown({ phase: "looking", why: "helper_unreachable" })).toContain("A firewall");
+    expect(await shown({ phase: "stopped", why: "refused" })).not.toContain("What you can try");
+  });
+
+  it("copies a report when asked, and lets the phone use this computer's model or not", async () => {
+    const copied = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: copied } });
+    made([{}]);
+    await open();
+    expect(rust.report).not.toHaveBeenCalled();
+    await press("Copy a report");
+    expect(copied).toHaveBeenCalledWith("PM on linux: the link\nHere: VPN on");
+    expect(screen.getByText(/Here: VPN on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Answer my phone’s questions" }));
+    await act(async () => {});
+    expect(rust.settings).toHaveBeenCalledWith({ lendsModel: false });
+    vi.unstubAllGlobals();
+  });
+
   it("connects to nothing by itself, and shows a code once it is asked for", async () => {
     made([]);
     await open();
