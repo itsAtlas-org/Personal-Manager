@@ -676,7 +676,11 @@ export function QuickCreatePopover({
     setGuestNote(
       !dropped ? null : serviceOf(id).icloud ? NO_GUESTS_HERE : organiserLeftText(organiser ?? ""),
     );
-    setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
+    setMeetNote(
+      call.off && target
+        ? meetOffText(target.calendar.name, serviceOf(target.calendar.id).outlook)
+        : null,
+    );
     // iCloud keeps no formatting: its words, from here on, as the full editor does.
     if (serviceOf(id).icloud && next.description !== "")
       next = { ...next, description: replacementDescription(next.description) };
@@ -1252,6 +1256,7 @@ export function QuickCreatePopover({
                 call={null}
                 value={draft.meet}
                 offered={meetOffered(targetById(targets, calendarId))}
+                teams={service.outlook}
                 disabled={locked}
                 onChange={(meet) => {
                   meetTouched.current = true;

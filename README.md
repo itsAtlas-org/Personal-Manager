@@ -98,8 +98,8 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   duplicate them, move the ones you organise to another calendar you own there, answer
   invitations or remove them from your calendar, and change what Google allows on birthdays and
   events from Gmail; on a calendar
-  shared with you to view only, PM can open an email asking its owner for edit access. Outlook
-  events have no colours, Meet calls, moves between calendars or "this and following" in PM yet, and
+  shared with you to view only, PM can open an email asking its owner for edit access. An Outlook
+  event takes a Teams call and Outlook's categories instead, can't move to another calendar in PM, and
   Outlook always emails guests about a change, which PM says first. Every
   change goes straight to Google, Outlook or iCloud, a save never overwrites a field someone changed there in the
   meantime, and a new event whose save loses the connection is looked for there before it's

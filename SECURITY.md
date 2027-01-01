@@ -91,7 +91,11 @@ invitations, and replies to invitations, in its name.
 PM using it at once but doesn't narrow what Google granted. Disconnecting the account removes
 the grant at Google only when nothing else in PM uses that account; while Google Drive, backups
 or Contacts still do, the calendar write permission stays granted until you remove PM at
-myaccount.google.com/permissions. **Sending changes to Google Contacts raises them the same way:** a
+myaccount.google.com/permissions. An Outlook account's token is the same (`Calendars.ReadWrite`): Outlook
+emails guests by itself. It also reads the mailbox's settings (`MailboxSettings.Read`), of which PM asks for the
+category names and colours alone. The calendars others shared with it are asked for separately
+(`Calendars.ReadWrite.Shared`). You take the access back at account.live.com or myapps.microsoft.com.
+**Sending changes to Google Contacts raises them the same way:** a
 Google account with that on holds a token that can change and permanently delete every contact in
 its address book, not only the ones PM made. Turning sending off or stopping syncing stops PM
 using it at once but doesn't narrow what Google granted, which is removed only when nothing else of

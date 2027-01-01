@@ -50,12 +50,12 @@ use crate::calendar_write::call;
 use crate::calendar_write::classify::{Method, Verdict};
 use crate::calendar_write::description;
 use crate::calendar_write::dto::{
-    CallKind, CallState, ChoiceRequest, DeleteSettled, DeleteStart, EditLoad, EventForEdit,
-    EventPatchDraft, FieldPermissions, GuestForEdit, GuestNotice, HeldDeleteInfo, ListRights,
-    MeetChange, MilestoneMoves, MilestoneOffer, MoveRequest, MoveTo, NewEventDraft, Notify,
-    ReadOnlyReason, RemindersDraft, RepeatDraft, Rsvp, RsvpScope, ScopeRow, SeenSummary, SeenTimes,
-    SeriesChoices, SeriesInfo, SeriesScope, SeriesWarningDto, ShowAs, SplitAction, TimeDraft,
-    UndoOffer, Visibility, WriteOutcome, WriteWarning,
+    CallState, ChoiceRequest, DeleteSettled, DeleteStart, EditLoad, EventForEdit, EventPatchDraft,
+    FieldPermissions, GuestForEdit, GuestNotice, HeldDeleteInfo, ListRights, MeetChange,
+    MilestoneMoves, MilestoneOffer, MoveRequest, MoveTo, NewEventDraft, Notify, ReadOnlyReason,
+    RemindersDraft, RepeatDraft, Rsvp, RsvpScope, ScopeRow, SeenSummary, SeenTimes, SeriesChoices,
+    SeriesInfo, SeriesScope, SeriesWarningDto, ShowAs, SplitAction, TimeDraft, UndoOffer,
+    Visibility, WriteOutcome, WriteWarning,
 };
 use crate::calendar_write::gate::{self, EditFacts};
 use crate::calendar_write::patch::{self, DeleteCheck, UpdateCheck};
@@ -81,7 +81,9 @@ use crate::calendar_write::series::{
 };
 use crate::calendar_write::{is_outlook, plan, provider_of, time, Provider};
 use crate::error::{Error, Result};
-use crate::{briefing, event_kept, event_projects, milestones, secrets, AppState};
+use crate::{
+    briefing, event_kept, event_projects, milestones, outlook_categories, secrets, AppState,
+};
 
 use super::shared::{require_calendar_window, resolve_zone};
 use super::vaults::require_vault_owner;
@@ -367,7 +369,8 @@ fn resolve_target(
 impl Target {
     /// Where its requests go, under its account's sign-in.
     fn wire<'a>(&self, app: &'a AppHandle) -> service::AccountWire<'a> {
-        self.service.wire(app, &self.email, &self.token_key)
+        self.service
+            .wire(app, &self.email, &self.facts, &self.token_key)
     }
 
     /// Its account's stored editing choice.
@@ -424,10 +427,12 @@ fn facts_from_fresh<'a>(
     }
 }
 
-/// The calendar offers Google Meet: its `allowedConferenceSolutionTypes` has `hangoutsMeet` (empty
-/// for "Google said none" and for a calendar that isn't Google's alike).
+/// The calendar offers a call PM can ask for: Google Meet (`hangoutsMeet` among its
+/// `allowedConferenceSolutionTypes`), or Teams on an Outlook one (`allowedOnlineMeetingProviders`).
 fn offers_meet(facts: &CalendarFacts) -> bool {
-    facts.conference_types.iter().any(|t| t == "hangoutsMeet")
+    let asked = ["hangoutsMeet", call::TEAMS];
+    let offered = &facts.conference_types;
+    offered.iter().any(|t| asked.contains(&t.as_str()))
 }
 
 /// A call asked for where the calendar offers none: Google would refuse it, or make nothing (C18).
@@ -472,7 +477,10 @@ fn facts_from_row<'a>(row: &'a CalendarEvent, calendar: &'a calendar::Calendar) 
         // editable like a one-off here: which occurrences is asked at the write (rule R9).
         series_master: false,
         unsupported_formatting: false,
-        labelled: row.event_label_id.is_some(),
+        labelled: row
+            .event_label_id
+            .as_deref()
+            .is_some_and(|id| outlook_categories::names_in(id).is_none()),
         // The mirror doesn't hold notifications; the editor's fresh copy says.
         reminders_readable: true,
         // As `rsvp::invited` reads Google's copy: an entry marked as this calendar, with an address.
@@ -666,6 +674,7 @@ fn event_for_edit(fresh: &Value, fallback_zone: &str) -> Option<EventForEdit> {
         }),
         color_id: Some(text("colorId")).filter(|id| !id.is_empty()),
         label_id: Some(text("eventLabelId")).filter(|id| !id.is_empty()),
+        categories: outlook_categories::names_in(&text("colorId")).unwrap_or_default(),
         // Whose entry is the user's depends on the calendar the copy is on, which only the caller
         // knows ([`open_editor`]).
         reply: None,
@@ -1278,11 +1287,9 @@ enum Waited {
 /// still making it, `CallFailed` when Google failed, made none, or made another kind (PM asked for
 /// Meet; this isn't it).
 fn call_warning(copy: &Value) -> Option<WriteWarning> {
-    match call::call_of(copy) {
-        Some(c) if c.kind == CallKind::Meet && c.state == CallState::Ready => None,
-        Some(c) if c.kind == CallKind::Meet && c.state == CallState::Pending => {
-            Some(WriteWarning::CallPending)
-        }
+    match call::asked_for(copy) {
+        Some(CallState::Ready) => None,
+        Some(CallState::Pending) => Some(WriteWarning::CallPending),
         _ => Some(WriteWarning::CallFailed),
     }
 }
@@ -1686,7 +1693,8 @@ async fn send_counting<W: Wire, H: Host>(
                     // failed to make, never reads as a save Google ignored.
                     Ok(saved) => {
                         let judged = call::without_meet_request(&ready.body);
-                        let call_made = call::asks_for_meet(&ready.body) && call::has_meet(&saved);
+                        let call_made = call::asks_for_meet(&ready.body)
+                            && call::asked_for(&saved).is_some_and(|s| s != CallState::Failed);
                         match shown_by(&fresh, &saved, &judged, ready.repeats.as_ref()) {
                             Shown::Landed => landed_one(one, session, &fresh, saved, &ready).await,
                             // Every field it sent as it was (a colour Google wouldn't clear, say),
@@ -3136,7 +3144,7 @@ pub async fn create_calendar_event(
     service.settle_new(&mut draft);
     let notify = service.answer(notify);
     let ctx = CreateWrite {
-        wire: &service.wire(&app, &target.email, &target.token_key),
+        wire: &service.wire(&app, &target.email, &target.facts, &target.token_key),
         host: &app,
         target: &target,
         editing,
@@ -5503,7 +5511,9 @@ pub async fn get_series_summary(
         summary_ask(&conn, &event_id)
     };
     let Some(ask) = ask else { return Ok(None) };
-    let wire = ask.service.wire(&app, &ask.email, &ask.token_key);
+    let wire = ask
+        .service
+        .wire(&app, &ask.email, &CalendarFacts::default(), &ask.token_key);
     Ok(series_summary(&wire, &state.calendar_edit, &ask).await)
 }
 
@@ -6150,29 +6160,31 @@ fn plan_scope(
 }
 
 /// Why `scope` isn't one PM offers on an Outlook or iCloud event, though it is on Google's. "This and following"
-/// is two writes that lean on what Google keeps for PM on each part, which the others don't; from the
-/// first occurrence it is every occurrence, and goes as that. What becomes of occurrences changed or
-/// removed on their own when a series' time or repeat changes isn't documented for Outlook, and in an
-/// iCloud file each is tied to the start it had: so then neither does.
+/// is two writes that lean on what the service keeps for PM on each part, which an iCloud file has no
+/// place for; from the first occurrence it is every occurrence, and goes as that. What becomes of
+/// occurrences changed or removed on their own when a series' time or repeat changes (its end, where
+/// it is cut in two, included) isn't documented for Outlook, and in an iCloud file each is tied to the
+/// start it had: so then neither does.
 fn service_refuses(planning: &Planning, scope: Scope) -> Option<SeriesRefusal> {
-    let (following, own_changes) = match provider_of(planning.series.master_fresh.json()) {
+    let provider = provider_of(planning.series.master_fresh.json());
+    let own_changes = match provider {
         Provider::Google => return None,
-        Provider::Outlook => (
-            SeriesRefusal::FollowingOnOutlook,
-            SeriesRefusal::OwnChangesOnOutlook,
-        ),
-        Provider::Icloud => (
-            SeriesRefusal::FollowingOnIcloud,
-            SeriesRefusal::OwnChangesOnIcloud,
-        ),
+        Provider::Outlook => SeriesRefusal::OwnChangesOnOutlook,
+        Provider::Icloud => SeriesRefusal::OwnChangesOnIcloud,
     };
-    let first = is_first(&planning.series.master, &planning.instance);
-    match scope {
+    let cuts = match scope {
         Scope::This => return None,
-        Scope::Following if !first => return Some(following),
-        Scope::Following | Scope::All => {}
+        Scope::Following => !is_first(&planning.series.master, &planning.instance),
+        Scope::All => false,
+    };
+    if cuts && provider == Provider::Icloud {
+        return Some(SeriesRefusal::FollowingOnIcloud);
     }
-    let moves = planning.draft.time.is_some() || planning.draft.recurrence.is_some();
+    let meets = || call::call_of(planning.series.master_fresh.json()).is_some();
+    if cuts && !planning.change.delete && meets() {
+        return Some(SeriesRefusal::MeetingOnOutlook);
+    }
+    let moves = cuts || planning.draft.time.is_some() || planning.draft.recurrence.is_some();
     if !moves {
         return None;
     }
@@ -10214,9 +10226,7 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
             "This event's video call is a kind PM can't change, so PM leaves it as it is. Change \
              it in Google Calendar."
         }
-        ReadOnlyReason::NotOnOutlook => {
-            "PM can't change an Outlook event's colour, video call or calendar."
-        }
+        ReadOnlyReason::NotOnOutlook => "PM can't move an Outlook event to another calendar.",
         ReadOnlyReason::MeetingText => {
             "Outlook keeps this online meeting's joining details in its description, so PM leaves \
              it as it is."
@@ -10923,7 +10933,7 @@ pub async fn bring_in_calendar_file(
     let files = &state.calendar_edit.files;
     let mut taken = files.take(&token, &target.calendar_id)?;
     let (contents, stop) = (taken.contents.clone(), taken.stop.clone());
-    let wire = service.wire(&app, &target.email, &target.token_key);
+    let wire = service.wire(&app, &target.email, &target.facts, &target.token_key);
     let ctx = file_import::Import {
         wire: &wire,
         host: &app,
@@ -11157,6 +11167,7 @@ mod tests {
     mod outlook;
 
     use super::*;
+    use crate::calendar_write::dto::CallKind;
     use serde_json::json;
 
     const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -23143,8 +23154,8 @@ mod tests {
                 SeriesRefusal::NothingToKeep,
                 SeriesRefusal::KeptHasOwn(day),
                 SeriesRefusal::DeletedDayUnread(day),
-                SeriesRefusal::FollowingOnOutlook,
                 SeriesRefusal::OwnChangesOnOutlook,
+                SeriesRefusal::MeetingOnOutlook,
                 SeriesRefusal::FollowingOnIcloud,
                 SeriesRefusal::OwnChangesOnIcloud,
                 SeriesRefusal::OwnChangesUnread,
@@ -23217,6 +23228,8 @@ mod tests {
                 // A video call where the calendar offers none (C18), on an event or a new one.
                 MEET_NOT_OFFERED,
                 MEET_NOT_OFFERED_CREATE,
+                service::TEAMS_NOT_OFFERED,
+                service::TEAMS_NOT_OFFERED_CREATE,
             ]
             .iter()
             .map(|l| l.to_string()),

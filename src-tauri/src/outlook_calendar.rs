@@ -29,7 +29,7 @@ use crate::calendar::{
     dial_code, dial_number, Attendee, Band, CalendarEvent, CalendarFacts, DialIn, RawCalendarInput,
 };
 use crate::error::{Error, Result};
-use crate::{microsoft, secrets, windows_zones};
+use crate::{microsoft, outlook_categories, secrets, windows_zones};
 
 /// How many events to request per page, and the page-follow guard for the calendar LIST (a backstop,
 /// not a coverage cap). An event fetch takes its own from the caller: [`crate::calendar::MAX_PAGES`]
@@ -43,7 +43,7 @@ pub(crate) const SELECT_EVENT: &str =
     "id,type,subject,bodyPreview,location,start,end,isAllDay,isCancelled,webLink,\
 iCalUId,showAs,attendees,organizer,isOrganizer,responseStatus,onlineMeeting,onlineMeetingUrl,\
 recurrence,seriesMasterId,originalStart,originalStartTimeZone,originalEndTimeZone,\
-sensitivity,createdDateTime,lastModifiedDateTime";
+sensitivity,categories,createdDateTime,lastModifiedDateTime";
 
 /// The key an Outlook event translated for the write path carries Graph's own copy under
 /// (the write core's `outlook` module): `{ "event", "me", "here" }`, and on each guest theirs.
@@ -102,7 +102,8 @@ pub async fn me_account(token: &microsoft::Token) -> Result<(String, String)> {
 /// registration input the shared [`crate::calendar::register_calendars`] consumes.
 pub async fn list_calendars(token_key: &str) -> Result<(Vec<RawCalendarInput>, bool)> {
     let url = format!(
-        "{}/me/calendars?$select=id,name,color,isDefaultCalendar,canEdit,owner&$top=200",
+        "{}/me/calendars?$select=id,name,color,isDefaultCalendar,canEdit,owner,\
+         allowedOnlineMeetingProviders&$top=200",
         microsoft::GRAPH_API
     );
     // Graph's `@odata.nextLink` IS the page cursor (a full URL); the first page uses the initial URL.
@@ -117,7 +118,9 @@ pub async fn list_calendars(token_key: &str) -> Result<(Vec<RawCalendarInput>, b
         }
     })
     .await?;
-    Ok((own_calendars(all), !truncated))
+    let shared = microsoft::token_scope(token_key)?
+        .is_some_and(|scope| crate::outlook_editing::can_write_shared(&scope));
+    Ok((with_roles(all, shared), !truncated))
 }
 
 /// Fetch the events of one calendar that a [`Band`]'s request reaches, recurrences pre-expanded via
@@ -132,6 +135,7 @@ pub async fn fetch_events(
     token_key: &str,
     mirror_calendar_id: &str,
     remote_id: &str,
+    facts: &CalendarFacts,
     band: &Band,
     max_pages: usize,
 ) -> Result<(Vec<CalendarEvent>, bool)> {
@@ -164,7 +168,7 @@ pub async fn fetch_events(
         async move {
             let u = cursor.unwrap_or_else(|| initial.to_string());
             let v = microsoft::authorized_get(token_key, &u).await?;
-            Ok(parse_events(mirror_calendar_id, &v))
+            Ok(parse_events(mirror_calendar_id, facts, &v))
         }
     })
     .await?;
@@ -183,7 +187,7 @@ pub async fn fetch_events(
 /// (`auto`, `lightBlue`, …); `auto` means "no specific colour", so it maps to `None`.
 ///
 /// `access_role` holds what Graph's `canEdit` says in Google's words (`owner` or `reader`), and
-/// `data_owner` whose calendar it is; [`own_calendars`] then keeps `owner` for the account's own.
+/// `data_owner` whose calendar it is; [`with_roles`] then keeps `owner` for the account's own.
 fn parse_calendar_list(value: &Value) -> (Vec<RawCalendarInput>, Option<String>) {
     let items = value
         .get("value")
@@ -222,6 +226,13 @@ fn parse_calendar_list(value: &Value) -> (Vec<RawCalendarInput>, Option<String>)
                                 .and_then(Value::as_str)
                                 .filter(|a| !a.is_empty())
                                 .map(str::to_string),
+                            conference_types: c
+                                .get("allowedOnlineMeetingProviders")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|p| p.as_str().map(str::to_string))
+                                .collect(),
                             ..CalendarFacts::default()
                         },
                     })
@@ -236,12 +247,15 @@ fn parse_calendar_list(value: &Value) -> (Vec<RawCalendarInput>, Option<String>)
     (items, next)
 }
 
-/// Editable calendars narrowed to the account's own: those with the default calendar's owner. One
-/// shared with the account stays read-only whatever `canEdit` says, since the permission PM asks for
-/// (`Calendars.ReadWrite`) covers the user's own calendars and a shared one needs another. A calendar
-/// that names no owner is taken for the account's. Compared with the default calendar's owner, not
-/// the sign-in address, which can be an alias.
-fn own_calendars(mut calendars: Vec<RawCalendarInput>) -> Vec<RawCalendarInput> {
+/// The role of a calendar somebody else lets the account change, while PM may not: that takes a
+/// permission of its own, which the person is asked for in Settings. Nothing writes to it.
+pub const SHARED_ROLE: &str = "sharedWriter";
+
+/// The calendars with the account's role on each: `owner` for its own, those with the default calendar's
+/// owner. One somebody shared with it for editing is a `writer`'s where the sign-in covers that (`shared`),
+/// else [`SHARED_ROLE`]. A calendar that names no owner is taken for the account's. Compared with the
+/// default calendar's owner, not the sign-in address, which can be an alias.
+fn with_roles(mut calendars: Vec<RawCalendarInput>, shared: bool) -> Vec<RawCalendarInput> {
     let me = calendars
         .iter()
         .find(|c| c.is_primary)
@@ -252,11 +266,22 @@ fn own_calendars(mut calendars: Vec<RawCalendarInput>) -> Vec<RawCalendarInput> 
             (Some(_), None) => !calendar.is_primary,
             (None, _) => false,
         };
-        if theirs && calendar.facts.access_role.is_some() {
-            calendar.facts.access_role = Some("reader".to_string());
+        if theirs && calendar.facts.access_role.as_deref() == Some("owner") {
+            let role = if shared { "writer" } else { SHARED_ROLE };
+            calendar.facts.access_role = Some(role.to_string());
         }
     }
     calendars
+}
+
+/// Whose copy of an event a calendar holds: the account `email`'s, or, on a calendar PM changes for
+/// somebody else, that person's. Graph says who organises an event and what was answered as its calendar's
+/// owner, never as the one who looks.
+pub(crate) fn whose_copy<'a>(email: &'a str, facts: &'a CalendarFacts) -> &'a str {
+    match (facts.access_role.as_deref(), facts.data_owner.as_deref()) {
+        (Some("writer"), Some(owner)) => owner,
+        _ => email,
+    }
 }
 
 /// Two addresses, whatever their case.
@@ -273,8 +298,12 @@ fn account_of(mirror_calendar_id: &str) -> &str {
 }
 
 /// Parse a `calendarView` page → its events (skipping cancelled) + the next-page link.
-fn parse_events(mirror_calendar_id: &str, value: &Value) -> (Vec<CalendarEvent>, Option<String>) {
-    let me = account_of(mirror_calendar_id);
+fn parse_events(
+    mirror_calendar_id: &str,
+    facts: &CalendarFacts,
+    value: &Value,
+) -> (Vec<CalendarEvent>, Option<String>) {
+    let me = whose_copy(account_of(mirror_calendar_id), facts);
     let events = value
         .get("value")
         .and_then(Value::as_array)
@@ -643,7 +672,7 @@ fn parse_event(mirror_calendar_id: &str, me: &str, e: &Value) -> Option<Calendar
             .and_then(Value::as_str)
             .map(str::to_string),
         // What editing needs (v57), as Google's rows hold it. Outlook has no locked event, no guest
-        // who may change the organiser's, no colour of an event's own and no label.
+        // who may change the organiser's and no colour of an event's own; its categories are the label.
         etag: etag_of(e),
         event_type: None,
         organizer_self: e.get("isOrganizer").and_then(Value::as_bool) == Some(true),
@@ -662,7 +691,7 @@ fn parse_event(mirror_calendar_id: &str, me: &str, e: &Value) -> Option<Calendar
             })
         }),
         color_id: None,
-        event_label_id: None,
+        event_label_id: outlook_categories::key_of(&outlook_categories::on_event(e)),
         // Graph answers in UTC (no `Prefer: outlook.timezone` header is sent), and an event's own
         // `originalStartTimeZone` is often a Windows zone name rather than an IANA one, so an Outlook
         // row carries no zones: the travel check covers Google's flights only (spec 1.3).
@@ -918,6 +947,43 @@ mod tests {
         assert_eq!(cals[1].color.as_deref(), Some("lightGreen"));
     }
 
+    /// The account's own calendar, one somebody lets it change and one it may only see.
+    #[test]
+    fn a_calendar_somebody_shared_is_changed_only_with_the_permission_for_it() {
+        let owner = |address: &str| json!({ "address": address, "name": "x" });
+        let list = json!({ "value": [
+            {"id": "A", "name": "Calendar", "isDefaultCalendar": true, "canEdit": true,
+             "owner": owner("Me@example.com"),
+             "allowedOnlineMeetingProviders": ["teamsForBusiness"]},
+            {"id": "B", "name": "Garden", "canEdit": true, "owner": owner("me@example.com")},
+            {"id": "C", "name": "Sam", "canEdit": true, "owner": owner("sam@example.com")},
+            {"id": "D", "name": "Kim", "canEdit": false, "owner": owner("kim@example.com")},
+        ]});
+        let roles = |shared: bool| -> Vec<CalendarFacts> {
+            let calendars = with_roles(parse_calendar_list(&list).0, shared);
+            calendars.into_iter().map(|c| c.facts).collect()
+        };
+        let named = |facts: &[CalendarFacts]| -> Vec<String> {
+            facts.iter().flat_map(|f| f.access_role.clone()).collect()
+        };
+        assert_eq!(
+            named(&roles(false)),
+            ["owner", "owner", SHARED_ROLE, "reader"]
+        );
+        let with = roles(true);
+        assert_eq!(named(&with), ["owner", "owner", "writer", "reader"]);
+        assert_eq!(with[0].conference_types, ["teamsForBusiness"]);
+        // An alias of the account's owns its calendars, and only a calendar PM changes for somebody
+        // else holds their copies.
+        let whose: Vec<&str> = with
+            .iter()
+            .map(|f| whose_copy("alias@example.com", f))
+            .collect();
+        assert_eq!(whose[1], "alias@example.com");
+        assert_eq!(whose[2], "sam@example.com");
+        assert_eq!(whose[3], "alias@example.com");
+    }
+
     #[test]
     fn parse_events_maps_timed_all_day_uid_and_skips_cancelled() {
         let v = serde_json::json!({
@@ -942,7 +1008,7 @@ mod tests {
                 }
             ]
         });
-        let (events, next) = parse_events("outlook:a@b.com:AAA", &v);
+        let (events, next) = parse_events("outlook:a@b.com:AAA", &CalendarFacts::default(), &v);
         assert!(next.is_none());
         assert_eq!(events.len(), 2, "cancelled event is skipped");
 
@@ -1043,7 +1109,7 @@ mod tests {
                 }
             ]
         });
-        let (events, _) = parse_events("outlook:a@b.com:AAA", &v);
+        let (events, _) = parse_events("outlook:a@b.com:AAA", &CalendarFacts::default(), &v);
         assert_eq!(events.len(), 2);
         assert_ne!(events[0].id, events[1].id, "instances must not collide");
         assert_eq!(events[0].id, "outlook:a@b.com:AAA:INST-A");

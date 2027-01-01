@@ -12,11 +12,11 @@ use chrono::{Datelike, NaiveDate, Weekday};
 use serde_json::{json, Value};
 
 use super::Refusal;
-use crate::calendar_recur::lines::weekday_code;
+use crate::calendar_recur::lines::{self, weekday_code, Kind, Rule, Stamp};
 use crate::calendar_recur::spec::{
     self, rule_from_spec, Ends, MonthlyOn, Nth, Pattern, RecurrenceSpec, YearlyOn,
 };
-use crate::calendar_recur::SeriesStart;
+use crate::calendar_recur::{Point, SeriesStart};
 
 const DAYS: [(&str, Weekday); 7] = [
     ("monday", Weekday::Mon),
@@ -195,6 +195,64 @@ fn until(day: NaiveDate, start: &SeriesStart) -> Option<String> {
         .map(str::to_string)
 }
 
+/// `lines` with every end said as Outlook keeps one: a last day, where an RRULE may end at any moment
+/// (a series cut for "this and following" ends a second before the occurrence it's cut at). The same
+/// occurrences either way: none of them starts between that moment and the end of that day.
+pub fn ending_by_day(lines: &[String], start: &SeriesStart) -> Vec<String> {
+    lines::parse(lines)
+        .into_iter()
+        .map(|line| match &line.kind {
+            Kind::Rule(rule) => by_day(rule, start).unwrap_or(line.raw),
+            _ => line.raw,
+        })
+        .collect()
+}
+
+fn by_day(rule: &Rule, start: &SeriesStart) -> Option<String> {
+    let end = Stamp::parse(rule.get("UNTIL")?)?.point(None, start)?;
+    let day = match (end, start) {
+        (Point::Day(day), _) => day,
+        (Point::At(at), SeriesStart::Timed { local, zone }) => {
+            let at = at.with_timezone(zone).naive_local();
+            if at.time() < local.time() {
+                at.date().pred_opt()?
+            } else {
+                at.date()
+            }
+        }
+        (Point::At(_), SeriesStart::AllDay(_)) => return None,
+    };
+    let end = until(day, start)?;
+    Some(rule.with("UNTIL", end.strip_prefix("UNTIL=")?).line())
+}
+
+/// `lines` without the day their weeks start on, and that day: Outlook has one for every rule, where
+/// PM's own rules always say Monday.
+fn week_start_of(lines: &[String]) -> (Vec<String>, Weekday) {
+    let mut first = Weekday::Mon;
+    let lines = lines::parse(lines)
+        .into_iter()
+        .map(|line| match &line.kind {
+            Kind::Rule(rule) => {
+                let day = rule.get("WKST").and_then(|code| {
+                    DAYS.iter()
+                        .map(|(_, day)| *day)
+                        .find(|day| weekday_code(*day) == code)
+                });
+                match day {
+                    Some(day) => {
+                        first = day;
+                        rule.without("WKST").line()
+                    }
+                    None => line.raw,
+                }
+            }
+            _ => line.raw,
+        })
+        .collect();
+    (lines, first)
+}
+
 /// `recurrence` lines as Graph's `recurrence`, for a series that starts at `start`. `held` is what
 /// Outlook has now with the start it goes with: a rule PM didn't change goes back as Outlook holds
 /// it, whatever it is, as long as the series still starts on that day. Anything else must be a rule
@@ -213,14 +271,15 @@ pub fn graph_of(
     if lines.iter().any(|l| !l.starts_with("RRULE")) {
         return Err(Refusal::SetDates);
     }
-    let spec = spec::spec_of(lines, start).ok_or(Refusal::CustomRepeat)?;
+    let (lines, week_start) = week_start_of(&ending_by_day(lines, start));
+    let spec = spec::spec_of(&lines, start).ok_or(Refusal::CustomRepeat)?;
     let first = start.date();
     let mut pattern = match &spec.pattern {
         Pattern::Daily => json!({ "type": "daily" }),
         Pattern::Weekly(days) => json!({
             "type": "weekly",
             "daysOfWeek": days.iter().map(|d| name_of(*d)).collect::<Vec<_>>(),
-            "firstDayOfWeek": "monday",
+            "firstDayOfWeek": name_of(week_start),
         }),
         Pattern::Monthly(MonthlyOn::Day(day)) if i64::from(*day) > EVERY_MONTH => {
             return Err(Refusal::ShortMonths)
@@ -295,6 +354,41 @@ mod tests {
 
     fn never(pattern: Value) -> Value {
         json!({ "pattern": pattern, "range": { "type": "noEnd", "startDate": "2026-10-13" } })
+    }
+
+    /// A series cut in two ends a second before the occurrence it's cut at: on the day before, for
+    /// Outlook, and the same series either way.
+    #[test]
+    fn an_end_within_a_day_is_a_last_day() {
+        let start = timed("2026-10-13");
+        let rows = [
+            // 09:00 in London is 08:00 UTC in October, and 09:00 UTC in November.
+            ("20261020T075959Z", "20261019T225959Z"),
+            ("20261103T085959Z", "20261102T235959Z"),
+            ("20261103T090000Z", "20261103T235959Z"),
+            ("20270105T235959Z", "20270105T235959Z"),
+        ];
+        for (at, day) in rows {
+            let line = format!("RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL={at}");
+            let want = format!("RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL={day}");
+            let lines = [line];
+            assert_eq!(ending_by_day(&lines, &start), std::slice::from_ref(&want));
+            let graph = graph_of(&lines, &start, None).unwrap();
+            assert_eq!(line_of(&graph, &start), Some(want));
+        }
+        let all_day = all_day("2026-10-13");
+        let line = ["RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261019".to_string()];
+        assert_eq!(ending_by_day(&line, &all_day), line);
+    }
+
+    /// Outlook's weeks start on a Sunday unless told otherwise, which a rule that skips weeks says.
+    #[test]
+    fn the_day_a_week_starts_on_stays() {
+        let start = timed("2026-10-13");
+        let line = "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;WKST=SU";
+        let graph = graph_of(&[line.to_string()], &start, None).unwrap();
+        assert_eq!(graph["pattern"]["firstDayOfWeek"], "sunday");
+        assert_eq!(line_of(&graph, &start).as_deref(), Some(line));
     }
 
     /// Every rule PM's editor offers comes back from Graph's shape as the line it was sent from.

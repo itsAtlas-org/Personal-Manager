@@ -34,6 +34,7 @@ use crate::calendar_recur::expand::sync_start;
 use crate::calendar_recur::spec::{rule_from_spec, SpecError};
 use crate::calendar_recur::wire::RepeatRule;
 use crate::calendar_recur::SeriesStart;
+use crate::outlook_categories;
 
 /// The only fields a single-event save sends: the guest list and what guests may do among them
 /// (C12), the event's notifications and its colour (C13), and its video call (C18: a new Meet call
@@ -345,13 +346,15 @@ pub fn insert_body(draft: &NewEventDraft) -> Result<Map<String, Value>, InsertEr
             body.insert("reminders".into(), reminders_value(reminders));
         }
     }
-    if let Some(ColourDraft::Colour { id }) = &draft.colour {
-        if !is_event_colour(id) {
+    if let Some(colour) = &draft.colour {
+        if matches!(colour, ColourDraft::Colour { id } if !is_event_colour(id)) {
             return Err(InsertError::Draft(PatchError::Colour(
                 ColourError::UnknownColour,
             )));
         }
-        body.insert("colorId".into(), Value::String(id.clone()));
+        if let Some(id) = colour.color_id() {
+            body.insert("colorId".into(), Value::String(id));
+        }
     }
     if draft.meet {
         let request = draft
@@ -513,14 +516,11 @@ fn patch_onto(
             body.insert("reminders".into(), value);
         }
     }
-    match &draft.colour {
-        Some(ColourDraft::Calendar) if !text_of(fresh, "colorId").is_empty() => {
-            body.insert("colorId".into(), Value::Null);
+    if let Some(colour) = &draft.colour {
+        let asked = colour.color_id().map_or(Value::Null, Value::String);
+        if !field_eq("colorId", Some(&asked), fresh.get("colorId")) {
+            body.insert("colorId".into(), asked);
         }
-        Some(ColourDraft::Colour { id }) if text_of(fresh, "colorId") != id.as_str() => {
-            body.insert("colorId".into(), Value::String(id.clone()));
-        }
-        _ => {}
     }
     // The call on the copy it goes to: a series' own for every occurrence, an occurrence's for one.
     if let Some(call) = call::meet_value(fresh, draft)? {
@@ -570,10 +570,15 @@ pub fn check_draft_extras(
         if !text_of(fresh, "eventLabelId").is_empty() {
             return Err(PatchError::Colour(ColourError::Labelled));
         }
-        if let ColourDraft::Colour { id } = colour {
-            if !is_event_colour(id) {
-                return Err(PatchError::Colour(ColourError::UnknownColour));
-            }
+        // A colour is Google's, and categories are Outlook's.
+        let outlook = super::is_outlook(fresh);
+        let known = match colour {
+            ColourDraft::Calendar => true,
+            ColourDraft::Colour { id } => !outlook && is_event_colour(id),
+            ColourDraft::Categories { .. } => outlook,
+        };
+        if !known {
+            return Err(PatchError::Colour(ColourError::UnknownColour));
         }
     }
     Ok(())
@@ -1003,6 +1008,12 @@ fn field_eq(key: &str, a: Option<&Value>, b: Option<&Value>) -> bool {
         // In any order, the defaults however Google writes them (C13): by value, a list handed back
         // reordered would read as not landed after a lost answer, and as a conflict on the next save.
         "reminders" => reminders_eq(a, b),
+        // An Outlook event's categories in any order, and Google's colour by its id.
+        "colorId" => {
+            let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or("").to_string();
+            let (a, b) = (text(a), text(b));
+            a == b || outlook_categories::same(&a, &b)
+        }
         // By the call it is (C18): by value, PM's request for a call would never match the call
         // Google made of it, so a save would never read as landed (G4).
         "conferenceData" => call::same_call(a, b),

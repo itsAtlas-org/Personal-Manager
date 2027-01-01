@@ -341,6 +341,10 @@ describe("the Meet default", () => {
     expect(meetOffered(on(meetCal, {}))).toBe(true);
     expect(meetOffered(on(plainCal, {}))).toBe(false);
     expect(meetOffered(null)).toBe(false);
+    const teams = calendar(ME, "teams", { conference_types: ["teamsForBusiness"] });
+    expect(meetOffered(targetById(createTargets(overview({ calendars: [teams] })), teams.id))).toBe(
+      true,
+    );
   });
 
   // Critique C2-H2: Google adds Meet "when you add invitees", so the setting turns it on only with
@@ -388,6 +392,7 @@ describe("the Meet default", () => {
       meet: false,
       off: true,
     });
+    expect(meetOffText("Alpha", true)).toContain("doesn't offer Teams calls");
     expect(meetOffText("Alpha")).toBe("Alpha doesn't offer Google Meet, so the video call is off.");
   });
 });

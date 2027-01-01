@@ -72,10 +72,11 @@ use super::super::attendees::{self, GuestError, Own, Reach};
 use super::super::call;
 use super::super::description;
 use super::super::dto::{
-    CallKind, ColourDraft, EventPatchDraft, GuestNotice, GuestOp, Notify, ReadOnlyReason,
-    SeenSummary, TimeDraft,
+    CallKind, EventPatchDraft, GuestNotice, GuestOp, Notify, ReadOnlyReason, SeenSummary, TimeDraft,
 };
 use super::super::gate::{self, DateSource};
+use super::super::is_outlook;
+use super::super::outlook::repeat::ending_by_day;
 use super::super::patch::{
     bool_of, build_patch, check_draft_extras, delete_still_matches, drop_other_kind, is_gone,
     reminders_eq, reminders_value, series_patch, update_check, watched, when_eq, PatchError,
@@ -1284,7 +1285,12 @@ fn cut_at(master: &Master, input: &SeriesInput, at: Point) -> Result<Option<Spli
     match truncate_recurrence(&master.recurrence, &master.start, at, k)? {
         Truncation::First => Ok(None),
         Truncation::Cut(cut) => Ok(Some(SplitCut {
-            cut: cut.lines,
+            // As the service will say it back, which is what proves the cut.
+            cut: if is_outlook(input.fresh.master.json()) {
+                ending_by_day(&cut.lines, &master.start)
+            } else {
+                cut.lines
+            },
             moved: cut.moved,
             before: k,
         })),
@@ -1803,10 +1809,11 @@ pub(super) fn draft_fields(
     if let Some(reminders) = &draft.reminders {
         out.push(("reminders", reminders_value(reminders)));
     }
-    match &draft.colour {
-        Some(ColourDraft::Calendar) => out.push(("colorId", Value::from(""))),
-        Some(ColourDraft::Colour { id }) => out.push(("colorId", Value::from(id.clone()))),
-        None => {}
+    if let Some(colour) = &draft.colour {
+        out.push((
+            "colorId",
+            Value::from(colour.color_id().unwrap_or_default()),
+        ));
     }
     out
 }
@@ -3255,6 +3262,7 @@ mod tests {
     use super::super::fixtures::*;
     use super::*;
     use crate::calendar_write::classify::Method;
+    use crate::calendar_write::dto::ColourDraft;
     use crate::calendar_write::dto::{ShowAs, TimeDraft};
 
     fn body(step: &Step) -> &Map<String, Value> {

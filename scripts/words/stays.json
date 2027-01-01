@@ -145,6 +145,7 @@
     "icacls \"{}\" /grant \"%USERNAME%:(OI)(CI)F\" /T /C",
     "takeown /f \"{}\" /r /d y"
   ],
+  "src/components/calendar/edit/MeetField.tsx": ["{}"],
   "src/components/calendar/terminal/TerminalChrome.tsx": ["~/pm"],
   "src/components/docEditor/PlainDocEditor.tsx": ["{} invisible absolute"],
   "src/components/docView/FlowView.tsx": ["pm-view-title", "pm-view-subtitle", "pm-view-caption"],
@@ -165,13 +166,13 @@
   "src/components/people/SnapchatDialog.tsx": ["Snapchat"],
   "src/components/settings/DeveloperKit.tsx": ["{e.class}: egress, local, money, read, write"],
   "src/kit/design/profiles.ts": ["\"Atkinson Hyperlegible\", system-ui, sans-serif"],
+  "src/kit/healthData.ts": ["PM's answer to health.read wasn't in the shape it promises"],
   "src/kit/host.ts": [
     "That is not a method name PM could read.",
     "Too many calls are waiting to be sent to PM.",
     "resize takes a number of pixels",
     "resize takes a finite number of pixels"
   ],
-  "src/kit/healthData.ts": ["PM's answer to health.read wasn't in the shape it promises"],
   "src/kit/relationData.ts": ["PM's answer to people.relations wasn't in the shape it promises"],
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
@@ -218,7 +219,10 @@
   "src/lib/projectName.ts": ["Unsorted"],
   "src/lib/said.ts": [
     "January February March April May June July August September October November December",
-    "name description why title body navTab calendarOverlay focusPanel"
+    "name description why title body navTab calendarOverlay focusPanel",
+    "Outlook Calendar",
+    "Outlook's Deleted Items",
+    "Apple's Calendar"
   ],
   "src/lib/saidRepeat.ts": [
     "Monday",

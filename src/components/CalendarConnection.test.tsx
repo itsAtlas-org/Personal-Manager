@@ -256,6 +256,48 @@ describe("CalendarConnection editing switch", () => {
       await screen.findByText(new RegExp(`Microsoft didn't.*${EMAIL} stays read-only`)),
     ).toBeTruthy();
   });
+
+  const withShared = (role: string): CalendarOverview => ({
+    ...outlook("on"),
+    calendars: [
+      {
+        id: "team",
+        source_id: `outlook:${EMAIL}`,
+        provider: "microsoft",
+        remote_id: "team",
+        name: "Choir",
+        color: null,
+        selected: true,
+        is_primary: false,
+        quiet: false,
+        kind: null,
+        access_role: role,
+        time_zone: null,
+        default_reminders: [],
+        conference_types: [],
+        data_owner: null,
+      },
+    ],
+  });
+
+  it("asks Microsoft separately for the calendars somebody shared", async () => {
+    calendarOverview
+      .mockResolvedValueOnce(withShared("sharedWriter"))
+      .mockResolvedValue(withShared("writer"));
+    enableOutlookEditing.mockResolvedValue("on");
+    render(<CalendarConnection provider="microsoft" />);
+    await screen.findByText("Calendars shared with you");
+    fireEvent.click(screen.getByRole("button", { name: "Turn on editing…" }));
+    await waitFor(() => expect(enableOutlookEditing).toHaveBeenCalledWith(EMAIL, true));
+    await waitFor(() => expect(screen.queryByText("Calendars shared with you")).toBeNull());
+  });
+
+  it("doesn't ask for them where there are none", async () => {
+    calendarOverview.mockResolvedValue(withShared("writer"));
+    render(<CalendarConnection provider="microsoft" />);
+    await screen.findByRole("button", { name: "Turn off editing" });
+    expect(screen.queryByText("Calendars shared with you")).toBeNull();
+  });
 });
 
 // "Add another account" refuses a linked one, so an account that is signed out has a way in of its own.

@@ -1023,13 +1023,15 @@ waited to be sent to Google Contacts from before stays held. No model, mod or ap
 
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing", or everything at
-once, asks for
-`Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
+once, asks for `Calendars.ReadWrite`, with `MailboxSettings.Read` for the names and colours of the
+account's categories, which PM never changes, and PM writes only while the user's choice is on *and* the stored sign-in holds
 that permission. The rules a write follows (a fresh copy first, a version compared before it is sent,
 who is emailed, what Undo may put back) are written once, against Google's event shape;
 `calendar_write/outlook/` translates, and what Outlook can't hold is refused there with nothing sent.
 Outlook emails an event's guests whatever PM asks, so a change to an event with guests is always
-shown with who will be emailed before it goes. A calendar shared with the account stays read-only.
+shown with who will be emailed before it goes. A calendar somebody shared with the account stays
+read-only until the person presses its own button, which asks for `Calendars.ReadWrite.Shared`; on one,
+PM never answers, declines or sets categories, because that would be done in the owner's name.
 
 **Apple (iCloud) calendars are read-only until the user turns editing on**, per account, too. An
 app-specific password can always change a calendar, so nothing at Apple holds PM back before then: the

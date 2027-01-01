@@ -208,6 +208,19 @@ pub enum ColourDraft {
     Calendar,
     /// One of Google's eleven event colours (`colorId` "1" to "11").
     Colour { id: String },
+    /// An Outlook event's categories, by name, all of them ([`crate::outlook_categories`]).
+    Categories { names: Vec<String> },
+}
+
+impl ColourDraft {
+    /// What the event's `colorId` is to be: `None` for no colour of its own.
+    pub fn color_id(&self) -> Option<String> {
+        match self {
+            ColourDraft::Calendar => None,
+            ColourDraft::Colour { id } => Some(id.clone()),
+            ColourDraft::Categories { names } => crate::outlook_categories::key_of(names),
+        }
+    }
 }
 
 impl EventPatchDraft {
@@ -961,6 +974,8 @@ pub struct EventForEdit {
     /// sets the colour Google draws (C13).
     pub color_id: Option<String>,
     pub label_id: Option<String>,
+    /// An Outlook event's categories, which `color_id` then holds as one text.
+    pub categories: Vec<String>,
     /// The user's own reply, from the entry Google marks as the calendar this copy is on; `None`
     /// without one (C14).
     pub reply: Option<ReplyForEdit>,

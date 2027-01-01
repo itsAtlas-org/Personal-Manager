@@ -137,7 +137,19 @@ const CALENDAR_COLOUR: ColourChoice = { kind: "calendar" };
 
 /** A colour choice sharing nothing with `c`. */
 const copyColour = (c: ColourChoice): ColourChoice =>
-  c.kind === "colour" ? { kind: "colour", id: c.id } : { kind: "calendar" };
+  c.kind === "colour"
+    ? { kind: "colour", id: c.id }
+    : c.kind === "categories"
+      ? { kind: "categories", names: [...c.names] }
+      : { kind: "calendar" };
+
+const sameColour = (a: ColourChoice, b: ColourChoice): boolean => {
+  if (a.kind === "colour" && b.kind === "colour") return a.id === b.id;
+  if (a.kind === "categories" && b.kind === "categories")
+    // In any order: Outlook doesn't say which it hands them back in.
+    return a.names.length === b.names.length && a.names.every((n) => b.names.includes(n));
+  return a.kind === b.kind;
+};
 
 /** The editor's starting fields: Google's copy as it is, and how it repeats (`repeatSeed`), which a
  *  one-off has none of. Its colour is its `colorId`, any Google holds (one PM doesn't know is shown
@@ -159,7 +171,11 @@ export function seedDraft(event: EventForEdit, repeat: RepeatValue = ONCE): Edit
     },
     meet: event.call?.kind === "meet" && event.call.state !== "failed",
     reminders: copyReminders(event.reminders),
-    colour: event.color_id ? { kind: "colour", id: event.color_id } : { kind: "calendar" },
+    colour: event.categories?.length
+      ? { kind: "categories", names: [...event.categories] }
+      : event.color_id
+        ? { kind: "colour", id: event.color_id }
+        : { kind: "calendar" },
     show_as: event.show_as,
     visibility: event.visibility,
     organizer_email: event.organizer_email,
@@ -234,10 +250,7 @@ export function sameField(field: EditorField, a: EditorFields, b: EditorFields):
     case "reminders":
       return sameReminders(a.reminders, b.reminders);
     case "colour":
-      return (
-        a.colour.kind === b.colour.kind &&
-        (a.colour.kind !== "colour" || b.colour.kind !== "colour" || a.colour.id === b.colour.id)
-      );
+      return sameColour(a.colour, b.colour);
     case "meet":
     case "show_as":
     case "visibility":
@@ -983,13 +996,13 @@ export function remindersAfterKindSwitch(
   return { draft: { ...draft, reminders: calendarDefaults() }, note: "defaults", reset: true };
 }
 
-/** `draft` as an Outlook calendar can take it (#1490): no colour, no "Public", nothing set for guests
+/** `draft` as an Outlook calendar can take it (#1490): none of Google's colours, no "Public", nothing set for guests
  *  one by one, and one notification that isn't an email. `left` names what went, for a line under the
  *  calendar. */
 export function fitToOutlook(draft: EditorFields): { draft: EditorFields; left: string[] } {
   const left: string[] = [];
   const next = { ...draft };
-  if (draft.colour.kind !== "calendar") {
+  if (draft.colour.kind === "colour") {
     next.colour = { kind: "calendar" };
     left.push(say("colour"));
   }
@@ -1009,6 +1022,12 @@ export function fitToOutlook(draft: EditorFields): { draft: EditorFields; left: 
     }
   }
   return { draft: left.length > 0 ? next : draft, left };
+}
+
+/** `draft` as a Google calendar can take it: Outlook's categories stay behind. */
+export function fitToGoogle(draft: EditorFields): { draft: EditorFields; left: string[] } {
+  if (draft.colour.kind !== "categories") return { draft, left: [] };
+  return { draft: { ...draft, colour: { kind: "calendar" } }, left: [say("categories")] };
 }
 
 /** `draft` as an iCloud calendar can take it (#1491): no guests, no colour or visibility, plain words

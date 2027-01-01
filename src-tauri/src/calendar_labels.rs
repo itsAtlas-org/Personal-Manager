@@ -10,6 +10,8 @@
 //! nothing. A label PM doesn't know (the list couldn't be read, or the label is newer than it) leaves the
 //! event its own colour, then its calendar's.
 //!
+//! An Outlook calendar keeps its account's categories in the same place ([`crate::outlook_categories`]).
+//!
 //! A label's name is the person's own text from outside PM: it is shown, and never logged.
 
 use std::collections::{HashMap, HashSet};
@@ -19,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::calendar::{Calendar, CalendarEvent};
 use crate::error::Result;
+use crate::outlook_categories;
 
 /// Google's own limits: 200 labels to a calendar, 50 characters to a name.
 const MAX_LABELS: usize = 200;
@@ -85,7 +88,7 @@ pub async fn fetch(token_key: &str, remote_id: &str) -> Result<Vec<EventLabel>> 
 }
 
 /// The labels PM keeps of a calendar; `None` when they were never read.
-fn stored(conn: &Connection, calendar_id: &str) -> Result<Option<Vec<EventLabel>>> {
+pub fn stored(conn: &Connection, calendar_id: &str) -> Result<Option<Vec<EventLabel>>> {
     let json: Option<Option<String>> = conn
         .query_row(
             "SELECT event_labels FROM calendars WHERE id = ?1",
@@ -161,6 +164,8 @@ impl Labels {
                     let labels: Vec<EventLabel> = serde_json::from_str(&json).unwrap_or_default();
                     let by_id = labels
                         .into_iter()
+                        // A category without a colour draws nothing.
+                        .filter(|l| !l.color.is_empty())
                         .map(|l| {
                             (
                                 l.id,
@@ -177,10 +182,14 @@ impl Labels {
         ))
     }
 
-    /// The label on `event`, when its calendar lists it.
+    /// The label on `event`, when its calendar lists it: of several categories, the first with a colour.
     pub fn of(&self, event: &CalendarEvent) -> Option<ShownLabel> {
         let id = event.event_label_id.as_deref()?;
-        self.0.get(&event.calendar_id)?.get(id).cloned()
+        let listed = self.0.get(&event.calendar_id)?;
+        match outlook_categories::names_in(id) {
+            Some(names) => names.iter().find_map(|name| listed.get(name)).cloned(),
+            None => listed.get(id).cloned(),
+        }
     }
 }
 
@@ -307,5 +316,30 @@ mod tests {
         assert!(labels.of(&event(garden, "e1", None)).is_none());
         // The same id on another calendar is another label.
         assert!(labels.of(&event(work, "e1", Some("a"))).is_none());
+    }
+
+    #[test]
+    fn an_outlook_event_takes_the_first_of_its_categories_with_a_colour() {
+        let (_dir, conn, cals) = store_with(&["garden"]);
+        let list = [
+            label("Plain", Some("Plain"), ""),
+            label("Work", Some("Work"), "#112233"),
+            label("Home", Some("Home"), "#445566"),
+        ];
+        store(&conn, &cals[0].id, &list).unwrap();
+        let labels = Labels::load(&conn).unwrap();
+        let on = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            let key = outlook_categories::key_of(&names);
+            labels
+                .of(&event(&cals[0], "e1", key.as_deref()))
+                .map(|l| l.color)
+        };
+        assert_eq!(
+            on(&["New", "Plain", "Work", "Home"]).as_deref(),
+            Some("#112233")
+        );
+        assert_eq!(on(&["Plain"]), None);
+        assert_eq!(on(&[]), None);
     }
 }

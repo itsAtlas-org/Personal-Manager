@@ -2172,9 +2172,10 @@ export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
 
 /** {@link enableCalendarEditing} for a connected Outlook calendar account: Microsoft's sign-in.
- *  Resolves to `"off"` when Microsoft held the permission to change events back. Main window only. */
-export const enableOutlookEditing = (email: string) =>
-  invoke<EditingStatus>("enable_outlook_editing", { email });
+ *  Resolves to `"off"` when Microsoft held the permission to change events back. `shared`: asks for the
+ *  calendars others let the account change too. Main window only. */
+export const enableOutlookEditing = (email: string, shared = false) =>
+  invoke<EditingStatus>("enable_outlook_editing", { email, shared });
 
 /** {@link setCalendarEditingPaused} for an Outlook calendar account. Main window only. */
 export const setOutlookEditingPaused = (email: string, paused: boolean) =>

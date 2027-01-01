@@ -17,6 +17,7 @@ import {
   endTimeChoices,
   endsAfterStart,
   firstEndOnItsDate,
+  fitToGoogle,
   fitToIcloud,
   fitToOutlook,
   followStart,
@@ -1387,6 +1388,27 @@ describe("a draft moved to an Outlook calendar", () => {
   it("keeps Private, which Outlook has", () => {
     const draft: EditorFields = { ...base(), visibility: "private" };
     expect(fitToOutlook(draft).draft.visibility).toBe("private");
+  });
+});
+
+describe("an Outlook event's categories", () => {
+  const on = (...names: string[]): EditorFields => ({
+    ...base(),
+    colour: { kind: "categories", names },
+  });
+
+  it("are changed whole, in any order, and stay behind on a Google calendar", () => {
+    expect(sameField("colour", on("Travel", "Study"), on("Study", "Travel"))).toBe(true);
+    expect(toChanges(on("Travel"), on("Travel", "Study")).colour).toEqual({
+      kind: "categories",
+      names: ["Travel", "Study"],
+    });
+    expect(fitToOutlook(on("Travel")).draft.colour).toEqual(on("Travel").colour);
+    expect(fitToGoogle(on("Travel"))).toEqual({
+      draft: { ...on("Travel"), colour: { kind: "calendar" } },
+      left: ["categories"],
+    });
+    expect(fitToIcloud(on("Travel")).draft.colour).toEqual({ kind: "calendar" });
   });
 });
 
