@@ -281,6 +281,28 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                 </Button>
               </div>
             )}
+            {report != null && report.copies_bytes > 0 && (
+              <div id="storage-copies" className={ROW}>
+                <div className="min-w-0">
+                  <span className="text-sm font-medium text-ink">
+                    {say("Copies of your Google Drive files")}
+                  </span>
+                  <p className="mt-0.5 text-xs text-ink3">
+                    {say(
+                      "So that they open without the internet. Each account in Connectors has its own settings for them.",
+                    )}
+                  </p>
+                </div>
+                <span className={SIZE}>{formatSize(report.copies_bytes, false)}</span>
+                <Button
+                  variant="secondary"
+                  className="justify-self-end"
+                  onClick={() => onNavigate("connectors")}
+                >
+                  {say("Connectors")}
+                </Button>
+              </div>
+            )}
             {!report && (
               <div className="py-6 text-center text-sm text-ink3">{say("Scanning…")}</div>
             )}

@@ -549,7 +549,13 @@ indexed but answers nothing.
    watcher, a walk, a Drive sync or the open's Drive sweeps.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
-   different facts and must stay distinguishable.
+   different facts and must stay distinguishable. Disconnecting is a third fact: a Google Drive account
+   the person takes out takes with it every row PM has from nowhere else (`drive::forget_account` names
+   them, `commands::connectors::remove_drive_account` deletes them in the same transaction as the
+   account's row), and the manifest's entries after the commit. Shared-drive files stay while another
+   account reaches the drive, a file with a second place stays with that one, and a file imported in full
+   is the person's own. It holds the index (`IndexHolder::Disconnect`) and is refused while Drive syncs, so
+   no pass can put a file back. OneDrive accounts and watched folders still only mark theirs unreachable.
 3. **A partial-enumeration signal.** A walk that was truncated or hit an error reports the picture
    as incomplete, and an incomplete picture withholds any sweep that would reap rows, and local
    path continuity, which reads absence the same way. The one move it still makes reads no absence: a
@@ -589,8 +595,24 @@ third option, and "it works in testing" means the test corpus had no index-only 
 
 Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
 `summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
-`connector_text` then reads the best few (`DOCS_READ`) at their source and puts the matching passages in the
-summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
+`connector_text` then reads the best few (`DOCS_READ`) and puts the matching passages in the summary's place
+(#1451): from the text PM keeps, or else at their source. It writes nothing, and when it can't read a file the
+summary stands.
+
+What else PM keeps of a connected file is the person's choice (Settings, Search; `kept_text.rs`): nothing, the
+words of its passages (`chunk_words`, an index without a text), or the whole text, packed, with the words beside
+it (`document_texts`). Whatever they choose, `chunks.content` stays the placeholder, so the rule above holds.
+
+- **A word search asks both indexes** (`chunks_fts` and `chunk_words`). A document has its summary in the first
+  exactly when its passages aren't in the second.
+- **There is one place for a file's text**, `document_texts`, with the version it was read from. A feature that
+  needs the text asks `kept_text::text_of` before the source, and never keeps a second one. Copies of whole files
+  are another thing (I-53).
+- **The words can be pieced together to the text**, since they hold where each stands. So they are treated as
+  the text: in the encrypted store and nowhere else, gone with the document, and gone at once when the person
+  chooses to keep less.
+- **Every connected file is read through `file_reading::How`**, which says whether scans and the rows of a
+  sheet are read. An answer somebody waits for reads only the pages of a scan that it needs.
 
 ---
 
@@ -2563,6 +2585,34 @@ record of faults is only worth having if nobody has to wonder where it goes.
 through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which half it is. The rules on what an
 error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
 of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
+
+### I-53 · A copy of a cloud file is encrypted, stays on this computer, and is never passed off as the newest — **Held**
+
+PM can keep copies of the files of a Google Drive account, so that they open at once and without the internet
+(`file_copies/`). Which ones is the person's choice for each account.
+
+- **`file_copies::allowed` decides, and nothing else.** What an account may keep (`Settings`: nothing, what is
+  opened in PM, or everything; the largest size; pictures and videos; what others shared; the room in all) is asked
+  there before a file is fetched and again when it is written. Settings that allow less delete what they no longer
+  allow at once.
+- **Encrypted in every vault.** A file is sealed with a random key of its own before it touches the disk, also when
+  the vault isn't encrypted, and its name says nothing. The key is in the store and nowhere else, so deleting the
+  row makes the file unreadable even if it can't be deleted; `sweep` takes what no row names.
+- **It leaves in nothing.** The folder is outside the vault, and `backup::strip` deletes the rows, since they hold
+  keys. Disconnecting the account deletes its copies, and "Remove PM data" the folder.
+- **The source is asked first.** While it answers, a copy is shown only when the source names the same version.
+  When it doesn't answer or the file is gone there, the reader says that this is PM's copy and from when
+  (`Instead`). An answer from a model reads it by the same rule.
+- **Downloading is never in the way.** One file at a time, in the background, not on battery, and a file that
+  can't be kept is left until it changes. A copy that can't be read counts as none.
+
+**Why.** A file that PM can only point to is out of reach without the internet. A copy is worth having only if it
+adds no place where the file can be read by others, and no doubt about which version is on the screen.
+
+**Co-signers.** `file_copies/`, `commands/file_copies.rs`, `commands/document_view.rs`, `commands/connectors.rs`
+(`fetch_index_only`, `disconnect_drive`), `drive.rs` (`fetch_to_keep`), `backup/strip.rs`, `wipe.rs`,
+`DriveCopies.tsx`. A copy is never written back to the source (I-43). Another provider's files go through the
+same `allowed` and the same store.
 
 ---
 

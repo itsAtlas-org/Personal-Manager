@@ -1441,6 +1441,51 @@ export interface ChunkSpan {
 export interface IndexOnlyFetch {
   body: string;
   aligned: boolean;
+  /** It is from PM's copy, because the source couldn't give it. */
+  copy: CopyInstead | null;
+}
+
+/** That what is shown is PM's copy of a cloud file, and not what the source has now. */
+export interface CopyInstead {
+  kept_at: string;
+  /** The source doesn't have the file any more. Otherwise it couldn't be reached. */
+  gone: boolean;
+}
+
+/** Which files of an account PM keeps a copy of (`file_copies::Settings`). */
+export interface CopySettings {
+  keep: "nothing" | "opened" | "everything";
+  largest_mb: number;
+  media: boolean;
+  shared: boolean;
+  space_mb: number;
+  gone: "at_once" | "a_month" | "for_good";
+}
+
+interface CopyCount {
+  files: number;
+  bytes: number;
+}
+
+export interface FileCopies {
+  /** The ones that are saved. */
+  settings: CopySettings;
+  /** What they come to, or what the draft that was asked about would. */
+  sizes: {
+    /** On this computer now. */
+    kept: CopyCount;
+    /** What "everything" would keep, at the size the source gives. */
+    everything: CopyCount;
+    /** Files among them whose size the source didn't say. */
+    unknown: number;
+    too_large: number;
+    media: number;
+    shared: number;
+    waiting: number;
+    no_room: number;
+    refused: number;
+  };
+  on_battery: boolean;
 }
 
 /** A decrypted image served to the reader as base64 + mime, for a `data:` URL (the asset protocol is off
@@ -3536,7 +3581,7 @@ export interface StorageMap {
   drawn: boolean;
 }
 export interface StorageReport {
-  /** The on-device components' total, the map's included; the mods' footprint is in `mods`, not added
+  /** The on-device components' total, the map's and the copies' included; the mods' footprint is in `mods`, not added
    *  to it. */
   total_bytes: number;
   components: StorageComponent[];
@@ -3544,6 +3589,8 @@ export interface StorageReport {
   /** Null when there is nothing to say: nothing kept or downloaded, nothing streamed, no mod that draws a
    *  map. */
   map: StorageMap | null;
+  /** PM's copies of files that live in a cloud account. */
+  copies_bytes: number;
 }
 
 /** What the "Map data" window shows (#1269). */

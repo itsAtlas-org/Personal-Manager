@@ -68,6 +68,7 @@ const report = (...components: StorageComponent[]): StorageReport => ({
   components,
   mods: [],
   map: null,
+  copies_bytes: 0,
 });
 
 const ocr = row({});

@@ -59,7 +59,7 @@ Rebuild mechanism, a token-sized structure-aware splitter, multilingual e5-large
 that replaced the Learning-You blob; **chat as a first-class source** (PM's own chats are
 chunked, embedded, indexed and retrievable, with bounded context cost); **index-only
 connectors** for Google Drive, OneDrive and local folders (pointer + embedding, bytes
-fetched live — never imported); a **multi-provider calendar** (Google events editable, #884) with a unified
+fetched live — never imported; of Drive files PM can keep encrypted copies to open offline); a **multi-provider calendar** (Google events editable, #884) with a unified
 **Calendar** view tab; a **People** address book (a permanent id per person, vCard in and out,
 duplicates and merging, a timeline, and "who did you meet?" after a meeting) that can copy
 from, or sync both ways with, **Google Contacts**; **project
@@ -144,10 +144,13 @@ release remain the open post-v1 work.
     person's, gated by `just document-write-fence`), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
     Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
-    passages of the best one or two connected files, read at their source and never kept),
+    passages of the best few connected files, from the text PM keeps or read at their source),
+    `kept_text.rs` (what PM keeps of a connected file: nothing, its words, its text; the person chooses,
+    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, rows of sheets; reading again),
     `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
-    `index_only.rs` (the pointer+embed observe-and-react reducer), `photos.rs` /
+    `index_only.rs` (the pointer+embed observe-and-react reducer), `file_copies/` (encrypted copies of
+    cloud files on this computer, so that they open offline: INVARIANTS.md I-53), `photos.rs` /
     `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,

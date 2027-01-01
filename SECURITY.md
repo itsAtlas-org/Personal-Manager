@@ -97,7 +97,7 @@ company offers a permission for the one file you edit, so an account you allowed
 can change and delete every file it can reach. PM asks on your first Edit there and never at sign-in. It
 uses the token for the document you save and nothing else (`INVARIANTS.md` I-43), and disconnecting the
 account ends it in PM. At rest, the **SQLCipher store** (settings, search index) is encrypted with
-a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
+a key held in the OS keychain. **Copies of Google Drive files** that PM keeps (Settings → Connectors: the files you open, everything, or nothing) lie beside the store, each encrypted with a key of its own that is only in the store, also when your vault isn't encrypted; they are in no backup or export and go when you disconnect the account. **What PM keeps of a connected file's text** is your choice (Settings → Search): a short summary alone, also its words with their places, from which the text could be pieced together, or the whole text. Both are in the SQLCipher store and nowhere else, so an encrypted backup of PM has them; choosing less deletes what is no longer kept, and disconnecting a Google Drive account deletes all of it. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
 your content (project names, calendar ids, the cloud accounts you back up to, the Google account you
 last added a contact to) lives in the encrypted

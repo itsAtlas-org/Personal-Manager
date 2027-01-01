@@ -13,17 +13,18 @@ use crate::assistant::source::Reading;
 use crate::blocking::spawn_blocking_result;
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::file_copies::Instead;
 use crate::file_reading::{page_of, text_of_blocking, How, Scans};
 use crate::google;
 use crate::ingest::{self, Document};
 use crate::kept_text::Choices;
 use crate::vault::hold::HeldFor;
 use crate::{
-    cloud_files, cloud_sync, db, drive, index_only, kept_text, localfolder, microsoft, onedrive,
-    secrets, AppState,
+    cloud_files, cloud_sync, db, drive, file_copies, index_only, kept_text, localfolder, microsoft,
+    onedrive, paths, secrets, AppState,
 };
 
-use super::archivist::refuse_if_rebuilding;
+use super::archivist::{refuse_if_rebuilding, Leftover};
 use super::shared::own_client;
 use super::shared::{
     forget_write_grants, google_grant_token_keys, google_grant_users, only_new,
@@ -168,10 +169,11 @@ pub(super) async fn do_connect_drive(
     sign_in.settle_locked(&state, written).await
 }
 
-/// Disconnect one Drive account: forget its token and registry row, and soft-flag its indexed items
-/// `unreachable` (kept findable — never a hard delete). The grant at Google and any per-account
-/// client are released only when no other PM feature still uses the account ([`release_plan`]); the
-/// result names the features that kept them.
+/// Disconnect one Drive account: forget its token and registry row, and delete everything PM indexed
+/// through it (the files at Google are never touched). What PM also has from somewhere else stays, and
+/// so does a file that was imported in full ([`drive::forget_account`]). The grant at Google and any
+/// per-account client are released only when no other PM feature still uses the account
+/// ([`release_plan`]); the result names the features that kept them.
 #[tauri::command]
 pub async fn disconnect_drive(
     app: AppHandle,
@@ -179,6 +181,8 @@ pub async fn disconnect_drive(
     email: String,
 ) -> Result<GoogleDisconnect> {
     require_vault_owner(&app)?;
+    // Before anything is revoked: a disconnect that can't delete what it has to isn't begun.
+    let _claim = claim_disconnect(&state).await?;
     // Google revokes the whole grant, not one feature's share of it. Revoking while Calendar signs in
     // as this account would cut Calendar off, and while backup does, it would sever a grant the user
     // has not asked to give up — a re-granted `drive.file` is a NEW grant, which cannot write the
@@ -198,30 +202,80 @@ pub async fn disconnect_drive(
             let _ = google::revoke(blob.expose()).await;
         }
     }
-    let contacts_write = {
-        // Under the key's refresh lock (taken before the DB guard, never held across an await with
-        // it), so a refresh already in flight can't save its token back after the delete.
-        let _refresh = crate::oauth_loopback::refresh_lock(&drive::account_token_key(&email)).await;
+    // Held to the end (taken before the DB guard), so a refresh already in flight can't save its token
+    // back after the delete.
+    let _refresh = crate::oauth_loopback::refresh_lock(&drive::account_token_key(&email)).await;
+    let (creds, revoked) = (drive_credentials(&plan), plan.revoke);
+    // Off the async runtime, as the connector reset is: a big Drive is thousands of row deletes.
+    let worker = app.clone();
+    let contacts_write = spawn_blocking_result("drive disconnect", move || -> Result<bool> {
+        let state = worker.state::<AppState>();
+        let hold = state.hold_vault(HeldFor::AMoment)?;
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
-        drive::forget_account(&conn, &email, drive_credentials(&plan))?;
-        if plan.revoke {
-            // The revoke ended the whole grant, a calendar or contacts write scope included.
-            forget_write_grants(&conn, &email)?;
-        }
-        // A kept grant still carries the permission to change contacts if sending was ever on.
-        !plan.revoke
-            && crate::contacts_accounts::write_granted(
+        state.manifest_io()?;
+        let leftovers = remove_drive_account(&conn, &email, creds)?;
+        // The account is out, so what is left is tidied whatever fails from here.
+        let _ = file_copies::sweep(&conn, &paths::data_dir(&worker)?, chrono::Utc::now());
+        let contacts_write = (|| {
+            if revoked {
+                // The revoke ended the whole grant, a calendar or contacts write scope included.
+                forget_write_grants(&conn, &email)?;
+                return Ok(false);
+            }
+            // A kept grant still carries the permission to change contacts if sending was ever on.
+            crate::contacts_accounts::write_granted(
                 &conn,
                 &crate::contacts_accounts::key_of(&email),
-            )?
-    };
-    state.sync_index_only();
+            )
+        })();
+        drop(conn);
+        let forget = |id| crate::duplicates::forget_document(&worker, id);
+        super::archivist::tidy_after_delete(&forget, &hold, leftovers);
+        state.sync_index_only();
+        contacts_write
+    })
+    .await?;
     Ok(GoogleDisconnect {
         kept_for: plan.kept_for,
         calendar_write: false,
         contacts_write,
     })
+}
+
+/// The index, for taking a Drive account out of it. No sync starts while this is held, and one that
+/// runs already is waited for by the person: it would go on adding files of the account behind it.
+pub(super) async fn claim_disconnect(state: &AppState) -> Result<crate::IndexClaim<'_>> {
+    let claim = state
+        .claim_index_soon(crate::IndexHolder::Disconnect, Some(crate::INDEX_WAIT))
+        .await
+        .map_err(|holder| Error::Other(holder.busy_message().into()))?;
+    if sync_snapshot(&state.drive_sync, "drive")?.running {
+        return Err(Error::Other(
+            "PM is reading Google Drive right now. Wait for the sync to finish, or stop it, then try \
+             again."
+                .into(),
+        ));
+    }
+    Ok(claim)
+}
+
+/// Take one Drive account and what only it gave PM out of the store, all or nothing. What is returned
+/// is still to be tidied outside the store, once the guard is let go of
+/// ([`super::archivist::tidy_after_delete`]).
+pub(super) fn remove_drive_account(
+    conn: &rusqlite::Connection,
+    email: &str,
+    creds: drive::Credentials,
+) -> Result<Vec<Leftover>> {
+    let tx = conn.unchecked_transaction()?;
+    let chains = index_only::RekeyChains::read(&tx)?;
+    let mut leftovers = Vec::new();
+    for id in drive::forget_account(&tx, email, creds)? {
+        leftovers.extend(super::archivist::delete_rows(&tx, id, &chains)?);
+    }
+    tx.commit()?;
+    Ok(leftovers)
 }
 
 /// What a Drive disconnect does with the keychain, from its [`release_plan`]: backup signs in through
@@ -776,7 +830,7 @@ async fn fetch_index_only(
             drive::token_key_for_source(&conn, &source_id)?
         };
         if let Some(token_key) = drive_token_key {
-            let file = drive::fetch_file(&token_key, &item_id).await?;
+            let file = file_copies::fetch::ask(app, doc_id, &token_key, &item_id).await?;
             AtSource::Drive(token_key, file)
         } else if let Some(email) = onedrive::account_of(&source_id) {
             let token_key = onedrive::account_token_key(&email);
@@ -816,9 +870,16 @@ async fn fetch_index_only(
             markdown
         }
         AtSource::Drive(token_key, file) => {
-            drive::fetch_body(state.inner(), &token_key, &file, how)
-                .await?
-                .ok_or_else(no_text)?
+            // PM's copy is the same file, so the text is the same without the download. Not one that Google
+            // wrote out: what PM indexes of those is another export.
+            let copy = file_copies::fetch::read(app, doc_id)
+                .await
+                .filter(|copy| !copy.exported && version.as_ref() == Some(&copy.version));
+            let body = match copy {
+                Some(copy) => text_of_copy(app, copy, how).await?,
+                None => drive::fetch_body(state.inner(), &token_key, &file, how).await?,
+            };
+            body.ok_or_else(no_text)?
         }
         AtSource::OneDrive(token_key, item) => {
             onedrive::fetch_body(state.inner(), &token_key, &item, how)
@@ -835,6 +896,59 @@ async fn fetch_index_only(
     Ok(Some((body, location, version)))
 }
 
+/// The text of a copy: of a file that was downloaded as it is, what PM indexes of it.
+async fn text_of_copy(
+    app: &AppHandle,
+    copy: file_copies::Copy,
+    how: &How,
+) -> Result<Option<String>> {
+    let (app, how) = (app.clone(), how.clone());
+    spawn_blocking_result("read copy", move || {
+        let state = app.state::<AppState>();
+        let name = format!("copy.{}", copy.ext);
+        tauri::async_runtime::block_on(async {
+            if copy.exported {
+                crate::cloud_sync::convert_downloaded_binary(
+                    &state,
+                    "pm-drive-",
+                    &name,
+                    Ok(copy.bytes),
+                    &how,
+                )
+                .await
+            } else {
+                drive::text_of(&state, &name, &copy.mime, copy.bytes, &how).await
+            }
+        })
+    })
+    .await
+}
+
+/// The text of PM's copy, for when the source couldn't give the document: with the version it is of.
+async fn text_instead(
+    app: &AppHandle,
+    doc_id: i64,
+    how: &How,
+) -> Option<(String, String, Instead)> {
+    let copy = file_copies::fetch::read(app, doc_id).await?;
+    let gone = {
+        let state = app.state::<AppState>();
+        let conn = state.conn().ok()?;
+        crate::locations::fetchable(&conn, doc_id)
+            .ok()?
+            .is_none_or(|place| place.state == index_only::SourceState::SourceMissing)
+    };
+    let (version, kept_at) = (copy.version.clone(), copy.kept_at.clone());
+    let app2 = app.clone();
+    spawn_blocking_result("sidecar install", move || {
+        app2.state::<AppState>().sidecar.ensure_installed()
+    })
+    .await
+    .ok()?;
+    let text = text_of_copy(app, copy, how).await.ok()??.trim().to_string();
+    (!text.is_empty()).then_some((text, version, Instead { kept_at, gone }))
+}
+
 /// A document for the assistant, which comes back to it ([`super::read_at_source`]): its text, unless the
 /// source still has the version `seen`. Bare text ([`How::plain`]): its entries are followed line by line.
 pub(super) async fn read_if_changed(
@@ -842,7 +956,19 @@ pub(super) async fn read_if_changed(
     doc_id: i64,
     seen: Option<&str>,
 ) -> Result<Reading> {
-    let fetched = fetch_index_only(app, doc_id, seen, &How::plain()).await?;
+    let how = How::plain();
+    let fetched = match fetch_index_only(app, doc_id, seen, &how).await {
+        Ok(fetched) => fetched,
+        Err(e) => {
+            let (text, version, _) = text_instead(app, doc_id, &how).await.ok_or(e)?;
+            return Ok(if seen == Some(version.as_str()) {
+                Reading::Same
+            } else {
+                let version = Some(version);
+                Reading::Text { text, version }
+            });
+        }
+    };
     Ok(
         fetched.map_or(Reading::Same, |(text, _, version)| Reading::Text {
             text,
@@ -882,8 +1008,9 @@ pub(super) async fn refuse_if_left_in_cloud(app: &AppHandle, doc_id: i64) -> Res
     Ok(())
 }
 
-/// The text of a document for an answer ([`crate::connector_text`]): the one PM keeps, or else its source's.
-/// Somebody waits for it, so of a scan only `pages` are read.
+/// The text of a document for an answer ([`crate::connector_text`]): the one PM keeps, or else its source's,
+/// or that of PM's copy of the file when the source can't give it. Somebody waits for it, so of a scan only
+/// `pages` are read.
 pub(crate) async fn live_text_of(
     app: &AppHandle,
     doc_id: i64,
@@ -907,7 +1034,21 @@ pub(crate) async fn live_text_of(
             Scans::Pages(pages)
         };
     }
-    Ok(fetch_index_only_text(app, doc_id, &how).await?.0)
+    Ok(text_to_read(app, doc_id, &how).await?.0)
+}
+
+async fn text_to_read(
+    app: &AppHandle,
+    doc_id: i64,
+    how: &How,
+) -> Result<(String, Option<Instead>)> {
+    match fetch_index_only_text(app, doc_id, how).await {
+        Ok((text, _)) => Ok((text, None)),
+        Err(e) => {
+            let (text, _, instead) = text_instead(app, doc_id, how).await.ok_or(e)?;
+            Ok((text, Some(instead)))
+        }
+    }
 }
 
 /// The reader's live fetch of an index-only body plus whether the stored chunk offsets still index it
@@ -917,16 +1058,18 @@ pub(crate) async fn live_text_of(
 pub struct IndexOnlyFetch {
     pub body: String,
     pub aligned: bool,
+    /// It is from PM's copy, because the source couldn't give it.
+    pub copy: Option<Instead>,
 }
 
-/// Fetch an index-only document's full body live from its source, for the reader. Where PM keeps the text,
-/// that one stands in while the source can't be read, and for a scan always, which takes a second or more
-/// a page to read. Also reports whether the stored chunk offsets still
+/// Fetch an index-only document's full body live from its source, for the reader. When the source can't give
+/// it, it is the text PM keeps, or that of PM's copy of the file. Of a scan it is always the kept text, where
+/// there is one: reading the pages takes a second or more each. Also reports whether the stored chunk offsets still
 /// index this exact body, so the chunk overlay can decide between drawing and offering a Re-index.
 #[tauri::command]
 pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexOnlyFetch> {
     let state = app.state::<AppState>();
-    let (kept, scanned, how) = {
+    let (kept, scanned, how, instead) = {
         let conn = state.conn()?;
         let scanned = conn
             .prepare_cached("SELECT heading FROM chunks WHERE document_id = ?1 AND kind = 'leaf'")?
@@ -938,20 +1081,35 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
             kept_text::text_of(&conn, doc_id)?,
             scanned,
             How::for_index(Choices::read(&conn)?),
+            conn.query_row(
+                "SELECT COALESCE(pm_refreshed_at, ''), source_state = 'source_missing' \
+                   FROM documents WHERE id = ?1",
+                params![doc_id],
+                |r| {
+                    Ok(Instead {
+                        kept_at: r.get(0)?,
+                        gone: r.get(1)?,
+                    })
+                },
+            )?,
         )
     };
-    let body = match kept {
-        Some(text) if scanned => text,
-        kept => match (fetch_index_only_text(&app, doc_id, &how).await, kept) {
-            (Ok((live, _)), _) => live,
-            (Err(_), Some(text)) => text,
-            (Err(e), None) => return Err(e),
+    let (body, copy) = match kept {
+        Some(text) if scanned => (text, instead.gone.then_some(instead)),
+        Some(text) => match fetch_index_only_text(&app, doc_id, &how).await {
+            Ok((live, _)) => (live, None),
+            Err(_) => (text, Some(instead)),
         },
+        None => text_to_read(&app, doc_id, &how).await?,
     };
     // Aligned ⇒ the offsets index this exact string, so the overlay is safe to draw; else the map is
     // stale (offer Re-index).
     let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
-    Ok(IndexOnlyFetch { body, aligned })
+    Ok(IndexOnlyFetch {
+        body,
+        aligned,
+        copy,
+    })
 }
 
 /// Re-fetch one index-only item's live body and rebuild its stored chunk map + summary against it,
@@ -1015,7 +1173,11 @@ pub async fn reindex_index_only(app: AppHandle, doc_id: i64) -> Result<IndexOnly
     // content_hash and hand the body back so the reader needn't fetch a second time.
     let state = app.state::<AppState>();
     let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
-    Ok(IndexOnlyFetch { body, aligned })
+    Ok(IndexOnlyFetch {
+        body,
+        aligned,
+        copy: None,
+    })
 }
 
 /// Promote an index-only Google Sheet to a **full local spreadsheet import** — the "import fully"
@@ -1399,6 +1561,62 @@ mod tests {
             .collect::<std::result::Result<_, _>>()
             .unwrap();
         assert_eq!(settings, vec!["drive_moved_refetchless".to_string()]);
+    }
+
+    /// The documents of a disconnected account go with everything that was made of them, and with the
+    /// account's row or not at all.
+    #[test]
+    fn a_drive_that_is_disconnected_leaves_nothing_in_the_index() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        drive::upsert_account(&conn, "a@example.org", "A").unwrap();
+        drive::upsert_account(&conn, "b@example.org", "B").unwrap();
+        conn.execute_batch(
+            "INSERT INTO documents(id, vault_path, title, content_hash, project, source_type, source_id, \
+                                   stored_summary) \
+             VALUES (1, 'idx://gdrive:a@example.org:f1', 'A', 'h1', 'Garden', 'index_only', \
+                     'gdrive:a@example.org:f1', 'What it says'), \
+                    (2, 'idx://gdrive:b@example.org:f2', 'B', 'h2', 'Garden', 'index_only', \
+                     'gdrive:b@example.org:f2', NULL), \
+                    (3, 'notes.md', 'C', 'h3', 'Garden', 'vault', NULL, NULL); \
+             INSERT INTO chunks(document_id, ordinal, content, char_count, kind) \
+             VALUES (1, 0, 'x', 1, 'leaf'), (2, 0, 'y', 1, 'leaf'), (3, 0, 'z', 1, 'leaf');",
+        )
+        .unwrap();
+        let left = remove_drive_account(&conn, "a@example.org", drive::Credentials::Keep).unwrap();
+        assert_eq!(left.iter().map(|l| l.document_id).collect::<Vec<_>>(), [1]);
+        let ids = |sql: &str| -> Vec<i64> {
+            conn.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(ids("SELECT id FROM documents ORDER BY id"), [2, 3]);
+        assert_eq!(ids("SELECT document_id FROM chunks ORDER BY 1"), [2, 3]);
+        assert_eq!(drive::account_emails(&conn).unwrap(), ["b@example.org"]);
+    }
+
+    /// A sync that runs would go on adding files of the account, so a disconnect waits for it to be
+    /// over, and is turned away before it has revoked or deleted anything. None starts meanwhile.
+    #[tokio::test]
+    async fn a_drive_is_not_disconnected_under_a_running_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        state.drive_sync.lock().unwrap().running = true;
+        let said = claim_disconnect(&state).await.map(drop).unwrap_err();
+        assert!(said.to_string().contains("reading Google Drive right now"));
+        assert!(state.index_holder().is_none(), "the index is let go of");
+        state.drive_sync.lock().unwrap().running = false;
+        let claim = claim_disconnect(&state).await.unwrap();
+        assert_eq!(state.index_holder(), Some(crate::IndexHolder::Disconnect));
+        drop(claim);
+        // Before the revoke, in both commands (they need the app, so by their text).
+        let source = include_str!("connectors.rs");
+        let body = &source[source.find("pub async fn disconnect_drive(").unwrap()..];
+        assert!(body.find("claim_disconnect(").unwrap() < body.find("google::revoke(").unwrap());
     }
 
     fn creds_for(users: &[GoogleUse]) -> drive::Credentials {

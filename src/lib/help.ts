@@ -1782,7 +1782,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive": {
     title: "Google Drive",
     body: say(
-      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps that, a short summary, and as much of the text as you choose in Settings, under Search. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index, and keeps that, a short summary, as much of the text as you choose in Settings, under Search, and encrypted copies of the files you choose. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes what PM has from it. Tokens stay in your keychain.",
     ),
   },
   "settings-drive-firstsync": {
@@ -1795,6 +1795,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Shared drives & scope"),
     body: say(
       "Choose what each account indexes. My Drive is all included by default; shared drives are opt-in, by folder or whole. Saving applies at the next sync, and anything dropped stays findable, marked 'source missing'. PM checks Drive when you open it and every 15 minutes; 'Shared with me' about hourly. New items shared with you are only added automatically if you chose 'Everything'. A shared drive you've lost access to keeps its row so you can untick it.",
+    ),
+  },
+  "settings-drive-copies": {
+    title: say("Copies on this computer"),
+    body: say(
+      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all. The copies are encrypted and only PM can open them. They are in no backup of PM, because Drive still has the files. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files. Disconnecting the account deletes its copies.",
     ),
   },
   "settings-drive-report": {
