@@ -2965,6 +2965,13 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
+    // v104: how to join an event's meeting by phone (`calendar::DialIn`, #1493), as JSON. Derived like the
+    // rest of the row: NULL until the next sync reads the event again, and for a meeting without a number.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE calendar_events ADD COLUMN dial_in TEXT;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3158,6 +3165,7 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN event_label_id;
              ALTER TABLE calendar_events DROP COLUMN start_zone;
              ALTER TABLE calendar_events DROP COLUMN end_zone;
+             ALTER TABLE calendar_events DROP COLUMN dial_in;
              ALTER TABLE calendars DROP COLUMN access_role;
              ALTER TABLE calendars DROP COLUMN time_zone;
              ALTER TABLE calendars DROP COLUMN default_reminders;
@@ -3424,7 +3432,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 103,
+            version, 104,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3478,7 +3486,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, a meeting's phone number v104)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

@@ -54,6 +54,7 @@ vi.mock("../../../lib/markdown", async (importOriginal) => ({
   Markdown: (props: { children: string }) => markdownView(props),
 }));
 
+let depth = "standard";
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
@@ -62,7 +63,7 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
     modePref: "system",
     modeSource: "system",
     accent: "ink",
-    depth: "standard",
+    depth,
     autoLocation: "",
     teachVisible: true,
     mapVisible: true,
@@ -1066,6 +1067,38 @@ describe("CalendarEventPopover", () => {
       />,
     );
     expect(queryByText("Colour")).toBeNull();
+  });
+
+  // #1493: only at the Everything level, where a phone number is worth its room.
+  it("says how to join by phone at the Everything level", () => {
+    const card = (
+      <CalendarEventPopover
+        event={calendarEvent({
+          conference_url: "https://meet.google.com/abc-defg-hij",
+          dial_in: {
+            number: "+44 20 7946 0000",
+            codes: [{ kind: "pin", value: "987654321" }],
+            more: "https://tel.meet/abc-defg-hij",
+          },
+        })}
+        anchor={rect(100)}
+        calendar={null}
+        color="#000"
+        onClose={() => {}}
+      />
+    );
+    const usual = render(card);
+    expect(usual.queryByText("+44 20 7946 0000")).toBeNull();
+    usual.unmount();
+    depth = "power";
+    try {
+      const all = render(card);
+      expect(all.getByText("+44 20 7946 0000")).toBeTruthy();
+      expect(all.getByText("PIN").parentElement?.textContent).toBe("PIN 987654321");
+      expect(all.getByRole("button", { name: "Numbers for other countries →" })).toBeTruthy();
+    } finally {
+      depth = "standard";
+    }
   });
 
   it("names a label where the colour is named, before the event's own colour (#1493)", () => {

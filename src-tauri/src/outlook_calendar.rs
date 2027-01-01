@@ -25,7 +25,9 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, SecondsFor
 use chrono_tz::Tz;
 use serde_json::{json, Value};
 
-use crate::calendar::{Attendee, Band, CalendarEvent, CalendarFacts, RawCalendarInput};
+use crate::calendar::{
+    dial_code, dial_number, Attendee, Band, CalendarEvent, CalendarFacts, DialIn, RawCalendarInput,
+};
 use crate::error::{Error, Result};
 use crate::{microsoft, secrets, windows_zones};
 
@@ -417,6 +419,25 @@ pub(crate) fn graph_conference(e: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// How to join a Teams meeting by phone: its number, or a free one, and the conference id to type.
+fn graph_dial_in(e: &Value) -> Option<DialIn> {
+    let meeting = e.get("onlineMeeting")?;
+    let text = |key: &str| meeting.get(key).and_then(Value::as_str);
+    Some(DialIn {
+        number: text("tollNumber").and_then(dial_number).or_else(|| {
+            meeting
+                .get("tollFreeNumbers")?
+                .as_array()?
+                .iter()
+                .find_map(|n| dial_number(n.as_str()?))
+        })?,
+        codes: dial_code("conference_id", text("conferenceId"))
+            .into_iter()
+            .collect(),
+        more: None,
+    })
+}
+
 /// The version of an event a change must still match. Graph sends it with every event, selected or not.
 pub(crate) fn etag_of(e: &Value) -> Option<String> {
     let text = |key: &str| e.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
@@ -597,6 +618,7 @@ fn parse_event(mirror_calendar_id: &str, me: &str, e: &Value) -> Option<Calendar
         organizer: graph_organizer(e),
         attendees: graph_attendees(me, e),
         conference_url: graph_conference(e),
+        dial_in: graph_dial_in(e),
         // calendarView pre-expands a series into instances that carry a seriesMasterId + a non-single
         // `type`; the recurrence rule itself lives only on the master, so no summary is available here.
         recurring: e.get("seriesMasterId").and_then(Value::as_str).is_some()
@@ -666,6 +688,26 @@ mod tests {
 
     /// Clearing the Microsoft client removes every Outlook account (and only those): the Graph rows go
     /// with their calendars and events, while an iCal feed tagged "outlook" and Google stay.
+    /// A Teams meeting's number (#1493), with the id to type; a free number where that is all there is.
+    #[test]
+    fn a_teams_meeting_carries_its_phone_number() {
+        let with = |meeting: Value| graph_dial_in(&json!({ "onlineMeeting": meeting }));
+        let both = with(json!({
+            "joinUrl": "https://teams.microsoft.com/l/meetup-join/x",
+            "conferenceId": "123 456 789#",
+            "tollNumber": "+44 20 7946 0000",
+            "tollFreeNumbers": ["+44 800 496 0000"],
+        }))
+        .unwrap();
+        assert!(both.number == "+44 20 7946 0000");
+        assert!(both.codes.len() == 1 && both.codes[0].kind == "conference_id");
+        assert!(both.codes[0].value == "123 456 789#");
+        let free = with(json!({ "tollFreeNumbers": ["ask", "+44 800 496 0000"] })).unwrap();
+        assert!(free.number == "+44 800 496 0000" && free.codes.is_empty());
+        assert!(with(json!({ "joinUrl": "https://teams.microsoft.com/x" })).is_none());
+        assert!(graph_dial_in(&json!({ "onlineMeeting": null })).is_none());
+    }
+
     #[test]
     fn remove_all_accounts_takes_only_outlook_graph_accounts() {
         use crate::calendar::{list_sources, upsert_source};

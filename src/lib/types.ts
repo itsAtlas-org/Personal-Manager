@@ -3920,6 +3920,14 @@ export interface Attendee {
   self: boolean;
 }
 
+/** A meeting's phone number, and what to type once it answers (Rust `calendar::DialIn`). Never logged. */
+export interface DialIn {
+  number: string;
+  codes: { kind: string; value: string }[];
+  /** A page with the numbers of other countries. */
+  more: string | null;
+}
+
 /** A Google Calendar event label (Rust `calendar_labels::ShownLabel`): a colour, which may have a name. */
 export interface EventLabel {
   name: string | null;
@@ -3953,6 +3961,8 @@ export interface CalendarEvent {
   attendees?: Attendee[];
   /** A video-call join link (Meet / Teams). */
   conference_url?: string | null;
+  /** How to join the call by phone, when its provider says. Absent otherwise. */
+  dial_in?: DialIn | null;
   recurring?: boolean;
   /** How the series repeats, in words ("Weekly on Monday"): iCal rows only, as a Google or Outlook
    *  occurrence doesn't carry its series' rule. */
