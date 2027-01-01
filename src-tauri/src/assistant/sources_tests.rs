@@ -338,6 +338,10 @@ const TABLES: &[(Table, &[&str])] = &[
         &["pictures"],
     ),
     (
+        Left("who a task is for: people stay in PM (I-40)"),
+        &["task_people"],
+    ),
+    (
         Left("a mod's own notes on a document, which no other mod sees either"),
         &["mod_doc_data"],
     ),

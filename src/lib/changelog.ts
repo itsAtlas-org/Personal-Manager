@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.475.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A task can have people on it. Their page shows their open tasks."],
+  },
+  {
     version: "3.474.0-alpha",
     date: "2027-01-01",
     highlights: ["A project page shows the people on it, and you can add or remove them there."],

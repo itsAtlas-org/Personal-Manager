@@ -709,7 +709,7 @@ export function ProjectView({
     <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-tasks">
       <h2 className="pm-h3 font-head text-sm font-semibold text-ink">{say("Tasks")}</h2>
       <div className="mt-2">
-        <CoreTaskList project={project} />
+        <CoreTaskList project={project} onOpenPerson={onOpenPerson} />
       </div>
     </div>
   );

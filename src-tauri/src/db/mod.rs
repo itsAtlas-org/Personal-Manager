@@ -1686,6 +1686,7 @@ mod tests {
              DROP TABLE link_me; \
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
@@ -1985,6 +1986,7 @@ mod tests {
              DROP TABLE link_me; \
              DROP TABLE sync_clashes; \
              DROP TABLE sync_aliases; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
