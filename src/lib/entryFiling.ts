@@ -86,8 +86,8 @@ export function useEntriesWaiting(): EntriesWaiting | null {
   return now?.entries?.length || now?.names?.length ? now : null;
 }
 
-/** What was filed in `project` and what the work log says about it, or null when that is nothing. */
+/** What was filed in `project` and what the work logs say about it, or null when that is nothing. */
 export function useEntriesInProject(project: string): EntriesInProject | null {
   const now = useRead(() => entriesInProject(project), project);
-  return now?.entries?.length || now?.work ? now : null;
+  return now?.entries?.length || now?.work?.length ? now : null;
 }

@@ -35,7 +35,7 @@ use rusqlite::{params, Connection};
 use super::access::{self, Access, Area};
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
-use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
+use super::gather::{self, count, is_inbox, Fresh, Mode, OnTasks, Reading};
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
 use super::sources::{self, Look, Place};
 use super::{health_found, mail_found, mod_data, mood_found, trip_days};
@@ -378,7 +378,7 @@ pub const LEAST_TOKENS: i64 = 500;
 
 /// Look up what `ask` is about.
 pub fn look_up(conn: &Connection, ask: &Ask<'_>) -> Result<Found> {
-    let reading = Reading::new(&gather::Ask {
+    let mut reading = Reading::new(&gather::Ask {
         // The whole of each section, met milestones too, with nothing marked as new.
         mode: Mode::Everything,
         now: ask.now,
@@ -387,6 +387,7 @@ pub fn look_up(conn: &Connection, ask: &Ask<'_>) -> Result<Found> {
         contacts: ask.access.allows(Area::People),
         room: Room::of(EVERYTHING_TOKENS),
     });
+    reading.by_mail = ask.access.allows(Area::Mail) && ask.scope.is_none();
     let (question, leans) = ask.question(reading.date);
     let mut overviews = projects::list_overviews(conn, &reading.today)?;
     overviews.retain(|p| match ask.scope {
@@ -472,7 +473,8 @@ impl Picker<'_> {
         }
         if self.reads(Kind::Tasks) {
             all_tasks = tasks::list(self.conn, self.ask.scope, &self.reading.today)?;
-            sections.push(self.tasks(&all_tasks));
+            let on = self.reading.on_tasks(self.conn, self.ask.place())?;
+            sections.push(self.tasks(&all_tasks, &on));
         }
         if self.reads(Kind::Milestones) {
             sections.push(self.milestones()?);
@@ -488,7 +490,8 @@ impl Picker<'_> {
         }
         let mut known = Vec::new();
         if self.reads(Kind::People) {
-            let people = self.people(&guests)?;
+            // Read only where the tasks may be, so a line names none where they may not.
+            let people = self.people(&guests, &gather::open_titles(&all_tasks))?;
             let items = people.iter().flat_map(|p| &p.items);
             known = items
                 .filter_map(|i| i.about.as_ref())
@@ -1099,14 +1102,14 @@ impl Picker<'_> {
             .unwrap_or_default())
     }
 
-    fn tasks(&mut self, all: &[Task]) -> Option<Gathered> {
+    fn tasks(&mut self, all: &[Task], on: &OnTasks) -> Option<Gathered> {
         let mut open: Vec<Task> = all.to_vec();
         if self.ask.scope.is_some() {
             // An archived project's own chat still knows its tasks.
             open.iter_mut().for_each(|t| t.project_archived = false);
         }
-        let mut gathered = self.reading.tasks(&open);
-        gathered.items.extend(self.done(&open));
+        let mut gathered = self.reading.tasks(&open, on);
+        gathered.items.extend(self.done(&open, on));
         let asked =
             self.asks(Kind::Tasks) || (self.question.finished && !self.question.words.is_empty());
         // Due or planned by today or in the next seven days is the standing picture, and what is going on.
@@ -1116,7 +1119,7 @@ impl Picker<'_> {
 
     /// What is ticked off, each with its day: the days asked for or the last weeks, and further back only
     /// what holds the message's words.
-    fn done(&self, all: &[Task]) -> Vec<Item> {
+    fn done(&self, all: &[Task], on: &OnTasks) -> Vec<Item> {
         let since = self
             .reading
             .date
@@ -1137,7 +1140,15 @@ impl Picker<'_> {
         done.sort_by(|a, b| b.0.cmp(&a.0));
         let lines: Vec<String> = done
             .iter()
-            .map(|(day, t)| format!("{} (done {day})", briefing::task_line(t, &[])))
+            .map(|(day, t)| {
+                let mut notes = vec![format!("done {day}")];
+                notes.extend(gather::for_whom(on, t.id));
+                format!(
+                    "{}{}",
+                    briefing::task_line(t, &[]),
+                    gather::in_brackets(&notes)
+                )
+            })
             .collect();
         let scores = self.question.scores(&lines);
         lines
@@ -1234,7 +1245,7 @@ impl Picker<'_> {
         Ok(self.keep(all, asked, |_| false))
     }
 
-    fn people(&mut self, guests: &[String]) -> Result<Option<Gathered>> {
+    fn people(&mut self, guests: &[String], tasks: &[(i64, String)]) -> Result<Option<Gathered>> {
         let asked = self.question.asks(Kind::People);
         // A person's line names their projects only where the chat may see those.
         let mine: Vec<String> = if self.may(Area::Work) {
@@ -1244,7 +1255,7 @@ impl Picker<'_> {
         };
         if self.question.everything && self.ask.scope.is_none() && self.may(Area::Calendar) {
             let events = self.reading.events(self.conn)?;
-            let mut who = self.reading.people(self.conn, &events, &mine)?;
+            let mut who = self.reading.people(self.conn, &events, &mine, tasks)?;
             who.unread = 0;
             if !who.items.is_empty() {
                 self.looked.push(Kind::People);
@@ -1284,6 +1295,8 @@ impl Picker<'_> {
                     }),
                 project: project.as_deref(),
                 projects: &mine,
+                last_mail: &|who| self.reading.last_mail(self.conn, who),
+                tasks,
             },
         )?;
         let items: Vec<Item> = who

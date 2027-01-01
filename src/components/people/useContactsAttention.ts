@@ -21,9 +21,10 @@ const REFRESH_DELAY_MS = 300;
 /** The fewest milliseconds between two nudges. */
 export const NUDGE_EVERY_MS = 60_000;
 
-/** The People badge: meetings owed a note plus the Google Contacts changes to check. */
-export const peopleBadgeCount = (owedMeetings: number, contactsChanges: number) =>
-  owedMeetings + contactsChanges;
+/** The People badge: meetings owed a note, the Google Contacts changes to check, and the people it is
+ *  time to be in touch with. */
+export const peopleBadgeCount = (owedMeetings: number, contactsChanges: number, toReach: number) =>
+  owedMeetings + contactsChanges + toReach;
 
 export interface ContactsAttention {
   /** Items waiting in "Changes to check", across every account. */

@@ -6,7 +6,7 @@
 // second lock: a tag or an attribute this file doesn't know is not drawn, whatever the tree says.
 
 import type { CSSProperties } from "react";
-import type { MailElement } from "./types";
+import type { MailElement, MailNode } from "./types";
 import { say } from "../kit/lib/words";
 
 /** The tags that are drawn. */
@@ -90,6 +90,33 @@ const hostOf = (address: string): string | null => {
     return null;
   }
 };
+
+/** Whose site a web or mail link goes to, as a browser writes it. */
+export function siteOf(to: string | null | undefined): string | null {
+  const address = mailAddressOf(to);
+  return address
+    ? siteOfAddress(address)
+    : /^https?:/i.test(to ?? "")
+      ? hostOf(to as string)
+      : null;
+}
+
+/** Whose site a mail address is at. */
+export const siteOfAddress = (address: string): string | null =>
+  address.includes("@") ? hostOf(`https://${address.slice(address.lastIndexOf("@") + 1)}`) : null;
+
+/** Where the links in a mail's page go, each once, in their order. */
+export function linksIn(nodes: readonly MailNode[]): string[] {
+  const all = new Set<string>();
+  const look = (node: MailNode) => {
+    if (typeof node === "string") return;
+    const to = node.tag === "a" && node.attrs?.find(([name]) => name === "href")?.[1];
+    if (to && linkOf(to)) all.add(to);
+    node.inside?.forEach(look);
+  };
+  nodes.forEach(look);
+  return [...all];
+}
 
 /** Whether a link's words name a web address that isn't where it goes. */
 export function misleads(words: string, to: string): boolean {

@@ -204,6 +204,21 @@ describe("EventColorPicker", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("shows the label itself when PM knows it (#1493)", () => {
+    render(
+      <EventColorPicker
+        value={{ kind: "colour", id: "5" }}
+        calendarColour="var(--ink4)"
+        labelled
+        label={{ name: "Planting", hex: "#112233", ink: "#ffffff" }}
+        disabled
+        onChange={() => {}}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "Colour: Planting" });
+    expect(trigger.querySelector("span")?.style.background).toBe("rgb(17, 34, 51)");
+  });
+
   it("turned off while open (a save on its way), it closes for good", async () => {
     const props = {
       value: { kind: "calendar" } as ColourChoice,

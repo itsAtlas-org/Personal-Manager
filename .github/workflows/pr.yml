@@ -183,9 +183,15 @@ jobs:
           "$RUNNER_TEMP/sidecar-venv/bin/python" -m pip install --disable-pip-version-check \
             --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements.lock
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_sidecar.py
+          "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_page.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_view.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_edit.py
           "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_speakers.py
+          # The optional component for text in photos goes into the same environment, as in the app:
+          # about 40 MB, the models included.
+          "$RUNNER_TEMP/sidecar-venv/bin/python" -m pip install --disable-pip-version-check \
+            --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r sidecar/requirements-ocr.lock
+          PM_REQUIRE_OCR=1 "$RUNNER_TEMP/sidecar-venv/bin/python" sidecar/test_pm_ocr.py
           # The speech engine's own venv, installed the same way: about 20 MB.
           python -m venv "$RUNNER_TEMP/voice-venv"
           "$RUNNER_TEMP/voice-venv/bin/python" -m pip install --disable-pip-version-check \

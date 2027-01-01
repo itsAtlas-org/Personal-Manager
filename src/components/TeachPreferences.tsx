@@ -4,19 +4,21 @@
 // The Preferences section of the Teach tab (structured preference model, spec §4.5 — PR 2). Lists
 // the typed preference records that replaced the free-text "Learning You" blob, and lets the user
 // state a new one (a structured form, or "in your own words" parsed by the model into the same
-// fields), confirm a migrated/inferred one, edit, or delete. Every action calls the same backend the
-// chat/migration use — no new write path — and reuses the Teach-tab list / modal / run-reload shape.
+// fields), edit, or delete. What PM picked up by itself waits above the list for a yes, as any change PM
+// asks about (#1713). It reuses the Teach-tab list / modal / run-reload shape.
 
 import { useEffect, useId, useState } from "react";
 import {
   addPreference,
-  confirmPreference,
   deletePreference,
   listPreferences,
+  onAssistantChanged,
   parsePreferenceStatement,
   updatePreference,
 } from "../lib/ipc";
 import type { Entity, Preference } from "../lib/types";
+import { isMemory } from "./assistant/changeWords";
+import { useWaitingChanges, WaitingChanges } from "./assistant/WaitingChanges";
 import { useDevMode } from "../lib/capabilities";
 import { useDepth, useOptionalUserTime } from "../theme";
 import { formatDateFull, formatDateOnly } from "../lib/format";
@@ -85,7 +87,11 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
 
   useEffect(() => {
     void load();
+    // A yes to one of those above the list puts it there, and an undo takes it away.
+    const stop = onAssistantChanged(() => void load());
+    return () => void stop.then((off) => off());
   }, []);
+  const asked = useWaitingChanges(true, isMemory);
 
   // Run a mutation, then reload so the UI reflects the true stored state (mirrors TeachView).
   async function run(fn: () => Promise<unknown>) {
@@ -142,15 +148,15 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
     );
   }
 
-  const live = prefs.filter((p) => !p.ended);
-  const ended = prefs.filter((p) => p.ended);
+  const kept = prefs.filter(hasAYes);
+  const live = kept.filter((p) => !p.ended);
+  const ended = kept.filter((p) => p.ended);
   const row = (p: Preference) => (
     <PreferenceRow
       key={p.id}
       pref={p}
       showPower={showPower}
       busy={busy}
-      onConfirm={() => void run(() => confirmPreference(p.id))}
       onEdit={() => openEdit(p)}
       onDelete={() => setDeleting(p)}
     />
@@ -169,7 +175,11 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
                   "PM uses the ones that fit when you chat, when it sorts files and in your briefing.",
                 )}
               </p>
-              <p>{say("A suggested one is not used until you keep it.")}</p>
+              <p>
+                {say(
+                  "What PM picks up by itself waits above the list and isn't used before your yes.",
+                )}
+              </p>
             </Explain>
           </div>
           <p className="mt-0.5 text-sm text-ink3">{say("How you like things done.")}</p>
@@ -185,7 +195,17 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
         </Callout>
       )}
 
-      {prefs.length === 0 ? (
+      {asked.entries.length > 0 && (
+        <ul
+          className="mt-4 flex flex-col gap-2"
+          aria-label={say("What PM would like to remember")}
+          data-help="teach-pref-asked"
+        >
+          <WaitingChanges {...asked} from />
+        </ul>
+      )}
+
+      {kept.length === 0 ? (
         <div className="mt-4 flex flex-col items-start gap-2">
           <p className="text-sm text-ink3">
             {say(
@@ -238,28 +258,23 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
   );
 }
 
+/** One that is used. Without a yes there is only what PM has no room yet to ask about. */
+const hasAYes = (p: Preference) =>
+  p.user_confirmed || !["inferred", "chat", "imported"].includes(p.source);
+
 function PreferenceRow({
   pref,
   showPower,
   busy,
-  onConfirm,
   onEdit,
   onDelete,
 }: {
   pref: Preference;
   showPower: boolean;
   busy: boolean;
-  onConfirm: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  // A suggestion the user hasn't vouched for yet — offer a one-click confirm. Both migrated/inferred
-  // records and ones PM noticed you state in chat (source "chat", card 7F) surface this way; a chat
-  // one gets its own origin label so it's clear where the suggestion came from.
-  const fromChat = pref.source === "chat";
-  const fromImported = pref.source === "imported";
-  const unconfirmed =
-    (pref.source === "inferred" || fromChat || fromImported) && !pref.user_confirmed;
   const { devMode } = useDevMode();
 
   return (
@@ -280,52 +295,13 @@ function PreferenceRow({
                 })}
               </span>
             )}
-            {unconfirmed && (
-              <span
-                className="rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink3"
-                title={
-                  pref.ended
-                    ? fromChat
-                      ? say(
-                          "PM noticed you said this in chat. It has ended; edit it to use it again.",
-                        )
-                      : fromImported
-                        ? say(
-                            "Imported from another AI's memory. It has ended; edit it to use it again.",
-                          )
-                        : say(
-                            "PM carried this over from your earlier profile. It has ended; edit it to use it again.",
-                          )
-                    : fromChat
-                      ? say("PM noticed you said this in chat — keep it if it's right.")
-                      : fromImported
-                        ? say("Imported from another AI's memory — keep it if it's right.")
-                        : say(
-                            "PM carried this over from your earlier profile — keep it if it's right.",
-                          )
-                }
-              >
-                {fromChat
-                  ? say("Suggested from chat")
-                  : fromImported
-                    ? say("Imported")
-                    : say("Suggested")}
-              </span>
-            )}
             {showPower && (
               <span
                 className="font-num text-ink3"
-                title={
-                  pref.ends_on
-                    ? say(
-                        "Where it came from, how sure PM is of it, and its row id.\n\n{round}% is the confidence. A preference you typed in — or one you've since Kept — sits at 100% and is used in prompts until it ends. One PM distilled from a chat or an AI-memory import starts at 60% and is withheld from prompts until you Keep it.",
-                        { round: Math.round(pref.confidence * 100) },
-                      )
-                    : say(
-                        "Where it came from, how sure PM is of it, and its row id.\n\n{round}% is the confidence. A preference you typed in — or one you've since Kept — sits at 100% and is used in prompts. One PM distilled from a chat or an AI-memory import starts at 60% and is withheld from prompts until you Keep it.",
-                        { round: Math.round(pref.confidence * 100) },
-                      )
-                }
+                title={say(
+                  "Where it came from, how sure PM is of it, and its row id. {round}% is the confidence: a preference you wrote or said yes to is at 100%.",
+                  { round: Math.round(pref.confidence * 100) },
+                )}
               >
                 {say("{source} · {round}% · id {id}", {
                   source: pref.source,
@@ -351,12 +327,6 @@ function PreferenceRow({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {/* Keeping an ended one wouldn't bring it back; Edit does, and confirms it. */}
-          {unconfirmed && !pref.ended && (
-            <Button variant="secondary" onClick={onConfirm} disabled={busy}>
-              {say("✓ Keep")}
-            </Button>
-          )}
           <Button variant="tertiary" onClick={onEdit} disabled={busy}>
             {say("Edit")}
           </Button>

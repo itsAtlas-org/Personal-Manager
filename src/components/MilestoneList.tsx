@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type Ref } from "react";
-import type { Milestone, MilestoneStatus } from "../lib/types";
+import type { Milestone, MilestoneStatus, TrackedRow } from "../lib/types";
 import { milestoneName, storedMilestoneName } from "../lib/milestoneName";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { milestoneMenuItems } from "../lib/milestoneMenu";
@@ -36,6 +36,8 @@ interface Props {
    *  would persist a wrong `sort_order` (onMove swaps by array index). Defaults to true so callers
    *  that don't sort (e.g. FocusView's project-edit form) keep the arrows. */
   manualOrder?: boolean;
+  /** What a tracked list says of its milestones, by milestone (#1706). */
+  tracked?: ReadonlyMap<number, TrackedRow>;
   /** How many completed milestones the parent's "Completed" checkbox is hiding right now. When the
    *  list is empty only because of that, say so rather than "No milestones yet". */
   hiddenCompleted?: number;
@@ -52,6 +54,7 @@ export function MilestoneList({
   onChanged,
   readOnly = false,
   manualOrder = true,
+  tracked,
   hiddenCompleted = 0,
 }: Props) {
   // A single error line for the whole list: any row's failed mutation surfaces here instead
@@ -94,6 +97,7 @@ export function MilestoneList({
         <MilestoneRow
           key={m.id}
           m={m}
+          row={tracked?.get(m.id)}
           isFirst={i === 0}
           isLast={i === milestones.length - 1}
           anchorRef={i === firstUnmetIdx ? anchorRef : undefined}
@@ -169,6 +173,7 @@ function MilestoneSummary({ milestones }: { milestones: Milestone[] }) {
 
 function MilestoneRow({
   m,
+  row,
   isFirst,
   isLast,
   anchorRef,
@@ -177,6 +182,8 @@ function MilestoneRow({
   onMove,
 }: {
   m: Milestone;
+  /** The row of a tracked list it stands for. */
+  row?: TrackedRow;
   isFirst: boolean;
   isLast: boolean;
   /** Attached to the first not-yet-completed row so the list can scroll it into view on open. */
@@ -433,6 +440,8 @@ function MilestoneRow({
             )}
           </div>
 
+          {row && <ListSays row={row} />}
+
           {m.in_progress_days != null && (
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-ink3">
               <span>
@@ -478,8 +487,27 @@ function MilestoneRow({
               "“{label}” goes from the project and the calendar. Tasks linked to it stay, without the link.",
               { label: milestoneName(m.label) },
             )}
+        {asking === "remove" && row && (
+          <span className="mt-2 block">
+            {say("Its row stays in the list, and PM doesn't track that row any more.")}
+          </span>
+        )}
       </ConfirmDialog>
     </>
+  );
+}
+
+/** Where a tracked list says something else than the milestone does. Nothing to do about it: the list's
+ *  next change to it counts again. */
+function ListSays({ row }: { row: TrackedRow }) {
+  const status = MILESTONE_STATUSES.find((s) => s.value === row.status)?.label;
+  const due = row.due && formatDateOnly(row.due);
+  const says = [status, due].filter(Boolean).join(", ");
+  if (!row.gone && !says) return null;
+  return (
+    <p className="mt-1 text-xs text-ink3">
+      {row.gone ? say("Not in the list any more") : say("In the list: {says}", { says })}
+    </p>
   );
 }
 

@@ -62,6 +62,10 @@ export const WRITE_COMMANDS = [
   ["series_choices", "seriesChoices"],
   ["get_series_summary", "getSeriesSummary"],
   ["settle_series_split", "settleSeriesSplit"],
+  ["pick_calendar_file", "pickCalendarFile"],
+  ["calendar_file_there", "calendarFileThere"],
+  ["bring_in_calendar_file", "bringInCalendarFile"],
+  ["stop_calendar_file", "stopCalendarFile"],
 ];
 /** The four that keep a mod's list in Google Calendar (#1405). They are write commands like the others, on
  *  the same path; what differs is who may ask in the page: PM's own window for it, through its own hook. */

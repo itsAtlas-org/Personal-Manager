@@ -90,7 +90,7 @@ release remain the open post-v1 work.
     and in the small always-on-top window, `PopoverRoot.tsx`: the briefing, `panel/`'s tasks and upcoming, and the
     assistant, whichever were asked for; the words for them are in `src/lib/panelParts.ts` and
     `open_anywhere/panel.rs`, held together by a Rust test), `ProjectView`
-    (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
+    (per-project files + scoped chat, with its milestones, linked meetings, tasks and people), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` (All files, Folders, Projects and `ReviewQueue`, the files that
     wait for a yes) + `DocumentReader`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
@@ -137,8 +137,10 @@ release remain the open post-v1 work.
     I-28); `vault/` (the Markdown vault
     + its crypto / KDF / ACL / pointer / migration).
   - **For a second device** — `marks/` (one id on every device for each task, stack, project, milestone and
-    Pinboard card, and when each of its fields changed; written by triggers, INVARIANTS.md I-54). Nothing is
-    sent yet.
+    Pinboard card, and when each of its fields changed; written by triggers, INVARIANTS.md I-54), `linked/` +
+    `commands/linked.rs` (what two devices tell each other and how two changes meet: I-56; `run.rs` keeps the
+    connections, `tests.rs` breaks them off at any point), and the crate `link/` (the encrypted connection, which
+    knows nothing of PM; `link/README.md`).
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
     the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
@@ -147,15 +149,19 @@ release remain the open post-v1 work.
     person's, gated by `just document-write-fence`. An edit of a Drive document is kept here first, and
     joined with what was changed there: I-55), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
-    Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
+    Rank Fusion → grounding prompt + citations), `file_search.rs` (one look through the files for an answer,
+    from its words to its passages; Chat, the Focus box and the test bench ask through it), `connector_text.rs` (for an answer, the matching
     passages of the best few connected files, from the text PM keeps or read at their source),
     `kept_text.rs` (what PM keeps of a connected file: nothing, its words, its text; the person chooses,
-    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, rows of sheets; reading again),
+    INVARIANTS.md I-10), `file_reading.rs` (how a file becomes text: scans, photos, rows of sheets; reading again), `readers.rs` (who made
+    a document's text, kept with it: raise a reader's number when it makes better text, and PM reads the connected files it
+    took part in again),
     `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `file_copies/` (encrypted copies of
     cloud files on this computer, so that they open offline: INVARIANTS.md I-53), `photos.rs` /
-    `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +
+    `spreadsheets.rs` (dedicated processors), `ingest/photo_towns.rs` (photos that were here before the list of
+    towns get the name of theirs), `review.rs` (sorting-review proposal +
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
@@ -176,9 +182,10 @@ release remain the open post-v1 work.
     reply that is cut off or can't be read never replaces it. While it runs, every window is told how far it is
     (`briefing://planning`, `Telling`). A model's words there are plain text, never
     Markdown.
-    `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
-    the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's
-    own, and each line is a source of its own (`W1`).
+    `assistant/work_log.rs` is a trial from the Developer tab: Google documents in which other AI apps keep
+    the user's work there, a day at a time, one for each app. PM remembers their lines by their words. Nothing in
+    it is one app's own, and each line is a source of its own (`W1`). `src/components/dev/workLogPrompt.ts` is what the
+    person pastes into an app to have it written.
     `assistant/watch.rs` holds the documents and folders the user asked PM to watch (#1513): `entries.rs` splits a
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
@@ -198,8 +205,9 @@ release remain the open post-v1 work.
     change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a page of Settings, `src/components/assistant/AssistantSettings.tsx`: the switches with the notice of where
-    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
-    small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
+    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `ChangePrompt` there is the
+    one way PM asks before it changes what it stores (I-58), wherever it asks; don't build a second.
+    What PM may remember about the person goes the same way (`assistant/memories.rs`). Anything new to see or choose about the assistant
     goes there; it is talked to in the Focus box.
     A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
     own things are answered under the box, the world or an unclear one asks first) and answered by
@@ -225,11 +233,20 @@ release remain the open post-v1 work.
     (`useChatStream`). A lookup that isn't a person's own chat passes an `Access` of its own.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
-    `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
+    `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer, `in_touch.rs` for
+    how often the user wants to be in touch and who it is time for, worked out on each look) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
     people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
-    once ticked. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
+    once ticked. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
+    Documents (`people/from_chat.rs` says who in one may be a contact). What such imports share is
+    `held_export.rs` (the chosen file, in memory while its window is open), `chat_documents.rs` +
+    `commands/chat_documents.rs` (a chat as a document that a later export goes on in) and, in the page,
+    `src/components/imports/`. A link saved from the web (`saved_links/` + `commands/saved_links.rs`) is a
+    document written by the same code: `saved_links/link.rs` brings a link's many addresses down to one,
+    `look.rs` says which sites PM may ask and asks them through `mods/netfetch.rs`, `page.rs` reads an ordinary
+    page. The browser's extension (`extension/`, plain JavaScript, Firefox and Chrome) hands a page over through
+    the address `atlas-pm:` (`open_anywhere/handed.rs`). People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
     mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
@@ -284,7 +301,8 @@ release remain the open post-v1 work.
     (`commands/mail_google.rs`), a Microsoft one's (`commands/mail_outlook.rs`) or a named server's
     (`commands/mail_server.rs`). `bookings.rs` reads the flights, trains and stays that a mail's page says for
     machines, and `looking.rs` looks for them on the person's press; what they tick goes to the mod that asked
-    (`commands/mail_bookings.rs`). Nothing else of it may reach a model, a
+    (`commands/mail_bookings.rs`). `store/with.rs` finds the mail with somebody by their addresses, for their page
+    in People, off until switched on; nothing of it is kept (`commands/mail_people.rs`). Nothing else of it may reach a model, a
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
     run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
@@ -306,6 +324,8 @@ release remain the open post-v1 work.
     join the pool. Mail and events join in `assistant/for_chat.rs`. INVARIANTS.md I-52),
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);
+    `calendar_labels.rs` (Google's event labels: each calendar's list, read only once an event carries one, and
+    shown before the event's own colour; PM never changes one);
     `calendar_recur/` (repeat rules, pure: read, described, cut for a split; the read and write
     paths share it, and it never lets the `rrule` crate parse or print a rule);
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
@@ -315,6 +335,12 @@ release remain the open post-v1 work.
     `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
     same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
     `commands/event_people.rs` is the commands, and no model path reads either);
+    `task_people.rs` (who a task is for, or about: the user's own links, by id, beside the task and never in
+    `tasks::Task`, so neither the mods' API nor a connected app's `tasks` tool can carry one (I-40);
+    `people/on_tasks.rs` joins the names on for the user's own screens and PM's assistant, `commands/task_people.rs` is the commands);
+    `adds_up.rs` (the reminders on Focus that put facts together, such as a mail without an answer and the deadline
+    that waits for it: plain rules, no model, pure; `commands/adds_up.rs` reads the facts out of tasks, calendar,
+    People and mail, `AddsUp.tsx` words them, and nobody but the person gets one (I-40, I-47));
     `people/expected.rs` (who a new meeting would have, for the guest field and Google Meet: worked out from
     the year's calendars and People, no model; it only offers, and invites nobody);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
@@ -345,7 +371,11 @@ release remain the open post-v1 work.
     stays in Rust), `reply_shape.rs` (the JSON a background reply must be, sent only to a recent
     Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
     person wrote), `cost.rs`, `applock.rs` (on Linux through polkit, `applock/linux.rs`, whose
-    questions are in `src-tauri/linux/org.itsatlas.pm.policy`) / `lock_session.rs`, `components.rs` (the Storage
+    questions are in `src-tauri/linux/org.itsatlas.pm.policy`, and on a Mac `applock/macos.rs`),
+    `autolock.rs` (PM locking itself while it runs: one `lock()` for the time without input, the
+    computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`), `identity.rs` ("is it you?" while PM is open: a command that takes data
+    out, lets another app or person in, or loosens the lock calls `identity::confirm` first, and its test
+    lists them) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
     `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
@@ -395,12 +425,15 @@ release remain the open post-v1 work.
     the ticked ones again and tells the one frame that asked. `bookings.pick` does the same for flights,
     trains and stays (`calendar_bookings.rs`, `PickBookingsWindow.tsx`, `api/booking_calls.rs`), and `documents.pick` for
     documents (`document_picks.rs`, `PickDocumentsWindow.tsx`, `api/document_calls.rs`), both for Travel.
+    `people.pick` does it for people and what PM knows of them (`people/for_remembering.rs`, `commands/mod_people.rs`,
+    `PickPeopleWindow.tsx`, `api/people_pick_calls.rs`; I-40), and `documents.words` for the text of one document, both for
+    Remember (`mods/atlas.remember/`).
     `pictures.save` keeps a picture a mod drew where the person says, in the system's own window (`api/picture_calls.rs`),
     and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save` and `voice.words` are
-    first party's alone, and what may stand beside `people.places`, `people.relations` and `health.read` (permissions and contributions) is
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
+    first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_people`).
@@ -417,7 +450,8 @@ release remain the open post-v1 work.
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way, and `api/trip_calls.rs` the days and towns of their trips from Travel
     (`trips.share`) to Health (`trips.read`). An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
-    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each). "Show on map" on a record in People is
+    lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each), which also says which town a position is in (`geo.rs::towns_at`, for photos).
+    "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
     The other read is `people.relations`, for the map of who knows whom (`mods/atlas.people-map/`):
     `api/relation_calls.rs` over `people/relations_for_mods.rs`. `health.read` is `api/health_calls.rs`, the one
@@ -474,6 +508,8 @@ release remain the open post-v1 work.
     line itself; `focus/strip.rs` picks the line a day of a mod whose panel has the shape `strip` (the
     quotes in `mods/atlas.quotes/` are the first), which is on top of Focus (`FocusStrip.tsx`,
     `commands/focus_line.rs`) when PM has no pick of its own;
+    `things.rs` is what every mod that declares `assistant.things` handed to PM's assistant, and what the
+    person said yes to that the mod has yet to make (I-46);
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never
@@ -492,7 +528,12 @@ release remain the open post-v1 work.
   `embed` / `count_tokens` / `rerank` (fastembed ONNX, model-parameterised — English
   `bge-small-en-v1.5` 384-d by default, multilingual e5-large 1024-d), `analyze_image`
   (OCR) and `analyze_spreadsheet`. Photo OCR is an optional component with its own lock
-  (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
+  (`sidecar.rs` `OptionalComponent`), installed on demand. `pm_ocr.py` reads the text in a picture
+  with PaddleOCR's models, out of rapidocr's package: that package's own code never runs, as it needs
+  OpenCV (#1730). `test_pm_ocr.py` measures it on `sidecar/pictures/`. `pm_page.py` puts what it read on a scanned page in order, columns and tables, by
+  where the lines stand (#1703). `pm_describe.py` (`describe_image`) says what a
+  photo shows with Florence-2, 280 MB and only where somebody asked for it: off at first, and a photo never
+  leaves the computer for it (#1704). The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
   `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader
@@ -503,7 +544,8 @@ release remain the open post-v1 work.
   `sidecar/pm_edit.py` (the shape an edit has and what it may change), `pm_edit_word.py` (a Word file:
   only the paragraphs that differ are written, every other part of the package stays byte for byte) and
   `pm_edit_google.py` (a Google Doc: the `batchUpdate` requests for the difference) are the document
-  editor's way back into a file. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
+  editor's way back into a file. `pm_edit_holds.py` counts what a file has that a document of PM's own
+  can't hold, and finds its pictures, before one is turned into the other. In the webview `src/lib/docEditor/connectedPage.ts` turns such a file
   into the editor's page and back, with a number on every block that says which one of the file's it is.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
@@ -542,8 +584,18 @@ release remain the open post-v1 work.
   pause. PM's voice is `speech/aloud.rs`, one answer at a time for the app, a sentence after the other into
   `loudspeaker.rs`; what makes the sound is a `Voice`: `reader.rs` (the worker above, with a voice from
   `speech_models.json`) or `online_voice.rs` (OpenRouter or ElevenLabs, through the same gateway as listening).
+  Some voices say a sentence in a tone (`speech/tone.rs`: ElevenLabs' v4). Only when such a one reads the answer is the
+  model asked for tones (`assistant/focus.rs`). `Tones` takes them out of what it writes, as it comes, so they go
+  beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
+  **Only the user's voice, when they want that:** `speech/whose.rs`. `Checked` stands between whatever turns sound into
+  words and whoever is told them, so it is the same for the worker and for a company: what is being said comes as
+  `Event::Saying`, which the page shows beside the box and never in it, and what another voice said as `Event::Another`,
+  which stays beside it until the person decides. The crate `voiceprint/` (a workspace of its own, so that the
+  phone can use it too) has the model's arithmetic and the limits, and its README how often it is wrong. What PM learned
+  is `voice_profile.rs`, the page `components/settings/VoiceOwn.tsx` and its commands `commands/own_voice.rs`. It is
+  never a proof: nothing may be allowed because a voice matched (I-48).
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
@@ -780,6 +832,11 @@ folder on purpose. Release builds ignore both and are unaffected.
 
 The DB layer has a self-contained test (`src-tauri/src/db/mod.rs`) that proves
 encryption + vectors + keyword search without a keychain or GUI — keep it green.
+
+A change to what the search finds (a model, a limit, how many passages) is measured first:
+`just search-bench` runs PM's own search with its real models over made-up files in four languages and
+prints how often the right passage is found, beside an earlier run with `--against`. By hand, never in CI.
+How to use it and read it: [tests/search-bench/README.md](tests/search-bench/README.md).
 
 ## Working in a cloud session
 

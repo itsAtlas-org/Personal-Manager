@@ -14,7 +14,7 @@ use tauri::{AppHandle, State};
 
 use crate::error::Result;
 use crate::tasks::{self, ChecklistItem, ImportResult, Task, TaskFields, TaskStack};
-use crate::{clock, projects, AppState};
+use crate::{clock, projects, task_people, AppState};
 
 use super::shared::resolve_zone;
 
@@ -44,7 +44,8 @@ pub fn list_tasks(state: State<'_, AppState>, project: Option<String>) -> Result
     tasks::list(&conn, project.as_deref(), &today)
 }
 
-/// Add a task. A milestone link fills in the project when none is given. Returns the new id.
+/// Add a task, with the people it is for if any (`people`, by id). A milestone link fills in the project when
+/// none is given. Returns the new id.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn add_task(
@@ -63,6 +64,7 @@ pub fn add_task(
     lane: String,
     stack_id: Option<i64>,
     parked: bool,
+    people: Option<Vec<i64>>,
 ) -> Result<i64> {
     let fields = TaskFields {
         title,
@@ -80,7 +82,10 @@ pub fn add_task(
         parked,
     };
     let conn = state.conn()?;
-    let id = tasks::add(&conn, &fields, tasks::SOURCE_USER)?;
+    let tx = conn.unchecked_transaction()?;
+    let id = tasks::add_in(&tx, &fields, tasks::SOURCE_USER)?;
+    task_people::add_in(&tx, id, &people.unwrap_or_default())?;
+    tx.commit()?;
     let project = tasks::project_of(&conn, id)?;
     touch(&conn, &[project.as_deref()])?;
     drop(conn);

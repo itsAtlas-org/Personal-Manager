@@ -36,6 +36,7 @@ const answer = (moods: MoodEntry[], sessions: SleepSession[] = []): HealthAnswer
   days: [],
   sessions,
   moods,
+  moodNames: [],
 });
 const days = <T>(n: number, of: (n: number) => T): T[] =>
   Array.from({ length: n }, (_, i) => of(i));
