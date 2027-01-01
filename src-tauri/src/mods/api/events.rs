@@ -19,6 +19,7 @@
 //! | `people.changed` | `people.places` | `{}` | [`app_people_changed`]: the address book's one announcement of a change (`people/mod.rs`), and a list of postcodes or towns that came or went, coalesced (experimental, API 1.3) |
 //! | `people.relationsChanged` | `people.relations` | `{}` | [`app_people_changed`] too: the same announcement, to the frames that know who knows whom (experimental, API 1.14) |
 //! | `health.changed` | `health.read` | `{}` | [`app_health_changed`]: a reading, a file or a removal changed what PM knows of the person's health, coalesced (experimental, API 1.18) |
+//! | `places.changed` | `places.read` | `{}` | [`app_places_changed`]: the person changed the list of their own places, coalesced (experimental, API 1.25) |
 //! | `storage.changed` | `storage` | `{}` | [`storage_changed`]: another device of the person's changed what this mod keeps (`linked`); to every frame of the one mod (experimental, API 1.21) |
 //! | `map.showPlace` | `people.places` | `{person, kind, id}` | [`super::place_calls::show_place`]: the person pressed "Show on map" beside an address, or beside where somebody is, on a record in People; to the one frame of the tab that opens (experimental, API 1.4) |
 //! | `calendar.picked` | `calendar.pick` | `{events: [{uid, title, next, repeat}]}` | [`super::pick_calls::hand_events`]: the person ticked repeating events in PM's own list and pressed the button, to the one frame that asked for the list, or pressed "Add to" on one in the Calendar, to the frame of that mod's tab (experimental, API 1.6) |
@@ -122,6 +123,7 @@ pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
 pub const MOD_RELATIONS_CHANGED: &str = "people.relationsChanged";
 /// Named so because `CHANGED` in `health/reading.rs` is PM's own event, to its window.
 pub const MOD_HEALTH_CHANGED: &str = "health.changed";
+pub const PLACES_CHANGED: &str = "places.changed";
 pub const STORAGE_CHANGED: &str = "storage.changed";
 pub const MAP_SHOW_PLACE: &str = "map.showPlace";
 pub const CALENDAR_PICKED: &str = "calendar.picked";
@@ -154,6 +156,7 @@ pub const EVENTS: &[&str] = &[
     MOD_PEOPLE_CHANGED,
     MOD_RELATIONS_CHANGED,
     MOD_HEALTH_CHANGED,
+    PLACES_CHANGED,
     STORAGE_CHANGED,
     MAP_SHOW_PLACE,
     CALENDAR_PICKED,
@@ -328,7 +331,7 @@ struct Raised {
 }
 
 /// What is waiting for its interval to end: the documents that landed, the ids that may have gone,
-/// the task views' bare "something changed", a calendar sync's, the map's, the people's and the health data's. Managed state (`lib.rs`);
+/// the task views' bare "something changed", a calendar sync's, the map's, the people's, the health data's and the person's own places'. Managed state (`lib.rs`);
 /// a test makes its own, with a short interval.
 #[derive(Default)]
 pub struct Hub {
@@ -339,6 +342,7 @@ pub struct Hub {
     map: Mutex<Raised>,
     people: Mutex<Raised>,
     health: Mutex<Raised>,
+    places: Mutex<Raised>,
     /// A test's interval, in place of [`limits::EVENT_COALESCE_MS`].
     delay: Option<Duration>,
 }
@@ -443,6 +447,7 @@ enum Which {
     Map,
     People,
     Health,
+    Places,
 }
 
 /// Start the timer for one set: when it ends the set is flushed on the blocking pool. The host is
@@ -460,6 +465,7 @@ fn schedule<H: Host>(host: &H, which: Which) {
             Which::Map => drop(flush_map_changed(&host)),
             Which::People => drop(flush_people_changed(&host)),
             Which::Health => drop(flush_health_changed(&host)),
+            Which::Places => drop(flush_places_changed(&host)),
         })
         .await;
     });
@@ -949,6 +955,42 @@ pub(super) fn flush_health_changed<H: Host>(host: &H) -> Emitted {
         return Emitted::default();
     }
     emit_with(host, MOD_HEALTH_CHANGED, &Audience::Everyone, |_| {
+        stays_over(host, epoch)?;
+        Ok(vec![json!({})])
+    })
+}
+
+// ---- places.changed -----------------------------------------------------------------------------
+
+/// The person changed the list of their own places: tell the frames that hold `places.read`, after the interval, and
+/// not what.
+pub fn places_changed<H: Host>(host: &H) {
+    if !host.runtime().any_live() {
+        return;
+    }
+    let epoch = host.store().store_epoch();
+    if Hub::raise(&host.hub().places, epoch) {
+        schedule(host, Which::Places);
+    }
+}
+
+/// [`places_changed`] for the app (`commands/your_places.rs`), as [`app_people_changed`] is.
+pub fn app_places_changed(app: &AppHandle) {
+    if app.try_state::<Hub>().is_some()
+        && app.try_state::<ModRuntime>().is_some()
+        && app.try_state::<AppState>().is_some()
+    {
+        places_changed(app);
+    }
+}
+
+/// The end of the interval: one `places.changed`, if the store is still the one the signal was raised over.
+pub(super) fn flush_places_changed<H: Host>(host: &H) -> Emitted {
+    let (epoch, raised) = Hub::lower(&host.hub().places);
+    if !raised {
+        return Emitted::default();
+    }
+    emit_with(host, PLACES_CHANGED, &Audience::Everyone, |_| {
         stays_over(host, epoch)?;
         Ok(vec![json!({})])
     })

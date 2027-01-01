@@ -18,7 +18,7 @@ import manifest from "../manifest.json";
 import { boot } from "./frame/boot";
 import { connectPm } from "./lib/pm";
 import { VIEW_SAVE_MS } from "./lib/store";
-import { area, fakeDrawing, memoryPm, place, refuse, status, type MemoryPm } from "./testing";
+import { OWN, area, fakeDrawing, memoryPm, place, refuse, status, type MemoryPm } from "./testing";
 
 // ---- what PM says ---------------------------------------------------------------------------------
 
@@ -55,7 +55,7 @@ const CODE = Object.entries(RAW)
 const named = [...ROWS.keys()].filter((name) => CODE.includes(`"${name}"`)).sort();
 const EVENTS = [
   ...["grants.changed", "lifecycle.suspend", "map.changed", "map.showPlace"],
-  ...["people.changed", "theme.changed"],
+  ...["people.changed", "places.changed", "theme.changed"],
 ];
 
 // ---- what the page does ---------------------------------------------------------------------------
@@ -114,6 +114,11 @@ beforeAll(async () => {
   run.answer("people.done", refuse("MOD-2001"));
   run.answer("map.layersDone", { done: true });
   await flip("Hotspots");
+  run.answer("places.read", { places: OWN });
+  await flip("Your places");
+  run.answer("map.layersDone", refuse("MOD-2001"));
+  run.answer("places.done", { done: true });
+  await flip("Your places");
   await doing(() => fireEvent.click(screen.getByRole("button", { name: "Saved places" })));
   const list = 'Title,Note,URL\nTarn,,"https://www.google.com/maps/search/47.6,13.1"\n';
   const file = Object.assign(new File([list], "Lakes.csv"), { text: async () => list });
@@ -131,9 +136,10 @@ const keysOf = (method: string): string[] =>
 // ---- the tests ------------------------------------------------------------------------------------
 
 describe("what the page does is covered by what the manifest asks for", () => {
-  it("the calls the source names are the calls a run makes, and these eleven", () => {
+  it("the calls the source names are the calls a run makes, and these thirteen", () => {
     const calls = [
       ...["map.layers", "map.layersDone", "map.status", "map.tile", "people.done", "people.places"],
+      ...["places.done", "places.read"],
       ...["storage.get", "storage.set", "theme.get"],
       ...["ui.openMapData", "ui.openPerson"],
     ];
@@ -147,10 +153,17 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect(written).toHaveLength(CODE.split(/\bhost\.call\(/).length - 1);
   });
 
-  it("asks for storage, a tab, map data, people's places and the person's travels, and nothing else", () => {
+  it("asks for storage, a tab, map data, people's places, the person's travels and their own places, and nothing else", () => {
     const declared = manifest.permissions.map((p) => p.id).sort();
-    expect(declared).toEqual(["map.layers", "map.tiles", "people.places", "storage", "ui.tab"]);
-    // It sees where people live and where the person was, so there is no way to anyone else among these: check-mods holds it to that too.
+    expect(declared).toEqual([
+      "map.layers",
+      "map.tiles",
+      "people.places",
+      "places.read",
+      "storage",
+      "ui.tab",
+    ]);
+    // It sees where people live, and where the person lives and was, so there is no way to anyone else among these: check-mods holds it to that too.
     const needed = new Set<string | null>([
       "ui.tab", // the tab itself, not a call
       ...named.map((name) => ROWS.get(name) ?? null),

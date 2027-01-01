@@ -111,6 +111,7 @@ var PmHost = (function(exports) {
 		"documents.picked",
 		"people.relationsChanged",
 		"health.changed",
+		"places.changed",
 		"document.text",
 		"people.picked",
 		"storage.changed"
@@ -363,8 +364,13 @@ var PmHost = (function(exports) {
 		*  mod's map to town level only, as after `people.places`. */
 		layers: "map.layers",
 		/** `people.done` under this permission: the page shows no layer and nobody any more. There is one mark for
-		*  both, so say either only when neither is on the map. */
-		layersDone: "map.layersDone"
+		*  all, so say any of them only when none is on the map. */
+		layersDone: "map.layersDone",
+		/** The person's own places ([`OwnPlace`]). They show where the person lives, so from here on PM streams this mod's
+		*  map to town level only, as after `people.places`. */
+		ownPlaces: "places.read",
+		/** `people.done` under this permission, with the one mark they all share. */
+		ownPlacesDone: "places.done"
 	};
 	/** What a bad answer says. Our words only: nothing PM answered is repeated, since an answer about
 	*  people would carry a name or an address into a log. */

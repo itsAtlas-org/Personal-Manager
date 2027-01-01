@@ -82,6 +82,7 @@ Two rules that fall out of the classes:
 | `tag_proposals` | derived | Staging for a whole-library re-tag pass (#580) — a billable model call to re-derive, and empty in the steady state. Kept out of `document_proposals` on purpose: that one is committed by the review path, which writes project + importance together. |
 | `retrieval_feedback` | truth | Relevance signal the user gave, stamped with the retrieval config it was given under. |
 | `preferences` | truth | The structured preference model. **No portable mirror exists today** — this is the largest gap in the current picture; see Open decisions. |
+| `own_places` | truth | The person's own places (`your_places.rs`, INVARIANTS.md I-60, v108): a name, a position with how exact it is, home, work or other, where it came from (`you`, or a mod's id) and whether the person said yes to it. Lives in the database alone and travels in a `.pmbackup`; nothing else here could make it again. |
 | `entities` | truth | Already portable: mirrored to the encrypted rules file at the vault root and rebuilt from it at session open. The precedent every other truth table should follow. |
 | `entity_aliases` | truth | Same mirror, same rebuild. |
 | `flags` | mixed | Truth: `state`, `source='assertion'`, `user_confirmed`, `resolved_at` — the user's rulings. Derived: detections, re-derivable from calendar and milestone anchors. An assertion outranks a detection (INVARIANTS.md I-05). |

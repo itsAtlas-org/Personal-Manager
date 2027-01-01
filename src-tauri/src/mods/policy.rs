@@ -38,8 +38,9 @@ use super::store;
 /// (`ui.pickPeople` and `people.picked`), the text of one document they choose (`ui.pickDocumentText` and
 /// `document.text`) and a line on Focus that is there for a while only (`from` and `until` on `focus.panel.set`),
 /// 1.21 word that what the mod keeps was changed from another device (`storage.changed`), 1.22 the trips
-/// that one mod of Atlas's leaves for another (`trips.set` and `trips.read`).
-pub const MOD_API_VERSION: (u16, u16) = (1, 22);
+/// that one mod of Atlas's leaves for another (`trips.set` and `trips.read`), 1.25 the person's own places
+/// (`places.read`, `places.done` and `places.changed`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 25);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
 pub const SHOW_PLACE_API: (u16, u16) = (1, 4);
@@ -629,8 +630,8 @@ mod tests {
         assert_eq!(today((1, 19), (1, 19)), ApiFit::Fits);
         assert_eq!(today((1, 20), (1, 20)), ApiFit::Fits);
         assert_eq!(today((1, 21), (1, 21)), ApiFit::Fits);
-        assert_eq!(today((1, 22), (1, 22)), ApiFit::Fits);
-        assert_eq!(today((1, 23), (1, 23)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 25), (1, 25)), ApiFit::Fits);
+        assert_eq!(today((1, 26), (1, 26)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 

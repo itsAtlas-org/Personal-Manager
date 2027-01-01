@@ -1688,6 +1688,7 @@ mod tests {
              DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
+             DROP TABLE own_places; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
@@ -1987,6 +1988,7 @@ mod tests {
              DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
+             DROP TABLE own_places; \
              ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \

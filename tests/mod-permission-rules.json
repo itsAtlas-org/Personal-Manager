@@ -16,14 +16,16 @@
     "people.pick",
     "documents.words",
     "trips.share",
-    "trips.read"
+    "trips.read",
+    "places.read"
   ],
-  "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
+  "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers", "places.read"],
   "besidePeopleRelations": ["storage", "ui.tab"],
   "besideHealthRead": ["storage", "ui.tab", "trips.read"],
   "contributionsBesidePeople": ["nav.tab", "help"],
   "besidePeoplePick": ["storage", "ui.tab", "calendar.read", "ai", "documents.words"],
   "contributionsBesidePeoplePick": ["nav.tab", "help", "focus.panel"],
+  "besidePlacesRead": ["storage", "ui.tab", "map.tiles", "map.layers", "people.places"],
   "aLaterPermission": "photos.read",
   "accepted": [
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles"] },
@@ -31,6 +33,15 @@
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles", "people.places"] },
     { "tier": "first", "permissions": ["people.places", "map.tiles", "ui.tab", "storage"] },
     { "tier": "first", "permissions": ["storage", "map.tiles", "people.places", "map.layers"] },
+    {
+      "tier": "first",
+      "permissions": ["storage", "map.tiles", "people.places", "map.layers", "places.read"]
+    },
+    {
+      "tier": "first",
+      "permissions": ["places.read", "ui.tab"],
+      "contributions": ["nav.tab", "help"]
+    },
     { "tier": "first", "permissions": ["storage", "ui.tab", "map.share"] },
     {
       "tier": "first",
@@ -77,6 +88,42 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "places.read"],
+      "says": "only an Atlas mod may ask for \"places.read\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["places.read"],
+      "says": "only an Atlas mod may ask for \"places.read\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "places.read", "internet"],
+      "says": "a mod that asks for \"places.read\" may not ask for \"internet\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["places.read", "ai"],
+      "says": "a mod that asks for \"places.read\" may not ask for \"ai\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["places.read", "map.share"],
+      "says": "a mod that asks for \"places.read\" may not ask for \"map.share\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["places.read", "pictures.save"],
+      "says": "a mod that asks for \"places.read\" may not ask for \"pictures.save\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "places.read"],
+      "contributions": ["focus.panel"],
+      "says": "a mod that asks for \"places.read\" may not have a focus.panel"
+    },
     {
       "tier": "second",
       "permissions": ["storage", "people.pick"],

@@ -95,6 +95,9 @@ import type {
   RecordedMeeting,
   OpenedMail,
   OwnRecord,
+  FoundPlace,
+  OwnPlace,
+  OwnPlaceKind,
 } from "./types";
 import type {
   Catalogue,
@@ -3822,6 +3825,28 @@ export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_list
 
 /** Whether some photos know where they were taken, and PM lacks the list that would name the town. */
 export const photosWantTowns = () => invoke<boolean>("photos_want_towns");
+
+/** The person's own places, as Teach shows them. None of these calls answers with a position. */
+export const getOwnPlaces = () => invoke<OwnPlace[]>("get_own_places");
+
+/** What PM makes of an address, a postcode, a town or a position. Keeps nothing and asks no website. */
+export const findOwnPlace = (text: string, spot: boolean) =>
+  invoke<FoundPlace>("find_own_place", { text, spot });
+
+/** Add a place, or with `id` change one. Without `at` one that is there stays where it is. */
+export const saveOwnPlace = (
+  id: number | null,
+  name: string,
+  kind: OwnPlaceKind,
+  at: string | null,
+  spot: boolean,
+) => invoke<OwnPlace[]>("save_own_place", { id, name, kind, at, spot });
+
+/** Make two into one, which keeps the name of `keep`. */
+export const joinOwnPlaces = (keep: number, gone: number) =>
+  invoke<OwnPlace[]>("join_own_places", { keep, gone });
+
+export const deleteOwnPlace = (id: number) => invoke<OwnPlace[]>("delete_own_place", { id });
 
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");

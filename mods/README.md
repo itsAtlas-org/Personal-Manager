@@ -106,6 +106,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `people.relations` | PM's own mods only. Read the names and labels in the address book, and who is related to whom. |
 | `map.share` | PM's own mods only. Leave places and flights for PM's own map to draw. |
 | `map.layers` | PM's own mods only. Read the places and flights the person's other mods left for the map. |
+| `places.read` | PM's own mods only. Read the person's own places: their names and where they are. |
 | `bookings.pick` | PM's own mods only. Ask the person to pick flights, trains and stays from their calendars in a list PM shows them, and get only the ones they tick. |
 | `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
 | `documents.words` | PM's own mods only. Ask the person to pick one document in a list PM shows them, and read that one. |
@@ -117,16 +118,18 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `places.read`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
-computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
+computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `places.read`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
 A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
 one that asks for `health.read` may ask for `trips.read` too.
+A mod that asks for `places.read` may ask for `storage`, `ui.tab`, `map.tiles`, `map.layers` and `people.places`
+beside it, with the same two contributions: the person's own home is an address like any other.
 A mod that asks for `people.pick` may ask for `storage`, `ui.tab`, `calendar.read`, `ai` and `documents.words` beside it, and have
 `focus.panel` as well as those two.
-They hold for later versions as well: an update of a mod that has had one of the four may ask for
+They hold for later versions as well: an update of a mod that has had one of the five may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
 that when you load it again with another manifest: it keeps its storage, in a build and a `PM_DATA_DIR`
@@ -215,7 +218,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.22.
+This PM serves mod API 1.25.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -270,6 +273,8 @@ This PM serves mod API 1.22.
   Pinboard, the one mod whose board is kept the same on both.
 - **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
   `trips.read`, [below](#the-persons-trips)).
+- **1.25** added the person's own places, for PM's own map (`places.read`, `places.done` and `places.changed`,
+  [below](#the-persons-own-places)).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -467,6 +472,9 @@ lasting on them yet:
 | `map.layer.set` | `map.share` | Leave places, flights and spots for the map, in place of the ones before; an empty set takes them away. |
 | `map.layers` | `map.layers` | What the person's other mods left for the map. |
 | `map.layersDone` | `map.layers` | Say that your page shows neither that nor anybody any more, so that PM may stream streets to it again. |
+| `places.read` | `places.read` | The person's own places: home, work and what else they gave a name. |
+| `places.done` | `places.read` | Say that your page shows neither those nor anything else private any more, so that PM may stream streets to it again. |
+| `places.changed` (event) | `places.read` | The list changed; ask `places.read` again. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `ui.where` | `storage` | Whether your page stands in its tab or in its panel on Focus ([above](#your-page-inside-the-panel)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
@@ -812,6 +820,18 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   routes, spots }`. **It holds streets back exactly as `people.places` does**, since a map of where somebody was
   shows where they live. There is one mark for both, so say `map.layersDone()` or `people.done()`, whichever you
   may, only when neither is on the map. Keep nothing of the answer.
+
+### The person's own places
+
+For PM's own mods. `src/kit/mapData.ts` has the names, the shapes and a strict reader. World Map is the one that uses it.
+The person keeps the list in PM, in the Teach tab. A mod can't add to it or change it.
+
+- `places.read()` answers `{ places }`: `{ id, name, kind, at: [lon, lat], exact }` for each place the person said yes
+  to. `kind` is `"home"`, `"work"` or `"other"`. `exact` says how far to trust the position: `"spot"`, `"postcode"` or
+  `"town"`. Draw the last two as about there.
+- **It holds streets back exactly as `people.places` does**, with the same one mark: say `places.done()`,
+  `people.done()` or `map.layersDone()`, whichever you may, only when none of the three is on the map.
+- Keep nothing of it. Ask again on `places.changed`, which says only that something changed.
 
 ### Who knows whom
 

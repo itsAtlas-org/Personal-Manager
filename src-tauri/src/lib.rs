@@ -302,6 +302,7 @@ mod windows_zones;
 mod wipe;
 mod wire_mark;
 mod written_by;
+mod your_places;
 
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
@@ -3405,6 +3406,11 @@ pub fn run() {
             commands::set_map_town_level,
             commands::download_place_lists,
             commands::photos_want_towns,
+            commands::get_own_places,
+            commands::find_own_place,
+            commands::save_own_place,
+            commands::join_own_places,
+            commands::delete_own_place,
             commands::stop_place_lists,
             commands::delete_place_lists,
             commands::show_in_main_window,

@@ -2,8 +2,8 @@
   "id": "atlas.world-map",
   "name": "World Map",
   "description": "A street map of the world, or a plainer one in PM's own colours, with the people you know and the places you've been or saved on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
-  "version": "1.9.1",
-  "apiVersion": { "min": "1.12", "target": "1.12" },
+  "version": "1.10.0",
+  "apiVersion": { "min": "1.25", "target": "1.25" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -29,6 +29,10 @@
     {
       "id": "map.layers",
       "why": "Shows your flights and the places you've been, which the Travel mod knows, once you turn that on."
+    },
+    {
+      "id": "places.read",
+      "why": "Shows the places you told PM about, such as your home, once you turn that on."
     }
   ],
   "contributions": {
@@ -63,6 +67,11 @@
         "id": "world-map-travels",
         "title": "Your flights and the places you've been",
         "body": "Plane routes draws a line for every way you have flown, thicker the more often you flew it. Each is the shortest way over the globe, so a long one looks bent on a flat map. Hotspots shows where you've been, warmer the more photos or visits there are from there. Go closer, and each spot is a dot of its own. Both are off until you turn them on, and with more than one year you can choose which to see.\nThey come from the Travel mod: the flights in your trips, the places you stayed in, and what you brought in from Google Photos and Timeline there. If you kept the exact spots in Travel, the dots are at those; if you kept only towns, each is at its town. What you change in Travel is on the map the next time you open it.\nHotspots can show where you live. So while either is on, PM streams the map no closer than a town, as it does for people. World Map stores nothing of your travels but whether you had them on."
+      },
+      {
+        "id": "world-map-own",
+        "title": "Your places on the map",
+        "body": "Your places puts the places PM keeps for you on the map: your home, where you work, and any other you gave a name. They are in the Teach tab, under Your places, and you add or change them there. It is off until you turn it on.\nA full dot is the exact spot. A ring is about there: PM knows only the postcode or the town. Press one to see what it is.\nThey show where you live. So while they are on, PM streams the map no closer than a town, as it does for people. World Map stores nothing of them but whether you had them on."
       },
       {
         "id": "world-map-saved",

@@ -118,6 +118,7 @@ export const PERMISSIONS = [
   "documents.words",
   "trips.share",
   "trips.read",
+  "places.read",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -137,11 +138,12 @@ export const FIRST_PARTY_PERMISSIONS = [
   "documents.words",
   "trips.share",
   "trips.read",
+  "places.read",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
 export const PEOPLE_PLACES = "people.places";
-export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles", "map.layers"];
+export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles", "map.layers", "places.read"];
 /** Who knows whom there, and its own list, by the same rule. */
 export const PEOPLE_RELATIONS = "people.relations";
 export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
@@ -151,15 +153,19 @@ export const BESIDE_HEALTH_READ = ["storage", "ui.tab", "trips.read"];
 /** What the person ticks about people in PM's own list, and its own list, by the same rule. */
 export const PEOPLE_PICK = "people.pick";
 export const BESIDE_PEOPLE_PICK = ["storage", "ui.tab", "calendar.read", "ai", "documents.words"];
+/** Where the person's own places are, and its own list, by the same rule. */
+export const PLACES_READ = "places.read";
+export const BESIDE_PLACES_READ = ["storage", "ui.tab", "map.tiles", "map.layers", "people.places"];
 /** The contributions a manifest that asks for one of them may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
 export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = ["nav.tab", "help", "focus.panel"];
-/** package.rs `ABOUT_PEOPLE`: the four, in its order, each with its two lists. */
+/** package.rs `ABOUT_PEOPLE`: the five, in its order, each with its two lists. */
 export const ABOUT_PEOPLE = [
   [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE],
   [PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS, CONTRIBUTIONS_BESIDE_PEOPLE],
   [HEALTH_READ, BESIDE_HEALTH_READ, CONTRIBUTIONS_BESIDE_PEOPLE],
   [PEOPLE_PICK, BESIDE_PEOPLE_PICK, CONTRIBUTIONS_BESIDE_PEOPLE_PICK],
+  [PLACES_READ, BESIDE_PLACES_READ, CONTRIBUTIONS_BESIDE_PEOPLE],
 ];
 const FORBIDDEN_SECRET_HEADERS = [
   "connection",

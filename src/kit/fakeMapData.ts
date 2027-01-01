@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A stand-in for PM's half of the map contract (src/kit/mapData.ts), so a map mod can be built and
-// tested before PM serves all of it, and without the desktop app after (#1269). It answers its nine
-// calls and sends the three events by the rules PM will hold them to, and a test turns the switches a
+// tested before PM serves all of it, and without the desktop app after (#1269). It answers its
+// calls and sends the events by the rules PM will hold them to, and a test turns the switches a
 // person or the network would: streaming on or off, the town-level rule, an area that is ready, half
 // here or gone, a square that fails or is slow, a person who changed or went. Its map is an invented
 // town (fakeTown.ts) and its people are invented too. Ships nowhere: only tests import it.
@@ -30,6 +30,7 @@ import {
   MAX_TILES_AT_ONCE,
   MAX_ZOOM,
   MIN_ZOOM,
+  OWN_PLACES_PERMISSION,
   PLACES_PERMISSION,
   PLACES_PER_PAGE,
   SHARE_PERMISSION,
@@ -46,6 +47,7 @@ import {
   type MapHostEvent,
   type MapStatus,
   type MapTile,
+  type OwnPlace,
   type Place,
   type PlaceKey,
   type PlacesPage,
@@ -74,17 +76,20 @@ export interface FakeMapOptions {
   places?: Place[];
   /** What the person's other mods left for the map. */
   layers?: SharedLayer[];
+  /** The person's own places. */
+  ownPlaces?: OwnPlace[];
   /** Answers every call that isn't this contract's (`storage.get` and the like). Without it they are
    *  refused as unknown. */
   other?: (method: string, args: unknown) => unknown;
 }
 
-/** The four permissions of the contract. */
+/** The permissions of the contract. */
 export type MapPermission =
   | typeof MAP_PERMISSION
   | typeof PLACES_PERMISSION
   | typeof SHARE_PERMISSION
-  | typeof LAYERS_PERMISSION;
+  | typeof LAYERS_PERMISSION
+  | typeof OWN_PLACES_PERMISSION;
 
 /** One call as the mod made it. */
 export interface FakeCall {
@@ -191,6 +196,7 @@ export class FakeMapData {
   private areas: MapArea[];
   private places: Place[];
   private layers: SharedLayer[];
+  private ownPlaces: OwnPlace[];
   private readonly other: FakeMapOptions["other"];
   private readonly off = new Set<string>();
   /** Squares fetched once: PM keeps them, so they need no second fetch. */
@@ -214,6 +220,7 @@ export class FakeMapData {
     this.areas = structuredClone(options.areas ?? []);
     this.places = structuredClone([...(options.places ?? FAKE_PLACES)]);
     this.layers = structuredClone(options.layers ?? []);
+    this.ownPlaces = structuredClone(options.ownPlaces ?? []);
     this.showsPeople = options.showedPeople ?? false;
     this.other = options.other;
     this.host = {
@@ -270,6 +277,12 @@ export class FakeMapData {
   setPlaces(places: readonly Place[]) {
     this.places = structuredClone([...places]);
     this.peopleChanged();
+  }
+
+  /** The person's own places are now these. */
+  setOwnPlaces(places: readonly OwnPlace[]) {
+    this.ownPlaces = structuredClone([...places]);
+    this.announce(MAP_EVENT.ownPlacesChanged, OWN_PLACES_PERMISSION);
   }
 
   /** One address or place changed, found by its `id`. */
@@ -367,6 +380,16 @@ export class FakeMapData {
         return { layers: structuredClone(this.layers) };
       case MAP_CALL.layersDone:
         this.allowed(LAYERS_PERMISSION);
+        this.fields(given, []);
+        this.setShowsPeople(false);
+        return { done: true };
+      case MAP_CALL.ownPlaces:
+        this.allowed(OWN_PLACES_PERMISSION);
+        this.fields(given, []);
+        this.setShowsPeople(true);
+        return { places: structuredClone(this.ownPlaces) };
+      case MAP_CALL.ownPlacesDone:
+        this.allowed(OWN_PLACES_PERMISSION);
         this.fields(given, []);
         this.setShowsPeople(false);
         return { done: true };
