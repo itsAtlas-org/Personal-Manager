@@ -49,6 +49,8 @@ pub(crate) struct Changed {
     pub projects: bool,
     pub board: bool,
     pub health: bool,
+    /// Links from the web that the phone handed over, or what became of them.
+    pub links: bool,
     /// What the mods are told of it.
     pub names: Vec<ProjectChange>,
     /// What both had changed.

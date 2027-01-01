@@ -843,6 +843,28 @@ fn health_goes_from_the_phone_to_the_laptop() {
 }
 
 #[test]
+fn a_link_shared_on_the_phone_goes_to_the_laptop_and_its_answer_comes_back() {
+    let (mut phone, mut laptop) = two();
+    phone.reads_health = true;
+    sync(&mut phone, &mut laptop);
+    let id = handed::keep(&phone.conn, "https://example.org/a", "A", "Try it", 10)
+        .unwrap()
+        .link
+        .id;
+    sync(&mut phone, &mut laptop);
+    assert!(handed::waits(&laptop.conn).unwrap());
+    handed::done(&laptop.conn, &id, "All of A", None).unwrap();
+    sync(&mut phone, &mut laptop);
+    let [row] = handed::all(&phone.conn).unwrap().try_into().unwrap();
+    assert!(row.is_saved() && row.link.title == "All of A");
+    assert!(!handed::waits(&laptop.conn).unwrap());
+    // Nothing of the kind goes the other way.
+    handed::keep(&laptop.conn, "https://example.org/b", "B", "", 20).unwrap();
+    sync(&mut phone, &mut laptop);
+    assert!(!handed::waits(&phone.conn).unwrap());
+}
+
+#[test]
 fn only_months_that_differ_are_sent() {
     let (mut phone, mut laptop) = two();
     phone.reads_health = true;

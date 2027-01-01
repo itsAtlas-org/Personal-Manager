@@ -2786,6 +2786,9 @@ the main one. Each works alone for as long as it likes, and both are the same ag
   addresses on its list, and refuses a model that hands its questions on to a company. Neither the question nor the
   answer is written down there. When the computer is away the assistant says so, unless the person chose a company to
   answer instead, and each answer says who gave it.
+- **A link from the web that the person shared on the phone goes one way, to the computer** (`linked/handed.rs`): the
+  address, its title and the person's note. The computer saves it as it saves any link, and the phone keeps it until the
+  computer says that it has. Nothing else another app shares goes over.
 - **The record of a link names nobody** (`linked/record.rs`). It says when two devices met and parted, and why, for the
   report the person can copy. No address, no name of a device or network and nothing of what was sent is in it, and PM sends
   it nowhere by itself.
