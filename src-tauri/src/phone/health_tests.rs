@@ -101,7 +101,10 @@ fn the_first_pass_reads_everything_and_says_what_is_whole() {
             ("2024-07-01".to_string(), Some(900.0))
         ]
     );
-    assert!(batch.days.iter().any(|d| d.figure == Figure::BloodOxygen && d.value == Some(97.0)));
+    assert!(batch
+        .days
+        .iter()
+        .any(|d| d.figure == Figure::BloodOxygen && d.value == Some(97.0)));
     // Two years with steps and three without.
     assert_eq!(made.asked("steps"), 5);
     assert_eq!(made.asked("distance_of"), 2);
@@ -224,12 +227,18 @@ fn the_phone_knows_every_figure_by_the_same_name() {
         read("java/org/itsatlas/pm/PhonePlugin.kt"),
     );
     for name in FIGURES.map(|f| f.0).into_iter().chain(KINDS.map(|k| k.0)) {
-        assert!(asks.contains(&format!("\"{name}\" to ")), "{name} is not read");
+        assert!(
+            asks.contains(&format!("\"{name}\" to ")),
+            "{name} is not read"
+        );
         let permission = asks
             .split_once(&format!("\"{name}\" to \"android.permission.health."))
             .and_then(|(_, rest)| rest.split('"').next())
             .unwrap_or_else(|| panic!("{name} has no permission"));
         let quoted = format!("\"android.permission.health.{permission}\"");
-        assert!(manifest.contains(&quoted) && plugin.contains(&quoted), "{permission}");
+        assert!(
+            manifest.contains(&quoted) && plugin.contains(&quoted),
+            "{permission}"
+        );
     }
 }

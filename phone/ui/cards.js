@@ -30,7 +30,7 @@ export function says(n) {
 /** What only this phone knows of it. */
 export function own(n) {
   const mine = {};
-  for (const k of ["fresh", "mic", "rem", "pos"]) if (n[k]) mine[k] = n[k];
+  for (const k of ["fresh", "mic", "rem", "pos", "wait"]) if (n[k]) mine[k] = n[k];
   if (n.then) Object.assign(mine, { was: n.at, then: n.then });
   return mine;
 }
@@ -81,7 +81,7 @@ export function take(n, card) {
   if ("color" in here) fresh.c = n.c;
   if ("in" in here) fresh.in = n.in;
   if (JSON.stringify(own(n)) !== n.mine)
-    for (const k of ["fresh", "mic", "rem", "pos"]) fresh[k] = n[k];
+    for (const k of ["fresh", "mic", "rem", "pos", "wait"]) fresh[k] = n[k];
   for (const k of Object.keys(n)) if (fresh[k] === undefined) delete n[k];
   return Object.assign(n, fresh);
 }

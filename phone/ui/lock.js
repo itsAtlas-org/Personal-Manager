@@ -117,7 +117,8 @@ V.Security = (L, S) => {
                 : "This phone has no screen lock. If you forget it, PM has to be installed again. "
               : own() && S.on.lock
                 ? "The phone’s own PIN works too. "
-                : "") + "Speaking a note works without unlocking.",
+                : "") +
+              "Speaking a note works without unlocking. PM asks who it was, and otherwise the note waits for you.",
           ),
       ),
   );

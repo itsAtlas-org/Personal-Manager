@@ -13,6 +13,9 @@ use super::*;
 use crate::marks::KINDS;
 use crate::tasks::{self, TaskFields};
 
+#[path = "stand_in.rs"]
+mod stand_in;
+
 const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
 struct Side {

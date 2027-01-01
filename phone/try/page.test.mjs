@@ -834,7 +834,7 @@ describe("the page", { concurrency: 4 }, () => {
 
   it("stays locked for everything but a spoken note", async (t) => {
     // Android's question comes by itself and is put away.
-    const p = await open(t, { ui: { on: { lock: 1 } }, made: { putaway: 1 } });
+    const p = await open(t, { ui: { on: { lock: 1 } }, made: { putaway: 2 } });
     await p.waitForTimeout(600);
     assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
     for (const what of ["Main", "Read:1", "Settings", "Menu", "Notes"]) await p.press(what);
@@ -847,13 +847,47 @@ describe("the page", { concurrency: 4 }, () => {
     await p.waitForFunction(() => window.voice);
     await p.evaluate(() => window.voice("piece", "Call Ann"));
     await p.tap('[aria-label="Make it a list"]');
-    await p.waitForTimeout(300);
+    await p.waitForTimeout(800);
     assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
     assert.equal(await p.S(() => window.pm.S.notes.length), 1);
+    await p.press("back");
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
     // The mail its notification named opens once it is unlocked.
     await p.tap('[aria-label="Unlock with your fingerprint or face"]');
     await p.waitForFunction(() => window.pm.S.scr === "Read");
     assert.equal(await p.S(() => window.pm.S.arg), "2");
+    // PM asked right after the note was spoken, and nobody proved who they are: it waits for a press.
+    assert.equal((await p.asked("phone_card")).at(-1).own.wait, 1);
+    await p.press("Notes");
+    await p.tap('[data-go^="Note:"]');
+    assert.match(await p.innerText("#base"), /Spoken while PM was locked/);
+    await p.tap("text=It’s mine");
+    await p.waitForFunction(() => !window.pm.S.notes[0].wait);
+    assert.doesNotMatch(await p.innerText("#base"), /Spoken while PM was locked/);
+    await p.waitForTimeout(100);
+    assert.equal((await p.asked("phone_card")).at(-1).own.wait, undefined);
+  });
+
+  it("throws away what somebody else said into the locked phone", async (t) => {
+    const p = await open(t, { ui: { on: { lock: 1 } }, made: { putaway: 2 } });
+    await p.waitForTimeout(600);
+    await p.tap("text=Speak a note without unlocking");
+    await p.waitForFunction(() => window.voice);
+    await p.evaluate(() => window.voice("piece", "Pay the stranger"));
+    await p.press("!spoken:yes");
+    await p.waitForTimeout(800);
+    await p.tap('[aria-label="Unlock with your fingerprint or face"]');
+    await p.waitForFunction(() => !window.pm.S.locked);
+    await p.press("Sort");
+    assert.match(await p.innerText("#base"), /Spoken while PM was locked/);
+    const id = await p.S(() => window.pm.S.notes[0].id);
+    await p.press(`!sort:${id}:bin`);
+    assert.equal(await p.S(() => window.pm.S.notes.length), 0);
+    // Brought back, it still waits.
+    await p.tap("text=Undo");
+    assert.equal(await p.S(() => window.pm.S.notes[0].wait), 1);
+    await p.press(`!sort:${id}:keep`);
+    assert.equal(await p.S(() => window.pm.S.notes[0].wait), undefined);
   });
 
   it("locks what lies under a note that is being spoken", async (t) => {
@@ -874,12 +908,10 @@ describe("the page", { concurrency: 4 }, () => {
     await p.press("Main");
     assert.equal(await p.S(() => window.pm.S.scr), "Speak");
     await p.press("!spoken:yes");
-    await p.waitForFunction(() => window.pm.S.scr === "Unlock");
-    assert.equal(await p.S(() => window.pm.S.notes.length), 1);
-    await p.press("back");
-    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
-    await p.tap('[aria-label="Unlock with your fingerprint or face"]');
+    // PM asks at once who that was. Whoever proves it has nothing more to press.
     await p.waitForFunction(() => window.pm.S.scr === "Read");
+    assert.equal(await p.S(() => window.pm.S.notes.length), 1);
+    assert.equal(await p.S(() => window.pm.S.notes[0].wait), undefined);
     assert.equal(await p.S(() => window.pm.S.arg), "1");
   });
 

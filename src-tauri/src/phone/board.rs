@@ -12,11 +12,15 @@
 //!
 //! What only this phone knows of a card (`own`: when to remind, that it was spoken, where it was put on the
 //! phone's narrow board) is a row of its own beside it, and never goes over a link.
+//!
+//! A note that was spoken while PM was locked may be anybody's. It isn't a card yet: it waits in a row of its own
+//! (`WAIT`) until the person says in the open PM that it is theirs, so no other device and nothing that reads
+//! the Pinboard takes a stranger's words for the person's.
 
 use std::collections::BTreeMap;
 
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::error::{Error, Result};
@@ -32,6 +36,12 @@ pub const CHANGED: &str = "phone://board";
 const OWN: &str = "phone.card.";
 /// Where notes were before there was a board on the phone.
 const OLD: &str = "phone.note.";
+/// Where a note is that was spoken behind the lock and isn't confirmed yet.
+const WAIT: &str = "phone.wait.";
+/// What the page says of such a note, in `own`. Without it the note becomes a card.
+const WAITS: &str = "wait";
+/// How many of them there may be: whoever finds the phone can't fill it.
+const MOST_WAITING: usize = 30;
 /// The longest a card may be. A note is a few words; this is for one that somebody pasted a book into.
 const MOST: usize = 1024 * 1024;
 /// What the page may say of a card. The rest of it is the Pinboard's on the computer.
@@ -100,6 +110,99 @@ fn times(conn: &Connection) -> Result<BTreeMap<String, String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
+/// A note that waits: what will be its card, what the phone knows of it, and when it was written.
+#[derive(Debug, Serialize, Deserialize)]
+struct Waiting {
+    card: Map<String, Value>,
+    own: Value,
+    at: String,
+}
+
+fn waiting(conn: &Connection, id: &str) -> Result<Option<Waiting>> {
+    let row = crate::db::get_setting(conn, &format!("{WAIT}{id}"))?;
+    Ok(row.and_then(|row| serde_json::from_str(&row).ok()))
+}
+
+fn keep_waiting(conn: &Connection, id: &str, note: &Waiting) -> Result<()> {
+    crate::db::set_setting(conn, &format!("{WAIT}{id}"), &json!(note).to_string())
+}
+
+fn all_waiting(conn: &Connection) -> Result<Vec<Card>> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT key FROM settings WHERE substr(key, 1, ?1) = ?2 ORDER BY key")?
+        .query_map(params![WAIT.len() as i64, WAIT], |r| r.get::<_, String>(0))?
+        .map(|key| Ok(key?[WAIT.len()..].to_owned()))
+        .collect::<Result<_>>()?;
+    let mut cards = Vec::new();
+    for id in ids {
+        let Some(mut note) = waiting(conn, &id)? else {
+            continue;
+        };
+        let held_by = note.card.remove(HELD_BY);
+        cards.push(Card {
+            id,
+            held_by: held_by.and_then(|v| v.as_str().map(str::to_owned)),
+            card: Value::Object(note.card),
+            at: Some(note.at),
+            own: Some(note.own),
+        });
+    }
+    Ok(cards)
+}
+
+fn is_waiting(own: &Value) -> bool {
+    own[WAITS].as_f64().is_some_and(|x| x != 0.0)
+}
+
+/// Keep what was said of a note that waits. True when that was all: one that no longer waits, and any other, is a
+/// card. What a note says when it stops waiting comes back whole in `card`.
+fn wait(
+    conn: &Connection,
+    id: &str,
+    card: &mut Option<Map<String, Value>>,
+    own: Option<&Value>,
+) -> Result<bool> {
+    let mut note = match waiting(conn, id)? {
+        Some(note) => note,
+        None => {
+            let new = own.is_some_and(is_waiting)
+                && !Board::load(conn)?.is_some_and(|board| board.has(id));
+            if !new {
+                return Ok(false);
+            }
+            if all_waiting(conn)?.len() >= MOST_WAITING {
+                return Err(Error::Other(
+                    "Too many notes are waiting. Unlock PM and sort them first.".into(),
+                ));
+            }
+            Waiting {
+                card: Map::new(),
+                own: json!({}),
+                at: String::new(),
+            }
+        }
+    };
+    if let Some(card) = card.take() {
+        for (name, value) in card {
+            match value {
+                Value::Null => note.card.remove(&name),
+                value => note.card.insert(name, value),
+            };
+        }
+        note.at = chrono::Utc::now().to_rfc3339();
+    }
+    if let Some(own) = own {
+        note.own = own.clone();
+    }
+    if is_waiting(&note.own) {
+        keep_waiting(conn, id, &note)?;
+        return Ok(true);
+    }
+    crate::db::delete_setting(conn, &format!("{WAIT}{id}"))?;
+    *card = Some(note.card);
+    Ok(false)
+}
+
 /// Every card, a folder's own cards after it.
 fn all(conn: &Connection) -> Result<Vec<Card>> {
     let Some(board) = Board::load(conn)? else {
@@ -127,16 +230,25 @@ fn is_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Write what changed on a card, and make it if it isn't there. A property that is null is taken away.
-fn change(conn: &Connection, id: &str, says: &Map<String, Value>) -> Result<()> {
-    let no = || Error::Other("PM can't keep that on the phone.".into());
+fn no() -> Error {
+    Error::Other("PM can't keep that on the phone.".into())
+}
+
+/// Whether the page may say this of a card.
+fn check(id: &str, says: &Map<String, Value>) -> Result<()> {
     let size: usize = says.values().filter_map(Value::as_str).map(str::len).sum();
     let fits = |(name, value): (&String, &Value)| {
         SAYS.contains(&name.as_str()) && (value.is_string() || value.is_null())
     };
-    if !is_id(id) || size > MOST || !says.iter().all(fits) {
-        return Err(no());
+    match is_id(id) && size <= MOST && says.iter().all(fits) {
+        true => Ok(()),
+        false => Err(no()),
     }
+}
+
+/// Write what changed on a card, and make it if it isn't there. A property that is null is taken away.
+fn change(conn: &Connection, id: &str, says: &Map<String, Value>) -> Result<()> {
+    check(id, says)?;
     let mut board = Board::load(conn)?.unwrap_or_else(Board::empty);
     let mut fields: Fields = says
         .iter()
@@ -173,6 +285,13 @@ fn change(conn: &Connection, id: &str, says: &Map<String, Value>) -> Result<()> 
 
 /// Take a card away. What lies in a folder comes out of it. Says what the card was, for `put_back`.
 fn remove(conn: &Connection, id: &str) -> Result<Option<Fields>> {
+    if let Some(note) = waiting(conn, id)? {
+        crate::db::delete_setting(conn, &format!("{WAIT}{id}"))?;
+        return Ok(Some(BTreeMap::from([(
+            WAITS.to_owned(),
+            Some(json!(note)),
+        )])));
+    }
     let mut was = None;
     if let Some(mut board) = Board::load(conn)? {
         was = board.fields(conn, id)?;
@@ -195,7 +314,12 @@ fn remove(conn: &Connection, id: &str) -> Result<Option<Fields>> {
 fn put_back(conn: &Connection, id: &str, was: &Fields) -> Result<()> {
     let size: usize = was.values().flatten().map(|v| v.to_string().len()).sum();
     if !is_id(id) || size > 2 * MOST {
-        return Err(Error::Other("PM can't keep that on the phone.".into()));
+        return Err(no());
+    }
+    if let Some(Some(note)) = was.get(WAITS) {
+        let note: Waiting = serde_json::from_value(note.clone()).map_err(|_| no())?;
+        check(id, &note.card)?;
+        return keep_waiting(conn, id, &note);
     }
     within(conn, |tx| {
         make_place(tx)?;
@@ -306,13 +430,14 @@ fn open(conn: &Connection) -> Result<Vec<Card>> {
         make_place(tx)?;
         take_old_notes(tx)
     })?;
-    let cards = all(conn)?;
+    let mut cards = all(conn)?;
     // What this phone knew of a card that was deleted on the computer.
     for id in own_of(conn)?.into_keys() {
         if !cards.iter().any(|card| card.id == id) {
             keep_own(conn, &id, None)?;
         }
     }
+    cards.extend(all_waiting(conn)?);
     Ok(cards)
 }
 
@@ -342,10 +467,17 @@ fn write(
     own: Option<&Value>,
 ) -> Result<()> {
     if !is_id(id) || own.is_some_and(|own| !own.is_object() || own.to_string().len() > 2000) {
-        return Err(Error::Other("PM can't keep that on the phone.".into()));
+        return Err(no());
+    }
+    let mut card = card.cloned();
+    if let Some(card) = &card {
+        check(id, card)?;
     }
     within(conn, |tx| {
-        if let Some(card) = card {
+        if wait(tx, id, &mut card, own)? {
+            return Ok(());
+        }
+        if let Some(card) = &card {
             make_place(tx)?;
             change(tx, id, card)?;
         }

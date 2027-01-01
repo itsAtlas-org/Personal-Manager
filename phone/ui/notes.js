@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Pinboard: quick notes, typed or spoken, in folders if one likes. They live on this phone
-// (src-tauri/src/phone/kept.rs) until there is a link to the laptop.
+// The Pinboard: quick notes, typed or spoken, in folders if one likes. It is the computer's board
+// (src-tauri/src/phone/board.rs), which a link keeps the same on both.
 import { mix, rgba, esc, d, sp, p, ELL, ic, act, ib, btn, scr, full } from "./look.js";
 import { view } from "./view.js";
 import {
@@ -50,6 +50,11 @@ import { WAVE, heardLevel } from "./wave.js";
 
 const N1 = (id) => S.notes.find((n) => n.id === id);
 const fresh = () => S.notes.filter((n) => n.fresh);
+/** Spoken while PM was locked, by whoever held the phone: no other device hears of it until it is confirmed. */
+const confirmed = (n) => {
+  delete n.wait;
+  keepNote(n, true, true);
+};
 const inside = (id) => S.notes.filter((n) => n.in === id);
 /** A card that is a look at something else: a project's tasks or dates. Its words aren't written here. */
 const shows = (n) => n.k === "dates" || n.k === "tasks" || n.k === "other";
@@ -189,7 +194,9 @@ const noteCard = (L, n) => {
             (f ? `${c} note${c === 1 ? "" : "s"}` : shows(n) ? "" : stamp(n.at)) +
               sp(
                 "display: flex; gap: 5px",
-                (n.rem > Date.now() ? ic("bell", 15, 2) : "") + (n.mic ? ic("mic", 15, 2) : ""),
+                (n.rem > Date.now() ? ic("bell", 15, 2) : "") +
+                  (n.wait ? ic("lock", 15, 2) : "") +
+                  (n.mic ? ic("mic", 15, 2) : ""),
               ),
           ),
       ),
@@ -363,7 +370,21 @@ V.Note = (L, S) => {
     topbar +
       scr(
         "padding: 2px 16px 14px",
-        (n.h != null || n.k === "list" ? T : "") +
+        (n.wait
+          ? d(
+              `margin-bottom: 14px; padding: 12px 14px; ${L.fill}; border-radius: ${L.r14}`,
+              p(
+                "font-size: 15px; line-height: 1.4",
+                "Spoken while PM was locked. It stays on this phone alone until you say that it is yours.",
+              ) +
+                d(
+                  "margin-top: 10px; display: flex; gap: 8px",
+                  btn(L, "!mine", "It’s mine", { i: "check", h: 44 }) +
+                    btn(L, "!notmine", "Throw it away", { k: "quiet", h: 44 }),
+                ),
+            )
+          : "") +
+          (n.h != null || n.k === "list" ? T : "") +
           (n.k === "list"
             ? it
                 .filter(([x]) => !x[1])
@@ -519,6 +540,14 @@ const removed = (gone, change) => {
   };
 };
 Object.assign(DO, {
+  mine() {
+    confirmed(N1(S.arg));
+  },
+  notmine() {
+    const back = removed([N1(S.arg)]);
+    app.say("Thrown away", { act: "Undo", then: back });
+    return app.back();
+  },
   newnote(f) {
     S.sheet = null;
     const n = addNote(f ? { in: f, fresh: 0 } : {});
@@ -686,6 +715,12 @@ V.Sort = (L, S) => {
         "font-size: 16px; line-height: 1.4; overflow-wrap: anywhere",
         esc(short(noteWords(n))).replace(/\n/g, "<br>"),
       ) +
+        (n.wait
+          ? p(
+              "margin-top: 5px; display: flex; gap: 7px; font-size: 13px",
+              ic("lock", 16) + "Spoken while PM was locked",
+            )
+          : "") +
         d(
           "margin-top: 9px; display: flex; align-items: center; gap: 7px",
           act(
@@ -733,6 +768,8 @@ DO.sort = async (id, k) => {
   const n = N1(id);
   S.sheet = null;
   if (!n) return;
+  // Whoever keeps it has read it, in the open PM.
+  if (k === "keep" || k === "cal") delete n.wait;
   if (k === "keep") {
     n.fresh = 0;
     keepNote(n, true);
@@ -761,6 +798,12 @@ const ERR = {
   12: "This phone can’t turn your language into words",
   13: "The words for your language aren’t on this phone yet",
 };
+/** Whoever finds the phone can't fill it. The engine says the same (src-tauri/src/phone/board.rs). */
+export function enough() {
+  if (!app.locked() || S.notes.filter((n) => n.wait).length < 30) return false;
+  app.say("30 notes are waiting. Unlock PM and sort them first", { icon: "lock" });
+  return true;
+}
 /** Listen, for `to`: `board` makes a new note, a note's id adds to it, `write` and `event` fill those in. */
 export function listen(to, quick) {
   const s = (S.speak = {
@@ -916,12 +959,20 @@ function keepSaid(s, how, said) {
   const l = s.ear.list();
   // "Number one … number two …" is a list, whichever button is pressed.
   const list = how === "list" || (how === "yes" && l.sure);
-  const n = addNote(
-    list
+  const shut = app.locked();
+  const n = addNote({
+    ...(list
       ? { k: "list", h: l.title, items: l.items.map((x) => [x, 0]) }
-      : { txt: said, mic: said ? 1 : 0, c: "sage" },
-  );
+      : { txt: said, mic: said ? 1 : 0, c: "sage" }),
+    ...(shut ? { wait: 1 } : {}),
+  });
   if (!list) heard.set(n.id, [said, l]);
+  if (shut) {
+    app.say("Saved. It waits until you unlock PM", { icon: "board" });
+    // Who proves now who they are has just spoken. Later it takes a press: somebody else may have been here.
+    setTimeout(() => app.prove(() => confirmed(n)), 350);
+    return S.stack.length ? app.back() : app.leave("Notes");
+  }
   if (how === "type" || how === "list") {
     S.scr = "Notes";
     S.arg = "";
@@ -930,5 +981,5 @@ function keepSaid(s, how, said) {
     return r;
   }
   app.say(list ? "Kept on the Pinboard as a list" : "Kept on the Pinboard", { icon: "board" });
-  return S.stack.length && app.locked() ? app.back() : app.leave("Notes");
+  return app.leave("Notes");
 }

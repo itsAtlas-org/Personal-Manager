@@ -1427,7 +1427,10 @@ pub fn seal_builder<'a>(
         })
         // No page has a use for them, and a mod's frame asks from this same window. PM's own voice input
         // records in Rust (`speech/microphone.rs`, I-48). Everything else stays as each engine has it.
+        // On a phone PM's own page reads the code of a link with the camera (`phone/ui/scan.js`), after Android
+        // has asked the person. No mod runs there.
         .on_permission_request(|_, kind| match kind {
+            PermissionKind::Camera if cfg!(mobile) => PermissionResponse::Default,
             PermissionKind::Microphone
             | PermissionKind::Camera
             | PermissionKind::DisplayCapture => PermissionResponse::Deny,

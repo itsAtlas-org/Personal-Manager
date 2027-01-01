@@ -4,8 +4,9 @@
 // Goes through PM on a phone that start.sh started: fingers by Android's own `input`, and a look
 // into the page over WebView's inspector. What it saw becomes the run's notes, as words and small pictures.
 
-import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 
 const APP = "org.itsatlas.pm";
@@ -139,6 +140,8 @@ const call = (name, args = {}) =>
     `window.__TAURI__.core.invoke(${JSON.stringify(name)}, ${JSON.stringify(args)}).then((x) => JSON.stringify(x ?? null).slice(0, 600), (e) => "REFUSED " + (e?.message ?? JSON.stringify(e)))`,
   );
 const phone = (ask, args = {}) => call("phone", { ask, args });
+/** Whether PM stays connected to the computer out of sight. Its channel's name alone says nothing. */
+const keeps = () => sh(`dumpsys activity services ${APP}`).includes("LinkService");
 const heard = () => sh("dumpsys notification --noredact");
 const front = () => sh("dumpsys activity activities").match(/topResumedActivity=.*/)?.[0] ?? "";
 /** Start it again, as after Android threw it out. */
@@ -146,9 +149,12 @@ async function anew() {
   sh(`am force-stop ${APP}`);
   await wait(800);
   const took = sh(START).match(/TotalTime: \d+/)?.[0] ?? "no start time";
+  const began = Date.now();
   await wait(3500);
   await look();
-  return took;
+  // The first start after an installation is slow here.
+  while (!(await S("scr")) && Date.now() - began < 20_000) await wait(500);
+  return `${took}, looked at after ${Date.now() - began} ms`;
 }
 
 const PARTS = {
@@ -354,7 +360,7 @@ const PARTS = {
     const board = await call("phone_board");
     check(
       "and is a card of the Pinboard",
-      /"kind":"note"[^}]*buy milk|buy milk[^}]*"kind":"note"/.test(board),
+      /"card":\{"kind":"note","rect":\{[^}]*\},"text":"buy milk"\}/.test(board),
       board.slice(0, 300),
     );
     // A held card is carried to another place, and the board stands still meanwhile.
@@ -421,7 +427,10 @@ const PARTS = {
     await phone("link", { on: true });
     sh("input keyevent HOME");
     await wait(2500);
-    check("it stays while PM is out of sight", heard().includes("Linked with your computer"));
+    check(
+      "it stays while PM is out of sight",
+      keeps() && heard().includes("String (Linked with your computer)"),
+    );
     check("and the engine is told of another network", true, sh("svc wifi disable"));
     await wait(4000);
     sh("svc wifi enable");
@@ -430,7 +439,117 @@ const PARTS = {
     await look();
     await phone("link", { on: false });
     await wait(1000);
-    check("and goes when it is switched off", !heard().includes("Linked with your computer"));
+    check("and goes when it is switched off", !keeps());
+  },
+
+  /** Linked with a real one: the engine on this machine, without a window (src-tauri/src/linked/stand_in.rs). */
+  async computer() {
+    const dir = mkdtempSync(`${tmpdir()}/computer-`);
+    const at = (name) => `${dir}/${name}`;
+    const computer = spawn(
+      process.env.STAND_IN,
+      ["a_computer_for_the_simulated_phone", "--ignored", "--nocapture"],
+      { env: { ...process.env, PM_STAND_IN: dir }, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let words = "";
+    for (const out of [computer.stdout, computer.stderr]) out.on("data", (x) => (words += x));
+    process.on("exit", () => computer.kill());
+    const state = () => (existsSync(at("state")) ? JSON.parse(readFileSync(at("state"))) : {});
+    /** How long it takes until `is` is true, in seconds, or nothing after `most`. */
+    const until = async (is, most = 40) => {
+      const began = Date.now();
+      while (Date.now() - began < most * 1000) {
+        if (await is().catch(() => false)) return ((Date.now() - began) / 1000).toFixed(1);
+        await wait(200);
+      }
+      return null;
+    };
+    const took = (name, s) => check(name, s !== null, s === null ? "never" : `${s} s`);
+    const shows = (words) => async () =>
+      (await page(`JSON.stringify([window.pm.S.tasks, window.pm.S.notes])`)).includes(words);
+    const does = (what) => writeFileSync(at("do"), what);
+    try {
+      took("the computer shows a code", await until(async () => existsSync(at("code"))));
+      await press("Link");
+      await page(`window.pm.S.typed = ${JSON.stringify(readFileSync(at("code"), "utf8"))}`);
+      await press("!linkjoin", 0);
+      const first = `window.pm.S.link.links[0]`;
+      took(
+        "the two find each other",
+        await until(async () => (await page(`${first}?.stage`)) === "check"),
+      );
+      const digits = await page(`${first}.check_number`);
+      check("and show the same six digits", digits === readFileSync(at("digits"), "utf8"));
+      check(
+        "nothing has gone over before they are compared",
+        !(await shows("From the computer")()),
+      );
+      await wait(500);
+      picture("compare");
+      await press(`!linksame:${await page(`${first}.link`)}`, 0);
+      took("the computer's task is here", await until(shows("From the computer")));
+      took("and its note", await until(shows("A note from the computer")));
+      await wait(1500);
+      picture("linked");
+      const card = { kind: "note", text: "A note from the phone" };
+      await call("phone_card", { id: "fromphone", card, own: { fresh: 1 } });
+      took("the phone's note is there", await until(async () => state().notes.includes(card.text)));
+      const shut = { kind: "note", text: "Somebody else said this" };
+      await call("phone_card", { id: "shut", card: shut, own: { wait: 1 } });
+      does("Written a moment ago");
+      took("what is written there shows here", await until(shows("Written a moment ago")));
+      check("a note from behind the lock stays here", !state().notes.includes(shut.text));
+
+      // Out of sight, as somebody has it who asked to stay connected.
+      await page(`(window.pm.S.on.always = 1, window.pm.draw(), 0)`);
+      await phone("link", { on: true });
+      sh("input keyevent HOME");
+      await wait(5000);
+      does("While PM is out of sight");
+      const task = (words) => async () =>
+        (await call("list_tasks", { project: null })).includes(words);
+      took("with PM out of sight too", await until(task("While PM is out of sight")));
+      await phone("link", { on: false });
+      sh(START);
+      await wait(1500);
+
+      const before = state().opened;
+      sh("svc wifi disable");
+      does("After the network changed");
+      took("over another network", await until(task("After the network changed"), 60));
+      check("how often it connected", true, `${before}, then ${state().opened}`);
+      sh("svc wifi enable");
+
+      sh(`am force-stop ${APP}`);
+      took("the computer sees that PM is closed", await until(async () => !state().open, 60));
+      does("While PM was closed");
+      await wait(1500);
+      sh(START);
+      await wait(3500);
+      await look();
+      took(
+        "it connects again by itself when PM is opened",
+        await until(shows("While PM was closed"), 60),
+      );
+
+      does("remove");
+      took(
+        "removed there, the computer's things go here",
+        await until(async () => !(await shows("From the computer")()), 30),
+      );
+      check("and what was written here stays", await shows(shut.text)());
+      took("the computer knows it", await until(async () => existsSync(at("gone"))));
+      await press("Link");
+      picture("removed");
+    } catch (e) {
+      check(
+        "it went through",
+        false,
+        `${String(e.message ?? e).slice(0, 300)}\n${words.slice(-1500)}`,
+      );
+    }
+    if (bad) check("what the computer said", true, words.slice(-1500));
+    computer.kill();
   },
 
   /** A reminder rings with PM closed, and opens it. */

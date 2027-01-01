@@ -21,7 +21,7 @@ import {
   newEvent,
   unasked,
 } from "./calendar.js";
-import { deaf, leaveNote, listen, newNote } from "./notes.js";
+import { deaf, enough, leaveNote, listen, newNote } from "./notes.js";
 import { loadLeft, signOpen } from "./settings.js";
 import { askCode, byPhone, guarded, heardOfCode, patterns, typeCode } from "./lock.js";
 import { wave } from "./wave.js";
@@ -368,6 +368,7 @@ function go(name, arg = "") {
   if (name === "Write") return void draftFor("new");
   if (name === "NewEvent") return newEvent();
   if (name === "Speak") {
+    if (enough()) return "";
     const move = leave(name, arg || "board");
     listen(arg || "board", quick);
     return move;
@@ -598,6 +599,14 @@ Object.assign(app, {
   clock: () => hoursApi()?.clock(),
   locked: () => !!S.locked,
   opened,
+  /** Ask who is there, and do `then` if it is the person. Whoever puts the question away stays outside. */
+  async prove(then) {
+    if (!S.locked || S.scr !== "Unlock" || document.hidden || proving || !byPhone()) return;
+    const how = await unlock();
+    if (S.locked) return;
+    then();
+    draw(how);
+  },
   show: (at, name) => phone("show", { at, name }).catch((e) => say(why(e), { icon: "x" })),
   async accounts() {
     await loadAccounts();

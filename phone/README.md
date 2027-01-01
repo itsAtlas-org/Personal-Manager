@@ -30,6 +30,10 @@ while nobody looks at PM (`phone_rest`).
 `ui/words.js` puts together what Android's recogniser says, which repeats itself, and makes a list of it: new
 lines at pauses, stops and spoken numbers. `try/words.test.mjs` has what a real phone said.
 
+A note that is spoken while PM is locked may be anybody's. It is no card of the board until the person proves
+who they are right after speaking, or says in the open PM that it is theirs (`WAIT` in `phone/board.rs`). So no
+other device and nothing that reads the board takes a stranger's words for the person's.
+
 ## Health
 
 What `Health` read and `phone/health.rs` stored, shown in PM's own way (`ui/health.js`): one day, each figure

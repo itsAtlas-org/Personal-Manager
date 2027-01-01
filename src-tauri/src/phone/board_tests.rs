@@ -285,3 +285,62 @@ fn a_deleted_card_comes_back_as_it_was() {
     }
     assert!(remove(&phone.conn, "nothing").unwrap().is_none());
 }
+
+/// What is spoken behind the lock may be anybody's: the board, and with it every other device, learns of it only
+/// when the person has said that it is theirs.
+#[test]
+fn a_note_from_behind_the_lock_is_no_card_until_it_is_confirmed() {
+    let p = phone();
+    open(&p.conn).unwrap();
+    let wait = json!({ "fresh": 1, "mic": 1, "wait": 1 });
+    let card = says(json!({ "kind": "note", "text": "Call Ann", "color": "st-quick" }));
+    write(&p.conn, "n1", Some(&card), Some(&wait)).unwrap();
+    let marks = |p: &Phone| -> i64 {
+        p.conn
+            .query_row(
+                "SELECT count(*) FROM sync_marks WHERE kind = ?1",
+                [CARD],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(p.card("n1").card["text"], "Call Ann");
+    assert_eq!(p.card("n1").own, Some(wait.clone()));
+    assert!(Board::load(&p.conn).unwrap().is_none_or(|b| !b.has("n1")));
+    assert_eq!(marks(&p), 0);
+
+    // Changed while it waits, thrown away and brought back: still no card.
+    p.put("n1", json!({ "text": "Call Ann on Monday", "color": null }));
+    let was = remove(&p.conn, "n1").unwrap().unwrap();
+    assert!(open(&p.conn).unwrap().is_empty());
+    put_back(&p.conn, "n1", &was).unwrap();
+    assert_eq!(p.card("n1").card["text"], "Call Ann on Monday");
+    assert_eq!(marks(&p), 0);
+
+    write(&p.conn, "n1", None, Some(&json!({ "mic": 1 }))).unwrap();
+    assert!(Board::load(&p.conn).unwrap().unwrap().has("n1"));
+    assert_eq!(p.card("n1").card["text"], "Call Ann on Monday");
+    assert_eq!(p.card("n1").own, Some(json!({ "mic": 1 })));
+    assert!(marks(&p) > 0);
+    assert_eq!(p.rows("phone.wait.*"), 0);
+
+    // A card doesn't go back to waiting.
+    write(&p.conn, "n1", None, Some(&wait)).unwrap();
+    assert!(Board::load(&p.conn).unwrap().unwrap().has("n1"));
+    assert_eq!(p.rows("phone.wait.*"), 0);
+}
+
+#[test]
+fn whoever_finds_the_phone_cannot_fill_it() {
+    let p = phone();
+    let wait = json!({ "wait": 1 });
+    let card = says(json!({ "kind": "note", "text": "Hello" }));
+    for i in 0..MOST_WAITING {
+        write(&p.conn, &format!("n{i}"), Some(&card), Some(&wait)).unwrap();
+    }
+    assert!(write(&p.conn, "more", Some(&card), Some(&wait)).is_err());
+    assert_eq!(open(&p.conn).unwrap().len(), MOST_WAITING);
+    // One that is there can still be changed, and the person's own notes have nothing to do with it.
+    write(&p.conn, "n3", Some(&says(json!({ "text": "Bye" }))), None).unwrap();
+    write(&p.conn, "mine", Some(&card), None).unwrap();
+}
