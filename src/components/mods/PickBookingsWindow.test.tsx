@@ -11,10 +11,11 @@ import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BRITISH, setRegionLocale } from "../../kit/lib/region";
-import type { MailBooking, MailBookingsLook, ModBooking } from "../../lib/modsTypes";
+import type { BookingHad, MailBooking, MailBookingsLook, ModBooking } from "../../lib/modsTypes";
 import {
   BOOKINGS_MAX,
   ModPageHooksContext,
+  readBookingsHad,
   type ModPageHooks,
   type ModSource,
 } from "./modPageHooks";
@@ -108,9 +109,9 @@ afterEach(() => {
   setRegionLocale(null);
 });
 
-async function ask(session = "session-1") {
+async function ask(session = "session-1", have: readonly BookingHad[] = []) {
   let opened: boolean | undefined;
-  await act(async () => void (opened = hooks.pickBookings!(TRAVEL, session)));
+  await act(async () => void (opened = hooks.pickBookings!(TRAVEL, session, have)));
   return opened;
 }
 const tick = (title: RegExp) => fireEvent.click(screen.getByRole("checkbox", { name: title }));
@@ -169,6 +170,52 @@ describe("PM's list of flights, trains and stays", () => {
     expect(screen.getByText(/more than 300 in one go/)).toBeTruthy();
     search("nowhere");
     expect(screen.getByText("None of them has those words.")).toBeTruthy();
+  });
+
+  it("puts what the mod has already apart, folded and unticked", async () => {
+    const had = (over: Partial<BookingHad>): BookingHad => ({
+      ...{ kind: "flight", from: "2026-07-01", to: "2026-07-01", time: null, number: null },
+      ...{ start: [], end: [] },
+      ...over,
+    });
+    await ask("session-1", [
+      had({ number: "XY304" }),
+      had({ kind: "stay", from: "2026-07-08", to: "2026-07-10", end: ["Leeds"] }),
+    ]);
+    await wait();
+    expect(titles("Coming up")).toEqual(["Flight to RomeFlight · 01-09 · Mine"]);
+    expect(screen.queryByRole("region", { name: "Earlier" })).toBeNull();
+    const fold = screen.getByRole("button", { name: /^In Travel already/ });
+    expect(fold.textContent).toMatch(/2$/);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    // One of them can still be had again.
+    await press(fold);
+    tick(/^Flight to Athens/);
+    await press(button());
+    expect(modHandBookings.mock.calls).toEqual([["session-1", ["athens"]]]);
+  });
+
+  it("says when the mod has all of them", async () => {
+    modBookings.mockResolvedValue([booking("athens", "Flight to Athens (XY 304)")]);
+    await ask("session-1", [
+      {
+        ...{ kind: "flight", from: "2026-07-01", to: "2026-07-01", time: "09:00", number: null },
+        ...{ start: [], end: [] },
+      },
+    ]);
+    expect(screen.getByText("Everything here is in Travel already.")).toBeTruthy();
+  });
+
+  it("ticks a row of them with Shift and a click", async () => {
+    modBookings.mockResolvedValue(
+      Array.from({ length: 8 }, (_, i) => booking(`b${i}`, `Flight ${i}`)),
+    );
+    await ask();
+    await wait();
+    expect(screen.getByText(/hold Shift and click another/)).toBeTruthy();
+    tick(/^Flight 2/);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Flight 6/ }), { shiftKey: true });
+    expect(button().textContent).toBe("Hand over 5");
   });
 
   it("tells the mod nothing when it is closed", async () => {
@@ -307,4 +354,16 @@ describe("the person's mail", () => {
     await pressMail("Look in your mail too");
     expect(mail().getByRole("status").textContent).toMatch(/^No mail is connected/);
   });
+});
+
+it("reads what a mod has as untrusted", () => {
+  const good = {
+    ...{ kind: "train", from: "2026-07-01", to: "2026-07-01", time: null, number: "9014" },
+    ...{ start: ["Leeds"], end: ["York"] },
+  };
+  expect(readBookingsHad({ have: [good] })).toEqual([good]);
+  for (const bad of [undefined, { have: {} }, { have: [{ ...good, kind: "boat" }] }]) {
+    expect(() => readBookingsHad(bad)).toThrow("not what a mod has");
+  }
+  expect(() => readBookingsHad({ have: [{ ...good, end: [3] }] })).toThrow();
 });

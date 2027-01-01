@@ -122,7 +122,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -146,7 +146,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-tags": {
     title: say("Tags"),
     body: say(
-      "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
+      "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Undo takes the last change back, and so does Ctrl+Z (⌘Z on a Mac). Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
     ),
   },
   "mail-rules": {
@@ -164,7 +164,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-select": {
     title: say("Several mails at once"),
     body: say(
-      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
+      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
     ),
   },
   "mail-stack": {
@@ -179,10 +179,16 @@ export const HELP: Record<string, HelpEntry> = {
       "Move to puts the mail in the folder PM expects, in your mailbox too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. In Gmail a folder is a label: the mail gets it and leaves the inbox, or the label you have open, and stays in All mail. The box with an arrow archives: the mail only leaves the inbox. Move to inbox brings a mail back and takes off the label you have open, or the only one it has. A mail you read in PM is marked read when you file it. Undo puts it back, and so does Ctrl+Z (⌘Z on a Mac), one press after the other.",
     ),
   },
+  "mail-delete": {
+    title: say("Deleting a mail"),
+    body: say(
+      "Puts the mail in the bin of its own account, in your mailbox too, and opens the next one. Your provider keeps it there for a while, 30 days at Gmail, and then deletes it for good. PM never empties a bin. Undo takes the mail out again with its folder and labels, and so does Ctrl+Z (⌘Z on a Mac). Later you find it under Bin, and take it out in your provider's own app. PM doesn't delete spam or drafts, and for Gmail you turn on filing first.",
+    ),
+  },
   "mail-file-gmail": {
     title: say("Turn on filing for Gmail"),
     body: say(
-      "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail with this.",
+      "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Gmail's bin. PM can't send mail with this, or delete any for good.",
     ),
   },
   "mail-sort": {
@@ -242,7 +248,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-everything": {
     title: say("Turn on everything for mail"),
     body: say(
-      "Asks Google or Microsoft once for all PM can do with this mailbox: filing (Gmail), sending, and rules that run there. Without it PM only reads the mail, and asks again for each as you turn it on. Nothing is sent until you press Send, and rules are only the ones you make. PM can't delete mail either way.",
+      "Asks Google or Microsoft once for all PM can do with this mailbox: filing (Gmail), sending, and rules that run there. Without it PM only reads the mail, and asks again for each as you turn it on. Nothing is sent until you press Send, and rules are only the ones you make. PM can't delete mail for good either way.",
     ),
   },
   "mail-send-on": {
@@ -398,7 +404,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-gmail": {
     title: "Gmail",
     body: say(
-      "Reads a Google account's mail into the Mail tab. PM only reads it until you turn on filing, sending or rules, or everything at once: then it moves a mail to a label when you press it in the Mail tab, and sends what you press Send on. It never deletes anything. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+      "Reads a Google account's mail into the Mail tab. PM only reads it until you turn on filing, sending or rules, or everything at once: then it moves a mail to a label when you press it in the Mail tab, and sends what you press Send on. Delete puts a mail in Gmail's bin, and PM never deletes any for good. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
     ),
   },
   "settings-outlook-mail": {
@@ -410,7 +416,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-server-mail": {
     title: say("Other email"),
     body: say(
-      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM moves a mail there when you press a folder, if the server can do that in one step, and sends what you press Send on, once you turn on sending: that goes by another server, which gets the password too. It never deletes mail there. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
+      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM moves a mail there when you press a folder, if the server can do that in one step, and sends what you press Send on, once you turn on sending: that goes by another server, which gets the password too. Delete puts a mail in that mailbox's bin, and PM never deletes any for good. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
     ),
   },
   "settings-apple-contacts": {
@@ -428,7 +434,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-apple-mail": {
     title: say("Apple (iCloud) Mail"),
     body: say(
-      "Reads this account's iCloud Mail into the Mail tab. PM moves a mail to a folder, or makes one, only when you press it in the Mail tab, and never deletes or sends anything. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
+      "Reads this account's iCloud Mail into the Mail tab. PM moves a mail to a folder, or makes one, only when you press it in the Mail tab, and sends only what you press Send on. Delete puts a mail in your iCloud bin, and PM never deletes any for good. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
     ),
   },
   "settings-apple-link": {
@@ -1848,7 +1854,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-record": {
     title: say("What PM records"),
     body: say(
-      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy, for example to report a fault. What errors said can name your files, projects and accounts, so it is left out unless you tick it. It is kept for 90 days, then only as daily counts, and isn't in backups.",
+      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy. The report to send has nothing private in it, so anyone can send it to get a fault fixed. The one for yourself can also have what you did in PM and what errors said, which can name your files, projects and accounts. It is kept for 90 days, then only as daily counts, and isn't in backups.",
     ),
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover

@@ -24,6 +24,50 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.414.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant's box and the daily briefing are one window on Focus, and the briefing is easier to read.",
+      "A bar shows how far your daily plan is while it is made.",
+      "Day on Focus shows today and tomorrow, Everything shows it all.",
+    ],
+  },
+  {
+    version: "3.413.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      '"Make a report" now makes one with nothing private in it, for whoever fixes PM, and another for yourself.',
+    ],
+  },
+  {
+    version: "3.412.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The Calendar shows changes made in Google within about ten seconds while you look at it.",
+    ],
+  },
+  {
+    version: "3.411.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: delete a mail, or several at once. It goes to your provider's bin, and Undo brings it back.",
+    ],
+  },
+  {
+    version: "3.410.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: Undo and Ctrl+Z take back a tag you put on or took off, on one mail or several.",
+    ],
+  },
+  {
+    version: "3.409.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel no longer offers tickets it already has. In mods' lists, hold Shift and click to tick a whole row.",
+    ],
+  },
+  {
     version: "3.408.1-alpha",
     date: "2026-12-31",
     release: true,
