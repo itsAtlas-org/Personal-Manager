@@ -1244,7 +1244,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-composer": {
     title: say("Message box"),
     body: say(
-      "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone. If an earlier message didn't send, Enter queues this one and retries that first.",
+      "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone, or to search only one account's files. If an earlier message didn't send, Enter queues this one and retries that first.",
     ),
   },
   "chat-access": {

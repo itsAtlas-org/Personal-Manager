@@ -4,6 +4,7 @@
 // The `@tag` grammar (#276), as pure functions.
 //
 // A milestone is reached through the same grammar, by its title: see `milestones::mentions` in Rust.
+// So is a connected account, by its address (`account_files`), which limits the search to its files.
 //
 // Writing `@marketing` in a chat message PINS that tag for that one query: in a project chat it
 // widens retrieval to also reach the tag's documents, and in a global chat it narrows an otherwise
@@ -24,7 +25,7 @@
 // Nothing here decides what IS a tag. A candidate is only a mention once it matches the registry —
 // so a stray `@` in prose pins nothing and is not highlighted.
 
-import type { MilestoneMention, TagSummary } from "./types";
+import type { AccountMention, MilestoneMention, TagSummary } from "./types";
 
 /** The same normalisation `tags::normalize` applies in Rust: trimmed, ASCII-lowercased. */
 export function normalizeTag(name: string): string {
@@ -106,7 +107,8 @@ export function mentionAtCaret(text: string, caret: number): MentionAtCaret | nu
     const ch = text[i];
     if (/\s/.test(ch)) return null;
     if (ch === "@") {
-      if (!startsWord(i > 0 ? text[i - 1] : undefined)) return null;
+      // The `@` inside an address: one that begins the word may stand before it.
+      if (!startsWord(i > 0 ? text[i - 1] : undefined)) continue;
       return { start: i, end: caret, query: text.slice(i + 1, caret), quoted: false };
     }
   }
@@ -189,6 +191,14 @@ export function matchTags(tags: readonly TagSummary[], query: string): TagSummar
       a.at - b.at || b.tag.documents - a.tag.documents || a.tag.name.localeCompare(b.tag.name),
   );
   return scored.slice(0, MAX_SHOWN).map((s) => s.tag);
+}
+
+/** The accounts whose address has `query` in it, in the order they were connected. */
+export function matchAccounts(
+  accounts: readonly AccountMention[],
+  query: string,
+): readonly AccountMention[] {
+  return accounts.filter((a) => normalizeTag(a.name).includes(normalizeTag(query)));
 }
 
 /** How many milestones the menu shows under the tags; typing narrows to the rest. */

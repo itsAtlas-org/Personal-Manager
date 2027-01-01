@@ -58,6 +58,8 @@ export interface Settings {
   /** The effective confidence-gate threshold — the minimum top rerank score for PM to trust its
    *  grounding — or null when a dev has disabled the gate. On by default; tuned in Developer mode (#402). */
   retrieval_confidence_threshold: number | null;
+  /** What the gate goes by until a dev sets another number: each reranker has its own. */
+  default_confidence_threshold: number;
   /** The cloud provider that EFFECTIVELY answers each role (settings.rs `Settings`), after the
    *  backend demotes a direct provider that isn't opted in. Everything that names "the model
    *  answering" (the composer chip, the sidebar footer, the context meter's switch button, the
@@ -1396,6 +1398,14 @@ export interface TagSummary {
   kind: "project" | "group";
   /** How many documents carry it. The list is ordered by this, so tags in real use come first. */
   documents: number;
+}
+
+/** A connected account as the `@` menu offers it. Named in a message, only its files are searched. */
+export interface AccountMention {
+  /** The address, which is also what goes after the `@`. */
+  name: string;
+  google: boolean;
+  microsoft: boolean;
 }
 
 /** A milestone as the `@` menu offers it (`milestones::mentions`, which owns what `name` is). */
