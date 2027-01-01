@@ -133,6 +133,13 @@ const ALLOWED = [
       "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
   },
   {
+    file: "scripts/model-list-check.test.mjs",
+    specifier: "vitest",
+    why: "The repo's existing test runner, on the same terms as the entries around it. The weekly check posts on a public issue what it read on the web, and must never close it after learning nothing, so both are run against a fake gh; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",
+    pinExempt:
+      "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
+  },
+  {
     file: "scripts/check-sidecar-licences.test.mjs",
     specifier: "vitest",
     why: "The repo's existing test runner, on the same terms as the entries around it. This gate decides whether a Python package's licence has been read by a human before PM tells a user's machine to install it, and its version model (one package, several pinned versions behind environment markers) is subtle enough to have been wrong once already; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",

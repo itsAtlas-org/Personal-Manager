@@ -558,6 +558,9 @@ describe("model licence terms", () => {
     reasoning: null,
     ollama_pull: "hf.co/bartowski/gemma-2-2b-it-GGUF:Q4_K_M",
     sharded_quant: false,
+    released: "2024-09",
+    replaced_by: null,
+    older: false,
     gpu_pull: null,
     licence: {
       id: "gemma",
@@ -828,6 +831,9 @@ describe("a split card, where the same model runs two ways", () => {
     reasoning: null,
     ollama_pull: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q8_0",
     sharded_quant: false,
+    released: "2024-09",
+    replaced_by: null,
+    older: false,
     gpu_pull: {
       tag: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q5_K_M",
       sharded: false,
@@ -982,6 +988,9 @@ describe("a download owned by the backend", () => {
     // The shape the generator really emits, naming this fixture's own repo + fitted quant.
     ollama_pull: "hf.co/bartowski/Phi-3.5-mini-instruct-GGUF:Q4_K_M",
     sharded_quant: false,
+    released: "2024-09",
+    replaced_by: null,
+    older: false,
     gpu_pull: null,
     licence: {
       id: "mit",
@@ -1464,6 +1473,9 @@ describe("speed on the model list", () => {
       reasoning: null,
       ollama_pull: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q5_K_M",
       sharded_quant: false,
+      released: "2024-09",
+      replaced_by: null,
+      older: false,
       gpu_pull: null,
       licence: {
         id: "apache-2.0",
@@ -1517,6 +1529,9 @@ describe("speed on the model list", () => {
       reasoning: null,
       ollama_pull: "hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:Q3_K_M",
       sharded_quant: false,
+      released: "2024-09",
+      replaced_by: null,
+      older: false,
       gpu_pull: null,
       licence: {
         id: "apache-2.0",

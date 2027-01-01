@@ -217,6 +217,7 @@ function LocalAiTab({
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
   /** The "Show all … models" fold under All models, held here for the same reason. */
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [olderOpen, setOlderOpen] = useState(false);
   /** A role was written in this mount, and the endpoint hasn't changed since — what makes "send a
    *  test message" the next step rather than an optional one. */
   const [justAssigned, setJustAssigned] = useState(false);
@@ -262,8 +263,10 @@ function LocalAiTab({
       setCatalogOpen(true);
       id = "sec-localai-models";
     } else if (target.startsWith("rec:")) {
+      const repo = target.slice("rec:".length);
       setCatalogOpen(true);
-      id = recCardId(target.slice("rec:".length));
+      if (recs?.curated.some((r) => r.repo === repo && r.older)) setOlderOpen(true);
+      id = recCardId(repo);
     }
     requestAnimationFrame(() => {
       if (onLocate) onLocate(id);
@@ -773,6 +776,8 @@ function LocalAiTab({
           pickDownloadTag={pickDownloadTag}
           pickProgressShown={stepTwo.progress}
           open={catalogOpen}
+          olderOpen={olderOpen}
+          onOlderOpenChange={setOlderOpen}
           onOpenChange={setCatalogOpen}
           onCadence={(c) => void changeCadence(c)}
           error={errors.models}

@@ -170,6 +170,9 @@ const qwenRec = (over: Partial<LocalRecommendation> = {}): LocalRecommendation =
   reasoning: null,
   ollama_pull: `hf.co/${QWEN}:Q8_0`,
   sharded_quant: false,
+  released: "2024-09",
+  replaced_by: null,
+  older: false,
   gpu_pull: { tag: QWEN_TAG, sharded: false, same_file: false },
   licence: {
     id: "apache-2.0",
@@ -585,6 +588,45 @@ describe("All models", () => {
     ).toBe("false");
     // Nothing on it is held in a scroller of its own.
     expect(models().querySelector(".overflow-y-auto")).toBeNull();
+  });
+
+  const older = (): LocalRecommendation => ({
+    ...gemmaRec(),
+    older: true,
+    replaced_by: "Qwen3.5 2B",
+    released: "2024-07",
+  });
+
+  it("puts a model a newer one replaces behind a fold of its own, and names the newer one", async () => {
+    localModelRecommendations.mockResolvedValue(recs({ curated: [qwenRec(), older()] }));
+    await mount();
+    const fold = within(models()).getByRole("button", { name: "Show the older model" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    const card = document.getElementById("localai-rec-bartowski-gemma-2-2b-it-gguf") as HTMLElement;
+    expect(card.textContent).toContain("newer: Qwen3.5 2B");
+    expect(card.textContent).toContain("out since July 2024");
+  });
+
+  it("keeps an older model in the list for somebody who has it", async () => {
+    const copy = {
+      name: "gemma2:2b",
+      source: "ollama" as const,
+      path: "/models/gemma2",
+      size_gb: 1.59,
+      sidecar_gb: 0,
+      quant: "Q4_K_M",
+      shards: 1,
+      matched_repo: "bartowski/gemma-2-2b-it-GGUF",
+      fit: fit(),
+    };
+    localModelRecommendations.mockResolvedValue(
+      recs({ curated: [qwenRec(), older()], on_disk: [copy] }),
+    );
+    await mount();
+    expect(within(models()).queryByRole("button", { name: "Show the older model" })).toBeNull();
+    expect(
+      document.getElementById("localai-rec-bartowski-gemma-2-2b-it-gguf")?.textContent,
+    ).toContain("newer: Qwen3.5 2B");
   });
 
   it("marks the pick's rung while the start card offers it, and keeps the other rung's Download", async () => {
