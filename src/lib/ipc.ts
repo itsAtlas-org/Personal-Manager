@@ -17,6 +17,7 @@ import type { DocumentView, PageDrawn, VersionView } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AnswerPiece,
   CopySettings,
   BackupCopies,
   DocumentCopyHere,
@@ -50,6 +51,7 @@ import type {
   RepairOutcome,
   TimeZoneMode,
   TimeZoneSetting,
+  Tone,
   VaultFault,
   ComparedPlan,
   DictationBegun,
@@ -96,6 +98,9 @@ import type {
   RecordedMeeting,
   OpenedMail,
   OwnRecord,
+  VoiceOnline,
+  VoiceTrying,
+  VoiceWanted,
 } from "./types";
 import type {
   Catalogue,
@@ -147,6 +152,7 @@ import type {
   AiProviderStatus,
   AccessAsk,
   AppLockMethods,
+  AppLockRules,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -397,6 +403,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceOnlineModel,
+  SentenceRead,
   VoiceStatus,
   VoiceTidiedBy,
   FileChoices,
@@ -857,13 +864,29 @@ export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
 
 /** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
  *  `prove_first` holds. */
-export const setAppLock = async (enabled: boolean) => {
-  // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
-  if (enabled) await suspendModFrames("locked");
-  return invoke<void>("set_app_lock", { enabled });
-};
+export const setAppLock = (enabled: boolean) => invoke<void>("set_app_lock", { enabled });
 
-/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
+/** When PM locks itself: after so many minutes without input (0 is never), and with the computer. */
+export const setAppLockRules = (rules: AppLockRules) =>
+  invoke<void>("set_app_lock_rules", {
+    afterMinutes: rules.after_minutes,
+    withComputer: rules.with_computer,
+  });
+
+/** Lock PM now. False when the lock is off, or can't work here. */
+export const lockApp = () => invoke<boolean>("lock_app");
+
+/** PM locked itself (true) or was unlocked. */
+export const onAppLockChanged = (handler: (locked: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("applock://changed", (e) => handler(e.payload));
+
+/** Somebody is at this window (lib/appLock). */
+export const appLockInput = () => invoke<void>("app_lock_input");
+
+/** Open PM after `unlockApp` was rejected, which means that the system couldn't ask. Refused otherwise. */
+export const openWithoutVerifying = () => invoke<void>("open_without_verifying");
+
+/** Run the OS verification (Windows Hello, Touch ID, or the desktop's password window on Linux) to lift the lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");
@@ -3445,6 +3468,27 @@ export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice"
 export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
 export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
 
+/** Download the model that knows the user's voice from others. */
+export const installOwnVoice = () => invoke<VoiceStatus>("install_own_voice");
+/** Nobody is told apart after that. Asks first whether it's the user. */
+export const removeOwnVoice = () => invoke<VoiceStatus>("remove_own_voice");
+/** Begin with the first sentence. Asks whether it's the user. What PM has learned before stays until the last
+ *  one is read. */
+export const beginLearningVoice = () => invoke<void>("begin_learning_voice");
+/** Forget the sentences that were read. */
+export const endLearningVoice = () => invoke<void>("end_learning_voice");
+/** Opens the microphone for one sentence. `onEvent` ends with `over`, after {@link stopDictation}. */
+export const readSentence = (onEvent: (event: DictationEvent) => void) => {
+  const channel = channelTo<DictationEvent>("read_sentence", onEvent);
+  return invoke<number>("read_sentence", { onEvent: channel });
+};
+/** How that went. Null when PM has locked since: it begins with the first one again. */
+export const sentenceRead = () => invoke<SentenceRead | null>("sentence_read");
+/** Leave out what others say. Turning it off asks first whether it's the user. */
+export const setOnlyMyVoice = (on: boolean) => invoke<VoiceStatus>("set_only_my_voice", { on });
+/** Delete what PM has learned. Asks first whether it's the user. */
+export const forgetMyVoice = () => invoke<VoiceStatus>("forget_my_voice");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3482,7 +3526,7 @@ export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
 
 /** Whether text boxes have a microphone: the Voice mod runs. */
 export const voiceInputOn = () => invoke<boolean>("voice_input_on");
-/** Whether the Focus box has a Talk button: the Voice mod runs, and the assistant is on. */
+/** Whether the Focus box has an icon for a live talk: the Voice mod runs, and the assistant is on. */
 export const talkOn = () => invoke<boolean>("talk_on");
 /** Fires in every window when {@link voiceInputOn} or {@link talkOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -3499,14 +3543,21 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
  *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more.
- *  `onLeft` hears what is still to come after {@link leaveDictation}. */
+ *  `onLeft` hears what is still to come after {@link leaveDictation}, and what sounded like somebody else when
+ *  that page doesn't show the user `others`. */
 export const startModDictation = (
   session: string,
   again: number | null,
+  others: boolean,
   onLeft: (event: DictationEvent) => void,
 ) => {
   const channel = channelTo<DictationEvent>("start_mod_dictation", onLeft);
-  return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
+  return invoke<DictationBegun>("start_mod_dictation", {
+    session,
+    again,
+    others,
+    onLeft: channel,
+  });
 };
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
@@ -3535,8 +3586,9 @@ export const startSpeaking = (language: string, onEvent: (event: SpeakingEvent) 
   const channel = channelTo<SpeakingEvent>("start_speaking", onEvent);
   return invoke<SpeakingBegun>("start_speaking", { language, onEvent: channel });
 };
-/** One more sentence. False when that is over. */
-export const speakSentence = (id: number, text: string) => invoke<boolean>("speak", { id, text });
+/** One more sentence, in `tone` where the voice can. False when that is over. */
+export const speakSentence = (id: number, text: string, tone: Tone | null = null) =>
+  invoke<boolean>("speak", { id, text, tone });
 /** No more come. It is over once they were heard. */
 export const endSpeaking = (id: number) => invoke<void>("end_speaking", { id });
 export const hushSpeaking = (id: number) => invoke<void>("hush", { id });
@@ -3546,6 +3598,23 @@ export const setVoiceAloud = (change: VoiceAloudChange) =>
 /** The voices of a company: OpenRouter's models that keep nothing, or those of the ElevenLabs account. */
 export const voiceOnlineVoices = (by: VoiceBy) =>
   invoke<VoiceOnlineModel[]>("voice_online_voices", { by });
+/** Voices that people share at ElevenLabs, a page at a time. `more`: there is another page. */
+export const voiceLibrary = (wanted: VoiceWanted) =>
+  invoke<{ voices: VoiceOnline[]; more: boolean }>("voice_library", { wanted });
+/** Puts one of those among the voices of the user's account there. Resolves to its id in that account. */
+export const addLibraryVoice = (owner: string, voice: string, name: string) =>
+  invoke<string>("add_library_voice", { owner, voice, name });
+/** Lets the user hear a voice before it is chosen. `sentences` is what it says, each with its tone; a
+ *  recording says its own. Ends as {@link startSpeaking} does. */
+export const hearVoice = (
+  language: string,
+  trying: VoiceTrying,
+  sentences: [Tone | null, string][],
+  onEvent: (event: SpeakingEvent) => void,
+) => {
+  const channel = channelTo<SpeakingEvent>("hear_voice", onEvent);
+  return invoke<SpeakingBegun>("hear_voice", { language, trying, sentences, onEvent: channel });
+};
 
 // ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
 // Rust. Each returns how the recording goes after it. ----
@@ -3906,14 +3975,14 @@ export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus
 /** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
 export const focusTalk = () => invoke<FocusTalk>("focus_talk");
 
-/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+/** Have the assistant answer one line. `onPiece` gets the words as they come; the answer that is kept has
  *  PM's links in it. Null when it was stopped. `aloud`: it is read to them, so it is asked for that way. */
 export function askInFocus(
   text: string,
-  onWords: (words: string) => void,
+  onPiece: (piece: AnswerPiece) => void,
   aloud = false,
 ): Promise<FocusExchange | null> {
-  const channel = channelTo<string>("ask_in_focus", onWords);
+  const channel = channelTo<AnswerPiece>("ask_in_focus", onPiece);
   return invoke<FocusExchange | null>("ask_in_focus", { text, aloud, onWords: channel });
 }
 

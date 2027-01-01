@@ -235,7 +235,6 @@
       "the model reply exceeded the size limit",
       "the model stream sent an oversized line"
     ],
-    "applock.rs": ["biometric app-lock isn't implemented on macOS yet"],
     "backup/adopt_mods.rs": ["developer mode couldn't be reset ({e})", "{name} is parked: {other}"],
     "backup/destination.rs": ["your backup folder"],
     "backup/folder.rs": [

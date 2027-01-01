@@ -29,7 +29,7 @@ let say: (event: DictationEvent) => void;
 let changed: () => void;
 let ids = 0;
 /** Who turns it into words. */
-let hears: { company: string | null; live: boolean };
+let hears: { company: string | null; live: boolean; checked: boolean };
 
 const rect = (left: number, top: number, width: number, height: number) =>
   ({
@@ -45,7 +45,7 @@ const rect = (left: number, top: number, width: number, height: number) =>
 
 beforeEach(() => {
   ids = 0;
-  hears = { company: null, live: true };
+  hears = { company: null, live: true, checked: false };
   ipc.voiceInputOn.mockResolvedValue(true);
   ipc.onVoiceInputChanged.mockImplementation((f: () => void) => {
     changed = f;
@@ -421,7 +421,7 @@ describe("the microphone on a text box", () => {
   });
 
   it("says who hears it for as long as it leaves this computer", async () => {
-    hears = { company: "OpenAI", live: true };
+    hears = { company: "OpenAI", live: true, checked: false };
     await open();
     await begin();
     expect(screen.getAllByText("Listening, through OpenAI").length).toBeGreaterThan(0);
@@ -430,7 +430,7 @@ describe("the microphone on a text box", () => {
 
 describe("words that come only after the end", () => {
   const speak = async () => {
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await open();
     await begin();
     say({ kind: "level", level: 0.5 });
@@ -569,7 +569,7 @@ describe("words that come only after the end", () => {
 
   it("are shown, and what went wrong, when the box is in a page that is gone", async () => {
     await open();
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     box().blur();
     const late = dictation.late(9, "OpenRouter");
     act(() => late.begin());
@@ -588,7 +588,7 @@ describe("words that come only after the end", () => {
   });
 
   it("aren't asked for when nothing was said", async () => {
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await open();
     await begin();
     await key("keyDown", { key: "x" });
@@ -633,7 +633,7 @@ describe("tidying up what was said", () => {
   });
 
   it("sends the words nowhere when the user has gone on before they were there", async () => {
-    hears = { company: "OpenRouter", live: false };
+    hears = { company: "OpenRouter", live: false, checked: false };
     await open();
     await begin();
     say({ kind: "level", level: 0.5 });
@@ -766,5 +766,143 @@ describe("tidying up what was said", () => {
     });
     expect(box().value).toBe("um call the the bank");
     expect(screen.getByText(/couldn't tidy that up/)).toBeTruthy();
+  });
+});
+
+describe("what sounds like somebody else", () => {
+  const others = () => screen.queryByText("Left out, because it didn’t sound like you");
+  const pressed = (name: string) =>
+    act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+  beforeEach(() => void (hears.checked = true));
+
+  it("is shown beside the page, and goes in where the words are when it was the user", async () => {
+    await open();
+    await begin();
+    say({ kind: "words", done: ["Call the bank."], text: "" });
+    say({ kind: "saying", text: "on" });
+    say({ kind: "another", text: "On Friday." });
+    say({ kind: "saying", text: "" });
+    expect(box().value).toBe("Call the bank");
+    expect(screen.getByText("On Friday.")).toBeTruthy();
+    say({ kind: "saying", text: "then" });
+    await pressed("That was me");
+    expect(box().value).toBe("Call the bank. On Friday");
+    expect(others()).toBeNull();
+    say({ kind: "words", done: ["Then the dentist."], text: "" });
+    expect(box().value).toBe("Call the bank. On Friday. Then the dentist");
+    // A clean text of what Rust has would take it away again.
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "tidying", sent_to: null });
+    expect(ipc.tidyDictation).not.toHaveBeenCalled();
+    expect(box().value).toBe("Call the bank. On Friday. Then the dentist");
+  });
+
+  it("isn't in the box before PM knows whose voice it is, and takes the place of nothing there", async () => {
+    await open();
+    fireEvent.change(box(), { target: { value: "Call Ann" } });
+    box().setSelectionRange(5, 8);
+    await begin();
+    say({ kind: "saying", text: "turn that" });
+    expect(screen.getByText("turn that")).toBeTruthy();
+    expect(box().value).toBe("Call Ann");
+    say({ kind: "another", text: "Turn that down!" });
+    say({ kind: "saying", text: "" });
+    expect(screen.queryByText("turn that")).toBeNull();
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "over", why: null, again: null });
+    expect(box().value).toBe("Call Ann");
+    expect([box().selectionStart, box().selectionEnd]).toEqual([5, 8]);
+  });
+
+  it("still takes what the user was saying when they went on by hand", async () => {
+    await open();
+    await begin();
+    say({ kind: "saying", text: "buy" });
+    await key("keyDown", { key: "x" });
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    fireEvent.change(box(), { target: { value: "x" } });
+    say({ kind: "words", done: ["Buy milk."], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(box().value).toBe("x Buy milk");
+
+    // With nothing being said there is nothing to wait for.
+    await begin();
+    await key("keyDown", { key: "x" });
+    expect(ipc.dropDictation).toHaveBeenCalledWith(2);
+
+    // And when its box is gone, or another one's turn, it is there to copy.
+    await begin();
+    say({ kind: "saying", text: "and" });
+    await go("Other");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    say({ kind: "words", done: ["And eggs."], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(screen.getByText("What you said")).toBeTruthy();
+    expect(screen.getByText("And eggs.")).toBeTruthy();
+  });
+
+  it("is shown as not checked when it broke off before that", async () => {
+    await open();
+    await begin();
+    say({ kind: "saying", text: "buy milk" });
+    say({ kind: "over", why: "PM couldn't check whose voice it is.", again: null });
+    expect(screen.getByText("Left out, because PM couldn’t check whose voice it is")).toBeTruthy();
+    expect(box().value).toBe("");
+    await pressed("That was me");
+    expect(box().value).toBe("buy milk");
+  });
+
+  it("goes back into the box from the keyboard too", async () => {
+    await open();
+    await begin();
+    say({ kind: "another", text: "Buy milk." });
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "over", why: null, again: null });
+    const button = screen.getByRole("button", { name: "That was me" });
+    expect(button.tabIndex).toBe(0);
+    await act(async () => button.focus());
+    await pressed("That was me");
+    expect(box().value).toBe("Buy milk");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("can still go in after the end, and stays out when it was somebody else", async () => {
+    await open();
+    await begin();
+    say({ kind: "words", done: ["Call the bank."], text: "" });
+    say({ kind: "another", text: "Turn that down!" });
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "over", why: null, again: null });
+    expect(others()).toBeTruthy();
+    await pressed("That was me");
+    expect(box().value).toBe("Call the bank Turn that down!");
+    await begin();
+    say({ kind: "another", text: "And the radio." });
+    await pressed("Dismiss");
+    expect(others()).toBeNull();
+    expect(box().value).not.toContain("radio");
+  });
+
+  it("is there to copy when the cursor is in no box any more", async () => {
+    await open();
+    await begin();
+    say({ kind: "another", text: "Buy milk." });
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "over", why: null, again: null });
+    await act(async () => box().blur());
+    await pressed("That was me");
+    expect(screen.getByText("What you said")).toBeTruthy();
+    expect(screen.getByText("Buy milk.")).toBeTruthy();
+    expect(box().value).toBe("");
+  });
+
+  it("goes when the user speaks again", async () => {
+    await open();
+    await begin();
+    say({ kind: "another", text: "Buy milk." });
+    await key("keyDown", { key: "Escape" });
+    say({ kind: "over", why: null, again: null });
+    await begin();
+    expect(others()).toBeNull();
   });
 });

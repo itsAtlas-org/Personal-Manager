@@ -454,12 +454,65 @@ export interface VoiceOnlineChoice {
   speeds: [number, number] | null;
 }
 
+/** One of a company's voices. What kind it is stands in the company's own words, where it says so (Rust
+ *  `openrouter::AloudVoice`). */
+export interface VoiceOnline {
+  id: string;
+  name: string;
+  /** The ones it is at home in, in two letters. */
+  languages: string[];
+  gender: string | null;
+  age: string | null;
+  accent: string | null;
+  style: string | null;
+  goodFor: string | null;
+  about: string | null;
+  /** Where the company keeps a recording of it, which costs nothing to hear. */
+  recording: string | null;
+  /** Who shares it, for one of ElevenLabs' library that isn't among the account's own. */
+  owner: string | null;
+}
+
+/** What kind of voice is looked for in ElevenLabs' library (Rust `elevenlabs_speech::Wanted`). */
+export interface VoiceWanted {
+  search?: string;
+  language?: string;
+  gender?: string;
+  age?: string;
+  accent?: string;
+  style?: string;
+  goodFor?: string;
+  page?: number;
+}
+
+/** A voice that is heard before it is chosen (Rust `commands::voice::Trying`): the company's recording of it,
+ *  or the voice itself. */
+export type VoiceTrying = { recording: string } | { voice: VoiceAloudChange };
+
+/** How a sentence is said, by a voice that can (Rust `speech::tone::Tone`). */
+export type Tone =
+  | "warm"
+  | "cheerful"
+  | "excited"
+  | "calm"
+  | "gentle"
+  | "encouraging"
+  | "serious"
+  | "concerned"
+  | "apologetic"
+  | "curious"
+  | "playful";
+
+/** One more piece of an answer that is being written: words of it, or how those behind it are said (Rust
+ *  `speech::tone::Piece`). */
+export type AnswerPiece = { kind: "words"; text: string } | { kind: "tone"; tone: Tone };
+
 /** A company's model that reads aloud, and its voices (Rust `openrouter::AloudModel`). */
 export interface VoiceOnlineModel {
   id: string;
   name: string;
   maker: string | null;
-  voices: { id: string; name: string; languages: string[] }[];
+  voices: VoiceOnline[];
   languages: string[];
   speeds: [number, number] | null;
   usdPerThousand: number | null;
@@ -498,6 +551,11 @@ export interface VoiceStatus {
   model: string;
   /** The one that tells a meeting's voices apart. */
   speakers: VoiceWeights;
+  /** The one that knows the user's voice from others, whether PM has learned that voice here, and whether it
+   *  leaves out what others say into a text box or in a talk. */
+  ownVoice: VoiceWeights;
+  knowsVoice: boolean;
+  onlyMe: boolean;
   language: string;
   /** Who turns speech into words. */
   by: VoiceBy;
@@ -535,7 +593,15 @@ export interface DictationBegun {
   company: string | null;
   /** Whether words come while the user speaks, or only after. */
   live: boolean;
+  /** PM writes down only the user's own voice: a passage is among the words once it is over, and nobody
+   *  else's. */
+  checked: boolean;
 }
+
+/** How it went with a sentence that was read aloud, so that PM learns the voice (Rust `speech::whose::Read`):
+ *  on to the next one, too little of it was heard, PM knows the voice, or not all were read by one person. After
+ *  the last two it is over. */
+export type SentenceRead = "next" | "short" | "learned" | "mixed";
 
 /** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
 export type DictationEvent =
@@ -544,6 +610,10 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
+  /** What is being said now, where PM can't tell before it is over whose voice it is. Not among the words. */
+  | { kind: "saying"; text: string }
+  /** A passage that isn't among the words, because it sounded like somebody else. */
+  | { kind: "another"; text: string }
   /** The last words are out, and a model tidies them up. Who reads them for that, or null when they stay on
    *  this computer. */
   | { kind: "tidying"; sent_to: string | null }
@@ -638,8 +708,8 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
- *  polkit on Linux) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, a Mac with a
+ *  password, or polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
@@ -647,8 +717,17 @@ export interface AppLockStatus {
   why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
   /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
   prove_first: boolean;
-  /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
+  /** Enabled, and not verified since the start or since PM locked itself. Computed backend-side. */
   locked: boolean;
+  rules: AppLockRules;
+}
+
+/** When PM locks itself while it runs (`autolock::Rules`). */
+export interface AppLockRules {
+  /** Minutes without input, or 0 for never. */
+  after_minutes: number;
+  /** When the computer sleeps, locks or turns its screen off. */
+  with_computer: boolean;
 }
 
 /** What a Linux system takes besides the password to open PM (`applock::Methods`). */

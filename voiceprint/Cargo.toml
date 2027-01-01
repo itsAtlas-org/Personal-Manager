@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Whether a voice is the one this device has learned. It gets sound in and gives numbers and an answer out;
+# it knows nothing of notes, files or keys. README.md says how it works and what it can't do.
+
+[package]
+name = "pm-voiceprint"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.94"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "Whether a voice is the one this device has learned"
+
+[workspace]
+
+[dependencies]
+# Runs the model. Rust only, like everything it needs itself, so the same code runs on a laptop and a phone.
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28"
+zeroize = { version = "1", features = ["derive"] }
+
+[profile.dev.package."*"]
+opt-level = 3

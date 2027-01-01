@@ -122,7 +122,7 @@ export const HELP: Record<string, HelpEntry> = {
   "meeting-names": {
     title: say("Who spoke"),
     body: say(
-      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nobody's voice: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
+      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nothing of these voices: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
     ),
   },
   "nav-calendar": {
@@ -1617,6 +1617,12 @@ export const HELP: Record<string, HelpEntry> = {
       "ElevenLabs turns speech into words and reads aloud, and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
     ),
   },
+  "settings-voice-own": {
+    title: say("Only my voice"),
+    body: say(
+      "PM can learn your voice from six sentences you read aloud, and then leave out what somebody else says into a text box or to the assistant. What it left out is shown, with ‘That was me’ for when PM was wrong. It is no lock: a recording of you sounds like you, so your voice never opens PM and never allows anything. In a talk a spoken yes changes nothing while this is on, and you press the button. PM keeps numbers that describe your voice, encrypted on this computer only, and no sound. Where the app lock is on, PM asks whether it’s you before it learns a voice, forgets it or turns this off.",
+    ),
+  },
   "settings-voice-tidy": {
     title: say("Tidy up what you said"),
     body: say(
@@ -1632,7 +1638,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-aloud": {
     title: say("PM’s voice"),
     body: say(
-      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays two sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays a few sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+    ),
+  },
+  "settings-voice-aloud-voices": {
+    title: say("Choosing a voice"),
+    body: say(
+      "The voices of the company that reads the answers. You can narrow them down by the kind of voice, its age, its accent, how it sounds, what it is made for and its language. The play button lets you hear one. ElevenLabs keeps a recording of most of its voices, which costs nothing. Any other voice says a few sentences of PM's own, charged to your key like an answer. ElevenLabs' library holds voices that people share: Use adds one to your account there, where it stays when you choose another.",
     ),
   },
   "settings-voice-aloud-here": {
@@ -1746,7 +1758,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-app-lock": {
     title: say("App lock"),
     body: say(
-      "Checks that it's you before PM opens: with Windows Hello, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Not on a Mac yet. Off until you turn it on, and it takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
+      "Checks that it's you before PM opens: with Windows Hello, with Touch ID or your password on a Mac, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Off until you turn it on. Then PM also locks itself when nobody has used it for a while and when your computer sleeps or locks, and “Lock PM” in the search and the tray menu locks it at once. What you were doing stays as it was. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
     ),
   },
   "settings-connected-apps": {
@@ -2173,9 +2185,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "focus-talk": {
-    title: say("Talk"),
+    title: say("Live talk"),
     body: say(
-      "Speak with the assistant and hear it answer. Press Talk and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
+      "Speak with the assistant and hear it answer. Press this and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
     ),
   },
   "focus-box-input": {

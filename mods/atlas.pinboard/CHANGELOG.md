@@ -3,6 +3,11 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.7.2
+
+- When you speak a note and PM only takes your voice (Settings, Voice, "Only my voice"), what somebody else said stays
+  off the board. It's shown beside the card, with "That was me" for when PM was wrong.
+
 ## 1.7.1
 
 - With a phone linked to PM, a card changed on the phone shows on the open board at once.

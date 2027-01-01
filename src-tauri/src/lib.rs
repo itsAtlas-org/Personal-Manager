@@ -22,6 +22,7 @@ mod anthropic_direct;
 mod app_language;
 mod applock;
 mod assistant;
+mod autolock;
 mod backup;
 // A scripted loopback server for the direct providers' wire tests (test-only).
 #[cfg(test)]
@@ -137,6 +138,7 @@ mod mail;
 // listing the calendar mirror is written from.
 mod calendar_icloud;
 mod ics;
+mod identity;
 mod index_only;
 mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
@@ -297,6 +299,7 @@ mod update_delivery;
 mod usage_keys;
 mod vault;
 mod versions;
+mod voice_profile;
 mod web_decide;
 mod web_picture;
 mod websearch;
@@ -801,11 +804,15 @@ pub struct AppState {
     /// [`AppState::markdown_io`].
     pub vault: Mutex<Option<VaultRuntime>>,
     pub sidecar: SidecarManager,
-    /// Whether the optional app-lock has been satisfied this process. Starts false;
-    /// `unlock_app` sets it on a successful OS verification. A soft UI gate only — the
+    /// Whether the optional app-lock is open. Starts false;
+    /// `unlock_app` sets it on a successful OS verification, and `autolock` takes it back. A soft UI gate only — the
     /// store is already decrypted (see `applock`). Backend-owned so the launch decision
     /// can't be flipped from the webview.
     pub app_unlocked: AtomicBool,
+    /// When that ends again while PM runs.
+    pub autolock: autolock::AutoLock,
+    /// When the person last showed that it's them (`identity::confirm`).
+    pub identity: identity::Identity,
     /// This process's random id, written into the vault lockfile so a shared vault's
     /// other instance can tell our heartbeat from its own (see `lock_session`).
     pub instance_id: String,
@@ -1252,6 +1259,8 @@ impl AppState {
             vault: Mutex::new(vault),
             sidecar,
             app_unlocked: AtomicBool::new(false),
+            autolock: autolock::AutoLock::default(),
+            identity: identity::Identity::default(),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
             reading_again: Default::default(),
@@ -2532,6 +2541,7 @@ fn start(context: tauri::Context) {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::whose::Learning::default());
             app.manage(speech::aloud::Aloud::default());
             app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
@@ -2541,6 +2551,7 @@ fn start(context: tauri::Context) {
             });
 
             app.manage(AppState::new(None, None, sidecar, None, None));
+            autolock::spawn(handle);
             app.state::<AppState>().set_vault_notice(vault_notice);
 
             // Open the store and its Markdown runtime. A device vault opens with the keychain key; a
@@ -2792,6 +2803,14 @@ fn start(context: tauri::Context) {
             commands::remove_voice,
             commands::install_speakers,
             commands::remove_speakers,
+            commands::install_own_voice,
+            commands::remove_own_voice,
+            commands::begin_learning_voice,
+            commands::end_learning_voice,
+            commands::read_sentence,
+            commands::sentence_read,
+            commands::set_only_my_voice,
+            commands::forget_my_voice,
             commands::try_voice,
             commands::stop_voice,
             commands::set_voice_model,
@@ -2821,11 +2840,14 @@ fn start(context: tauri::Context) {
             commands::start_dictation,
             commands::start_talk_turn,
             commands::start_speaking,
+            commands::hear_voice,
             commands::speak,
             commands::end_speaking,
             commands::hush,
             commands::set_voice_aloud,
             commands::voice_online_voices,
+            commands::voice_library,
+            commands::add_library_voice,
             commands::start_mod_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
@@ -2931,6 +2953,10 @@ fn start(context: tauri::Context) {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            autolock::set_app_lock_rules,
+            autolock::lock_app,
+            autolock::app_lock_input,
+            autolock::open_without_verifying,
             settings::app_lock_methods,
             settings::set_up_app_lock,
             commands::unlock_app,

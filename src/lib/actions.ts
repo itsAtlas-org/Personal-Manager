@@ -7,13 +7,13 @@
 // questions, checks and dialogs stay.
 //
 // Only what has a button today is listed. Sync now has one per account and none for all of them, and
-// there is no button that locks PM or makes a new project. A backup is never started from here: its
+// there is no button that makes a new project. A backup is never started from here: its
 // action opens Settings at Backup, where the person presses the page's own button.
 
 import { createReasonFor, createTargets } from "./calendarEdit/createTargets";
 import { isEditableProvider } from "./calendarEdit/serviceWords";
 import { settingsPlace } from "./calendarEdit/settingsPlace";
-import { calendarOverview } from "./ipc";
+import { appLockStatus, calendarOverview } from "./ipc";
 import { appLanguage, say, sayAs } from "../kit/lib/words";
 
 /** What a host can do, each the same thing as a button of PM's. A host leaves out what it has no
@@ -30,6 +30,7 @@ export interface ActionHost {
   /** Settings at its Backup page. */
   openBackup?: () => void;
   showWhatsNew?: () => void;
+  lock?: () => void;
 }
 
 /** What availability depends on, read by `loadActionState`. */
@@ -38,9 +39,15 @@ export interface ActionState {
   calendarWritable: boolean;
   /** Why none can, for the person. Null when one can, or when that isn't known. */
   noEventsBecause: string | null;
+  /** The app lock is on and works here. */
+  canLock: boolean;
 }
 
-export const NOTHING_KNOWN: ActionState = { calendarWritable: false, noEventsBecause: null };
+export const NOTHING_KNOWN: ActionState = {
+  calendarWritable: false,
+  noEventsBecause: null,
+  canLock: false,
+};
 
 export interface Action {
   id: string;
@@ -185,6 +192,15 @@ export const ACTIONS: readonly Action[] = [
     available: (_, h) => !!h.showWhatsNew,
     run: (h) => h.showWhatsNew?.(),
   },
+  {
+    id: "lock",
+    name: say("Lock PM"),
+    words: ["lock", "lock now", ...ways(sayAs("ways of asking PM for it", "lock PM, lock now"))],
+    keywords: ["lock", ...ways(sayAs("search words", "lock"))],
+    takesText: false,
+    available: (s, h) => !!h.lock && s.canLock,
+    run: (h) => h.lock?.(),
+  },
 ];
 
 /** The most actions offered for one query. */
@@ -289,10 +305,24 @@ export function matchActions(query: string, state: ActionState, host: ActionHost
   return { leading: false, matches: behind.slice(0, ACTIONS_MAX), why: why ?? undefined };
 }
 
-/** As the Calendar decides whether its New event button can be used, and in its words for why not. With
- *  no account PM can edit the Calendar has no such button, so those words are only here. A failed read says
- *  no, and nothing about why. */
+/** What can be done now. A failed read says no, and nothing about why. */
 export async function loadActionState(): Promise<ActionState> {
+  const [events, canLock] = await Promise.all([eventState(), lockState()]);
+  return { ...events, canLock };
+}
+
+async function lockState(): Promise<boolean> {
+  try {
+    const lock = await appLockStatus();
+    return lock.enabled && lock.available;
+  } catch {
+    return false;
+  }
+}
+
+/** As the Calendar decides whether its New event button can be used, and in its words for why not. With
+ *  no account PM can edit the Calendar has no such button, so those words are only here. */
+async function eventState(): Promise<Omit<ActionState, "canLock">> {
   try {
     const overview = await calendarOverview();
     const targets = createTargets(overview);
@@ -308,6 +338,6 @@ export async function loadActionState(): Promise<ActionState> {
           ),
     };
   } catch {
-    return NOTHING_KNOWN;
+    return { calendarWritable: false, noEventsBecause: null };
   }
 }

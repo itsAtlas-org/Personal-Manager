@@ -10,7 +10,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const unlockApp = vi.hoisted(() => vi.fn());
-vi.mock("../lib/ipc", () => ({ unlockApp: () => unlockApp() }));
+const openWithoutVerifying = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("../lib/ipc", () => ({
+  unlockApp: () => unlockApp(),
+  openWithoutVerifying: () => openWithoutVerifying(),
+}));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
@@ -78,7 +82,29 @@ describe("the launch lock screen", () => {
     view.rerender(<LockScreen onUnlocked={() => onUnlocked()} />);
     await act(async () => {});
     expect(unlockApp).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Open without verifying" }));
+    // Rust has the last word: it refuses where the system could have asked.
+    openWithoutVerifying.mockRejectedValueOnce("PM stays locked.");
+    const anyway = () =>
+      act(
+        async () =>
+          void fireEvent.click(screen.getByRole("button", { name: "Open without verifying" })),
+      );
+    await anyway();
+    expect(onUnlocked).not.toHaveBeenCalled();
+    expect(screen.getByText("PM stays locked.")).toBeTruthy();
+    await anyway();
     expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a press when PM locked itself: nobody may be there", async () => {
+    unlockApp.mockResolvedValue(true);
+    const onUnlocked = vi.fn();
+    render(<LockScreen again onUnlocked={onUnlocked} />);
+    await act(async () => {});
+    expect(unlockApp).not.toHaveBeenCalled();
+    const unlock = screen.getByRole("button", { name: "Unlock" });
+    expect(document.activeElement).toBe(unlock);
+    await act(async () => void fireEvent.click(unlock));
+    expect(onUnlocked).toHaveBeenCalledOnce();
   });
 });

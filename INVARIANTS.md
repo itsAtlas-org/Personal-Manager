@@ -2472,10 +2472,11 @@ model read mail for anything else changes this entry on purpose, in the same pul
 
 ### I-48 · PM listens, to a microphone or to what the computer plays, and speaks, only while somebody asked it to, and shows it — **Enforced**
 
-- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Talk
-  beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
-  no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
-  test reads the tree for another.
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or the live
+  talk icon beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+  no word it waits for. `Microphone::open` has three callers, `commands/voice.rs`, `commands/meetings.rs` and, for
+  the sentences somebody reads aloud so that PM knows their voice, `commands/own_voice.rs`. A test reads the tree for
+  another.
 - **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
   which has to be on as well (`commands::talk_on`), and Meetings the one for the recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
@@ -2507,7 +2508,7 @@ model read mail for anything else changes this entry on purpose, in the same pul
   does. Nothing there presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
 - **A talk with the assistant is begun by one press, and is there to be seen for as long as it lasts.** The person
-  presses Talk beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
+  presses the live talk icon beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
   assistant as if they had typed them and pressed Enter, and to nobody else. It answers aloud and the microphone
   opens again, for one turn at a time, each asked for by the bar that shows the talk (`TalkBar.tsx`): without that
   bar there is no next turn. It pauses after a minute in which nobody spoke, when the window is hidden or minimised
@@ -2517,9 +2518,17 @@ model read mail for anything else changes this entry on purpose, in the same pul
   itself, unless the person said that they wear headphones: then the bar shows that it is open. A yes that is said counts only for a question
   that was read out to its end. Speaking takes no step that typing doesn't: a change is
   read out, or what fits of a long one and how much more is on the screen, and waits for a yes, said or pressed.
-- **PM speaks only in a talk, and when the person presses Hear it in Settings.** No schedule, chat, mod or connected
-  app can make it: `start_speaking` is a command of PM's own page alone, and it is quiet at once when the Voice
+- **PM speaks only in a talk, and when the person wants to hear a voice in Settings.** No schedule, chat, mod or connected
+  app can make it: `start_speaking` and `hear_voice` are commands of PM's own page alone, and it is quiet at once when the Voice
   mod goes, PM locks, a text box gets the microphone or a meeting is recorded. What is spoken is never kept as sound.
+  A voice that is heard before it is chosen says PM's sample, by whoever reads the answers already, so no company is
+  asked that the person hasn't chosen. Or PM plays ElevenLabs' recording of it, which it fetches without the key and
+  only from ElevenLabs' own two addresses (`speech/recording.rs`).
+- **How a sentence is said is never part of what is said.** Only when the voice that reads the answer takes a tone is
+  the model asked for one. The word for it leaves the answer as it is written (`speech/tone.rs`), before a screen, the
+  store or a voice has it, and is written back in front of a sentence for such a voice alone. What the person's own
+  data has in square brackets stays in the answer, a tone's word too, and reaches such a voice in round ones, so
+  nothing that was read can give it an order.
 - **Where the spoken answers go is a question of its own.** An answer can hold anything PM knows, so the company that
   writes down what the person says isn't thereby the one that reads the answers, nor the other way round. "This
   computer" reads them until the person chooses a company by name, after a question that says what they can hold
@@ -2552,7 +2561,7 @@ model read mail for anything else changes this entry on purpose, in the same pul
   is missing there. The page says whether PM hears any, and what to do while it hears none
   (`speech/system_sound.rs`). It goes into the same sound as the microphone's and is kept or deleted with it.
   `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same test. No text box and no mod gets it.
-- **PM tells voices apart, and knows nobody by theirs.** A meeting's document has "You" and "Others", or Speaker 1,
+- **In a meeting PM tells voices apart, and knows nobody by theirs.** A meeting's document has "You" and "Others", or Speaker 1,
   Speaker 2 and so on, when the switch beside Record is on. During a call that is only which side was louder. For the
   rest a model listens to the whole recording once more after it ended, always on this computer, also when a company
   wrote the words down (`speech/speakers.rs`, `sidecar/pm_speakers.py`, in the document engine's sandbox). What it
@@ -2560,6 +2569,29 @@ model read mail for anything else changes this entry on purpose, in the same pul
   number for one, and can't tell that two meetings had the same person. A name is in the document only when the
   person saved it there. PM offers those on the calendar event and what was said ("I'm Sam"), works that out on the
   page without any model, and shows why (`lib/speakers.ts`, `people/at_meeting.rs`).
+- **One voice PM can know: the person's own, once they have read six sentences for it and for as long as they want
+  it.** Off until then. With "Leave out what others say" on, each passage for a text box or a talk is compared with it
+  on this computer, in PM's own process (`speech/whose.rs`, the crate `voiceprint/`), whoever writes the words down.
+  - *It proves nothing.* A recording of the person passes, and so does a good copy of their voice. So it unlocks
+    nothing, and nothing is ever allowed, or taken for theirs for good, because of it. With it on, a yes that is said
+    in a talk changes nothing either: the button does.
+  - *Nothing is in the box before it is judged.* What is being said is beside it (`Event::Saying`), and goes in once
+    its passage is over and compared. A passage that couldn't be compared stays out, and says so.
+  - *It hides nothing.* What it left out is beside the box, with the words, until the person puts it back or away,
+    also over the next turns of a talk. A passage too short to tell, or one PM isn't sure of, is written down. After a
+    minute of nobody but others the microphone closes.
+  - *It fails closed.* Without the model or without what was learned PM says so and the microphone doesn't open. The
+    model's hash is checked before it is first used; if it is wrong, nothing that was heard is written down. An
+    unreadable `voice.json` leaves the check on while there is a voice to check against. Nothing turns it off but the
+    person: with the speech engine and its models removed in Storage, PM listens to nobody. With the app lock on PM
+    asks first whether it is them, also before it learns a voice or forgets one (`identity::What::Voice`).
+  - *It learns from one person, once.* Six sentences that sound like one voice, within five minutes of that question,
+    each on a press of its own, in the window that asked. Locking PM or leaving that window ends it.
+  - *What is kept is numbers, never sound*, and never of anybody else: those of a passage are wiped once it is
+    judged. They are one file on this computer, encrypted with a key that only the keychain has, a new one for each
+    learning (`voice_profile.rs`). Forgetting deletes the key first. They are in no backup, export, log or error, and
+    no page, mod, app or company gets them. Nothing is learned from what the person says later.
+  - *A meeting isn't checked.* It writes down everybody, and its speakers are told apart as above.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2571,6 +2603,7 @@ the program that has it. A voice in a room is heard by everybody in it too.
 `openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/aloud.rs`, `speech/choice.rs`, `speech/loudspeaker.rs`, `speech/reader.rs`, `speech/online_voice.rs`, `lib/talk/`, `components/talk/`,
 `speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
+`speech/whose.rs`, `voice_profile.rs`, `commands/own_voice.rs`, `voiceprint/`, `components/settings/VoiceOwn.tsx`,
 `people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, sends sound to another service, or keeps anything about a voice,

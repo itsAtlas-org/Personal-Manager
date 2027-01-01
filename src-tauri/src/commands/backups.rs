@@ -18,6 +18,7 @@ use crate::backup::{
 use crate::blocking::{spawn_blocking_join, spawn_blocking_result};
 use crate::error::{Error, Result};
 use crate::google;
+use crate::identity::{self, What};
 use crate::vault::hold::HeldFor;
 use crate::{ingest, pathguard, paths, secrets, vault, AppState, BusyGuard, VaultRuntime};
 
@@ -129,6 +130,7 @@ pub async fn create_local_backup(
     // task that packs, and is dropped (zeroized) when that completes. The derived
     // key is already Zeroizing; the raw passphrase was the backup-family gap left after #257.
     let passphrase = zeroize::Zeroizing::new(passphrase);
+    identity::confirm(&app, What::Backup).await?;
     if passphrase.is_empty() {
         return Err(Error::Other("a backup passphrase is required".into()));
     }
@@ -726,6 +728,7 @@ pub fn proton_cli_status(state: State<'_, AppState>) -> ProtonCliStatus {
 /// not the main thread (a blocking pick on the main thread would deadlock the event loop).
 #[tauri::command]
 pub async fn set_proton_cli_path(app: AppHandle) -> Result<()> {
+    identity::confirm(&app, What::Backup).await?;
     use tauri_plugin_dialog::DialogExt;
     let app2 = app.clone();
     // Deliberately NOT `blocking::spawn_blocking_result`: the picker returns an `Option`, not a
@@ -857,13 +860,19 @@ pub fn dismiss_backup_missed(app: AppHandle, state: State<'_, AppState>) -> Resu
 /// Set the automatic-backup cadence + retention. A non-`off` cadence requires a stored passphrase
 /// (unattended runs can't prompt), so this refuses to enable automation until one is saved.
 #[tauri::command]
-pub fn set_backup_schedule(
+pub async fn set_backup_schedule(
+    app: AppHandle,
     state: State<'_, AppState>,
     frequency: String,
     retention_n: u32,
 ) -> Result<()> {
     use crate::backup::schedule::{Frequency, BACKUP_FREQUENCY_KEY, BACKUP_RETENTION_KEY};
     let freq = Frequency::from_setting(&frequency);
+    let before = crate::db::get_setting(&*state.conn()?, BACKUP_FREQUENCY_KEY)?;
+    let was_off = before.is_none_or(|f| Frequency::from_setting(&f) == Frequency::Off);
+    if freq != Frequency::Off && was_off {
+        identity::confirm(&app, What::Backup).await?;
+    }
     if freq != Frequency::Off && secrets::get_backup_passphrase()?.is_none() {
         return Err(Error::Other(
             "save a backup passphrase before turning on automatic backups".into(),
@@ -879,9 +888,10 @@ pub fn set_backup_schedule(
 /// Store the backup passphrase in the OS keychain for unattended (scheduled) backups. Explicit
 /// opt-in — manual backups never read this.
 #[tauri::command]
-pub fn set_backup_passphrase(passphrase: String) -> Result<()> {
+pub async fn set_backup_passphrase(app: AppHandle, passphrase: String) -> Result<()> {
     // I-03/L-1: wipe the passphrase plaintext from memory on return (the keychain write borrows it).
     let passphrase = zeroize::Zeroizing::new(passphrase);
+    identity::confirm(&app, What::Backup).await?;
     if passphrase.is_empty() {
         return Err(Error::Other("a backup passphrase is required".into()));
     }
@@ -910,6 +920,7 @@ pub fn forget_backup_passphrase(state: State<'_, AppState>) -> Result<()> {
 /// store); PM never sees Proton credentials.
 #[tauri::command]
 pub async fn proton_connect(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    identity::confirm(&app, What::Backup).await?;
     let cli = require_proton_cli(&state)?;
     spawn_blocking_result("connect", move || {
         crate::backup::proton::connect(&cli, &app)
@@ -1253,6 +1264,7 @@ pub(super) fn clock_by_hand(state: &AppState, kind: &str) -> Result<Clock> {
 /// passphrase, no prune) — this is the connected-panel "Back up now" that only appears once a passphrase is remembered.
 #[tauri::command]
 pub async fn backup_now(app: AppHandle, destination: String) -> Result<()> {
+    identity::confirm(&app, What::Backup).await?;
     let pass = secrets::get_backup_passphrase()?.ok_or_else(|| {
         Error::Other("turn on \"remember passphrase\" before using Back up now".into())
     })?;
@@ -1333,6 +1345,7 @@ pub async fn backup_to_proton(
     state: State<'_, AppState>,
     passphrase: String,
 ) -> Result<()> {
+    identity::confirm(&app, What::Backup).await?;
     if passphrase.is_empty() {
         return Err(Error::Other("a backup passphrase is required".into()));
     }
@@ -1660,6 +1673,7 @@ pub async fn backup_gdrive_connect(
     app: AppHandle,
     email: Option<String>,
 ) -> Result<GdriveBackupStatus> {
+    identity::confirm(&app, What::Backup).await?;
     use crate::backup::schedule::{BACKUP_GDRIVE_ACCOUNT_KEY, BACKUP_GDRIVE_ENABLED_KEY};
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
@@ -1769,6 +1783,7 @@ pub async fn list_gdrive_backups(
 /// portable format + detached progress as the Proton path.
 #[tauri::command]
 pub async fn backup_to_gdrive(app: AppHandle, passphrase: String) -> Result<()> {
+    identity::confirm(&app, What::Backup).await?;
     if passphrase.is_empty() {
         return Err(Error::Other("a backup passphrase is required".into()));
     }
@@ -1853,12 +1868,16 @@ fn gdrive_change_needs_grant(stored_enabled: bool, requested_enabled: bool) -> b
 /// "gdrive enabled" with nothing to back up to. The screen sends both values on every change, so
 /// the guard compares with the stored value rather than trusting the request alone.
 #[tauri::command]
-pub fn set_backup_destinations(
+pub async fn set_backup_destinations(
+    app: AppHandle,
     state: State<'_, AppState>,
     proton_enabled: bool,
     gdrive_enabled: bool,
 ) -> Result<()> {
     use crate::backup::schedule::BACKUP_GDRIVE_ACCOUNT_KEY;
+    if one_more_destination(&*state.conn()?, proton_enabled, gdrive_enabled)? {
+        identity::confirm(&app, What::Backup).await?;
+    }
     let conn = state.conn()?;
     apply_destinations(&conn, proton_enabled, gdrive_enabled, |conn| {
         Ok(
@@ -1872,6 +1891,13 @@ pub fn set_backup_destinations(
             },
         )
     })
+}
+
+/// Whether backups would go where they don't go now.
+fn one_more_destination(conn: &rusqlite::Connection, proton: bool, gdrive: bool) -> Result<bool> {
+    use crate::backup::schedule::{BACKUP_GDRIVE_ENABLED_KEY, BACKUP_PROTON_ENABLED_KEY};
+    let on = |key| crate::db::get_bool(conn, key, false);
+    Ok((proton && !on(BACKUP_PROTON_ENABLED_KEY)?) || (gdrive && !on(BACKUP_GDRIVE_ENABLED_KEY)?))
 }
 
 /// [`set_backup_destinations`] without the app or the keychain: `has_grant` says whether Google

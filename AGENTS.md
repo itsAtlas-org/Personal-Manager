@@ -347,7 +347,11 @@ release remain the open post-v1 work.
     stays in Rust), `reply_shape.rs` (the JSON a background reply must be, sent only to a recent
     Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
     person wrote), `cost.rs`, `applock.rs` (on Linux through polkit, `applock/linux.rs`, whose
-    questions are in `src-tauri/linux/org.itsatlas.pm.policy`) / `lock_session.rs`, `components.rs` (the Storage
+    questions are in `src-tauri/linux/org.itsatlas.pm.policy`, and on a Mac `applock/macos.rs`),
+    `autolock.rs` (PM locking itself while it runs: one `lock()` for the time without input, the
+    computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`), `identity.rs` ("is it you?" while PM is open: a command that takes data
+    out, lets another app or person in, or loosens the lock calls `identity::confirm` first, and its test
+    lists them) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
     `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
@@ -546,8 +550,18 @@ release remain the open post-v1 work.
   pause. PM's voice is `speech/aloud.rs`, one answer at a time for the app, a sentence after the other into
   `loudspeaker.rs`; what makes the sound is a `Voice`: `reader.rs` (the worker above, with a voice from
   `speech_models.json`) or `online_voice.rs` (OpenRouter or ElevenLabs, through the same gateway as listening).
+  Some voices say a sentence in a tone (`speech/tone.rs`: ElevenLabs' v4). Only when such a one reads the answer is the
+  model asked for tones (`assistant/focus.rs`). `Tones` takes them out of what it writes, as it comes, so they go
+  beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
+  **Only the user's voice, when they want that:** `speech/whose.rs`. `Checked` stands between whatever turns sound into
+  words and whoever is told them, so it is the same for the worker and for a company: what is being said comes as
+  `Event::Saying`, which the page shows beside the box and never in it, and what another voice said as `Event::Another`,
+  which stays beside it until the person decides. The crate `voiceprint/` (a workspace of its own, so that the
+  phone can use it too) has the model's arithmetic and the limits, and its README how often it is wrong. What PM learned
+  is `voice_profile.rs`, the page `components/settings/VoiceOwn.tsx` and its commands `commands/own_voice.rs`. It is
+  never a proof: nothing may be allowed because a voice matched (I-48).
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
