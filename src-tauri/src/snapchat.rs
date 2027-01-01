@@ -12,34 +12,29 @@
 //! - `chat_history.json`: the messages somebody saved, by conversation. Older exports have two lists instead,
 //!   `Received Saved Chat History` and `Sent Saved Chat History`.
 //!
-//! Nothing here is written anywhere: [`Held`] keeps one export in memory until the person has chosen.
+//! Nothing here is written anywhere: `crate::held_export` keeps one export in memory until the person has chosen.
 //! It is full of other people's words and names, so no type here has a `Debug` that shows them, and no name,
 //! message or path is ever put in an error or a log.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use serde_json::{Map, Value};
 
 use crate::app_language::{say, say_with};
+use crate::chat_documents::{self, one_line, Said};
 use crate::error::{Error, Result};
 
 /// The longest one of the export's own files may be. Pictures are never opened.
 const FILE_MOST: u64 = 256 * 1024 * 1024;
 /// More friends than Snapchat allows.
 const FRIENDS_MOST: usize = 20_000;
-/// How long an export stays in memory after it was last used.
-const HOLD: Duration = Duration::from_secs(30 * 60);
 /// Snapchat's own account, which is everybody's friend.
 const TEAM: &str = "teamsnapchat";
 
-pub const STALE: &str =
-    "That export was read a while ago, or PM has changed since. Choose the file again.";
 const NOT_THERE: &str =
     "There is no Snapchat data in that file that PM can read. In Snapchat, ask for \
      My Data again and switch on Export JSON Files.";
@@ -438,61 +433,28 @@ pub fn title(chat: &Chat) -> String {
     say_with("Snapchat with {name}", &[("name", &name)])
 }
 
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Somebody's words as Markdown that shows them as they were typed. A new line stays one.
-fn as_typed(text: &str) -> String {
-    let mut lines = Vec::new();
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let mut out = String::with_capacity(line.len());
-        for c in line.chars() {
-            if matches!(c, '\\' | '*' | '`' | '<' | '[' | '~') {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-        // What only means something at the start of a line. The first line stands behind a name.
-        if !lines.is_empty() && out.starts_with(['#', '>', '-', '+', '=', '|', '_']) {
-            out.insert(0, '\\');
-        }
-        lines.push(out);
-    }
-    lines.join("\\\n")
-}
-
-/// The messages in Markdown, a heading for each day. `names` are the friends' names by username, and `day` is
-/// the last one the document already has, whose heading isn't written again.
+/// The messages in Markdown. `names` are the friends' names by username, and `after` is when the last one the
+/// document already has was sent, whose day isn't written again.
 pub fn markdown(
     messages: &[Message],
     names: &HashMap<String, String>,
     zone: Tz,
     after: Option<DateTime<Utc>>,
 ) -> String {
-    let day_of = |at: DateTime<Utc>| at.with_timezone(&zone).date_naive();
-    let mut day = after.map(day_of);
-    let mut out = String::new();
-    for m in messages {
-        let at = m.at.with_timezone(&zone);
-        if day != Some(at.date_naive()) {
-            day = Some(at.date_naive());
-            out.push_str(&format!("\n## {}\n", at.format("%d-%m-%Y")));
-        }
-        let who = if m.mine {
+    let local = |at: DateTime<Utc>| at.with_timezone(&zone).naive_local();
+    let said = messages.iter().map(|m| Said {
+        at: local(m.at),
+        who: if m.mine {
             say("Me")
         } else {
-            as_typed(&one_line(
-                names.get(&m.from).map_or(m.from.as_str(), String::as_str),
-            ))
-        };
-        let words = match &m.words {
-            Words::Typed(text) => as_typed(text),
-            Words::Bare(bare) => as_typed(&stand_in(*bare)),
-        };
-        out.push_str(&format!("\n**{who}** ({}) {words}\n", at.format("%H:%M")));
-    }
-    out
+            names.get(&m.from).unwrap_or(&m.from).clone()
+        },
+        words: match &m.words {
+            Words::Typed(text) => text.clone(),
+            Words::Bare(bare) => stand_in(*bare),
+        },
+    });
+    chat_documents::markdown(said, after.map(|at| local(at).date()))
 }
 
 /// The line on top of a new document.
@@ -501,86 +463,6 @@ pub fn intro() -> String {
         "{}\n",
         say("Messages that were saved in this Snapchat chat, from Snapchat's data export.")
     )
-}
-
-/// The pieces a conversation is kept in when it is too long for one document: `most` bytes each, cut between
-/// two messages.
-pub fn pieces(
-    messages: &[Message],
-    size: impl Fn(&[Message]) -> usize,
-    most: usize,
-) -> Vec<&[Message]> {
-    let mut all = Vec::new();
-    let mut from = 0;
-    let mut bytes = 0;
-    for n in 0..messages.len() {
-        let one = size(&messages[n..=n]);
-        if n > from && bytes + one > most {
-            all.push(&messages[from..n]);
-            (from, bytes) = (n, 0);
-        }
-        bytes += one;
-    }
-    if from < messages.len() {
-        all.push(&messages[from..]);
-    }
-    all
-}
-
-// --- held in memory -------------------------------------------------------------------------------------
-
-struct Entry {
-    id: String,
-    epoch: u64,
-    used: Instant,
-    export: Arc<Export>,
-}
-
-/// The one export PM keeps in memory while its window is open. It goes with the window, with the store, and
-/// after [`HOLD`].
-#[derive(Default)]
-pub struct Held {
-    entry: Option<Entry>,
-}
-
-impl Held {
-    pub fn put(&mut self, epoch: u64, export: Arc<Export>, now: Instant) -> String {
-        let id = uuid::Uuid::new_v4().to_string();
-        self.entry = Some(Entry {
-            id: id.clone(),
-            epoch,
-            used: now,
-            export,
-        });
-        id
-    }
-
-    pub fn get(&mut self, id: &str, epoch: u64, now: Instant) -> Result<Arc<Export>> {
-        if self
-            .entry
-            .as_ref()
-            .is_some_and(|e| now.saturating_duration_since(e.used) >= HOLD)
-        {
-            self.entry = None;
-        }
-        match &mut self.entry {
-            Some(e) if e.id == id && e.epoch == epoch => {
-                e.used = now;
-                Ok(Arc::clone(&e.export))
-            }
-            _ => Err(refuse(STALE)),
-        }
-    }
-
-    pub fn finish(&mut self, id: &str) {
-        if self.entry.as_ref().is_some_and(|e| e.id == id) {
-            self.entry = None;
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.entry = None;
-    }
 }
 
 #[cfg(test)]

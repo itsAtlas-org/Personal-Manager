@@ -80,7 +80,7 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-plan": {
     title: say("Daily plan"),
     body: say(
-      "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. The amount is the most the plans may cost in a month.",
+      "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. With Show mail with it on, the plan is also told who has waited longest for an answer from you, with the subject and the day, and no word of the mail. The amount is the most the plans may cost in a month.",
     ),
   },
   "chats-may-see": {
@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail account you turn that on first, and in Outlook it can do neither yet. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail or Outlook account you turn that on first. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -176,7 +176,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-select": {
     title: say("Several mails at once"),
     body: say(
-      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but for Outlook and for Gmail without filing turned on. Esc selects none.",
+      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but not in a Gmail or Outlook account until you turn on filing for it. Esc selects none.",
     ),
   },
   "mail-stack": {
@@ -201,6 +201,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Turn on filing for Gmail"),
     body: say(
       "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Gmail's bin. PM can't send mail with this, or delete any for good.",
+    ),
+  },
+  "mail-file-outlook": {
+    title: say("Turn on filing for Outlook"),
+    body: say(
+      "PM only moves mail in an Outlook account once you turn this on. Turn on everything asks for sending and rules on the same page. Microsoft then asks, in your browser, to let PM read and write your mail. For a work or school account an admin may have to allow that first. After that PM names the folder it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Outlook's own bin. PM can't send mail with this, or delete any for good.",
     ),
   },
   "mail-sort": {
@@ -236,7 +242,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-assistant": {
     title: say("The assistant and your mail"),
     body: say(
-      "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. Nothing is read by itself. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
+      "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. By itself it only tells the daily plan who has waited longest for your answer, with the subject; switch that off in Settings, Assistant, under Daily plan. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
     ),
   },
   "mail-attach": {
@@ -279,6 +285,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Pictures in a mail"),
     body: say(
       "Pictures sent inside a mail always show. Others are on the web, and fetching them can tell the sender that you opened the mail, so PM waits until you press Show pictures. Always show does it by itself for that sender from now on; the ⋯ beside the mail's buttons takes it back. In Spam they stay off. Tiny pictures that only report back are left out.",
+    ),
+  },
+  "mail-warnings": {
+    title: say("Look twice"),
+    body: say(
+      "An address in this mail is written so that it can be taken for another: a 1 for an l, a letter too many, or a real name in front of somebody else's. PM compares it with well-known sites and with those you have mail with, on this computer and without asking anybody. It can be wrong, and it stops nothing. If the mail wants a password or money, open the real site yourself instead of pressing the link.",
     ),
   },
   "nav-people": {
@@ -380,7 +392,13 @@ export const HELP: Record<string, HelpEntry> = {
   "people-timeline": {
     title: say("A person's timeline"),
     body: say(
-      "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Someone in Trash has a timeline you can read but not change.",
+      "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Show mail adds the mail you had with people, found by the email addresses on their records: one line for a conversation, on everybody's page, and a click opens it in Mail. It is off until you turn it on, doesn't count as having met, and nothing of it is saved here. Someone in Trash has a timeline you can read but not change.",
+    ),
+  },
+  "people-in-touch": {
+    title: say("Keeping in touch"),
+    body: say(
+      "Say how often you want to be in touch with somebody, on their record beside Last met, or for everyone you ticked. When that long has passed since the last meeting, call or message you logged or the last mail either of you sent, they appear at the top of the People tab and count in its badge. A note doesn't count. The clock starts on the day you choose, so nobody is due at once. + Log takes them off the list, and Later asks again after a week or more. PM never chooses this for you and doesn't send it to Google or Apple.",
     ),
   },
   "people-meet": {
@@ -434,7 +452,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-outlook-mail": {
     title: say("Outlook Mail"),
     body: say(
-      "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves and deletes nothing there, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
+      "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves mail there only once you turn on filing and when you press a folder, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
     ),
   },
   "settings-server-mail": {
@@ -470,13 +488,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-apple-writing": {
     title: say("Send my PM changes to iCloud"),
     body: say(
-      "Off until you turn it on, for Keep in sync accounts only. PM first says what will be sent. It sends your changes to names, numbers, emails, birthdays, notes and the like, but never relation to you, where you met, where they are now, map pins, your timeline or projects. Stars and custom fields stay in PM. It deletes an iCloud contact only if you tick the box, and a list only when you delete that label or merge it with another. Labels go only with Keep lists in sync. Turning this off pauses sending; reading carries on.",
+      "Off until you turn it on, for Keep in sync accounts only. PM first says what will be sent. It sends your changes to names, numbers, emails, birthdays, notes and the like, but never relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline or projects. Stars and custom fields stay in PM. It deletes an iCloud contact only if you tick the box, and a list only when you delete that label or merge it with another. Labels go only with Keep lists in sync. Turning this off pauses sending; reading carries on.",
     ),
   },
   "settings-contacts-writing": {
     title: say("Send my PM changes to Google"),
     body: say(
-      "Off until you turn it on, for Keep in sync accounts only. Google asks you to let PM see, edit, download and permanently delete your contacts, and PM says what will be sent. PM sends your changes, but never relation to you, where you met, where they are now, map pins, your timeline or projects. It deletes a contact only when you tick the box, and a label only when you delete that label or merge it with another. Paused stops sending while reading carries on. Labels go only with Keep lists in sync. Needs Google's permission again means PM can no longer change contacts.",
+      "Off until you turn it on, for Keep in sync accounts only. Google asks you to let PM see, edit, download and permanently delete your contacts, and PM says what will be sent. PM sends your changes, but never relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline or projects. It deletes a contact only when you tick the box, and a label only when you delete that label or merge it with another. Paused stops sending while reading carries on. Labels go only with Keep lists in sync. Needs Google's permission again means PM can no longer change contacts.",
     ),
   },
   "nav-documents": {
@@ -898,6 +916,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Drop files or a folder here. PM converts each to Markdown and saves it in your vault on this computer, so you can then delete the original.",
     ),
   },
+  "documents-whatsapp": {
+    title: say("WhatsApp chats"),
+    body: say(
+      "WhatsApp can export a chat as a file, on your phone. PM shows what is in it, and a chat you tick becomes a document under To review, with a heading for each day. Export the same chat again later and only the new messages are added, at the end. Pictures stay out, and nobody is added to People.",
+    ),
+  },
   "documents-rebuild": {
     title: say("Rebuild"),
     body: say(
@@ -943,7 +967,7 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor": {
     title: say("The document"),
     body: say(
-      "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. What you don't touch is saved exactly as it was.",
+      "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. You can paste a picture on its own, or drop picture files on the page. What you don't touch is saved exactly as it was.",
     ),
   },
   "document-editor-title": {
@@ -955,7 +979,13 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-format": {
     title: say("Formatting"),
     body: say(
-      "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+      "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. Picture puts pictures from your computer where the cursor is. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+    ),
+  },
+  "document-editor-picture": {
+    title: say("The picture you selected"),
+    body: say(
+      "Say in a few words what it shows: PM finds the document by them, and a screen reader reads them out. Choose a size, or drag the picture's corner. Delete takes it out of the text, and Undo brings it back. PM keeps the picture itself in your vault, with your documents, and removes it 30 days after no document has it any more.",
     ),
   },
   "document-editor-find": {
@@ -1557,6 +1587,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
     ),
   },
+  "settings-devices": {
+    title: say("Devices"),
+    body: say(
+      "Link PM on your phone with this computer. Link a phone shows a code: scan it in PM on the phone, and check that both show the same six digits. Then tasks, projects and the Pinboard are the same on both within seconds, wherever the two are online, and your phone’s health data comes here. Mail and calendars are not sent, and passwords never are. What changed while the two were apart is told when they next meet; if both changed the same thing, the later change stays and the other one is kept under Changed on both. Remove ends a link at once, and the phone deletes what it has from this computer. PM for Android is still being tested and can’t be downloaded yet.",
+    ),
+  },
   "settings-power": {
     title: say("Power"),
     body: say(
@@ -1620,7 +1656,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-aloud": {
     title: say("PM’s voice"),
     body: say(
-      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays two sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays a few sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+    ),
+  },
+  "settings-voice-aloud-voices": {
+    title: say("Choosing a voice"),
+    body: say(
+      "The voices of the company that reads the answers. You can narrow them down by the kind of voice, its age, its accent, how it sounds, what it is made for and its language. The play button lets you hear one. ElevenLabs keeps a recording of most of its voices, which costs nothing. Any other voice says a few sentences of PM's own, charged to your key like an answer. ElevenLabs' library holds voices that people share: Use adds one to your account there, where it stays when you choose another.",
     ),
   },
   "settings-voice-aloud-here": {
@@ -2059,7 +2101,7 @@ export const HELP: Record<string, HelpEntry> = {
   "dev-work-log": {
     title: say("Work in other AI apps"),
     body: say(
-      "A trial. Choose a Google document that Claude or another AI app writes its status into, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
+      "A trial. Claude, ChatGPT, Gemini or another AI app writes its status into a Google document, one for each app, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. Copy the prompt into the app, then paste the link to the document it made. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
     ),
   },
   "dev-flights": {
@@ -2118,6 +2160,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Events you asked PM to remind you of, with who is coming. Set it in an event's details in the Calendar: on the day, or up to a month before. A name opens that person. Got it puts the line away; a repeating event comes back the next time. PM doesn't send notifications outside its window, and your calendar's own notifications stay as they are.",
     ),
   },
+  "adds-up": {
+    title: say("What adds up"),
+    body: say(
+      "Facts that say little alone and something together: a mail nobody has answered and a task due soon that it is about, somebody you meet and what you owe them, something not started and a full calendar until then. PM finds them by fixed rules, without AI, in your tasks, calendar, people and mail, and nobody else gets to see them. Click a name to check it. Not today puts a line away until tomorrow; Got it until something about it changes. Switch them off under Panels.",
+    ),
+  },
   "focus-strip": {
     title: say("Line of the day"),
     body: say(
@@ -2128,6 +2176,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Today's briefing"),
     body: say(
       "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. Click a line to open what it is about; an event is shown in Upcoming, if it is there. Tick a task where it stands. With the assistant on, its plan for the day shows here instead, and ✕ beside a point under Worth knowing dismisses it for a month. Show more stays as you left it.",
+    ),
+  },
+  "mail-today": {
+    title: say("Mail with today's plan"),
+    body: say(
+      "How many conversations have new mail since yesterday, how many wait on you and on others, and up to three that have waited longest for you. A number opens that list in Mail, a line opens the mail. ✕ takes one off until a newer mail comes in it. PM works this out on this computer, with no AI, and only for accounts you let the assistant read. Switch it off in Settings, Assistant, under Daily plan.",
     ),
   },
   "focus-today": {
@@ -2149,9 +2203,9 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "focus-talk": {
-    title: say("Talk"),
+    title: say("Live talk"),
     body: say(
-      "Speak with the assistant and hear it answer. Press Talk and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
+      "Speak with the assistant and hear it answer. Press this and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
     ),
   },
   "focus-box-input": {
@@ -2190,6 +2244,24 @@ export const HELP: Record<string, HelpEntry> = {
       "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
     ),
   },
+  "project-people": {
+    title: say("People"),
+    body: say(
+      "The people linked to this project. Click one to open their record in People, where the same link shows under Projects. Add a person looks through the people you have; × takes one off the project and changes nothing else.",
+    ),
+  },
+  "task-people": {
+    title: say("People on a task"),
+    body: say(
+      "Who this task is for, or about. Their names show on the task in its project, and the task shows on their record in People until it is done. PM's assistant and your chats know it where they may read both your tasks and your contacts. The people aren't told, and mods and connected apps that read your tasks don't see it.",
+    ),
+  },
+  "person-tasks": {
+    title: say("Open tasks"),
+    body: say(
+      "The tasks you put this person on that aren't done yet, parked ones too. Click one to open it: that is also where you put people on a task or take them off.",
+    ),
+  },
   "project-entries": {
     title: say("From documents you watch"),
     body: say(
@@ -2209,7 +2281,7 @@ export const HELP: Record<string, HelpEntry> = {
   "project-sidebar": {
     title: say("Project panel"),
     body: say(
-      "This project's milestones, tasks and meetings, with its files and a chat that uses this project only. Drag the left edge or the divider to resize.",
+      "This project's milestones, tasks, people and meetings, with its files and a chat that uses this project only. Drag the left edge or the divider to resize.",
     ),
   },
   "project-milestones-panel": {

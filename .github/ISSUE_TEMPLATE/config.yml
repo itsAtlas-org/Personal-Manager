@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# What "New issue" offers beside the forms in this folder.
+#
+# Blank issues stay on: PM itself opens one with the text filled in when its document engine can't start
+# (`buildReportUrl`, src/components/DocumentEngineGuide.tsx), and GitHub drops that text when they are off.
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/itsAtlas-org/Personal-Manager/security/advisories/new
+    about: Please tell us in private, not in an issue. Only the maintainers can read it.
+  - name: A question, or something to talk about
+    url: https://github.com/itsAtlas-org/Personal-Manager/discussions
+    about: How something works, how you use PM, or an idea that isn't clear yet.
+  - name: Make a mod yourself
+    url: https://github.com/itsAtlas-org/Personal-Manager/blob/main/mods/README.md
+    about: The guide to adding something of your own to PM. You don't need to ask first.

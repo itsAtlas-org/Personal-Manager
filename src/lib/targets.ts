@@ -21,12 +21,16 @@ export type Target =
   | { kind: "chat"; id: number }
   | { kind: "person"; uid: string }
   | { kind: "mail"; id: number }
+  /** A list in the Mail tab: all inboxes for what is new, or who waits for whom. */
+  | { kind: "mails"; list: MailListName }
   /** A mail or an event of the person's own that is only at Google: its page there. */
   | { kind: "online"; url: string }
   /** A part of PM itself, as `lib/pmGuide` names it. */
   | { kind: "place"; at: string }
   /** An entry of PM's public list on GitHub: an issue or a pull request. */
   | { kind: "public"; number: number };
+
+export type MailListName = "new" | "you" | "others";
 
 export const TARGET_PREFIX = "#pm-open/";
 
@@ -85,6 +89,8 @@ export function readTarget(href: string | null | undefined): Target | null {
     const number = rowId(first);
     return number === null ? null : { kind, number };
   }
+  if (kind === "mails")
+    return first === "new" || first === "you" || first === "others" ? { kind, list: first } : null;
   const text = decoded(first);
   if (text === null) return null;
   if (kind === "place") return { kind, at: text };
@@ -111,7 +117,13 @@ export function useTargetOpener(open: (href: string) => void): void {
 /** The address of a mail, for a link of PM's own to it. */
 export const mailHref = (id: number) => `${TARGET_PREFIX}mail/${id}`;
 
-/** The same for one that is only at Google. */
+/** The address of a person's page. */
+export const personHref = (uid: string) => `${TARGET_PREFIX}person/${uid}`;
+
+/** The address of a list in the Mail tab. */
+export const mailListHref = (list: MailListName) => `${TARGET_PREFIX}mails/${list}`;
+
+/** The address of a mail or an event that is only at Google. */
 export const onlineHref = (url: string) => `${TARGET_PREFIX}online/${encodeURIComponent(url)}`;
 
 /** Open the thing at an address PM wrote. */

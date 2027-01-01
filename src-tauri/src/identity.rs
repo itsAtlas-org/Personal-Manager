@@ -31,7 +31,7 @@ pub enum What {
     Export,
     /// Make a backup, or choose where backups go, when, and what opens them.
     Backup,
-    /// Let another app on this computer read PM.
+    /// Let another app on this computer, or another device, read PM.
     ConnectApp,
     /// Turn the app lock off, or have PM lock itself less.
     LoosenLock,
@@ -141,7 +141,11 @@ mod tests {
     #[test]
     fn what_takes_data_out_or_lets_others_in_asks_first() {
         let asks = "identity::confirm(";
-        let files: [(&str, &[&str]); 8] = [
+        let files: [(&str, &[&str]); 9] = [
+            (
+                include_str!("commands/linked.rs"),
+                &["linked_invite", "linked_join"],
+            ),
             (
                 include_str!("commands/export.rs"),
                 &["export_all_data", "export_plaintext_markdown"],

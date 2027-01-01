@@ -240,7 +240,13 @@ pub const LAYER_MAX_SPOTS: usize = 20_000;
 pub const LAYER_NAME_MAX_CHARS: usize = 120;
 /// How much one route or spot may stand for.
 pub const LAYER_MAX_COUNT: u32 = 1_000_000;
-/// How many mods' layers `map.layers` answers with: together they fit [`MAX_RESULT_BYTES`].
+/// The trips and the towns of one `trips.set`: as many as Travel keeps, and a life of them, inside [`MAX_ARGS_BYTES`].
+pub const TRIPS_MAX: usize = 1000;
+pub const TRIP_TOWNS_MAX: usize = 5000;
+/// The name of one of them, in characters.
+pub const TRIP_NAME_MAX_CHARS: usize = 120;
+/// How many mods' layers `map.layers` answers with, and how many mods' trips `trips.read` does: together they fit
+/// [`MAX_RESULT_BYTES`].
 pub const LAYERS_MAX: usize = 5;
 /// The first and last year an overlay entry may fall in.
 pub const OVERLAY_YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;

@@ -36,6 +36,7 @@ import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
+import { useReachOut } from "./components/people/useReachOut";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
 import { forgetAllMergeOffers } from "./lib/mergeOffers";
 import { Composer } from "./components/Composer";
@@ -74,7 +75,7 @@ import { WhatsNew } from "./components/WhatsNew";
 import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
-import type { Target } from "./lib/targets";
+import type { MailListName, Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
 import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
@@ -339,6 +340,8 @@ export default function App() {
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
   const storeOpen = !loading && !vaultNeedsUnlock && !vault?.fault && vaultLock?.active !== false;
   const owedMeetings = useOwedMeetings(storeOpen, view);
+  // Who it is time to be in touch with: the same badge, and the top of the People tab.
+  const toReach = useReachOut(storeOpen, view);
   // Google Contacts: the "Changes to check" count joins the People badge, an account Google signed
   // out lights Settings' dot, and opening People (or coming back to the window) nudges the sync.
   const contactsAttention = useContactsAttention(storeOpen, view);
@@ -1076,8 +1079,13 @@ export default function App() {
 
   /** The mail a line in the Focus box asks for, until the Mail tab has it. */
   const [mailAsk, setMailAsk] = useState<string | null>(null);
-  /** The mail a link leads to, until the Mail tab has opened it. */
-  const [mailShown, setMailShown] = useState<number | null>(null);
+  /** The mail or the list a link leads to, until the Mail tab has opened it. */
+  const [mailShown, setMailShown] = useState<number | MailListName | null>(null);
+  /** Open a mail, or a list of it, in the Mail tab. */
+  const openMailIn = (what: number | MailListName) => {
+    setMailShown(what);
+    setView("mail");
+  };
 
   /** What a line in the Focus box asks of the calendar, after the person's yes there, or its undo. */
   function toCalendar(ask: CalendarAsk) {
@@ -1478,6 +1486,7 @@ export default function App() {
                   peopleCount={peopleBadgeCount(
                     owedMeetings.meetings.length,
                     contactsAttention.changes,
+                    toReach.length,
                   )}
                   betterFit={betterFit}
                   sheetsNudge={sheetsNudge}
@@ -1574,6 +1583,7 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       onUpgrade={handleUpgrade}
                       onBack={() => setView("focus")}
+                      onOpenPerson={openPerson}
                       onOpenDocuments={() => setView("documents")}
                     />
                   </main>
@@ -1639,9 +1649,11 @@ export default function App() {
                       add={personAdd}
                       onAddTaken={() => setPersonAdd(null)}
                       onOpenProject={openProject}
+                      onOpenMail={openMailIn}
                       onShowPlace={showPlace.show}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
+                      toReach={toReach}
                       onOpenContactsSettings={(anchor) => {
                         // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.
@@ -1959,10 +1971,7 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
-              onOpenMail={(id) => {
-                setMailShown(id);
-                setView("mail");
-              }}
+              onOpenMail={openMailIn}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);

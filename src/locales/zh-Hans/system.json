@@ -1,5 +1,6 @@
 {
   " or ": "或 ",
+  "A WhatsApp chat, from its export.": "一个 WhatsApp 聊天，来自它的导出文件。",
   "All mail": "所有邮件",
   "Calendar — PM (Alpha)": "日历 – PM (Alpha)",
   "Choose a contacts file": "选择通讯录文件",
@@ -7,6 +8,7 @@
   "Choose a folder for the plaintext export": "选择明文导出的文件夹",
   "Choose a folder for your Pinboard": "为你的图钉板选择文件夹",
   "Choose a folder for your backups": "选择备份文件夹",
+  "Choose the chats you exported from WhatsApp": "选择你从 WhatsApp 导出的聊天",
   "Choose the zip files from Snapchat": "选择 Snapchat 的 zip 文件",
   "Confirm that it's you": "确认是你本人",
   "Confirm you want to remove PM data": "确认你要移除 PM 的数据",
@@ -19,6 +21,7 @@
   "Lock PM": "锁定 PM",
   "Make changes and see event details": "更改活动及查看活动详情",
   "Me": "我",
+  "Messages may be missing here: one export ended on {ended}, and the next begins on {begins}.": "这里可能缺少消息：一次导出止于 {ended}，下一次从 {begins} 开始。",
   "Messages that were saved in this Snapchat chat, from Snapchat's data export.": "此 Snapchat 聊天中保存的消息，来自 Snapchat 的数据导出。",
   "Nothing PM has words for": "PM 无法描述的操作",
   "Nothing is due today and your calendar is clear. Take a break, or get ahead on something from your task list.": "今天没有到期的事项，日历也是空的。休息一下吧，或者提前做一点任务列表里的事。",
@@ -43,6 +46,8 @@
   "Unlock PM": "解锁 PM",
   "Waiting for {provider}…": "正在等待 {provider}…",
   "What was said": "发言内容",
+  "WhatsApp group {name}": "WhatsApp 群组 {name}",
+  "WhatsApp with {name}": "与 {name} 的 WhatsApp",
   "You": "你",
   "[Picture or video]": "[图片或视频]",
   "[Something shared]": "[分享的内容]",
@@ -62,7 +67,7 @@
   "in the category {name}": "归入类别 {name}",
   "kept out of the inbox": "不进入收件箱",
   "labelled {name}": "添加标签 {name}",
-  "let another app read it": "允许其他应用读取它",
+  "let another app or device read it": "允许其他应用或设备读取它",
   "marked as important": "标为重要",
   "marked as read": "标为已读",
   "marked as spam": "标为垃圾邮件",
@@ -80,5 +85,6 @@
   "with files": "带有文件",
   "with something more that Outlook looks at": "以及 Outlook 检查的其他条件",
   "with {words} in it": "内容包含 {words}",
-  "with {words} in the subject": "主题包含 {words}"
+  "with {words} in the subject": "主题包含 {words}",
+  "{title}, {from} to {to}. Messages: {n}.": "{title}，{from} 至 {to}。消息：{n}。"
 }

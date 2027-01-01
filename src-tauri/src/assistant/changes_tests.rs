@@ -81,7 +81,7 @@ fn edit(id: i64, set: Value) -> Change {
 
 fn suggest(conn: &Connection, changes: Vec<Change>) -> Proposed {
     let drafts = changes.into_iter().map(draft).collect();
-    propose(conn, REPORT, "Daily plan", drafts, Small::Ask, &now()).unwrap()
+    propose(conn, REPORT, "Daily plan", drafts, Small::Ask, &now(), None).unwrap()
 }
 
 fn yes(conn: &Connection, ids: &[i64]) -> Vec<Outcome> {
@@ -254,6 +254,7 @@ fn every_kind_can_be_refused_and_is_not_suggested_again() {
         vec![draft(add("Buy a rake"))],
         Small::Ask,
         &now(),
+        None,
     );
     assert_eq!(asked.unwrap().entries.len(), 1);
     conn.execute("UPDATE tasks SET deadline = '2027-02-01' WHERE id = 2", [])
@@ -373,6 +374,7 @@ fn what_others_wrote_is_one_plain_line_and_nothing_else() {
         }],
         Small::AtOnce,
         &now(),
+        None,
     )
     .unwrap();
     let entry = &told.entries[0];
@@ -420,7 +422,7 @@ fn only_one_small_change_the_person_asked_for_skips_the_question() {
         } else {
             Small::NotSaid
         };
-        let told = propose(&conn, origin, said, drafts, choice, &now()).unwrap();
+        let told = propose(&conn, origin, said, drafts, choice, &now(), None).unwrap();
         // The choice is offered exactly where it would have mattered.
         let covered = told.entries[0].small && told.dropped == 0;
         assert_eq!(told.offer, covered && !at_once);
@@ -612,6 +614,25 @@ fn a_deleted_task_comes_back_without_the_links_that_are_gone() {
 }
 
 #[test]
+fn a_deleted_task_comes_back_with_its_people_and_the_log_names_none() {
+    let (_dir, conn) = store();
+    conn.execute_batch(
+        "INSERT INTO people(id, uid, display_name) VALUES
+           (1, '00000000000000000000000000000001', 'Ada Example'),
+           (2, '00000000000000000000000000000002', 'Ben Example');
+         INSERT INTO task_people(task_id, person_id) VALUES (1, 1), (1, 2);",
+    )
+    .unwrap();
+    let was = tasks::stored(&conn, 1).unwrap().unwrap().people;
+    let id = apply(&conn, Change::DeleteTask { id: 1 });
+    let shown = serde_json::to_string(&log(&conn, 0, 10).unwrap()).unwrap();
+    assert!(!shown.contains("person") && !shown.contains("Example"));
+    assert_eq!(back(&conn, &[id]), [Outcome::Done { id }]);
+    let task = tasks::stored(&conn, 1).unwrap().unwrap();
+    assert_eq!((task.people.len(), task.people), (2, was));
+}
+
+#[test]
 fn an_edit_moves_a_plan_whole_and_lets_go_of_another_projects_milestone() {
     let (_dir, conn) = store();
     let told = suggest(
@@ -651,6 +672,7 @@ fn a_new_batch_replaces_what_waited_from_the_same_side_only() {
             vec![draft(add(title))],
             Small::Ask,
             &now(),
+            None,
         )
         .unwrap()
     };
@@ -681,6 +703,42 @@ fn a_batch_has_a_limit_and_no_doubles() {
     assert_eq!((told.entries.len(), told.dropped), (MOST, 10));
     let told = suggest(&conn, vec![add("Same"), add("Same")]);
     assert_eq!((told.entries.len(), told.dropped), (1, 1));
+}
+
+/// For telling apart, later, what the person took as it was from what they put right, and whose it was.
+#[test]
+fn a_suggestion_keeps_its_model_and_whether_the_person_rewrote_it() {
+    let (_dir, conn) = store();
+    let drafts = vec![draft(add("Buy a rake")), draft(add("Oil the hinge"))];
+    let told = propose(
+        &conn,
+        REPORT,
+        "Daily plan",
+        drafts,
+        Small::Ask,
+        &now(),
+        Some("small"),
+    )
+    .unwrap();
+    let (first, second) = (told.entries[0].id, told.entries[1].id);
+    // Opened and saved with nothing changed is no rewriting.
+    revise(&conn, second, add("Oil the hinge"), &now()).unwrap();
+    revise(&conn, first, add("Buy two rakes"), &now()).unwrap();
+    yes(&conn, &[first, second]);
+    let kept = |id: i64| -> (Option<String>, bool, String) {
+        conn.query_row(
+            "SELECT b.model, c.revised, c.state \
+               FROM assistant_changes c JOIN assistant_batches b ON b.id = c.batch_id WHERE c.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(kept(first), (Some("small".into()), true, APPLIED.into()));
+    assert_eq!(kept(second), (Some("small".into()), false, APPLIED.into()));
+    // PM's own code wrote this one.
+    let own = suggest(&conn, vec![add("Call")]).entries[0].id;
+    assert_eq!(kept(own), (None, false, PROPOSED.into()));
 }
 
 #[test]
@@ -762,6 +820,7 @@ fn words_that_are_not_the_persons_own_always_ask() {
             vec![draft(change)],
             Small::AtOnce,
             &now(),
+            None,
         )
         .unwrap();
         let entry = &told.entries[0];
@@ -892,6 +951,7 @@ fn one_app_never_clears_what_another_or_the_assistant_suggested() {
         ))],
         Small::Ask,
         &now(),
+        None,
     )
     .unwrap();
     assert_eq!(left(&conn, "Desk", done(1)), Left::Waits);
@@ -907,7 +967,7 @@ fn one_app_never_clears_what_another_or_the_assistant_suggested() {
     let days: Vec<_> = planned.map(|w| w.fields[0].to.clone()).collect();
     assert_eq!(days, [Some("2026-12-31".to_owned())]);
     // And a new plan of the day leaves the apps' alone.
-    propose(&conn, REPORT, "", Vec::new(), Small::Ask, &now()).unwrap();
+    propose(&conn, REPORT, "", Vec::new(), Small::Ask, &now(), None).unwrap();
     assert_eq!(waiting(&conn).unwrap().len(), 4);
 }
 
@@ -1147,7 +1207,7 @@ fn an_event_is_never_changed_by_way_of_a_suggestion() {
         assert!(!change.is_small());
         assert_eq!(suggest(&conn, vec![change.clone()]).dropped, 1);
         let focus = vec![draft(change.clone())];
-        let asked = propose(&conn, FOCUS, "dentist", focus, Small::AtOnce, &now()).unwrap();
+        let asked = propose(&conn, FOCUS, "dentist", focus, Small::AtOnce, &now(), None).unwrap();
         assert!(asked.entries.is_empty());
         assert!(
             left_by_app(&conn, "An app", draft(change.clone()), &now()).unwrap() == Left::Nothing

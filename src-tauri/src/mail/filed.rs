@@ -11,7 +11,8 @@
 //!
 //! In Gmail a folder is a label, and a mail stays where it is ("All mail"). To move it is to put the new
 //! label on and take one off: the inbox's, or that of the label the person was looking at. To archive it is
-//! only to take the inbox's off.
+//! only to take the inbox's off. In Outlook a mail lies in one folder, as at iCloud, and has an id that lasts,
+//! as in Gmail: it is found again by that, wherever its number says it is.
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,24 +36,22 @@ const LOOKED_THROUGH: usize = 2000;
 const CAN_HOLD: &str = "('other', 'archive')";
 
 /// Whether PM can file mail of this account: where [`filing`](super::filing) knows how to move it, for
-/// Gmail only once the person turned that on, and at a server they named only where that can move a mail in
+/// Gmail and Outlook only once the person turned that on, and at a server they named only where that can move a mail in
 /// one step. The one place that says so. Elsewhere PM expects no
 /// folder and refuses a press.
 pub fn can_file(account: &Account) -> bool {
     match account.provider {
         Provider::Icloud => true,
-        Provider::Gmail | Provider::Server => account.sign_in.files,
-        Provider::Outlook => false,
+        Provider::Gmail | Provider::Outlook | Provider::Server => account.sign_in.files,
     }
 }
 
-/// Whether PM can tell an account's mailbox that a mail was read. Gmail allows it with the labels. A server
+/// Whether PM can tell an account's mailbox that a mail was read. Gmail and Outlook allow it with filing. A server
 /// a person named can be told even where it can't move a mail: the mark is in the first IMAP there was.
 pub fn can_mark(account: &Account) -> bool {
     match account.provider {
         Provider::Icloud | Provider::Server => true,
-        Provider::Gmail => account.sign_in.files,
-        Provider::Outlook => false,
+        Provider::Gmail | Provider::Outlook => account.sign_in.files,
     }
 }
 
@@ -110,7 +109,7 @@ pub struct Item {
     /// Its row in PM's copy. A mail that is moved back may have none yet.
     pub mail: Option<i64>,
     pub uid: u32,
-    /// Gmail's own id of the mail: then its number says nothing.
+    /// Gmail's or Outlook's own id of the mail: then its number says nothing.
     pub remote_id: Option<String>,
     /// It wore the label a press put it in before that press, so taking the press back leaves it on.
     pub had_it: bool,
@@ -204,12 +203,13 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
         }
         must_be(can_file.contains(&source_id))?;
         // A Gmail mail is archived by leaving the inbox: it stays in All mail.
-        let archives = role == Role::All && remote_id.is_some();
+        let labels = has_labels(&source_id);
+        let archives = role == Role::All && labels;
         if !archives && !matches!(role, Role::Inbox | Role::Archive | Role::Other) {
             return Err(Error::Other("PM doesn't file mail in that folder.".into()));
         }
         let mut had_it = false;
-        if remote_id.is_some() {
+        if labels {
             // Outside of All mail no label takes it anywhere.
             if lies_in != Role::All {
                 continue;
@@ -278,7 +278,7 @@ pub fn to_bin(conn: &Connection, mails: &[i64]) -> Result<Vec<Group>> {
             ));
         };
         // At Gmail it leaves the inbox and keeps its other labels, as when it is deleted there.
-        if remote_id.is_some() {
+        if has_labels(&source_id) {
             if let Some(inbox) = taken_from(conn, *mail, None)? {
                 from = inbox;
             }
@@ -396,8 +396,8 @@ pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
     let mut out = Back::default();
     for row in rows {
         let there = row.there;
-        // A Gmail mail is found by its own id, and is in the folder if it wears the label. All mail is
-        // none: there an archived mail is as long as it stands in it.
+        // A mail with an id of its own is found by that. A Gmail one is in the folder if it wears the label. All
+        // mail is none: there an archived mail is as long as it stands in it.
         let (mail, uid) = match &row.remote_id {
             Some(remote_id) => {
                 let found: Option<(i64, u32)> = conn
@@ -577,6 +577,39 @@ pub fn relabelled(
     Ok(())
 }
 
+/// The same for an Outlook account, once the mails lie in the group's other folder, each by the id it has now.
+pub fn carried(
+    conn: &Connection,
+    press: i64,
+    group: &Group,
+    items: &[(&Item, String)],
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (item, now) in items {
+        match item.undoes {
+            Some(filing) => {
+                tx.execute("UPDATE mail_filings SET undone = 1 WHERE id = ?1", [filing])?;
+            }
+            None => note(&tx, press, group, item, None)?,
+        }
+        // A press is taken back by the id, so this one and those before it have to know the new one.
+        if let Some(was) = item.remote_id.as_ref().filter(|was| *was != now) {
+            tx.execute(
+                "UPDATE mail_filings SET remote_id = ?2 WHERE remote_id = ?1",
+                params![was, now],
+            )?;
+        }
+        // Gone from PM's copy meanwhile: the next pass reads it where it lies.
+        let Some(mail) = item.mail.filter(|m| has_row(&tx, *m)) else {
+            continue;
+        };
+        store::lay_in(&tx, mail, group.to.id, now)?;
+        now_marked(&tx, item)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 fn has_row(conn: &Connection, mail: i64) -> bool {
     conn.query_row("SELECT 1 FROM mail_messages WHERE id = ?1", [mail], |_| {
         Ok(())
@@ -617,7 +650,7 @@ fn note(conn: &Connection, press: i64, group: &Group, item: &Item, uid: Option<u
             group.to.id,
             uid,
             group.from.id,
-            // PM's own number for a Gmail mail, which another mail can get later.
+            // PM's own number for a Gmail or Outlook mail, which another mail can get later.
             item.remote_id.is_none().then_some(item.uid),
             message_id,
             sender,
@@ -683,7 +716,7 @@ fn by_folder(
     Ok(out)
 }
 
-/// A mail whose read mark is to be set, out of its row, number, Gmail's id and the mark.
+/// A mail whose read mark is to be set, out of its row, number, the provider's id and the mark.
 fn to_mark(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     Ok(Item {
         mail: Some(r.get(0)?),

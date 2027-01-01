@@ -22,7 +22,8 @@ use super::import::{commit_in, match_card, HeldCard, ImportOptions, ImportResult
 use super::sources::merged_ident_owners;
 use super::{get_person_core, in_tx, refuse};
 use crate::error::Result;
-use crate::snapchat::{Friend, STALE};
+use crate::held_export::STALE;
+use crate::snapchat::Friend;
 
 /// The label a Snapchat row has.
 const LABEL: &str = "Snapchat";

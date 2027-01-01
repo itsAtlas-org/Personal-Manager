@@ -36,6 +36,7 @@ use regex::Regex;
 use super::*;
 use crate::commands::vault_writes::finish_vault_transaction;
 use crate::speech::minutes;
+use crate::written_by::WrittenBy;
 use crate::{IndexClaim, IndexHolder};
 
 /// The most text one document can be saved with, in bytes.
@@ -894,6 +895,7 @@ fn write_save(
         cipher.write_to(&plan.found.path, &new_file)?;
         crate::document_shapes::keep(&tx, id, &plan.content_hash)?;
         replace_chunks(&tx, id, chunks, embeddings, false, None)?;
+        crate::pictures::used(&tx, text)?;
         // `pm_refreshed_at` is when PM last had something new to write down about the document. When it
         // was created and added are not a save's to say.
         let title = plan.renamed.then_some(plan.title.as_str());
@@ -985,7 +987,10 @@ fn title_for(typed: &str, text: &str) -> String {
     }
     let first = text
         .lines()
-        .map(|line| one_line(without_tags(line).trim_start_matches(['#', ' '])))
+        .map(|line| {
+            let line = crate::pictures::as_words(line);
+            one_line(without_tags(&line).trim_start_matches(['#', ' ']))
+        })
         .find(|line| !line.is_empty());
     match first {
         Some(line) => crate::commands::derive_title(&line),
@@ -1003,11 +1008,12 @@ fn without_tags(line: &str) -> std::borrow::Cow<'_, str> {
     TAG.replace_all(line, "")
 }
 
-/// The filing a copy takes from its original.
+/// The filing a copy takes from its original, and who wrote that.
 struct Copied {
     id: i64,
     tags: Vec<String>,
     importance: Option<String>,
+    written_by: WrittenBy,
 }
 
 /// The original a copy is made from, or `None` when it has been deleted since it was opened: its text is
@@ -1033,6 +1039,7 @@ fn copied_from(conn: &Connection, id: i64) -> Step<Option<Copied>> {
         // Archiving is held as an importance, and it is the original that was shelved. The copy is a new
         // document somebody has just made, so it starts live, with no importance of its own.
         importance: importance.filter(|level| level != "archive"),
+        written_by: WrittenBy::of(conn, id)?.that_a_copy_keeps(),
     }))
 }
 
@@ -1137,9 +1144,9 @@ fn write_new(
         };
         let (project, entity) = crate::commands::resolve_canonical(&tx, typed)?;
         let filed = project != UNSORTED;
-        let (tags, importance) = match &new.copied {
-            Some(c) => (c.tags.clone(), c.importance.clone()),
-            None => (Vec::new(), None),
+        let (tags, importance, written_by) = match &new.copied {
+            Some(c) => (c.tags.clone(), c.importance.clone(), c.written_by),
+            None => (Vec::new(), None, WrittenBy::NotKnown),
         };
         let front = Frontmatter {
             title: &new.title,
@@ -1160,6 +1167,7 @@ fn write_new(
             source_id: Some(&new.source_id),
             external_ref: None,
             versions: crate::versions::VersionLinks::default(),
+            written_by,
         };
         cipher.write_to(&vault_file, &render_markdown(&front, text))?;
         let doc_id = insert_document_row(
@@ -1181,11 +1189,13 @@ fn write_new(
                 last_activity: Some(now.clone()),
                 source: SourceMeta {
                     source_id: Some(new.source_id.clone()),
+                    written_by,
                     ..SourceMeta::default()
                 },
             },
         )?;
         insert_chunks(&tx, doc_id, chunks, embeddings, false, None)?;
+        crate::pictures::used(&tx, text)?;
         if let Some(original) = &new.copied {
             crate::duplicates::keep_both(&tx, original.id, doc_id)?;
         }
