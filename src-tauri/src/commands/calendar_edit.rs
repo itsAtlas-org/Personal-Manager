@@ -58,6 +58,7 @@ use crate::calendar_write::dto::{
     Visibility, WriteOutcome, WriteWarning,
 };
 use crate::calendar_write::gate::{self, EditFacts};
+use crate::calendar_write::manage::{Access, Shared};
 use crate::calendar_write::patch::{self, DeleteCheck, UpdateCheck};
 use crate::calendar_write::plan::{is_plain_segment, RequestPlan};
 use crate::calendar_write::reconcile::{RecentWrites, Stamp};
@@ -90,6 +91,7 @@ use super::vaults::require_vault_owner;
 
 mod file_import;
 mod icloud_events;
+mod manage;
 mod mod_sync;
 mod outlook_io;
 mod service;
@@ -4474,6 +4476,161 @@ pub async fn answer_waiting_calendar_change(
         send_soon(&app);
     }
     Ok(())
+}
+
+// --- the calendars themselves (#1724) ---
+
+/// PM's calendar `calendar_id`, if PM may change the calendar itself: a Google one of the account's own,
+/// with the person's yes for it.
+fn managed(app: &AppHandle, calendar_id: &str) -> Result<CalendarTarget> {
+    let gone = "That calendar is no longer connected.";
+    let target = match resolve_calendar(&*app.state::<AppState>().conn()?, calendar_id, gone)? {
+        Ok(target) => target,
+        Err(reason) => return Err(Error::Other(read_only_message(reason).into())),
+    };
+    // A keychain read, with no lock held.
+    let may = manage::may(app, &target.email, &target.token_key)?;
+    match manage::refused(&target, may) {
+        Some(why) => Err(Error::Other(why.into())),
+        None => Ok(target),
+    }
+}
+
+/// Tell every window that the list of calendars changed. A full sync that read the list before this change
+/// would put the old entry back: with one running, Google is asked again after it.
+fn calendars_changed(app: &AppHandle, calendar_id: String, token_key: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        super::calendars::announce_synced(&app, vec![calendar_id.clone()]);
+        let state = app.state::<AppState>();
+        if state.calendar_edit.sync_lock.try_lock().is_ok() {
+            return;
+        }
+        let _synced = state.calendar_edit.sync_lock.lock().await;
+        let found = state
+            .conn()
+            .and_then(|conn| calendar::calendar_by_id(&conn, &calendar_id));
+        if let Ok(Some(cal)) = found {
+            let remote = cal.remote_id.unwrap_or(cal.id);
+            let wire = GoogleWire(&token_key);
+            let again = manage::look(&wire, &app, &cal.source_id, &remote).await;
+            if again.is_ok() {
+                super::calendars::announce_synced(&app, vec![calendar_id]);
+            }
+        }
+    });
+}
+
+/// Make a calendar on the Google account `account` (`gcal:<address>`). Comes back as PM's id of it, shown
+/// at once.
+#[tauri::command]
+pub async fn create_google_calendar(
+    app: AppHandle,
+    window: tauri::Window,
+    account: String,
+    name: String,
+    colour: Option<String>,
+) -> Result<String> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let (email, zone) = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let sources = calendar::list_sources(&conn, Some("google"))?;
+        let email = sources
+            .into_iter()
+            .find(|a| a.id == account)
+            .and_then(|a| a.email);
+        (email, resolve_zone(&conn))
+    };
+    let Some(email) = email else {
+        return Err(Error::Other("That calendar is no longer connected.".into()));
+    };
+    let Some(token_key) = secrets::token_key_for("google", "calendar", &email) else {
+        return Err(Error::Other("That calendar is no longer connected.".into()));
+    };
+    if !manage::may(&app, &email, &token_key)? {
+        return Err(Error::Other(manage::NOT_ALLOWED.into()));
+    }
+    let wire = GoogleWire(&token_key);
+    let made = manage::create(&wire, &app, &account, &name, colour.as_deref(), zone.name()).await?;
+    calendars_changed(&app, made.clone(), token_key);
+    Ok(made)
+}
+
+/// Give a calendar of the account's own another name or colour.
+#[tauri::command]
+pub async fn change_google_calendar(
+    app: AppHandle,
+    window: tauri::Window,
+    calendar_id: String,
+    name: Option<String>,
+    colour: Option<String>,
+) -> Result<()> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let target = managed(&app, &calendar_id)?;
+    let source = calendar::google_account_id(&target.email);
+    let changed = manage::change(
+        &GoogleWire(&target.token_key),
+        &app,
+        &source,
+        &target.remote_calendar,
+        name.as_deref(),
+        colour.as_deref(),
+    )
+    .await;
+    calendars_changed(&app, calendar_id, target.token_key);
+    changed
+}
+
+/// Who sees a calendar of the account's own, as Google has it now. Kept nowhere.
+#[tauri::command]
+pub async fn google_calendar_sharing(
+    app: AppHandle,
+    window: tauri::Window,
+    calendar_id: String,
+) -> Result<Vec<Shared>> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let target = managed(&app, &calendar_id)?;
+    let wire = GoogleWire(&target.token_key);
+    manage::sharing(&wire, &target.email, &target.remote_calendar).await
+}
+
+/// Share a calendar with one address, or change what it may do there. The page asks first and shows who
+/// gets to see what; `seen` is the role it showed for that address. Google emails them.
+#[tauri::command]
+pub async fn share_google_calendar(
+    app: AppHandle,
+    window: tauri::Window,
+    calendar_id: String,
+    who: String,
+    access: Access,
+    seen: Option<String>,
+) -> Result<Vec<Shared>> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let target = managed(&app, &calendar_id)?;
+    let wire = GoogleWire(&target.token_key);
+    let (account, remote) = (&target.email, &target.remote_calendar);
+    manage::share(&wire, account, remote, &who, access, seen.as_deref()).await
+}
+
+/// Stop sharing a calendar with one line of its list: `rule` is its id there, `seen` the role it showed.
+#[tauri::command]
+pub async fn stop_sharing_google_calendar(
+    app: AppHandle,
+    window: tauri::Window,
+    calendar_id: String,
+    rule: String,
+    seen: String,
+) -> Result<Vec<Shared>> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let target = managed(&app, &calendar_id)?;
+    let wire = GoogleWire(&target.token_key);
+    manage::stop(&wire, &target.email, &target.remote_calendar, &rule, &seen).await
 }
 
 // --- moving an event, and putting a move back (C16a; release builds since C16b) ---
@@ -11178,6 +11335,7 @@ mod tests {
     mod file_import;
     mod icloud;
     mod made_offline;
+    mod manage;
     mod mod_sync;
     mod outlook;
 

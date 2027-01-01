@@ -68,6 +68,11 @@ export const WRITE_COMMANDS = [
   ["stop_calendar_file", "stopCalendarFile"],
   ["list_waiting_calendar_changes", "listWaitingCalendarChanges"],
   ["answer_waiting_calendar_change", "answerWaitingCalendarChange"],
+  ["create_google_calendar", "createGoogleCalendar"],
+  ["change_google_calendar", "changeGoogleCalendar"],
+  ["google_calendar_sharing", "googleCalendarSharing"],
+  ["share_google_calendar", "shareGoogleCalendar"],
+  ["stop_sharing_google_calendar", "stopSharingGoogleCalendar"],
 ];
 /** The four that keep a mod's list in Google Calendar (#1405). They are write commands like the others, on
  *  the same path; what differs is who may ask in the page: PM's own window for it, through its own hook. */

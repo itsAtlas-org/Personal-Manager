@@ -1021,6 +1021,15 @@ Each service keeps a token of its own that renews with its own permissions only 
 write still takes the one path and the checks its own rule names (this one, I-40, I-43, I-47), and what
 waited to be sent to Google Contacts from before stays held. No model, mod or app can start it.
 
+**A Google calendar itself (#1724) takes a permission of its own.** Making one, its name, its colour and who
+sees it go the same path (`calendar_edit/manage.rs` through `google_io`). PM asks Google for
+`calendar.calendars`, `calendar.calendarlist` and `calendar.acls` when the person first uses one of these on
+an account whose editing is on, or as part of everything at once, and nobody else is asked anything: an
+account without them looks and works as before. An answer with a box left unticked changes nothing. Nobody is
+let in, given more or shut out before a yes to a sentence that names them, the calendar and what they get to
+see, and the command refuses when Google's list says something else than what was shown. PM makes nobody an
+owner, changes no owner, and has no request that deletes a calendar: both stay in Google Calendar.
+
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing", or everything at
 once, asks for `Calendars.ReadWrite`, with `MailboxSettings.Read` for the names and colours of the

@@ -30,7 +30,7 @@ export function AboutEverything({ company }: { company: SignInCompany }) {
       <p>
         {company === "Google"
           ? say(
-              "PM may then see and change your calendar, contacts and files, and read, file and send your mail and make rules for it. It is what PM would ask for later, one by one, as you turn each thing on.",
+              "PM may then see and change your calendar, contacts and files, make and share calendars, and read, file and send your mail and make rules for it. It is what PM would ask for later, one by one, as you turn each thing on.",
             )
           : company === "Microsoft"
             ? say(

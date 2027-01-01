@@ -87,6 +87,10 @@ WebView2's crash dumps, PM can't change either. **Calendar editing raises the st
 account with editing on holds a token that can create, change and delete events on every
 calendar that account can edit, put them on another of its calendars, add video calls, and send
 invitations, and replies to invitations, in its name.
+If you also let PM make and share calendars, a permission asked for separately the first time you use it and
+together with the rest by "Link everything", that token can make, rename, share and delete whole
+calendars (`calendar.calendars`, `calendar.calendarlist`, `calendar.acls`). PM itself never deletes one, and
+shares one only after you said yes to who gets to see what.
 "Turn off editing" in PM stops
 PM using it at once but doesn't narrow what Google granted. Disconnecting the account removes
 the grant at Google only when nothing else in PM uses that account; while Google Drive, backups
@@ -401,7 +405,7 @@ with your Apple Account email and an **app-specific password** you make at accou
 (Sign-In and Security, App-Specific Passwords). **That password can't be narrowed:** per Apple, an app
 holding one can access the mail, contacts and calendars you keep in iCloud (see
 support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your
-contacts, your calendars and your mail with it, each only once you turn it on, never changes your calendars, moves
+contacts, your calendars and your mail with it, each only once you turn it on, changes your calendars only once you turn on editing for that account, moves
 a mail to a folder only when you press it, and changes nothing else in iCloud unless you
 turn on sending contacts for that account: a switch in
 PM, off until you do, because the password itself could change your contacts all along. With it on, PM

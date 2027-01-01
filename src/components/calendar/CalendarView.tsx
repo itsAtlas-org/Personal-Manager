@@ -93,6 +93,7 @@ import {
   replyCopies,
   replyingAs,
 } from "../../lib/calendarEdit/rsvp";
+import type { Managed } from "../../lib/calendarEdit/manage";
 import { isRepeating } from "../../lib/calendarEdit/saveChoices";
 import { isEditableProvider } from "../../lib/calendarEdit/serviceWords";
 import { settingsPlace } from "../../lib/calendarEdit/settingsPlace";
@@ -237,6 +238,7 @@ import { markWaiting } from "../../lib/calendarEdit/waiting";
 import { DeleteEventDialog } from "./edit/DeleteEventDialog";
 import { EventEditor } from "./edit/EventEditor";
 import { NewEventEditor, type CopyOf, type CreateHandover } from "./edit/NewEventEditor";
+import { CalendarDialog } from "./edit/CalendarDialog";
 import { CalendarFileDialog } from "./edit/CalendarFileDialog";
 import { CopyOpening } from "./edit/CopyOpening";
 import { QuickCreatePopover, type LeftDraft } from "./edit/QuickCreatePopover";
@@ -1093,6 +1095,8 @@ export function CalendarView({
   // A calendar file being brought in (#1493): picked first, in the system's own window, so nothing of
   // PM's shows behind it and a pick called off leaves no trace.
   const [fileIn, setFileIn] = useState<PickedFile | null>(null);
+  /** The calendar whose name, colour and sharing are open, or the account a new one is for (#1724). */
+  const [managed, setManaged] = useState<Managed | null>(null);
   const choosingFile = useRef(false);
   const bringInFile = useCallback(async () => {
     if (choosingFile.current) return;
@@ -2495,6 +2499,8 @@ export function CalendarView({
               onToggle={onToggleCalendar}
               colorOf={colorOf}
               shapeOf={shapeOf}
+              editing={overview.editing}
+              onManage={setManaged}
             />
           ) : undefined
         }
@@ -2713,6 +2719,14 @@ export function CalendarView({
             setFileIn(null);
             focusBackToCreate();
           }}
+        />
+      )}
+      {managed && overview && (
+        <CalendarDialog
+          what={managed}
+          allowed={!!overview.managing?.includes(managed.account.id)}
+          onAllowed={() => void loadOverview()}
+          onClose={() => setManaged(null)}
         />
       )}
       {creating?.mode === "full" && overview && targets && (

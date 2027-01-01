@@ -59,6 +59,8 @@ import {
 } from "../lib/calendar-layout";
 import { otherMods, useCalendarOverlays } from "../lib/calendarOverlays";
 import { CalendarSourceList } from "./calendar/CalendarSourceList";
+import { CalendarDialog } from "./calendar/edit/CalendarDialog";
+import type { Managed } from "../lib/calendarEdit/manage";
 import { Button, cn, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
 import { chatsFromFocus, globalChats, projectChats } from "../lib/chatNav";
 import { APP_SUGGESTED, useAppSuggested } from "../lib/appSuggestions";
@@ -400,6 +402,7 @@ export function Sidebar({
   // sidebar never unmounts, so rendering it always would make it a permanent app-wide widget.
   const appSuggested = useAppSuggested();
   const [calOverview, setCalOverview] = useState<CalendarOverview | null>(null);
+  const [managed, setManaged] = useState<Managed | null>(null);
   const [calHidden, setCalHidden] = useState<Set<string>>(readHidden);
   const [rosterOpen, setRosterOpen] = useState(readRosterOpen);
   useEffect(() => {
@@ -765,6 +768,8 @@ export function Sidebar({
                     colorOf={calColorOf}
                     shapeOf={calShapeOf}
                     hideUnselected
+                    editing={calOverview.editing}
+                    onManage={setManaged}
                   />
                 </div>
               </Collapsible>
@@ -885,6 +890,19 @@ export function Sidebar({
           </p>
         )}
       </ConfirmDialog>
+
+      {managed && calOverview && (
+        <CalendarDialog
+          what={managed}
+          allowed={!!calOverview.managing?.includes(managed.account.id)}
+          onAllowed={() =>
+            void calendarOverview()
+              .then(setCalOverview)
+              .catch(() => {})
+          }
+          onClose={() => setManaged(null)}
+        />
+      )}
 
       {pendingMove && (
         <MoveConversationDialog

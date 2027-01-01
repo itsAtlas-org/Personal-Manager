@@ -11,7 +11,7 @@
 // makes the shaped dots in the grid readable — so `shapeOf` must be threaded wherever it is rendered.
 
 import { useMemo } from "react";
-import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
+import type { Calendar, CalendarAccount, CalendarOverlay, CalendarOverview } from "../../lib/types";
 import { otherMods } from "../../lib/calendarOverlays";
 import {
   BIRTHDAY_CALENDAR_ID,
@@ -19,8 +19,9 @@ import {
   PINBOARD_CALENDAR_ID,
   TASK_CALENDAR_ID,
 } from "../../lib/calendar-layout";
-import { cn } from "../ui";
+import { cn, IconButton } from "../ui";
 import { SourceDot } from "./parts/SourceDot";
+import { manageable, type Managed } from "../../lib/calendarEdit/manage";
 import { keepUnmarked, type TickRun, useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
@@ -37,6 +38,10 @@ export interface CalendarSourceListProps {
   /** Hide calendars that aren't selected in Connectors. They mirror no events and can never show
    *  one, which is far more conspicuous inline than tucked inside a popover. */
   hideUnselected?: boolean;
+  /** Whether PM may edit each account (`CalendarOverview.editing`), and what opens the window for a
+   *  calendar or a new one (#1724). Without them the list only shows and hides. */
+  editing?: CalendarOverview["editing"];
+  onManage?: (what: Managed) => void;
 }
 
 const PROVIDER_NAMES: Record<string, string> = {
@@ -61,6 +66,7 @@ function SourceRow({
   run,
   colorOf,
   shapeIndex,
+  onManage,
 }: {
   id: string;
   label: string;
@@ -68,13 +74,15 @@ function SourceRow({
   run: TickRun<string>;
   colorOf: (calendarId: string) => string;
   shapeIndex?: number;
+  /** Opens the calendar's own window; only for one PM may change. */
+  onManage?: () => void;
 }) {
   const shown = !hidden.has(id);
   return (
-    <li>
+    <li className="group flex items-center">
       <label
         onMouseDown={keepUnmarked}
-        className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink hover:bg-surface"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink hover:bg-surface"
       >
         <input
           type="checkbox"
@@ -89,6 +97,15 @@ function SourceRow({
         />
         <span className={cn("truncate", !shown && "text-ink3")}>{label}</span>
       </label>
+      {onManage && (
+        <IconButton
+          label={say("Name, colour and sharing of {calendar}", { calendar: label })}
+          data-help="calendar-manage"
+          onClick={onManage}
+        >
+          <span aria-hidden>⋯</span>
+        </IconButton>
+      )}
     </li>
   );
 }
@@ -102,7 +119,12 @@ export function CalendarSourceList({
   colorOf,
   shapeOf,
   hideUnselected = false,
+  editing,
+  onManage,
 }: CalendarSourceListProps) {
+  /** The Google account a list stands under, when PM may edit it. */
+  const accountOf = (key: string) =>
+    onManage && accounts.find((a) => a.id === key && manageable(a, editing));
   const shownCalendars = useMemo(
     () => (hideUnselected ? calendars.filter((c) => c.selected) : calendars),
     [calendars, hideUnselected],
@@ -212,26 +234,45 @@ export function CalendarSourceList({
       {shownCalendars.length === 0 ? (
         <p className="px-2 py-2 text-xs text-ink3">{say("No calendars connected.")}</p>
       ) : (
-        groups.map((g) => (
-          <div key={g.key} className="mb-1 last:mb-0">
-            <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
-              {g.label}
-            </p>
-            <ul>
-              {g.calendars.map((c) => (
-                <SourceRow
-                  key={c.id}
-                  id={c.id}
-                  label={c.name}
-                  hidden={hidden}
-                  run={run}
-                  colorOf={colorOf}
-                  shapeIndex={shapeOf?.(c.id)}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
+        groups.map((g) => {
+          const account = accountOf(g.key);
+          return (
+            <div key={g.key} className="mb-1 last:mb-0">
+              <div className="flex items-center">
+                <p className="min-w-0 flex-1 truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
+                  {g.label}
+                </p>
+                {account && (
+                  <IconButton
+                    label={say("New calendar in {account}", { account: g.label })}
+                    data-help="calendar-manage"
+                    onClick={() => onManage?.({ account })}
+                  >
+                    <span aria-hidden>+</span>
+                  </IconButton>
+                )}
+              </div>
+              <ul>
+                {g.calendars.map((c) => (
+                  <SourceRow
+                    key={c.id}
+                    id={c.id}
+                    label={c.name}
+                    hidden={hidden}
+                    run={run}
+                    colorOf={colorOf}
+                    shapeIndex={shapeOf?.(c.id)}
+                    onManage={
+                      account && c.access_role === "owner"
+                        ? () => onManage?.({ account, calendar: c })
+                        : undefined
+                    }
+                  />
+                ))}
+              </ul>
+            </div>
+          );
+        })
       )}
     </>
   );

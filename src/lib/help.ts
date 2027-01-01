@@ -1393,6 +1393,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Tick the calendars to show. Unticking only hides one; PM still syncs it. Milestones, Tasks and Pinboard under Personal Manager put your own deadlines, planned tasks and pinboard dates on the calendar. Birthdays shows or hides all of them: the ones Google keeps and those of everyone in People, each person once. Mods that add dates have rows under Mods. The list is in the sidebar, or behind Calendars in the pop-out window.",
     ),
   },
+  "calendar-manage": {
+    title: say("Make, name and share a calendar"),
+    body: say(
+      "On a Google account with editing turned on, + makes a calendar and ⋯ changes one of yours: its name, its colour in Google Calendar, and who sees it. The first time, Google asks you for another permission for that account; if you say no, editing events goes on as before. Somebody you share with can see only when you're busy, every event, or change events too. PM says who will see what and asks before it shares, and Google emails them. Deleting a calendar and making somebody its owner stay in Google Calendar.",
+    ),
+  },
   "calendar-waiting": {
     title: say("Changes not sent yet"),
     body: say(
@@ -1771,7 +1777,7 @@ export const HELP: Record<string, HelpEntry> = {
   "connectors-everything": {
     title: say("Everything at once"),
     body: say(
-      "Links an account's calendar, contacts, files and mail with one sign-in at Google or Microsoft, and lets PM change them too: edit events and documents, send contact changes to Google, file and send mail and make rules. Untick what you don't want. Leave every box Google shows ticked. PM still changes and sends only what you tell it to. An account you linked before shows Allow everything for what it doesn't let PM do yet. Turn any of it off again in its own settings.",
+      "Links an account's calendar, contacts, files and mail with one sign-in at Google or Microsoft, and lets PM change them too: edit events and documents, make and share Google calendars, send contact changes to Google, file and send mail and make rules. Untick what you don't want. Leave every box Google shows ticked. PM still changes and sends only what you tell it to. An account you linked before shows Allow everything for what it doesn't let PM do yet. Turn any of it off again in its own settings.",
     ),
   },
   "connectors-google-client": {

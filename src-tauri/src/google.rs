@@ -135,6 +135,32 @@ pub fn calendar_editing_scopes() -> String {
     format!("{CALENDAR_SCOPE} {CALENDAR_EVENTS_SCOPE}")
 }
 
+/// What making, naming and colouring calendars and sharing them takes, each Google's narrowest for it: the
+/// calendars themselves, the person's own list of them (a colour is the list's), and who sees which.
+pub const CALENDAR_MANAGING_SCOPES: [&str; 3] = [
+    "https://www.googleapis.com/auth/calendar.calendars",
+    "https://www.googleapis.com/auth/calendar.calendarlist",
+    "https://www.googleapis.com/auth/calendar.acls",
+];
+
+/// The scope set of the consent for an account's calendars themselves (#1724): what editing asks, and
+/// [`CALENDAR_MANAGING_SCOPES`]. Asked when the person first uses it, and in "Link everything at once".
+pub fn calendar_managing_scopes() -> String {
+    format!(
+        "{} {}",
+        calendar_editing_scopes(),
+        CALENDAR_MANAGING_SCOPES.join(" ")
+    )
+}
+
+/// Whether a sign-in may do all of it. Google's page has a box for each.
+pub fn manages_calendars(granted: &str) -> bool {
+    scope_set_has(granted, CALENDAR_EVENTS_SCOPE)
+        && CALENDAR_MANAGING_SCOPES
+            .iter()
+            .all(|s| scope_set_has(granted, s))
+}
+
 /// The scope set of the first Edit in a Drive account: what a connect asks, and to change files.
 pub fn drive_editing_scopes() -> String {
     format!("{DRIVE_SCOPE} {SHEETS_SCOPE} {DRIVE_EDIT_SCOPE}")
@@ -191,7 +217,7 @@ pub fn health_scopes() -> String {
 /// backups would lose it to a sign-in without it.
 fn everything_of(service: Service) -> String {
     match service {
-        Service::Calendar => calendar_editing_scopes(),
+        Service::Calendar => calendar_managing_scopes(),
         Service::Contacts => contacts_sending_scopes(),
         Service::Files => format!("{} {DRIVE_FILE_SCOPE}", drive_editing_scopes()),
         Service::Mail => mail_scopes_for(true, true, true),
