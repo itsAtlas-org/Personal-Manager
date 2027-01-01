@@ -511,6 +511,35 @@ describe("with moods from Daylio", () => {
     expect(spread.getByText(/entries$/)).toBeTruthy();
   });
 
+  it("says what goes with better days in a year, as a chart and as a table", async () => {
+    const name = "What goes with better days";
+    await open({ span: "year" }, moods);
+    // No activity on most of them, so only the nights can be compared.
+    expect(card(name).getByText(/^PM compared 1 thing that has enough days/)).toBeTruthy();
+    cleanup();
+    await open({ span: "year" }, { "health.read": { ...MOODS, moods: MOODS.moods.slice(0, 9) } });
+    expect(card(name).getByText(/^There isn't enough to compare yet/)).toBeTruthy();
+    cleanup();
+    const garden = {
+      "health.read": {
+        ...MOODS,
+        moods: MOODS.moods.map((m, n) =>
+          n % 3 === 0
+            ? { ...m, step: 5, activities: ["garden", "tea"] }
+            : { ...m, step: 3, activities: n % 2 ? ["tea"] : ["office"] },
+        ),
+      },
+    };
+    await open({ span: "year" }, garden);
+    const rows = card(name).getAllByRole("listitem");
+    expect(rows[0].textContent).toMatch(/^garden5 of 5 on \d+ days with it, 3 on the others$/);
+    expect(card(name).getByText(/^From \d+ days with a mood since/)).toBeTruthy();
+    await press("Tables");
+    expect(card(name).getAllByRole("row")[1].textContent).toMatch(/^garden53\d+$/);
+    await press("Month");
+    expect(screen.queryByRole("region", { name })).toBeNull();
+  });
+
   it("has a table that says the same, and no card where nothing was logged", async () => {
     await open({ span: "week", as: "table" }, moods);
     const rows = card("Mood").getAllByRole("row");

@@ -108,7 +108,7 @@ function nightOf(sleeps: readonly SleepSession[]): Night {
 }
 
 /** Each night by the day it ended on, naps left out. */
-function nightsIn(answer: HealthAnswer, stretch: Stretch): Map<string, Night> {
+export function nightsIn(answer: HealthAnswer, stretch: Stretch): Map<string, Night> {
   const byDay = new Map<string, SleepSession[]>();
   for (const s of answer.sessions) {
     if (!isSleep(s) || s.nap || !inside(s.day, stretch)) continue;
