@@ -825,6 +825,25 @@ pub(crate) fn background_ready(app: &AppHandle) -> bool {
     open.is_ok_and(|local| local.unwrap_or(false) || role_has_cloud(app, Role::Background))
 }
 
+/// Whether work PM starts by itself for `role` waits, because power is being saved and a model on this
+/// computer would do it. One on another computer, or in the cloud, costs this one nothing. What the person
+/// asks for never asks this. Not with the store's guard held: it resolves the plan.
+pub(crate) fn own_work_waits(app: &AppHandle, role: Role) -> bool {
+    use crate::power_saving::{on, Save};
+    on(Save::Models)
+        && resolve_plan(app, role)
+            .ok()
+            .flatten()
+            .and_then(|plan| plan.sizing_arm().map(runs_here))
+            .unwrap_or(false)
+}
+
+/// Whether a local arm's model runs on this computer, as far as its address and its name say.
+fn runs_here(arm: &LocalArm) -> bool {
+    !crate::commands::local_is_elsewhere_url(&arm.base_url)
+        && !crate::openai_compat::names_a_cloud_model(&arm.model)
+}
+
 /// Which provider actually served a completion — recorded on every usage row so cost/latency
 /// accounting can tell local from cloud, and so the chat honesty surface (#297 PR6) can render it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

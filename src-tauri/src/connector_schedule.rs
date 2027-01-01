@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! PM's own turn at the connectors, the calendars and Google Health: soon after a vault is opened, then every fifteen
-//! minutes for as long as PM runs. Mail and contacts have schedules of their own ([`crate::mail`],
+//! minutes for as long as PM runs, or every hour while power is being saved ([`crate::power_saving`]). Mail and contacts have schedules of their own ([`crate::mail`],
 //! [`crate::contacts_sync`]), and the folder watcher needs none; this one is for the rest.
 //!
 //! It used to be a timer in the page. A window that is closed to the tray is a hidden page, whose
@@ -21,6 +21,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use tauri::{AppHandle, Manager};
 
 use crate::connector_sync::StartedBy;
+use crate::power_saving;
 use crate::{cloud_sync, commands, file_reading, localfolder, settings, AppState};
 
 /// One rhythm for the files and the calendars. While PM is on screen, a Google or iCloud calendar is also
@@ -28,6 +29,15 @@ use crate::{cloud_sync, commands, file_reading, localfolder, settings, AppState}
 const EVERY: TimeDelta = TimeDelta::minutes(15);
 /// Drive's "Shared with me" has no list of changes: each look walks all of it. So it is looked at less often.
 const SHARED_WITH_ME_EVERY: TimeDelta = TimeDelta::minutes(60);
+/// How long to wait now, where it is `every` otherwise.
+fn now_every(every: TimeDelta) -> TimeDelta {
+    every
+        .to_std()
+        .ok()
+        .and_then(|every| TimeDelta::from_std(power_saving::between_looks(every)).ok())
+        .unwrap_or(every)
+}
+
 /// How often PM looks whether something is due. Until something is, that is a comparison of two times.
 const TICK: Duration = Duration::from_secs(5);
 
@@ -66,7 +76,7 @@ where
     loop {
         tokio::time::sleep(TICK).await;
         let epoch = app.state::<AppState>().store_epoch();
-        if !last.due(epoch, Utc::now(), EVERY) || !may_run(&app) {
+        if !last.due(epoch, Utc::now(), now_every(EVERY)) || !may_run(&app) {
             continue;
         }
         // A task of its own: one that panics ends itself and not the schedule.
@@ -79,7 +89,8 @@ where
 
 /// Drive, then OneDrive, then the folders on this computer: they share one store and one engine, so side by
 /// side they would only wait for each other. What fails is said in Connectors, by the account it is about.
-pub(crate) async fn read_files(app: AppHandle, shared_with_me: bool) -> bool {
+/// `asked_by` is who wants the files read again that aren't as the choices want them.
+pub(crate) async fn read_files(app: AppHandle, shared_with_me: bool, asked_by: StartedBy) -> bool {
     let state = app.state::<AppState>();
     if state.index_free_soon().await.is_err() {
         return false;
@@ -91,7 +102,7 @@ pub(crate) async fn read_files(app: AppHandle, shared_with_me: bool) -> bool {
     let _ = cloud_sync::onedrive_sync_core(&app, None, StartedBy::Pm).await;
     let _ = localfolder::local_sync_core(&app, None, StartedBy::Pm).await;
     // By itself, so that the next look isn't held up by it: the first time it is every connected file.
-    tauri::async_runtime::spawn(async move { file_reading::read_again(&app).await });
+    tauri::async_runtime::spawn(async move { file_reading::read_again(&app, asked_by).await });
     true
 }
 
@@ -102,8 +113,8 @@ pub fn spawn_scheduler(app: AppHandle) {
         let shared = shared.clone();
         async move {
             let last = shared.lock().map(|last| *last).unwrap_or_default();
-            let with_shared = last.due(epoch, Utc::now(), SHARED_WITH_ME_EVERY);
-            let done = read_files(app, with_shared).await;
+            let with_shared = last.due(epoch, Utc::now(), now_every(SHARED_WITH_ME_EVERY));
+            let done = read_files(app, with_shared, StartedBy::Pm).await;
             if done && with_shared {
                 if let Ok(mut last) = shared.lock() {
                     *last = Last(Some((epoch, Utc::now())));

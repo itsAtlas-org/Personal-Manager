@@ -674,7 +674,7 @@ pub(crate) async fn plan_the_day_if_due(app: &AppHandle) {
             &runs,
         ))
     };
-    if !due().unwrap_or(false) {
+    if !due().unwrap_or(false) || llm_gateway::own_work_waits(app, Role::Assistant) {
         return;
     }
     if let Err(e) = run(app).await {

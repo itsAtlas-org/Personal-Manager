@@ -32,6 +32,7 @@ import {
   DataIcon,
   DeveloperIcon,
   GeneralIcon,
+  LeafIcon,
   LookIcon,
   SearchIcon,
   StorageIcon,
@@ -75,6 +76,7 @@ export const CONNECTOR_ANCHORS = {
 export type SettingsTab =
   | "look"
   | "accessibility"
+  | "power"
   | "general"
   | "ai"
   | "assistant"
@@ -290,6 +292,44 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Keyboard"),
             hint: say("Single-key shortcuts"),
             keywords: sayToFind("keyboard shortcuts keys hotkeys speech input"),
+          },
+        ],
+      },
+      {
+        id: "power",
+        label: say("Power"),
+        Icon: LeafIcon,
+        hint: say("Power saving, and what PM does on battery"),
+        keywords: sayToFind("battery power saver saving laptop energy unplugged low eco"),
+        sections: [
+          {
+            id: "sec-power-saving",
+            label: say("Power saving"),
+            hint: say("Now, or by itself when you unplug"),
+            keywords: sayToFind(
+              "battery saver power saving mode laptop energy unplug plug charge automatic low eco",
+            ),
+          },
+          {
+            id: "sec-power-what",
+            label: say("What it saves on"),
+            hint: say("Files, checks, the model, backups, motion and light"),
+            keywords: sayToFind(
+              "battery saving indexing sync updates mail calendar model backup animations motion light effects",
+            ),
+          },
+          {
+            id: "sec-power-models",
+            label: say("Models on battery"),
+            hint: say("Move to the cloud when you unplug"),
+            keywords: sayToFind("battery local model cloud switch unplug gpu"),
+            withLocalAi: true,
+          },
+          {
+            id: "sec-power-more",
+            label: say("Also uses power"),
+            hint: say("Settings on other pages that cost power"),
+            keywords: sayToFind("battery indexing speed motion model memory backups"),
           },
         ],
       },

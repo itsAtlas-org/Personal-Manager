@@ -1557,6 +1557,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
     ),
   },
+  "settings-power": {
+    title: say("Power"),
+    body: say(
+      "Power saving makes PM do less by itself: switch it on now, or let it start when you unplug the laptop. You tick what it saves on: reading files gently, checking mail, calendars and files less often, the model on this computer, backups, animations, and light effects. What you ask for still happens at once, and reminders stay on time. A leaf at the top of the window shows that it is on. The page also has what moves to the cloud on battery, and the way to other settings that use power.",
+    ),
+  },
   "settings-localai-power": {
     title: say("On battery"),
     body: say(
