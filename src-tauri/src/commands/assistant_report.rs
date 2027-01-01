@@ -35,7 +35,7 @@ use crate::reply_shape::ReplyShape;
 use crate::AppState;
 
 use super::assistant_bundle::require_main_window;
-use super::assistant_changes::ASSISTANT_CHANGED;
+use super::assistant_changes::{require_changes_window, ASSISTANT_CHANGED};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 
@@ -158,7 +158,13 @@ fn shown_lists(conn: &Connection, lists: &Lists, now: DateTime<Utc>) -> Result<S
     })
 }
 
+/// The plan without what the user put away from it.
 fn shown(conn: &Connection, plan: &Stored, today: &str, now: DateTime<Utc>) -> Result<ShownPlan> {
+    let away = daily::put_away(conn, now)?;
+    let mut lists = shown_lists(conn, &plan.lists, now)?;
+    for rows in [&mut lists.findings, &mut lists.questions] {
+        rows.retain(|r| away.iter().all(|p| p.key != r.key));
+    }
     Ok(ShownPlan {
         day: plan.day.clone(),
         current: plan.day == today,
@@ -167,7 +173,7 @@ fn shown(conn: &Connection, plan: &Stored, today: &str, now: DateTime<Utc>) -> R
         model: plan.model.clone(),
         local: plan.local,
         cost_usd: plan.cost_usd,
-        lists: shown_lists(conn, &plan.lists, now)?,
+        lists,
     })
 }
 
@@ -358,13 +364,18 @@ fn prepare(conn: &Connection, device: &str, models: &[String], room: Room) -> Re
     } else {
         pick::shortlist(conn, now, day)?
     };
+    let fingerprint = gather::fingerprint(conn, &ask, models)?;
+    let mut gathering = gather::read(conn, &ask)?;
+    // After the fingerprint: to put something away is no reason to plan the day again.
+    let away = daily::put_away_section(&daily::put_away(conn, now)?);
+    gathering.sections.extend(away);
     Ok(Prepared {
         today: day.to_string(),
         month: current_month(conn, now),
         now,
         choices: daily::choices(conn)?,
-        fingerprint: gather::fingerprint(conn, &ask, models)?,
-        gathering: gather::read(conn, &ask)?,
+        fingerprint,
+        gathering,
         last,
         lines,
     })
@@ -750,6 +761,28 @@ pub async fn plan_the_day(window: tauri::Window) -> Result<PlanState> {
     let app = window.app_handle().clone();
     run(&app).await?;
     answer(app).await
+}
+
+/// The × beside a point under "Worth knowing" or "Only you can say", and its Undo (`away` false). In the main
+/// window and the small one. No model is asked.
+#[tauri::command]
+pub async fn put_plan_point_away(window: tauri::Window, key: String, away: bool) -> Result<()> {
+    require_changes_window(&window)?;
+    let app = window.app_handle().clone();
+    crate::blocking::spawn_blocking_result("the plan", move || {
+        {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            if away {
+                daily::put_point_away(&conn, &key, Utc::now())?;
+            } else {
+                daily::bring_point_back(&conn, &key, Utc::now())?;
+            }
+        }
+        let _ = app.emit(BRIEFING_UPDATED_EVENT, ());
+        Ok(())
+    })
+    .await
 }
 
 /// Developer mode: the same bundle to the assistant's model and to `entry`, one after the other. Neither

@@ -24,8 +24,11 @@
 // populated. Both also show what the Calendar tab lays over the events: open tasks, milestones and the
 // dates mods add (`lib/upcoming`, read by the parent, which shows this card when there is any of it).
 // A click goes where it goes there: the task's editor, the milestone's project, the mod's tab.
+//
+// An event pressed in the briefing beside it is shown here (`useEventShower`): its day stands under
+// the list's first rows, or the grid goes there, and it is ringed for a moment.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgendaEvent, Calendar, CalendarEvent, Task } from "../lib/types";
 import { listAllCalendarEvents, onCalendarSynced } from "../lib/ipc";
 import { keepSame } from "../lib/keepSame";
@@ -43,6 +46,7 @@ import {
   MILESTONE_CALENDAR_ID,
   milestoneOverlayId,
   occurrenceKey,
+  parseLocal,
   PINBOARD_CALENDAR_ID,
   startOfDay,
   TASK_CALENDAR_ID,
@@ -64,6 +68,7 @@ import {
   useUserTime,
 } from "../theme";
 import { formatEventWhen } from "../lib/format";
+import { useEventShower } from "../lib/targets";
 import { Button, SegmentedControl, cn } from "./ui";
 import { TimeGridView } from "./calendar/views/TimeGridView";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
@@ -91,6 +96,20 @@ import { say } from "../kit/lib/words";
 const dayInRange = (d: Date) => `${weekdayShort(d)} ${d.getDate()}`;
 
 const NOOP = () => {};
+
+/** How long the event that was asked for keeps its ring. */
+const RING_MS = 2400;
+
+/** Brings it into view with a ring round it. The keyboard goes along, so Enter opens it. */
+function ring(el: HTMLElement) {
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const moves = !still && document.documentElement.dataset.motion === "full";
+  el.scrollIntoView?.({ block: "nearest", behavior: moves ? "smooth" : "auto" });
+  el.focus({ preventScroll: true });
+  // Not a class: the grid writes those again when it measures itself a moment later.
+  el.toggleAttribute("data-ringed", true);
+  window.setTimeout(() => el.removeAttribute("data-ringed"), RING_MS);
+}
 
 /** Row-height floor for this pane — well under the calendar's 20px, so the chosen window fills the
  *  card whole rather than hitting the floor and scrolling. See the header comment. */
@@ -301,6 +320,45 @@ export function FocusUpcoming({
     [listEvents, overlays.events, overlays.today],
   );
 
+  const first = near
+    ? Math.min(LIST_ROWS, Math.max(NEAR_ROWS, rowsUntilTomorrow(rows, overlays.today)))
+    : LIST_ROWS;
+
+  // The event to show, until what it stands on is drawn.
+  const [wanted, setWanted] = useState<{ id: string } | null>(null);
+  // And which one the list shows the day of, beyond its first rows.
+  const [further, setFurther] = useState<string | null>(null);
+  const box = useRef<HTMLElement>(null);
+  useEventShower(
+    useCallback(
+      (id: string) => {
+        if (mode === "list") {
+          const at = rows.findIndex((e) => e.id === id);
+          if (at < 0) return false;
+          if (at >= first) setFurther(id);
+        } else {
+          const ev = gridEvents.find((e) => e.id === id);
+          const from = ev && parseLocal(ev.start, ev.all_day);
+          if (!from) return false;
+          const day = startOfDay(from);
+          const to = ev.end ? (parseLocal(ev.end, ev.all_day) ?? from) : from;
+          const drawn = day < addDays(anchor, days) && to > anchor;
+          if (!drawn) setAnchor(day);
+        }
+        setWanted({ id });
+        return true;
+      },
+      [mode, rows, first, gridEvents, anchor, days],
+    ),
+  );
+  useEffect(() => {
+    if (!wanted) return;
+    const pieces = box.current?.querySelectorAll<HTMLElement>("[data-piece-of]") ?? [];
+    const piece = [...pieces].find((el) => el.dataset.pieceOf === wanted.id);
+    if (piece) ring(piece);
+    setWanted(null);
+  }, [wanted]);
+
   const colorOf = useMemo(() => {
     const map = sourceColors(calendarIds, system, accent, colorblind);
     const mods = modColors(
@@ -332,7 +390,7 @@ export function FocusUpcoming({
     "inline-flex items-center justify-center min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] rounded-[var(--radius-sm)] px-1.5 py-0.5 text-ink3 transition hover:bg-surface hover:text-ink2";
 
   return (
-    <section className="pm-sec pm-upcoming mb-6" data-help="focus-agenda">
+    <section ref={box} className="pm-sec pm-upcoming mb-6" data-help="focus-agenda">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="pm-h2">{say("Upcoming")}</h2>
         <SegmentedControl
@@ -349,11 +407,8 @@ export function FocusUpcoming({
       {mode === "list" ? (
         <AgendaList
           rows={rows}
-          first={
-            near
-              ? Math.min(LIST_ROWS, Math.max(NEAR_ROWS, rowsUntilTomorrow(rows, overlays.today)))
-              : LIST_ROWS
-          }
+          first={first}
+          further={further}
           colorOf={colorOf}
           onEventClick={onEventClick}
         />
@@ -491,17 +546,28 @@ function kindOf(ev: CalendarEvent): string | null {
 function AgendaList({
   rows,
   first,
+  further,
   colorOf,
   onEventClick,
 }: {
   rows: (AgendaEvent | CalendarEvent)[];
   /** How many show before "more". */
   first: number;
+  /** An event after those whose day shows with them. */
+  further: string | null;
   colorOf: (calendarId: string) => string;
   onEventClick: (ev: CalendarEvent, anchor: DOMRect) => void;
 }) {
   const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, first);
+  const dayOf = (e: AgendaEvent | CalendarEvent | undefined) => {
+    const at = e && parseLocal(e.start, e.all_day);
+    return at ? dayKey(at) : null;
+  };
+  const thatDay = dayOf(rows.find((e) => e.id === further));
+  const rest = thatDay ? rows.slice(first).filter((e) => dayOf(e) === thatDay) : [];
+  const shown: (AgendaEvent | CalendarEvent)[] = all ? rows : [...rows.slice(0, first), ...rest];
+  // Where days are left out between the two.
+  const after = !all && rest.length > 0 && rest[0] !== rows[first] ? rest[0] : null;
   return (
     <>
       <ul className="pm-rows pm-ruled flex flex-col gap-1.5">
@@ -548,7 +614,7 @@ function AgendaList({
           // detail columns (organiser, attendees, conferencing, recurrence) come back defaulted from
           // the agenda query, so a list-mode popover shows the core detail and simply omits those.
           return (
-            <li key={e.id}>
+            <li key={e.id} className={e === after ? "pm-upcoming-gap" : undefined}>
               {e.inert ? (
                 // A mod's date with no tab to open.
                 <div className="flex items-baseline gap-3 text-sm">{row}</div>
@@ -557,6 +623,7 @@ function AgendaList({
                   className="flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface"
                   role="button"
                   tabIndex={0}
+                  data-piece-of={e.id}
                   onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}
                   onKeyDown={(ev) => {
                     if (ev.key === "Enter" || ev.key === " ") {
@@ -572,7 +639,7 @@ function AgendaList({
           );
         })}
       </ul>
-      {rows.length > first && (
+      {(all || rows.length > shown.length) && rows.length > first && (
         <Button
           variant="tertiary"
           size="sm"
@@ -580,7 +647,7 @@ function AgendaList({
           aria-expanded={all}
           onClick={() => setAll((on) => !on)}
         >
-          {all ? say("Show fewer") : say("Show {x} more", { x: rows.length - first })}
+          {all ? say("Show fewer") : say("Show {x} more", { x: rows.length - shown.length })}
         </Button>
       )}
     </>

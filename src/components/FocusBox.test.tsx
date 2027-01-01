@@ -801,6 +801,20 @@ describe("a line about PM itself", () => {
     vi.unstubAllGlobals();
   });
 
+  it("folds a long prompt, with no scroll bar of its own beside the answer's", async () => {
+    await about({
+      prompt: Array.from({ length: 40 }, (_, i) => `Step ${i}`).join("\n"),
+      wish: true,
+    });
+    const words = screen.getByRole("group", { name: "The prompt" });
+    expect(words.className).not.toMatch(/overflow-y-auto/);
+    expect(words.className).toContain("pm-prompt-cut");
+    await press("Show the whole prompt");
+    expect(words.className).not.toContain("pm-prompt-cut");
+    await press("Show less");
+    expect(words.className).toContain("pm-prompt-cut");
+  });
+
   it("shows anybody else how to make it", async () => {
     await about({ wish: true, a_mod: true, looked_online: true });
     const links = screen.getAllByRole("link").map((l) => l.getAttribute("href"));
