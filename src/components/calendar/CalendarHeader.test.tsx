@@ -107,6 +107,7 @@ function element({
         createReason,
         onCreate: vi.fn(),
         onQuickCreate: vi.fn(),
+        onBringIn: vi.fn(),
         onCreateTask: vi.fn(),
         onNewWindow: view === "agenda" && agendaMode === "runway" ? vi.fn() : undefined,
         onNewZone: view === "week" || view === "day" ? vi.fn() : undefined,

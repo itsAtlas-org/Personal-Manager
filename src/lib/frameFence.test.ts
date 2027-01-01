@@ -135,15 +135,12 @@ describe("the mod-frame fence", { timeout: 60_000 }, () => {
     expect(result.messages.map((m) => m.ruleId)).toContain("no-restricted-syntax");
   });
 
-  it('lets the description tokenizer name "iframe" as data, and nowhere else', async () => {
+  it('lets the HTML tokenizer name "iframe" as data, and nowhere else', async () => {
     const code = 'export const HIDDEN = new Set(["iframe", "script"]);';
-    expect(await refusals(code, "src/lib/calendarEdit/descriptionTokens.ts")).toEqual([]);
+    expect(await refusals(code, "src/kit/lib/htmlTokens.ts")).toEqual([]);
     expect(await refusals(code, "src/lib/calendarEdit/descriptionHtml.ts")).not.toEqual([]);
     expect(
-      await refusals(
-        'document.createElement("iframe");',
-        "src/lib/calendarEdit/descriptionTokens.ts",
-      ),
+      await refusals('document.createElement("iframe");', "src/kit/lib/htmlTokens.ts"),
     ).not.toEqual([]);
   });
 

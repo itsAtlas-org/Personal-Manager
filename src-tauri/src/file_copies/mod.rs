@@ -109,6 +109,9 @@ pub struct Settings {
     pub gone: Gone,
     pub both_changed: BothChanged,
     pub earlier: Earlier,
+    /// A Google Doc or a Word file becomes a document of PM's own once the person edits it
+    /// (`connected_edit::linked`).
+    pub turn: bool,
 }
 
 impl Default for Settings {
@@ -122,6 +125,7 @@ impl Default for Settings {
             gone: Gone::AMonth,
             both_changed: BothChanged::Join,
             earlier: Earlier::AMonth,
+            turn: false,
         }
     }
 }

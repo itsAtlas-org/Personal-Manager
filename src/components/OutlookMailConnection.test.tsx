@@ -64,7 +64,7 @@ describe("Outlook Mail in Settings", () => {
     await show([]);
     ipc.mailOverview.mockResolvedValue([account()]);
     await press("Link Outlook Mail");
-    expect(ipc.linkOutlookMail).toHaveBeenCalledWith(null, false, false, true);
+    expect(ipc.linkOutlookMail).toHaveBeenCalledWith({ adding: true });
     expect(screen.getByText(SAM)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Link another Outlook account" })).toBeTruthy();
     expect(report).toHaveBeenLastCalledWith(
@@ -88,7 +88,23 @@ describe("Outlook Mail in Settings", () => {
     await show([account({ needs_reconnect: true })]);
     expect(screen.getByText(/signed out/).textContent).toContain("is kept");
     await press(`Reconnect ${SAM}`);
-    expect(ipc.linkOutlookMail).toHaveBeenCalledWith(SAM);
+    expect(ipc.linkOutlookMail).toHaveBeenCalledWith({ reconnect: SAM });
+  });
+
+  it("turns filing on by itself or with everything else, and not again once it is on", async () => {
+    await show([account()]);
+    expect(screen.getByText(/Not yet: filing, sending and rules/)).toBeTruthy();
+    await press(`Turn on filing for ${SAM}`);
+    expect(ipc.linkOutlookMail).toHaveBeenLastCalledWith({ reconnect: SAM, filing: true });
+    const all = { filing: true, sending: true, rules: true };
+    await press(`Turn on everything for ${SAM}`);
+    expect(ipc.linkOutlookMail).toHaveBeenLastCalledWith({ reconnect: SAM, ...all });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Turn on everything" }));
+    await press("Link another Outlook account");
+    expect(ipc.linkOutlookMail).toHaveBeenLastCalledWith({ ...all, adding: true });
+    cleanup();
+    await show([account({ can_file: true })]);
+    expect(screen.queryByRole("button", { name: /Turn on filing/ })).toBeNull();
   });
 
   it("shows why a sign-in failed", async () => {

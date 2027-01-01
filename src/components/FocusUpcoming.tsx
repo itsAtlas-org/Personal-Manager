@@ -43,6 +43,8 @@ import {
   isModEvent,
   isPinboardEvent,
   isTaskEvent,
+  BIRTHDAY_CALENDAR_ID,
+  isBirthdayOverlay,
   MILESTONE_CALENDAR_ID,
   milestoneOverlayId,
   occurrenceKey,
@@ -55,13 +57,21 @@ import {
 } from "../lib/calendar-layout";
 import { otherMods, overlayTab } from "../lib/calendarOverlays";
 import type { ModView } from "../lib/nav";
-import { rowsUntilTomorrow, upcomingRows, type UpcomingOverlays } from "../lib/upcoming";
+import { personOfOverlay } from "../lib/birthdays";
+import { drawnSource } from "../lib/ownEvents";
+import {
+  rowsUntilTomorrow,
+  upcomingOf,
+  withBirthdays,
+  type UpcomingOverlays,
+} from "../lib/upcoming";
 import { markDeclined } from "../lib/calendarEdit/rsvp";
 import {
   milestoneColor,
   modColors,
   pinboardColor,
   sourceColors,
+  birthdayColor,
   taskColor,
   useSameDateAcrossZones,
   useTheme,
@@ -134,6 +144,8 @@ interface Props {
   overlays: UpcomingOverlays;
   /** Opens a milestone's project, also from the popover of an event linked to one. */
   onOpenProject?: (project: string) => void;
+  /** Opens a person, from their birthday. */
+  onOpenPerson?: (uid: string) => void;
   /** Opens a mod's tab, for a date it added. */
   onOpenMod?: (view: ModView) => void;
   /** Given when no calendar is connected: where to connect one. */
@@ -150,6 +162,7 @@ export function FocusUpcoming({
   calendars,
   overlays,
   onOpenProject,
+  onOpenPerson,
   onOpenMod,
   onConnectCalendar,
   onOpenElsewhere,
@@ -199,6 +212,9 @@ export function FocusUpcoming({
       const id = taskIdOfEvent(ev);
       if (onOpenElsewhere) return id === null ? undefined : onOpenElsewhere({ task: id });
       setEditing(overlays.tasks.find((t) => t.id === id) ?? null);
+    } else if (isBirthdayOverlay(ev)) {
+      const person = overlays.birthdays && personOfOverlay(ev, overlays.birthdays);
+      if (person) onOpenPerson?.(person.uid);
     } else if (onOpenElsewhere) {
       onOpenElsewhere({ event: ev.id });
     } else {
@@ -313,12 +329,11 @@ export function FocusUpcoming({
       out.push(e);
     }
     const address = new Map(calendars.map((c) => [c.id, c.remote_id]));
-    return [...markDeclined(out, copies, (id) => address.get(id) ?? null), ...overlays.events];
-  }, [allEvents, calendars, overlays.events]);
-  const rows = useMemo(
-    () => upcomingRows(listEvents, overlays.events, overlays.today),
-    [listEvents, overlays.events, overlays.today],
-  );
+    const shown = markDeclined(out, copies, (id) => address.get(id) ?? null);
+    const laid = withBirthdays(shown, overlays, gridDays[0], addDays(anchor, days));
+    return [...laid.events, ...laid.drawn, ...overlays.events];
+  }, [allEvents, calendars, overlays, gridDays, anchor, days]);
+  const rows = useMemo(() => upcomingOf(listEvents, overlays), [listEvents, overlays]);
 
   const first = near
     ? Math.min(LIST_ROWS, Math.max(NEAR_ROWS, rowsUntilTomorrow(rows, overlays.today)))
@@ -372,6 +387,7 @@ export function FocusUpcoming({
       if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
       if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
       if (calendarId === TASK_CALENDAR_ID) return taskColor(system, colorblind);
+      if (calendarId === BIRTHDAY_CALENDAR_ID) return birthdayColor(system, colorblind);
       return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
   }, [calendarIds, calendars, overlays.mods, system, accent, colorblind]);
@@ -503,7 +519,7 @@ export function FocusUpcoming({
           event={eventPopup.ev}
           anchor={eventPopup.anchor}
           calendar={calendars.find((c) => c.id === eventPopup.ev.calendar_id) ?? null}
-          color={colorOf(eventPopup.ev.calendar_id)}
+          color={colorOf(drawnSource(eventPopup.ev))}
           onClose={() => setEventPopup(null)}
           onOpenProject={
             onOpenProject
@@ -533,6 +549,7 @@ function kindOf(ev: CalendarEvent): string | null {
   if (isTaskEvent(ev)) return say("Task");
   if (isMilestoneEvent(ev)) return say("Milestone");
   if (isPinboardEvent(ev)) return say("Pinboard");
+  if (isBirthdayOverlay(ev)) return say("Birthday");
   return null;
 }
 
@@ -583,7 +600,7 @@ function AgendaList({
               <span
                 aria-hidden
                 className="h-2 w-2 shrink-0 rounded-full"
-                style={{ background: colorOf(e.calendar_id) }}
+                style={{ background: colorOf(drawnSource(e)) }}
               />
               <span className="min-w-0 flex-1">
                 {/* `break-words` so a single unbroken token (a long URL-ish title) still folds rather

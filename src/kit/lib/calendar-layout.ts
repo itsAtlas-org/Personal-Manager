@@ -78,12 +78,27 @@ export function taskIdOfEvent(ev: CalendarEvent): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
-/** True for any event PM lays over the calendars itself (a milestone, a mod's entry or a task). A
- *  click on one jumps to where it lives (its project, the mod's tab, the task editor) unless it is
+/** The pseudo-calendar of birthdays (#1722): the row that hides and colours them, whether Google keeps one
+ *  on a calendar or PM draws it from the people it knows. Only PM's own entries carry it as their
+ *  `calendar_id`. */
+export const BIRTHDAY_CALENDAR_ID = "pm:birthdays";
+
+/** True for a birthday PM draws from People (vs a real synced event). */
+export function isBirthdayOverlay(ev: CalendarEvent): boolean {
+  return ev.calendar_id === BIRTHDAY_CALENDAR_ID;
+}
+
+/** The id a person's birthday is drawn with on `day` (`YYYY-MM-DD`). */
+export function birthdayOverlayId(personId: number, day: string): string {
+  return `birthday:${personId}:${day}`;
+}
+
+/** True for any event PM lays over the calendars itself (a milestone, a mod's entry, a task or a birthday). A
+ *  click on one jumps to where it lives (its project, the mod's tab, the task editor, the person) unless it is
  *  `inert`; a click on a synced event opens its details. Of them only a milestone can be dragged on
  *  the grid (`dragCapability`). */
 export function isOverlayEvent(ev: CalendarEvent): boolean {
-  return isMilestoneEvent(ev) || isModEvent(ev) || isTaskEvent(ev);
+  return isMilestoneEvent(ev) || isModEvent(ev) || isTaskEvent(ev) || isBirthdayOverlay(ev);
 }
 
 // --- the new event's ghost (#884, C10c) ---------------------------------------------------------------

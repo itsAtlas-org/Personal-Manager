@@ -11,7 +11,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Webview, Window};
 
@@ -19,20 +19,23 @@ use super::routes;
 
 use crate::assistant::Switches;
 use crate::daily_limit::{self, LimitView};
+use crate::elevenlabs_speech::{Shelf, Wanted};
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider, KeyPresence, LlmOutcome, Role};
 use crate::mods;
 use crate::mods::voice::{self, Switch};
 use crate::openrouter::{self, AloudModel, SpeechModel};
 use crate::secret::Secret;
-use crate::speech::aloud::{self, Aloud, Voice};
-use crate::speech::choice::{AloudChange, CloudVoice};
+use crate::speech::aloud::{self, Aloud, Sentence, Voice};
+use crate::speech::choice::{AloudChange, AloudView, CloudVoice};
 use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener, Tidy, Waiting, TAKEN, UNSEEN};
 use crate::speech::loudspeaker::Loudspeaker;
 use crate::speech::microphone::Microphone;
 use crate::speech::online_voice::Online;
 use crate::speech::recorder::{self, Recorder};
+use crate::speech::recording::Recording;
+use crate::speech::tone::Tone;
 use crate::speech::{tidy, Speech, Status, Trouble};
 use crate::AppState;
 use crate::{elevenlabs_speech, openai_speech, secrets};
@@ -235,16 +238,46 @@ pub async fn voice_online_voices(app: AppHandle, by: By) -> Result<Vec<AloudMode
         models.sort_by_cached_key(|m| (m.ends.is_some(), place(m), m.name.to_lowercase()));
         return Ok(models);
     }
-    let key = crate::blocking::spawn_blocking_result("voice", move || {
-        llm_gateway::speech_key(&app, company)
+    let key = elevenlabs_key(app).await?;
+    Ok(vec![
+        at_elevenlabs(elevenlabs_speech::voices(key.expose())).await?,
+    ])
+}
+
+async fn elevenlabs_key(app: AppHandle) -> Result<Secret> {
+    crate::blocking::spawn_blocking_result("voice", move || {
+        llm_gateway::speech_key(&app, CloudProvider::ElevenLabs)
     })
-    .await?;
-    let voices = elevenlabs_speech::voices(key.expose());
-    let voices = llm_gateway::attempt_on(company, Some(elevenlabs_speech::ALOUD_MODEL), voices);
-    let voices = voices
+    .await
+}
+
+/// Do `what` at ElevenLabs, which costs nothing there, and say why in words where it can't be done.
+async fn at_elevenlabs<T>(what: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    let (company, model) = (CloudProvider::ElevenLabs, elevenlabs_speech::ALOUD_MODEL);
+    llm_gateway::attempt_on(company, Some(model), what)
         .await
-        .map_err(|e| Error::Other(said(company, &e).to_string()))?;
-    Ok(vec![voices])
+        .map_err(|e| Error::Other(said(company, &e).to_string()))
+}
+
+/// Voices that people share at ElevenLabs, of the kind the user looks for.
+#[tauri::command]
+pub async fn voice_library(app: AppHandle, wanted: Wanted) -> Result<Shelf> {
+    let key = elevenlabs_key(app).await?;
+    at_elevenlabs(elevenlabs_speech::library(key.expose(), &wanted)).await
+}
+
+/// Put one of those among the voices of the user's account, which is where PM can speak with it, and say its
+/// id there.
+#[tauri::command]
+pub async fn add_library_voice(
+    app: AppHandle,
+    owner: String,
+    voice: String,
+    name: String,
+) -> Result<String> {
+    let key = elevenlabs_key(app).await?;
+    let adding = elevenlabs_speech::add(key.expose(), &owner, &voice, &name);
+    at_elevenlabs(adding).await
 }
 
 /// How PM speaks to the user from now on. A company needs its key first, so that nobody finds out in the
@@ -671,8 +704,14 @@ pub async fn start_talk_turn(
         let warm = move || {
             let ears = listen()?;
             // So that the first answer doesn't wait for it. Without it that one is only later.
-            if aloud.by == By::Here {
-                std::thread::spawn(move || speech.warm_up_voice(&language));
+            match aloud.by {
+                By::Here => {
+                    std::thread::spawn(move || speech.warm_up_voice(&language));
+                }
+                By::ElevenLabs => {
+                    tauri::async_runtime::spawn(elevenlabs_speech::warm_up());
+                }
+                By::OpenRouter | By::OpenAi => {}
             }
             Ok(ears)
         };
@@ -695,17 +734,17 @@ pub async fn start_talk_turn(
     .await
 }
 
-/// What will read an answer aloud, by the user's choice, to somebody whose language is `own`. What can be
-/// missing is asked for here.
-fn reads_aloud(app: &AppHandle, own: String) -> Result<Reads> {
+/// What will read an answer aloud, by the user's choice or in the voice they are `trying`, to somebody whose
+/// language is `own`. What can be missing is asked for here.
+fn reads_aloud(app: &AppHandle, own: String, trying: Option<AloudView>) -> Result<Reads> {
     let speech = app.state::<Speech>().inner().clone();
-    let choice = speech.aloud();
+    let choice = trying.clone().unwrap_or_else(|| speech.aloud());
     let Some(company) = choice.by.company() else {
         speech
             .require_a_voice()
             .map_err(|trouble| Error::Other(trouble.to_string()))?;
         return Ok(Box::new(move || {
-            Ok(Box::new(speech.read_aloud(&own)?) as Box<dyn Voice>)
+            Ok(Box::new(speech.read_aloud(&own, trying)?) as Box<dyn Voice>)
         }));
     };
     let voice: Option<CloudVoice> = match company {
@@ -750,6 +789,18 @@ pub async fn start_speaking(
     language: String,
     on_event: Channel<aloud::Event>,
 ) -> Result<Speaks> {
+    begin_speaking(window, on_event, move |app| {
+        let by = app.state::<Speech>().aloud().by;
+        Ok((reads_aloud(app, language, None)?, by.company()))
+    })
+    .await
+}
+
+async fn begin_speaking(
+    window: Window,
+    on_event: Channel<aloud::Event>,
+    reads: impl FnOnce(&AppHandle) -> Result<(Reads, Option<CloudProvider>)> + Send + 'static,
+) -> Result<Speaks> {
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
     crate::blocking::spawn_blocking_result("voice", move || {
@@ -762,8 +813,7 @@ pub async fn start_speaking(
             false => Ok(()),
         };
         taken()?;
-        let by = app.state::<Speech>().aloud().by;
-        let reads = reads_aloud(&app, language)?;
+        let (reads, company) = reads(&app)?;
         let (there, whose) = (app.clone(), label.clone());
         let tell =
             move |event| there.get_webview_window(&whose).is_some() && on_event.send(event).is_ok();
@@ -772,20 +822,65 @@ pub async fn start_speaking(
         taken().inspect_err(|_| aloud.hush(id))?;
         Ok(Speaks {
             id,
-            company: by.company().map(CloudProvider::display_name),
+            company: company.map(CloudProvider::display_name),
         })
     })
     .await
 }
 
+/// A voice that is heard before it is chosen.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trying {
+    /// The recording ElevenLabs keeps of it.
+    Recording(String),
+    /// It says something itself. Who speaks is whoever reads the answers aloud now, so a company that the
+    /// user hasn't said yes to is never asked.
+    Voice(Box<AloudChange>),
+}
+
+/// Let the user hear a voice. `sentences` is what it says, which is PM's own sample and never an answer. It
+/// ends by itself, or at once with [`hush`].
+#[tauri::command]
+pub async fn hear_voice(
+    window: Window,
+    language: String,
+    trying: Trying,
+    sentences: Vec<(Option<Tone>, String)>,
+    on_event: Channel<aloud::Event>,
+) -> Result<Speaks> {
+    let app = window.app_handle().clone();
+    let speaks = begin_speaking(window, on_event, move |app| match trying {
+        Trying::Recording(url) => {
+            let recording = Recording::at(&url)
+                .ok_or_else(|| Error::Other("ElevenLabs keeps no recording there.".into()))?;
+            let reads: Reads = Box::new(move || Ok(Box::new(recording) as Box<dyn Voice>));
+            Ok((reads, None))
+        }
+        Trying::Voice(change) => {
+            let view = app.state::<Speech>().aloud_with(*change);
+            let view = view.map_err(|trouble| Error::Other(trouble.to_string()))?;
+            let company = view.by.company();
+            Ok((reads_aloud(app, language, Some(view))?, company))
+        }
+    })
+    .await?;
+    let aloud = app.state::<Aloud>();
+    for (tone, text) in sentences {
+        aloud.say(speaks.id, Sentence { text, tone });
+    }
+    aloud.end(speaks.id);
+    Ok(speaks)
+}
+
 /// The most of one sentence, in letters. The page cuts them long before.
 const LONGEST: usize = 2_000;
 
-/// Say one more sentence. False when that talk is over.
+/// Say one more sentence, in `tone` where the voice can. False when that talk is over.
 #[tauri::command]
-pub fn speak(app: AppHandle, id: u64, text: String) -> bool {
+pub fn speak(app: AppHandle, id: u64, text: String, tone: Option<Tone>) -> bool {
     let text = text.chars().take(LONGEST).collect();
-    app.state::<Aloud>().say(id, text)
+    app.state::<Aloud>().say(id, Sentence { text, tone })
 }
 
 #[tauri::command]
@@ -849,7 +944,9 @@ pub async fn start_mod_dictation(
 /// Somebody who speaks is at work, as somebody who types is.
 fn at_work(app: &AppHandle, event: &Event) {
     if matches!(event, Event::Words { .. }) {
-        app.state::<AppState>().mark_user_activity();
+        let state = app.state::<AppState>();
+        state.mark_user_activity();
+        state.autolock.input();
     }
 }
 

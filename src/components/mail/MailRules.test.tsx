@@ -301,7 +301,7 @@ describe("a new rule", () => {
     expect(ipc.saveMailRule.mock.calls[0][1].at_provider).toBe(false);
   });
 
-  it("moves Outlook's mail only where Outlook does it", async () => {
+  it("moves Outlook's mail only where Outlook does it, until filing is on", async () => {
     ipc.mailRuleFromWords.mockResolvedValue(
       words({ from: ["pier 4"], folder: "Boat", read: true }),
     );
@@ -316,14 +316,17 @@ describe("a new rule", () => {
     expect(screen.queryByLabelText(/in the inbox now/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Where it goes"), { target: { value: "inbox" } });
     await press("Make the rule");
-    expect(ipc.linkOutlookMail).toHaveBeenCalledExactlyOnceWith("sam@example.org", false, true);
+    expect(ipc.linkOutlookMail).toHaveBeenCalledExactlyOnceWith({
+      reconnect: "sam@example.org",
+      rules: true,
+    });
     expect(ipc.saveMailRule.mock.calls[0][1]).toMatchObject({
       does: { folder: null, read: true, tag: null },
       at_provider: true,
     });
     await press("New rule");
     fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "9" } });
-    expect(screen.getByText(/can only put a tag on it/)).toBeTruthy();
+    expect(screen.getByText(/turn on filing for it first/)).toBeTruthy();
     expect(screen.getByLabelText("Mark as read")).toHaveProperty("disabled", true);
   });
 });
