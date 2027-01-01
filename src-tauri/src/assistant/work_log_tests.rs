@@ -56,8 +56,35 @@ fn said(text: &str, version: Option<&str>) -> Reading {
 fn read_as(conn: &Connection, text: &str) {
     connected(conn, 1, FILE, "Claude work status");
     choose(conn, &link()).unwrap();
-    let wanted = to_read(conn).unwrap().unwrap();
+    read_again(conn, text, now());
+}
+
+/// A second one beside it.
+const OTHER: &str = "2AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789-abcd";
+
+fn read_other(conn: &Connection, text: &str) -> String {
+    connected(conn, 2, OTHER, "Gemini daily work log");
+    let link = format!("https://docs.google.com/document/d/{OTHER}/edit");
+    let file = choose(conn, &link).unwrap();
+    let wanted = to_read(conn, &file).unwrap().unwrap();
     keep_reading(conn, &wanted, Ok(said(text, None)), now()).unwrap();
+    file
+}
+
+/// The key of the first log.
+fn first() -> String {
+    format!("gdrive-file:{FILE}")
+}
+
+/// What is shown of the one log there is.
+fn only(conn: &Connection, now: DateTime<Utc>) -> State {
+    let mut all = state(conn, now).unwrap();
+    assert_eq!(all.len(), 1);
+    all.remove(0)
+}
+
+fn said_by(section: &Gathered) -> Vec<&str> {
+    section.items.iter().map(|i| i.text.as_str()).collect()
 }
 
 fn bundle(conn: &Connection) -> crate::assistant::bundle::Part {
@@ -99,10 +126,10 @@ fn a_link_names_one_file_of_google() {
 fn only_a_document_pm_has_can_be_chosen() {
     let (_d, conn) = store();
     assert!(choose(&conn, &link()).is_err());
-    assert!(state(&conn, now()).unwrap().is_none());
+    assert!(state(&conn, now()).unwrap().is_empty());
     connected(&conn, 1, FILE, "Claude work status");
     choose(&conn, &link()).unwrap();
-    let chosen = state(&conn, now()).unwrap().unwrap();
+    let chosen = only(&conn, now());
     assert_eq!(chosen.document.unwrap().title, "Claude work status");
     assert!(chosen.lines.is_empty() && chosen.read_at.is_none());
 }
@@ -150,6 +177,9 @@ fn a_looser_layout_still_gives_its_lines() {
             "a line"
         ]
     );
+    for time in ["2026-12-29 21:45", "2026-12-29 21:45 GMT"] {
+        assert_eq!(one(&format!("{time}\nBook: read it")).updated, log.updated);
+    }
     let plain = one("I did two things\nand then a third");
     assert_eq!((plain.app, plain.lines.len()), (None, 2));
     // Its date at the end, with nothing under it.
@@ -194,7 +224,7 @@ fn the_newest_of_many_days_counts_and_the_others_are_remembered() {
                 "Claude, finished by 2026-12-29: Poster: printed.",
             ]
         );
-        both.push(state(&conn, now()).unwrap().unwrap().remembered);
+        both.push(only(&conn, now()).remembered);
     }
     assert_eq!(both, [4, 4]);
 }
@@ -267,28 +297,28 @@ fn an_old_log_says_that_it_is() {
 }
 
 fn read_again(conn: &Connection, text: &str, now: DateTime<Utc>) {
-    let wanted = to_read(conn).unwrap().unwrap();
+    let wanted = to_read(conn, &first()).unwrap().unwrap();
     keep_reading(conn, &wanted, Ok(said(text, None)), now).unwrap();
 }
 
 #[test]
 fn it_is_read_again_after_a_while_and_a_failure_keeps_the_last_text() {
     let (_d, conn) = store();
-    assert!(due(&conn, now()).unwrap().is_none());
+    assert!(due(&conn, now()).unwrap().is_empty());
     read_as(&conn, LOG);
-    assert!(due(&conn, now()).unwrap().is_none());
+    assert!(due(&conn, now()).unwrap().is_empty());
 
     let later = now() + TimeDelta::minutes(source::AGAIN_MINUTES);
-    let wanted = due(&conn, later).unwrap().unwrap();
+    let wanted = due(&conn, later).unwrap().remove(0);
     keep_reading(&conn, &wanted, Err("offline".into()), later).unwrap();
-    let after = state(&conn, later).unwrap().unwrap();
+    let after = only(&conn, later);
     assert_eq!(
         (after.lines.len(), after.error.as_deref()),
         (4, Some("offline"))
     );
-    assert!(due(&conn, later).unwrap().is_none());
+    assert!(due(&conn, later).unwrap().is_empty());
     read_again(&conn, LOG, later);
-    assert!(state(&conn, later).unwrap().unwrap().error.is_none());
+    assert!(only(&conn, later).error.is_none());
 }
 
 #[test]
@@ -296,23 +326,23 @@ fn it_is_fetched_again_only_when_it_changed() {
     let (_d, conn) = store();
     read_as(&conn, LOG);
     let hour = |n: i64| now() + TimeDelta::minutes(source::AGAIN_MINUTES * n);
-    let wanted = due(&conn, hour(1)).unwrap().unwrap();
+    let wanted = due(&conn, hour(1)).unwrap().remove(0);
     assert_eq!(wanted.seen, None, "the source had no word for it");
     keep_reading(&conn, &wanted, Ok(said(LOG, Some("v1"))), hour(1)).unwrap();
-    let wanted = due(&conn, hour(2)).unwrap().unwrap();
+    let wanted = due(&conn, hour(2)).unwrap().remove(0);
     assert_eq!(wanted.seen.as_deref(), Some("v1"));
     keep_reading(&conn, &wanted, Ok(Reading::Same), hour(2)).unwrap();
-    let after = state(&conn, hour(2)).unwrap().unwrap();
+    let after = only(&conn, hour(2));
     assert_eq!((after.lines.len(), after.error), (4, None));
-    assert!(due(&conn, hour(2)).unwrap().is_none());
+    assert!(due(&conn, hour(2)).unwrap().is_empty());
     // The person's own press fetches it in any case.
-    assert_eq!(to_read(&conn).unwrap().unwrap().seen, None);
+    assert_eq!(to_read(&conn, &first()).unwrap().unwrap().seen, None);
 
     // What was read went with the document, so the source's word for it did too.
     conn.execute("DELETE FROM documents", []).unwrap();
-    assert!(due(&conn, hour(3)).unwrap().is_none());
+    assert!(due(&conn, hour(3)).unwrap().is_empty());
     connected(&conn, 1, FILE, "Claude work status");
-    assert_eq!(due(&conn, hour(3)).unwrap().unwrap().seen, None);
+    assert_eq!(due(&conn, hour(3)).unwrap().remove(0).seen, None);
 }
 
 #[test]
@@ -334,7 +364,7 @@ fn pm_remembers_since_when_and_what_was_finished() {
             "Claude, finished by 2026-12-29: Poster: colours picked.",
         ]
     );
-    let shown = state(&conn, next).unwrap().unwrap();
+    let shown = only(&conn, next);
     assert_eq!(shown.remembered, 6);
     assert_eq!(
         shown.remembered_since,
@@ -344,12 +374,12 @@ fn pm_remembers_since_when_and_what_was_finished() {
 
     // Choosing the same document again forgets nothing.
     choose(&conn, &link()).unwrap();
-    assert_eq!(state(&conn, next).unwrap().unwrap().remembered, 6);
+    assert_eq!(only(&conn, next).remembered, 6);
 
     // Long after, what is gone from the text is forgotten.
     let long_after = next + TimeDelta::days(REMEMBER_DAYS + 1);
     read_again(&conn, "Waiting on you\nBoat: choose the sail.", long_after);
-    let shown = state(&conn, long_after).unwrap().unwrap();
+    let shown = only(&conn, long_after);
     assert_eq!(shown.remembered, 1);
 }
 
@@ -369,8 +399,8 @@ fn the_memory_has_an_end() {
 fn its_text_goes_when_it_is_stopped_or_leaves_pm() {
     let (_d, conn) = store();
     read_as(&conn, LOG);
-    let wanted = to_read(&conn).unwrap().unwrap();
-    stop(&conn).unwrap();
+    let wanted = to_read(&conn, &first()).unwrap().unwrap();
+    stop(&conn, &first()).unwrap();
     assert!(section(&conn, now()).unwrap().is_none());
     // One that was still being read comes too late.
     keep_reading(&conn, &wanted, Ok(said(LOG, None)), now()).unwrap();
@@ -380,7 +410,99 @@ fn its_text_goes_when_it_is_stopped_or_leaves_pm() {
     keep_reading(&conn, &wanted, Ok(said(LOG, None)), now()).unwrap();
     conn.execute("DELETE FROM documents", []).unwrap();
     assert!(section(&conn, now()).unwrap().is_none());
-    assert!(due(&conn, now()).unwrap().is_none());
-    let left = state(&conn, now()).unwrap().unwrap();
+    assert!(due(&conn, now()).unwrap().is_empty());
+    let left = only(&conn, now());
     assert!(left.document.is_none() && left.lines.is_empty() && left.read_at.is_none());
+}
+
+#[test]
+fn two_apps_have_a_log_each() {
+    let (_d, conn) = store();
+    read_as(&conn, LOG);
+    let other = read_other(
+        &conn,
+        "Work in Gemini\n2026-12-30 04:00 UTC\nWaiting on you\nTent: pick a place.",
+    );
+    let (documents, work) = section(&conn, now()).unwrap().unwrap();
+    assert_eq!((documents, work.note), (vec![1, 2], None));
+    let said = [
+        "Claude, waiting on the user: Boat: choose the sail.",
+        "Claude, waiting on the user: Poster: check the proof, due 2026-12-30.",
+        "Gemini, waiting on the user: Tent: pick a place.",
+        "Claude, being worked on: Boat: draw the hull.",
+        "Claude, finished: Poster: colours picked.",
+    ];
+    assert_eq!(said_by(&work), said);
+    // Neither document is listed as one.
+    let part = bundle(&conn);
+    let documents = part.sections.iter().find(|s| s.kind == Kind::Documents);
+    assert!(documents.unwrap().lines.is_empty());
+
+    // Choosing one of them again changes nothing, and each is stopped by itself.
+    choose(&conn, &link()).unwrap();
+    assert_eq!(state(&conn, now()).unwrap().len(), 2);
+    stop(&conn, &first()).unwrap();
+    let left = only(&conn, now());
+    assert_eq!((left.app.as_deref(), left.file), (Some("Gemini"), other));
+}
+
+#[test]
+fn only_the_old_log_of_two_says_that_it_is() {
+    let (_d, conn) = store();
+    read_as(&conn, &LOG.replace("2026-12-29 21:45", "2026-12-20 21:45"));
+    read_other(&conn, "2026-12-30\nTent: pick a place.");
+    let (_, work) = section(&conn, now()).unwrap().unwrap();
+    assert_eq!(work.note, None);
+    let said = said_by(&work);
+    assert!(said[0].starts_with("Claude (this may be out of date), waiting on the user: Boat"));
+    // Without a name of its own it goes by its document's.
+    assert_eq!(said[3], "Gemini daily work log, said: Tent: pick a place.");
+}
+
+#[test]
+fn a_log_that_fails_or_left_pm_leaves_the_other_alone() {
+    let (_d, conn) = store();
+    read_as(&conn, LOG);
+    let other = read_other(&conn, "Work in Gemini\n2026-12-30\nTent: pick a place.");
+    let later = now() + TimeDelta::minutes(source::AGAIN_MINUTES);
+    let wanted = due(&conn, later).unwrap();
+    assert_eq!(wanted.len(), 2);
+    keep_reading(&conn, &wanted[0], Err("offline".into()), later).unwrap();
+    let errors: Vec<_> = state(&conn, later).unwrap();
+    assert!(errors[0].error.is_some() && errors[1].error.is_none());
+
+    conn.execute("DELETE FROM documents WHERE id = 1", [])
+        .unwrap();
+    let wanted = due(&conn, later).unwrap();
+    assert_eq!((wanted.len(), &wanted[0].file), (1, &other));
+    let (documents, _) = section(&conn, later).unwrap().unwrap();
+    assert_eq!(documents, [2]);
+}
+
+/// An earlier PM kept one log, and not in a list.
+#[test]
+fn the_one_log_of_an_earlier_pm_is_still_there() {
+    let (_d, conn) = store();
+    read_as(&conn, LOG);
+    let list = db::get_setting(&conn, KEY).unwrap().unwrap();
+    let one = list.strip_prefix('[').unwrap().strip_suffix(']').unwrap();
+    db::set_setting(&conn, KEY, one).unwrap();
+    assert_eq!(only(&conn, now()).remembered, 4);
+    read_other(&conn, "Work in Gemini\n2026-12-30\nTent: pick a place.");
+    let apps: Vec<_> = state(&conn, now()).unwrap();
+    assert_eq!((apps.len(), apps[0].remembered), (2, 4));
+}
+
+#[test]
+fn there_is_an_end_to_how_many() {
+    let (_d, conn) = store();
+    for n in 0..=LOGS_MOST {
+        let file = format!("{FILE}{n}");
+        connected(&conn, n as i64 + 1, &file, "A log");
+        let chosen = choose(
+            &conn,
+            &format!("https://docs.google.com/document/d/{file}/edit"),
+        );
+        assert_eq!(chosen.is_ok(), n < LOGS_MOST);
+    }
 }

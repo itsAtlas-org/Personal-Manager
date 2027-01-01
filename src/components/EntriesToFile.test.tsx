@@ -64,15 +64,17 @@ const WAITING: EntriesWaiting = {
 };
 const HERE: EntriesInProject = {
   entries: [entry(1, { project: "Boat" }), ...[2, 3, 4, 5].map((id) => entry(id))],
-  work: {
-    app: "Claude",
-    document: 7,
-    updated: null,
-    lines: [
-      { name: "Boat", part: "working", text: "sews the sail.", since: null },
-      { name: "Boat", part: "waiting", text: "choose the colour.", since: "2026-12-28" },
-    ],
-  },
+  work: [
+    {
+      app: "Claude",
+      document: 7,
+      updated: null,
+      lines: [
+        { name: "Boat", part: "working", text: "sews the sail.", since: null },
+        { name: "Boat", part: "waiting", text: "choose the colour.", since: "2026-12-28" },
+      ],
+    },
+  ],
   projects: ["Boat", "Garden"],
 };
 
@@ -168,6 +170,15 @@ describe("ProjectEntriesPanel", () => {
     expect(parts).toEqual(["Waiting on you", "Working now"]);
     expect(screen.queryByText("From documents you watch")).toBeNull();
   });
+
+  it("gives each app's log a part of its own", () => {
+    const log = HERE.work[0];
+    const work = [log, { ...log, app: "Gemini", document: 8, lines: log.lines.slice(0, 1) }];
+    render(<ProjectEntriesPanel project="Boat" now={{ ...HERE, entries: [], work }} />);
+    screen.getByRole("heading", { name: "Work in Claude" });
+    screen.getByRole("heading", { name: "Work in Gemini" });
+    expect(screen.getAllByText("sews the sail.")).toHaveLength(2);
+  });
 });
 
 describe("what is read", () => {
@@ -183,7 +194,7 @@ describe("what is read", () => {
 
   it("is nothing while nothing waits, and is read again at a change", async () => {
     ipc.entriesWaiting.mockResolvedValue({ entries: [], names: [], projects: ["Boat"] });
-    ipc.entriesInProject.mockResolvedValue({ entries: [], work: null, projects: ["Boat"] });
+    ipc.entriesInProject.mockResolvedValue({ entries: [], work: [], projects: ["Boat"] });
     render(<Probe project="Boat" />);
     await waitFor(() => expect(changed.size).toBe(2));
     screen.getByText("none none");

@@ -9,8 +9,10 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import { PICK_PEOPLE_CALL } from "../../../../src/kit/peoplePick";
+import { isoToDate } from "../../../../src/kit/lib/dateField";
 import { say } from "../../../../src/kit/lib/words";
 import type { FocusLine } from "../recall/focus";
+import type { Order, Thing } from "../recall/things";
 import type { Coming, EventLink } from "../recall/types";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
@@ -97,6 +99,9 @@ export async function askWhere(): Promise<{ line: string } | null> {
   return { line: reply.line };
 }
 
+/** How tall the page is: PM's box round it on Focus is as tall as this. */
+export const sayHeight = (height: number): void => current?.resize(height);
+
 /** As far ahead as PM looks, and as much as it gives. */
 const AGENDA = { days: 60, limit: 250 };
 
@@ -127,6 +132,25 @@ export async function getComing(): Promise<Coming[]> {
 export async function setFocus(items: readonly FocusLine[]): Promise<void> {
   const reply = await call("focus.panel.set", { items });
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("focus.panel.set");
+}
+
+const dayOrNone = (v: unknown): v is string | undefined =>
+  v === undefined || (typeof v === "string" && isoToDate(v) !== null);
+
+const isOrder = (v: unknown): v is Order =>
+  isRecord(v) &&
+  typeof v.id === "string" &&
+  dayOrNone(v.on) &&
+  dayOrNone(v.next) &&
+  (v.paused === undefined || typeof v.paused === "boolean");
+
+/** Tell PM's assistant what there is, in place of what it was told before, and get what the person said yes to since. */
+export async function listThings(things: readonly Thing[]): Promise<Order[]> {
+  const reply = await call("assistant.things.set", { things });
+  if (!isRecord(reply) || !Array.isArray(reply.orders) || !reply.orders.every(isOrder)) {
+    throw new PmAnswerError("assistant.things.set");
+  }
+  return reply.orders;
 }
 
 /** Ask the person, in PM's own list, whom they want to remember and what of them, with whoever is at the event first.

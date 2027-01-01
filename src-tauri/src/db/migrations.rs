@@ -3063,6 +3063,83 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assistant_batches ADD COLUMN model TEXT;
     ALTER TABLE assistant_changes ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;  -- rewritten before the yes
     "#,
+    // v107: who wrote a document (`written_by.rs`, #1712): 'user', 'ai', 'other', or NULL for not known. Truth,
+    // kept in the vault file's header too. Of the documents from before, only the notes of saved chat answers
+    // say it, by their id (`WrittenBy::of_source` is the same rule).
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE documents ADD COLUMN written_by TEXT;
+    -- guard:allow — preserving backfill: fills the freshly-added, all-NULL written_by; overwrites nothing.
+    UPDATE documents SET written_by = 'ai'
+     WHERE source_id GLOB 'note:chat-[0-9]*' AND substr(source_id, 11) NOT GLOB '*[^0-9]*';
+    "#,
+    // v108: the pictures in PM's own documents (`pictures.rs`, I-15), which are files in the vault under these
+    // names: when each came, and since when no document has it. One new table, no backfill: a file without
+    // a row is given one. An older PM must not open the store: it would leave the folder behind when the
+    // vault's key changes.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE pictures (
+        name          TEXT PRIMARY KEY,
+        added_at      TEXT NOT NULL,
+        unused_since  TEXT
+    ) WITHOUT ROWID;
+    "#,
+    // v109: who a task is for, or about (`task_people.rs`, #1506). Beside the task and not a column of it, so
+    // that nothing that hands out a task hands out a person (I-40). One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE task_people (
+        task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        person_id  INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY (task_id, person_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_task_people_person ON task_people(person_id);
+    "#,
+    // v110: finds the mail with somebody by their addresses (`mail/store/with.rs`, I-47). It holds all that is
+    // read for it, so that a large mailbox isn't read from end to end, texts and all, for each person that is
+    // opened. One index, nothing else.
+    //
+    // To renumber: as v88, but its own test finds it by the index's name.
+    r#"
+    CREATE INDEX idx_mail_messages_with
+        ON mail_messages(received_at, from_address, recipients, folder_id, thread, message_id);
+    "#,
+    // v111: how often the user wants to be in touch with somebody (#1689, `people/in_touch.rs`, the only code
+    // that reads or writes them). NULL for everybody until the user says so, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the column's name.
+    r#"
+    ALTER TABLE people ADD COLUMN touch_every TEXT;    -- in_touch::Every, an ISO 8601 period: 'P6W'
+    ALTER TABLE people ADD COLUMN touch_since TEXT;    -- the day that was chosen
+    ALTER TABLE people ADD COLUMN touch_snoozed TEXT;  -- "Later": not before this day, NULL = not put off
+    "#,
+    // v112: what a mod lets the assistant know of its things, and the changes the person said yes to that the mod
+    // has yet to make (`mods::things`), with how far such a change has come in the assistant's own record
+    // (`assistant::changes`). One new table, and a column that is NULL for every change PM makes itself.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mod_things (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,  -- assistant_changes.target_id, so never given out twice
+        mod_id      TEXT NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+        thing       TEXT NOT NULL,                      -- the mod's own id for it
+        title       TEXT NOT NULL,
+        day         TEXT,                               -- YYYY-MM-DD, NULL for a thing without one
+        is_next     INTEGER NOT NULL DEFAULT 0,         -- 1 = day is when it comes up next, not a day of its own
+        fixed       INTEGER NOT NULL DEFAULT 0,         -- 1 = nobody but the mod moves its day
+        paused      INTEGER,                            -- NULL = it can't be paused
+        want_day    TEXT,                               -- what the mod is asked to make of it, NULL = nothing
+        want_paused INTEGER,
+        UNIQUE (mod_id, thing)
+    );
+    ALTER TABLE assistant_changes ADD COLUMN carried TEXT;  -- NULL = PM made it; waits, made, moved, gone
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3165,6 +3242,7 @@ mod tests {
              DROP INDEX idx_documents_replaced_by;
              ALTER TABLE documents DROP COLUMN version_key;
              ALTER TABLE documents DROP COLUMN replaced_by;
+             ALTER TABLE documents DROP COLUMN written_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
              DROP TABLE mail_tidying_mails;
@@ -3178,6 +3256,8 @@ mod tests {
              DROP TABLE link_me;
              DROP TABLE sync_clashes;
              DROP TABLE sync_aliases;
+             DROP INDEX idx_mail_messages_with;
+             DROP TABLE task_people;
              DROP TABLE health_files;
              DROP TABLE filing_answers;
              ALTER TABLE corrections DROP COLUMN model;
@@ -3226,6 +3306,7 @@ mod tests {
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
              DROP TABLE mod_focus_lines;
+             DROP TABLE mod_things;
              DROP TABLE focus_shown;
              DROP TABLE entry_filings;
              DROP TABLE work_names;
@@ -3252,6 +3333,7 @@ mod tests {
              DROP TABLE mail_messages;
              DROP TABLE chunk_words;
              DROP TABLE document_texts;
+             DROP TABLE pictures;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
@@ -3534,7 +3616,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 106,
+            version, 112,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3588,7 +3670,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5382,6 +5464,7 @@ mod tests {
              INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.pinboard', 'w1:i1', '2026-12-01', 'ship');
              INSERT INTO mod_focus_lines(mod_id, id, text, updated_at)
                  VALUES ('atlas.pinboard', 'l1', 'ship it', '2026-12-01T09:00:00Z');
+             INSERT INTO mod_things(mod_id, thing, title) VALUES ('atlas.pinboard', 't1', 'ship it');
              INSERT INTO ai_reservations(mod_id, reserved_usd) VALUES ('atlas.pinboard', 0.02);
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id) VALUES ('atlas.pinboard', 'Pinboard', 'first', 'Atlas', 'r', 1, '0123456789abcdef', (SELECT id FROM tasks));
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, milestone_id)
@@ -5399,6 +5482,7 @@ mod tests {
             "mod_secrets",
             "mod_overlay",
             "mod_focus_lines",
+            "mod_things",
             "ai_reservations",
         ] {
             assert_eq!(
@@ -6978,6 +7062,19 @@ mod tests {
         }
     }
 
+    /// Three new columns, empty for everybody there is.
+    #[test]
+    fn the_keep_in_touch_step_only_adds_its_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN touch_every"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE PEOPLE ADD COLUMN").count(), 3);
+        assert_eq!(sql.matches(';').count(), 3);
+        assert!(!sql.contains("NOT NULL") && !sql.contains("DEFAULT"));
+    }
+
     /// What is kept beside an event: two new tables and an index, and nothing else is touched.
     #[test]
     fn the_event_people_step_only_creates_its_tables() {
@@ -6999,6 +7096,44 @@ mod tests {
         ] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
+    }
+
+    /// Who a task is for: one new table that goes with the task and with the person, and nothing else is
+    /// touched.
+    #[test]
+    fn the_task_people_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE task_people"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE ").count(), 2);
+        assert_eq!(sql.matches("ON DELETE CASCADE").count(), 2);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Finding the mail with somebody: one new index, and nothing of the mail is touched.
+    #[test]
+    fn the_mail_with_step_only_creates_its_index() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("idx_mail_messages_with"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        assert_eq!(sql.matches(';').count(), 1);
     }
 
     /// The mails being written and their files: two new tables that go with their account, and nothing else
@@ -7259,6 +7394,20 @@ mod tests {
             sql.matches("ALTER TABLE").count(),
             sql.matches("ADD COLUMN").count()
         );
+    }
+
+    #[test]
+    fn the_step_for_the_things_of_mods_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mod_things"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
     }
 
     #[test]

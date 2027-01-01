@@ -3,9 +3,11 @@
 
 // What the page holds and every way to change it. What is kept stands in two keys of PM's storage: `sets`, with the
 // points and the dates, and `private-people`, with whoever is in a set (stored.ts says why). The page sees them as one.
+// A third, `settings`, holds how the quiz is answered.
 //
 // Every answer is stored at once, because PM's panel on Focus can go at any time, and after every change PM gets the
-// lines for Focus again. Nothing is sent for what didn't change.
+// lines for Focus again, and its assistant the list of what it may suggest to move or to pause. Nothing is sent for
+// what didn't change.
 
 import {
   PEOPLE_PICKED_EVENT,
@@ -17,6 +19,7 @@ import {
   askForDocument,
   askForPeople,
   getComing,
+  listThings,
   readPaper,
   setFocus,
   type Paper,
@@ -30,11 +33,15 @@ import {
   ITEMS_MOST,
   readDecks,
   readPeople,
+  readSettings,
   writeDecks,
   writePeople,
+  writeSettings,
   type Placed,
+  type Settings,
   type Shelved,
 } from "./stored";
+import { carryOut, thingsOf } from "./things";
 import { morningIn } from "./timing";
 import type { AskKind, Coming, DateItem, Deck, Item, Person, Point, Rating } from "./types";
 
@@ -44,6 +51,8 @@ export interface RememberState {
   /** Something that is kept can't be read: it is left as it is, and nothing is changed. */
   locked: boolean;
   decks: readonly Deck[];
+  /** The quiz gives answers to choose from, where there are enough of them. */
+  choices: boolean;
   /** What is on the calendar, or null while PM hasn't told. */
   coming: readonly Coming[] | null;
   /** Why it isn't known. */
@@ -68,6 +77,7 @@ const EMPTY: RememberState = {
   ready: false,
   locked: false,
   decks: [],
+  choices: false,
   coming: null,
   comingWhy: null,
   paper: null,
@@ -146,6 +156,20 @@ export function createStore(env: StoreEnv) {
     queue,
   });
 
+  // Nothing is lost with it, so one that can't be read locks nothing: the quiz then goes without choices.
+  const settingsShelf = shelf<Settings>({
+    key: "settings",
+    empty: { choices: false },
+    read: readSettings,
+    write: writeSettings,
+    show: (value, problem) =>
+      set({
+        choices: value?.choices ?? false,
+        ...(problem === null ? {} : { notice: problem }),
+      }),
+    queue,
+  });
+
   let sent = "";
   let sending = false;
   /** PM gets the lines again when they are other ones. */
@@ -166,19 +190,44 @@ export function createStore(env: StoreEnv) {
     });
   };
 
-  /** Make a change. It is made on each key by itself, so a write that lost to another window's is made again there. */
+  let listed = "";
+  let listing = false;
+  /** PM's assistant gets the list again when it is another one, or when PM asks. What comes back is what the person
+   *  said yes to there: it is made here, and the list after it tells PM that it is done. */
+  const tellAssistant = (asked = false) => {
+    if (asked) listed = "";
+    if (listing || !state.ready || state.locked) return;
+    listing = true;
+    void queue(async () => {
+      listing = false;
+      const things = thingsOf(state.decks, env.now());
+      const words = JSON.stringify(things);
+      if (words === listed) return;
+      try {
+        const orders = await listThings(things);
+        listed = words;
+        if (orders.length > 0) make(carryOut(orders, env.now()));
+      } catch (error) {
+        set({ notice: reasonOf(error) });
+      }
+    });
+  };
+
+  /** Make a change. It is made on each key by itself, beside what the other one held before it, so a write that lost
+   *  to another window's is made again there. */
   const make = (to: Change) => {
     if (!state.ready || state.locked) return;
     const before = state.decks;
     const after = to(before);
-    if (JSON.stringify(withoutPeople(before)) !== JSON.stringify(withoutPeople(after))) {
-      decksShelf.change((decks) => withoutPeople(to(joined(decks, people ?? []))));
+    const [sets, had] = [withoutPeople(before), people ?? []];
+    if (JSON.stringify(sets) !== JSON.stringify(withoutPeople(after))) {
+      decksShelf.change((decks) => withoutPeople(to(joined(decks, had))));
     }
     if (JSON.stringify(peopleOf(before)) !== JSON.stringify(peopleOf(after))) {
-      const sets = withoutPeople(after);
       peopleShelf.change((all) => peopleOf(to(joined(sets, all))));
     }
     tellFocus();
+    tellAssistant();
   };
 
   async function readComing(): Promise<void> {
@@ -236,8 +285,10 @@ export function createStore(env: StoreEnv) {
     async start(): Promise<void> {
       await decksShelf.open();
       await peopleShelf.open();
+      await settingsShelf.open();
       set({ ready: true });
       tellFocus();
+      tellAssistant();
       await readComing();
     },
     /** What is being stored has got to PM. */
@@ -282,9 +333,8 @@ export function createStore(env: StoreEnv) {
       make(change.answer(id, kind, rating, env.now())),
     /** One question tomorrow instead. */
     later: (id: string, kind: AskKind) => make(change.moveOne(id, kind, morningIn(env.now(), 1))),
+    setChoices: (choices: boolean) => settingsShelf.change(() => ({ choices })),
     saw: (id: string, day: string) => make(change.saw(id, day)),
-    // By id, and each one change: what PM's assistant may ask for one day, with the person's yes.
-    move: (id: string, at: number) => make(change.move(id, at)),
     stop: (id: string, stopped: boolean) => make(change.stop(id, stopped)),
 
     pickPeople(deckId: string | null): void {
@@ -299,6 +349,7 @@ export function createStore(env: StoreEnv) {
     },
     /** PM told the page something. */
     heard(name: string, payload: unknown): void {
+      if (name === "assistant.asked") tellAssistant(true);
       if (wantedBy === null) return;
       if (name === PEOPLE_PICKED_EVENT) {
         try {

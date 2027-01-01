@@ -10,6 +10,7 @@ import { memoryPm, refuse, type Answers, type MemoryPm } from "../testing";
 import { createStore, type RememberStore } from "./store";
 import { writeDecks, type Shelved } from "./stored";
 import { at, date, deck, NOW, point } from "./testing";
+import type { Thing } from "./things";
 
 let pm: MemoryPm;
 let store: RememberStore;
@@ -38,6 +39,7 @@ async function start(seed: Record<string, unknown> = {}, answers: Answers = {}) 
     answers: {
       "calendar.agenda": { events: [MEETING] },
       "focus.panel.set": (args: { items: unknown[] }) => ({ count: args.items.length }),
+      "assistant.things.set": { orders: [] },
       "ui.pickPeople": { opened: true },
       "ui.pickDocumentText": { opened: true },
       ...answers,
@@ -141,16 +143,15 @@ it("makes an answer again on top of what another window wrote first", async () =
   expect(store.get().notice).toBe(null);
 });
 
-it("moves, stops and brings back one thing by its id, for whoever asks", async () => {
+it("stops and brings back one thing by its id", async () => {
   await start(seeded(deck("a", [point("p1", "One", "1"), point("p2", "Two", "2")])));
-  store.move("p1", at(9));
   store.stop("p2", true);
   await pm.quiet();
   expect(onFocus()).toEqual(["One"]);
   store.stop("p2", false);
-  store.move("gone", at(9));
+  store.stop("gone", true);
   await pm.quiet();
-  expect(onFocus()).toEqual(["Two", "One"]);
+  expect(onFocus()).toEqual(["One", "Two"]);
 });
 
 it("follows an event that moved, for the set and for a day, but never guesses in a series", async () => {
@@ -211,4 +212,85 @@ it("puts a day away until the next time", async () => {
   expect(items.find(({ id }) => id === "day:d1")?.from).toBe(
     new Date(2028, 1, 28, 7).toISOString(),
   );
+});
+
+const told = () => {
+  const args = pm.of("assistant.things.set").slice(-1)[0]?.args as { things: Thing[] };
+  return args.things;
+};
+
+it("makes what the person said yes to in PM, lists again so that PM knows, and asks no more", async () => {
+  let orders: unknown[] = [];
+  const points = [point("p1", "One", "1"), point("p2", "Two", "2")];
+  await start(seeded(deck("a", points)), {
+    "assistant.things.set": () => ({ orders }),
+  });
+  expect(told().map(({ id, next }) => [id, next])).toEqual([
+    ["set:a", "2027-03-02"],
+    ["p1", "2027-03-02"],
+    ["p2", "2027-03-02"],
+  ]);
+  const before = pm.of("assistant.things.set").length;
+
+  orders = [
+    { id: "p1", next: "2027-03-09" },
+    { id: "p2", paused: true },
+  ];
+  store.heard("assistant.asked", {});
+  await pm.quiet();
+  const items = store.get().decks[0].items;
+  expect(items[0].asks.back?.moved).toBe(at(9));
+  expect(items[1].stopped).toBe(true);
+  expect(told().find(({ id }) => id === "p1")?.next).toBe("2027-03-09");
+  expect(told().find(({ id }) => id === "p2")?.paused).toBe(true);
+  expect(JSON.stringify(kept("sets"))).toContain(new Date(at(9)).toISOString());
+  // PM's answer is the same once more here, and it is made already: one list to tell, and no end of them.
+  expect(pm.of("assistant.things.set")).toHaveLength(before + 2);
+});
+
+it("moves a whole set, with the people in it, and takes that back", async () => {
+  let orders: unknown[] = [];
+  await start({}, { "assistant.things.set": () => ({ orders }) });
+  const id = store.addDeck({ title: "Garden", when: null, link: null, keep: false })!;
+  store.pickPeople(id);
+  store.heard("people.picked", { people: [ADA], last: true });
+  store.addPoints(id, [{ front: "One", back: "1" }]);
+  const [ada, one] = store.get().decks[0].items;
+  // Ada waits already, and the point comes up tomorrow.
+  store.answer(one.id, "back", "knew");
+  store.later(one.id, "back");
+  await pm.quiet();
+  const dues = () =>
+    store.get().decks[0].items.map((item) => Object.values(item.asks).map(({ moved }) => moved));
+  const first = dues();
+
+  orders = [{ id: `set:${id}`, next: "2027-03-09" }];
+  store.heard("assistant.asked", {});
+  await pm.quiet();
+  expect(dues()).toEqual([[at(9), at(9)], [at(9)]]);
+  expect(JSON.stringify(told())).not.toMatch(/Ada/);
+  expect(told().some((thing) => thing.id === ada.id)).toBe(false);
+
+  orders = [{ id: `set:${id}`, next: "2027-03-02" }];
+  store.heard("assistant.asked", {});
+  await pm.quiet();
+  expect(told()[0].next).toBe("2027-03-02");
+  expect(dues()[0]).toEqual(first[0]);
+  // What is kept is what is shown.
+  const shown = store.get().decks;
+  store = createStore({ now: () => now, newId: () => "x" });
+  connectPm(pm.host);
+  orders = [];
+  await store.start();
+  expect(store.get().decks).toEqual(shown);
+});
+
+it("says nothing is done while it can't be stored", async () => {
+  const refused = { ...seeded(deck("a", [point("p1", "One", "1")])) };
+  await start(refused, {
+    "storage.set": refuse("MOD-3002", "That is too much."),
+    "assistant.things.set": () => ({ orders: [{ id: "p1", next: "2027-03-09" }] }),
+  });
+  expect(store.get().notice).toBe("That is too much.");
+  expect(told().find(({ id }) => id === "p1")?.next).toBe("2027-03-02");
 });

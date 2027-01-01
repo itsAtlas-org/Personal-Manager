@@ -69,6 +69,10 @@ export const FLOOD_BURST = 200;
 export const MIN_FRAME_HEIGHT = 64;
 export const MAX_FRAME_HEIGHT = 4096;
 
+/** How tall a frame on Focus stands until its page says what it needs, and at most, in pixels: a page that needs more
+ *  scrolls inside, so that the rest of Focus stays in reach. */
+export const FOCUS_HEIGHT = { start: 160, most: 480 } as const;
+
 /** The codes the page itself answers with or reads; the backend answers with the rest. A test in
  *  error.rs pins each to the backend's code of the same name. `needsPrompt` is the one the page
  *  turns into PM's first-use question; `notGranted` is what a mod is told after the person says no
@@ -156,6 +160,7 @@ export const MOD_EVENTS = [
   "document.text",
   "people.picked",
   "storage.changed",
+  "assistant.asked",
 ] as const;
 
 export type ModEventName = (typeof MOD_EVENTS)[number];

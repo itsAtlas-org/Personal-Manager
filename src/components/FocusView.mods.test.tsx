@@ -353,10 +353,12 @@ describe("the line of the day", () => {
     fields: [],
     becomes: null,
     reason: "",
+    by_model: false,
     based_on: ["Ideas"],
     since: [],
     at: "2026-12-30T10:00:00.000Z",
     undone_at: null,
+    carrier: null,
   };
   const press = (name: string) =>
     act(async () => fireEvent.click(within(strip()!).getByRole("button", { name })));

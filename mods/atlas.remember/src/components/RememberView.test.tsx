@@ -111,14 +111,14 @@ describe("the page", () => {
     await press("Go through them");
     expect(title()).toBe("Mitosis");
     expect(screen.queryByText("One cell becomes two")).toBe(null);
-    await press("Show the answer");
+    await press("Click to show the answer");
     expect(screen.getByText("One cell becomes two")).toBeTruthy();
     await press("Not yet");
     expect(title()).toBe("Ribosome");
-    await press("Show the answer");
+    await press("Click to show the answer");
     await press("Knew it");
     expect(title()).toBe("Mitosis");
-    await press("Show the answer");
+    await press("Click to show the answer");
     await press("Almost");
     expect(title()).toBe("Done. You looked at 2 things.");
     const steps = store.get().decks[0].items.map((item) => item.asks.back?.step);
@@ -141,6 +141,64 @@ describe("the page", () => {
     expect(screen.getByText("One cell becomes two")).toBeTruthy();
     await key("3");
     expect(title()).toBe("Ribosome");
+  });
+
+  const WORDS = () =>
+    deck("a", [
+      point("p1", "Mitosis", "One cell becomes two"),
+      point("p2", "Ribosome", "Makes proteins"),
+      point("p3", "Membrane", "Holds the cell together"),
+    ]);
+  const PROTEINS = /Makes proteins/;
+
+  it("gives answers to choose from when asked to, and goes on doing so", async () => {
+    await start([WORDS()]);
+    await press("Go through them");
+    await press("Give me choices");
+    expect(pm.storage.get("settings")?.value).toEqual({ v: 1, choices: true });
+    expect(screen.queryByRole("button", { name: "Click to show the answer" })).toBe(null);
+    // A wrong one counts at once, shows the right one, and the question comes round again.
+    await press(PROTEINS);
+    expect(screen.getByText("Not this one")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /One cell becomes two.*Right/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Knew it" })).toBe(null);
+    expect(store.get().decks[0].items[0].asks.back?.trace).not.toBe(null);
+    await press("Next");
+    expect(title()).toBe("Ribosome");
+    // The right one may have been luck, and only the person knows.
+    await press(PROTEINS);
+    await press("I guessed");
+    expect(store.get().decks[0].items[1].asks.back?.step).toBe(1);
+    expect(title()).toBe("Membrane");
+    await press("Without choices");
+    await press("Click to show the answer");
+    await press("Knew it");
+    expect(title()).toBe("Mitosis");
+    expect(screen.getByRole("button", { name: "Click to show the answer" })).toBeTruthy();
+  });
+
+  it("is chosen from with the keyboard too", async () => {
+    await start([WORDS()]);
+    await press("Go through them");
+    await press("Give me choices");
+    const key = (key: string) =>
+      act(async () => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key });
+        await pm.quiet();
+      });
+    const number = screen
+      .getAllByRole("listitem")
+      .findIndex((one) => /One cell/.test(one.textContent ?? ""));
+    await key(String(number + 1));
+    expect(screen.getByText("Right")).toBeTruthy();
+    await key(" ");
+    expect(title()).toBe("Ribosome");
+  });
+
+  it("offers no choices where there aren't enough other answers", async () => {
+    await start([BIOLOGY()]);
+    await press("Go through them");
+    expect(screen.queryByRole("button", { name: "Give me choices" })).toBe(null);
   });
 
   it("runs through a talk in order, and counts nothing", async () => {
@@ -218,7 +276,7 @@ describe("on Focus", () => {
     expect(title()).toBe("Q3");
     expect(screen.getByText("5 left")).toBeTruthy();
     for (let n = 0; n < 4; n += 1) {
-      await press("Show the answer");
+      await press("Click to show the answer");
       await press("Knew it");
     }
     await press("Later");

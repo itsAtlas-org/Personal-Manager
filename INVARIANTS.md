@@ -740,7 +740,7 @@ considered against all six:
 |---|---|
 | Rebuild sweep | `ingest::rebuild` |
 | Key-migration re-encrypt | `ingest::convert_markdown` |
-| Photo-originals re-encrypt | `ingest::convert_photo_originals` |
+| Photo originals and pictures re-encrypt | `ingest::convert_bytes` |
 | Plaintext export ("never locked in") | `ingest::export_plaintext` |
 | Copy for a backup or an export | `vault::copy::files::durable` |
 | Teardown | `vault::migrate::delete_vault_artifacts` |
@@ -756,6 +756,12 @@ because a deletion decision may only ever be made on a *provable* absence.
 
 **Co-signers.** A PR that adds a file kind or a subdirectory to the vault walks this list and
 states, per row, whether it applies. A new walker is added to the table.
+
+The folders that hold bytes rather than Markdown are named once, in `ingest::BYTE_SUBDIRS`: `photos/`
+and `pictures/` (the pictures in PM's own documents, `pictures.rs`). Re-encrypt and export go through
+that list; the rebuild sweep indexes neither folder; the backup's copy and the teardown take the whole
+notes folder. `pictures.rs` walks its own folder once a week to remove what no text has named for 30
+days, and it removes nothing when any file or folder couldn't be read.
 
 ---
 
@@ -825,9 +831,9 @@ own with a dash in front (`bundle::data_line`), for the user message and never t
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
 
-**What another AI app wrote is outside text too.** The document about the user's work in Claude or another app
-(`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
-bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
+**What another AI app wrote is outside text too.** The documents about the user's work in Claude or other apps
+(`assistant/work_log.rs`) were written by models that read other things. Their lines go into the assistant's
+bundle like every other, no chat is given them, and what PM remembers of them is kept as each document's words,
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
 be chosen. The same goes for the entries of a document the person asked PM to watch (`assistant/entries.rs`):
 they are split and compared in code, kept without control or invisible characters, drawn as plain text, and only
@@ -915,7 +921,10 @@ that renders ingested or model-authored content renders it through `<Markdown>` 
 reproducing a `urlTransform` of its own. The one exception is a Google event's description, which
 renders through `RichDescription` over `descriptionHtml.ts` (C19): it parses nothing as HTML, builds
 React elements from an allow-list, and gives an `href` only to an address `linkTarget` takes
-(absolute http, https or mailto, unchanged by `safeUrl`). `markdown.test.ts` pins the rule and the
+(absolute http, https or mailto, unchanged by `safeUrl`). An image has no source, whatever it says, with
+one exception: in a document that is being read (`<Markdown picture>`), an address that is exactly
+`pictures/` and a name PM gives a picture is handed to PM's own component, which asks the vault for that
+file. It never becomes a `src`, and no other surface draws it. `markdown.test.ts` pins the rule and the
 `/path` counter-case; `markdown.render.test.tsx` pins the resulting `href` and `src` at the DOM, so a
 regression is a red test rather than a review miss.
 
@@ -1336,7 +1345,7 @@ the pure `safety::plan_row`): the registry is cut first, then the row is written
 so a failed write never leaves a restricted mod running, and a "removed" row stays `paused` with
 `state_reason = blacklist-removed` until the user answers the uninstall dialog. It deletes the
 mod's folder, its grants and its rebuildable rows (cache-class `mod_kv`, `mod_doc_data`,
-`mod_overlay`, `mod_focus_lines`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
+`mod_overlay`, `mod_focus_lines`, `mod_things`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
 user's confirmation; nothing installs onto, loads or copies back a removed row. An expired index
 restricts but never resumes, installs or updates. The backup manifest carries the cached index
 *pair* (`mods_index`), never a bare seq, so what a restore feeds the acceptance rules is
@@ -1593,7 +1602,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -1930,6 +1939,27 @@ what may stand beside the permission is an allow-list without `internet` or `lin
 contents of `people.picked` must not go into such a question, which a test of the mod holds
 (`mods/atlas.remember/`), and a new mod with both needs the same. The fence's rule 12 keeps the read to those two files.
 
+**Who a task is for stays in PM** (#1506). A task can have people on it: who it is for, or about. Tasks leave PM
+through two doors, the mods' API (`tasks.read`) and a connected app's `tasks` tool (I-39), and neither carries a
+person, or says that there is one, because a task now has one: whoever was allowed the tasks was not allowed the
+contacts. So the links stand beside the task (`task_people`, by ids), `tasks::Task` has no field for them, and their
+names are joined on only for the user's own screens and PM's assistant (`people/on_tasks.rs`, `commands/task_people.rs`). The fence
+keeps the table, the module and its commands off every model path, mod and the MCP server, and a test at each door
+asks for the tasks before and after people are put on them and wants the same answer
+(`mods/api/task_tests.rs`, `mods/mcp/dispatch_tests.rs`). A linked device isn't told either.
+PM's own assistant is, because the person decided that it may read every contact: a task's line names who it is for,
+and a person's line the open tasks they are on, through `people/for_assistant.rs`. Both only where the tasks and the
+contacts may be read, so a chat that was allowed one of the two gets what it got before, and another app's question to
+the assistant, which never reads contacts, hears of nobody. A mod or an app that should know is a new decision, made
+here.
+
+**What adds up is for the person alone** (#148). A reminder on top of Focus puts facts together: a mail without an
+answer, whom a task is for, who comes to a meeting. `people/for_reminders.rs` says who is who,
+`commands/adds_up.rs` reads the facts and `adds_up.rs` has the rules, which are plain code and ask no model. The page
+words each fact itself (`AddsUp.tsx`). Nothing of a reminder is kept but, once it was put away, a hash of what it
+rested on (`focus_shown`). The fence keeps both modules and the command off every model path, mod and the MCP
+server. What speaks up by itself one day may say a reminder in the same words and may not hand it to a model.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and
@@ -2240,12 +2270,20 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
-  assistant off; suggesting and saying yes don't.
+  assistant off; suggesting and saying yes don't, but for a line in the Focus box that says what PM should remember
+  or that a reminder is done, and for anything PM may remember (`changes::without_the_assistant`): PM did both
+  before it had an assistant.
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
   worst it can do is stand on the wrong project's page. It still waits to be reviewed, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
+- **A mod's thing is changed by the mod, after the same yes** (`mods/things.rs`). A mod that declares `assistant.things`
+  lists what it holds, and a change is another day or a pause for one of those, by PM's own number of it. It is never
+  small, and no app can ask for it. PM writes nothing into a mod's data: the yes leaves an order beside the thing, the mod
+  makes it when it next runs and lists again, and only that list counts as done. Until then the log says that it
+  waits, and an undo takes the order back. Where the mod lists another day than the one PM knew, or the thing is gone,
+  the order is dropped and the log says why.
 - **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
   and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
@@ -2255,7 +2293,7 @@ yes is what stands between those words and the person's data, so the one way rou
 their own.
 
 **Co-signers.** `assistant/changes_tests.rs`, `assistant/orders_tests.rs`, `commands/assistant_changes.rs`,
-`commands/assistant_orders.rs`. A new kind of change needs its undo,
+`commands/assistant_orders.rs`, `mods/things_tests.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
 ### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant or a chat without a yes for that account — **Enforced**
@@ -2273,8 +2311,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   or PM is closed. `mail/read_marks.rs` has it told, by `filing::tell_marks` and with no other word than read or
   unread. But for a rule (below), nothing marks a mail by itself: no sync, model, mod or connected app. And a mail that PM reads by itself, for its copy, an
   answer or the bookings, stays unread. `filed::can_mark` says in one place which mailboxes are told: iCloud and a
-  server the person named, a Gmail account only once they turned filing on, and an Outlook account not, since
-  `Mail.Read` writes nothing. What can't be told stays in PM, and PM says so.
+  server the person named, and a Gmail or Outlook account only once they turned filing on. What can't be told
+  stays in PM, and PM says so.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
   out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
@@ -2286,17 +2324,24 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
-  `Mail.Read`, which writes nothing, for `Mail.Send` once the person turned sending on, and for
-  `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
-  other verb or permission outside `send.rs` and `rules.rs`.
+  `Mail.Read`, which writes nothing, for `Mail.ReadWrite` in its place once the person turned filing on, for
+  `Mail.Send` once they turned sending on, and for `MailboxSettings.ReadWrite` once they had a rule run in
+  Outlook. A test reads the folder and fails on any other verb or permission outside `change.rs`, `send.rs` and
+  `rules.rs`.
+- **Filing in Outlook has four words** (`microsoft::FilingStep`, #1709): ask which folder a mail lies in, move it,
+  mark it read or unread, and make a folder. Microsoft has no permission for moving alone: `Mail.ReadWrite` would
+  also let PM change what a mail says or delete it, so the limit is PM's own. `microsoft::authorized_filing` takes
+  these four and builds the addresses itself, `mail/outlook/change.rs` alone calls it, and it refuses the hidden
+  folder behind the bin, from where a mail is soon gone for good. PM asks where a mail lies before it moves it: one
+  the person has put somewhere else meanwhile stays there.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read or unread, and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule,
   `mail/tidy.rs` for a pile the person said yes to and `mail/read_marks.rs` for what they read, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
-  place which accounts can be filed in: a Gmail account only once the person turned that on, one on a server the
-  person named only where that server says it can move a mail in one step (`MOVE`, asked with every pass), and an
-  Outlook account not yet. On such a server a new folder goes where the others are, and is put on the list other
-  mail programs show (`ShowFolder`).
+  place which accounts can be filed in: a Gmail or Outlook account only once the person turned that on, and one on
+  a server the person named only where that server says it can move a mail in one step (`MOVE`, asked with every
+  pass). On such a server a new folder goes where the others are, and is put on the list other mail programs show
+  (`ShowFolder`).
 - **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
   their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
   mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
@@ -2363,6 +2408,11 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   mailbox nothing. "Not waiting" is remembered in PM only (`mail_not_waiting`, in no backup or export). Which mails are one
   conversation is what Gmail and Outlook say, and for iCloud the ids in the mails' headers
   (`mail/store/threads.rs`), so what a stranger writes there can at most put a mail in the wrong conversation.
+- **The People tab knows the day of the last mail with somebody the person keeps in touch with** (#1689), and
+  nothing else of any mail. `mail/store/last_with.rs` says it for the addresses of those the person set a period for,
+  `commands/people.rs` asks it for PM's main window and the vault's owner alone, and nothing of it is stored. The
+  assistant gets it only out of accounts with a yes (`mail_found::last_with`), and a chat only where it may see mail
+  and contacts.
 - **Tags are the person's own words, kept in PM only** (`mail/store/tags.rs`, `mail_tags` and `mail_tagged`, in no
   backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
   Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.
@@ -2372,6 +2422,19 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
+- **A person's page shows the mail with them, once that is switched on** (#1506). One switch for all pages, off at
+  first. `commands/mail_people.rs` is one of the two files where the address book and the mailboxes meet: it hands the
+  addresses on somebody's record to `mail/store/with.rs`, which says in which conversations they are. The page gets
+  the day, what it is about, how many mails, and the row it opens in the Mail tab, and nothing of their words.
+  Nothing of it is kept in People: it is read out of PM's copy each time, so a mail that is gone at its provider
+  leaves no line behind, and two people who become one have the mail of both. Spam, the bin and drafts aren't in
+  it, and neither is the person's own record. A mail is no meeting: "last met" doesn't move for one. It is for the
+  vault owner's eyes like all mail. The assistant reads a person's timeline without it, and so does everybody else.
+- **A reminder on Focus may rest on a mail that has no answer** (#148, `commands/adds_up.rs`, the other of the two).
+  It takes who wrote or was written to, the subject, the day and who waits for whom (`mail/store/waiting.rs`), never
+  the mail's own words, and only of somebody in People. It is there beside something due soon or a meeting, never
+  alone, and links to the mail. It is read each time and kept nowhere, for the vault owner's eyes, on by default, with a tick under
+  Panels to switch it off. No model is asked and none is told (I-40 says what keeps it so).
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
@@ -2395,6 +2458,15 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
   Where the person ticked Gmail for searching live, the same question may be put to Gmail at Google too (I-52). That tick
   is the yes for that account there; the chat's own yes is wanted as well.
+- **The daily plan is told who has waited longest, and nothing else of the mail** (#1709, `assistant/mail_today.rs`;
+  Atlas, 2027-01-01). PM works out on this computer and with no model how many conversations are new, how many wait
+  on the person and on others, and the three that have waited longest for them, from the accounts with a yes and no other.
+  It shows these itself, under the plan. To the model that writes the plan go only those three, as who wrote, since
+  when and the subject, between the fences like everything else (I-17): no word of a mail, and no number. "Show mail with it" in
+  Settings, Assistant, leaves both out; it is on, since without an account's yes there is nothing to show. The plan may
+  name such a mail and link to it, and is kept like the rest of the plan. The commands are the vault owner's. The
+  small briefing window may ask for these lines and say "Not waiting" too, and no other mail command answers it
+  (`commands/mail_today.rs`).
 - **A model reads a conversation in one place, when the person asks for a mail** (#1498,
   `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
   Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
@@ -2407,7 +2479,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   was used, and marks each date, time, number, link and address in the text that nobody gave, and each sentence on
   something private (a phone, a password) that the person didn't speak of. It sends nothing. Tests keep the mail
   and a model out of every other file together.
-- **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
+- **It is one person's.** Every mail command is the main window's (but for the two above) and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
   reader is dropped from it. Files are named; none is fetched before the person asks.
@@ -2439,20 +2511,20 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`, `commands/mail_people.rs`, `commands/adds_up.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
-`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/mail_today.rs`, `assistant/for_chat.rs`, `commands/mail_today.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
-(`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
-model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
+(`authorized_read`, `authorized_read_file`, `authorized_filing`, `authorized_send_mail`), `backup/strip.rs`.
+Anything that comes to change a mailbox in another way (sending later) or lets a
+model read mail for anything else changes this entry on purpose, in the same pull request.
 
 ---
 
 ### I-48 · PM listens, to a microphone or to what the computer plays, and speaks, only while somebody asked it to, and shows it — **Enforced**
 
-- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Talk
-  beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or the live
+  talk icon beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
   no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
   test reads the tree for another.
 - **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
@@ -2486,7 +2558,7 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   does. Nothing there presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
 - **A talk with the assistant is begun by one press, and is there to be seen for as long as it lasts.** The person
-  presses Talk beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
+  presses the live talk icon beside the Focus box. From then on a pause, or Done, is the end of what they say, and their words go to the
   assistant as if they had typed them and pressed Enter, and to nobody else. It answers aloud and the microphone
   opens again, for one turn at a time, each asked for by the bar that shows the talk (`TalkBar.tsx`): without that
   bar there is no next turn. It pauses after a minute in which nobody spoke, when the window is hidden or minimised
@@ -2496,9 +2568,17 @@ model read mail for anything else (the daily plan) changes this entry on purpose
   itself, unless the person said that they wear headphones: then the bar shows that it is open. A yes that is said counts only for a question
   that was read out to its end. Speaking takes no step that typing doesn't: a change is
   read out, or what fits of a long one and how much more is on the screen, and waits for a yes, said or pressed.
-- **PM speaks only in a talk, and when the person presses Hear it in Settings.** No schedule, chat, mod or connected
-  app can make it: `start_speaking` is a command of PM's own page alone, and it is quiet at once when the Voice
+- **PM speaks only in a talk, and when the person wants to hear a voice in Settings.** No schedule, chat, mod or connected
+  app can make it: `start_speaking` and `hear_voice` are commands of PM's own page alone, and it is quiet at once when the Voice
   mod goes, PM locks, a text box gets the microphone or a meeting is recorded. What is spoken is never kept as sound.
+  A voice that is heard before it is chosen says PM's sample, by whoever reads the answers already, so no company is
+  asked that the person hasn't chosen. Or PM plays ElevenLabs' recording of it, which it fetches without the key and
+  only from ElevenLabs' own two addresses (`speech/recording.rs`).
+- **How a sentence is said is never part of what is said.** Only when the voice that reads the answer takes a tone is
+  the model asked for one. The word for it leaves the answer as it is written (`speech/tone.rs`), before a screen, the
+  store or a voice has it, and is written back in front of a sentence for such a voice alone. What the person's own
+  data has in square brackets stays in the answer, a tone's word too, and reaches such a voice in round ones, so
+  nothing that was read can give it an order.
 - **Where the spoken answers go is a question of its own.** An answer can hold anything PM knows, so the company that
   writes down what the person says isn't thereby the one that reads the answers, nor the other way round. "This
   computer" reads them until the person chooses a company by name, after a question that says what they can hold
@@ -2832,9 +2912,18 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **Two files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
   `mods/` or `mcp` reads `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`, and
   `assistant/health_found.rs`, below.
-- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage` and `ui.tab`
-  (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws the figures has no way to send
-  them on. It is told the kind of source, never the account, and `health.changed` says only that something changed.
+- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage`,
+  `ui.tab` and `trips.read`, below (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws
+  the figures has no way to send them on. It is told the kind of source, never the account, and `health.changed` says
+  only that something changed.
+- **The trips come to the figures, never the figures to the trips.** Travel leaves the days and the main towns of the
+  person's trips (`trips.share`), without an exact place and without the days at home, and the page above may read
+  them (`trips.read`, `mods/api/trip_calls.rs`) once the person turns that on in it. The two are put together on that
+  page and kept nowhere: the health tables have no place still, and what Travel left is one `cache` row of its own, in
+  no backup, and gone when `trips.share` is taken away. The assistant reads it only to find which days "how did I
+  sleep in Lisbon?" means (`assistant/trip_days.rs`): a model is told the trip's name and days, never which town a day
+  was in. A mod that may leave trips can't read health, in any version, so nothing of it gets to Travel, which has an
+  AI model and may save files.
 - **A model gets it for a question about it, on two yeses.** `assistant/health_yes.rs` keeps them, off at first, for
   each computer (`location/opt_in.rs`): one for the assistant, which covers a model the person runs, and one for
   each company, Ollama's cloud included, by its tag or by what the server says of the model. `HealthYes::narrow`
@@ -2846,6 +2935,63 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **It goes one way between the person's own devices.** `linked/health.rs` hands a month from the phone that reads
   Health Connect to the computer it is linked with, encrypted for that one (I-56), unless the person turned that off
   in Settings › Devices. Nothing goes back, and nothing a file or Google Health brought is sent.
+
+---
+
+### I-57 · What the assistant may read stands on one list, and a text is the person's own only where PM knows it — **Enforced**
+
+- **One list.** `assistant/sources.rs` has an entry for each kind of thing a model is given of the person's: the
+  yes it needs (`access::Area`) and the places it may be used in (a question in Focus, the plan for the day, a
+  chat, a project's chat, another app). `gather`, `for_chat` and `for_app` read by it, and `sources::only`, the
+  last step before a text is made, drops what isn't on it for that place. A kind without an entry doesn't compile.
+- **New data is a decision.** A test fails for a database table that says neither which kind reads it nor why the
+  assistant has no use for it or mustn't have it. Another test holds what each place read when the list was made:
+  a line changed there lets a place see more or less, and is the person's to decide.
+- **Who wrote it is data** (`written_by.rs`): the person, an AI, somebody else, or not known. PM's code sets it,
+  never a model and never the text. An answer saved from a chat is an AI's, and stays so through an edit, a copy
+  and a Rebuild. Every prompt that holds a document's text or its name says when the person didn't write it.
+- **Not known is the answer to every doubt.** A missing or unreadable mark never reads as the person's own words. A
+  vault file's header can say that a text isn't the person's, and can't say that it is, because any program can
+  write one. Nothing sets "the person" yet: a note can be pasted.
+
+**Why.** PM's own AI text, saved and found again, would come back to a model as something the person said. And a
+source added by hand in several places is one day added to a place it was never meant for.
+
+**Co-signers.** `assistant/{sources,access,gather,for_chat,for_app,focus}.rs`, `written_by.rs`,
+`retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
+(`writtenBy`).
+
+### I-58 · Before PM changes what it stores because something other than the person's hand says so, it asks in one way, and the prompt is PM's own — **Enforced**
+
+(Atlas, 01-01-2027.) Plain text could be misread, and anything can write plain text. So a change is asked about, or
+said to be done, in one shape that nothing else has.
+
+- **One component.** `components/assistant/ChangePrompt.tsx`, in the frame of `ChangeFrame.tsx`: under the Focus box, in the
+  small briefing window, with the day's plan, in a chat, in Teach and in Settings. It is told apart by its shape
+  and its drawer, not by a colour alone, and the frame is used for nothing else. A new place mounts it; it builds no
+  yes of its own. A test reads the sources for who can say yes, and another draws the same change in Focus, in
+  Teach and in a chat and compares them.
+- **PM's words.** What would change, the old side beside the new one, is made by PM from the stored values (I-46). A
+  model's or an app's text stands there only as the reason, in quotes and with whose it is, and as plain text.
+- **Nothing before the press.** The keyboard is never put on Yes, Enter held down is no answer, and neither is the second
+  half of a double click. A screen reader is told when one comes up. In a talk it is read out, and a spoken yes
+  presses the same button. Afterwards it stands in the log with its undo.
+
+What changes stored data, and how each asks:
+
+| What | How |
+|---|---|
+| Whatever the assistant thinks of: tasks, milestones, reminders; a connected app's suggestion | The prompt (`changes::propose`, `left_by_app`) |
+| What PM may remember: from a chat, a line in Focus, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| "… is done" about a reminder, in Focus | The prompt |
+| A line in Focus about the calendar | The same frame, then the Calendar's own editor, which writes (I-22) |
+| What the person does in a form, a list or a menu: tasks, the calendar, mail and its rules, tags, projects, people, filing in Review | No prompt: they see what they do |
+| A project, a tag, a person or a pile of mail PM proposes in the list that is there for it | That list's own yes, one for each; nothing before it |
+| One small change of a task, in the person's own words, after "Don't ask again" (I-46) | At once; the prompt says it is done, with Undo |
+| New entries of a document that files itself, changes by an app with a tick (I-39), a mail rule (I-47) | At once, because the person set it up; each in its own list |
+
+**Co-signers.** `assistant/memories_tests.rs`, `components/assistant/{onePrompt,ChangePrompt}.test.tsx`. A new thing that changes stored data
+gets a row here.
 
 ## 6. Build tooling and dependencies
 

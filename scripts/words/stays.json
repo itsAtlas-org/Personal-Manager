@@ -181,6 +181,7 @@
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "
   ],
+  "src/kit/tripData.ts": ["PM's answer to trips.read wasn't in the shape it promises"],
   "src/lib/actions.ts": [
     "{} a new {}",
     "{} new {}",
@@ -223,7 +224,7 @@
   "src/lib/projectName.ts": ["Unsorted"],
   "src/lib/said.ts": [
     "January February March April May June July August September October November December",
-    "name description why title body navTab calendarOverlay focusPanel"
+    "name description why title body navTab calendarOverlay focusPanel assistantThings"
   ],
   "src/lib/saidRepeat.ts": [
     "Monday",

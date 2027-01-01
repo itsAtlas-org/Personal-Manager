@@ -10,6 +10,7 @@
 //! `__cmd__*` macros `#[tauri::command]` generates alongside each fn. Submodules stay
 //! private so there is exactly one public path to every item.
 
+mod adds_up;
 mod app_language;
 mod archivist;
 mod assistant;
@@ -28,6 +29,7 @@ mod calendar_repeat;
 mod calendars;
 mod canon;
 mod chat_access;
+mod chat_documents;
 mod connected_edit;
 mod connectors;
 mod contacts_google;
@@ -59,11 +61,13 @@ mod mail_google;
 mod mail_lookalikes;
 mod mail_outlook;
 mod mail_page;
+mod mail_people;
 mod mail_rule_words;
 mod mail_rules;
 mod mail_send;
 mod mail_server;
 mod mail_tidy;
+mod mail_today;
 mod mail_writing;
 mod map_data;
 mod meetings;
@@ -80,6 +84,7 @@ mod routes;
 mod shared;
 mod snapchat;
 mod spend;
+mod task_people;
 mod tasks;
 // Not re-exported: the DB-transaction ⊕ vault-file tail is machinery for the
 // modules above, never a command, and `super::vault_writes::…` is how they name it.
@@ -89,9 +94,11 @@ mod vaults;
 mod voice;
 mod watch;
 mod web_search;
+mod whatsapp;
 mod windows;
 mod work_log;
 
+pub use adds_up::*;
 pub use app_language::*;
 pub use archivist::*;
 pub use assistant::*;
@@ -139,11 +146,13 @@ pub use mail_google::*;
 pub use mail_lookalikes::*;
 pub use mail_outlook::*;
 pub use mail_page::*;
+pub use mail_people::*;
 pub use mail_rule_words::*;
 pub use mail_rules::*;
 pub use mail_send::*;
 pub use mail_server::*;
 pub use mail_tidy::*;
+pub use mail_today::*;
 pub use mail_writing::*;
 pub use map_data::*;
 pub use meetings::*;
@@ -159,11 +168,13 @@ pub use review_undo::*;
 pub use routes::*;
 pub use snapchat::*;
 pub use spend::*;
+pub use task_people::*;
 pub use tasks::*;
 pub use vaults::*;
 pub use voice::*;
 pub use watch::*;
 pub use web_search::*;
+pub use whatsapp::*;
 pub use windows::*;
 pub use work_log::*;
 

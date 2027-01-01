@@ -89,6 +89,8 @@ export interface Step extends Stretch {
   short: string;
   /** In a sentence and in the table. */
   name: string;
+  /** The trip it was on, or the town away from home (away.ts). */
+  away?: string;
 }
 
 export function stepsOf(span: Span, { from, to }: Stretch): Step[] {

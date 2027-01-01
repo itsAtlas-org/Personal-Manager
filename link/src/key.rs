@@ -78,7 +78,7 @@ impl DeviceKey {
 
     /// The secret of one link.
     pub(crate) fn for_link(&self, link: LinkId) -> iroh::SecretKey {
-        let out = expand(&*self.0, b"pm-link v1 device key", &link.0);
+        let out = expand(&self.0, &[b"pm-link v1 device key", &link.0]);
         iroh::SecretKey::from_bytes(&out)
     }
 }
@@ -99,11 +99,12 @@ impl hkdf::KeyType for Len32 {
     }
 }
 
-fn expand(secret: &[u8], salt: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
+/// HKDF's second half alone: the secret is 32 random bytes already, so there is nothing for the first half
+/// and its salt to even out (RFC 5869, 3.3).
+fn expand(secret: &[u8; 32], info: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let mut out = Zeroizing::new([0u8; 32]);
-    hkdf::Salt::new(hkdf::HKDF_SHA256, salt)
-        .extract(secret)
-        .expand(&[info], Len32)
+    hkdf::Prk::new_less_safe(hkdf::HKDF_SHA256, secret)
+        .expand(info, Len32)
         .and_then(|okm| okm.fill(&mut out[..]))
         .expect("32 bytes are a valid length");
     out

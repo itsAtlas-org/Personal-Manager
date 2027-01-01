@@ -81,6 +81,7 @@ describe("permissionWords", () => {
       "health.read",
       "people.pick",
       "documents.words",
+      "trips.share",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });
@@ -96,11 +97,11 @@ describe("permissionWords", () => {
 
   it("says more under health.read, and only what the package check holds to", () => {
     expect(permissionNote("health.read")).toBe(
-      "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
+      "It has no internet access and no AI. All it can read beside this is when you were on a trip and in which town, if you allow it: PM refuses the rest to any mod that asks for this.",
     );
     const beside = /pub const BESIDE_HEALTH_READ: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(may).toEqual(["storage", "ui.tab"]);
+    expect(may).toEqual(["storage", "ui.tab", "trips.read"]);
   });
 
   it("says more under people.pick, and only what the package check holds to", () => {
