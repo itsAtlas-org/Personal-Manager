@@ -54,7 +54,7 @@ function Probe() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: new Date(2026, 6, 1) });
   calendarOverview.mockReset().mockResolvedValue({
     accounts: [
       { id: "s1", label: "Home" },

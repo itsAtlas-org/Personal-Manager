@@ -100,6 +100,16 @@ pub const GMAIL_SEND_SCOPE: &str = "https://www.googleapis.com/auth/gmail.send";
 pub const GMAIL_WHOLE_SCOPE: &str = "https://mail.google.com/";
 /// Rules that run in Gmail: "Read, create, and delete your filters", and none of Gmail's other settings.
 pub const GMAIL_FILTERS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.settings.filters";
+/// Reading Google Health: steps, distance, energy and workouts.
+pub const HEALTH_ACTIVITY_SCOPE: &str =
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
+/// Reading Google Health: sleep.
+pub const HEALTH_SLEEP_SCOPE: &str = "https://www.googleapis.com/auth/googlehealth.sleep.readonly";
+/// Reading Google Health: weight, heart rate and the other body figures.
+pub const HEALTH_BODY_SCOPE: &str =
+    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
+/// What an account's Google Health row is called among its services (`connector_sources.service`).
+pub const HEALTH_SERVICE: &str = "health";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -152,6 +162,16 @@ pub fn mail_scopes_for(files: bool, sends: bool, rules: bool) -> String {
     #[cfg(mobile)]
     scopes.push_str(&format!(" {GMAIL_WHOLE_SCOPE}"));
     scopes
+}
+
+/// The scope set of a Google Health link: read-only, plus the address and `openid` scopes that say which
+/// account signed in. It is no part of "Link everything at once": the person is asked for it alone, after PM
+/// has said what it reads. Routes, heart traces and cycles have scopes of their own, which PM never asks for.
+pub fn health_scopes() -> String {
+    format!(
+        "{HEALTH_ACTIVITY_SCOPE} {HEALTH_SLEEP_SCOPE} {HEALTH_BODY_SCOPE} {USERINFO_EMAIL_SCOPE} \
+         {OPENID_SCOPE}"
+    )
 }
 
 /// Everything PM can do with one service of an account: what linking it asks for, and what turning on

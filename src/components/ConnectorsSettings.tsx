@@ -18,6 +18,7 @@ import { CloudDriveConnection } from "./CloudDriveConnection";
 import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
+import { GoogleHealthConnection } from "./GoogleHealthConnection";
 import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { ICloudDriveConnection } from "./ICloudDriveConnection";
@@ -36,6 +37,7 @@ import {
   CloudGlyph,
   FilesGlyph,
   FolderGlyph,
+  HealthGlyph,
   LinkGlyph,
   MailGlyph,
   PeopleGlyph,
@@ -146,7 +148,13 @@ function ByCompany({ said }: { said: Said }) {
       rows={[
         {
           key: "google",
-          parts: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
+          parts: [
+            "google-calendar",
+            "google-contacts",
+            "google-drive",
+            "google-mail",
+            "google-health",
+          ],
           draw: (state) => <GoogleProvider state={state} />,
         },
         {
@@ -409,6 +417,40 @@ function ByKind({ said }: { said: Said }) {
             ),
           },
           {
+            key: "health",
+            parts: ["google-health"],
+            draw: (state) => (
+              <ConnectorRow
+                title={say("Health")}
+                foldName={say("Kind: health")}
+                id={CONNECTOR_ANCHORS.health}
+                brings={say("Google Health, with Fitbit and Google Fit")}
+                icon={<HealthGlyph />}
+                state={state}
+              >
+                <KindBoard
+                  service="health"
+                  icon={<HealthGlyph />}
+                  sources={[
+                    {
+                      company: "Google",
+                      name: "Google Health",
+                      helpId: "settings-google-health",
+                      anchor: CONNECTOR_ANCHORS.googleHealth,
+                      block: (
+                        <GoogleHealthConnection
+                          configured={google.configured}
+                          refreshSignal={google.signal}
+                          {...grants}
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              </ConnectorRow>
+            ),
+          },
+          {
             key: "signIns",
             parts: [],
             draw: () => (
@@ -571,6 +613,13 @@ const GOOGLE_SERVICES: BoardService[] = [
     helpId: "settings-gmail",
     anchor: CONNECTOR_ANCHORS.googleMail,
   },
+  {
+    key: "health",
+    name: say("Health"),
+    icon: <HealthGlyph />,
+    helpId: "settings-google-health",
+    anchor: CONNECTOR_ANCHORS.googleHealth,
+  },
 ];
 
 const MICROSOFT_SERVICES: BoardService[] = [
@@ -672,7 +721,7 @@ function GoogleProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Google"
       id={CONNECTOR_ANCHORS.google}
-      brings={say("Calendar, Contacts, Drive and Gmail")}
+      brings={say("Calendar, Contacts, Drive, Gmail and Health")}
       icon={<CalendarGlyph />}
       state={state}
     >
@@ -702,6 +751,12 @@ function GoogleProvider({ state }: { state: RowState }) {
           onGrantOutcome={setGrantOutcome}
         />
         <GoogleMailConnection
+          configured={configured}
+          refreshSignal={signal}
+          grantOutcome={grantOutcome}
+          onGrantOutcome={setGrantOutcome}
+        />
+        <GoogleHealthConnection
           configured={configured}
           refreshSignal={signal}
           grantOutcome={grantOutcome}

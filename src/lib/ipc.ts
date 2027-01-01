@@ -47,6 +47,7 @@ import type {
   DictationBegun,
   DictationEvent,
   DayPlanState,
+  HealthAccount,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -2216,6 +2217,30 @@ export const linkGoogleMail = (o: {
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
+/** Read a Google account's Google Health, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused; the project works as in `linkGoogleMail`. Answers with the
+ *  address. */
+export const linkGoogleHealth = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+  adding?: boolean;
+}) => invoke<string>("link_google_health", o);
+
+/** Take away PM's Google Health sign-in for an account and all PM read with it. */
+export const unlinkGoogleHealth = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_health", { email });
+
+export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health_accounts");
+
+/** Read one account's Google Health now, or every one's. Answers when it is read. */
+export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
+
+/** Fires when PM has read health data, or begins or ends reading it. */
+export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("health-changed", () => handler());
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and

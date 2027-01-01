@@ -53,6 +53,7 @@ export const CONNECTOR_ANCHORS = {
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
   googleMail: "sec-connectors-gmail",
+  googleHealth: "sec-connectors-google-health",
   microsoft: "sec-connectors-microsoft",
   outlookContacts: "sec-connectors-outlook-contacts",
   microsoftMail: "sec-connectors-outlook-mail",
@@ -65,6 +66,7 @@ export const CONNECTOR_ANCHORS = {
   people: "sec-connectors-people",
   files: "sec-connectors-files",
   mail: "sec-connectors-mail",
+  health: "sec-connectors-health",
   signIns: "sec-connectors-sign-ins",
   /** The iCloud mailboxes, only there when the page is sorted by kind. */
   appleMail: "sec-connectors-apple-mail",
@@ -531,9 +533,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.google,
             label: "Google",
-            hint: say("Calendar, Contacts, Drive and Gmail"),
+            hint: say("Calendar, Contacts, Drive, Gmail and Health"),
             keywords: sayToFind(
-              "google gmail mail email inbox calendar drive sheets docs contacts account sign in link sync",
+              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync",
             ),
             by: "company",
           },
@@ -611,6 +613,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: say("Gmail, Outlook, iCloud Mail and others"),
             keywords: sayToFind(
               "mail email inbox google gmail microsoft outlook hotmail live apple icloud imap server yahoo aol fastmail gmx zoho work school university account sign in link sync",
+            ),
+            by: "kind",
+          },
+          {
+            id: CONNECTOR_ANCHORS.health,
+            label: say("Health"),
+            hint: say("Google Health, with Fitbit and Google Fit"),
+            keywords: sayToFind(
+              "health google fit fitbit steps sleep workouts running weight heart rate watch account sign in link sync",
             ),
             by: "kind",
           },
