@@ -29,6 +29,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
+import { onDocumentsLeft } from "../lib/documentWrites";
 import { CloudDriveConnection } from "./CloudDriveConnection";
 
 const EMAIL = "me@example.com";
@@ -150,8 +151,16 @@ describe("disconnecting, with documents that stay in step with files there", () 
     fireEvent.click(await button(dialog, "Disconnect and delete"));
     await waitFor(() => expect(ipc.disconnectOneDrive).toHaveBeenCalledWith(EMAIL));
     expect(ipc.deletePartedDocuments).not.toHaveBeenCalled();
+    const left = vi.fn();
+    const stop = onDocumentsLeft(left);
+    let deleted!: () => void;
+    ipc.deletePartedDocuments.mockReturnValue(new Promise<void>((done) => (deleted = done)));
     out();
     await waitFor(() => expect(ipc.deletePartedDocuments).toHaveBeenCalledWith([4, 9]));
+    expect(left).not.toHaveBeenCalled();
+    deleted();
+    await waitFor(() => expect(left).toHaveBeenCalledOnce());
+    stop();
   });
 
   it("deletes nothing when the account couldn't be disconnected, or when it can't tell", async () => {

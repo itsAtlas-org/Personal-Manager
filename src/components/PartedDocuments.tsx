@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { deletePartedDocuments, documentsPartedBy } from "../lib/ipc";
+import { announceLeft } from "../lib/documentWrites";
 import type { PartedDocument } from "../lib/types";
 import { Callout, RadioChoice } from "./ui";
 import { formatNumber } from "../lib/format";
@@ -56,8 +57,13 @@ export function useParting(account: string | null): Parting {
     choice,
     choose: setChoice,
     settle: async () => {
-      if (choice === "delete" && docs.length > 0) {
-        await deletePartedDocuments(docs.map((doc) => doc.id));
+      try {
+        if (choice === "delete" && docs.length > 0) {
+          await deletePartedDocuments(docs.map((doc) => doc.id));
+        }
+      } finally {
+        // Also when none was concerned: the files PM indexed from the account have left too.
+        announceLeft();
       }
     },
   };

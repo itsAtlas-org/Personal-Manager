@@ -120,7 +120,7 @@ import type { ReviewEdit } from "../lib/reviewProposals";
 import { realProject, useReviewQueue, type ReviewQueue as Queue } from "../lib/useReviewQueue";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
-import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { useDocumentsLeft, useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { sourceFolderOf, useWatching, watchItem, type WatchAsk } from "../lib/watching";
 import {
   dropsAreTheEditors,
@@ -692,6 +692,7 @@ export function DocumentsView({
   // What the document editor saved, and what it made: a document filed straight into a project is no
   // landing, so nothing else says it is here.
   useDocumentWrites((doc) => setDocuments((prev) => withWritten(prev, doc)));
+  useDocumentsLeft(() => void refresh({ reap: false }));
 
   // A watched local folder changed under an open list: a rename (its new name), a delete or a move
   // out. Arrivals already come through the landings above; this re-reads the list for the rest, once

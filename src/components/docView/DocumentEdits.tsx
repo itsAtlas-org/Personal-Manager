@@ -27,6 +27,7 @@ import { followAgain } from "../../lib/docEditor/shown";
 import { OriginalNote } from "./OriginalNote";
 import { announceWritten } from "../../lib/documentWrites";
 import { formatWhen } from "../../lib/format";
+import { useDocumentsLeft } from "../../lib/documentWrites";
 import { Button, Callout, ConfirmDialog, Dialog } from "../ui";
 import { DocView } from "./DocView";
 import { say, sayCount } from "../../kit/lib/words";
@@ -66,6 +67,8 @@ export function useDocumentEdits(docId: number, both: boolean, written: number):
       stop?.();
     };
   }, [docId, both]);
+  // Its account may be out now.
+  useDocumentsLeft(() => setMoved((n) => n + 1));
   return { of: got?.doc === docId ? got.of : null, moved, take };
 }
 
