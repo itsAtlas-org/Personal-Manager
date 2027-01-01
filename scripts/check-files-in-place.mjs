@@ -116,6 +116,7 @@ const ALLOWED_ROOT = new Set([
   "SYNC-SET.md", // per-table owner-of-truth register (gated by check-sync-set.mjs)
   "design-system-docs",
   "eslint.config.js",
+  "extension", // the extension for Firefox and Chrome: loaded from this folder as it is, never part of PM's bundle
   "index.html",
   "justfile",
   "link", // the encrypted connection to a linked device (INVARIANTS.md I-56): a crate of its own, without PM
