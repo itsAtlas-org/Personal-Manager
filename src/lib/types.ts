@@ -6968,6 +6968,15 @@ export interface ReadLink {
   saved: { document_id: number; title: string } | null;
 }
 
+/** A page the browser's extension handed over (`open_anywhere::handed::Handed`). Any website can make one up:
+ *  it only fills in the window. */
+export interface HandedPage {
+  url: string;
+  title: string;
+  /** What was marked on the page. */
+  text: string;
+}
+
 /** A link to save (`commands::saved_links::LinkToSave`). */
 export interface LinkToSave {
   url: string;

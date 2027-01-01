@@ -33,6 +33,7 @@ import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { MeetingsView } from "./components/meetings/MeetingsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
+import { HandedPageDialog } from "./components/imports/SaveLinkDialog";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
@@ -166,6 +167,7 @@ import type {
   CalendarEvent,
   EventAt,
   Conversation,
+  HandedPage,
   OwedMeeting,
   Settings,
   SharedVaultAd,
@@ -983,12 +985,19 @@ export default function App() {
     [],
   );
 
+  const [handedPage, setHandedPage] = useState<HandedPage | null>(null);
   // What a key or `pm --open` asked for (#1310), collected once PM is past every gate below. As Ctrl+K,
   // it changes nothing behind an open dialog, which would lose what that dialog holds: PM is in front,
   // and the person is looking at what they left. What's New holds nothing to lose, and is up by itself on
   // the first start of a new version.
   useOpenRequests(storeOpen && aiReady && !locked && !vault?.deleted_notice, (word) => {
-    const action = isAnyDialogOpen() && !showWhatsNew ? null : openAction(word, navEntries);
+    const asked = openAction(word, navEntries);
+    // A page from the browser holds something too, so it waits for the dialog to close.
+    if (asked?.kind === "save-link") {
+      onceNoDialogIsOpen(() => setHandedPage(asked.page));
+      return;
+    }
+    const action = isAnyDialogOpen() && !showWhatsNew ? null : asked;
     if (action?.kind === "view") setView(action.view);
     else if (action?.kind === "to-review") openReview();
     else if (action?.kind === "new-document") void newDocument();
@@ -1946,6 +1955,9 @@ export default function App() {
             {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
                 lives outside React, so the curtain above doesn't lose it. */}
             <DocumentEditorHost />
+            {handedPage && (
+              <HandedPageDialog page={handedPage} onClose={() => setHandedPage(null)} />
+            )}
             <LeftSaving />
 
             <OpenTargets

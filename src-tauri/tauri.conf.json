@@ -63,7 +63,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "pm.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "pm.desktop"
+      }
+    }
   },
   "plugins": {
     "updater": {
@@ -73,6 +81,11 @@
       ],
       "windows": {
         "installMode": "passive"
+      }
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": ["atlas-pm"]
       }
     }
   }
