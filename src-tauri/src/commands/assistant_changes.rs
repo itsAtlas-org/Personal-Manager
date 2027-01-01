@@ -25,6 +25,11 @@ use super::shared::{main_window_ok, resolve_zone};
 /// Emitted (with `()`) after anything here changed what waits or what the log says.
 pub(crate) const ASSISTANT_CHANGED: &str = "assistant://changed";
 
+/// Tell every window that what waits or what the log says may be another thing now.
+pub(crate) fn announce_assistant_changed(app: &AppHandle) {
+    let _ = app.emit(ASSISTANT_CHANGED, ());
+}
+
 /// The most rows of the log one read gives.
 const LOG_MOST: i64 = 100;
 
@@ -85,7 +90,7 @@ pub(super) async fn write<T: Send + 'static>(
     })
     .await?;
     after.finish(&app.state::<AppState>(), &app);
-    let _ = app.emit(ASSISTANT_CHANGED, ());
+    announce_assistant_changed(&app);
     Ok(answer)
 }
 

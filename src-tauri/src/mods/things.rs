@@ -238,10 +238,7 @@ pub fn put(tx: &Connection, mod_id: &str, items: &[Item]) -> Result<Listed> {
         }
     }
     let kept: std::collections::HashSet<&str> = items.iter().map(|i| i.thing.as_str()).collect();
-    for row in old
-        .iter()
-        .filter(|r| !kept.contains(r.item.thing.as_str()))
-    {
+    for row in old.iter().filter(|r| !kept.contains(r.item.thing.as_str())) {
         tx.execute("DELETE FROM mod_things WHERE id = ?1", [row.id])?;
         let parts = [
             (Part::Day, row.want_day.is_some()),

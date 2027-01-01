@@ -24,7 +24,8 @@
 //! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`),
 //! and API 1.14 who is related to whom in the address book (`people.relations`, `ui.openContact`, and the event
 //! `people.relationsChanged`). API 1.18 adds how the person walked, slept and trained (`health.read` and the event
-//! `health.changed`).
+//! `health.changed`), and API 1.23 the things of a mod that PM's assistant may suggest to change
+//! (`assistant.things.set` and the event `assistant.asked`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -143,7 +144,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 /// five rows for a list kept in one, 1.9 three calls and two events for spoken words, 1.10 `ai.kept`, 1.12
 /// three calls for what one mod puts on the map of another, and 1.13 a call and an event for a pick of bookings
 /// two calls and an event for one of documents, 1.14 two calls and an event for who is related to whom, and
-/// 1.18 a call and an event for the person's health, all experimental.
+/// 1.18 a call and an event for the person's health, and 1.23 a call and an event for a mod's things that the assistant
+/// may suggest to change, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -492,6 +494,17 @@ pub const ROWS: &[Row] = &[
         (1, 5),
         experimental_call("focus.panel.set", "storage", Class::Local, Family::General),
     ),
+    // What the caller has that PM's assistant may suggest to move or to pause: likewise, and the handler
+    // requires `contributions['assistant.things']`. It answers what the person said yes to.
+    since(
+        (1, 23),
+        experimental_call(
+            "assistant.things.set",
+            "storage",
+            Class::Local,
+            Family::General,
+        ),
+    ),
     // The repeating events the person ticked, to the frame that asked for the list.
     since(
         (1, 6),
@@ -544,6 +557,12 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 20),
         experimental_event("people.picked", Some("people.pick"), Class::Read),
+    ),
+    // The person said yes to a change of one of the mod's things: the frame lists them again. It carries nothing,
+    // so it needs no permission.
+    since(
+        (1, 23),
+        experimental_event("assistant.asked", None, Class::Local),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -656,7 +675,7 @@ mod tests {
     /// what it is given. Before a call is added here, ask where that is. `storage.*` keeps it in the
     /// mod's own rows on this computer; `calendar.overlay.set` would put it in PM's Calendar, and is
     /// answered only to a mod with a `calendar.overlay`, which such a mod may not have
-    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE`), and so it is with `focus.panel.set` and Focus. `map.tile` takes three whole numbers inside the
+    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE`), and so it is with `focus.panel.set` and Focus, and with `assistant.things.set` and PM's assistant. `map.tile` takes three whole numbers inside the
     /// world and asks one website for that square, so what it can carry is where on Earth, and no words;
     /// `ui.openMapData` opens PM's own window, and the name it is given of an area is dropped for a mod that
     /// shows people. `people.done`, `map.layers` and `map.layersDone` take nothing; `map.layer.set` would hand a
@@ -676,6 +695,7 @@ mod tests {
         assert_eq!(
             reachable,
             [
+                "assistant.things.set",
                 "calendar.overlay.set",
                 "focus.panel.set",
                 "map.layers",
@@ -715,6 +735,7 @@ mod tests {
         assert_eq!(
             reachable,
             [
+                "assistant.things.set",
                 "calendar.overlay.set",
                 "focus.panel.set",
                 "people.relations",
@@ -744,6 +765,7 @@ mod tests {
         assert_eq!(
             reachable,
             [
+                "assistant.things.set",
                 "calendar.overlay.set",
                 "focus.panel.set",
                 "health.read",
@@ -759,7 +781,7 @@ mod tests {
     /// The same for a mod that was handed something about people. `calendar.agenda` gives and takes nothing of them.
     /// `ai.complete` takes what the mod writes, to the model the person chose for PM and no other address; a mod that
     /// must not say who somebody is there has to hold to that itself, and Remember has a test for it. What stands on
-    /// Focus stands in PM's own window, and opens no address without `links`.
+    /// Focus stands in PM's own window, and opens no address without `links`. `assistant.things.set` is as `ai.complete`.
     #[test]
     fn the_calls_beside_picked_people_are_these() {
         let mut reachable: Vec<&str> = ROWS
@@ -777,6 +799,7 @@ mod tests {
             [
                 "ai.complete",
                 "ai.kept",
+                "assistant.things.set",
                 "calendar.agenda",
                 "calendar.overlay.set",
                 "focus.panel.set",
@@ -887,7 +910,7 @@ mod tests {
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
     /// people on it, the call and the event of a pick from the calendar, the four calls and the event of a
     /// list kept in one, the three calls and two events of spoken words, the three calls of a map's layers, the call and the event of a pick of bookings, the two calls and the event of one of documents, the two
-    /// calls and the event of who is related to whom, the call and the event of the person's health, and the two picks of 1.20 with their events, each under the family its limits are written for; every other row is
+    /// calls and the event of who is related to whom, the call and the event of the person's health, and the two picks of 1.20 with their events, the call and the event of a mod's things for the assistant, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -911,7 +934,8 @@ mod tests {
                         (Family::General, Kind::Call)
                     }
                     "people.changed" | "map.showPlace" => (Family::General, Kind::Event),
-                    "focus.panel.set" => (Family::General, Kind::Call),
+                    "focus.panel.set" | "assistant.things.set" => (Family::General, Kind::Call),
+                    "assistant.asked" => (Family::General, Kind::Event),
                     "ui.pickCalendarEvents" => (Family::General, Kind::Call),
                     "calendar.picked" | "calendar.syncChanged" => (Family::General, Kind::Event),
                     "calendar.sync.set"
@@ -939,18 +963,19 @@ mod tests {
                     | "health.changed"
                     | "document.text"
                     | "people.picked" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the forty-nine"),
+                    other => panic!("{other} is experimental but isn't one of the fifty-one"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
                 // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18 and the picks of people and of a
-                // document's text with 1.20; the
+                // document's text with 1.20, a mod's things for the assistant with 1.23; the
                 // others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
                     ("map.showPlace", _) => (1, 4),
                     ("focus.panel.set", _) => (1, 5),
+                    ("assistant.things.set" | "assistant.asked", _) => (1, 23),
                     (_, Some("map.tiles")) => (1, 2),
                     (_, Some("people.places")) => (1, 3),
                     (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
@@ -976,7 +1001,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these forty-nine, in table order (the Developer tab lists them so).
+        // Exactly these fifty-one, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -1019,6 +1044,7 @@ mod tests {
                 "people.changed",
                 "map.showPlace",
                 "focus.panel.set",
+                "assistant.things.set",
                 "calendar.picked",
                 "calendar.syncChanged",
                 "voice.heard",
@@ -1028,7 +1054,8 @@ mod tests {
                 "people.relationsChanged",
                 "health.changed",
                 "document.text",
-                "people.picked"
+                "people.picked",
+                "assistant.asked"
             ]
         );
     }

@@ -231,6 +231,10 @@ pub const FOCUS_ID_MAX_CHARS: usize = 200;
 pub const FOCUS_TEXT_MAX_CHARS: usize = 200;
 /// The small words beside it (a source, a time), in characters.
 pub const FOCUS_DETAIL_MAX_CHARS: usize = 80;
+/// Things one `assistant.things.set` lists: all a mod has for PM's assistant. A model reads far fewer.
+pub const THINGS_MAX: usize = 500;
+/// A thing's title, in characters.
+pub const THING_TITLE_MAX_CHARS: usize = 200;
 /// The places, the routes and the spots of one `map.layer.set`: a life of travelling, inside
 /// [`MAX_ARGS_BYTES`].
 pub const LAYER_MAX_PLACES: usize = 5000;
