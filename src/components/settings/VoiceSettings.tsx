@@ -335,7 +335,7 @@ export function VoiceSettings() {
           </p>
           <p>
             {say(
-              "PM opens the microphone only when you press it in a text box, record a meeting or press Talk, and shows “Listening” or “Recording” for as long as it is open. In a talk it opens again after each answer, until you pause or end the talk. PM never saves the sound of what you say into a text box or in a talk. A meeting’s is deleted once it is written down, unless you keep it.",
+              "PM opens the microphone only when you press it in a text box, record a meeting or begin a live talk, and shows “Listening” or “Recording” for as long as it is open. In a talk it opens again after each answer, until you pause or end the talk. PM never saves the sound of what you say into a text box or in a talk. A meeting’s is deleted once it is written down, unless you keep it.",
             )}
           </p>
           <p>

@@ -6,7 +6,7 @@
 use super::*;
 use crate::error::Billing;
 use crate::speech::line::News;
-use crate::speech::made_up::{self, http, next, next_event, once};
+use crate::speech::made_up::{self, each, http, next, next_event, once};
 
 const KEY: &str = "sk_made-up-key-for-a-test";
 
@@ -65,18 +65,26 @@ fn a_list_that_is_not_the_text_has_no_words() {
 }
 
 /// The key is in a header of ElevenLabs' own, which would go along to another host. Neither a recording, a
-/// line, which the key check opens too, a sentence nor the question for the voices goes where a redirect
-/// points.
+/// line, which the key check opens too, a sentence nor anything about voices goes where a redirect points.
 #[tokio::test]
 async fn a_redirect_is_not_followed() {
-    for what in ["recording", "line", "sentence", "voices"] {
+    for what in [
+        "recording",
+        "line",
+        "sentence",
+        "voices",
+        "library",
+        "added voice",
+    ] {
         let (elsewhere, reached) = once(http("200 OK", r#"{"text":"Hi."}"#));
         let there = format!("307 Temporary Redirect\r\nlocation: {elsewhere}");
         let (url, asked) = once(http(&there, ""));
         let e = match what {
             "line" => listen_at(&url, None).await.err(),
-            "sentence" => speak_at(&url, KEY, "Hi.", &ANN).await.err(),
+            "sentence" => say_at(&url, "Hi.", &ANN).await.err(),
             "voices" => voices_at(&url, KEY).await.err(),
+            "library" => library_at(&url, KEY, &Wanted::default()).await.err(),
+            "added voice" => add_at(&url, KEY, "o9", "v1", "Ben").await.err(),
             _ => transcribe_at(&url, KEY, b"RIFF", 1.0, None).await.err(),
         };
         assert!(e.is_some(), "{what}");
@@ -90,19 +98,21 @@ async fn a_redirect_is_not_followed() {
 const ANN: How = How {
     voice: "Ann1",
     language: "de",
-    speed: 1.0,
     before: "",
 };
+
+async fn say_at(url: &str, text: &str, how: &How<'_>) -> Result<Coming> {
+    speak_at(url, KEY, text, how, &AtomicBool::new(false)).await
+}
 
 #[tokio::test]
 async fn a_sentence_goes_with_its_voice_and_comes_back_as_plain_sound() {
     let (url, asked) = once(http("200 OK", "abcd"));
     let how = How {
-        speed: 1.5,
         before: "Guten Morgen. ",
         ..ANN
     };
-    let coming = speak_at(&url, KEY, "Zwei Termine.", &how).await.unwrap();
+    let coming = say_at(&url, "[calm] Zwei Termine.", &how).await.unwrap();
     assert_eq!((coming.rate, coming.channels), (24_000, 1));
     assert_eq!(&coming.response.bytes().await.unwrap()[..], b"abcd");
     let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
@@ -115,14 +125,72 @@ async fn a_sentence_goes_with_its_voice_and_comes_back_as_plain_sound() {
     assert_eq!(
         serde_json::from_str::<Value>(body).unwrap(),
         json!({
-            "text": "Zwei Termine.",
+            "text": "[calm] Zwei Termine.",
             "model_id": ALOUD_MODEL,
             "language_code": "de",
             "previous_text": "Guten Morgen.",
-            // The fastest it can.
-            "voice_settings": { "speed": 1.2 },
         })
     );
+}
+
+/// Nobody has said which of it a new model takes, so one that refuses is asked with the words alone, and from
+/// then on at once.
+#[tokio::test]
+async fn what_a_model_does_not_take_is_left_out() {
+    let no =
+        r#"{"detail":{"status":"unsupported_model","message":"previous_text is not supported"}}"#;
+    let how = How {
+        before: "Guten Morgen.",
+        ..ANN
+    };
+    let bare = AtomicBool::new(false);
+    let (url, asked) = each(vec![
+        http("400 Bad Request", no),
+        http("200 OK", "ab"),
+        http("200 OK", "cd"),
+    ]);
+    for sound in ["ab", "cd"] {
+        let coming = speak_at(&url, KEY, "Hi.", &how, &bare).await.unwrap();
+        assert_eq!(
+            &coming.response.bytes().await.unwrap()[..],
+            sound.as_bytes()
+        );
+    }
+    let asked: Vec<String> = (0..3)
+        .map(|_| String::from_utf8_lossy(&asked.recv().unwrap()).into_owned())
+        .collect();
+    let helped = asked.iter().map(|a| a.contains("previous_text"));
+    assert_eq!(helped.collect::<Vec<_>>(), [true, false, false]);
+
+    // Where it isn't that, the first reason is told, and the next sentence is asked for as before.
+    let bare = AtomicBool::new(false);
+    let odd = r#"{"detail":{"status":"odd","message":"the first"}}"#;
+    let (url, _asked) = each(vec![
+        http("400 Bad Request", odd),
+        http("400 Bad Request", "{}"),
+    ]);
+    let e = speak_at(&url, KEY, "Hi.", &how, &bare).await.err().unwrap();
+    assert!(e.to_string().contains("the first"), "{e}");
+    assert!(!bare.load(Ordering::Relaxed));
+
+    // A voice that is gone is gone without the help too, so that isn't asked.
+    let gone = r#"{"detail":{"status":"voice_not_found","message":"no"}}"#;
+    let (url, asked) = each(vec![http("400 Bad Request", gone), http("200 OK", "ab")]);
+    let e = speak_at(&url, KEY, "Hi.", &how, &bare).await.err().unwrap();
+    assert_eq!(e.provider_failure().unwrap().class, FailureClass::ModelGone);
+    assert!(asked.recv().is_ok());
+    assert!(asked.try_recv().is_err());
+    assert!(!bare.load(Ordering::Relaxed));
+}
+
+#[test]
+fn only_the_last_words_from_before_go_along() {
+    assert_eq!(last_of("", 10), "");
+    assert_eq!(last_of("one two", 10), "one two");
+    assert_eq!(last_of("one two three", 10), "two three");
+    assert_eq!(last_of("one two three", 9), "three");
+    assert_eq!(last_of("eins zwei überübermorgen", 5), "orgen");
+    assert_eq!(last_of("明天有两个会议", 3), "个会议");
 }
 
 /// An id is part of the address.
@@ -130,9 +198,7 @@ async fn a_sentence_goes_with_its_voice_and_comes_back_as_plain_sound() {
 async fn a_voice_that_is_no_id_is_not_asked_for() {
     for voice in ["", "../../user", "a/b", "a?b"] {
         let (url, asked) = once(http("200 OK", ""));
-        let e = speak_at(&url, KEY, "Hi.", &How { voice, ..ANN })
-            .await
-            .err();
+        let e = say_at(&url, "Hi.", &How { voice, ..ANN }).await.err();
         let class = e.unwrap().provider_failure().unwrap().class;
         assert_eq!(class, FailureClass::ModelGone, "{voice}");
         assert!(asked.try_recv().is_err());
@@ -170,34 +236,115 @@ async fn a_voice_that_is_refused_says_what_to_do() {
     ] {
         let detail = format!(r#"{{"detail":{{"status":"{word}","message":"no"}}}}"#);
         let (url, _asked) = once(http(status, &detail));
-        let e = speak_at(&url, KEY, "Hi.", &ANN).await.err().unwrap();
+        let e = say_at(&url, "Hi.", &ANN).await.err().unwrap();
         assert_eq!(e.provider_failure().unwrap().class, class, "{word}");
         assert!(e.to_string().contains(says), "{word}: {e}");
     }
 }
 
 #[tokio::test]
-async fn the_accounts_voices_are_listed_with_the_languages_they_are_at_home_in() {
-    let list = r#"{"voices":[
-        {"voice_id":"a1","name":" Ann ","verified_languages":[
+async fn the_accounts_voices_are_listed_with_what_is_said_of_them() {
+    let first = r#"{"voices":[
+        {"voice_id":"a1","name":" Ann ","description":"Made for stories.",
+         "labels":{"gender":"female","age":"middle_aged","accent":"british","descriptive":"calm",
+            "use_case":"narrative_story","language":"en"},
+         "preview_url":"https://storage.googleapis.com/eleven-public-prod/a1.mp3",
+         "verified_languages":[
             {"language":"en","accent":"british"},{"language":"en","accent":"american"},{"language":"de"}]},
         {"voice_id":"b2","name":"Old","is_legacy":true},
-        {"name":"Nobody"},
-        {"voice_id":"c3"}],"has_more":false}"#;
-    let (url, asked) = once(http("200 OK", list));
+        {"name":"Nobody"}],"has_more":true,"next_page_token":"two"}"#;
+    let second = r#"{"voices":[
+        {"voice_id":"c3","preview_url":"https://example.com/c3.mp3"}],"has_more":false}"#;
+    let (url, asked) = each(vec![http("200 OK", first), http("200 OK", second)]);
     let found = voices_at(&url, KEY).await.unwrap();
-    let voices: Vec<_> = found
-        .voices
-        .iter()
-        .map(|v| (v.id.as_str(), v.name.as_str(), v.languages.join(" ")))
-        .collect();
-    assert_eq!(
-        voices,
-        [("a1", "Ann", "en de".into()), ("c3", "c3", String::new())]
-    );
     assert_eq!(found.id, ALOUD_MODEL);
+    let some = |word: &str| Some(word.to_owned());
+    assert_eq!(
+        found.voices,
+        [
+            AloudVoice {
+                id: "a1".into(),
+                name: "Ann".into(),
+                languages: vec!["en".into(), "de".into()],
+                gender: some("female"),
+                age: some("middle_aged"),
+                accent: some("british"),
+                style: some("calm"),
+                good_for: some("narrative_story"),
+                about: some("Made for stories."),
+                recording: some("https://storage.googleapis.com/eleven-public-prod/a1.mp3"),
+                owner: None,
+            },
+            // PM asks nobody but ElevenLabs for a recording.
+            AloudVoice {
+                id: "c3".into(),
+                name: "c3".into(),
+                ..AloudVoice::default()
+            },
+        ]
+    );
+    let mut asked = (0..2).map(|_| String::from_utf8_lossy(&asked.recv().unwrap()).into_owned());
+    let (one, two) = (asked.next().unwrap(), asked.next().unwrap());
+    assert!(one.starts_with("GET /?page_size=100 "), "{one}");
+    assert!(
+        two.starts_with("GET /?page_size=100&next_page_token=two "),
+        "{two}"
+    );
+}
+
+#[tokio::test]
+async fn the_library_is_asked_for_the_kind_that_is_wanted() {
+    let list = r#"{"voices":[
+        {"public_owner_id":"o9","voice_id":"v1","name":"Ben","gender":"male","age":"old",
+         "accent":"scottish","descriptive":"wise","use_case":"conversational","language":"en",
+         "description":"A grandfather."},
+        {"voice_id":"v2","name":"Of nobody"},
+        {"public_owner_id":"../x","voice_id":"v3","name":"Of somewhere else"}],"has_more":true}"#;
+    let (url, asked) = once(http("200 OK", list));
+    let wanted: Wanted = serde_json::from_value(json!({
+        "search": " warm & kind ", "gender": "male", "goodFor": "conversational", "accent": "", "page": 2,
+    }))
+    .unwrap();
+    let shelf = library_at(&url, KEY, &wanted).await.unwrap();
+    assert!(shelf.more);
+    assert_eq!(shelf.voices.len(), 1);
+    let ben = &shelf.voices[0];
+    assert_eq!((ben.id.as_str(), ben.owner.as_deref()), ("v1", Some("o9")));
+    assert_eq!(ben.languages, ["en"]);
+    assert_eq!(ben.style.as_deref(), Some("wise"));
     let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
-    assert!(asked.starts_with("GET "), "{asked}");
+    let line = asked.lines().next().unwrap();
+    for part in [
+        "page=2",
+        "search=warm+%26+kind",
+        "gender=male",
+        "use_cases=conversational",
+        // A dearer voice would get past the daily limit.
+        "include_custom_rates=false",
+    ] {
+        assert!(line.contains(part), "{part}: {line}");
+    }
+    assert!(!line.contains("accent"), "{line}");
+}
+
+#[tokio::test]
+async fn a_voice_of_the_library_is_added_under_its_name() {
+    let (url, asked) = once(http("200 OK", r#"{"voice_id":"mine1"}"#));
+    assert_eq!(add_at(&url, KEY, "o9", "v1", "Ben").await.unwrap(), "mine1");
+    let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
+    assert!(asked.starts_with("POST //o9/v1 "), "{asked}");
+    assert!(asked.ends_with(r#"{"new_name":"Ben"}"#), "{asked}");
+
+    for (owner, voice) in [("../voices", "v1"), ("o9", "v1/edit"), ("", "v1")] {
+        let (url, asked) = once(http("200 OK", "{}"));
+        assert!(add_at(&url, KEY, owner, voice, "Ben").await.is_err());
+        assert!(asked.try_recv().is_err());
+    }
+
+    let no = r#"{"detail":{"status":"missing_permissions","message":"no"}}"#;
+    let (url, _asked) = once(http("401 Unauthorized", no));
+    let e = add_at(&url, KEY, "o9", "v1", "Ben").await.unwrap_err();
+    assert!(e.to_string().contains("write Voices"), "{e}");
 }
 
 /// The word in the answer says more than its status, and neither it nor PM says the key.

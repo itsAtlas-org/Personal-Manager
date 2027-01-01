@@ -5,8 +5,9 @@
 // given out while the answer is still being written, so PM begins to speak with the first of them. Days,
 // times and numbers stay as they are written; Rust puts them into words (`speech/spoken.rs`).
 
-import { soFar } from "../focusTalk";
+import { soFar, type ToneAt } from "../focusTalk";
 import { TARGET_PREFIX } from "../targets";
+import type { Tone } from "../types";
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -74,18 +75,28 @@ function endOf(text: string): number {
   return line < 0 ? -1 : line + 1;
 }
 
+/** A sentence, and how it is said where that is known. */
+export interface Spoken {
+  text: string;
+  tone: Tone | null;
+}
+
 /** Gives out an answer's sentences as it grows. */
 export class Sentences {
   private at = 0;
+  /** How many of its tones were given out, or came too late for their sentence. */
+  private used = 0;
+  private tone: Tone | null = null;
   /** Between two lines of ```. Nobody reads a program aloud. */
   private code = false;
 
   constructor(private readonly arrows = false) {}
 
   /** The sentences that `written`, the answer so far, has whole since the last time. `ended`: nothing more
-   *  comes, so what is left is one too. */
-  next(written: string, ended = false): string[] {
-    const out: string[] = [];
+   *  comes, so what is left is one too. A sentence is said in the last of the `tones` that stand in front of
+   *  it or in it. */
+  next(written: string, ended = false, tones: ToneAt[] = []): Spoken[] {
+    const out: Spoken[] = [];
     for (;;) {
       const rest = written.slice(this.at);
       let end = endOf(rest);
@@ -95,10 +106,16 @@ export class Sentences {
       }
       this.at += end;
       const piece = rest.slice(0, end);
+      while (this.used < tones.length && tones[this.used].at < this.at) {
+        this.tone = tones[this.used].tone;
+        this.used += 1;
+      }
       if (/^\s*(?:```|~~~)/.test(piece)) this.code = !this.code;
       else if (!this.code) {
         const text = plain(piece, this.arrows);
-        if (/[\p{L}\p{N}]/u.test(text)) out.push(text);
+        if (!/[\p{L}\p{N}]/u.test(text)) continue;
+        out.push({ text, tone: this.tone });
+        this.tone = null;
       }
     }
   }
@@ -106,4 +123,4 @@ export class Sentences {
 
 /** The sentences of a text that is whole. */
 export const sentencesOf = (text: string, arrows = false): string[] =>
-  new Sentences(arrows).next(text, true);
+  new Sentences(arrows).next(text, true).map((sentence) => sentence.text);

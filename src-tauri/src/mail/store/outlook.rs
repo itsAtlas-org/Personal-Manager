@@ -5,7 +5,7 @@
 //! Microsoft's own id (`remote_id`), which it keeps when it is moved. Outlook numbers nothing, so the
 //! number in `uid` is one PM made up. Where PM stands in a folder's changes is in `seen_status`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -97,17 +97,34 @@ pub fn keep_only(conn: &Connection, folder: i64, there: &HashSet<String>) -> Res
 ///
 /// `opened` is what PM remembers of mails that left their folder in this pass, by their ids: a mail that
 /// was opened in PM is still an opened one where it turns up.
+///
+/// Of a mail that came and went, or went and came back, only the last counts: what PM has already done itself
+/// (a move, and its Undo) must not be done once more.
 pub fn take_changes(
     conn: &Connection,
     folder: &Folder,
     changes: &[Change],
     standing: &Standing,
-    opened: &mut std::collections::HashMap<String, String>,
+    opened: &mut HashMap<String, String>,
 ) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
     let (folder, drafts) = (folder.id, folder.role == Role::Drafts);
     let mut changed = false;
+    let is_there: HashMap<&str, bool> = changes
+        .iter()
+        .map(|change| match change {
+            Change::Is(mail) => (mail.id.as_str(), true),
+            Change::Left(id) => (id.as_str(), false),
+        })
+        .collect();
     for change in changes {
+        let (id, says) = match change {
+            Change::Is(mail) => (mail.id.as_str(), true),
+            Change::Left(id) => (id.as_str(), false),
+        };
+        if is_there.get(id) != Some(&says) {
+            continue;
+        }
         match change {
             Change::Left(id) => {
                 if let Some(had) = find(&tx, folder, id)? {
@@ -208,6 +225,19 @@ fn move_here(conn: &Connection, folder: i64, id: &str) -> Result<Option<i64>> {
         params![had, folder, next_number(conn, folder)?],
     )?;
     Ok(Some(had))
+}
+
+/// A mail that PM had moved lies in this folder now, by the id it has there. The pass can have been faster and
+/// have read it there already.
+pub fn lay_in(conn: &Connection, mail: i64, folder: i64, remote_id: &str) -> Result<()> {
+    if let Some(had) = find(conn, folder, remote_id)?.filter(|had| *had != mail) {
+        drop_mail(conn, had)?;
+    }
+    conn.execute(
+        "UPDATE mail_messages SET folder_id = ?2, uid = ?3, remote_id = ?4 WHERE id = ?1",
+        params![mail, folder, next_number(conn, folder)?, remote_id],
+    )?;
+    Ok(())
 }
 
 /// A mail PM hasn't got. One without the time it came isn't one PM can place.

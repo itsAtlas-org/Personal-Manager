@@ -144,15 +144,23 @@ which live in **two places**, both part of this PR:
   **Set `release: true` on this digest entry** (the per-PR entries below it stay
   unmarked) so What's New badges the release boundary — the `--tag` release gate
   refuses to tag if the newest entry lacks it.
-- **`.github/RELEASE_NOTES.md`** — update the version and the "What's new" digest.
-  This file **is** the GitHub Release page (the publish job passes it as
-  `--notes-file`), so it must carry the install and self-update instructions a
-  downloader needs, written for non-technical readers. **The routine rollup touches
-  only the version header and the "What's new" digest** — the `## Install` lines and
-  the bottom `## 🐧 Linux` guide (per-format table + AppImage/rpm/deb commands) are
-  durable boilerplate: leave them intact unless the install or update mechanics change.
-  Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install
-  can't self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
+- **`.github/RELEASE_NOTES.md`** — this file **is** the GitHub Release page (the publish job
+  passes it as `--notes-file`), read by people who have never seen PM. Keep it short:
+  - **The version**: replace the old one everywhere in the file. It stands in the first line and
+    in each download link; `scripts/release-notes.test.mjs` fails on a link that names another one.
+  - **What's new**: at most six lines of one or two short sentences, for what most people will
+    notice. The rest goes in `changelog.ts`, which PM shows under What's New.
+  - **Good to know**: only what somebody has to do, or would be surprised by.
+  - **How to update isn't on the page.** PM's update banner says it, for each system
+    (`src/components/UpdateBanner.tsx`), and links here. Change it there.
+  - **Everything else stays as it is** unless installing or updating changes. Details belong in
+    `README.md` (Installing on macOS, Installing on Linux, Third-party software), which the page
+    links to. Where PM only runs with a protection of the system off (Smart App Control), say
+    what else that changes, and match the update banner. Keep "Is it the real
+    PM?".
+
+  Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install can't
+  self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
 
 Open the PR. **Stop here — do not merge.**
 
@@ -289,7 +297,7 @@ version (for example, one that moves a feature out of core and into a mod) needs
 3. **Open a PM-Mods catalogue PR** that pins `{repo, commit, path: mods/<id>}` and that sha256, and
    merge it. (The first time only, turn on CodeQL default setup in PM-Mods:
    `gh api -X PATCH repos/itsAtlas-org/PM-Mods/code-scanning/default-setup -f state=configured`.)
-   **A mod that asks for `map.tiles`, `people.places`, `people.relations`, `health.read`, `calendar.pick`, `calendar.sync` or `voice.words` waits for the app:** list it only once a PM
+   **A mod that asks for `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.read`, `trips.share`, `calendar.pick`, `calendar.sync` or `voice.words` waits for the app:** list it only once a PM
    release that sets such an entry aside is out (`src-tauri/src/mods/index.rs`, "Set aside"), so
    after the app tag and not before it. An older PM refuses the whole index over a permission it
    doesn't know: it takes no more pauses, removals or updates, for any mod, until the person updates

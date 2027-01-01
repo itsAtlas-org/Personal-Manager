@@ -300,4 +300,4 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(in crate::mail) mod tests;

@@ -105,6 +105,23 @@ pub fn insert_mod(conn: &Connection, row: &ModRow) {
     .unwrap();
 }
 
+/// The same with these contributions in its manifest.
+pub fn install_as(conn: &Connection, row: &ModRow, contributions: serde_json::Value) {
+    insert_mod(conn, row);
+    let manifest: String = conn
+        .query_row("SELECT manifest FROM mods WHERE id = ?1", [row.id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    manifest["contributions"] = contributions;
+    conn.execute(
+        "UPDATE mods SET manifest = ?2 WHERE id = ?1",
+        params![row.id, manifest.to_string()],
+    )
+    .unwrap();
+}
+
 /// Register `m`'s files with the runtime, as the ledger's startup load does for a row it serves. Its
 /// manifest says nothing of `answersSuspend`, so PM does not wait for its frames to save.
 pub fn serve(host: &TestHost, m: &str) {

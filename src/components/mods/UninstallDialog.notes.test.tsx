@@ -62,6 +62,7 @@ const preview = (notes: NotesPlan | null): UninstallPreview => ({
     navTab: "Pinboard",
     calendarOverlay: "Pinboard",
     focusPanel: null,
+    assistantThings: null,
     voiceInput: false,
     voiceMeetings: false,
   },

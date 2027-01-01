@@ -431,6 +431,7 @@ describe("uninstalling from a row", () => {
       navTab: "Acme Tool",
       calendarOverlay: null,
       focusPanel: null,
+      assistantThings: null,
       voiceInput: false,
       voiceMeetings: false,
       showsPlaces: false,
