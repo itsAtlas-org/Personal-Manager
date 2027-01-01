@@ -104,7 +104,7 @@ function inline(r: Random, oneLine = false, depth = 0): string {
     if (k < 0.73) return pick(r, ["`code`", "`` a ` b ``", "`*x*`", "` a `", "`a\\|b`"]);
     if (k < 0.79) return `[${inner()}](https://example.org${pick(r, ["", "/a_b", ' "Tip"'])})`;
     if (k < 0.81) return "<https://example.org>";
-    if (k < 0.83) return oneLine ? pick(r, DRAWN).replace(/\|/g, "\\|") : pick(r, DRAWN);
+    if (k < 0.83) return oneLine ? pick(r, DRAWN).split("|").join("\\|") : pick(r, DRAWN);
     if (k < 0.85) return pick(r, ["<b>b</b>", "<br>", "<!-- c -->"]);
     if (r() < 0.12) return tagged(r, inner());
     if (oneLine) return words(r);
