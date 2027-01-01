@@ -238,3 +238,54 @@ async fn bad_input_is_refused_whole_and_never_repaired() {
     value(set(&host, &s, json!(most)).await);
     assert_eq!(rows(&host, "atlas.news").len(), limits::FOCUS_MAX_LINES);
 }
+
+/// A line can be there for a while only. The times are kept in UTC, the same ones again are no news, and what can't be
+/// one is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_line_can_stand_for_a_while() {
+    let (host, s) = news(&["storage"]);
+    let line = |from: Value, until: Value| json!([{"id": "a", "text": "Get ready", "from": from, "until": until}]);
+    let times = |host: &TestHost| -> (Option<String>, Option<String>) {
+        host.sql(|c| {
+            c.query_row(
+                "SELECT shows_from, shows_until FROM mod_focus_lines",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        })
+    };
+    let (from, until) = ("2026-12-01T08:00:00+01:00", "2026-12-02T10:30:00.250Z");
+    value(set(&host, &s, line(json!(from), json!(until))).await);
+    let stored = (
+        Some("2026-12-01T07:00:00Z".to_owned()),
+        Some("2026-12-02T10:30:00Z".to_owned()),
+    );
+    assert_eq!(times(&host), stored);
+    let before = told(&host);
+    value(set(&host, &s, line(json!(from), json!(until))).await);
+    assert_eq!(told(&host), before, "the same again");
+    value(set(&host, &s, line(Value::Null, json!(until))).await);
+    assert_eq!(times(&host), (None, stored.1.clone()));
+    assert_eq!(told(&host), before + 1);
+    for (from, until) in [
+        (json!("2026-12-01"), Value::Null),
+        (Value::Null, json!("soon")),
+        (json!(until), json!(from)),
+        (json!(from), json!(from)),
+    ] {
+        assert_eq!(code(set(&host, &s, line(from, until)).await), Code::BadArgs);
+    }
+    // Each line of a strip has a day of its own, which PM picks.
+    host.sql(|c| {
+        c.execute(
+            "UPDATE mods SET manifest = json_set(manifest, '$.contributions.\"focus.panel\".shape', 'strip')",
+            [],
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        code(set(&host, &s, line(Value::Null, json!(until))).await),
+        Code::BadArgs
+    );
+}

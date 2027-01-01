@@ -2,6 +2,14 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.4.0
+
+- Show my trips: your trips from Travel beside your figures. It is off until you turn it on.
+- Charts mark the days you were away, and say which town each day was in.
+- Away and at home: your steps, sleep, bed times and heart rate on an average day away and at home. On a day of a trip,
+  it compares the trip so far with the month before it. Each trip is there in short too.
+- Your usual range then leaves out the days away, so that two weeks of walking all day don't move it.
+
 ## 1.3.0
 
 - A dotted line in every chart for the average of the days it shows, with its value beside it: your average steps, hours

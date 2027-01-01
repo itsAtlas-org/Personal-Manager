@@ -25,11 +25,13 @@ use super::bundle::{self, data_line, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Cited, Target};
 use super::focus;
 use super::question::{fold, Question, Span};
+use super::sources::{self, Place};
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
 use crate::lang;
 use crate::openrouter::ChatMessage;
 use crate::retrieval::sanitize_source_field;
+use crate::written_by::WrittenBy;
 use crate::{clock, db, tasks};
 
 /// The most characters a question may have.
@@ -451,6 +453,9 @@ impl Reader<'_> {
             if hit.get("indexOnly") == Some(&Value::Bool(true)) {
                 line.push_str(" (a summary)");
             }
+            if let Some(writer) = WrittenBy::read(text(hit, "writtenBy")).says() {
+                line.push_str(&format!(" ({writer})"));
+            }
             line.push_str(&format!(": {snippet}"));
             let item = Item::new(u8::try_from(n).unwrap_or(u8::MAX), line);
             Some(match hit.get("documentId").and_then(Value::as_i64) {
@@ -627,7 +632,7 @@ impl Ask<'_> {
             zone: self.zone,
             rows: self.rows,
         };
-        let mut sections = reader.sections();
+        let mut sections = sources::only(Place::App, reader.sections());
         cite::number(&mut sections);
         let left = |ask: &Self| {
             let all = ask.messages("");

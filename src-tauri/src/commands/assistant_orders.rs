@@ -121,7 +121,7 @@ pub async fn pick_focus_change(
         !focus::leans(&typed, clock::today_in_at(resolve_zone(&conn), Utc::now()))
     };
     asked::step_in(&app, &typed, Step::Picked, &asked::as_data(&draft.change));
-    let ordered = propose(&app, typed.clone(), vec![draft], plain).await;
+    let ordered = propose(&app, typed.clone(), vec![draft], plain, None).await;
     log_what_came(&app, &typed, &ordered);
     ordered
 }
@@ -155,7 +155,7 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
             reason: String::new(),
             based_on: Vec::new(),
         };
-        return propose(app, typed, vec![draft], true).await;
+        return propose(app, typed, vec![draft], true, None).await;
     }
     // It leaves this function only as something to show: no calendar is changed from here (I-22).
     if events::plainly_calendar(&typed) {
@@ -169,9 +169,11 @@ async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Orde
         .await?
     };
     let reply = ask(app, &typed, &asked.messages(), &orders::shape()).await?;
-    let outcome = reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)?;
-    match outcome {
-        Outcome::Changes(drafts) => propose(app, typed, drafts, asked.plain()).await,
+    let reply = reply.ok_or_else(unusable)?;
+    match asked.outcome(&reply.text).ok_or_else(unusable)? {
+        Outcome::Changes(drafts) => {
+            propose(app, typed, drafts, asked.plain(), Some(reply.model)).await
+        }
         Outcome::Which(options) => Ok(Ordered::Which {
             options: options
                 .into_iter()
@@ -198,7 +200,7 @@ async fn for_the_calendar(app: &AppHandle, typed: String) -> Result<Ordered> {
     let reply = ask(app, &typed, &asked.messages(), &events::shape()).await?;
     let nothing = |why: &str| Ordered::Nothing { why: why.into() };
     Ok(
-        match reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)? {
+        match reply.and_then(|said| asked.outcome(&said.text)).ok_or_else(unusable)? {
             events::Outcome::New { title, at } => Ordered::NewEvent { title, at },
             events::Outcome::Move { events, at } => Ordered::MoveEvent { events, at },
             events::Outcome::Other => nothing(
@@ -228,6 +230,12 @@ async fn read<T: Send + 'static>(
     .await
 }
 
+/// A reply, and the model that gave it.
+struct Said {
+    text: String,
+    model: String,
+}
+
 /// Ask the assistant's model. `None` where the reply stopped halfway: it may have left out the half that
 /// matters.
 async fn ask(
@@ -235,7 +243,7 @@ async fn ask(
     typed: &str,
     messages: &[ChatMessage],
     shape: &ReplyShape,
-) -> Result<Option<String>> {
+) -> Result<Option<Said>> {
     let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
         .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
         .while_somebody_waits();
@@ -244,12 +252,15 @@ async fn ask(
     let model = completion
         .model
         .as_deref()
-        .or(Some(plan.primary_model_id()));
+        .unwrap_or(plan.primary_model_id());
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    log_usage(&conn, "background", model, &completion.usage, &meta);
+    log_usage(&conn, "background", Some(model), &completion.usage, &meta);
     asked::step(&conn, typed, Step::Reply, &completion.text);
-    Ok(completion.usable_text().map(str::to_owned))
+    Ok(completion.usable_text().map(|text| Said {
+        text: text.to_owned(),
+        model: model.to_owned(),
+    }))
 }
 
 fn unusable() -> Error {
@@ -277,6 +288,7 @@ async fn propose(
     typed: String,
     drafts: Vec<Draft>,
     plain: bool,
+    model: Option<String>,
 ) -> Result<Ordered> {
     let device = crate::location::commands::this_device(app)?;
     let mut proposed = {
@@ -292,7 +304,16 @@ async fn propose(
                 zone,
             };
             let choice = if plain { switches.small } else { Small::Ask };
-            changes::propose(&conn, Origin::of(From::Focus), &typed, drafts, choice, &now)
+            let origin = Origin::of(From::Focus);
+            changes::propose(
+                &conn,
+                origin,
+                &typed,
+                drafts,
+                choice,
+                &now,
+                model.as_deref(),
+            )
         })
         .await?
     };

@@ -297,7 +297,7 @@ fn a_line_goes_on_from_the_last_change() {
             zone: Tz::UTC,
         };
         let origin = Origin::of(From::Focus);
-        let proposed = propose(&conn, origin, typed, drafts, choice, &now).unwrap();
+        let proposed = propose(&conn, origin, typed, drafts, choice, &now, None).unwrap();
         (line, proposed)
     };
     let add = json!([{"kind": "add", "title": "Call the bank"}]);

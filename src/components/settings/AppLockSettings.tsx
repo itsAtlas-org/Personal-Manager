@@ -3,13 +3,21 @@
 
 // Settings > Data & Security, "App lock". On Linux the system asks (polkit), so the row says what the person
 // can answer with there, or why this system can't ask, with a button where one step is all that is missing.
+// Under it, while it is on: when PM locks itself.
 
 import { useEffect, useState } from "react";
 
-import { appLockMethods, setAppLock, setUpAppLock, unlockApp } from "../../lib/ipc";
-import { IS_LINUX } from "../../lib/setupGuide";
-import type { AppLockMethods, AppLockStatus } from "../../lib/types";
-import { Button, Explain, SettingRow, Toggle } from "../ui";
+import {
+  appLockMethods,
+  lockApp,
+  setAppLock,
+  setAppLockRules,
+  setUpAppLock,
+  unlockApp,
+} from "../../lib/ipc";
+import { IS_LINUX, IS_MAC } from "../../lib/setupGuide";
+import type { AppLockMethods, AppLockRules, AppLockStatus } from "../../lib/types";
+import { Button, Explain, Select, SettingRow, Toggle } from "../ui";
 import { say } from "../../kit/lib/words";
 
 /** What opens PM on this Linux computer. */
@@ -54,11 +62,20 @@ function whyNot(status: AppLockStatus): string {
         "Not available here: this system’s rules never let PM check who you are, so PM would never open.",
       );
     default:
-      return say(
-        "Requires Windows Hello or a configured biometric. Not available on this device yet.",
-      );
+      return say("Needs Windows Hello, or a password on a Mac. Neither is set up on this device.");
   }
 }
+
+/** What PM offers (`autolock::AFTER`). */
+const AFTER: readonly { minutes: number; label: string }[] = [
+  { minutes: 5, label: say("After 5 minutes") },
+  { minutes: 10, label: say("After 10 minutes") },
+  { minutes: 15, label: say("After 15 minutes") },
+  { minutes: 30, label: say("After 30 minutes") },
+  { minutes: 60, label: say("After 1 hour") },
+  { minutes: 120, label: say("After 2 hours") },
+  { minutes: 0, label: say("Never") },
+];
 
 interface Props {
   /** Null until it has been read. */
@@ -113,8 +130,21 @@ export function AppLockSettings({ status, onChanged, onError }: Props) {
       (await setUpAppLock()) ? null : say("Setting up app lock was cancelled. Nothing changed."),
     );
 
+  const rules = status?.rules;
+  const choose = (next: Partial<AppLockRules>) =>
+    run(async () => {
+      if (rules) await setAppLockRules({ ...rules, ...next });
+      return null;
+    });
+  const lockNow = () =>
+    run(async () =>
+      (await lockApp())
+        ? null
+        : say("PM couldn’t lock itself: this device can’t check who you are now."),
+    );
+
   const hint = readerHint(methods);
-  return (
+  const row = (
     // The "not available" lines say why the switch beside them is dead, so they stay on the page, as the
     // row's `description` (which names them to the switch). They are <span>s inside the row's one <p>: a
     // nested <p> is invalid.
@@ -143,12 +173,23 @@ export function AppLockSettings({ status, onChanged, onError }: Props) {
                   )}
                 </p>
               </>
+            ) : IS_MAC ? (
+              <p>
+                {say(
+                  "Asks for Touch ID or your Mac’s password before PM opens. PM only learns yes or no. It asks once when you turn this on, to make sure that it works.",
+                )}
+              </p>
             ) : (
               <p>{say("Asks for Windows Hello (face, fingerprint or PIN) before PM opens.")}</p>
             )}
             <p>
               {say(
-                "It is a convenience lock for the window: your store is encrypted on disk either way. It takes effect the next time you open PM.",
+                "While PM runs it locks itself again, as you choose below. What you were doing stays as it was, and syncing, backups and a meeting being recorded go on.",
+              )}
+            </p>
+            <p>
+              {say(
+                "It is a lock for the window: your store is encrypted on disk either way, and it doesn’t protect against another program on your computer.",
               )}
             </p>
           </Explain>
@@ -201,5 +242,47 @@ export function AppLockSettings({ status, onChanged, onError }: Props) {
         />
       )}
     </SettingRow>
+  );
+  if (!available || !status?.enabled || !rules) return row;
+  return (
+    <>
+      {row}
+      <div className="mt-3">
+        <SettingRow label={say("Lock when nobody uses PM")}>
+          {(a11y) => (
+            <Select
+              {...a11y}
+              value={rules.after_minutes}
+              disabled={busy}
+              onChange={(e) => void choose({ after_minutes: Number(e.target.value) })}
+            >
+              {AFTER.map(({ minutes, label }) => (
+                <option key={minutes} value={minutes}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </SettingRow>
+        <SettingRow
+          label={say("Lock with the computer")}
+          description={say("When it sleeps, locks or turns its screen off.")}
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={rules.with_computer}
+              busy={busy}
+              onChange={(with_computer) => void choose({ with_computer })}
+            />
+          )}
+        </SettingRow>
+        <div className="mt-2 flex justify-end">
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void lockNow()}>
+            {say("Lock PM now")}
+          </Button>
+        </div>
+      </div>
+    </>
   );
 }
