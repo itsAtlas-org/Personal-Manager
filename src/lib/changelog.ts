@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.461.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "New mod: Remember. It helps you remember people, birthdays, what is in a test and what you want to say in a talk, with a short quiz on Focus.",
+    ],
+  },
+  {
     version: "3.460.0-alpha",
     date: "2027-01-01",
     highlights: [

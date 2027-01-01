@@ -1877,6 +1877,8 @@ export interface FocusModPanel {
   tab: string | null;
   updated_at: string | null;
   lines: FocusLine[];
+  /** A press on a line without an address opens the mod's page in the panel, and not its tab. */
+  opens_here: boolean;
 }
 
 export interface FocusLine {
@@ -1884,6 +1886,9 @@ export interface FocusLine {
   text: string;
   detail: string | null;
   site: string | null;
+  /** From when until when it stands there (UTC), null for always: the page keeps to it by its own clock. */
+  from: string | null;
+  until: string | null;
 }
 
 /** The line along the top of Focus (#1272): one a day. `from` is the mod it is from, or null when it is
