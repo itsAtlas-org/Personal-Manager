@@ -205,6 +205,8 @@ semver = "1"
 # Rust's standard library has no Unicode general category to ask, so `\p{M}` is asked of regex. It
 # also runs the content-rule test (spec §1.4, src/mods/engine.rs). Already in the shipped build through
 # rrule and tauri-utils, and in Cargo.lock (MIT OR Apache-2.0), so no new package or licence.
+# Reads the Markdown of a document that stays in step with a Word file or a Google Doc.
+pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 
 # OS keychain for all secrets (API key, DB key). Per-platform native backends;
