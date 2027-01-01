@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.433.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Click a line in the daily briefing to open it. An event shows in Upcoming, a task can be ticked off there, and ✕ puts a point away for a month.",
+      "Go answers with a small animation when you ask something, a different one in each look.",
+      "A long prompt under an answer folds instead of having a scroll bar of its own.",
+    ],
+  },
+  {
     version: "3.432.0-alpha",
     date: "2027-01-01",
     highlights: [

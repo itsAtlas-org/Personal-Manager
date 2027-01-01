@@ -3488,6 +3488,7 @@ pub fn run() {
             commands::assistant_plan,
             commands::set_assistant_plan,
             commands::plan_the_day,
+            commands::put_plan_point_away,
             commands::compare_day_plans,
             commands::work_log_state,
             commands::choose_work_log,

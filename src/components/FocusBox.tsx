@@ -163,9 +163,12 @@ export function FocusBox({
     }
   }
 
+  // How often something was sent off: each makes its mark on Go once more.
+  const [sends, setSends] = useState(0);
   async function submit() {
     const line = text.trim();
     if (!line || busy || answering) return;
+    setSends((n) => n + 1);
     set({ note: null, pending: null });
     sent = line;
     let mine: (() => Promise<void>) | null = null;
@@ -355,9 +358,11 @@ export function FocusBox({
         />
         <Button
           variant="secondary"
+          className="pm-go"
           onClick={() => void submit()}
           disabled={busy || answering || !text.trim()}
         >
+          {sends > 0 && <span key={sends} aria-hidden className="pm-go-mark" />}
           {busy ? "…" : say("Go")}
         </Button>
       </div>

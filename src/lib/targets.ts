@@ -119,11 +119,38 @@ export function openTarget(href: string): void {
   if (readTarget(href)) opener?.(href);
 }
 
+/** What shows an event on the page it stands on, so that a press on it there needn't leave: Focus's Upcoming,
+ *  while it is on screen. It says whether it has the event. */
+let shower: ((eventId: string) => boolean) | null = null;
+
+export function useEventShower(show: (eventId: string) => boolean): void {
+  useEffect(() => {
+    shower = show;
+    return () => {
+      if (shower === show) shower = null;
+    };
+  }, [show]);
+}
+
+/** On a row about one thing: a press anywhere on it is a press on that. Its words hold the real link. */
+export const OPENS = "data-opens";
+
 /** For the box around words that hold such links: one listener for all of them, as the Markdown renderer
- *  draws them. Each is a real link, so Enter works too. */
+ *  draws them. Each is a real link, so Enter works too. An event that is in Upcoming beside it is shown
+ *  there, and opens in the Calendar otherwise. */
 export function onTargetClick(e: MouseEvent<HTMLElement>): void {
-  const href = (e.target as HTMLElement).closest?.("a[href]")?.getAttribute("href");
+  const href = pressed(e.target as HTMLElement);
   if (!href?.startsWith(TARGET_PREFIX)) return;
   e.preventDefault();
+  const target = readTarget(href);
+  if (target?.kind === "event" && shower?.(target.id)) return;
   openTarget(href);
+}
+
+function pressed(at: HTMLElement): string | null | undefined {
+  const link = at.closest?.("a[href]");
+  if (link) return link.getAttribute("href");
+  // Not for its buttons, nor at the end of words being marked to copy.
+  if (at.closest?.("button, input") || window.getSelection()?.isCollapsed === false) return null;
+  return at.closest?.(`[${OPENS}]`)?.getAttribute(OPENS);
 }

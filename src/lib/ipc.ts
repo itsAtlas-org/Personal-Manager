@@ -4488,6 +4488,9 @@ export const setAssistantPlan = (hour: number, limitUsd: number | null) =>
   invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd });
 /** Have the assistant plan the day now. Rejects with why it couldn't, and then the last plan stays. */
 export const planTheDay = () => invoke<DayPlanState>("plan_the_day");
+/** Put a point of the plan away (or, with Undo, back): it stays away for a month, in the next plans too. */
+export const putPlanPointAway = (key: string, away: boolean) =>
+  invoke<void>("put_plan_point_away", { key, away });
 /** Developer mode: today's bundle to the assistant's model and to this one. Neither answer is kept. */
 export const compareDayPlans = (entry: { provider: string; model: string }) =>
   invoke<ComparedPlan[]>("compare_day_plans", { entry });
