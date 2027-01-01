@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.473.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents you write in PM can have pictures in them."],
+  },
+  {
     version: "3.472.0-alpha",
     date: "2027-01-01",
     highlights: [

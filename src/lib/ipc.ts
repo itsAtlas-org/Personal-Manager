@@ -300,6 +300,7 @@ import type {
   OneDriveScope,
   OneDriveStatus,
   OneDriveSyncState,
+  PictureAdded,
   Preference,
   AnswerFeedback,
   AnswerRating,
@@ -3689,6 +3690,19 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A picture of one of PM's own documents, by the name its text gives it (`lib/pictures.ts`); `null` when
+ *  the vault has none of that name. */
+export const readDocumentPicture = (name: string) =>
+  invoke<ImageData | null>("read_document_picture", { name });
+
+/** Keep a picture that was pasted into a document, given as its file in base64. */
+export const addDocumentPicture = (base64: string) =>
+  invoke<PictureAdded>("add_document_picture", { base64 });
+
+/** Keep a picture from a file that was chosen or dropped on a document. */
+export const addDocumentPictureFile = (path: string) =>
+  invoke<PictureAdded>("add_document_picture_file", { path });
 
 /** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
  *  No view when it has no file, or one PM only takes the text of. */

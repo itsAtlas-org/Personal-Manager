@@ -302,6 +302,11 @@ export class DocumentSession {
     return !!this.store?.onlyText;
   }
 
+  /** One of PM's own documents, which has its pictures in the vault beside it. */
+  get holdsPictures(): boolean {
+    return !this.namedElsewhere;
+  }
+
   /** Something to know about the file while it is open. */
   get note(): string | null {
     return this.file?.note ?? null;

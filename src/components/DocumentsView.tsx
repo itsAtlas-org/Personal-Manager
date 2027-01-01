@@ -123,7 +123,12 @@ import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
 import { useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { sourceFolderOf, useWatching, watchItem, type WatchAsk } from "../lib/watching";
-import { editDocument, newDocument, useEditorShown } from "../lib/docEditor/shown";
+import {
+  dropsAreTheEditors,
+  editDocument,
+  newDocument,
+  useEditorShown,
+} from "../lib/docEditor/shown";
 import { showLinkFailure } from "../lib/linkFailure";
 import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import {
@@ -604,7 +609,7 @@ export function DocumentsView({
       // Over a dialog (the document editor, say) the files weren't meant for the tab behind it.
       if (isAnyDialogOpen()) {
         setDragging(false);
-        if (payload.type === "drop" && payload.paths.length > 0) {
+        if (payload.type === "drop" && payload.paths.length > 0 && !dropsAreTheEditors()) {
           showLinkFailure(
             say(
               "PM didn’t add what you dropped, because something is open over the Documents tab. Close it and drop it there again.",

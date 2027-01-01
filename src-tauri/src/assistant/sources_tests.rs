@@ -334,6 +334,10 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (
+        Left("the files of pictures in documents: names and two dates"),
+        &["pictures"],
+    ),
+    (
         Left("a mod's own notes on a document, which no other mod sees either"),
         &["mod_doc_data"],
     ),
