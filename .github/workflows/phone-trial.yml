@@ -7,14 +7,14 @@ name: Phone
 
 on:
   push:
-    branches: [phone-app]
+    branches: [claude/voice-phone-try]
     paths: ["phone/**", "src-tauri/**", ".github/workflows/phone-trial.yml"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: phone-trial
+  group: voice-phone-try
   cancel-in-progress: true
 
 jobs:
