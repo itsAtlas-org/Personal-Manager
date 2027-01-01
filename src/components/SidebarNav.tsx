@@ -34,6 +34,7 @@ import {
   type NavPlacement,
   type View,
 } from "../lib/nav";
+import { useTheme } from "../theme";
 import { AttentionDot } from "./AttentionDot";
 import { cn, NavItem, VisuallyHidden } from "./ui";
 import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, useNavDrag } from "./useNavDrag";
@@ -69,6 +70,10 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
   const lookedUp = useLookedUpElsewhere(view === "focus");
   const { loaded: modsKnown, problem } = useModRows();
   const navRef = useRef<HTMLElement>(null);
+  const { modelsVisible, setModelsVisible } = useTheme();
+  // The open menu asks again right after a tick, before this is drawn anew.
+  const models = useRef(modelsVisible);
+  models.current = modelsVisible;
   // Moving waits for the mods to be read; when the read failed, say so rather than wait in silence.
   const blocked = navMovesBlocked(modsKnown, problem !== null);
 
@@ -98,8 +103,27 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
       e,
       entry ? say("{label} tab", { label: entry.label }) : say("Sidebar tabs"),
       // The placement as it is stored: read again after a tick, which has just changed it.
-      () =>
-        navMenuItems(entry?.id ?? null, entries, readNavPlacement(ctx.depth), ctx, apply, blocked),
+      () => [
+        ...navMenuItems(
+          entry?.id ?? null,
+          entries,
+          readNavPlacement(ctx.depth),
+          ctx,
+          apply,
+          blocked,
+        ),
+        // Not a tab, but the other thing in the sidebar that can be put away, and the way back to it.
+        { kind: "separator" },
+        {
+          label: say("Models in use"),
+          toggle: true,
+          checked: models.current,
+          onSelect: () => {
+            models.current = !models.current;
+            setModelsVisible(models.current);
+          },
+        },
+      ],
       { withFallback: !entry },
     );
   }

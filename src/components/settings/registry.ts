@@ -184,9 +184,11 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-look-level",
             label: say("How much shows"),
-            hint: say("Glance, Day or Everything"),
+            hint: say(
+              "Glance, Day or Everything, and a switch for the AI models shown in the sidebar",
+            ),
             keywords: sayToFind(
-              "depth detail level min standard power glance day everything models in use footer density",
+              "depth detail level min standard power glance day everything show hide ai models in use sidebar footer density",
             ),
           },
           {
