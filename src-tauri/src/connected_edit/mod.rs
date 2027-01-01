@@ -13,7 +13,7 @@
 //! lands in between is refused by it too, where it can do that.
 //!
 //! An edit of a document in Google Drive is kept on this computer first ([`kept`]) and then brought there
-//! ([`send`]), joined with what somebody else changed meanwhile ([`join`]): INVARIANTS.md I-54. The others
+//! ([`send`]), joined with what somebody else changed meanwhile ([`join`]): INVARIANTS.md I-55. The others
 //! are only saved while their file is as it was opened.
 //!
 //! Each account is asked for once, on the first Edit: the sign-in a sync uses can only read. Holding the

@@ -3,8 +3,18 @@
   "bundle": {
     "targets": ["appimage", "deb"],
     "linux": {
-      "deb": { "depends": ["libasound2t64 | libasound2"] },
-      "rpm": { "depends": ["alsa-lib"] }
+      "deb": {
+        "depends": ["libasound2t64 | libasound2"],
+        "files": {
+          "/usr/share/polkit-1/actions/org.itsatlas.pm.policy": "linux/org.itsatlas.pm.policy"
+        }
+      },
+      "rpm": {
+        "depends": ["alsa-lib"],
+        "files": {
+          "/usr/share/polkit-1/actions/org.itsatlas.pm.policy": "linux/org.itsatlas.pm.policy"
+        }
+      }
     },
     "resources": {
       "../LICENCE.txt": "LICENCE.txt",

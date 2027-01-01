@@ -16,6 +16,7 @@
 // doesn't would stop people using this, and implying it doesn't when it does would destroy work.
 
 import { useState } from "react";
+import { isMeeting } from "../lib/documentFolders";
 import { deleteDocument, deleteUnreachableDocuments } from "../lib/ipc";
 import type { Document } from "../lib/types";
 import { Callout, ConfirmDialog } from "./ui";
@@ -29,7 +30,8 @@ import { say, sayCount } from "../kit/lib/words";
  *  `source_type !== "vault"`, which quietly promised a photo's original was safe in a cloud account
  *  the user had never connected — while the backend, making the same mistake, left the vault file
  *  behind for the next Rebuild to resurrect. */
-function kindOf(doc: Document): "chat" | "pointer" | "photo" | "vault" {
+function kindOf(doc: Document): "chat" | "meeting" | "pointer" | "photo" | "vault" {
+  if (isMeeting(doc)) return "meeting";
   if (doc.source_type === "chat") return "chat";
   if (doc.source_type === "index_only") return "pointer";
   if (doc.source_type === "photo") return "photo";
@@ -41,6 +43,10 @@ function consequence(doc: Document): string {
     case "chat":
       return say(
         "This is a saved chat, so deleting it removes the conversation and its messages too — not just the transcript PM searches.",
+      );
+    case "meeting":
+      return say(
+        "PM made this document from your recording, so there is no other file of it to go back to.",
       );
     case "pointer":
       return say(

@@ -1634,6 +1634,9 @@ mod tests {
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE file_copies; \
+             DROP TABLE health_records; \
+             DROP TABLE health_days; \
+             DROP TABLE health_sources; \
              DROP TABLE record_asked_steps; \
              DROP TABLE record_asked; \
              DROP TABLE record_events; \
@@ -1916,6 +1919,9 @@ mod tests {
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE file_copies; \
+             DROP TABLE health_records; \
+             DROP TABLE health_days; \
+             DROP TABLE health_sources; \
              DROP TABLE record_asked_steps; \
              DROP TABLE record_asked; \
              DROP TABLE record_events; \

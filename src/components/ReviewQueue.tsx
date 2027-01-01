@@ -22,6 +22,8 @@ import { LongRows } from "./LongRows";
 import { TagEditor } from "./TagEditor";
 import { Button, cn, Explain, Input, Select } from "./ui";
 import { projectName } from "../lib/projectName";
+import { RunHint } from "./mods/TickRow";
+import { keepUnmarked, useTickRun } from "../kit/lib/useTickRun";
 import { say, sayCount, sayWith } from "../kit/lib/words";
 
 /** About how tall a line is, until the first ones have been measured. */
@@ -107,9 +109,11 @@ export function ReviewQueue({ queue, watched, projectList, onOpenSettings }: Pro
             siblings={siblings}
             ticked={asked.ticked}
             busy={filing.size > 0}
-            onTick={(id) => {
+            onTick={(ids, on) => {
               const ticked = new Set(asked.ticked);
-              if (!ticked.delete(id)) ticked.add(id);
+              for (const id of ids)
+                if (on) ticked.add(id);
+                else ticked.delete(id);
               setFolder({ id: doc.id, ticked });
             }}
             onApprove={() => {
@@ -498,11 +502,15 @@ function FolderQuestion({
   siblings: Document[];
   ticked: ReadonlySet<number>;
   busy: boolean;
-  onTick: (id: number) => void;
+  onTick: (ids: readonly number[], on: boolean) => void;
   onApprove: () => void;
   onCancel: () => void;
 }) {
   const count = siblings.filter((d) => ticked.has(d.id)).length;
+  const run = useTickRun(
+    siblings.map((d) => d.id),
+    onTick,
+  );
   return (
     <li
       className="pm-waits border-b border-rule bg-surface px-3 py-3"
@@ -518,11 +526,11 @@ function FolderQuestion({
       <ul className="mt-2 flex max-h-48 flex-col gap-1 overflow-y-auto">
         {siblings.map((d) => (
           <li key={d.id}>
-            <label className="flex items-center gap-2 text-sm text-ink2">
+            <label onMouseDown={keepUnmarked} className="flex items-center gap-2 text-sm text-ink2">
               <input
                 type="checkbox"
                 checked={ticked.has(d.id)}
-                onChange={() => onTick(d.id)}
+                onChange={(e) => run.tick(e, d.id, e.target.checked)}
                 className="accent-[var(--accent)]"
               />
               <span className="truncate">{d.title}</span>
@@ -530,6 +538,7 @@ function FolderQuestion({
           </li>
         ))}
       </ul>
+      <RunHint of={siblings.length} />
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="tertiary" size="sm" onClick={onCancel}>
           {say("Cancel")}

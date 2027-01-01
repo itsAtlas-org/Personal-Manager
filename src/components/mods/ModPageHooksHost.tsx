@@ -21,7 +21,7 @@
 import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { listTasks } from "../../lib/ipc";
-import type { DocumentsWanted } from "../../lib/modsTypes";
+import type { BookingHad, DocumentsWanted } from "../../lib/modsTypes";
 import type { Task, TaskInput } from "../../lib/types";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { MapDataWindow } from "../mapData/MapDataWindow";
@@ -43,7 +43,9 @@ type Editing = { task: Task } | { defaults: Partial<TaskInput> };
 
 /** Which list is open, and for whom. */
 type Picking = { from: ModSource; session: string } & (
-  { of: "events" | "bookings" } | { of: "documents"; wanted: DocumentsWanted }
+  | { of: "events" }
+  | { of: "bookings"; have: readonly BookingHad[] }
+  | { of: "documents"; wanted: DocumentsWanted }
 );
 
 export function ModPageHooksHost({
@@ -131,7 +133,8 @@ export function ModPageHooksHost({
     [pick],
   );
   const pickBookings = useCallback(
-    (from: ModSource, session: string) => pick({ of: "bookings", from, session }),
+    (from: ModSource, session: string, have: readonly BookingHad[]) =>
+      pick({ of: "bookings", from, session, have }),
     [pick],
   );
   const pickDocuments = useCallback(
@@ -200,7 +203,12 @@ export function ModPageHooksHost({
         <PickEventsWindow from={picking.from} session={picking.session} onClose={closePicking} />
       )}
       {picking?.of === "bookings" && (
-        <PickBookingsWindow from={picking.from} session={picking.session} onClose={closePicking} />
+        <PickBookingsWindow
+          from={picking.from}
+          session={picking.session}
+          have={picking.have}
+          onClose={closePicking}
+        />
       )}
       {picking?.of === "documents" && (
         <PickDocumentsWindow

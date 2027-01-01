@@ -32,6 +32,13 @@ describe("the ways that were flown", () => {
     expect(readLayer(layer)).toEqual(layer);
   });
 
+  it("end at the towns when the person wants that, where the towns' own spots are", () => {
+    const trips = [trip({ stays: [stay()], journeys: [flight()] })];
+    const { places, routes, spots } = mapLayer(trips, none, TODAY, "towns");
+    expect(places.map(({ name }) => name)).toEqual(["London", "Lisbon"]);
+    expect(spots.map(([, , place]) => place)).toEqual([routes[0].to]);
+  });
+
   it("aren't there before their day, by train, or from an airport the mod doesn't know", () => {
     const journeys = [
       flight({ day: "2027-03-03" }),
@@ -79,7 +86,7 @@ describe("where the person was", () => {
     const many = Array.from({ length: 300 }, (_, i) =>
       porto({ at: [-8 - i / 1000, 41], count: i + 1 }),
     );
-    const layer = mapLayer([], seen({ "2026-05-01": many }), TODAY, 2000);
+    const layer = mapLayer([], seen({ "2026-05-01": many }), TODAY, "airports", 2000);
     expect(JSON.stringify(layer).length).toBeLessThanOrEqual(2000);
     expect(layer.spots[0][4]).toBe(300);
     expect(layer.spots.length).toBeGreaterThan(20);

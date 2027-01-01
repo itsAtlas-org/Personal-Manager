@@ -14,12 +14,14 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   calendarOverview,
   driveSyncStatus,
+  googleHealthAccounts,
   localFolderSyncStatus,
   mailOverview,
   oneDriveSyncStatus,
   syncCalendar,
   syncContactsNow,
   syncDrive,
+  syncGoogleHealth,
   syncIcloudContactsNow,
   syncLocalFolder,
   syncMailbox,
@@ -36,6 +38,7 @@ export type SyncService =
   | "outlook-contacts"
   | "icloud-contacts"
   | "mail"
+  | "health"
   | "drive"
   | "onedrive"
   | "folder";
@@ -67,7 +70,7 @@ export interface SyncQueueState {
   done: number;
 }
 
-export type SyncLane = "calendar" | "contacts" | "mail" | "files";
+export type SyncLane = "calendar" | "contacts" | "mail" | "health" | "files";
 
 const LANES: Record<SyncService, SyncLane> = {
   calendar: "calendar",
@@ -75,6 +78,7 @@ const LANES: Record<SyncService, SyncLane> = {
   "outlook-contacts": "contacts",
   "icloud-contacts": "contacts",
   mail: "mail",
+  health: "health",
   drive: "files",
   onedrive: "files",
   folder: "files",
@@ -143,6 +147,13 @@ async function syncMail(sourceId: string): Promise<Outcome> {
   return why ? { [sourceId]: why } : {};
 }
 
+async function syncHealth(email: string): Promise<Outcome> {
+  await syncGoogleHealth(email);
+  const account = (await googleHealthAccounts()).find((a) => a.email === email);
+  const why = account?.needs_reconnect ? say("PM is signed out of it.") : account?.error;
+  return why ? { [email]: why } : {};
+}
+
 /** A file sync that is asked for while another runs answers at once and joins that one's queue, so its
  *  end is when nothing runs any more. */
 async function syncFiles(
@@ -167,6 +178,8 @@ function run(service: SyncService, targets: string[]): Promise<Outcome> {
       return syncContacts(syncIcloudContactsNow, "icloud", target);
     case "mail":
       return syncMail(target);
+    case "health":
+      return syncHealth(target);
     case "drive":
       return syncFiles(() => syncDrive(target), driveSyncStatus);
     case "onedrive":

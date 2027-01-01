@@ -23,6 +23,22 @@ describe("social profiles", () => {
     expect(readProfile(network as Network, url)).toEqual({ name, url });
   });
 
+  it.each([
+    ["ada.example", "ada.example"],
+    ["@ada_99", "ada_99"],
+    ["https://www.snapchat.com/add/ada.example?share_id=x", "ada.example"],
+    ["snapchat.com/@ada.example", "ada.example"],
+    ["https://www.snapchat.com/discover", null],
+    ["https://www.snapchat.com/spotlight/abc", null],
+    ["ab", null],
+    ["ada example", null],
+    ["https://snapchat.com.evil.example/add/ada", null],
+  ])("reads %s as the Snapchat username %s", (input, name) => {
+    expect(readProfile("snapchat", input)).toEqual(
+      name === null ? null : { name, url: `https://www.snapchat.com/add/${name}` },
+    );
+  });
+
   it("takes a username with or without its @", () => {
     expect(read("instagram", "@ada.example")).toBe("ada.example");
   });

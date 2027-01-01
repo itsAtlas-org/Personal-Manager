@@ -12,11 +12,13 @@
 
 import type { Position } from "../places/world";
 import { addDays, isDay } from "../trips/days";
-import type { Day } from "../trips/types";
+import type { Day, Means } from "../trips/types";
 
 /** Somebody was here on this day. */
 export interface Moment {
   day: Day;
+  /** The clock there, as `HH:MM`. Left out when only the day says something. */
+  time?: string;
   at: Position;
   /** What it was counted from, so that the same one in two files counts once. */
   key: string;
@@ -31,9 +33,28 @@ export interface Flown {
   to: Position;
 }
 
+/** Where somebody was in most of a night, the one that begins on `day`: only Timeline knows that. */
+export interface Slept {
+  day: Day;
+  /** Null for on the way, in the air or on a train. */
+  at: Position | null;
+  minutes: number;
+}
+
+/** Somebody went by something other than a plane. Both times are minutes on the clock there. */
+export interface Move {
+  by: Exclude<Means, "flight">;
+  from: Position;
+  to: Position;
+  left: number;
+  came: number;
+}
+
 export interface Found {
   moments: Moment[];
   flights: Flown[];
+  nights?: Slept[];
+  moves?: Move[];
 }
 
 type Fields = Record<string, unknown>;
@@ -70,20 +91,37 @@ export function photoMoment(raw: unknown): Moment | null {
     const at = position(place.latitude, place.longitude);
     if (at === null) continue;
     const taken = clockAt(seconds, at[0]);
-    return taken === null ? null : { day: taken.day, at, key: `${seconds} ${at.join(" ")}` };
+    return taken === null ? null : { ...taken, at, key: `${seconds} ${at.join(" ")}` };
   }
   return null;
 }
 
 // ---- Timeline ----------------------------------------------------------------------------------------
 
-/** The day and time on the clock there: what is written before the offset, or worked out when it is UTC. */
-function clock(raw: unknown, at: Position): { day: Day; time: string } | null {
+const HOUR = 60;
+const DAY = 24 * HOUR;
+/** A clock's offset is never this far from the sun's: such a one is the clock of where the phone was later. */
+const OFF_MOST = 4 * HOUR;
+
+/** The minute on the clock there, counted from 1970: as it is written, or from the offset beside it, or by the
+ *  sun when it is UTC. */
+function minuteOf(raw: unknown, at: Position, offset: unknown): number | null {
   if (typeof raw !== "string") return null;
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(raw);
-  if (!m) return null;
-  if (raw.endsWith("Z")) return clockAt(Date.parse(raw) / 1000, at[0]);
-  return isDay(m[1]) ? { day: m[1], time: m[2] } : null;
+  if (!m || !isDay(m[1])) return null;
+  const sun = Math.round(at[0] / 15) * HOUR;
+  const real = Date.parse(raw) / 60_000;
+  if (!Number.isFinite(real)) return null;
+  if (typeof offset === "number" && Number.isFinite(offset)) return real + offset;
+  if (raw.endsWith("Z")) return real + sun;
+  const there = Date.parse(`${m[1]}T${m[2]}:00Z`) / 60_000;
+  const off = Math.abs(there - Math.floor(real) - sun) % DAY;
+  return Math.min(off, DAY - off) > OFF_MOST ? real + sun : there;
+}
+
+/** The day and time of such a minute. */
+export function dayAndTime(minute: number): { day: Day; time: string } | null {
+  return clockAt(minute * 60, 0);
 }
 
 /** "38.71°, -9.14°" or "geo:38.71,-9.14". */
@@ -101,17 +139,59 @@ function scaled(raw: unknown): Position | null {
   return position(north / 1e7, east / 1e7);
 }
 
-const isFlying = (type: unknown): boolean =>
-  typeof type === "string" && type.toUpperCase().replace(/^IN_/, "") === "FLYING";
+/** What Timeline calls each way of travelling, in capitals and without `IN_`. */
+const MEANS: Readonly<Record<string, Means | undefined>> = {
+  FLYING: "flight",
+  TRAIN: "train",
+  RAIL: "train",
+  BUS: "coach",
+  FERRY: "ferry",
+  BOATING: "ferry",
+  PASSENGER_VEHICLE: "car",
+  VEHICLE: "car",
+  CAR: "car",
+  TAXI: "car",
+  MOTORCYCLING: "car",
+};
+
+const meansOf = (type: unknown): Means | null =>
+  typeof type === "string"
+    ? (MEANS[type.toUpperCase().replace(/\s+/g, "_").replace(/^IN_/, "")] ?? null)
+    : null;
 
 /** A long stay is a day in each of its places, up to a year of them. */
 const DAYS_MOST = 366;
+/** A night is from ten to six. */
+const NIGHT_FROM = 22 * HOUR;
+const NIGHT_TO = DAY + 6 * HOUR;
+/** Somebody who was there for less of it only passed through. */
+const SLEPT_LEAST = 2 * HOUR;
 
-function stayed(into: Found, at: Position | null, from: unknown, to: unknown) {
+/** Say where the nights between two minutes were spent. */
+function nights(into: Required<Found>, at: Position | null, from: number, to: number) {
+  const first = Math.floor((from - NIGHT_TO) / DAY) + 1;
+  for (let n = first; n < first + DAYS_MOST && n * DAY + NIGHT_FROM < to; n += 1) {
+    const minutes = Math.min(to, n * DAY + NIGHT_TO) - Math.max(from, n * DAY + NIGHT_FROM);
+    const day = dayAndTime(n * DAY)?.day;
+    if (minutes >= SLEPT_LEAST && day !== undefined) into.nights.push({ day, at, minutes });
+  }
+}
+
+interface Times {
+  from: unknown;
+  to: unknown;
+  /** Minutes before or after UTC, where the file says it beside the time. */
+  offsets?: readonly [unknown, unknown];
+}
+
+function stayed(into: Required<Found>, at: Position | null, { from, to, offsets }: Times) {
   if (at === null) return;
-  const [first, last] = [clock(from, at), clock(to, at)];
-  if (first === null) return;
-  let day = first.day;
+  const [start, end] = [minuteOf(from, at, offsets?.[0]), minuteOf(to, at, offsets?.[1])];
+  const first = start === null ? null : dayAndTime(start);
+  if (start === null || first === null) return;
+  if (end !== null) nights(into, at, start, end);
+  const last = end === null ? null : dayAndTime(end);
+  let { day } = first;
   for (let n = 0; n < DAYS_MOST; n += 1) {
     into.moments.push({ day, at, key: `${day} ${at.join(" ")}` });
     if (last === null || day >= last.day) return;
@@ -119,25 +199,39 @@ function stayed(into: Found, at: Position | null, from: unknown, to: unknown) {
   }
 }
 
-function moved(into: Found, type: unknown, a: Position | null, b: Position | null, from: unknown) {
-  if (a === null || b === null || !isFlying(type)) return;
-  const left = clock(from, a);
-  if (left === null) return;
-  into.flights.push({ day: left.day, time: left.time, from: a, to: b });
+function moved(
+  into: Required<Found>,
+  type: unknown,
+  a: Position | null,
+  b: Position | null,
+  { from, to, offsets }: Times,
+) {
+  const by = meansOf(type);
+  if (by === null || a === null || b === null) return;
+  const left = minuteOf(from, a, offsets?.[0]);
+  const start = left === null ? null : dayAndTime(left);
+  if (left === null || start === null) return;
+  const came = minuteOf(to, b, offsets?.[1]);
+  if (came !== null) nights(into, null, left, came);
+  if (by === "flight") into.flights.push({ ...start, from: a, to: b });
+  else into.moves.push({ by, from: a, to: b, left, came: came ?? left });
 }
 
 /** Whatever a Timeline file holds, or null when it is none. */
-export function timeline(raw: unknown): Found | null {
-  const found: Found = { moments: [], flights: [] };
+export function timeline(raw: unknown): Required<Found> | null {
+  const found: Required<Found> = { moments: [], flights: [], nights: [], moves: [] };
   const old = isFields(raw) ? raw.timelineObjects : undefined;
   if (Array.isArray(old)) {
+    const timesOf = (span: unknown): Times => {
+      const { startTimestamp: from, endTimestamp: to } = fields(span);
+      return { from, to };
+    };
     for (const item of old as unknown[]) {
       const visit = fields(fields(item).placeVisit);
-      const span = fields(visit.duration);
-      stayed(found, scaled(visit.location), span.startTimestamp, span.endTimestamp);
+      stayed(found, scaled(visit.location), timesOf(visit.duration));
       const move = fields(fields(item).activitySegment);
       const [a, b] = [scaled(move.startLocation), scaled(move.endLocation)];
-      moved(found, move.activityType, a, b, fields(move.duration).startTimestamp);
+      moved(found, move.activityType, a, b, timesOf(move.duration));
     }
     return found;
   }
@@ -145,14 +239,19 @@ export function timeline(raw: unknown): Found | null {
   if (!Array.isArray(segments)) return null;
   let known = isFields(raw);
   for (const item of segments as unknown[]) {
-    const { startTime, endTime, visit, activity } = fields(item);
+    const one = fields(item);
+    const { startTime: from, endTime: to, visit, activity } = one;
+    const offsets = [
+      one.startTimeTimezoneUtcOffsetMinutes,
+      one.endTimeTimezoneUtcOffsetMinutes,
+    ] as const;
     if (isFields(visit)) {
       known = true;
-      stayed(found, written(fields(visit.topCandidate).placeLocation), startTime, endTime);
+      stayed(found, written(fields(visit.topCandidate).placeLocation), { from, to, offsets });
     } else if (isFields(activity)) {
       known = true;
       const type = fields(activity.topCandidate).type;
-      moved(found, type, written(activity.start), written(activity.end), startTime);
+      moved(found, type, written(activity.start), written(activity.end), { from, to, offsets });
     }
   }
   return known || segments.length === 0 ? found : null;

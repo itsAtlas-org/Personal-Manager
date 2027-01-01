@@ -719,18 +719,20 @@ mod tests {
         assert!(find("openai/gpt-6-luna").unwrap().offers("low"));
     }
 
-    /// Anthropic's four rows, exactly: the ids, the one note, the one row that can switch thinking
-    /// off, the neutral long-context block on three and Haiku's whole-request 5x above 100,000, and
+    /// Anthropic's six rows, exactly: the ids, the two notes, the one row that can switch thinking
+    /// off, the neutral long-context block on the others and Haiku's whole-request 5x above 100,000, and
     /// the defaults (Fable is never one).
     #[test]
-    fn anthropics_four_rows_are_exactly_the_agreed_ones() {
+    fn anthropics_six_rows_are_exactly_the_agreed_ones() {
         let rows = models(CloudProvider::Anthropic);
         let ids: Vec<&str> = rows.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(
             ids,
             [
                 "anthropic/claude-fable-5-2",
+                "anthropic/claude-opus-5-6",
                 "anthropic/claude-opus-5-5",
+                "anthropic/claude-sonnet-5-6",
                 "anthropic/claude-sonnet-5-5",
                 "anthropic/claude-haiku-5-5",
             ]
@@ -770,17 +772,24 @@ mod tests {
                 "{}",
                 m.id
             );
-            // Only Fable carries a note, and it is Bobby's sentence.
+            // Only the two Anthropic keeps for 30 days carry a note, and it is Bobby's sentence.
             assert_eq!(
                 m.note.as_deref(),
-                (m.wire == "claude-fable-5-2")
-                    .then_some("Anthropic keeps what you send to Fable for 30 days."),
+                match m.wire.as_str() {
+                    "claude-fable-5-2" => {
+                        Some("Anthropic keeps what you send to Fable for 30 days.")
+                    }
+                    "claude-opus-5-6" => {
+                        Some("Anthropic keeps what you send to Opus 5.6 for 30 days.")
+                    }
+                    _ => None,
+                },
                 "{}",
                 m.id
             );
         }
         let s = section(CloudProvider::Anthropic).unwrap();
-        assert_eq!(s.default_chat, "anthropic/claude-sonnet-5-5");
+        assert_eq!(s.default_chat, "anthropic/claude-sonnet-5-6");
         assert_eq!(s.default_background, "anthropic/claude-haiku-5-5");
         assert!(s.probe_models.is_empty());
         // Every provider row has a section and the reverse.

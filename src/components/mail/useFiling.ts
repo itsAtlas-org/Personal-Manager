@@ -7,13 +7,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  binMail,
   expectedMailFolders,
   fileMail,
   mailReadyToFile,
   makeMailFolder,
   undoMailFiling,
 } from "../../lib/ipc";
-import { filedWords } from "../../lib/mail";
+import { filedWords, type FiledAs } from "../../lib/mail";
 import type {
   MailAccount,
   MailExpected,
@@ -88,40 +89,50 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     });
 
   /** Move mails, and say what came of it. `folder` names where to, when it is one folder. */
-  function file(mails: MailToFile[], folder: string | null, archived = false) {
-    leave(
+  const file = (mails: MailToFile[], folder: string | null, archived = false) =>
+    send(
       mails.map((m) => m.id),
-      true,
+      () => fileMail(mails),
+      folder,
+      archived ? "archived" : "moved",
     );
+
+  /** Move mails to the bin of their account. */
+  const bin = (ids: number[]) => send(ids, () => binMail(ids), null, "binned");
+
+  function send(
+    ids: number[],
+    ask: () => Promise<MailFiled>,
+    folder: string | null,
+    as: FiledAs,
+  ): Promise<void> {
+    leave(ids, true);
     setNote(null);
-    return inTurn(() => move(mails, folder, archived));
+    return inTurn(async () => {
+      try {
+        saying(await ask(), folder, as);
+      } catch (e) {
+        setNote({ text: String(e), trouble: true });
+      }
+      // The list is read again first, so a mail that went doesn't flash up.
+      await reload();
+      leave(ids, false);
+    });
   }
 
-  function saying(done: MailFiled, folder: string | null, archived: boolean) {
+  function saying(done: MailFiled, folder: string | null, as: FiledAs) {
     if (done.press !== null) steps.current.push(done.press);
     setNote({
-      text: filedWords(done, folder, archived),
-      title: filedWords(done, folder, archived, true),
+      text: filedWords(done, folder, as),
+      title: filedWords(done, folder, as, true),
       trouble: done.stopped !== null || done.missing > 0,
       undo: done.press !== null,
     });
   }
 
-  async function move(mails: MailToFile[], folder: string | null, archived: boolean) {
-    const ids = mails.map((m) => m.id);
-    try {
-      saying(await fileMail(mails), folder, archived);
-    } catch (e) {
-      setNote({ text: String(e), trouble: true });
-    }
-    // The list is read again first, so a mail that went doesn't flash up.
-    await reload();
-    leave(ids, false);
-  }
-
   /** Say what a new rule did with the mail that was there, which is taken back like a press. */
   async function did(done: MailFiled, folder: string | null, archived: boolean) {
-    saying(done, folder, archived);
+    saying(done, folder, archived ? "archived" : "moved");
     await reload();
   }
 
@@ -174,5 +185,5 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
 
   const make = useCallback((sourceId: string, name: string) => makeMailFolder(sourceId, name), []);
 
-  return { expected, ready, leaving, note, setNote, file, did, could, undo, make };
+  return { expected, ready, leaving, note, setNote, file, bin, did, could, undo, make };
 }

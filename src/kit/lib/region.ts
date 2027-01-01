@@ -7,8 +7,8 @@
 // (`mods/region.ts`).
 //
 // Not in it: dates in numbers, which are day, month, year for everyone, and the words themselves: English ones
-// are British for everyone. In another language (`words.ts`) the names of months, weekdays and countries are
-// that language's, whatever the region (`namesLocale`).
+// are British for everyone. The names of months, weekdays and countries are in PM's language, whatever the
+// region (`namesLocale`).
 
 import { useSyncExternalStore } from "react";
 
@@ -52,12 +52,13 @@ export function onRegionLocale(cb: () => void): () => void {
 export const useRegionLocale = (): string | undefined =>
   useSyncExternalStore(onRegionLocale, regionLocale, regionLocale);
 
-/** The locale for the names of months, weekdays, countries and currencies: the region's in an English PM, and
- *  PM's language in any other, as its own region has it where that is the one in use (Austria's "Jänner"). */
+/** The locale for the names of months, weekdays, countries and currencies: PM's language, as the region in use
+ *  has it where it speaks that (American English, Austria's "Jänner"). PM's own English is British. */
 export function namesLocale(): string | undefined {
   const language = appLanguage();
-  if (language === "en") return locale;
-  return locale?.split("-")[0] === language ? locale : language;
+  if (locale?.split("-")[0] === language || (language === "en" && locale === undefined))
+    return locale;
+  return language === "en" ? BRITISH : language;
 }
 
 /** What `make` gives for the region in use, made once for as long as that and PM's language stay the same. */

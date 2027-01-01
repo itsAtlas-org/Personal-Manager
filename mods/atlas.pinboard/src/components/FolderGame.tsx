@@ -215,7 +215,7 @@ function cardToken(card: Widget, index: number): string {
 /** A tint token as a solid-enough fill to tell wedges apart, mixed toward the panel so it sits in
  *  whatever theme is on. Never hex — the `--st-*` tokens are theme-adaptive. */
 function fillOf(token: string, spent: boolean): string {
-  // Pale enough that the label written on it in --ink reads in every look (headerContrast.test.ts).
+  // Pale enough that the label written on it in --ink reads in every look (boardSheet.test.ts).
   const strength = spent ? 10 : 28;
   return `color-mix(in oklab, var(--${token}) ${strength}%, var(--panel))`;
 }

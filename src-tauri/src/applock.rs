@@ -5,20 +5,73 @@
 //!
 //! This does **not** gate the database key. The encrypted store still unlocks at
 //! launch (see `lib.rs` → `secrets::get_or_create_db_key` → `db::open`); this only
-//! withholds the *window* until the OS verifies the user (Windows Hello / Touch ID).
+//! withholds the *window* until the OS verifies the user: Windows Hello, or on Linux the
+//! desktop's own password window, with a fingerprint or a face where the system uses one
+//! (`applock/linux.rs`). A Mac can't yet.
 //! It's a convenience lock against a walk-up, not a second crypto layer — the data
 //! is already decrypted in memory by the time the lock screen shows. Hard key-gating
 //! (withhold the DB key until verification succeeds) is documented as deferred to v4
 //! in `docs/DECISIONS.md`.
 
-use crate::error::Error;
-use crate::error::Result;
+use serde::Serialize;
+
+#[cfg(not(target_os = "linux"))]
+use crate::error::{Error, Result};
+
+/// What the person is asked to show that it's them for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// To open PM, and to turn the lock on where that has to be proved first ([`PROVE_FIRST`]).
+    Unlock,
+    /// Before PM removes its data (`wipe::confirm_wipe_identity`).
+    RemoveData,
+}
+
+/// Why this computer can't verify anybody, where PM can say more than that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+// Only the Linux backend tells them apart.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum WhyNot {
+    /// The system doesn't know PM's question yet: an AppImage or a development build, which no
+    /// package manager installed. [`set_up`] tells it.
+    NeedsSetup,
+    /// No service that could ask anybody.
+    NoService,
+    /// The system would say yes without asking, so a lock would open for anybody.
+    AlwaysYes,
+    /// The system's rules say no without asking, so a lock would never open.
+    AlwaysNo,
+}
+
+/// What the system would take besides the password, for Settings to say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct Methods {
+    pub fingerprint: Fingerprint,
+    /// The system looks at a face too (Howdy).
+    pub face: bool,
+}
+
+/// How far a fingerprint is from opening PM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum Fingerprint {
+    /// No reader, or none the system knows.
+    NoReader,
+    /// A reader, and no finger of this person's.
+    NoFinger,
+    /// A finger is there, and the system doesn't use it for a question like PM's.
+    NotUsed,
+    Ready,
+}
 
 /// Pure policy: should the UI be locked right now? Locked iff the feature is enabled,
 /// this OS can actually run a verification, *and* the user hasn't verified yet this
 /// session. Availability is part of the decision because the enabled flag is a settings
 /// row that travels inside a `.pmbackup`: a backup made on Windows with the lock on and
-/// restored on Linux/macOS must open normally (the preference stays stored and re-arms
+/// restored where nothing can verify must open normally (the preference stays stored and re-arms
 /// on a capable machine), not sit behind a prompt that can never succeed. Kept separate
 /// from the OS call so the decision is unit-testable without a real biometric prompt.
 pub fn should_lock(enabled: bool, available: bool, verified_this_session: bool) -> bool {
@@ -29,7 +82,7 @@ pub fn should_lock(enabled: bool, available: bool, verified_this_session: bool) 
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{Error, Result};
+    use super::{Error, Reason, Result};
 
     /// Run `f` on a fresh thread initialised into the COM **multi-threaded** apartment.
     ///
@@ -93,7 +146,7 @@ mod platform {
     /// successful verification; `Ok(false)` when the user cancels/fails; `Err` when the
     /// verifier can't run at all (so the UI can offer an escape rather than trap the
     /// user — the lock guards the window, not the already-decrypted data).
-    pub fn verify(window_handle: isize, message: &str) -> Result<bool> {
+    pub fn verify(window_handle: isize, reason: Reason) -> Result<bool> {
         use windows::core::{factory, HSTRING};
         use windows::Security::Credentials::UI::{
             UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
@@ -102,6 +155,10 @@ mod platform {
         use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
         use windows_future::IAsyncOperation;
 
+        let message = match reason {
+            Reason::Unlock => "Unlock PM",
+            Reason::RemoveData => "Confirm you want to remove PM data",
+        };
         on_mta_thread(move || {
             // Availability first, so an unenrolled device gives a clear error instead of
             // a confusing async failure mid-prompt.
@@ -139,11 +196,17 @@ mod platform {
     }
 }
 
-// --- macOS: stub, flagged for implementation on a Mac -------------------------------
+// --- Linux: polkit, the desktop's own password window -------------------------------
 
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "linux")]
+#[path = "applock/linux.rs"]
+mod platform;
+
+// --- macOS / other: stub, flagged for implementation on a Mac ------------------------
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 mod platform {
-    use super::Result;
+    use super::{Reason, Result};
 
     /// macOS Touch ID is not wired yet (untestable from the Windows dev box). Report
     /// unavailable so the Settings toggle stays disabled and the lock can't be enabled
@@ -156,37 +219,41 @@ mod platform {
         false
     }
 
-    pub fn verify(_window_handle: isize, _message: &str) -> Result<bool> {
+    pub fn verify(_window_handle: isize, _reason: Reason) -> Result<bool> {
         Err(super::Error::Other(
             "biometric app-lock isn't implemented on macOS yet".into(),
         ))
     }
 }
 
-// --- Linux / other: stub, flagged for a real backend --------------------------------
+pub use platform::{available, verify};
+#[cfg(target_os = "linux")]
+pub use platform::{methods, set_up, why_not};
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-mod platform {
-    use super::Result;
+/// Turning the lock on needs a successful check first. On Linux nobody can say beforehand whether the
+/// desktop has a window to ask in, so the lock is only turned on once it has opened for this person.
+pub const PROVE_FIRST: bool = cfg!(target_os = "linux");
 
-    /// No Linux verification backend is wired yet (polkit/fprintd — tracked on the
-    /// "Hard biometric / passkey key-gating" board card). Report unavailable, exactly
-    /// like the macOS stub: the Settings toggle stays disabled, and an
-    /// `app_lock_enabled` restored from another OS's backup is inert here rather than
-    /// a gate that any keypress used to satisfy (the old stub returned `Ok(true)`,
-    /// which also silently passed the wipe identity check).
-    pub fn available() -> bool {
-        false
-    }
-
-    pub fn verify(_window_handle: isize, _message: &str) -> Result<bool> {
-        Err(super::Error::Other(
-            "biometric app-lock isn't implemented on Linux yet".into(),
-        ))
-    }
+/// Why this computer can't verify anybody, or `None` when it can, or when PM can't say more.
+#[cfg(not(target_os = "linux"))]
+pub fn why_not() -> Option<WhyNot> {
+    None
 }
 
-pub use platform::{available, verify};
+/// What the system would take besides the password. `None` where the system says that itself.
+#[cfg(not(target_os = "linux"))]
+pub fn methods() -> Option<Methods> {
+    None
+}
+
+/// Have the system know PM's question ([`WhyNot::NeedsSetup`]), with an administrator's yes. `false` when
+/// they didn't give it.
+#[cfg(not(target_os = "linux"))]
+pub fn set_up() -> Result<bool> {
+    Err(Error::Other(
+        "There is nothing to set up for the app lock on this system.".into(),
+    ))
+}
 
 /// Set once the OS has said it can verify, and never cleared.
 static EVER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -195,7 +262,8 @@ static EVER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// which runs on every mod call and event: Windows' probe spawns a COM thread and waits on a WinRT
 /// round trip, and a probe that fails transiently reads as "can't verify", which would read as
 /// "not locked". Once the OS has said it can verify, a later failure of the probe can't open the
-/// lock. (Linux and macOS never answer yes, so they never remember anything and the stub is free.)
+/// lock. Linux' probe costs a few file lookups while PM's question isn't installed, and a call to the
+/// system bus once it is. (macOS never answers yes, and its stub is free.)
 pub fn available_remembered() -> bool {
     remember(&EVER_AVAILABLE, available)
 }
@@ -241,7 +309,7 @@ mod tests {
         assert!(
             !should_lock(true, false, false),
             "enabled but this OS can't verify (e.g. a Windows backup restored on \
-             Linux/macOS) → never locked"
+             macOS) → never locked"
         );
         assert!(!should_lock(false, true, false), "disabled → never locked");
         assert!(!should_lock(false, false, false), "disabled → never locked");

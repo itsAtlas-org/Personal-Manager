@@ -19,8 +19,9 @@ import {
 } from "../../lib/mail";
 import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
+import { PANE_LAYER } from "../../lib/streamWindow";
 import type { MailAccount, MailDraftKind, MailParty, MailTag, OpenedMail } from "../../lib/types";
-import { Button, Callout, IconButton } from "../ui";
+import { Button, Callout, cn, IconButton } from "../ui";
 import {
   FormattedIcon,
   ForwardIcon,
@@ -126,6 +127,8 @@ function WebPictures({
 
 interface Props {
   opened: OpenedMail;
+  /** Another mail was pressed and takes this one's place in a moment. */
+  leaving?: boolean;
   /** The account it came to, and that account's colour. */
   account: MailAccount | undefined;
   color: string;
@@ -147,6 +150,7 @@ interface Props {
 
 export function MailReader({
   opened,
+  leaving = false,
   account,
   color,
   onWrite,
@@ -169,7 +173,20 @@ export function MailReader({
     page.setAlways(on).catch((e) => setProblem(String(e)));
   };
   return (
-    <article className="flex flex-col gap-5 p-6" data-help="mail-open">
+    <article
+      className={cn("flex flex-col gap-5 p-6", PANE_LAYER)}
+      data-help="mail-open"
+      // A press now was meant for the mail that is on its way, and would be done to this one. Nor does a
+      // link in it open: the page that stops it from moving PM's own window doesn't hear of the press.
+      onClickCapture={
+        leaving
+          ? (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          : undefined
+      }
+    >
       <header className="flex flex-col gap-3">
         <h2 className="pm-person-name break-words font-head text-xl font-semibold text-ink">
           {subjectWords(row.subject)}

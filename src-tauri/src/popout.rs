@@ -78,7 +78,7 @@ pub struct Navigate {
 /// callable from any webview, so it checks for itself.
 fn may_open(app: &AppHandle) -> Result<()> {
     // Errors while the store is closed, which is exactly a refusal.
-    if settings::app_lock_status_of(&app.state::<AppState>())?.locked {
+    if settings::app_locked_for_mods(&app.state::<AppState>())? {
         return Err(Error::Other("PM is locked: unlock it first".into()));
     }
     Ok(())

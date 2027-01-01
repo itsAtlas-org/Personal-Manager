@@ -144,7 +144,8 @@ pub(crate) fn back_up_open_vault(
     let is_here = order.dest.is_none();
     let path = order.dest.unwrap_or_else(|| {
         let stamp = order.created_at.format(naming::STAMP).to_string();
-        work.path().join(naming::archive_name(&vault_id, &stamp))
+        work.path()
+            .join(naming::archive_name(&vault_id, &stamp, &order.app_version))
     });
     let inputs = PackInputs {
         vault_root: copied.vault.vault_root,

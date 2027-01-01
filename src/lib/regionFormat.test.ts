@@ -83,6 +83,19 @@ describe("the region format", () => {
     expect(regionLocale()).toBe("en-GB");
   });
 
+  it("writes as each place does, and forgets a word it doesn't know", async () => {
+    await start();
+    chooseRegionFormat("german");
+    expect(regionLocale()).toBe("de-DE");
+    chooseRegionFormat("indian");
+    expect(regionLocale()).toBe("en-IN");
+    stop();
+    localStorage.setItem("pm.region.format", "toString");
+    await start();
+    expect(regionFormat()).toBe("computer");
+    expect(regionLocale()).toBe("en-GB");
+  });
+
   it("takes the vault's copy when this webview has no choice, once the vault is open", async () => {
     ipc.getPref.mockRejectedValueOnce(new Error("locked"));
     await start();

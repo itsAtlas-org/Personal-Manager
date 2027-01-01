@@ -383,7 +383,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
               )}
             </p>
           )}
-          <SettingRow label={say("Models in use")} helpId="settings-models-footer">
+          <SettingRow label={say("Models in the sidebar")} helpId="settings-models-footer">
             {(a11y) => <Toggle {...a11y} checked={modelsVisible} onChange={setModelsVisible} />}
           </SettingRow>
         </div>

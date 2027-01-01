@@ -276,11 +276,13 @@ function Strip({
   const { busy, errors } = useModActions();
   const key = `strip:${notice.kind}:${notice.id}`;
   const warn = notice.kind !== "resumed";
+  const stopped = notice.kind === "paused" || notice.kind === "removed";
   return (
     <Callout
-      tone={warn ? "warning" : "info"}
+      tone={stopped ? "danger" : warn ? "warning" : "info"}
       size="md"
-      live
+      live={false}
+      role="status"
       variant={variant === "app" ? "strip" : "box"}
     >
       <p className="break-words">{noticeText(notice, variant)}</p>

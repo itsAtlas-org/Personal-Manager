@@ -6,7 +6,7 @@ import { useState } from "react";
 import { localRowName } from "../../lib/directProviders";
 import { setLocalLlmRoleModel } from "../../lib/ipc";
 import { inOllamaCloud, namesACloudModel, needsCloudAsk } from "../../lib/ollamaCloud";
-import { localLinkText, localPlaceLine } from "../../lib/roleRoute";
+import { localPlaceLine } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
 import type {
   EffectiveRoute,
@@ -30,7 +30,7 @@ import { Button, Callout, SectionInfo, SectionLabel, Select } from "../ui";
 import { say, sayCommas, sayWith } from "../../kit/lib/words";
 
 /**
- * "Assign roles" — which local model answers chat, which does the unattended work, and proof that
+ * "Local model for each job" — which local model answers chat, which does the unattended work, and proof that
  * the pair actually works.
  *
  * The proof — the test state — is the tab's (`useRoleTests`), handed down as `roleTests`. A test
@@ -52,7 +52,6 @@ export function LocalAiRoles({
   onConfigPatch,
   onError,
   error,
-  onOpenAiModels,
 }: {
   config: LocalLlmConfig | null;
   status: LocalLlmStatus | null;
@@ -72,8 +71,6 @@ export function LocalAiRoles({
   onError: (message: string | null) => void;
   /** Something in this section went wrong, said here rather than at the top of the tab. */
   error?: string | null;
-  /** Open AI & Models, where each role's list says where this computer sits. */
-  onOpenAiModels?: () => void;
 }) {
   const { testing, tests, runTest, clearTest } = roleTests;
   // Where this computer sits in each role's list is that list's to say (one control, one home): this
@@ -150,8 +147,6 @@ export function LocalAiRoles({
             served={served}
             onModel={(m) => changeRoleModel("chat", m)}
             placeLine={localPlaceLine("chat", routes.chat, elsewhere)}
-            linkText={localLinkText(elsewhere, config?.chat_model)}
-            onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("chat")}
             testing={testing === "chat"}
             testsBlocked={testing !== null || measuring}
@@ -174,8 +169,6 @@ export function LocalAiRoles({
             served={served}
             onModel={(m) => changeRoleModel("background", m)}
             placeLine={localPlaceLine("background", routes.background, elsewhere)}
-            linkText={localLinkText(elsewhere, config?.background_model)}
-            onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("background")}
             testing={testing === "background"}
             testsBlocked={testing !== null || measuring}
@@ -202,8 +195,6 @@ export function LocalAiRoles({
               served={served}
               onModel={(m) => changeRoleModel("assistant", m)}
               placeLine={localPlaceLine("assistant", routes.assistant, elsewhere)}
-              linkText={localLinkText(elsewhere, config?.assistant_model)}
-              onOpenAiModels={onOpenAiModels}
               onTest={() => void runTest("assistant")}
               testing={testing === "assistant"}
               testsBlocked={testing !== null || measuring}
@@ -214,23 +205,7 @@ export function LocalAiRoles({
           ) : (
             routes.assistant && (
               <p className="text-xs text-ink3">
-                {say(
-                  "The assistant uses the same models as Background. You can give it its own in",
-                )}{" "}
-                {onOpenAiModels ? (
-                  <button
-                    type="button"
-                    onClick={onOpenAiModels}
-                    className="text-accent-text hover:brightness-110"
-                  >
-                    {sayWith("AI & Models <span>→</span>", {
-                      span: (c) => <span aria-hidden="true">{c}</span>,
-                    })}
-                  </button>
-                ) : (
-                  say("AI & Models")
-                )}
-                .
+                {say("The assistant uses the same models as Background.")}
               </p>
             )
           )}
@@ -351,11 +326,11 @@ export function LocalAiRoles({
         <p>
           {anyCloud
             ? say(
-                "{Row} answers a job only where it is a row in that job's list in AI & Models, and sits wherever you put it. When it is the first row it is tried first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while your battery is low, and it asks you before it first does. A job that is only {row} is never moved.",
+                "{Row} answers a job only where it is a row in that job's list, and sits wherever you put it. When it is the first row it is tried first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while you're on battery, and it asks you before it first does. A job that is only {row} is never moved.",
                 { Row, whenservercant: WHEN_SERVER_CANT, row },
               )
             : say(
-                "{Row} answers a job only where it is a row in that job's list in AI & Models, and sits wherever you put it. When it is the first row it tries local first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while your battery is low, and it asks you before it first does. A job that is only {row} is never moved.",
+                "{Row} answers a job only where it is a row in that job's list, and sits wherever you put it. When it is the first row it tries local first and hands off to the next row {whenservercant}. It never switches to chase quality. As the only row it fails if it's unreachable. The On battery section is separate: it can move a job whose first row is {row} onto the cloud row after it while you're on battery, and it asks you before it first does. A job that is only {row} is never moved.",
                 { Row, whenservercant: WHEN_SERVER_CANT, row },
               )}
         </p>
@@ -454,8 +429,6 @@ function RoleRow({
   served,
   onModel,
   placeLine,
-  linkText,
-  onOpenAiModels,
   onTest,
   testing,
   testsBlocked,
@@ -477,11 +450,8 @@ function RoleRow({
   served: LocalServedModel[];
   onModel: (m: string) => void;
   /** Where this computer sits in this role's list ("number 2 of 3 in Chat's list"), or null before
-   *  the list has been read. The list itself is edited in AI & Models. */
+   *  the list has been read. */
   placeLine: string | null;
-  /** The link under it to AI & Models, worded for this computer or for a server elsewhere. */
-  linkText: string;
-  onOpenAiModels?: () => void;
   onTest: () => void;
   /** This row's test is the one running. */
   testing: boolean;
@@ -578,20 +548,7 @@ function RoleRow({
         </p>
       )}
       {/* Unfolded: where this computer sits is a status, and its one home is the list. */}
-      {placeLine && (
-        <p className="mt-1 text-xs text-ink3">
-          {placeLine}{" "}
-          {onOpenAiModels && (
-            <button
-              type="button"
-              onClick={onOpenAiModels}
-              className="text-accent-text hover:brightness-110"
-            >
-              {linkText} <span aria-hidden="true">→</span>
-            </button>
-          )}
-        </p>
-      )}
+      {placeLine && <p className="mt-1 text-xs text-ink3">{placeLine}</p>}
       {/* Said before the click, not after it: a test arriving while the model is mid-answer waits
           for the lane, which can be the length of a whole reply. The button still works — this is
           an explanation of the wait, not a refusal. */}

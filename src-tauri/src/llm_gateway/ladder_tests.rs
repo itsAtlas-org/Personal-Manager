@@ -1413,6 +1413,7 @@ fn planned_while_local_is_off_at(
     let planned = plan(
         Inputs {
             role: Role::Chat,
+            asked: Role::Chat,
             route: &route,
             prefs: &prefs,
             ctx: &ctx,

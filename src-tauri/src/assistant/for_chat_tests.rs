@@ -776,3 +776,62 @@ fn what_a_message_costs() {
         }
     }
 }
+
+/// Google Calendar is asked where the question is about the calendar, this chat may see it, and the person
+/// turned that on. What PM has already isn't told of twice.
+#[test]
+fn events_only_google_has_join_those_of_pm() {
+    use crate::google_live::{self, calendar::Event, Own, Part};
+    let (_d, conn) = vault();
+    let typed = "what is on tomorrow?";
+    let chat = Chat::with_all(&conn);
+    assert!(chat.found(typed).at_google.events.is_none());
+    google_live::link(&conn, Part::Calendar, "sam@example.org").unwrap();
+    google_live::turn(&conn, true).unwrap();
+    let sought = chat.found(typed).at_google.events.unwrap();
+    let tomorrow: NaiveDate = "2026-12-30".parse().unwrap();
+    assert_eq!(sought.days, Some((tomorrow, tomorrow)));
+    let sought = chat.found("when is my meeting with the dentist?");
+    let sought = sought.at_google.events.unwrap();
+    assert_eq!((sought.words, sought.days), (vec!["dentist".into()], None));
+    let blind = Chat::that_sees(&conn, Access::of([Area::Work]));
+    assert!(blind.found(typed).at_google.events.is_none());
+
+    let event = |id: &str, title: &str| Event {
+        event: CalendarEvent {
+            id: id.into(),
+            summary: title.into(),
+            start: "2026-12-30T09:00:00Z".into(),
+            end: Some("2026-12-30T10:00:00Z".into()),
+            ..CalendarEvent::default()
+        },
+        is_first_of_many: false,
+        url: Some("https://www.google.com/calendar/event?eid=a".into()),
+    };
+    conn.execute(
+        "INSERT INTO calendar_events(id, calendar_id, summary, start) \
+         VALUES ('gcal:sam@example.org:main:mine', 'gcal:sam@example.org:main', 'Known to PM', \
+                 '2031-01-01')",
+        [],
+    )
+    .unwrap();
+    let mut found = chat.found(typed);
+    let own = Own {
+        events: vec![event("mine", "Known to PM"), event("new", "Piano lesson")],
+        ..Own::default()
+    };
+    found.add_from_google(&conn, &own).unwrap();
+    let text = found.text(None);
+    has(
+        &text,
+        &[
+            "Wed 2026-12-30 09:00",
+            "Piano lesson",
+            "(in Google Calendar, not in PM)",
+            "1 event more from Google Calendar, not counted above",
+        ],
+        &["Known to PM"],
+    );
+    let begins = text.find("everything between the two marks").unwrap();
+    assert!(text.find("not counted above").unwrap() < begins);
+}

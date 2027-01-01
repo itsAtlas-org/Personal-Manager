@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings and the Local AI switch (D7): the Local AI tab exists only while it is on, and a reader on
-// it when it goes off lands on AI & Models. (Setup's half is in onboarding/SetupFlow.localai.test.tsx.)
+// Settings and the Local AI switch (D7): what is about a local model is part of AI & Models, which
+// stays whether the switch is on or off. (Setup's half is in onboarding/SetupFlow.localai.test.tsx.)
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { localRow, orRow, routeView } from "../lib/routeFixture";
@@ -69,7 +69,6 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
 }));
 
 // The tabs' own contents have their own tests; here they only need to say which one is showing.
-vi.mock("./localai/LocalAiSettings", () => ({ LocalAiSettings: () => <p>Local AI tab</p> }));
 vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI & Models tab</p> }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
 vi.mock("./settings/RoleRoute", () => ({ RoleRoute: () => null }));
@@ -109,28 +108,23 @@ afterEach(cleanup);
 const railItem = (name: string) =>
   screen.queryAllByRole("button").find((b) => b.textContent?.trim() === name) ?? null;
 
-describe("the Settings rail", () => {
-  it("has no Local AI tab while the switch is off, and has one while it is on", async () => {
-    getLocalAiSwitch.mockResolvedValue(sw(false));
-    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
-    await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    await waitFor(() => expect(railItem("AI & Models")).not.toBeNull());
-    expect(railItem("Local AI")).toBeNull();
-
-    act(() => announceLocalAiSwitch(sw(true)));
-    expect(railItem("Local AI")).not.toBeNull();
-  });
-
-  it("moves a reader on the Local AI tab to AI & Models when the switch goes off", async () => {
+describe("Settings and the Local AI switch", () => {
+  it("has one page for AI, whether the switch is on or off, and keeps the reader on it", async () => {
     getLocalAiSwitch.mockResolvedValue(sw(true));
-    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
-    await waitFor(() => expect(railItem("Local AI")).not.toBeNull());
-    fireEvent.click(railItem("Local AI")!);
-    await waitFor(() => expect(screen.getByText("Local AI tab")).toBeTruthy());
-
-    act(() => announceLocalAiSwitch(sw(false)));
-    expect(screen.queryByText("Local AI tab")).toBeNull();
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="ai" />);
+    await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
     expect(screen.getByText("AI & Models tab")).toBeTruthy();
     expect(railItem("Local AI")).toBeNull();
+
+    act(() => announceLocalAiSwitch(sw(false)));
+    expect(screen.getByText("AI & Models tab")).toBeTruthy();
+    expect(railItem("AI & Models")?.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("puts the better-fit dot on AI & Models", async () => {
+    getLocalAiSwitch.mockResolvedValue(sw(true));
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} betterFit />);
+    const dot = await screen.findByLabelText("A better-fitting local model is available");
+    expect(dot.closest("button")?.textContent).toContain("AI & Models");
   });
 });

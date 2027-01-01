@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings opens on Look, whose seven previews each set one word in their own look's headline font. A font
+// Settings has a page Look, whose seven previews each set one word in their own look's headline font. A font
 // that arrives makes WebKit draw the whole window again, so the first opening drew it all several times
 // over. These few faces are therefore read ahead, in a quiet moment, where the redraw holds nothing up.
 

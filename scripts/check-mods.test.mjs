@@ -49,6 +49,7 @@ import {
 import {
   BESIDE_PEOPLE_PLACES,
   BESIDE_PEOPLE_RELATIONS,
+  BESIDE_HEALTH_READ,
   CONTRIBUTIONS_BESIDE_PEOPLE,
   FIRST_PARTY_PERMISSIONS,
   PERMISSIONS,
@@ -91,6 +92,8 @@ const packageRs = (perms = PERMISSIONS, over = {}) =>
   rustList("BESIDE_PEOPLE_PLACES", over.beside ?? BESIDE_PEOPLE_PLACES) +
   `pub const PEOPLE_RELATIONS: &str = "${over.peopleRelations ?? "people.relations"}";\n` +
   rustList("BESIDE_PEOPLE_RELATIONS", over.besideRelations ?? BESIDE_PEOPLE_RELATIONS) +
+  `pub const HEALTH_READ: &str = "${over.healthRead ?? "health.read"}";\n` +
+  rustList("BESIDE_HEALTH_READ", over.besideHealth ?? BESIDE_HEALTH_READ) +
   rustList("CONTRIBUTIONS_BESIDE_PEOPLE", over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE);
 const policyRs = (api = "1, 0", oldest = 1) =>
   `pub const MOD_API_VERSION: (u16, u16) = (${api});\npub const MOD_API_OLDEST_MAJOR: u16 = ${oldest};\n`;
@@ -345,6 +348,8 @@ describe("the manifest", () => {
       ["BESIDE_PEOPLE_PLACES", { beside: ["storage", "ui.tab"] }],
       ["PEOPLE_RELATIONS", { peopleRelations: "people.friends" }],
       ["BESIDE_PEOPLE_RELATIONS", { besideRelations: ["storage"] }],
+      ["HEALTH_READ", { healthRead: "health.all" }],
+      ["BESIDE_HEALTH_READ", { besideHealth: ["storage"] }],
       ["CONTRIBUTIONS_BESIDE_PEOPLE", { contributions: ["nav.tab"] }],
     ]) {
       expectRefused(
@@ -590,8 +595,10 @@ describe("rustConstants", () => {
     expect(c.besidePeoplePlaces).toEqual(BESIDE_PEOPLE_PLACES);
     expect(c.peopleRelations).toBe("people.relations");
     expect(c.besidePeopleRelations).toEqual(BESIDE_PEOPLE_RELATIONS);
+    expect(c.healthRead).toBe("health.read");
+    expect(c.besideHealthRead).toEqual(BESIDE_HEALTH_READ);
     expect(c.contributionsBesidePeople).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE);
-    expect(c.api).toEqual([1, 15]);
+    expect(c.api).toEqual([1, 19]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {
@@ -613,6 +620,8 @@ describe("rustConstants", () => {
       "BESIDE_PEOPLE_PLACES",
       "PEOPLE_RELATIONS",
       "BESIDE_PEOPLE_RELATIONS",
+      "HEALTH_READ",
+      "BESIDE_HEALTH_READ",
       "CONTRIBUTIONS_BESIDE_PEOPLE",
     ]) {
       const text = packageRs().replace(`const ${name}:`, `const GONE_${name}:`);

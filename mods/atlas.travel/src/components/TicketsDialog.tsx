@@ -7,12 +7,13 @@
 import { useState, type ReactNode } from "react";
 import { Button, Callout, Dialog } from "../../../../src/kit";
 import { formatHM, formatNumber } from "../../../../src/kit/lib/format";
+import { useTickRun } from "../../../../src/kit/lib/useTickRun";
 import { typedOf } from "./PlaceField";
 import { journeyName } from "../trips/calendar";
 import { guess, isKnown, lacksAirport, ticketOf, type Found } from "../tickets/guess";
 import type { Picked } from "../tickets/picked";
 import type { Ticket, Trip } from "../trips/types";
-import { Choice } from "./Choice";
+import { Choice, RunHint } from "./Choice";
 import { JourneyForm, StayForm } from "./forms";
 import { dayText, daysText, endText, placeText } from "./words";
 import { say, sayCount } from "../../../../src/kit/lib/words";
@@ -98,6 +99,14 @@ export function TicketsDialog({
 
   const change = (id: number, make: (item: Item) => Item) =>
     setAll((items) => items.map((item) => (item.id === id ? make(item) : item)));
+
+  const { tick } = useTickRun(
+    ready.map((item) => item.id),
+    (ids, on) =>
+      setAll((items) =>
+        items.map((item) => (ids.includes(item.id) ? { ...item, wanted: on } : item)),
+      ),
+  );
 
   if (editing !== null) {
     const { id, found } = editing;
@@ -189,6 +198,7 @@ export function TicketsDialog({
             ))}
           </List>
         )}
+        <RunHint of={ready.length} />
         {ready.length > 0 && (
           <List title={say("Untick what you don't want")}>
             {ready.map((item) => {
@@ -199,7 +209,7 @@ export function TicketsDialog({
                     <Choice
                       kind="checkbox"
                       checked={item.wanted}
-                      onChange={() => change(item.id, (was) => ({ ...was, wanted: !was.wanted }))}
+                      onChange={(event) => tick(event, item.id, event.target.checked)}
                       title={title}
                       about={about}
                     />
