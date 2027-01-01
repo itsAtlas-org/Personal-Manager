@@ -171,6 +171,83 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.locator(".under").count(), 0);
   });
 
+  it("looks for new mail when the list is pulled down, and only from its top", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    const looks = async () => (await p.asked("sync_mailbox")).length;
+    const before = await looks();
+    const [x, y] = await middle(p, "[data-slot=mails]");
+    await p.finger(line([x, y], [x, y + 50]));
+    assert.equal(await looks(), before);
+    await p.finger(line([x, y], [x + 4, y + 190]));
+    assert.equal(await p.locator("[data-slot=mails]").evaluate((e) => e.scrollTop), 0);
+    await p.waitForFunction(() => !document.querySelector(".pulled"));
+    assert.equal(await looks(), before + 2);
+    assert.equal(await p.S(() => window.pm.S.scr), "Main");
+    await p.locator("[data-slot=mails]").evaluate((e) => e.scrollTo(0, 900));
+    await p.finger(line([x, y], [x, y + 190]));
+    assert.equal(await looks(), before + 2);
+  });
+
+  it("counts what is unread anew once a mail was read", async (t) => {
+    const p = await open(t);
+    await p.press("Main");
+    assert.doesNotMatch(await p.innerText("#base"), /unread/);
+    const many = async () => {
+      await p.press("Boxes");
+      const text = await p.locator('#over [data-go="!box:all"]').innerText();
+      await p.press("back");
+      return +/\d+/.exec(text)?.[0];
+    };
+    const before = await many();
+    assert.ok(before > 1);
+    await p.press("Read:1");
+    await p.waitForSelector("[data-slot=paper] > *");
+    await p.press("back");
+    assert.equal(await many(), before - 1);
+    await p.press("!swap:1");
+    assert.equal(await many(), before);
+  });
+
+  it("lets a message be pushed away, and brings back one that wasn't", async (t) => {
+    const p = await open(t);
+    for (const [dx, dy] of [
+      [170, 4],
+      [-170, 4],
+      [3, 90],
+    ]) {
+      await p.press("!lock");
+      assert.match(await said(p), /Choose first/);
+      const [x, y] = await middle(p, "#toast > *");
+      await p.finger(line([x, y], [x + 30, y]));
+      assert.match(await said(p), /Choose first/);
+      await p.finger(line([x, y], [x + dx, y + dy]));
+      assert.equal(await p.locator("#toast > *").count(), 0);
+      assert.equal(await p.locator("#toast").evaluate((e) => e.style.transform), "");
+      await p.press("back");
+    }
+  });
+
+  it("spares the battery: nothing moves, trembles or looks often", async (t) => {
+    const p = await open(t);
+    await p.press("ThreeDays");
+    await p.press("Menu");
+    await p.locator('[data-tg="saver"]').tap();
+    assert.equal(await p.S(() => window.pm.S.on.saver), 1);
+    await p.press("Main");
+    const moves = await p.S(() =>
+      [...document.querySelectorAll("#phone *")].filter(
+        (e) => getComputedStyle(e).animationName !== "none",
+      ),
+    );
+    assert.equal(moves.length, 0);
+    const [x, y] = await middle(p, "[data-mail]");
+    await p.finger(line([x - 60, y], [x + 120, y + 4]));
+    assert.match(await said(p), /Moved to Family/);
+    const asked = await p.asked("phone");
+    assert.equal(asked.filter((a) => a.ask === "buzz").length, 0);
+  });
+
   it("reads on through a long list and keeps its place", async (t) => {
     const p = await open(t);
     await p.press("Main");

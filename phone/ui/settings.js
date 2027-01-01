@@ -101,6 +101,19 @@ M.Menu = (L, S) => {
           ) +
           ic("right", 20, 2),
       ) +
+        d(
+          `flex: none; min-height: 60px; padding: 0 14px; display: flex; align-items: center; gap: 13px; border-radius: ${L.r14}; border: 1.5px solid ${t.border2}`,
+          ic("battery", 26) +
+            d(
+              "flex: 1; line-height: 1.3",
+              d("font-weight: 600", "Battery saver") +
+                d(
+                  `font-size: 13px; color: ${t.ink3}`,
+                  "No movement or vibration, checks once a minute",
+                ),
+            ) +
+            sw(L, S.on.saver, "Battery saver", "saver"),
+        ) +
         (out.length ? row(4, out.map((k) => lk(TAB[k][1], k, TAB[k][2])).join("")) : "") +
         row(2, lk("lock", "Lock now", "!lock") + lk("set", "Settings", "Settings")),
     ),

@@ -12,6 +12,11 @@ It lives on the branch `phone-app`.
 | `../src-tauri/src/phone/` | What the engine does differently on a phone |
 | `try/` | The checks |
 
+## The battery saver
+
+A switch in the menu (`S.on.saver`): nothing on the page moves, the phone doesn't tremble, and PM looks for
+changes once a minute at most. New mail still comes at once where `WatchService` stays connected.
+
 ## Android's side
 
 - `WatchService` stays connected to the inboxes that should ring, in a process of its own (`:mail`), so that

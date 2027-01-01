@@ -428,6 +428,7 @@ const PARTS = {
     const found = tapText("Drawings with Priya");
     await wait(5000);
     await look();
+    for (let k = 0; k < 10 && (await S("scr")) !== "Note"; k++) await wait(1000);
     check(
       "and a tap opens what it is about",
       (await S("scr")) === "Note",

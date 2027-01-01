@@ -64,6 +64,7 @@ import {
   eventsOn,
   initials,
   faceOf,
+  loadAccounts,
   loadLists,
   copying,
   trouble,
@@ -282,13 +283,7 @@ V.Main = (L, S) => {
     have = boxes.get(S.box),
     ms = mailsIn(S.box);
   const nx = eventsOn(TODAY).find((e) => !e.all && e.s > NOW);
-  const un =
-      S.box === "all"
-        ? S.accounts.reduce((n, k) => n + unreadIn(k), 0)
-        : S.box.includes("@")
-          ? unreadIn(S.box)
-          : 0,
-    busy = copying(),
+  const busy = copying(),
     bad = S.accounts.filter((k) => ["Needs a new sign-in"].includes(trouble(k)));
   const top =
     head(
@@ -299,10 +294,7 @@ V.Main = (L, S) => {
         `min-width: 0; display: flex; align-items: center; gap: 5px; min-height: 46px`,
         (S.box.includes("@") ? dot(ACC[S.box].c, 12) : "") +
           h1(L, esc(boxName(S.box))) +
-          ic("down", 19, 2.2) +
-          (un && !view.wide
-            ? sp(`flex: none; margin-left: 6px; font-size: 13px; color: ${t.ink3}`, `${un} unread`)
-            : ""),
+          ic("down", 19, 2.2),
         esc(boxName(S.box)) + ", choose what to see",
       ),
       tools(L, S, ["Write", "pen", "New mail"]),
@@ -338,9 +330,9 @@ V.Main = (L, S) => {
               : "",
           ];
   const body = ms.length
-    ? `<div class="scr" data-slot="mails" style="flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain${FADE(L)}"></div>`
+    ? `<div class="scr" data-slot="mails" data-pull style="flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain${FADE(L)}"></div>`
     : d(
-        "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 34px 40px; text-align: center",
+        "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 34px 40px; text-align: center; touch-action: none",
         (have && !have.wrong && S.accounts.length
           ? d(
               `width: 76px; height: 76px; border-radius: ${L.r14 === "0" ? "0" : "22px"}; background: ${t.hot}; color: ${t.hot_ink}; display: flex; align-items: center; justify-content: center; transform: rotate(-4deg)`,
@@ -349,6 +341,7 @@ V.Main = (L, S) => {
           : "") +
           `<h2 style="margin: 6px 0 0; ${L.h1}; line-height: 1.25">${none[0]}</h2>` +
           none[1],
+        S.accounts.length ? "data-pull" : "",
       );
   if (!view.wide) return tabbed(L, S, "Mail", marginLine(L) + top + body);
   const m = M1(S.pane);
@@ -547,10 +540,16 @@ export async function openMail(id) {
   }
   app.draw();
 }
+/** Opened or not, for the engine too, which then counts anew what each mailbox has unread. */
+async function mark(ids, opened) {
+  await call("mark_mail_opened", { ids, opened });
+  await loadAccounts();
+  app.draw();
+}
 function seen(m) {
   if (!m.u) return;
   m.u = 0;
-  call("mark_mail_opened", { ids: m.ids, opened: true }).catch((e) => console.warn(why(e)));
+  mark(m.ids, true).catch((e) => console.warn(why(e)));
 }
 V.Read = (L, S) => {
   const m = M1(S.arg);
@@ -962,10 +961,27 @@ function takeAway(m, words, ask, icon) {
 }
 const unread = (m, u) => {
   m.u = u;
-  call("mark_mail_opened", { ids: u ? [m.id] : m.ids, opened: !u }).catch((e) =>
-    app.say(why(e), { icon: "x" }),
-  );
+  mark(u ? [m.id] : m.ids, !u).catch((e) => app.say(why(e), { icon: "x" }));
 };
+/** Pulled down: look for new mail in what is on screen, now, and say so when a mailbox can't be reached. */
+export async function freshMail() {
+  const box = S.box;
+  const all = (box.includes("@") ? [box] : S.accounts).filter((k) => ACC[k].mail);
+  const looks = all.map((k) => call("sync_mailbox", { sourceId: ACC[k].mail.source_id }));
+  await Promise.race([Promise.allSettled(looks), new Promise((r) => setTimeout(r, 20000))]);
+  await loadAccounts();
+  await Promise.all([loadLists(), loadBox(box)]);
+  app.draw();
+  const wrong = (m) =>
+    m?.needs_reconnect
+      ? "needs a new sign-in"
+      : m?.live.offline
+        ? "can’t be reached right now"
+        : m?.live.error && "couldn’t be read";
+  const bad = all.find((k) => wrong(ACC[k].mail));
+  if (bad) app.say(`${ACC[bad].n} ${wrong(ACC[bad].mail)}`, { icon: "x" });
+}
+
 Object.assign(DO, {
   box(b) {
     S.box = b;

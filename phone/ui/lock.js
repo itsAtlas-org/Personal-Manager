@@ -6,6 +6,7 @@
 import { act, btn, d, esc, full, ic, p, scr, seg, sw } from "./look.js";
 import { DO, HID, M, V, h2, setRow, top } from "./parts.js";
 import { S, app, remember } from "./store.js";
+import { buzz } from "./hours.js";
 import { phone, why } from "./engine.js";
 
 const NAME = { password: "Password", pattern: "Pattern" };
@@ -239,7 +240,7 @@ function wrong(text, wait = 0) {
     busy: 0,
     until: wait ? Date.now() + wait * 1000 : 0,
   });
-  phone("buzz").catch(() => {});
+  buzz();
   if (wait) count();
   else if (now() === "password") DO.focus("code");
   app.draw();
@@ -349,7 +350,7 @@ export function patterns(root) {
       !had.includes(between);
     S.code.txt += (straight ? between : "") + `${n}`;
     S.code.say = "";
-    phone("buzz").catch(() => {});
+    buzz();
     app.draw();
   };
   root.addEventListener("pointerdown", (e) => {

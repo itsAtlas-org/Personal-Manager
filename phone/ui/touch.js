@@ -17,8 +17,10 @@ const TINT = {
   unread: ["ink2"],
   none: ["ink3"],
 };
-/** How far a mail has to go before letting go of it counts. */
+/** How far a mail has to go before letting go of it counts, the list of them down, and a message away. */
 const FAR = 90;
+const DOWN = 72;
+const AWAY = 56;
 
 let pinned = null; // the note that a finger carries
 const stops = new WeakSet();
@@ -30,7 +32,35 @@ export function cards(base) {
   board.addEventListener("touchmove", (e) => pinned && e.preventDefault(), { passive: false });
 }
 
-export function touch({ root, base, over, press, draw, hold, editing, look, zoom }) {
+const lists = new WeakSet();
+/** A list that stands at its top and is pulled down belongs to the finger, not to Android's own scrolling. */
+export function pulls(base) {
+  const list = base.querySelector("[data-pull]");
+  if (!list || lists.has(list)) return;
+  lists.add(list);
+  let from = null;
+  list.addEventListener(
+    "touchstart",
+    (e) => {
+      const [f] = e.touches;
+      from = e.touches.length === 1 && list.scrollTop <= 0 ? [f.clientX, f.clientY] : null;
+    },
+    { passive: true },
+  );
+  list.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!from || !e.cancelable) return;
+      const [x, y] = [e.touches[0].clientX - from[0], e.touches[0].clientY - from[1]];
+      if (y > Math.abs(x)) e.preventDefault();
+      else if (y < 0) from = null;
+    },
+    { passive: false },
+  );
+}
+
+export function touch(page) {
+  const { root, base, over, toast, press, draw, hold, hush, fresh, editing, look, zoom } = page;
   let g = null;
   let quiet = 0;
   // A press that ends a swipe or a hold is not a press.
@@ -257,6 +287,66 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
     draw();
   }
 
+  // --- the list of mail, pulled down ----------------------------------------------------------------------
+
+  let looking = false;
+  function pullDown(q) {
+    const z = zoom();
+    if (!q.badge) {
+      const r = q.list.getBoundingClientRect();
+      const l = look();
+      q.badge = document.createElement("div");
+      q.badge.className = "pulled";
+      q.badge.style.cssText = `zoom:${z};left:${(r.left + r.width / 2) / z}px;top:${r.top / z - 46}px;--paper:${l.pp.bg};--ink:${l.pp.ink}`;
+      q.badge.innerHTML = ic("refresh", 22, 2.2);
+      root.append(q.badge);
+    }
+    // The further down, the heavier.
+    const by = 110 * (1 - Math.exp(-Math.max(0, q.dy) / 110));
+    const far = q.dy > DOWN;
+    if (far !== !!q.far) buzz();
+    q.far = far;
+    q.badge.classList.toggle("far", far);
+    q.badge.style.transform = `translateY(${by}px)`;
+    q.badge.firstChild.style.rotate = `${by * 2.4}deg`;
+    q.badge.style.opacity = far ? 1 : Math.min(0.7, by / 80);
+  }
+  async function letGo(q, off) {
+    if (off || !q.far) return q.badge?.remove();
+    looking = true;
+    q.badge.style.transform = "translateY(62px)";
+    q.badge.classList.add("busy");
+    await Promise.allSettled([fresh(), new Promise((r) => setTimeout(r, 600))]);
+    looking = false;
+    q.badge.remove();
+  }
+
+  // --- PM's message, pushed away -----------------------------------------------------------------------------
+
+  /** Sideways, or towards the edge that it stands at. */
+  function push(q) {
+    const up = toast.style.top !== "";
+    q.side = q.side ?? Math.abs(q.dx) > Math.abs(q.dy);
+    const y = up ? Math.min(0, q.dy) : Math.max(0, q.dy);
+    [q.px, q.py] = q.side ? [q.dx, 0] : [0, y];
+    q.by = Math.abs(q.px + q.py);
+    toast.style.transform = `translate(${q.px}px, ${q.py}px)`;
+    toast.style.opacity = Math.max(0.25, 1 - q.by / 220);
+  }
+  function pushed(q, off) {
+    const go = !off && q.by > AWAY;
+    const said = toast.firstChild;
+    toast.style.transition = "transform .15s, opacity .15s";
+    toast.style.transform = go
+      ? `translate(${Math.sign(q.px) * 460}px, ${Math.sign(q.py) * 160}px)`
+      : "";
+    toast.style.opacity = go ? 0 : "";
+    setTimeout(() => {
+      for (const k of ["transform", "opacity", "transition"]) toast.style[k] = "";
+      if (go && said === toast.firstChild) hush();
+    }, 160);
+  }
+
   // --- one finger ---------------------------------------------------------------------------------------
 
   root.addEventListener("pointerdown", (e) => {
@@ -277,6 +367,10 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
     };
     g.row = !pulled && t.closest("[data-mail]");
     g.sheet = pulled && !t.closest(".scr") ? pulled : null;
+    g.toast = !!t.closest("#toast");
+    if (g.toast) return;
+    const list = !looking && t.closest("[data-pull]");
+    g.list = list && list.scrollTop <= 0 ? list : null;
     const button = editing() && t.closest("#base nav [data-k]");
     const line = t.closest("[data-row]");
     if (button || t.closest("[data-grip]")) return lift(g, button || line);
@@ -336,6 +430,9 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
       } else if (g.sheet && dy > Math.abs(dx)) {
         g.on = "sheet";
         hold(true);
+      } else if (g.toast) g.on = "toast";
+      else if (g.list && dy > Math.abs(dx)) {
+        g.on = "pull";
       } else {
         g = null;
         return;
@@ -353,6 +450,8 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
       g.far = far;
       g.under.classList.toggle("far", far);
     }
+    if (g.on === "pull") pullDown(g);
+    if (g.on === "toast") push(g);
     if (g.on === "sheet") g.sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
   });
 
@@ -367,6 +466,8 @@ export function touch({ root, base, over, press, draw, hold, editing, look, zoom
     if (q.on === "lift") drop(q, off);
     if (q.on === "card") unpin(q, off);
     if (q.on === "row") swiped(q, off);
+    if (q.on === "pull") letGo(q, off);
+    if (q.on === "toast") pushed(q, off);
     if (q.on === "sheet") {
       q.sheet.style.transform = "";
       hold(false);

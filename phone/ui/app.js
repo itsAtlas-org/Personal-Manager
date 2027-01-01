@@ -9,7 +9,7 @@ import { DO, M, V } from "./parts.js";
 import { TODAY, tick } from "./days.js";
 import { call, on, phone, sentAway, why } from "./engine.js";
 import { morph } from "./morph.js";
-import { draftFor, fillMails, fillPaper, lookPeople, openMail } from "./mail.js";
+import { draftFor, fillMails, fillPaper, freshMail, lookPeople, openMail } from "./mail.js";
 import {
   VIEWN,
   daysIn,
@@ -46,7 +46,7 @@ import {
   watchThem,
 } from "./store.js";
 import { typing } from "./typing.js";
-import { cards, touch } from "./touch.js";
+import { cards, pulls, touch } from "./touch.js";
 
 const $ = (s) => document.querySelector(s);
 const [root, base, over, toast] = ["#phone", "#base", "#over", "#toast"].map($);
@@ -145,7 +145,7 @@ function measure() {
   view.short = view.h < 600;
 }
 const play = (el, name) => {
-  if (calm.matches) return;
+  if (calm.matches || S.on.saver) return;
   el.classList.remove("push", "pop", "up", "fade");
   void el.offsetWidth;
   el.classList.add(name);
@@ -171,6 +171,7 @@ function draw(move = "") {
   measure();
   const l = lookNow();
   dress(l);
+  root.classList.toggle("still", !!S.on.saver);
   if (S.sheet?.[0] === "Quick" && S.ev) {
     const r = evNow(S);
     S.make = { day: r.day, s: r.s, e: Math.min(24, r.s + r.len) };
@@ -200,6 +201,7 @@ function draw(move = "") {
   }
   grow(base);
   cards(base);
+  pulls(base);
   if (!same) {
     scrollers().forEach((e, i) => {
       e.scrollTop = move === "push" ? 0 : (places.get(key + i) ?? 0);
@@ -581,8 +583,10 @@ function minute() {
   app.clock();
   if (["Focus", "Main"].includes(S.scr) && !S.sheet) soon();
 }
+/** With the battery saver nothing is looked up more than once a minute, by itself. */
+const sooner = (at) => S.on.saver && Date.now() - at < 59000;
 function look2() {
-  if (document.hidden || !S.ready) return;
+  if (document.hidden || !S.ready || sooner(looked)) return;
   looked = Date.now();
   lookAgain();
 }
@@ -590,7 +594,9 @@ setInterval(minute, 20000);
 setInterval(look2, 30000);
 // The engine lets ten seconds pass between two looks, so a little more here, or every other one is lost.
 setInterval(() => {
-  if (!document.hidden && S.ready && !S.locked && VIEWN.includes(S.scr)) lookAtCalendar();
+  if (document.hidden || !S.ready || S.locked || !VIEWN.includes(S.scr) || sooner(looked)) return;
+  if (S.on.saver) looked = Date.now();
+  lookAtCalendar();
 }, 10400);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -615,7 +621,20 @@ addEventListener("unhandledrejection", (e) => {
 
 patterns(root);
 typing(root, { press, grow, soon });
-touch({ root, base, over, press, draw, hold, editing, look: lookNow, zoom: () => ZOOM[S.size] });
+touch({
+  toast,
+  hush,
+  fresh: freshMail,
+  root,
+  base,
+  over,
+  press,
+  draw,
+  hold,
+  editing,
+  look: lookNow,
+  zoom: () => ZOOM[S.size],
+});
 
 async function begin() {
   let ok = true;

@@ -23,7 +23,8 @@ const el = (html) => {
   t.innerHTML = html;
   return t.content.firstElementChild;
 };
-export const buzz = () => phone("buzz").catch(() => {});
+/** A short tremble of the phone, unless the battery is to be spared. */
+export const buzz = () => S.on.saver || phone("buzz").catch(() => {});
 
 /** `then` hears what the finger did: `day` (another day came to the front), `open`, `make`, `shift`. */
 export function hours(then) {
