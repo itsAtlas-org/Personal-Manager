@@ -24,11 +24,13 @@ import { PROMPT_GUARD_MS } from "./ModPermissionPrompt";
 
 const modDocuments = vi.fn();
 const modHandDocuments = vi.fn();
+const modHandDocumentText = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   listTasks: async () => [],
   modBookings: async () => [],
   modDocuments: (...args: unknown[]) => modDocuments(...args),
   modHandDocuments: (...args: unknown[]) => modHandDocuments(...args),
+  modHandDocumentText: (...args: unknown[]) => modHandDocumentText(...args),
 }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -64,6 +66,7 @@ beforeEach(() => {
     doc("c", "Rent"),
   ]);
   modHandDocuments.mockReset().mockResolvedValue(true);
+  modHandDocumentText.mockReset().mockResolvedValue(true);
   render(
     <ModPageHooksHost onOpenEngineSetup={vi.fn()} onOpenPerson={vi.fn()}>
       <Probe />
@@ -142,6 +145,22 @@ describe("PM's list of documents", () => {
     tick(/^Rent/);
     await press(screen.getByRole("button", { name: "Cancel" }));
     expect(list()).toBeNull();
+    expect(modHandDocuments).not.toHaveBeenCalled();
+  });
+
+  it("is for one document when the mod asked for a text, and says that it gets it", async () => {
+    await act(async () => void hooks.pickDocumentText!(TRAVEL, "session-1", WANTED));
+    expect(screen.getByRole("dialog", { name: "Choose a document" })).toBeTruthy();
+    expect(
+      screen.getByText(/^Travel gets the title of the one you tick here and what is/),
+    ).toBeTruthy();
+    tick(/^Scan/);
+    tick(/^Rent/);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /^Scan/ }).checked).toBe(false);
+    await wait();
+    expect(button().textContent).toBe("Hand over");
+    await press(button());
+    expect(modHandDocumentText.mock.calls).toEqual([["session-1", "c"]]);
     expect(modHandDocuments).not.toHaveBeenCalled();
   });
 

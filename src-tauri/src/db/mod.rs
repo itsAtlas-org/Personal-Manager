@@ -1672,6 +1672,7 @@ mod tests {
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1679,7 +1680,15 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
+             DROP TABLE filing_answers; \
+             ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
@@ -1962,6 +1971,7 @@ mod tests {
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE documents DROP COLUMN written_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE mail_tidying_mails; \
@@ -1969,7 +1979,15 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
              DROP TABLE health_files; \
+             DROP TABLE filing_answers; \
+             ALTER TABLE corrections DROP COLUMN model; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \

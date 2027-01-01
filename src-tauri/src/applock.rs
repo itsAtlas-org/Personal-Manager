@@ -5,9 +5,10 @@
 //!
 //! This does **not** gate the database key. The encrypted store still unlocks at
 //! launch (see `lib.rs` → `secrets::get_or_create_db_key` → `db::open`); this only
-//! withholds the *window* until the OS verifies the user: Windows Hello, or on Linux the
-//! desktop's own password window, with a fingerprint or a face where the system uses one
-//! (`applock/linux.rs`). A Mac can't yet.
+//! withholds the *window* until the OS verifies the user: Windows Hello, on a Mac Touch ID or
+//! the password (`applock/macos.rs`), or on Linux the desktop's own password window, with a
+//! fingerprint or a face where the system uses one (`applock/linux.rs`). While PM runs it locks
+//! again by itself, see [`crate::autolock`].
 //! It's a convenience lock against a walk-up, not a second crypto layer — the data
 //! is already decrypted in memory by the time the lock screen shows. Hard key-gating
 //! (withhold the DB key until verification succeeds) is documented as deferred to v4
@@ -202,37 +203,20 @@ mod platform {
 #[path = "applock/linux.rs"]
 mod platform;
 
-// --- macOS / other: stub, flagged for implementation on a Mac ------------------------
+// --- macOS: Touch ID or the password, through LocalAuthentication --------------------
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-mod platform {
-    use super::{Reason, Result};
-
-    /// macOS Touch ID is not wired yet (untestable from the Windows dev box). Report
-    /// unavailable so the Settings toggle stays disabled and the lock can't be enabled
-    /// — no risk of stranding a Mac user behind a gate that can't open.
-    ///
-    /// TODO(mac, deferred): implement via `LAContext.evaluatePolicy(
-    /// .deviceOwnerAuthenticationWithBiometrics, ...)` (objc2 / the security framework)
-    /// and return real availability + verification. Flagged for the user to add+test.
-    pub fn available() -> bool {
-        false
-    }
-
-    pub fn verify(_window_handle: isize, _reason: Reason) -> Result<bool> {
-        Err(super::Error::Other(
-            "biometric app-lock isn't implemented on macOS yet".into(),
-        ))
-    }
-}
+#[cfg(target_os = "macos")]
+#[path = "applock/macos.rs"]
+mod platform;
 
 pub use platform::{available, verify};
 #[cfg(target_os = "linux")]
 pub use platform::{methods, set_up, why_not};
 
 /// Turning the lock on needs a successful check first. On Linux nobody can say beforehand whether the
-/// desktop has a window to ask in, so the lock is only turned on once it has opened for this person.
-pub const PROVE_FIRST: bool = cfg!(target_os = "linux");
+/// desktop has a window to ask in, and a Mac's answer is as new to PM, so the lock is only turned on once it
+/// has opened for this person.
+pub const PROVE_FIRST: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 
 /// Why this computer can't verify anybody, or `None` when it can, or when PM can't say more.
 #[cfg(not(target_os = "linux"))]
@@ -263,7 +247,7 @@ static EVER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// round trip, and a probe that fails transiently reads as "can't verify", which would read as
 /// "not locked". Once the OS has said it can verify, a later failure of the probe can't open the
 /// lock. Linux' probe costs a few file lookups while PM's question isn't installed, and a call to the
-/// system bus once it is. (macOS never answers yes, and its stub is free.)
+/// system bus once it is.
 pub fn available_remembered() -> bool {
     remember(&EVER_AVAILABLE, available)
 }

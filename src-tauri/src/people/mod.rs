@@ -45,6 +45,7 @@ pub mod export;
 pub mod fold;
 pub mod for_assistant;
 pub mod for_mods;
+pub mod for_remembering;
 pub mod from_chat;
 pub mod from_snapchat;
 pub mod guest_matches;

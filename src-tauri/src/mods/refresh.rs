@@ -519,6 +519,8 @@ pub const CHANGED_AUTOINSTALLED: &str = "auto-installed";
 pub const CHANGED_SECRET: &str = "secret";
 /// A mod's monthly AI limit was set or taken away from its row: the rows' `aiCapUsd` is read again.
 pub const CHANGED_AI_CAP: &str = "ai-cap";
+/// PM was unlocked. The rows are refused while it is locked, so whoever asked then asks again.
+pub const CHANGED_UNLOCKED: &str = "unlocked";
 
 /// What `mods://changed` carries.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -953,6 +955,7 @@ mod tests {
             CHANGED_AUTOINSTALLED,
             CHANGED_SECRET,
             CHANGED_AI_CAP,
+            CHANGED_UNLOCKED,
         ];
         let source = include_str!("refresh.rs");
         let declared = source
