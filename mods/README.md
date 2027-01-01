@@ -111,14 +111,17 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
 | `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
+| `trips.share` | PM's own mods only. Leave the days and towns of the person's trips for PM's own Health mod. |
+| `trips.read` | PM's own mods only. Read the days and towns of the trips the person's other mods left. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save`, `health.read` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save`, `health.read`, `trips.share`, `trips.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
-A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
+A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions, and
+one that asks for `health.read` may ask for `trips.read` too.
 They hold for later versions as well: an update of a mod that has had one of the three may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
@@ -208,7 +211,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.19.
+This PM serves mod API 1.22.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -253,6 +256,8 @@ This PM serves mod API 1.19.
   mods.
 - **1.19** added asking only a model on the person's own computer (`only` on `ai.complete`,
   [below](#a-question-that-stays-on-this-computer)). An older PM refuses a call with it.
+- **1.22** added the days and towns of the person's trips, from one of PM's own mods to another (`trips.set` and
+  `trips.read`, [below](#the-persons-trips)).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -444,6 +449,8 @@ lasting on them yet:
 | `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
 | `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
 | `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
+| `trips.set` | `trips.share` | Leave the person's trips, by day and town, in place of the ones before; an empty set takes them away. |
+| `trips.read` | `trips.read` | The trips the person's other mods left. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -762,6 +769,19 @@ For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a stric
 - Give no medical advice, and call no figure good or bad. Compare the person with their own days only:
   `mods/atlas.health/src/health/usual.ts` says what is usual for them and what changed, and PM's page on the phone uses
   the same file.
+
+### The person's trips
+
+For PM's own mods: what one leaves of when the person was away, for another to put beside what it shows. Travel leaves
+them and Health reads them. `src/kit/tripData.ts` has the names, the shapes and a strict reader.
+
+- `trips.set({ trips, towns })` leaves them, in place of the ones before. A trip is `{ name, from, to }`, its first and
+  last day (`"2026-03-01"`). A town is `{ town, country, from, to }`, days in a row that were spent mostly there, in the
+  order of the days and never two for one day. Leave the days at home out, and never an exact place. At most 1,000
+  trips and 5,000 towns. One that breaks a rule is refused whole. Empty lists take them away.
+- `trips.read()` answers `{ left }`, one for each mod that runs, left something and may: `{ mod, trips, towns }`.
+- PM keeps them on this computer and out of every backup, and they go when the person takes `trips.share` away. So leave
+  them again each time your page opens.
 
 ## Connected apps are not mods
 

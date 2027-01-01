@@ -10,7 +10,7 @@
 //! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
 //! `calendar.sync` with it, first party's alone, as are 1.9's `voice.words`, 1.12's `map.share`
 //! and `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-//! 1.15's `pictures.save`, 1.17's `files.save` and 1.18's `health.read`.
+//! 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read` and 1.22's `trips.share` and `trips.read`.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -237,6 +237,9 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 ///
 /// **`health.read` is first party's alone** (A24). It is how the person walked, slept and trained, so it is held as
 /// `people.relations` is (`package::BESIDE_HEALTH_READ`).
+///
+/// **`trips.share` and `trips.read` are first party's alone**, as `map.share` and `map.layers` are: with the first a mod
+/// leaves when the person was away and in which town, with the second another mod of Atlas's reads it (`trip_calls`).
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -273,6 +276,8 @@ pub const POLICIES: &[Policy] = &[
     row("pictures.save", Local, Install, Never, Never),
     row("files.save", Local, Install, Never, Never),
     row("health.read", Read, Install, Never, Never),
+    row("trips.share", Local, Install, Never, Never),
+    row("trips.read", Read, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -449,6 +454,8 @@ mod tests {
         assert_eq!(cell("pictures.save"), (Local, Install, Never, Never));
         assert_eq!(cell("files.save"), (Local, Install, Never, Never));
         assert_eq!(cell("health.read"), (Read, Install, Never, Never));
+        assert_eq!(cell("trips.share"), (Local, Install, Never, Never));
+        assert_eq!(cell("trips.read"), (Read, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {

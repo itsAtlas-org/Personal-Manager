@@ -67,7 +67,8 @@ the lines on Focus (`focus.panel.set`),
 the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
 the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`),
 the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), the saving of a
-mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`), a
+mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`),
+the trips one of PM's own mods leaves for another (`trips.set`, `trips.read`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
 `ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
 (`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability
