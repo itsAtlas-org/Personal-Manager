@@ -61,9 +61,8 @@
 // Two things the 26-08 check corrected, kept here for the same reason:
 //   * Ollama is NOT the only runner with a download API any more. LM Studio has
 //     `POST /api/v1/models/download` (0.4.0+, no auth by default) and llama-server has
-//     `POST /models` in router mode. PM still drives only Ollama's — the other two are newer and
-//     conditional (llama-server's exists only when it was launched with no model at all), so
-//     wiring them is its own piece of work, not a copy change.
+//     `POST /models` in router mode, which is when it was launched with no model at all. PM asks the
+//     server which of them it has (`server_downloads.rs`).
 //   * `lms get` is deliberately NOT offered a Hugging Face repo id anywhere in this file. LM
 //     Studio's GUI and its REST endpoint both document accepting `user/model` and full HF URLs;
 //     the `lms get` docs show only bare names and catalogue ids and say nothing either way. An
@@ -159,8 +158,8 @@ const OLLAMA_CONTEXT_HAZARD = ` ${say("Don't overshoot, though: Ollama will not 
 const OLLAMA_KV_WHEN = `${say("If PM's pick says it was sized with a compressed (q8_0) cache, turn that on too:")} `;
 const OLLAMA_KV_SCOPE = ` ${say("Ollama applies it to every model it runs, and only compresses the cache where Flash Attention is on — which it switches on by itself when your graphics card supports it.")}`;
 
-/** Ollama's last step, the same on every platform: PM finds it by itself, and then it is the one
- *  server PM can download its pick into. It names no button: it is shown both before anything is
+/** Ollama's last step, the same on every platform: PM finds it by itself, and then PM can have
+ *  it download its pick. It names no button: it is shown both before anything is
  *  found (where the start card has Look now) and once something else is (where it doesn't). */
 const OLLAMA_LAST_STEP = say(
   "Come back to PM. It finds Ollama by itself within about half a minute — then connect it under Your local model, and PM can download its pick into it for you. (First-run onboarding looks for it by itself too.)",
@@ -256,8 +255,9 @@ export function ollamaGuide(
     bestFor: say(
       "Pick this if you want the least to think about: install it, and PM can do the rest from here.",
     ),
-    models:
-      "Its own library, by a name like `qwen2.5:7b-instruct-q4_K_M` — or any Hugging Face GGUF repo, as `hf.co/<user>/<repo>:<QUANT>`. It's the only runner PM can download into for you, and it does so through Hugging Face, so the file you get is the one the model list measured.",
+    models: say(
+      "Its own library, by a name like `qwen2.5:7b-instruct-q4_K_M` — or any Hugging Face GGUF repo, as `hf.co/<user>/<repo>:<QUANT>`. PM has it fetch models from Hugging Face, so the file you get is the one the model list measured.",
+    ),
     caveat: null,
     whileConnected: OLLAMA_WHILE_CONNECTED,
   };
@@ -336,15 +336,15 @@ const LM_STUDIO_CACHE_STEP = say(
   "If PM's pick says it was sized with a compressed (q8_0) cache, set the K and V cache quantization to Q8_0 in the same load settings. The V cache needs Flash Attention switched on there too.",
 );
 
-/** LM Studio's last step, the same on every platform. PM can't download into it, so the model is
- *  got in its own app first. */
+/** LM Studio's last step, the same on every platform. Before 0.4 PM can't have it download, so the model
+ *  is got in its own app first. */
 const LM_STUDIO_LAST_STEP = say(
-  "Come back to PM and connect to that address under Your local model or Model server. PM can't download into LM Studio, so get your model in its app first — Your local model says which one PM would pick.",
+  "Come back to PM and connect to that address under Your local model or Model server. PM can have LM Studio 0.4 or newer download its pick. With an older one, get your model in its app first — Your local model says which one PM would pick.",
 );
 
 /** The same, for someone already connected to a server — PM isn't looking while one is. */
 const LM_STUDIO_WHILE_CONNECTED = say(
-  "To switch to it, press Disconnect… under Model server, then connect to its address there or under Your local model. PM can't download into LM Studio, so get your model in its app first — Your local model says which one PM would pick.",
+  "To switch to it, press Disconnect… under Model server, then connect to its address there or under Your local model. PM can have LM Studio 0.4 or newer download its pick. With an older one, get your model in its app first — Your local model says which one PM would pick.",
 );
 
 /**
@@ -483,6 +483,9 @@ export function llamaServerGuide(
     // state four times over — more than PM's figure (llama.cpp server.cpp, llama-kv-cache-iswa.cpp).
     say(
       "Start it with a model — for example `llama-server -hf ggml-org/gemma-3-4b-it-GGUF:Q4_K_M -np 1`. It downloads the model the first time, then serves it on http://127.0.0.1:8080. `-np 1` has it answer one request at a time, which is what PM sized the memory for — by default it keeps room for four at once, and on many models that takes more memory.",
+    ),
+    say(
+      "Or start it without a model, with `llama-server -np 1`. Then PM can have it download one for you.",
     ),
     // `-c/--ctx-size` defaults to 0, "loaded from model" (the server README, 01-10-2026): without
     // it a current build allocates the model's whole trained context. The old line said the

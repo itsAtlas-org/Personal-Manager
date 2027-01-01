@@ -8,15 +8,17 @@ import type {
   LocalPick,
   LocalRecommendation,
   LocalRecommendations,
+  PullInto,
   PullProgress,
 } from "../../lib/types";
-import { formatBytes, formatGib, monthAndYear } from "../../lib/format";
+import { formatGib, monthAndYear } from "../../lib/format";
 import { useDepth } from "../../theme";
 import { IngestProgress } from "../IngestProgress";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import { ConfigRow, FitBadge, TokenChip } from "./fitDisplay";
 import { recCardId, TUNING_TITLE, useLocate } from "./locate";
 import { languagesLine } from "./pickWords";
+import { PullStatus } from "./PullStatus";
 import { hfServeCommand } from "./readiness";
 import { sectionHelp, sectionLabel } from "./sections";
 import { speedListNote, speedShort } from "./speedWords";
@@ -51,7 +53,7 @@ export function LocalAiCatalog({
   recs,
   loading,
   configured,
-  isOllama,
+  into,
   runner = null,
   servedTags,
   installedRepos,
@@ -68,8 +70,8 @@ export function LocalAiCatalog({
   recs: LocalRecommendations | null;
   loading: boolean;
   configured: boolean;
-  /** Whether the connected server is an Ollama — the only runner PM can pull into. */
-  isOllama: boolean;
+  /** What PM can have the connected server download with, or null when it can't. */
+  into: PullInto | null;
   /** Which server is connected, by its port, for the gating hint. */
   runner?: RunnerName | null;
   servedTags: Set<string>;
@@ -125,7 +127,7 @@ export function LocalAiCatalog({
       rec={rec}
       installed={rec.ollama_pull != null && servedTags.has(rec.ollama_pull.toLowerCase())}
       otherBuild={recs && otherBuild(rec, recs, servedTags, installedRepos)}
-      canPull={configured && isOllama}
+      into={configured ? into : null}
       pullingTag={pulling}
       pullProg={pullProg}
       startedAt={pull.startedAt}
@@ -143,21 +145,21 @@ export function LocalAiCatalog({
   // those.
   const gating = !configured
     ? say(
-        "PM can download these straight into Ollama once it's connected. Until then, each model's “How to get it” has the commands for your own server.",
+        "PM can have Ollama, LM Studio or llama-server download these once one is connected. Until then, each model's “How to get it” has the steps for your own server.",
       )
-    : !isOllama
-      ? runner === "LM Studio"
+    : into
+      ? null
+      : runner === "LM Studio"
         ? say(
-            "PM can only download into an Ollama on its usual port (11434), and your server is LM Studio, so each model's “How to get it” has the steps instead.",
+            "PM can have LM Studio download these from its version 0.4 on. With yours, each model's “How to get it” has the steps instead.",
           )
         : runner === "llama-server"
           ? say(
-              "PM can only download into an Ollama on its usual port (11434), and your server is llama-server, so each model's “How to get it” has the steps instead.",
+              "A llama-server that was started without a model can download these for PM. Yours can't, so each model's “How to get it” has the steps instead.",
             )
           : say(
-              "PM can only download into an Ollama on its usual port (11434), and your server isn't one, so each model's “How to get it” has the steps instead.",
-            )
-      : null;
+              "PM can have Ollama, LM Studio and llama-server download these, and your server isn't one that can. Each model's “How to get it” has the steps instead.",
+            );
 
   return (
     <div
@@ -194,6 +196,7 @@ export function LocalAiCatalog({
           name={pulledRec?.display_name ?? pulling}
           pullProg={pullProg}
           startedAt={pull.startedAt}
+          into={into}
           onCancel={pull.cancel}
           action={
             pulledRec && (
@@ -599,17 +602,18 @@ function PullProgressRow({
   name,
   pullProg,
   startedAt,
+  into,
   onCancel,
   action,
 }: {
   name: string;
   pullProg: PullProgress | null;
+  into: PullInto | null;
   startedAt: number | null;
   onCancel: () => void;
   /** Beside Cancel: a way to the card, when it is folded away. */
   action?: ReactNode;
 }) {
-  const { showMeta } = useDepth();
   const pct =
     pullProg && pullProg.total_bytes
       ? Math.min(100, Math.round((100 * (pullProg.completed_bytes ?? 0)) / pullProg.total_bytes))
@@ -627,20 +631,7 @@ function PullProgressRow({
         mode="percent"
         startedAt={startedAt ?? undefined}
       />
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <p className="min-w-0 truncate font-mono text-[0.625rem] text-ink4">
-          {pullProg?.status ?? say("starting…")}
-          {showMeta && pullProg?.total_bytes
-            ? ` · ${formatBytes(pullProg.completed_bytes)} / ${formatBytes(pullProg.total_bytes)}`
-            : ""}
-        </p>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {action}
-          <Button variant="tertiary" size="sm" onClick={onCancel}>
-            {say("Cancel")}
-          </Button>
-        </span>
-      </div>
+      <PullStatus progress={pullProg} into={into} onCancel={onCancel} action={action} />
     </div>
   );
 }
@@ -649,7 +640,7 @@ function RecommendationCard({
   rec,
   installed,
   otherBuild,
-  canPull,
+  into,
   pullingTag,
   pullProg,
   startedAt,
@@ -667,9 +658,9 @@ function RecommendationCard({
   installed: boolean;
   /** The server has this model, but as a build neither rung offers. */
   otherBuild: string | null;
-  /** Whether PM can drive a download at all here — an Ollama endpoint is connected. Card-level;
+  /** What PM can have the connected server download with, or null when it can't. Card-level;
    *  whether a given RUNG has something to fetch is a separate question, answered per rung. */
-  canPull: boolean;
+  into: PullInto | null;
   /** The tag downloading right now, anywhere in the list, or null. */
   pullingTag: string | null;
   pullProg: PullProgress | null;
@@ -729,7 +720,7 @@ function RecommendationCard({
     if (servedTags.has(tag.toLowerCase()))
       return <span className="text-[0.625rem] font-medium text-st-quick">{say("Installed")}</span>;
     if (tag === pickTag) return isPick(tag, fit) ? pickChip : null;
-    if (!canPull) return null;
+    if (!into) return null;
     return (
       <Button variant="secondary" size="sm" onClick={() => onPull(tag)} disabled={busy}>
         {pullingTag === tag ? say("Downloading…") : say("Download")}
@@ -880,7 +871,7 @@ function RecommendationCard({
             isPick(rec.ollama_pull, f) ? (
               pickChip
             ) : null
-          ) : canPull && rec.ollama_pull ? (
+          ) : into && rec.ollama_pull ? (
             <Button
               variant="secondary"
               size="sm"
@@ -906,6 +897,7 @@ function RecommendationCard({
           name={rec.display_name}
           pullProg={pullProg}
           startedAt={startedAt}
+          into={into}
           onCancel={onCancel}
         />
       )}
@@ -931,7 +923,7 @@ function RecommendationCard({
           ];
           return (
             <Collapsible
-              title={canPull ? say("Install it another way") : say("How to get it")}
+              title={into ? say("Install it another way") : say("How to get it")}
               defaultOpen={false}
               className="mt-2"
             >

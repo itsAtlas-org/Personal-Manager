@@ -39,6 +39,7 @@ const getTrayEnabled = vi.fn();
 const setTrayEnabled = vi.fn();
 const getLocalLlmConfig = vi.fn();
 const listLocalLlmModels = vi.fn();
+const localServerDownloads = vi.fn();
 const localBetterFitNotice = vi.fn();
 const localHardwareScan = vi.fn();
 const localLlmStatus = vi.fn();
@@ -87,6 +88,7 @@ vi.mock("../../lib/ipc", () => ({
   setTrayEnabled: (...a: unknown[]) => setTrayEnabled(...a),
   getLocalLlmConfig: () => getLocalLlmConfig(),
   listLocalLlmModels: () => listLocalLlmModels(),
+  localServerDownloads: () => localServerDownloads(),
   localBetterFitNotice: () => localBetterFitNotice(),
   localHardwareScan: (...a: unknown[]) => localHardwareScan(...a),
   localLlmStatus: () => localLlmStatus(),
@@ -232,6 +234,7 @@ const statusFix = (over: Partial<LocalLlmStatus> = {}): LocalLlmStatus => ({
 beforeEach(() => {
   vi.clearAllMocks();
   getLocalLlmConfig.mockResolvedValue(cfg());
+  localServerDownloads.mockResolvedValue(null);
   listLocalLlmModels.mockResolvedValue(
     served({ id: "llama3.2:1b", embedding: false, cloud: false }),
   );

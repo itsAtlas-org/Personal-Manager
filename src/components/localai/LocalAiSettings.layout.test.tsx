@@ -42,6 +42,7 @@ const getTrayEnabled = vi.fn();
 const setTrayEnabled = vi.fn();
 const getLocalLlmConfig = vi.fn();
 const listLocalLlmModels = vi.fn();
+const localServerDownloads = vi.fn();
 const localBetterFitNotice = vi.fn();
 const localHardwareScan = vi.fn();
 const localLlmStatus = vi.fn();
@@ -86,6 +87,7 @@ vi.mock("../../lib/ipc", () => ({
   setTrayEnabled: (...a: unknown[]) => setTrayEnabled(...a),
   getLocalLlmConfig: () => getLocalLlmConfig(),
   listLocalLlmModels: () => listLocalLlmModels(),
+  localServerDownloads: () => localServerDownloads(),
   localBetterFitNotice: () => localBetterFitNotice(),
   localHardwareScan: (...a: unknown[]) => localHardwareScan(...a),
   localLlmStatus: () => localLlmStatus(),
@@ -321,6 +323,7 @@ function returning() {
       background_routing: "local-then-cloud",
     }),
   );
+  localServerDownloads.mockResolvedValue(null);
   listLocalLlmModels.mockResolvedValue(served(QWEN_TAG));
   localLlmStatus.mockResolvedValue(status({}, { effective: "local_then_cloud" }));
 }
@@ -641,13 +644,21 @@ describe("All models", () => {
   });
 
   it("keeps every rung's own action when the start card isn't offering the download", async () => {
-    // LM Studio: PM can't download at all, so there is no Download to hand over.
+    // An LM Studio from before downloads, so there is no Download to hand over.
     getLocalLlmConfig.mockResolvedValue(cfg({ base_url: "http://127.0.0.1:1234" }));
     await mount();
     expect(within(models()).queryByText("PM's pick")).toBeNull();
     expect(models().textContent).toContain(
-      "PM can only download into an Ollama on its usual port (11434), and your server is LM Studio, so each model's “How to get it” has the steps instead.",
+      "PM can have LM Studio download these from its version 0.4 on. With yours, each model's “How to get it” has the steps instead.",
     );
+  });
+
+  it("asks LM Studio whether it can download, and then offers it there, too", async () => {
+    getLocalLlmConfig.mockResolvedValue(cfg({ base_url: "http://127.0.0.1:1234" }));
+    localServerDownloads.mockResolvedValue("lm_studio");
+    await mount();
+    expect(await within(models()).findByText("PM's pick")).toBeTruthy();
+    expect(models().textContent).not.toContain("from its version 0.4 on");
   });
 
   it("tells another build of a model from the card's own file, and still offers the Download", async () => {
