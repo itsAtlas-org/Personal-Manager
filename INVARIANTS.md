@@ -595,8 +595,24 @@ third option, and "it works in testing" means the test corpus had no index-only 
 
 Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
 `summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
-`connector_text` then reads the best few (`DOCS_READ`) at their source and puts the matching passages in the
-summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
+`connector_text` then reads the best few (`DOCS_READ`) and puts the matching passages in the summary's place
+(#1451): from the text PM keeps, or else at their source. It writes nothing, and when it can't read a file the
+summary stands.
+
+What else PM keeps of a connected file is the person's choice (Settings, Search; `kept_text.rs`): nothing, the
+words of its passages (`chunk_words`, an index without a text), or the whole text, packed, with the words beside
+it (`document_texts`). Whatever they choose, `chunks.content` stays the placeholder, so the rule above holds.
+
+- **A word search asks both indexes** (`chunks_fts` and `chunk_words`). A document has its summary in the first
+  exactly when its passages aren't in the second.
+- **There is one place for a file's text**, `document_texts`, with the version it was read from. A feature that
+  needs the text asks `kept_text::text_of` before the source, and never keeps a second one. Copies of whole files
+  are another thing (I-53).
+- **The words can be pieced together to the text**, since they hold where each stands. So they are treated as
+  the text: in the encrypted store and nowhere else, gone with the document, and gone at once when the person
+  chooses to keep less.
+- **Every connected file is read through `file_reading::How`**, which says whether scans and the rows of a
+  sheet are read. An answer somebody waits for reads only the pages of a scan that it needs.
 
 ---
 

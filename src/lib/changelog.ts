@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.446.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM reads scanned PDFs and the rows of Google Sheets, and you choose in Settings, under Search, what it keeps of connected files. Each choice says how well PM finds things with it.",
+    ],
+  },
+  {
     version: "3.445.0-alpha",
     date: "2027-01-01",
     highlights: [

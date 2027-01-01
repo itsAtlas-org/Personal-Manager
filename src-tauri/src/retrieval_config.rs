@@ -32,7 +32,8 @@ const STAMP_VERSION: u32 = 1;
 const FTS_TOKENIZER: &str = "unicode61";
 
 /// How [`crate::fts_segment`] cuts words today. A change to the cut needs a new value, and an answer in
-/// `fts_segment::refresh` for the stores that have this one.
+/// `fts_segment::refresh` for the stores that have this one. The words of connected files can't be cut
+/// again from themselves: that answer is `kept_text::forget_all`, and PM reads the files again.
 const WORDS: &str = "words-v2";
 
 /// The value of a store whose `chunks_fts` holds every passage as it was written.
