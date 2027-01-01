@@ -15,6 +15,7 @@ use crate::backup::strip::{self, Job};
 use crate::backup::{BackupEvent, BackupKind, BackupPhase, ProgressReader, StoppableReader};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::ingest;
 use crate::vault::copy::{files, Copied, Copying, Stop};
 use crate::{pathguard, paths, vault, AppState};
@@ -95,6 +96,7 @@ pub async fn export_all_data(
     state: State<'_, AppState>,
     dest_path: String,
 ) -> Result<()> {
+    identity::confirm(&app, What::Export).await?;
     // L-5: `dest_path` is a webview-supplied write destination — validate its shape and that its
     // containing folder exists before we write the export archive there.
     pathguard::sanitize_destination(&dest_path)?;
@@ -169,6 +171,7 @@ pub struct PlaintextExportOutcome {
 /// and the chosen destination for the confirmation message.
 #[tauri::command]
 pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<PlaintextExportOutcome>> {
+    identity::confirm(&app, What::Export).await?;
     use tauri_plugin_dialog::DialogExt;
     // Asked here as well, so that nobody picks a folder for nothing. Not kept meanwhile: a picker can stay
     // open for hours, and would hold up every backup.

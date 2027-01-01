@@ -148,6 +148,7 @@ import type {
   AiProviderStatus,
   AccessAsk,
   AppLockMethods,
+  AppLockRules,
   AppLockStatus,
   BackupEntry,
   BackupEvent,
@@ -856,13 +857,29 @@ export const setUpAppLock = () => invoke<boolean>("set_up_app_lock");
 
 /** Turn the app-lock on/off. Enabling is rejected by the backend when unavailable, and while
  *  `prove_first` holds. */
-export const setAppLock = async (enabled: boolean) => {
-  // Turning the lock on stops every mod call in flight, so the frames are asked to save first.
-  if (enabled) await suspendModFrames("locked");
-  return invoke<void>("set_app_lock", { enabled });
-};
+export const setAppLock = (enabled: boolean) => invoke<void>("set_app_lock", { enabled });
 
-/** Run the OS verification (Windows Hello, or the desktop's password window on Linux) to lift the launch lock.
+/** When PM locks itself: after so many minutes without input (0 is never), and with the computer. */
+export const setAppLockRules = (rules: AppLockRules) =>
+  invoke<void>("set_app_lock_rules", {
+    afterMinutes: rules.after_minutes,
+    withComputer: rules.with_computer,
+  });
+
+/** Lock PM now. False when the lock is off, or can't work here. */
+export const lockApp = () => invoke<boolean>("lock_app");
+
+/** PM locked itself (true) or was unlocked. */
+export const onAppLockChanged = (handler: (locked: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("applock://changed", (e) => handler(e.payload));
+
+/** Somebody is at this window (lib/appLock). */
+export const appLockInput = () => invoke<void>("app_lock_input");
+
+/** Open PM after `unlockApp` was rejected, which means that the system couldn't ask. Refused otherwise. */
+export const openWithoutVerifying = () => invoke<void>("open_without_verifying");
+
+/** Run the OS verification (Windows Hello, Touch ID, or the desktop's password window on Linux) to lift the lock.
  *  Resolves true on success, false when the user cancels/fails; rejects when the
  *  verifier can't run at all. */
 export const unlockApp = () => invoke<boolean>("unlock_app");
