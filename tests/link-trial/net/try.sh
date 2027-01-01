@@ -5,7 +5,8 @@
 # Runs the whole trial between two simulated homes: try.sh <name> home|strict|mixed [seconds to hold]
 # While it holds, the direct path is cut for 25 seconds with content on its way. Until the link is given up
 # the relay gets nothing. After that the two look for each other through it, about 20 KB, and the same
-# whatever TRIAL_BODY (the size of a message in bytes, 20000 by itself) is.
+# whatever TRIAL_BODY (the size of a message in bytes, 20000 by itself) is. With TRIAL_TELL=1 the host is
+# told of a change of network at the cut, as a phone's app would be, and gives the link up at once.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 name=$1 kind=$2 hold=${3:-}
@@ -30,6 +31,7 @@ if [ -n "$hold" ]; then
   echo "relay while open: $(($(cat "$dir/relayed") - before)) bytes in one second" >"$dir/cut"
   before=$(cat "$dir/relayed")
   "${homes[@]}" cut "$name"
+  [ -n "${TRIAL_TELL:-}" ] && touch "$dir/host-changed"
   sleep 25
   echo "relay during the cut: $(($(cat "$dir/relayed") - before)) bytes" >>"$dir/cut"
   "${homes[@]}" mend "$name"

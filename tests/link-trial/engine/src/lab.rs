@@ -239,6 +239,12 @@ impl Lab {
         Ok(self.inner.link.set_policy(policy).await?)
     }
 
+    /// What an app on Android has to say by itself.
+    #[cfg(feature = "headless")]
+    pub async fn network_changed(&self) -> Result<()> {
+        Ok(self.inner.link.network_changed().await?)
+    }
+
     /// Takes this side offline and back, as if the network had gone.
     pub async fn set_offline(&self, offline: bool) -> Result<()> {
         self.inner.lock().planned = offline;

@@ -33,6 +33,13 @@ link.send(Channel::Live, bytes).await?;                                // refuse
 `pause`, `resume` and `network_changed` are there for a system that puts apps to sleep, `Net::keep_alive`
 sets how often an idle link makes a sound, and everything builds without cmake or aws-lc.
 
+After `network_changed` an open link that hears nothing for two seconds is given up. The device that joined
+then calls again at once. The one that made the invite can't call, so after its own change of network the link
+is back once the other side has noticed too, within 15 seconds.
+
+`send` returning Ok means that the message was taken, not that it arrived: what is on its way when a path dies
+is lost. Whoever syncs has to wait for the other side's answer.
+
 ## Tests
 
 `cargo test --features trial` runs two links and a relay on this computer. The feature adds messages that may
@@ -42,5 +49,9 @@ relay's own count are in [the trial](../tests/link-trial/net).
 It builds for Android as it is. Android doesn't tell iroh of a change of network, so the app has to call
 `network_changed`, and the link belongs in the process that has PM's window: iroh reads the name servers through
 it.
+
+Whether a direct path exists depends on both networks. Between GitHub's Mac and Windows computers iroh found
+one for 3 pairs of 5 and WebRTC for 2 (1 January 2027), and calling again from the same socket never
+helped a pair that had failed.
 
 Not proven yet: an outside review of the protocol, IPv6, and a run on a phone.

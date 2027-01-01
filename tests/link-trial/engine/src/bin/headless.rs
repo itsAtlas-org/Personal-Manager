@@ -159,7 +159,15 @@ async fn hold(
     let open = AtomicBool::new(lab.status().phase == Phase::Open);
     let size = std::env::var("TRIAL_BODY").map_or(Ok(20_000), |n| n.parse())?;
     let body = vec![b'x'; size];
+    let changed = folder.join(format!("{name}-changed"));
     while Instant::now() < end {
+        if std::fs::remove_file(&changed).is_ok() {
+            eprintln!(
+                "{:6.2} {name} is told of a new network",
+                began.elapsed().as_secs_f64()
+            );
+            lab.network_changed().await?;
+        }
         tokio::select! {
             note = notes.recv() => match note {
                 Some(Note::Doc(_)) => got += 1,

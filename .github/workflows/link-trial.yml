@@ -1,12 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Bobby Yu
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The link trial (tests/link-trial): the tests of link/ and of the trial, the app for three systems as
-# files to download, and a run over the real internet between two of GitHub's computers, which find each
-# other through the public relays exactly as two people's would. Never released.
-#
-# The run over the internet hands its invite from one job to the other as an artifact, which anybody can
-# read. It works once, for a link that carries random bytes and ends with the job.
+# The link trial (tests/link-trial): the tests of link/ and of the trial, and the app for three systems as
+# files to download. Never released. The run over the real internet is in link-trial-internet.yml.
 #
 # SECURITY: the token is read-only and no step reads a secret. Actions are SHA-pinned.
 name: Link trial
@@ -144,78 +140,3 @@ jobs:
           name: pm-link-test-${{ runner.os }}
           path: tests/link-trial/out/
           if-no-files-found: error
-
-  # A Mac and a Windows computer, because those two rarely have to wait for a machine.
-  internet:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { side: host, os: macos-latest }
-          - { side: join, os: windows-latest }
-    name: real internet (${{ matrix.side }}, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read # to fetch the other job's invite
-    defaults:
-      run:
-        shell: bash
-        working-directory: tests/link-trial/engine
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
-        with:
-          toolchain: stable
-      - run: cargo build --locked --features headless
-      - name: Make an invite
-        if: matrix.side == 'host'
-        run: |
-          mkdir trial
-          nohup target/debug/headless host trial >trial/report.json 2>trial/log </dev/null &
-          for _ in $(seq 60); do [ -s trial/code ] && break; sleep 1; done
-          test -s trial/code || { cat trial/log; exit 1; }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.side == 'host'
-        with:
-          name: invite
-          path: tests/link-trial/engine/trial/code
-          retention-days: 1
-      - name: Fetch the invite and join
-        if: matrix.side == 'join'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir trial
-          for _ in $(seq 90); do
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n invite -D trial 2>/dev/null && break
-            sleep 10
-          done
-          target/debug/headless join trial >trial/report.json 2>trial/log || { cat trial/log; exit 1; }
-      - name: Wait for the report
-        if: matrix.side == 'host'
-        run: |
-          for _ in $(seq 110); do
-            grep -q '"held"' trial/report.json && break
-            pgrep headless >/dev/null || break
-            sleep 10
-          done
-          grep -q '"ways"' trial/report.json
-      - name: What it found
-        # As a note on the run, too: that can be read without downloading anything.
-        if: always()
-        run: |
-          cat trial/log trial/report.json
-          echo "::notice title=Report::$(jq -c 'del(.status)' trial/report.json)"
-          echo "::notice title=Last lines::$(tail -n 5 trial/log | cut -c1-400 | tr '\r\n' '  ')"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: report-${{ matrix.side }}
-          path: |
-            tests/link-trial/engine/trial/report.json
-            tests/link-trial/engine/trial/log
