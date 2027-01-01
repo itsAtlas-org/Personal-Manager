@@ -102,7 +102,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 59] = [
+    pub const ALL: [Method; 60] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
