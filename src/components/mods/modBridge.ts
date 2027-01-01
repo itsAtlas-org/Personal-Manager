@@ -159,6 +159,7 @@ export const MOD_EVENTS = [
   "health.changed",
   "document.text",
   "people.picked",
+  "storage.changed",
   "assistant.asked",
 ] as const;
 

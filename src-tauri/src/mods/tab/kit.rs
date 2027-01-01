@@ -443,6 +443,8 @@ mod tests {
                 "health.read",
                 "ui.pickDocumentText",
                 "ui.pickPeople",
+                "trips.set",
+                "trips.read",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -459,6 +461,7 @@ mod tests {
                 "health.changed",
                 "document.text",
                 "people.picked",
+                "storage.changed",
                 "assistant.asked"
             ]
         );

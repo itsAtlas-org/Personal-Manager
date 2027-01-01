@@ -19,9 +19,15 @@ import { say } from "../../kit/lib/words";
 
 /** The kinds that have something to edit; the others are a yes or a no. */
 export const canEdit = ({ change }: AssistantEntry) =>
-  ["add_task", "edit_task", "milestone_status", "milestone_date", "move_thing"].includes(
-    change.kind,
-  );
+  [
+    "add_task",
+    "edit_task",
+    "milestone_status",
+    "milestone_date",
+    "add_memory",
+    "edit_memory",
+    "move_thing",
+  ].includes(change.kind);
 
 interface Values {
   title: string;
@@ -85,6 +91,10 @@ export function ChangeEditor({
   const [projects, setProjects] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [value, setValue] = useState(text("value"));
+  const [condition, setCondition] = useState(text("condition"));
+  const [endsOn, setEndsOn] = useState(text("ends_on"));
+  const isMemory = change.kind === "add_memory" || change.kind === "edit_memory";
   const isTask = change.kind === "add_task" || change.kind === "edit_task";
   const set = (part: Partial<Values>) => setNow((v) => ({ ...v, ...part }));
 
@@ -108,9 +118,13 @@ export function ChangeEditor({
           ? { ...change, status }
           : change.kind === "milestone_date"
             ? { ...change, date }
-            : change.kind === "move_thing"
-              ? { ...change, day: date }
-              : rewritten(change, was, now);
+            : change.kind === "add_memory"
+              ? { ...change, value, condition: condition || null, ends_on: endsOn || null }
+              : change.kind === "edit_memory"
+                ? { ...change, value, ends_on: endsOn || null }
+                : change.kind === "move_thing"
+                  ? { ...change, day: date }
+                  : rewritten(change, was, now);
       onSaved(await reviseAssistantChange(entry.id, next));
     } catch (e) {
       setError(String(e));
@@ -209,6 +223,44 @@ export function ChangeEditor({
             />
           )}
         </Field>
+      )}
+      {isMemory && (
+        <>
+          <Field label={say("What PM should remember")} className="min-w-48 flex-1">
+            {(a11y) => (
+              <Input
+                {...a11y}
+                className="h-9"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+              />
+            )}
+          </Field>
+          {text("condition") && change.kind === "add_memory" && (
+            <Field label={say("Only when")}>
+              {(a11y) => (
+                <Input
+                  {...a11y}
+                  className="h-9"
+                  value={condition}
+                  onChange={(e) => setCondition(e.target.value)}
+                />
+              )}
+            </Field>
+          )}
+          <Field label={say("Until")}>
+            {(a11y) => (
+              <DateField
+                id={a11y.id}
+                className="h-9 px-3 text-sm"
+                ariaLabel={say("Until")}
+                clearable={change.kind === "add_memory"}
+                value={endsOn}
+                onCommit={setEndsOn}
+              />
+            )}
+          </Field>
+        </>
       )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={busy}>

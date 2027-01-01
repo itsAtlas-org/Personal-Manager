@@ -614,6 +614,25 @@ fn a_deleted_task_comes_back_without_the_links_that_are_gone() {
 }
 
 #[test]
+fn a_deleted_task_comes_back_with_its_people_and_the_log_names_none() {
+    let (_dir, conn) = store();
+    conn.execute_batch(
+        "INSERT INTO people(id, uid, display_name) VALUES
+           (1, '00000000000000000000000000000001', 'Ada Example'),
+           (2, '00000000000000000000000000000002', 'Ben Example');
+         INSERT INTO task_people(task_id, person_id) VALUES (1, 1), (1, 2);",
+    )
+    .unwrap();
+    let was = tasks::stored(&conn, 1).unwrap().unwrap().people;
+    let id = apply(&conn, Change::DeleteTask { id: 1 });
+    let shown = serde_json::to_string(&log(&conn, 0, 10).unwrap()).unwrap();
+    assert!(!shown.contains("person") && !shown.contains("Example"));
+    assert_eq!(back(&conn, &[id]), [Outcome::Done { id }]);
+    let task = tasks::stored(&conn, 1).unwrap().unwrap();
+    assert_eq!((task.people.len(), task.people), (2, was));
+}
+
+#[test]
 fn an_edit_moves_a_plan_whole_and_lets_go_of_another_projects_milestone() {
     let (_dir, conn) = store();
     let told = suggest(

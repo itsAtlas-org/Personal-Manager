@@ -113,6 +113,7 @@ var PmHost = (function(exports) {
 		"health.changed",
 		"document.text",
 		"people.picked",
+		"storage.changed",
 		"assistant.asked"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its

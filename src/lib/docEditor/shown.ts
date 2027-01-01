@@ -59,6 +59,16 @@ export function useEditorShown(): EditorShown {
   return useSyncExternalStore(onChange, editorShown);
 }
 
+let takesDrops = false;
+
+/** The editor puts files dropped on PM's window into its document, for as long as this is on. */
+export function takeDrops(on: boolean): void {
+  takesDrops = on;
+}
+
+/** Whether what is dropped now is the editor's: every view hears of a drop, wherever it was. */
+export const dropsAreTheEditors = (): boolean => takesDrops;
+
 /** The documents that go on being saved with no window, and those whose save came to nothing. */
 export const leftSaving = (): readonly DocumentSession[] => leftNow;
 

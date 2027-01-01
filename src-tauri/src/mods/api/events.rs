@@ -19,6 +19,7 @@
 //! | `people.changed` | `people.places` | `{}` | [`app_people_changed`]: the address book's one announcement of a change (`people/mod.rs`), and a list of postcodes or towns that came or went, coalesced (experimental, API 1.3) |
 //! | `people.relationsChanged` | `people.relations` | `{}` | [`app_people_changed`] too: the same announcement, to the frames that know who knows whom (experimental, API 1.14) |
 //! | `health.changed` | `health.read` | `{}` | [`app_health_changed`]: a reading, a file or a removal changed what PM knows of the person's health, coalesced (experimental, API 1.18) |
+//! | `storage.changed` | `storage` | `{}` | [`storage_changed`]: another device of the person's changed what this mod keeps (`linked`); to every frame of the one mod (experimental, API 1.21) |
 //! | `map.showPlace` | `people.places` | `{person, kind, id}` | [`super::place_calls::show_place`]: the person pressed "Show on map" beside an address, or beside where somebody is, on a record in People; to the one frame of the tab that opens (experimental, API 1.4) |
 //! | `calendar.picked` | `calendar.pick` | `{events: [{uid, title, next, repeat}]}` | [`super::pick_calls::hand_events`]: the person ticked repeating events in PM's own list and pressed the button, to the one frame that asked for the list, or pressed "Add to" on one in the Calendar, to the frame of that mod's tab (experimental, API 1.6) |
 //! | `calendar.syncChanged` | `calendar.sync` | `{}` | [`super::sync_calls::calendar_sync_changed`]: what `calendar.sync.get` answers is another thing now (the person turned it on or off, a change was made in Google or answered, PM met a problem); to every frame of the one mod (experimental, API 1.6) |
@@ -122,6 +123,7 @@ pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
 pub const MOD_RELATIONS_CHANGED: &str = "people.relationsChanged";
 /// Named so because `CHANGED` in `health/reading.rs` is PM's own event, to its window.
 pub const MOD_HEALTH_CHANGED: &str = "health.changed";
+pub const STORAGE_CHANGED: &str = "storage.changed";
 pub const MAP_SHOW_PLACE: &str = "map.showPlace";
 pub const CALENDAR_PICKED: &str = "calendar.picked";
 pub const BOOKINGS_PICKED: &str = "bookings.picked";
@@ -154,6 +156,7 @@ pub const EVENTS: &[&str] = &[
     MOD_PEOPLE_CHANGED,
     MOD_RELATIONS_CHANGED,
     MOD_HEALTH_CHANGED,
+    STORAGE_CHANGED,
     MAP_SHOW_PLACE,
     CALENDAR_PICKED,
     BOOKINGS_PICKED,
@@ -952,6 +955,30 @@ pub(super) fn flush_health_changed<H: Host>(host: &H) -> Emitted {
         stays_over(host, epoch)?;
         Ok(vec![json!({})])
     })
+}
+
+// ---- storage.changed ----------------------------------------------------------------------------
+
+/// Another device of the person's changed what `mod_id` keeps: its frames read it again. Like
+/// [`project_changed`], from a blocking task and never while holding the DB guard.
+pub fn storage_changed<H: Host>(host: &H, mod_id: ModId) -> Emitted {
+    emit_with(host, STORAGE_CHANGED, &Audience::Mod(mod_id), |_| {
+        Ok(vec![json!({})])
+    })
+}
+
+/// [`storage_changed`] for the app, as [`announce_project_change`] is.
+pub fn app_storage_changed(app: &AppHandle, mod_id: &str) {
+    if app.try_state::<ModRuntime>().is_none() || !app.runtime().any_live() {
+        return;
+    }
+    let Ok(mod_id) = ModId::parse(mod_id) else {
+        return;
+    };
+    let app = app.clone();
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let _ = storage_changed(&app, mod_id);
+    }));
 }
 
 // ---- projects.renamed, projects.merged, projects.deleted ---------------------------------------------

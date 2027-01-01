@@ -11,6 +11,7 @@ import type { MailLook, OpenedMail } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   mailPage: vi.fn(),
+  mailLookalikes: vi.fn(),
   mailWebPicture: vi.fn(),
   showPicturesFrom: vi.fn(),
   openUrl: vi.fn(async () => {}),
@@ -116,6 +117,7 @@ const press = async (name: string | RegExp) => {
 beforeEach(() => {
   vi.clearAllMocks();
   ipc.mailPage.mockResolvedValue(look());
+  ipc.mailLookalikes.mockResolvedValue({});
   ipc.mailWebPicture.mockImplementation(async (_, n: number) => (n === 1 ? `${PIXEL}1` : null));
   ipc.showPicturesFrom.mockResolvedValue(undefined);
 });
@@ -190,6 +192,59 @@ describe("a mail as its sender made it", () => {
     odd.firstElementChild?.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
     expect(ipc.openUrl).toHaveBeenCalledExactlyOnceWith("https://evil.example/x");
+  });
+
+  it("says which sites look like another: over the mail, under it and in the menu", async () => {
+    ipc.mailLookalikes.mockResolvedValue({
+      "evil.example": "pier4.test",
+      "news-pier4.example": "pier4.example",
+    });
+    const mail = opened();
+    mail.mail.row.from.address = "news@news-pier4.example";
+    await show(mail);
+    // Every site once, the sender's first; the words' own links before the page is there.
+    expect(ipc.mailLookalikes.mock.calls.map(([sites]) => sites)).toEqual([
+      ["news-pier4.example", "pier4.example"],
+      ["news-pier4.example", "evil.example", "pier4.example"],
+    ]);
+    const box = screen.getByRole("region", { name: "Look twice" });
+    expect([...box.querySelectorAll("li")].map((l) => l.textContent)).toEqual([
+      "This mail came from news-pier4.example. That looks like pier4.example, but isn’t.",
+      "A link goes to evil.example. That looks like pier4.test, but isn’t.",
+    ]);
+
+    const says = "Looks like pier4.test, but isn’t: evil.example/x";
+    const odd = page().querySelector("a") as Element;
+    fireEvent.mouseOver(odd);
+    expect(screen.getByText(/Looks like/).parentElement?.textContent).toBe(says);
+    fireEvent.contextMenu(odd);
+    const row = screen.getByRole("menuitem", { name: "Open link" });
+    expect(row.querySelector("[dir=ltr]")?.textContent).toBe(says);
+    // A hint, and no more: the link still opens.
+    fireEvent.click(odd);
+    expect(ipc.openUrl).toHaveBeenCalledExactlyOnceWith("https://evil.example/x");
+  });
+
+  it("warns in the words of a mail too, and of nothing where nothing was found", async () => {
+    const nothing = await show(opened(), true);
+    expect(screen.queryByText("Look twice")).toBeNull();
+    nothing.unmount();
+
+    ipc.mailLookalikes.mockResolvedValue({ "pier4.example": "pier4.test" });
+    const mail = opened();
+    mail.mail.row.from.address = "ann@lantern.example";
+    mail.mail.text = "See https://pier4.example/book.";
+    await show(mail, true);
+    expect(screen.getByText(/A link goes to pier4.example\./)).toBeTruthy();
+    fireEvent.contextMenu(screen.getAllByRole("link", { name: "https://pier4.example/book" })[0]);
+    expect(screen.getByRole("menu").textContent).toContain("Looks like pier4.test, but isn’t:");
+  });
+
+  it("shows a mail without the hint when the hint can't be had", async () => {
+    ipc.mailLookalikes.mockRejectedValue("locked");
+    await show();
+    expect(page().querySelector("h1")).toBeTruthy();
+    expect(screen.queryByText("Look twice")).toBeNull();
   });
 
   it("copies a link's address from a right-click, and from the Menu key", async () => {

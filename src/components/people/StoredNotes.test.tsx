@@ -19,7 +19,9 @@ vi.mock("../../lib/ipc", () => {
     has: () => true,
     get(target, prop: string) {
       if (prop === "then") return undefined;
-      if (!(prop in target)) target[prop] = vi.fn(async () => []);
+      // A subscription (`onX`) answers with the way to stop it, anything else with an empty list.
+      if (!(prop in target))
+        target[prop] = /^on[A-Z]/.test(prop) ? vi.fn(async () => () => {}) : vi.fn(async () => []);
       return target[prop];
     },
   });
@@ -166,6 +168,7 @@ async function showRecord(known: ContactsState = contacts) {
             onLog={() => {}}
             onEdit={() => {}}
             onDelete={() => {}}
+            onKeepInTouch={() => {}}
           />
         )}
       />

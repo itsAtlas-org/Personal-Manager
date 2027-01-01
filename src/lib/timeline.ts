@@ -5,7 +5,8 @@
 // entry reads, and the drafts that a new entry and an edit send. No IPC and no clock of their own.
 
 import { formatClock, formatDateOnly } from "./format";
-import type { InteractionDraft, InteractionKind, TimelineEntry } from "./types";
+import { dayKey } from "./calendar-layout";
+import type { InteractionDraft, InteractionKind, MailWith, TimelineEntry } from "./types";
 import { say, sayAs, sayCommas } from "../kit/lib/words";
 
 /** What each kind is called, in the timeline and in the picker. */
@@ -36,6 +37,31 @@ export function entryWhen(e: Pick<TimelineEntry, "on_date" | "at">): string {
   if (!e.at) return day;
   const clock = formatClock(new Date(e.at));
   return clock ? `${day} ${clock}` : day;
+}
+
+/** What a timeline shows: what was logged, and the mail with somebody where it is switched on. */
+export type TimelineItem = { entry: TimelineEntry } | { mail: MailWith };
+
+/** Both in one list, newest first. On one day what has a time comes before what has none, as the entries
+ *  come, which keep their own order. */
+export function withMail(
+  entries: readonly TimelineEntry[],
+  mail: readonly MailWith[],
+): TimelineItem[] {
+  const out: TimelineItem[] = [];
+  let next = 0;
+  for (const entry of entries) {
+    while (next < mail.length && isNewer(mail[next], entry)) out.push({ mail: mail[next++] });
+    out.push({ entry });
+  }
+  return [...out, ...mail.slice(next).map((m) => ({ mail: m }))];
+}
+
+function isNewer(mail: MailWith, entry: TimelineEntry): boolean {
+  const at = new Date(mail.received_at);
+  const day = dayKey(at);
+  if (day !== entry.on_date) return day > entry.on_date;
+  return !entry.at || at.getTime() > new Date(entry.at).getTime();
 }
 
 /** "With Ada Lovelace and Bob Baker", or "" when it names nobody else. */

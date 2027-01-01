@@ -19,8 +19,27 @@ import {
 } from "./changeWords";
 import { say, sayCommas } from "../../kit/lib/words";
 
-function Facts({ list }: { list: Fact[] }) {
+/** `beside`: the old one and the new one in a box each, for the prompt. */
+function Facts({ list, beside = false }: { list: Fact[]; beside?: boolean }) {
   if (list.length === 0) return null;
+  if (beside) {
+    return (
+      <ul className="pm-change-facts">
+        {list.map((f) => (
+          <li key={f.label}>
+            <span className="pm-change-label">{f.label}: </span>
+            {f.from !== null && (
+              <>
+                <span className="pm-change-old">{f.from}</span>
+                <span>{" → "}</span>
+              </>
+            )}
+            <span className={f.from === null ? "font-medium" : "pm-change-new"}>{f.to}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <ul className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-ink3">
       {list.map((f) => (
@@ -33,8 +52,27 @@ function Facts({ list }: { list: Fact[] }) {
   );
 }
 
-/** The line and what is different. `why` adds the reason and what it is based on. */
-export function ChangeText({ entry, why = false }: { entry: AssistantEntry; why?: boolean }) {
+/** Why, in quotes and with whose words they are where PM's code didn't write them. */
+function Reason({ entry }: { entry: AssistantEntry }) {
+  const reason = writeDates(entry.reason);
+  const app = entry.origin.from === "app";
+  return (
+    <p className="mt-1.5 text-xs text-ink3 [overflow-wrap:anywhere]">
+      {app
+        ? say("The app's reason: “{reason}”", { reason })
+        : entry.by_model
+          ? say("The AI's reason: “{reason}”", { reason })
+          : reason}
+      {entry.based_on.length > 0 && (
+        <> {say("Based on: {join}.", { join: sayCommas(entry.based_on) })}</>
+      )}
+    </p>
+  );
+}
+
+/** The line and what is different. `asks`: as the prompt has it, the two sides beside each other, and with the
+ *  reason. */
+export function ChangeText({ entry, asks = false }: { entry: AssistantEntry; asks?: boolean }) {
   const undone = entry.state === "undone";
   const status = carried(entry);
   return (
@@ -53,16 +91,10 @@ export function ChangeText({ entry, why = false }: { entry: AssistantEntry; why?
             ? eventFacts(entry)
             : [...facts(entry.fields, isWhole(entry)), ...inMod(entry)]
         }
+        beside={asks}
       />
       {status && <p className="mt-0.5 text-xs text-ink2 [overflow-wrap:anywhere]">{status}</p>}
-      {why && entry.reason && (
-        <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
-          {writeDates(entry.reason)}
-          {entry.based_on.length > 0 && (
-            <> {say("Based on: {join}.", { join: sayCommas(entry.based_on) })}</>
-          )}
-        </p>
-      )}
+      {asks && entry.reason && <Reason entry={entry} />}
     </div>
   );
 }
@@ -88,11 +120,18 @@ export function MovedOn({
       <p className="text-ink2">{say("It has changed since. Nothing was done.")}</p>
       <Facts list={facts(since, false)} />
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy} onClick={onGoAhead}>
+        <Button
+          size="sm"
+          disabled={busy}
+          // Said in a talk, where there is a no beside it.
+          data-say={onLeave && "yes"}
+          data-ask={`${goAhead}?`}
+          onClick={onGoAhead}
+        >
           {goAhead}
         </Button>
         {onLeave && (
-          <Button size="sm" variant="tertiary" disabled={busy} onClick={onLeave}>
+          <Button size="sm" variant="tertiary" disabled={busy} data-say="no" onClick={onLeave}>
             {leave}
           </Button>
         )}

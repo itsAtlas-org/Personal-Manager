@@ -214,7 +214,10 @@ describe("sending", () => {
     });
     write("Send from", outlook.source_id);
     await press("Turn on sending");
-    expect(ipc.linkOutlookMail).toHaveBeenCalledWith("ann@example.org", true);
+    expect(ipc.linkOutlookMail).toHaveBeenCalledWith({
+      reconnect: "ann@example.org",
+      sending: true,
+    });
   });
 
   it("shows the server for sending before it gets the password", async () => {

@@ -24,6 +24,8 @@ import type { Task } from "../../lib/types";
 import { Callout } from "../ui";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { TaskEditor } from "./TaskEditor";
+import { TaskNames } from "./TaskPeople";
+import { useTaskPeople } from "./useTaskPeople";
 
 /** What the open editor is for, and what to tell the list once it saved or deleted. */
 interface Editing {
@@ -31,7 +33,12 @@ interface Editing {
   done: () => void;
 }
 
-export function CoreTaskList(props: TaskListProps) {
+/** `onOpenPerson` opens the record of somebody a task is for; without it their name is only a name. */
+export function CoreTaskList({
+  onOpenPerson,
+  ...props
+}: Omit<TaskListProps, "beside"> & { onOpenPerson?: (uid: string) => void }) {
+  const people = useTaskPeople();
   const [editing, setEditing] = useState<Editing | null>(null);
   // The task a row's menu asked to delete, and what to tell the list once it has gone: the same
   // "Delete this task?" the editor and the Runway ask, so the menu never deletes by itself.
@@ -72,7 +79,10 @@ export function CoreTaskList(props: TaskListProps) {
 
   return (
     <TaskDataProvider data={data}>
-      <TaskList {...props} />
+      <TaskList
+        {...props}
+        beside={(t) => <TaskNames people={people[t.id]} onOpenPerson={onOpenPerson} />}
+      />
       {error && <Callout as="p">{error}</Callout>}
       <DeleteTaskDialog
         open={deleting !== null}

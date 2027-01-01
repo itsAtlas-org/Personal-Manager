@@ -8,6 +8,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  AnswerPiece,
   AssistantProposed,
   CalendarEvent,
   FocusExchange,
@@ -20,7 +21,7 @@ import type {
 
 const m = vi.hoisted(() => ({
   route: null as unknown,
-  resolveFlag: vi.fn<(id: number) => Promise<void>>(async () => {}),
+  askAbout: vi.fn<(text: string, draft: unknown, flag: number | null) => void>(),
   talk: { exchanges: [], running: null, lookups: [] } as unknown,
   /** The answer being written: its words, and how it ends. */
   asked: null as null | {
@@ -47,7 +48,7 @@ const m = vi.hoisted(() => ({
   again: vi.fn(),
   /** What the assistant's log hears of the person's presses. */
   note: vi.fn(),
-  /** Whether there is a Talk button, and what it opens. */
+  /** Whether there is an icon for a live talk, and what it opens. */
   talkOn: false,
   modsChanged: null as null | (() => void),
   headphones: false,
@@ -60,15 +61,18 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,
-  resolveFlag: m.resolveFlag,
+  askAboutFocusLine: async (text: string, draft: unknown, flag: number | null) => {
+    m.askAbout(text, draft, flag);
+    return m.ordered;
+  },
   noteAsked: m.note,
-  addPreference: vi.fn(async () => {}),
   getPref: async () => null,
   setPref: async () => {},
   focusTalk: async () => m.talk,
-  askInFocus: (text: string, words: (w: string) => void, aloud: boolean) =>
+  askInFocus: (text: string, piece: (p: AnswerPiece) => void, aloud: boolean) =>
     new Promise((end, fail) => {
       if (aloud) m.spoken(text);
+      const words = (each: string) => piece({ kind: "words", text: each });
       m.asked = { text, words, end, fail };
     }),
   talkOn: async () => m.talkOn,
@@ -130,7 +134,7 @@ vi.mock("../lib/ipc", () => ({
     return m.ordered;
   },
   decideAssistantChanges: async (ids: number[], yes: boolean, anyway: boolean) => {
-    m.decide(ids, yes, anyway);
+    await m.decide(ids, yes, anyway);
     return ids.map((id) => ({ result: "done", id }));
   },
   undoAssistantChanges: async (ids: number[]) => ids.map((id) => ({ result: "done", id })),
@@ -216,7 +220,7 @@ beforeEach(() => {
   onAsk.mockReset();
   onOpenProject.mockReset();
   onResolved.mockReset();
-  m.resolveFlag.mockClear();
+  m.askAbout.mockClear();
   m.lookUp.mockClear();
   m.auto.mockClear();
   m.words = null;
@@ -271,6 +275,7 @@ const proposed = (title: string, dropped = 0) => {
     fields: [],
     becomes: { title },
     reason: "",
+    by_model: false,
     based_on: [],
     since: [],
     at: "2026-12-29T10:00:00.000Z",
@@ -283,12 +288,14 @@ const proposed = (title: string, dropped = 0) => {
 describe("the Focus box", () => {
   it("marks nothing done before the yes, and says so once it has", async () => {
     show();
+    m.ordered = proposed("Atlas: pitch");
     await type("the pitch is done", { kind: "resolve", flag_id: 4, label: "Atlas: pitch" });
-    expect(m.resolveFlag).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark done" })));
-    expect(m.resolveFlag).toHaveBeenCalledWith(4);
+    expect(m.askAbout).toHaveBeenCalledWith("the pitch is done", null, 4);
+    expect(m.decide).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Yes" })));
+    expect(m.decide).toHaveBeenCalledWith([batch], true, false);
     expect(onResolved).toHaveBeenCalledOnce();
-    expect(screen.getByRole("status").textContent).toBe("Marked done: Atlas: pitch");
+    expect(screen.getByRole("group", { name: /^Saved in PM/ })).toBeTruthy();
     expect(line().value).toBe("");
   });
 
@@ -344,6 +351,7 @@ describe("the Focus box", () => {
     const drafts = [1, 2].map((id) => ({
       change: { kind: "task_status" as const, id, status: "done" as const },
       reason: "",
+      by_model: false,
       based_on: [],
     }));
     m.ordered = {
@@ -886,7 +894,7 @@ describe("a talk", () => {
   const talk = async () => {
     m.talkOn = true;
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Live talk" }));
     await screen.findByRole("group", { name: "The talk with the assistant" });
     await vi.waitFor(() => expect(m.ear).not.toBeNull());
     await act(async () => m.ear!({ kind: "open" }));
@@ -914,7 +922,7 @@ describe("a talk", () => {
   it("has a button only with the Voice mod and the assistant on", async () => {
     show();
     await act(async () => {});
-    expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Live talk" })).toBeNull();
   });
 
   it("answers what was said aloud, and listens again", async () => {
@@ -948,19 +956,20 @@ describe("a talk", () => {
 
   it("says why a yes came to nothing, beside what it was for", async () => {
     await talk();
-    m.route = { kind: "resolve", flag_id: 4, label: "the deck" };
-    await speak("the deck is done");
+    m.ordered = proposed("Buy bread");
+    m.route = change("add a task to buy bread");
+    await speak("add a task to buy bread");
     await vi.waitFor(() => expect(m.says.length).toBeGreaterThan(0));
     const asked = [...m.says];
     await heard();
     m.says = [];
-    m.resolveFlag.mockRejectedValueOnce("PM couldn't save it.");
+    m.decide.mockRejectedValueOnce("PM couldn't save it.");
     await act(async () => {
       m.ear!({ kind: "words", done: ["Yes, please"], text: "" });
       m.ear!({ kind: "over", why: null, again: null });
     });
     await vi.waitFor(() =>
-      expect(m.says).toEqual([...asked, "PM couldn't save it.", "Mark done?"]),
+      expect(m.says).toEqual([...asked.slice(0, -1), "PM couldn't save it.", "Shall I do that?"]),
     );
     expect(screen.getByText("PM couldn't save it.")).toBeTruthy();
   });
@@ -1006,11 +1015,11 @@ describe("a talk", () => {
     const turns = m.listening;
     m.talkOn = false;
     await act(async () => m.modsChanged!());
-    expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Live talk" })).toBeNull();
     expect(m.ear).toBeNull();
     m.talkOn = true;
     await act(async () => m.modsChanged!());
-    await screen.findByRole("button", { name: "Talk" });
+    await screen.findByRole("button", { name: "Live talk" });
     await act(async () => {});
     expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
     expect(m.listening).toBe(turns);
@@ -1018,10 +1027,10 @@ describe("a talk", () => {
 
   it("is over with the button, and with Escape", async () => {
     await talk();
-    await press("Talk");
+    await press("Live talk");
     expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
     expect(m.ear).toBeNull();
-    await press("Talk");
+    await press("Live talk");
     await vi.waitFor(() => expect(m.ear).not.toBeNull());
     fireEvent.keyDown(line(), { key: "Escape" });
     expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
