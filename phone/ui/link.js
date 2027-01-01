@@ -40,6 +40,56 @@ function doing(x) {
     }[x.why] ?? `${name} isn’t reachable right now. PM keeps trying.`
   );
 }
+/** What to try while the two aren't connected, or keep losing each other: the most likely first. The engine says
+ *  what it sees of this phone's networks; of the computer's it knows nothing. */
+function tries(x) {
+  const { vpn, mesh, drops = 0 } = S.link.here ?? {};
+  const long = S.link.relay
+    ? "“Allow the long way” is on here. It has to be on at the computer too."
+    : "Switch on “Allow the long way”, here and on the computer. It goes through a relay, which can’t read anything.";
+  const often = drops > 2;
+  if (x.phase === "open" && !often) return [];
+  if (["paused", "stopped"].includes(x.phase) || x.trouble) return [];
+  const out = [];
+  if (often)
+    out.push(
+      `The connection was lost ${drops} times in the last half hour. Changing between Wi-Fi and mobile data does that, and so does a VPN that starts again.`,
+    );
+  if (x.why === "helper_unreachable")
+    out.push(
+      "If other apps are online, this network keeps PM from the helper that lets the two meet. Try another network.",
+      ...(vpn ? ["Or switch the VPN off for a moment."] : []),
+    );
+  else if (["no_direct_path", "direct_path_lost"].includes(x.why)) {
+    if (mesh)
+      out.push(
+        "A private network such as Meshnet is on here. Check that it is on at the computer too, and that this phone may reach it there.",
+      );
+    if (vpn)
+      out.push(
+        "A VPN is on here, and most let no other device through. In the VPN’s app you can leave PM out of it, often called split tunnelling.",
+      );
+    if (!vpn && !mesh)
+      out.push(
+        "Some mobile networks and public Wi-Fi let no other device through. On the same Wi-Fi as the computer it works nearly always.",
+      );
+    out.push("If a VPN is on at the computer, leave PM out of it there, or try without it.");
+    if (!mesh)
+      out.push(
+        "A private network between your own devices helps nearly everywhere: NordVPN’s Meshnet or Tailscale, on both.",
+      );
+    out.push(long);
+  } else if (x.phase !== "open")
+    out.push(
+      "Is the computer awake and online, with PM open and unlocked?",
+      ...(vpn ? ["A VPN is on here. Try once without it."] : []),
+    );
+  if (often && S.phone.unlimited === false)
+    out.push(
+      "Android may be stopping PM. Let it run in the background, under Settings, Notifications.",
+    );
+  return out;
+}
 const met = (x) => (x.phase !== "open" && x.met_at ? `Last met ${stamp(x.met_at)}. ` : "");
 
 /** For the menu and the settings: what it is, and how it does. */
@@ -126,6 +176,23 @@ Object.assign(DO, {
     await call("linked_remove", { link });
     await loadLink();
   },
+  /** What the links did lately and how the network is, for whoever looks for the fault. */
+  async linkreport() {
+    S.report = null;
+    app.go("LinkReport");
+    call("linked_report").then(
+      (text) => {
+        S.report = text;
+        app.draw();
+      },
+      (e) => {
+        S.report = why(e);
+        app.draw();
+      },
+    );
+    return "sheet";
+  },
+  linkshare: () => phone("share", { text: S.report }).catch((e) => app.say(why(e), { icon: "x" })),
   async linkread() {
     await call("linked_ended_read");
     await loadLink();
@@ -221,6 +288,7 @@ const check = (L, x) =>
 function one(L, x) {
   const t = L.t;
   const down = x.phase === "stopped";
+  const tips = tries(x);
   return d(
     `${L.fill}; padding: 14px 15px; margin-bottom: 12px`,
     d(
@@ -233,6 +301,10 @@ function one(L, x) {
     ) +
       `<p role="status" style="margin: 8px 0 0; ${down ? `font-weight: 600; color: ${L.fc.ink}` : ""}">${esc(doing(x))}</p>` +
       (met(x) ? p(`font-size: 14px; color: ${L.fc.ink3}`, esc(met(x))) : "") +
+      (tips.length
+        ? p("margin-top: 12px; font-weight: 600", "What you can try") +
+          `<ul style="margin: 4px 0 0; padding-left: 20px">${tips.map((s) => `<li style="margin: 5px 0; line-height: 1.4">${esc(s)}</li>`).join("")}</ul>`
+        : "") +
       btn(L, `LinkGone:${esc(x.link)}`, "Remove", {
         k: "quiet",
         h: 44,
@@ -287,6 +359,13 @@ V.Link = (L) => {
                     "Through a public relay that can’t read it, if there is no direct way. Both must allow it",
                     null,
                     `<input class="sw" type="checkbox" role="switch" data-go="!linkrelay" aria-label="Allow the long way"${k.relay ? " checked" : ""}>`,
+                  ) +
+                  setRow(
+                    L,
+                    "pulse",
+                    "What happened lately",
+                    "When it doesn’t connect: a report to send to whoever helps you",
+                    "!linkreport",
                   )
                 : none(L)),
       ),
@@ -344,6 +423,20 @@ M.LinkCode = (L, S) => [
       }) +
       btn(L, "!linkjoin", "Link", { i: "check", h: 48 }),
   ),
+];
+M.LinkReport = (L, S) => [
+  "What happened lately",
+  S.report == null
+    ? p("padding: 8px 20px 0", "Looking at the network. This takes some seconds…", 'role="status"')
+    : scr(
+        "padding: 4px 16px 0; display: flex; flex-direction: column; gap: 12px",
+        btn(L, "!linkshare", "Send or copy it", { i: "share", h: 48 }) +
+          p(
+            `font-size: 14px; color: ${L.t.ink3}`,
+            "No address and no name of a device or network is in it, and nothing of yours.",
+          ) +
+          `<pre style="margin: 0; padding-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ${L.t.num}; font-size: 12.5px; line-height: 1.5">${esc(S.report)}</pre>`,
+      ),
 ];
 M.LinkGone = (L, S, id) => {
   const x = all().find((x) => x.link === id);

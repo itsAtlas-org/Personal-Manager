@@ -23,7 +23,8 @@ name for stays. What only this phone knows of a card is a row beside it and neve
 The engine's (`src-tauri/src/linked/`, with the connection in `link/`). Here are only its screens (`ui/link.js`), the
 camera that reads the code (`ui/scan.js`), and what Android has to say: `Nets` tells of another network, and
 `LinkService` keeps PM going out of sight when the person asked to stay connected. Otherwise the link rests
-while nobody looks at PM (`phone_rest`).
+while nobody looks at PM (`phone_rest`). When the two don't connect, `tries` in `ui/link.js` says what to try, and
+`linked_report` tells what happened lately, to send to whoever helps.
 
 ## Spoken notes
 
@@ -70,7 +71,9 @@ for all of them. Writing a rule from nothing stays on the computer.
 what it is told about PM on a phone. The engine does the rest as on the computer (`src-tauri/src/assistant`): a line is
 placed (`route_focus_input`), answered from PM's own store, or becomes changes that wait for a yes. It never looks on the
 web. "Search the web" opens the browser with the line as it stands, after a press. No model runs on the phone: each
-request goes to the one company whose key the person put in, and no other is left in the assistant's list. A key Google
+request goes to the one company whose key the person put in, or over the link to the model on their computer
+(`src-tauri/src/linked/borrow.rs`), and no other is left in the assistant's list. While the computer is away the assistant
+stops, or asks the company if the person chose that. A key Google
 may train on isn't kept. Mail, contacts and health are read only once they are switched on here; no such yes and no key
 comes over the link. By itself the phone asks a model for the day's plan alone, and that only after the first press.
 

@@ -9,7 +9,15 @@
   const kept = new Map(Object.entries(start.kept ?? {}));
   const board = new Map((start.cards ?? []).map((x) => [x.id, x]));
   const heard = new Map();
-  const link = { name: "Pixel", relay: false, ended: null, joined: [], links: [], ...start.link };
+  const link = {
+    name: "Pixel",
+    relay: false,
+    ended: null,
+    joined: [],
+    links: [],
+    here: { vpn: false, mesh: false, drops: 0 },
+    ...start.link,
+  };
   const linkChanged = (x) => {
     Object.assign(link, x);
     setTimeout(() => window.tell("linked-changed"));
@@ -496,10 +504,10 @@
   const routes = () => {
     const first = (provider, model) => ({
       key: `${provider}:${model}`,
-      kind: "cloud",
+      kind: provider === "local" ? "local" : "cloud",
       provider,
-      model,
-      name: model,
+      model: model || "made-up:30b",
+      name: model || "made-up:30b",
       effort: null,
       effort_options: [],
       status: { kind: "ready" },
@@ -628,7 +636,12 @@
       ai.list ??= structuredClone(routes().assistant);
       return engine.route_status();
     },
+    phone_borrow_model({ on }) {
+      if (on && !link.links.some((x) => x.lends)) throw "Your computer isn’t connected.";
+      ai.borrows = on;
+    },
     promote_entry({ provider, model }) {
+      if (provider === "local" && !ai.borrows) throw "Local AI is off.";
       const row = routes().first(provider, model);
       ai.list.entries = [row, ...ai.list.entries.filter((x) => x.key !== row.key)];
       return { route: ai.list, materialised: false, unused_saved: 0 };
@@ -800,6 +813,10 @@
       }),
     linked_remove: () => linkChanged({ links: [] }),
     linked_settings: ({ relay }) => linkChanged({ relay }),
+    async linked_report() {
+      await later(20);
+      return "PM on android: the link between two devices\nHere: VPN on, private network off\n\nLately:\n01.01. 10:00:00  connected, directly over IPv4";
+    },
     linked_ended_read: () => linkChanged({ ended: null, joined: [] }),
     phone_rest: () => {},
     list_all_milestones: () => start.milestones ?? [],

@@ -564,6 +564,46 @@ describe("the page", { concurrency: 4 }, () => {
     assert.doesNotMatch(await p.innerText("#base"), /ended the link/);
   });
 
+  it("says what to try when the two don't connect, and gives a report", async (t) => {
+    const one = { link: "aa", stage: "linked", name: "Study", phase: "met", why: "no_direct_path" };
+    const p = await open(t, {
+      made: { link: { links: [one], here: { vpn: true, mesh: false, drops: 0 } } },
+    });
+    await p.press("Link");
+    const now = async (x, here) => {
+      await p.evaluate(
+        ([x, here]) => {
+          Object.assign(window.pm.S.link.links[0], x);
+          Object.assign(window.pm.S.link.here, here);
+          window.pm.draw();
+        },
+        [x, here],
+      );
+      return await p.innerText("#base");
+    };
+    assert.match(
+      await now({}, {}),
+      /A VPN is on here[\s\S]*Meshnet or Tailscale, on both[\s\S]*Allow the long way/,
+    );
+    assert.match(await now({}, { mesh: true }), /A private network such as Meshnet is on here/);
+    assert.match(await now({}, { vpn: false, mesh: false }), /Some mobile networks/);
+    assert.match(
+      await now({ phase: "looking", why: "other_away" }, {}),
+      /awake and online, with PM open/,
+    );
+    assert.match(await now({ why: "helper_unreachable" }, {}), /Try another network/);
+    const fine = { phase: "open", why: null, route: "direct", up_to_date: true };
+    assert.doesNotMatch(await now(fine, {}), /What you can try/);
+    assert.match(await now(fine, { drops: 4 }), /lost 4 times in the last half hour/);
+
+    await p.tap("text=What happened lately");
+    await p.waitForSelector("text=connected, directly over IPv4");
+    await p.S(() => (window.android.share = ({ text }) => void (window.shared = text)));
+    await p.tap("text=Send or copy it");
+    await p.waitForFunction(() => window.shared);
+    assert.match(await p.S(() => window.shared), /VPN on, private network off/);
+  });
+
   it("makes a list of what was clearly spoken as one", async (t) => {
     const p = await open(t);
     await p.press("Speak:board");
@@ -1738,6 +1778,85 @@ describe("the page", { concurrency: 4 }, () => {
     assert.match(await p.innerText("#base"), /Choose where it gets its AI/);
   });
 
+  const STUDY = { link: "aa", stage: "linked", name: "Study", phase: "open", route: "direct" };
+  it("asks the model on the person's computer, and a company only if they want that", async (t) => {
+    const link = { links: [{ ...STUDY, lends: "made-up:30b" }] };
+    const p = await open(t, { made: { ai: AI, link } });
+    await p.press("Assistant");
+    await p.tap("text=Its AI");
+    await p.tap("text=Your computer");
+    assert.match(await p.innerText("#over"), /no company gets your question/);
+    await p.tap("text=Use your computer");
+    await p.waitForFunction(() => window.pm.S.as.ai?.id === "local" && !window.pm.S.sheet);
+    assert.deepEqual(await p.asked("phone_borrow_model"), [{ on: true }]);
+    // At first nobody else is asked.
+    assert.equal(await p.S(() => window.pm.S.as.behind), null);
+    assert.match(await p.innerText("#base"), /Your computer, made-up:30b/);
+    assert.doesNotMatch(await p.innerText("#base"), /Most it may spend/);
+
+    await p.press("AiMine");
+    await p.tap("text=Ask Anthropic instead");
+    await p.waitForFunction(() => window.pm.S.as.behind === "anthropic");
+    const list = (p) =>
+      p.S(async () =>
+        (await window.__TAURI__.core.invoke("route_status")).assistant.entries.map(
+          (x) => x.provider,
+        ),
+      );
+    assert.deepEqual(await list(p), ["local", "anthropic"]);
+    await p.press("back");
+    assert.match(await p.innerText("#base"), /When it isn’t connected, to Anthropic/);
+    // The computer goes: it says so, and who answers meanwhile.
+    await p.S(() => {
+      Object.assign(window.pm.S.link.links[0], {
+        phase: "looking",
+        why: "other_away",
+        lends: null,
+      });
+      window.pm.draw();
+    });
+    assert.match(
+      await p.innerText("#base"),
+      /isn’t answering right now\. Anthropic does meanwhile/,
+    );
+    // Its key goes, and with it the company.
+    await p.S(() => void (window.pm.S.link.links[0].lends = "made-up:30b"));
+    await p.press("AiKey:anthropic");
+    await p.tap("text=Take its key off this phone");
+    await p.waitForFunction(() => !window.pm.S.as.behind && !window.pm.S.as.keys.anthropic);
+    assert.deepEqual(await list(p), ["local"]);
+  });
+
+  it("says under each answer who gave it, and why the computer didn't", async (t) => {
+    const talk = [
+      {
+        id: 1,
+        asked_at: new Date().toISOString(),
+        question: "And now?",
+        answer: "Rest.",
+        model: "made-up:30b",
+        local: true,
+        open: true,
+      },
+    ];
+    const p = await open(t, { made: { ai: { ...AI, talk } } });
+    await p.press("Talk");
+    assert.match(await p.innerText("#base"), /Rest\.\s+Your computer, made-up:30b/);
+    await p.S(() => {
+      const { invoke } = window.__TAURI__.core;
+      window.__TAURI__.core.invoke = (name, x) =>
+        name === "ask_in_focus"
+          ? Promise.reject(
+              "the local model server returned an error (Your computer isn't connected to this phone right now.)",
+            )
+          : invoke(name, x);
+    });
+    await p.fill("#astxt", "What is first?");
+    await p.press("!assend");
+    await p.waitForSelector("text=/^Your computer isn't connected to this phone right now\\.$/");
+    assert.equal(await p.inputValue("#astxt"), "What is first?");
+  });
+
   it("answers from what PM holds, and its links lead there", async (t) => {
     const says =
       '**First** [Send the contract back](#pm-open/task/1 "Open") by 2030-01-14 [T1].\n\n- <img src=x onerror=alert(1)>\n- [away](https://example.com)';
@@ -1999,6 +2118,7 @@ describe("the page", { concurrency: 4 }, () => {
             TaskEdit: "1",
             Rule: "1",
             AiKey: "gemini",
+            AiMine: "",
           };
           const skip = [
             "Speak",

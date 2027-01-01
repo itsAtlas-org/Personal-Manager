@@ -13,7 +13,7 @@ import { E1, S, app, editable, calendarOf, loadProjects, wantDays } from "./stor
 import { move } from "./calendar.js";
 import { draftFor, keepDraft } from "./mail.js";
 import { to } from "./projects.js";
-import { who } from "./ai.js";
+import { from, who } from "./ai.js";
 import { GUIDE } from "./guide.js";
 
 const SHOWN = 20;
@@ -558,7 +558,13 @@ V.Talk = (L, S) => {
                 )
               : "") +
               bubble(L, x.question) +
-              said(L, answer(L, x.answer)),
+              said(L, answer(L, x.answer)) +
+              (x.model
+                ? p(
+                    `margin: 4px 0 0 4px; font-size: 12px; color: ${t.ink3}; overflow-wrap: anywhere`,
+                    esc(from(x)),
+                  )
+                : ""),
             `data-key="x${x.id}"`,
           );
         })
@@ -766,7 +772,7 @@ M.Plan = (L, S) => {
         "",
         `PM gives ${esc(who())} your calendar, tasks and projects, and it says what matters today, what clashes and what has gone quiet. After the first time it does so each morning by itself, when PM is running.`,
       ) +
-        (cost
+        (cost && S.as.paid
           ? p(
               `font-size: 14px; color: ${t.ink3}`,
               `${cost.usd === null ? "PM knows no price for this model." : `About ${usd(cost.usd)} each time.`} This month so far: ${usd(A.spent_usd)}.`,

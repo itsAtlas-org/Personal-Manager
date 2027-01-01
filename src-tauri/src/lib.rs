@@ -3684,6 +3684,8 @@ fn start(context: tauri::Context) {
             #[cfg(mobile)]
             phone::links::phone_rest,
             #[cfg(mobile)]
+            phone::links::phone_borrow_model,
+            #[cfg(mobile)]
             phone::kept::phone_keep,
             #[cfg(mobile)]
             phone::kept::phone_kept,

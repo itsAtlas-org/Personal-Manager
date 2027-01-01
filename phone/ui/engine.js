@@ -46,9 +46,25 @@ const OPENROUTER = {
   404: "No company that keeps nothing of yours offers this model. Choose another one.",
   429: "OpenRouter is busy. Try again in a moment.",
 };
+/** What went wrong with the model on the person's computer, which the engine calls the local one. The link's
+ *  own sentences (src-tauri/src/linked/{lend,borrow}.rs) come in brackets. */
+function computers(said) {
+  const told = /\(((?:Your computer|The (?:model|connection)|That is) .*)\)$/s.exec(said)?.[1];
+  if (told) return told;
+  if (/resting after|temporarily/.test(said))
+    return "Your computer didn’t answer the last times. PM asks it again in a moment.";
+  if (/still loading/.test(said))
+    return "The model on your computer is still loading. Try again in a moment.";
+  if (/in time/.test(said)) return "The model on your computer took too long.";
+  if (/unexpectedly|couldn't reach/.test(said))
+    return "The connection with your computer broke off.";
+  return said.replace(/^the local model( server)?/, "The model on your computer");
+}
 /** What went wrong, in words. */
 export function why(e) {
   const said = typeof e === "string" ? e : (e?.message ?? "That didn’t work.");
+  const own = /^(?:the|couldn't reach the) local (?:model|endpoint)/.test(said) && computers(said);
+  if (own) return own;
   const code = /^OpenRouter request failed \((\d+)/.exec(said)?.[1];
   return code ? (OPENROUTER[code] ?? "OpenRouter couldn’t answer. Try again in a moment.") : said;
 }

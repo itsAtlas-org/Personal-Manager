@@ -607,6 +607,38 @@ const PARTS = {
       took("what is written there shows here", await until(shows("Written a moment ago")));
       check("a note from behind the lock stays here", !state().notes.includes(shut.text));
 
+      // The computer has a model of its own now, and the phone's assistant asks it, nobody else.
+      does("model");
+      await press("Assistant");
+      took(
+        "the computer offers its model",
+        await until(async () => await page(`!!${first}.lends`)),
+      );
+      if (!(await page("!!window.pm.S.as.sw?.on")))
+        await tap(`document.querySelector('[data-tg="as.on"]')`);
+      await press("!aimine:", 1500);
+      check("the assistant asks it", await page(`window.pm.S.as.ai?.id === "local"`));
+      await press("Talk");
+      await page(`window.pm.S.as.txt = "What is first on the boat shed?"`);
+      await press("!assend", 0);
+      const last = `window.pm.S.as.talk?.[0]`;
+      took("it answers", await until(async () => !!(await page(`${last}?.answer`)), 90));
+      check(
+        "and is named under the answer",
+        await page(`${last}?.local === true`),
+        await page(last),
+      );
+      check(
+        "the computer got the question",
+        (state().asked ?? []).includes("/v1/chat/completions good:30b"),
+        state().asked,
+      );
+      await wait(500);
+      picture("computers-answer");
+      await press("Link");
+      const report = await call("linked_report");
+      check("the report says what happened", /connected/i.test(report), report);
+
       // Out of sight, as somebody has it who asked to stay connected.
       await page(`(window.pm.S.on.always = 1, window.pm.draw(), 0)`);
       await phone("link", { on: true });

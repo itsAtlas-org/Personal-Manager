@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The assistant's settings on the phone: whether it is on, whose AI answers, and what it may read. The key is
-// kept by Android's own store (src-tauri/src/secrets.rs), and each request goes straight to that company.
+// The assistant's settings on the phone: whether it is on, whose AI answers, and what it may read. A key is
+// kept by Android's own store (src-tauri/src/secrets.rs), and each request goes straight to that company. Or
+// the model on the person's own computer answers, over the link (src-tauri/src/linked/borrow.rs). To the engine
+// that is this device's local model, so it is the row "local" in the assistant's list.
 import { btn, d, esc, full, ic, act, p, scr, sp, sw } from "./look.js";
 import { DO, M, V, field, h2, setRow, top } from "./parts.js";
 import { call, on, phone, why } from "./engine.js";
@@ -45,8 +47,24 @@ const WHO = {
   },
 };
 const IDS = Object.keys(WHO);
-/** The company that answers now, as a person calls it. */
-export const who = () => WHO[S.as.ai?.id]?.name ?? "the company you choose";
+const MINE = "local";
+const nameOf = (id) => (id === MINE ? "your computer" : WHO[id].name);
+const named = (id) => (id === MINE ? "Your computer" : WHO[id].name);
+/** Who answers now, as a person calls it: a company, or their own computer. */
+export const who = () => (S.as.ai ? nameOf(S.as.ai.id) : "the company you choose");
+/** Who gave an answer, for the line under it. */
+export const from = (x) => (x.local ? `Your computer, ${x.model}` : x.model);
+
+/** The computer this phone is linked with, and the model it lends. */
+const computer = () => S.link?.links?.find((x) => x.stage === "linked");
+function lends() {
+  const x = computer();
+  if (!x) return "Link the two first";
+  if (x.lends) return `${esc(x.lends)}. No company gets your question`;
+  return x.phase === "open"
+    ? "Has no model to lend. Turn on Local AI there"
+    : "Not connected right now";
+}
 
 /** Read the switches, the keys and the list again. */
 export async function loadAi() {
@@ -69,14 +87,18 @@ export async function loadAi() {
   );
   const first = routes.assistant_own ? routes.assistant.entries[0] : null;
   A.ai =
-    first && A.keys[first.provider]
+    first && (first.provider === MINE || A.keys[first.provider])
       ? { id: first.provider, model: first.model, name: first.name, row: first.status }
       : null;
-  A.limit = !A.ai
+  // Who answers when the computer doesn't.
+  const next = A.ai?.id === MINE ? routes.assistant.entries[1] : null;
+  A.behind = next && A.keys[next.provider] ? next.provider : null;
+  A.paid = A.ai?.id === MINE ? A.behind : (A.ai?.id ?? null);
+  A.limit = !A.paid
     ? null
-    : A.ai.id === "openrouter"
+    : A.paid === "openrouter"
       ? await call("openrouter_limit_state")
-      : A.direct.find((x) => x.provider === A.ai.id).limit;
+      : A.direct.find((x) => x.provider === A.paid).limit;
   A.usual = routes.background.entries.find((x) => x.provider === "openrouter")?.model;
 }
 export async function startAi() {
@@ -89,16 +111,25 @@ export async function startAi() {
   await loadAi();
 }
 
-/** Let this company's model answer, and no other: what is left in the list would get the question too, once
- *  the first is busy. */
-async function choose(id, model) {
-  const A = S.as;
-  const of = A.direct.find((x) => x.provider === id);
-  const use = model ?? (of ? of.roles.background.model : A.usual);
-  if (!use) throw "PM knows no model for it. Choose one below.";
+/** The model of a company that PM begins with. */
+function usual(id) {
+  const of = S.as.direct.find((x) => x.provider === id);
+  const model = of ? of.roles.background.model : S.as.usual;
+  if (!model) throw "PM knows no model for it. Choose one below.";
+  return model;
+}
+/** Let this one answer, and no other: what is left in the list would get the question too, once the first
+ *  doesn't answer. `behind` is a company that the person wants asked when their computer isn't there. */
+async function choose(id, model, behind) {
+  const mine = id === MINE;
+  const first = { role: "assistant", provider: id, model: mine ? "" : (model ?? usual(id)) };
+  const second = behind && { role: "assistant", provider: behind, model: usual(behind) };
+  if (mine) await call("phone_borrow_model", { on: true });
   await call("route_assistant_own", { own: true });
-  let { route } = await call("promote_entry", { role: "assistant", provider: id, model: use });
-  while (route.entries.length > 1) {
+  // The last one put first stands first.
+  if (second) await call("promote_entry", second);
+  let { route } = await call("promote_entry", first);
+  while (route.entries.length > (second ? 2 : 1)) {
     const index = route.entries.length - 1;
     ({ route } = await call("route_remove", {
       role: "assistant",
@@ -106,6 +137,7 @@ async function choose(id, model) {
       key: route.entries[index].key,
     }));
   }
+  if (!mine && S.as.ai?.id === MINE) await call("phone_borrow_model", { on: false });
   await loadAi();
 }
 
@@ -153,18 +185,22 @@ async function dropKey(id) {
 /** How a sentence about health figures ends: who else gets them. */
 export const aiSees = () => {
   const { sw, ai, health } = S.as;
-  return sw?.on && ai && health?.on && health.companies.includes(ai.id)
-    ? `. When you ask the assistant about it, the figures that fit go to ${WHO[ai.id].name}.`
+  return sw?.on && ai && health?.on && (ai.id === MINE || health.companies.includes(ai.id))
+    ? `. When you ask the assistant about it, the figures that fit go to ${nameOf(ai.id)}.`
     : ", and PM’s assistant and other AI don’t see it.";
 };
 /** What the settings say beside "PM's assistant". */
 export const aiWords = () =>
-  !S.as.sw?.on ? "Off" : S.as.ai ? `On, with ${WHO[S.as.ai.id].name}` : "On, but it has no AI yet";
+  !S.as.sw?.on ? "Off" : S.as.ai ? `On, with ${nameOf(S.as.ai.id)}` : "On, but it has no AI yet";
 
 const small = (L, x) => p(`font-size: 14px; line-height: 1.45; color: ${L.t.ink3}`, x);
 /** What stops the model that is chosen, if something does. */
 function trouble(A) {
   const s = A.ai?.row;
+  if (A.ai?.id === MINE)
+    return computer()?.lends
+      ? ""
+      : `Your computer isn’t answering right now.${A.behind ? ` ${WHO[A.behind].name} does meanwhile.` : ""}`;
   if (A.limit?.reached) return "Today’s limit is reached. It goes on tomorrow.";
   if (!s || s.kind === "ready") return "";
   return (
@@ -200,11 +236,11 @@ V.Assistant = (L, S) => {
                 L,
                 "key",
                 "Its AI",
-                A.ai ? `${WHO[A.ai.id].name}, ${esc(A.ai.name)}` : "Needs a key of yours",
+                A.ai ? `${named(A.ai.id)}, ${esc(A.ai.name)}` : "Your computer, or a key of yours",
                 "Ai",
               ) +
               (bad ? p(`padding: 10px 0 0; color: ${L.t.st_due}`, bad) : "") +
-              (A.ai
+              (A.paid
                 ? setRow(
                     L,
                     "trend",
@@ -213,8 +249,10 @@ V.Assistant = (L, S) => {
                       ? "No limit"
                       : `$${A.limit.limit_usd}, $${A.limit.spent_today_usd.toFixed(2)} used today`,
                     "AiLimit",
-                  ) +
-                  setRow(
+                  )
+                : "") +
+              (A.ai
+                ? setRow(
                     L,
                     "sun",
                     "Plan of the day",
@@ -225,7 +263,7 @@ V.Assistant = (L, S) => {
               d("padding: 20px 0 2px", h2(L, "What it may read")) +
               p(
                 `padding-bottom: 6px; font-size: 14px; line-height: 1.45; color: ${L.t.ink2}`,
-                `Your tasks, projects, calendar and notes. For each question, PM picks what fits and sends only that, with your words, to ${esc(who())}.`,
+                `Your tasks, projects, calendar and notes. For each question, PM picks what fits and sends only that, with your words, to ${esc(who())}.${A.behind ? ` When it isn’t connected, to ${WHO[A.behind].name}.` : ""}`,
               ) +
               setRow(
                 L,
@@ -252,11 +290,11 @@ V.Assistant = (L, S) => {
                     L,
                     "heart",
                     "Health",
-                    `Sleep, steps and the body go to ${WHO[A.ai.id].name} when you ask about them`,
+                    `Sleep, steps and the body go to ${nameOf(A.ai.id)}${A.ai.id === MINE ? " alone" : ""} when you ask about them`,
                     "",
                     sw(
                       L,
-                      A.health?.on && A.health.companies.includes(A.ai.id),
+                      A.health?.on && (A.ai.id === MINE || A.health.companies.includes(A.ai.id)),
                       "Health",
                       "as.health",
                     ),
@@ -274,7 +312,7 @@ V.Assistant = (L, S) => {
               setRow(L, "undo", "What it changed", "Each can be undone", "Changed")
             : p(
                 `padding-top: 14px; font-size: 15px; line-height: 1.5; color: ${L.t.ink2}`,
-                "Ask about your own things, have tasks and events moved, or have a mail written. It never looks on the web by itself. It needs a key of yours from a company whose AI you choose.",
+                "Ask about your own things, have tasks and events moved, or have a mail written. It never looks on the web by itself. It uses the model on your own computer, or a company’s with a key of yours.",
               )),
       ),
   );
@@ -300,14 +338,57 @@ V.Ai = (L, S) => {
         "padding: 0 16px 24px",
         p(
           `padding: 6px 0 10px; font-size: 15px; line-height: 1.5; color: ${L.t.ink2}`,
-          "The phone is too small for a model that does this well. So the assistant asks a company, with a key of yours. You pay them for what you use, and PM has no part in it.",
+          "The phone is too small for a model that does this well. So the assistant asks the one on your own computer, or a company.",
         ) +
+          setRow(
+            L,
+            A.ai?.id === MINE ? "check" : "laptop",
+            "Your computer",
+            A.ai?.id === MINE ? `Answers now, with ${esc(A.ai.name)}` : lends(),
+            computer() ? "AiMine" : "Link",
+          ) +
+          d("padding: 20px 0 2px", h2(L, "With a key of yours")) +
+          small(L, "You pay the company for what you use, and PM has no part in it.") +
           IDS.map(one).join("") +
-          (A.ai ? setRow(L, "list", "Model", esc(A.ai.name), "!aimodels") : ""),
+          (A.ai && A.ai.id !== MINE ? setRow(L, "list", "Model", esc(A.ai.name), "!aimodels") : ""),
       ),
   );
 };
 
+M.AiMine = (L, S) => {
+  const A = S.as,
+    on = A.ai?.id === MINE;
+  const pick = (id, words) =>
+    btn(L, `!aimine:${id}`, words, { k: (A.behind ?? "") === id ? "" : "sec", h: 48 });
+  const keys = IDS.filter((id) => A.keys?.[id]);
+  return [
+    "Your computer",
+    scr(
+      "padding: 4px 16px 0; display: flex; flex-direction: column; gap: 12px",
+      p(
+        "font-size: 15px; line-height: 1.5",
+        "The model there answers, and no company gets your question. What PM sends goes over the link and isn’t kept. Your computer has to be awake, with PM open, and the two connected.",
+      ) +
+        (!on
+          ? p(`font-size: 15px; color: ${L.t.ink2}`, lends()) +
+            (computer()?.lends
+              ? btn(L, "!aimine:", "Use your computer", { i: "check", h: 48 })
+              : btn(L, "Link", "See the link", { k: "sec", h: 48 }))
+          : h2(L, "When it isn’t connected") +
+            d(
+              "display: flex; flex-direction: column; gap: 8px",
+              pick("", "Stop, and say so") +
+                keys.map((id) => pick(id, `Ask ${WHO[id].name} instead`)).join(""),
+            ) +
+            small(
+              L,
+              keys.length
+                ? "Under each answer stands who gave it."
+                : "Give PM a key of a company first, if one should take over.",
+            )),
+    ),
+  ];
+};
 M.AiKey = (L, S, id) => {
   const x = WHO[id],
     A = S.as,
@@ -335,7 +416,7 @@ M.AiKey = (L, S, id) => {
             btn(L, `!aikey:${id}`, A.checking ? "Checking the key" : "Save the key", { h: 48 }) +
             small(
               L,
-              "The key stays on this phone, in Android’s own key store. It isn’t copied to your laptop.",
+              "The key stays on this phone, in Android’s own key store. It isn’t copied to your computer.",
             )),
     ),
   ];
@@ -409,7 +490,8 @@ export async function turnAssistant(key, on) {
     else if (key === "contacts") A.sw = await call("set_assistant_contacts", { enabled: on });
     else if (key === "small") A.sw = await call("set_assistant_small", { atOnce: on });
     else if (key === "health") {
-      if (on) await call("set_assistant_health", { enabled: true });
+      if (on || A.ai.id === MINE) A.health = await call("set_assistant_health", { enabled: on });
+      if (A.ai.id === MINE) return app.draw();
       A.health = await call("set_assistant_health_company", { company: A.ai.id, enabled: on });
       if (!A.health.companies.length)
         A.health = await call("set_assistant_health", { enabled: false });
@@ -459,7 +541,16 @@ Object.assign(DO, {
     await choose(id);
     S.sheet = null;
   },
+  async aimine(behind) {
+    const first = S.as.ai?.id !== MINE;
+    await choose(MINE, "", behind);
+    if (!first) return;
+    S.sheet = null;
+    if (S.scr === "Ai") app.back();
+    app.say("Your computer answers now");
+  },
   async aidrop(id) {
+    if (S.as.behind === id) await choose(MINE);
     await dropKey(id);
     await loadAi();
     S.sheet = null;
@@ -487,7 +578,7 @@ Object.assign(DO, {
     S.sheet = null;
   },
   async ailimit(x) {
-    await call("set_daily_limit", { provider: S.as.ai.id, usd: x ? +x : null });
+    await call("set_daily_limit", { provider: S.as.paid, usd: x ? +x : null });
     await loadAi();
     S.sheet = null;
   },

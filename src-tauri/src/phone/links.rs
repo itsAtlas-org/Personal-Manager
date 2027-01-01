@@ -15,6 +15,12 @@ pub fn phone_rest(state: State<'_, AppState>, on: bool) {
     state.links.rest(on);
 }
 
+/// Have the assistant ask the model on the linked computer (`linked/borrow.rs`), or no longer.
+#[tauri::command(async)]
+pub fn phone_borrow_model(app: tauri::AppHandle, on: bool) -> crate::error::Result<()> {
+    crate::linked::borrow::set(&app, on)
+}
+
 /// Another network, or another address in it. Android doesn't let Rust see that: `Nets.kt` says it. Without
 /// this a link waits half a minute for answers that can't come any more.
 pub fn new_network() {
