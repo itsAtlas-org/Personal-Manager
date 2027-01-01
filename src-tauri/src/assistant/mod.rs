@@ -45,6 +45,7 @@ pub mod health_yes;
 pub mod letters;
 pub mod lookup;
 mod mail_found;
+pub mod memories;
 mod mod_data;
 pub mod orders;
 pub mod pick;

@@ -752,13 +752,19 @@ export const HELP: Record<string, HelpEntry> = {
   "teach-preferences": {
     title: say("Preferences"),
     body: say(
-      "How you like things filed, named and answered. PM uses the relevant ones in chat, sorting and your briefing. 'Suggested' ones came from your old Learning You profile; keep, edit or remove them.",
+      "How you like things filed, named and answered. PM uses the relevant ones in chat, sorting and your briefing.",
     ),
   },
   "teach-pref": {
     title: say("A preference"),
     body: say(
-      "One rule, applying everywhere, to one project or to a situation. You can edit or delete it, or 'Keep' a suggested one.",
+      "One rule, applying everywhere, to one project or to a situation. You can edit or delete it.",
+    ),
+  },
+  "teach-pref-asked": {
+    title: say("What PM would like to remember"),
+    body: say(
+      "What PM picked up in your chats, or from a profile or another AI's memory you gave it. None of it is used before your yes. Edit one first if it isn't quite right; after a No, PM doesn't ask about it again.",
     ),
   },
   "teach-pref-nl": {
@@ -1197,6 +1203,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Let this chat see it?"),
     body: say(
       "Your question seems to need something this chat can't see yet. Nothing has been sent. If you allow it, PM looks up what fits the question and gives that to the AI model that answers. If you don't, you get an answer without it. Tick the box to have the same answer for every chat.",
+    ),
+  },
+  "chat-picked-up": {
+    title: say("What PM picked up in this chat"),
+    body: say(
+      "Something you said that PM could remember. It is only kept and used after your yes, and it waits in Teach too. After a yes, Undo takes it back.",
     ),
   },
   "chat-looked-in": {

@@ -284,13 +284,14 @@ describe("what the plan would change", () => {
     fields: [{ name: "status", from: "todo", to: "done" }],
     becomes: null,
     reason: "It <b>is</b> finished.",
+    by_model: false,
     based_on: [],
     since: [],
     at: "2026-12-29T05:00:00Z",
     undone_at: null,
   });
   const strip = (about: string) =>
-    screen.findByRole("group", { name: `The assistant's change: ${about}` });
+    screen.findByRole("group", { name: new RegExp(` in PM\\?? ${about}$`) });
   const press = (within_: HTMLElement, name: string) =>
     fireEvent.click(within(within_).getByRole("button", { name }));
 
@@ -336,7 +337,7 @@ describe("what the plan would change", () => {
     expect(decide).toHaveBeenLastCalledWith([2], false);
 
     press(budget, "Undo");
-    await within(budget).findByText("Undone.");
+    await waitFor(() => expect(budget.textContent).toMatch(/^Undone/));
     expect(undo).toHaveBeenCalledWith([1], false);
     press(budget, "Close");
     expect(screen.queryByText("Suggested changes")).toBeNull();

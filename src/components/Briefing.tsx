@@ -22,7 +22,8 @@ import { useBriefingOpen, writeBriefingOpen } from "../lib/focusPrefs";
 import { BriefingWords } from "./BriefingWords";
 import { DayPlan, planIsCut } from "./DayPlan";
 import { PlanningBar } from "./PlanningBar";
-import { PlanChanges, usePlanChanges } from "./assistant/PlanChanges";
+import type { AssistantEntry } from "../lib/types";
+import { useWaitingChanges, WaitingChanges } from "./assistant/WaitingChanges";
 import { say, sayCount } from "../kit/lib/words";
 
 /** How much chrome the briefing wears. `card` is the Focus tab's full-width card; `panel` is the
@@ -58,6 +59,8 @@ function RefreshButton({
     </Button>
   );
 }
+
+const ofThePlan = (entry: AssistantEntry) => entry.origin.from === "report";
 
 /**
  * Today's briefing. Reads the shared provider, so every mounted instance shows the same text and one
@@ -95,7 +98,7 @@ export function Briefing({
   const busy = asked || Boolean(planning);
   const text = briefing?.briefing.trim() ?? "";
   const plan = briefing?.plan ?? null;
-  const changes = usePlanChanges(plan !== null);
+  const changes = useWaitingChanges(plan !== null, ofThePlan);
   const suggested = changes.entries.length;
   const isCard = variant === "card";
   const all = useBriefingOpen() || !isCard;
@@ -129,7 +132,7 @@ export function Briefing({
     <DayPlan
       plan={plan}
       short={!all}
-      changes={suggested > 0 && all && <PlanChanges {...changes} />}
+      changes={suggested > 0 && all && <WaitingChanges {...changes} className="pm-plan-row" />}
     />
   ) : text ? (
     <BriefingWords text={all ? whole : short} />

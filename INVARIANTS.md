@@ -2219,7 +2219,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
-  assistant off; suggesting and saying yes don't.
+  assistant off; suggesting and saying yes don't, but for a line in the Focus box that says what PM should remember
+  or that a reminder is done, and for anything PM may remember (`changes::without_the_assistant`): PM did both
+  before it had an assistant.
 - **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
   PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
@@ -2814,6 +2816,38 @@ source added by hand in several places is one day added to a place it was never 
 **Co-signers.** `assistant/{sources,access,gather,for_chat,for_app,focus}.rs`, `written_by.rs`,
 `retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
 (`writtenBy`).
+
+### I-58 · Before PM changes what it stores because something other than the person's hand says so, it asks in one way, and the prompt is PM's own — **Enforced**
+
+(Atlas, 01-01-2027.) Plain text could be misread, and anything can write plain text. So a change is asked about, or
+said to be done, in one shape that nothing else has.
+
+- **One component.** `components/assistant/ChangePrompt.tsx`, in the frame of `ChangeFrame.tsx`: under the Focus box, in the
+  small briefing window, with the day's plan, in a chat, in Teach and in Settings. It is told apart by its shape
+  and its drawer, not by a colour alone, and the frame is used for nothing else. A new place mounts it; it builds no
+  yes of its own. A test reads the sources for who can say yes, and another draws the same change in Focus, in
+  Teach and in a chat and compares them.
+- **PM's words.** What would change, the old side beside the new one, is made by PM from the stored values (I-46). A
+  model's or an app's text stands there only as the reason, in quotes and with whose it is, and as plain text.
+- **Nothing before the press.** The keyboard is never put on Yes, Enter held down is no answer, and neither is the second
+  half of a double click. A screen reader is told when one comes up. In a talk it is read out, and a spoken yes
+  presses the same button. Afterwards it stands in the log with its undo.
+
+What changes stored data, and how each asks:
+
+| What | How |
+|---|---|
+| Whatever the assistant thinks of: tasks, milestones, reminders; a connected app's suggestion | The prompt (`changes::propose`, `left_by_app`) |
+| What PM may remember: from a chat, a line in Focus, another AI's memory, the old profile | The prompt (`changes::suggest`, `assistant/memories.rs`). `preferences` holds only what the person wrote or said yes to, and a test lists who writes it |
+| "… is done" about a reminder, in Focus | The prompt |
+| A line in Focus about the calendar | The same frame, then the Calendar's own editor, which writes (I-22) |
+| What the person does in a form, a list or a menu: tasks, the calendar, mail and its rules, tags, projects, people, filing in Review | No prompt: they see what they do |
+| A project, a tag, a person or a pile of mail PM proposes in the list that is there for it | That list's own yes, one for each; nothing before it |
+| One small change of a task, in the person's own words, after "Don't ask again" (I-46) | At once; the prompt says it is done, with Undo |
+| New entries of a document that files itself, changes by an app with a tick (I-39), a mail rule (I-47) | At once, because the person set it up; each in its own list |
+
+**Co-signers.** `assistant/memories_tests.rs`, `components/assistant/{onePrompt,ChangePrompt}.test.tsx`. A new thing that changes stored data
+gets a row here.
 
 ## 6. Build tooling and dependencies
 
