@@ -65,7 +65,7 @@ export function RecordAsk({ hidden }: { hidden: boolean }) {
         <p>{say("May PM record what you do in it?")}</p>
         <p className="text-xs">
           {say(
-            "Which tabs you use, what you have PM do, and when, but not your words or names. It stays on this computer, and helps to improve PM if you share a report. You can change this in Settings → Data & Security → What PM records.",
+            "Which tabs you use, what you have PM do, and when, but not your words or names. It stays on this computer, for yourself or if you work on PM or a mod. A report you send to get PM fixed leaves it out. You can change this in Settings → Data & Security → What PM records.",
           )}
         </p>
         {failed && <p className="text-xs text-st-due">{say("Couldn't save that. Try again.")}</p>}

@@ -4,33 +4,31 @@
 import { say } from "../../kit/lib/words";
 
 /**
- * The Local AI tab's sections, in the order the tab renders them: the anchor id, the name the
- * settings rail shows (which is also the section's heading, word for word), and the help entry the
- * section's wrapper points at.
+ * The parts of AI & Models that are about this computer: the anchor id, the heading word for word, and
+ * the help entry the part's wrapper points at. On battery and Model memory are sections of the page in
+ * their own right (`settings/registry.ts`, which names them the same); the others stand together inside
+ * the page's "This computer", "Which model does what" and "Models on this computer".
  *
- * The order is the reader's: where they stand and what to do next first, then the server, the jobs
- * it does, the two things that change when the battery or the memory is short — On battery directly
- * after Assign roles because it only moves what that set, and Model memory after it because it holds
- * the release settings On battery shares — and the reference material last.
- *
- * One list rather than three that have to agree. The rail (`settings/registry.ts`) is built from it,
- * and copy that sends someone to a section reads the name
- * from here — so renaming a section renames every pointer to it, instead of leaving one sentence
- * naming a heading that no longer exists.
+ * Copy that sends someone to one of them reads the name from here, so renaming one renames every
+ * pointer to it instead of leaving a sentence naming a heading that no longer exists.
  */
 export const LOCALAI_SECTIONS = [
   { id: "sec-localai-start", label: say("Your local model"), help: "settings-localai-start" },
   { id: "sec-localai-endpoint", label: say("Model server"), help: "settings-localai-endpoint" },
-  { id: "sec-localai-roles", label: say("Assign roles"), help: "settings-localai-roles" },
+  { id: "sec-localai-machine", label: say("Your machine"), help: "settings-localai-machine" },
+  {
+    id: "sec-localai-roles",
+    label: say("Local model for each job"),
+    help: "settings-localai-roles",
+  },
   { id: "sec-localai-power", label: say("On battery"), help: "settings-localai-power" },
-  { id: "sec-localai-lifecycle", label: say("Model memory"), help: "settings-localai-lifecycle" },
-  { id: "sec-localai-models", label: say("All models"), help: "settings-localai-models" },
   {
     id: "sec-localai-downloaded",
     label: say("Already on this device"),
     help: "settings-localai-downloaded",
   },
-  { id: "sec-localai-machine", label: say("Your machine"), help: "settings-localai-machine" },
+  { id: "sec-localai-models", label: say("All models"), help: "settings-localai-models" },
+  { id: "sec-localai-lifecycle", label: say("Model memory"), help: "settings-localai-lifecycle" },
 ] as const;
 
 export type SectionId = (typeof LOCALAI_SECTIONS)[number]["id"];

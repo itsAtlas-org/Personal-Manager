@@ -184,8 +184,8 @@ describe("the map", () => {
     expect(buttons()).toEqual([
       "Map data",
       "Download this area",
-      "PM's colours",
       "Street map",
+      "PM's colours",
       "Saved places",
       "Closer",
       "Further away",
@@ -268,23 +268,23 @@ describe("the map", () => {
     });
   });
 
-  it("is drawn as a fuller street map once that is chosen, and remembers it", async () => {
+  it("is a street map until PM's colours are chosen, and remembers them", async () => {
     const page = await open(STREAMING);
-    expect(page.drawing.now()?.streets).toBeNull();
-    const plain = page.drawing.now()?.colors;
+    expect(page.drawing.now()?.streets).not.toBeNull();
+    const streets = page.drawing.now()?.colors;
     const choice = screen.getByRole("group", { name: "How the map looks" });
     const pressed = () =>
       within(choice)
         .getAllByRole("button", { pressed: true })
         .map((b) => b.textContent);
-    expect(pressed()).toEqual(["PM's colours"]);
-    await page.press("Street map");
     expect(pressed()).toEqual(["Street map"]);
-    expect(page.drawing.now()?.streets).not.toBeNull();
-    expect(page.drawing.now()?.colors).not.toEqual(plain);
+    await page.press("PM's colours");
+    expect(pressed()).toEqual(["PM's colours"]);
+    expect(page.drawing.now()?.streets).toBeNull();
+    expect(page.drawing.now()?.colors).not.toEqual(streets);
     // The same map data, so nothing is asked for again.
     expect(page.drawing.told).toEqual(["start"]);
-    expect(page.pm.storage.get("settings")?.value).toEqual({ ...FIRST_SHOWN, look: "streets" });
+    expect(page.pm.storage.get("settings")?.value).toEqual({ ...FIRST_SHOWN, look: "pm" });
   });
 
   it("offers no look before there is a map to draw", async () => {
@@ -499,7 +499,7 @@ describe("the drawing", () => {
       mode: "light",
     });
     expect(page.drawing.told).toEqual(["start"]);
-    expect(page.drawing.now()?.colors.land).toBe("rgb(255, 255, 255)");
+    expect(page.drawing.now()?.colors.pinEdge).toBe("rgb(255, 255, 255)");
     expect(page.drawing.now()?.textScale).toBe(1.3);
     expect(before?.textScale).toBe(1);
   });

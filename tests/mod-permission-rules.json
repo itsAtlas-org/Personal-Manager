@@ -10,10 +10,13 @@
     "bookings.pick",
     "documents.pick",
     "people.relations",
-    "pictures.save"
+    "pictures.save",
+    "files.save",
+    "health.read"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "besidePeopleRelations": ["storage", "ui.tab"],
+  "besideHealthRead": ["storage", "ui.tab"],
   "contributionsBesidePeople": ["nav.tab", "help"],
   "aLaterPermission": "photos.read",
   "accepted": [
@@ -31,6 +34,11 @@
     {
       "tier": "first",
       "permissions": ["storage", "ui.tab", "people.relations"],
+      "contributions": ["nav.tab", "help"]
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "ui.tab", "health.read"],
       "contributions": ["nav.tab", "help"]
     },
     { "tier": "first", "permissions": ["map.tiles", "internet", "links", "documents.text"] },
@@ -55,6 +63,32 @@
     }
   ],
   "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "health.read"],
+      "says": "only an Atlas mod may ask for \"health.read\""
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "health.read", "internet"],
+      "says": "a mod that asks for \"health.read\" may not ask for \"internet\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["health.read", "ai"],
+      "says": "a mod that asks for \"health.read\" may not ask for \"ai\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["health.read", "people.relations"],
+      "says": "a mod that asks for \"people.relations\" may not ask for \"health.read\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["health.read"],
+      "contributions": ["focus.panel"],
+      "says": "a mod that asks for \"health.read\" may not have a focus.panel"
+    },
     {
       "tier": "second",
       "permissions": ["storage", "people.relations"],

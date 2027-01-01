@@ -6,8 +6,9 @@
 //! a label. Gmail has no folders, so this is what moving a mail is there. It works only with the sign-in a
 //! person gave when they turned filing on.
 //!
-//! What it can't ask: to delete, to send, or to put a mail in the bin or among the spam. Google's
-//! permission rules out the first two, and [`may_change`] the third.
+//! What it can't ask: to delete for good, to send, or to put a mail among the spam. Google's permission rules
+//! out the first two, and [`may_change`] the third. Into the bin and out of it again is a word of its own
+//! ([`Bin`]), so no label that is moved around can come to mean it.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -68,11 +69,22 @@ impl Change for Google {
     }
 }
 
+/// The label of a mail that lies in the bin. Gmail empties that by itself after thirty days.
+pub const BIN: &str = "TRASH";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bin {
+    Into,
+    OutOf,
+}
+
 /// Which labels to put on, and which to take off.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Labels<'a> {
     pub on: Vec<&'a str>,
     pub off: Vec<&'a str>,
+    /// Said only for a press on Delete, and for taking that back.
+    pub bin: Option<Bin>,
 }
 
 /// The labels filing has to do with: the person's own, the inbox, and whether a mail was read.
@@ -85,7 +97,13 @@ impl Labels<'_> {
         if !self.on.iter().chain(&self.off).all(|l| may_change(l)) {
             return Err(odd(Asked::Change, How::Id));
         }
-        Ok(json!({"addLabelIds": self.on, "removeLabelIds": self.off}))
+        let (mut on, mut off) = (self.on.clone(), self.off.clone());
+        match self.bin {
+            Some(Bin::Into) => on.push(BIN),
+            Some(Bin::OutOf) => off.push(BIN),
+            None => {}
+        }
+        Ok(json!({"addLabelIds": on, "removeLabelIds": off}))
     }
 }
 
@@ -110,9 +128,9 @@ impl<A: Change> Client<A> {
         refused(asked, status, body)
     }
 
-    /// Change the labels of one mail. [`MailError::Gone`] when it is deleted, or in the bin or among the
-    /// spam, where a label doesn't take it out.
-    pub async fn relabel(&mut self, id: &str, labels: &Labels<'_>) -> Answer<()> {
+    /// Change the labels of one mail, and say which it has now. [`MailError::Gone`] when it is deleted, or in
+    /// the bin or among the spam, where a label doesn't take it out.
+    pub async fn relabel(&mut self, id: &str, labels: &Labels<'_>) -> Answer<Vec<String>> {
         #[derive(Default, Deserialize)]
         #[serde(default, rename_all = "camelCase")]
         struct Now {
@@ -126,10 +144,15 @@ impl<A: Change> Client<A> {
         }
         // It is done, whatever Gmail says of it.
         let now: Now = serde_json::from_str(&body).unwrap_or_default();
-        if now.label_ids.iter().any(|l| l == "TRASH" || l == "SPAM") {
+        let into_bin = labels.bin == Some(Bin::Into);
+        if now
+            .label_ids
+            .iter()
+            .any(|l| l == "SPAM" || (l == BIN && !into_bin))
+        {
             return Err(MailError::Gone);
         }
-        Ok(())
+        Ok(now.label_ids)
     }
 
     /// The same for up to [`MANY`] mails, all or none.
@@ -180,14 +203,35 @@ mod tests {
         for bad in ["TRASH", "SPAM", "SENT", "DRAFT", "", "a b"] {
             let on = Labels {
                 on: vec![bad],
-                off: vec![],
+                ..Labels::default()
             };
             let off = Labels {
-                on: vec![],
                 off: vec!["INBOX", bad],
+                ..Labels::default()
             };
             assert!(on.asked().is_err() && off.asked().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_bin_is_a_word_of_its_own() {
+        let labels = |bin| Labels {
+            off: vec!["INBOX"],
+            bin,
+            ..Labels::default()
+        };
+        assert_eq!(
+            labels(Some(Bin::Into)).asked().unwrap(),
+            json!({"addLabelIds": ["TRASH"], "removeLabelIds": ["INBOX"]})
+        );
+        assert_eq!(
+            labels(Some(Bin::OutOf)).asked().unwrap(),
+            json!({"addLabelIds": [], "removeLabelIds": ["INBOX", "TRASH"]})
+        );
+        assert_eq!(
+            labels(None).asked().unwrap(),
+            json!({"addLabelIds": [], "removeLabelIds": ["INBOX"]})
+        );
     }
 
     #[test]

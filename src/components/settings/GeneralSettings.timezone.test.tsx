@@ -508,8 +508,9 @@ describe("the location switch", () => {
       ["timeout", "Your system’s location service didn’t answer"],
       [
         "no_fix",
-        "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+        "Your system couldn’t tell where this computer is. It may not know the Wi-Fi networks around you",
       ],
+      ["too_coarse", "Your system only found the rough area, too wide to tell a time zone by"],
     ];
     for (const [fault, words] of faults) {
       h.travel = at(noon, ["Europe/Paris"], fault);
@@ -546,7 +547,7 @@ describe("the location switch", () => {
     // The read answers: the line is what the context now holds, and the button is free again.
     await act(async () => answer());
     expect(line(s)?.textContent).toBe(
-      "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+      "Your system couldn’t tell where this computer is. It may not know the Wi-Fi networks around you",
     );
     expect(s.getByRole("button", { name: "Check again" }).hasAttribute("aria-disabled")).toBe(
       false,

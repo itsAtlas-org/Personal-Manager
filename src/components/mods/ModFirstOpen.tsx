@@ -138,7 +138,7 @@ export function ModFirstOpen({
         </header>
 
         {(mod.tier === "third" || !mod.signed) && (
-          <Callout tone="warning" size="md" live={false}>
+          <Callout size="md" live={false}>
             {say("Nobody has checked this mod, and PM can't vouch for it.")}
           </Callout>
         )}

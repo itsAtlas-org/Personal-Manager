@@ -236,6 +236,67 @@ async fn an_archived_mail_leaves_the_inbox_and_nothing_else() {
     assert_alike(&store, &gmail).await;
 }
 
+async fn to_bin(store: &TestStore, gmail: &Gmail, press: i64, what: &[&str]) -> Filed {
+    let mails: Vec<i64> = what.iter().map(|s| id_of(store, s)).collect();
+    let groups = filed::to_bin(&store.conn, &mails).unwrap();
+    let (done, end) = run(store, gmail, &groups, press).await;
+    end.unwrap();
+    done
+}
+
+/// Delete is Gmail's own too: the mail lies in the bin, and taken back it has every label it had.
+#[tokio::test(start_paused = true)]
+async fn a_deleted_mail_lies_in_the_bin_and_comes_back_with_its_labels() {
+    let (store, gmail) = linked().await;
+    store::put_opened(&store.conn, id_of(&store, "Boiler"), true).unwrap();
+    let before = ["Boiler", "Winter storage", "Old plans"];
+    let done = to_bin(&store, &gmail, 7, &before).await;
+    assert_eq!((done.moved.len(), done.missing), (3, 0));
+    assert_eq!(gmail.worn("a4"), ["STARRED", "TRASH"]);
+    assert_eq!(gmail.worn("a2"), ["Label_1", "TRASH"]);
+    assert_eq!(gmail.worn("a1"), ["Label_1", "TRASH"]);
+    assert!(subjects(&store, Scope::Inboxes).is_empty());
+    assert!(subjects(&store, folder(&store, "Boat")).is_empty());
+    let bin = subjects(&store, folder(&store, "Bin"));
+    assert!(before.iter().all(|s| bin.contains(&s.to_string())));
+    assert_alike(&store, &gmail).await;
+    // Where a mail was thrown away is no folder to expect the next one in.
+    let boiler = store
+        .conn
+        .query_row(
+            "SELECT id FROM mail_messages WHERE remote_id = 'a4'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap();
+    let expected = filed::expected(&store.conn, &[boiler]).unwrap();
+    assert!(expected[&boiler].guess.is_none() && expected[&boiler].likely.is_empty());
+    // Once more changes nothing.
+    assert!(filed::to_bin(&store.conn, &[boiler]).unwrap().is_empty());
+
+    let (done, back) = undo(&store, &gmail, 7).await;
+    assert_eq!((done.moved.len(), back.gone, back.stuck), (3, 0, 0));
+    assert_eq!(gmail.worn("a4"), ["INBOX", "STARRED", "UNREAD"]);
+    assert_eq!(gmail.worn("a2"), ["INBOX", "Label_1"]);
+    assert_eq!(gmail.worn("a1"), ["Label_1"]);
+    assert_eq!(subjects(&store, folder(&store, "Boat")).len(), 2);
+    assert_alike(&store, &gmail).await;
+}
+
+/// Only the press on Delete leads to the bin, and filing does not.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_filed_in_the_bin_and_filing_has_to_be_on() {
+    let (store, _) = linked().await;
+    let wanted = Wanted {
+        id: id_of(&store, "Boiler"),
+        folder: folder_id(&store, "Bin"),
+        from: None,
+    };
+    assert!(filed::groups(&store.conn, &[wanted]).is_err());
+    store::stop_filing(&store.conn, SOURCE).unwrap();
+    assert!(filed::to_bin(&store.conn, &[wanted.id]).is_err());
+}
+
 /// The way back for a mail that was filed by mistake, also long after the press.
 #[tokio::test(start_paused = true)]
 async fn a_mail_goes_back_to_the_inbox_out_of_a_label() {

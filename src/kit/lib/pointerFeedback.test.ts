@@ -186,4 +186,17 @@ describe("pointer feedback", () => {
     point("pointerdown", document.querySelector("button")!);
     expect(marks()).toBe(0);
   });
+
+  it("ends its light where a small window in the page ends", () => {
+    const card = document.querySelector<HTMLElement>(".pm-card")!;
+    document.body.dataset.holdsLight = "";
+    const box = (bottom: number) => () => ({ left: 0, top: 0, width: 80, height: bottom, bottom });
+    card.getBoundingClientRect = box(120) as never;
+    document.body.getBoundingClientRect = box(100) as never;
+    point("pointermove", card);
+    expect(lit()).toBe(true);
+    expect(light().style.clipPath).toBe("inset(0px 0px 20px)");
+    delete document.body.dataset.holdsLight;
+    delete (document.body as Partial<HTMLElement>).getBoundingClientRect;
+  });
 });

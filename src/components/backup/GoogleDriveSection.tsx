@@ -4,14 +4,12 @@
 // Google Drive (off-machine destination via the Drive API — already connected, so this only grants
 // the one extra write permission and reflects status; no install flow). A three-way state machine
 // of which only the connected branch is shared with Proton (`CloudDestinationPanel`).
-//
-// The `<div className="mt-6">` wrapper belongs to THIS component — see the note in
-// `ProtonDriveSection`.
 
 import type { ReactNode } from "react";
 
 import type { BackupPhase } from "../../lib/types";
-import { Button, SectionInfo, SectionLabel, Select } from "../ui";
+import { Button, SectionInfo, Select } from "../ui";
+import { BackupPlaceCard } from "./BackupPlaceCard";
 import { CloudDestinationPanel } from "./CloudDestinationPanel";
 import type { UseGdriveBackup } from "./useGdriveBackup";
 import { say, sayWith } from "../../kit/lib/words";
@@ -62,8 +60,11 @@ export function GoogleDriveSection({
   } = state;
 
   return (
-    <div className="mt-6">
-      <SectionLabel>Google Drive</SectionLabel>
+    <BackupPlaceCard
+      name="Google Drive"
+      kind="cloud"
+      inUse={gdrive === null ? null : gdriveGranted}
+    >
       {gdrive === null ? (
         <p className="mt-2 text-xs text-ink4">{say("Checking your Google Drive connection…")}</p>
       ) : !gdriveGranted ? (
@@ -138,6 +139,6 @@ export function GoogleDriveSection({
           )}
         </p>
       </SectionInfo>
-    </div>
+    </BackupPlaceCard>
   );
 }

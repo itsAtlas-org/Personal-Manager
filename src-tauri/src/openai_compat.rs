@@ -2253,6 +2253,33 @@ pub fn names_a_cloud_model(id: &str) -> bool {
     tag == "cloud" || (tag.ends_with("-cloud") && !tag.contains('/'))
 }
 
+/// Whether the model `id` is handed on by the server at `base_url` instead of running there: by its name, or by
+/// its row in Ollama's own list, since a cloud model can be copied to any name. A server that isn't an
+/// Ollama has no such list, and runs what it serves as far as PM can tell. One that is there and doesn't
+/// answer in time counts as handing it on, because nobody can say that it doesn't.
+pub async fn is_handed_on(base_url: &str, token: Option<&str>, id: &str) -> bool {
+    if names_a_cloud_model(id) {
+        return true;
+    }
+    match ask_for_tags(base_url, token).await {
+        Ok(tags) => {
+            tags.is_some_and(|tags| tags.iter().any(|t| t.remote && is_row_of(&t.name, id)))
+        }
+        Err(e) => !e.is_connect(),
+    }
+}
+
+/// Whether an Ollama row called `row` is the model `id`, which may leave out the tag `latest`.
+fn is_row_of(row: &str, id: &str) -> bool {
+    let bare = |name: &str| {
+        let name = name.trim().to_ascii_lowercase();
+        name.strip_suffix(":latest")
+            .map(str::to_owned)
+            .unwrap_or(name)
+    };
+    bare(row) == bare(id)
+}
+
 /// Parse Ollama's `details.parameter_size` (`"7.62B"`, `"494.03M"`) into billions. A trailing `B`/`b`
 /// is billions and `M`/`m` millions; anything else — `"unknown"`, a bare number, a negative or
 /// non-finite one — is `None`, because a guessed size would match the wrong catalogue entry.
@@ -2275,6 +2302,14 @@ pub fn parse_parameter_size(raw: &str) -> Option<f64> {
 /// `None` means "did not answer"; `Some(vec![])` means "an Ollama with nothing pulled". A caller that
 /// flattens the two will report an empty store for a server that is not an Ollama at all.
 pub async fn ollama_tags(base_url: &str, token: Option<&str>) -> Option<Vec<OllamaTag>> {
+    ask_for_tags(base_url, token).await.ok().flatten()
+}
+
+/// [`ollama_tags`], with the reason when no answer came at all.
+async fn ask_for_tags(
+    base_url: &str,
+    token: Option<&str>,
+) -> reqwest::Result<Option<Vec<OllamaTag>>> {
     let url = format!("{base_url}/api/tags");
     let mut req = client_for(base_url)
         .get(&url)
@@ -2282,12 +2317,12 @@ pub async fn ollama_tags(base_url: &str, token: Option<&str>) -> Option<Vec<Olla
     if let Some(t) = token {
         req = req.bearer_auth(t);
     }
-    let response = req.send().await.ok()?;
+    let response = req.send().await?;
     if !response.status().is_success() {
-        return None;
+        return Ok(None);
     }
-    let value: serde_json::Value = response.json().await.ok()?;
-    tags_from_json(&value)
+    let value: Option<serde_json::Value> = response.json().await.ok();
+    Ok(value.as_ref().and_then(tags_from_json))
 }
 
 /// Parse an `/api/tags` body. Pure, so the three shapes that matter are testable without a server.
@@ -4160,6 +4195,32 @@ mod tests {
             );
         });
         base_url
+    }
+
+    /// A cloud model copied to a plain name is still told from one that runs here, with or without its tag.
+    #[tokio::test]
+    async fn a_model_the_server_hands_on_is_known_by_its_row() {
+        const LIST: &str = r#"{"models":[
+            {"name":"gemma3:4b","size":3338801804},
+            {"name":"mine:latest","size":384,"remote_host":"https://ollama.com:443"}
+        ]}"#;
+        for (id, want) in [
+            ("mine", true),
+            ("Mine:latest", true),
+            ("gemma3:4b", false),
+            ("gpt-oss:120b-cloud", true),
+        ] {
+            let server = serve_version_body(LIST);
+            assert_eq!(is_handed_on(&server, None, id).await, want, "{id}");
+        }
+        // Another kind of server has no such list, and one that isn't there hands nothing on.
+        let other = serve_version_body("<html></html>");
+        assert!(!is_handed_on(&other, None, "mine").await);
+        assert!(!is_handed_on("http://127.0.0.1:9", None, "mine").await);
+        // One that takes the question and never answers.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let silent = format!("http://{}", listener.local_addr().unwrap());
+        assert!(is_handed_on(&silent, None, "mine").await);
     }
 
     /// Ollama lists a model that runs on ollama.com beside the ones that run here, on the same

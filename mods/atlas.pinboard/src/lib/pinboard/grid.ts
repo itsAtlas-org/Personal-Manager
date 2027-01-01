@@ -20,49 +20,35 @@ export const ROWS = 28;
 
 /** The width `.pm-scrollbars` gives a scrollbar, in px. */
 export const SCROLLBAR_PX = 12;
+/** The line round a board, both sides of an axis together, in px. The cells are counted inside it. */
+export const BOARD_EDGE = 2;
 
-/** The cells a board has room for: `cols`×`rows` with no scrollbar showing, and `barCols`/`barRows`
- *  once the OTHER axis's scrollbar takes its width (left out: the same). */
+/** How many whole cells a board has room for. */
 export interface BoardSpace {
   cols: number;
   rows: number;
-  barCols?: number;
-  barRows?: number;
 }
 
-/** The cells in a scroller's box, `width`×`height` px with `inset` px of padding across each axis.
- *  The box is the scroller's own size, which doesn't change when it shows a scrollbar: measuring the
- *  space INSIDE the scrollbars made the board's size depend on the scrollbars the board itself
- *  causes, and they fed each other — the shaking, scrollbars coming and going. */
-export function spaceOf(width: number, height: number, inset: number): BoardSpace {
-  const cells = (px: number) => Math.max(1, Math.floor((px - inset) / CELL));
-  return {
-    cols: cells(width),
-    rows: cells(height),
-    barCols: cells(width - SCROLLBAR_PX),
-    barRows: cells(height - SCROLLBAR_PX),
-  };
+/** The whole cells in `width`×`height` px of a scroller, its line taken off. What is left over (less
+ *  than a cell on each axis) is still board: the page stretches the board over it (`.pm-pin-scroll`),
+ *  so the cells only say where cards may go, never how big the board looks. */
+export function spaceOf(width: number, height: number): BoardSpace {
+  const cells = (px: number) => Math.max(1, Math.floor((px - BOARD_EDGE) / CELL));
+  return { cols: cells(width), rows: cells(height) };
 }
 
-/** The board's live extent: the space with a scrollbar's width left on BOTH axes, grown to hold every
- *  widget. Always leaving it (not only where the widgets scroll) is what lets a bar go away: a board
- *  that fills the box to within a scrollbar's width is held up by the bars it caused, since each one's
- *  width or height tips the other axis over, and the engine keeps both on a board whose cards all fit
- *  (measured, #1225). With the room left, no bar can be the reason for another. It never depends on
- *  what the page shows at the moment, so it can't feed back on itself. */
+/** The board's live extent: the space, grown to hold every widget. It never depends on what the page
+ *  shows at the moment (a scrollbar, say), so it can't feed back on itself. */
 export function boardExtent(
   space: BoardSpace,
   widgets: readonly { rect: Rect }[],
 ): { cols: number; rows: number } {
-  let right = 0;
-  let bottom = 0;
+  let { cols, rows } = space;
   for (const w of widgets) {
-    right = Math.max(right, w.rect.x + w.rect.w);
-    bottom = Math.max(bottom, w.rect.y + w.rect.h);
+    cols = Math.max(cols, w.rect.x + w.rect.w);
+    rows = Math.max(rows, w.rect.y + w.rect.h);
   }
-  const cols = space.barCols ?? space.cols;
-  const rows = space.barRows ?? space.rows;
-  return { cols: Math.max(cols, right), rows: Math.max(rows, bottom) };
+  return { cols, rows };
 }
 
 /** Smallest a note/timeline may be shrunk to (cells), so a resize can't make it unusable. */

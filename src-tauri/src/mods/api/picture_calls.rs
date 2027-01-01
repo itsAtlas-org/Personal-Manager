@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use super::handlers::parse_object;
 use super::{ModError, PageAction, Reply};
 
-const NAME_MAX_CHARS: usize = 100;
+pub(super) const NAME_MAX_CHARS: usize = 100;
 /// The most a side may have, in points.
 const SIDE_MAX: u32 = 4096;
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -48,15 +48,22 @@ pub(super) fn save(args: &Value) -> Result<Reply, ModError> {
 
 /// The name of the file: the mod's one line, made plain, with `.png` behind it.
 pub fn file_name(name: &str) -> Option<String> {
+    named(name, ".png")
+}
+
+/// A mod's one line as a file's plain name, which always has this ending.
+pub(super) fn named(name: &str, ending: &str) -> Option<String> {
     let name = name.trim();
-    let name = name.strip_suffix(".png").unwrap_or(name);
+    let name = name.strip_suffix(ending).unwrap_or(name);
     if name.is_empty()
         || name.chars().nth(NAME_MAX_CHARS).is_some()
         || name.chars().any(char::is_control)
     {
         return None;
     }
-    Some(crate::pathguard::plain_file_name(&format!("{name}.png")))
+    Some(crate::pathguard::plain_file_name(&format!(
+        "{name}{ending}"
+    )))
 }
 
 /// The bytes of a PNG file that is one from its first part to its last.

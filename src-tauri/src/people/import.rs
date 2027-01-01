@@ -89,6 +89,9 @@ pub fn read_capped(path: &Path) -> Result<Vec<u8>> {
 pub struct HeldCard {
     pub card: Card,
     pub repeated: bool,
+    /// The person the user said this card is (`from_snapchat`), when no id says so. A vCard file never
+    /// sets it.
+    pub onto: Option<i64>,
 }
 
 /// A parse, ready to preview and hold.
@@ -119,6 +122,7 @@ pub fn prepare(parse: VcfParse) -> ParsedFile {
             HeldCard {
                 card,
                 repeated: again,
+                onto: None,
             }
         })
         .collect();
@@ -206,8 +210,8 @@ impl ImportHold {
 
 // --- matching ------------------------------------------------------------------------------------------------------
 
-struct Matched {
-    id: i64,
+pub(super) struct Matched {
+    pub(super) id: i64,
     trashed: bool,
     /// Found through a `vcard` source's id (its snapshot is refreshed), not through a PM uid.
     by_source: bool,
@@ -215,7 +219,7 @@ struct Matched {
 
 /// `merged` is [`merged_ident_owners`], read once per preview or commit: asking the JSON column
 /// per card would scan every person for every card of a big file.
-fn match_card(
+pub(super) fn match_card(
     conn: &Connection,
     merged: &HashMap<String, i64>,
     ident: &str,
@@ -864,6 +868,16 @@ pub fn commit_in(
             Some(ident) => match_card(tx, &merged, ident)?,
             None => None,
         };
+        // Its own id is the better answer, should it have one by now.
+        let onto = held.onto.filter(|_| matched.is_none());
+        let matched = match onto {
+            Some(id) => Some(Matched {
+                id,
+                trashed: false,
+                by_source: false,
+            }),
+            None => matched,
+        };
         // Set when a person already in PM gained nothing from the card's fields, so a label they
         // gain below can still move them from "unchanged" to "updated".
         let mut counted_unchanged = false;
@@ -888,7 +902,9 @@ pub fn commit_in(
                         fields: applied.kept.iter().map(|s| (*s).to_string()).collect(),
                     });
                 }
-                if m.by_source {
+                if onto.is_some() {
+                    link_source(tx, m.id, &card, &stamp)?;
+                } else if m.by_source {
                     if let Some(ident) = &card.ident {
                         tx.execute(
                             "UPDATE person_sources SET snapshot = ?1, synced_at = ?2 \
@@ -901,19 +917,7 @@ pub fn commit_in(
             }
             None => {
                 let id = create_person_in(tx, &card.to_draft())?;
-                tx.execute(
-                    "INSERT INTO person_sources(person_id, provider, account, external_id, \
-                                                snapshot, state, synced_at) \
-                     VALUES (?1, ?2, '', ?3, ?4, ?5, ?6)",
-                    params![
-                        id,
-                        PROVIDER_VCARD,
-                        card.ident,
-                        snapshot_of(&card)?,
-                        STATE_LINKED,
-                        stamp
-                    ],
-                )?;
+                link_source(tx, id, &card, &stamp)?;
                 result.added += 1;
                 result.created.push(id);
                 id
@@ -943,6 +947,24 @@ pub fn commit_in(
     }
     file_labels_under(tx, newest, &labelled)?;
     Ok(result)
+}
+
+/// Write down that `person_id` is who the card is of, with the card as the source's copy.
+fn link_source(tx: &Connection, person_id: i64, card: &Card, stamp: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO person_sources(person_id, provider, account, external_id, \
+                                    snapshot, state, synced_at) \
+         VALUES (?1, ?2, '', ?3, ?4, ?5, ?6)",
+        params![
+            person_id,
+            PROVIDER_VCARD,
+            card.ident,
+            snapshot_of(card)?,
+            STATE_LINKED,
+            stamp
+        ],
+    )?;
+    Ok(())
 }
 
 /// The card as a source row keeps it. A failure says nothing of the card.

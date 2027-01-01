@@ -12,6 +12,7 @@
 // PM keeps the answers to the switches, for this computer only; what shows here is what PM said back.
 
 import { useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   assistantState,
   onAssistantChanged,
@@ -24,6 +25,7 @@ import type { CalendarAsk } from "../../lib/calendarAsk";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain, SectionLabel } from "../ui";
 import { AssistantApps } from "./AssistantApps";
+import { AssistantHealth } from "./AssistantHealth";
 import { AssistantLog } from "./AssistantLog";
 import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
@@ -44,7 +46,8 @@ export function AssistantSettings({
   onCalendar?: (ask: CalendarAsk) => void;
 }) {
   const { devMode } = useDevMode();
-  const [switches, setSwitches] = useState<Switches | null>(null);
+  const [switches, setSwitches] = useState<Switches | null>(useLastRead("assistant", null));
+  useKeepRead("assistant", switches);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,6 +108,7 @@ export function AssistantSettings({
           onContacts={(on) => void change(setAssistantContacts(on))}
           onSmall={(atOnce) => void change(setAssistantSmall(atOnce))}
         />
+        <AssistantHealth on={switches?.on ?? false} />
         <AssistantModel onOpenModels={onOpenModels} />
       </section>
       {switches?.on && <AssistantWaiting />}

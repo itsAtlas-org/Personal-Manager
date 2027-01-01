@@ -311,6 +311,8 @@ describe("the real mods/atlas.map", () => {
     // `documents.picked` in MOD_EVENTS.
     // 1.14 moved it by one: `people.relationsChanged` in MOD_EVENTS.
     // 1.15 moved it by one: `ui.savePicture` in PAGE_ACTIONS.
+    // 1.17 moved it by one: `ui.saveFile` in PAGE_ACTIONS.
+    // 1.18 moved it by one: `health.changed` in MOD_EVENTS.
     // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
@@ -323,6 +325,8 @@ describe("the real mods/atlas.map", () => {
     // and style.css sets Chinese buttons without a break inside a word.
     // Then the kit moved both: the light and a click's mark stay on the page and are only shifted
     // (lib/pointerFeedback, looks.css), and Skylight's sky is the page's own background again (mods/look.css).
+    // Then the kit moved both: Margin is the size of the other looks (looks.css), and the light ends where a
+    // box that holds it does (lib/pointerFeedback).
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -333,11 +337,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "218b60fa45290241c40f0fb0dedcff6c8164ae1bdc72630beab017a0bd0ae4ba",
-      "assets/style.css": "5fabe54e9604549b9d39d40f8a1054a830f2bfacaf009046a126fb1948d006cf",
+      "assets/app.js": "e5bd91fa523a25ca382746b49b170f25c6c623ecd86829c12bab412637a5f620",
+      "assets/style.css": "5b5e8a849e1a9891a52b7458589f2fd25df1614452f7a8fd3f1e45cc52eb66f7",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "b1587ba164c3124799dfd737800fb47b995db1d7d116dda239c81682f54e6d16",
+      "8b8c52245a58ab0f5374a10d19f20fac98d7945c4a54afbe05aff1339bda0798",
     );
   }, 60_000);
 

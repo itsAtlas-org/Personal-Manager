@@ -328,6 +328,7 @@ async fn find(app: &AppHandle, one: &Looking) -> Result<Exchange> {
             asked_at: one.asked_at,
             about_pm: None,
             web: Some(&FromWeb { both: false, ..web }),
+            health: false,
         },
         Utc::now(),
     )

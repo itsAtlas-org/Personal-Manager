@@ -10,9 +10,10 @@
 // variant, and the "Updated" stamp carries the time so a same-day success can be seen.
 
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatClock, formatDateTime } from "../lib/format";
+import type { Planning } from "../lib/types";
 
 const UPDATED = "2026-11-11T09:00:00Z";
 const LATER = "2026-11-11T10:30:00Z";
@@ -20,6 +21,7 @@ const LATER = "2026-11-11T10:30:00Z";
 const state = vi.hoisted(() => ({
   busy: false,
   error: null as string | null,
+  planning: null as Planning | null,
   /** The stored briefing; null is nothing stored at all (a first run). */
   text: "A quiet day." as string | null,
   updated_at: "2026-11-11T09:00:00Z",
@@ -31,6 +33,7 @@ vi.mock("../lib/briefing", () => ({
     briefing: state.text === null ? null : { briefing: state.text, updated_at: state.updated_at },
     busy: state.busy,
     error: state.error,
+    planning: state.planning,
     refresh: state.refresh,
     requestRefresh: state.requestRefresh,
   }),
@@ -47,8 +50,10 @@ import { Briefing } from "./Briefing";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   state.busy = false;
   state.error = null;
+  state.planning = null;
   state.text = "A quiet day.";
   state.updated_at = UPDATED;
   state.refresh.mockClear();
@@ -160,6 +165,52 @@ describe("Briefing with nothing stored", () => {
   });
 });
 
+describe("Briefing in groups", () => {
+  it("has a heading and a list for each, and the box in its window", () => {
+    state.text = "The draft is due.\n\n### first\n\n- Send it\n\n### soon\n\n- The concert";
+    const { container } = render(
+      <Briefing>
+        <input aria-label="box" />
+      </Briefing>,
+    );
+    expect(screen.getByText("The draft is due.")).toBeTruthy();
+    expect(
+      within(screen.getByRole("list", { name: "Do first" })).getByText("Send it"),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Coming up" })).toBeTruthy();
+    expect(container.querySelector(".pm-briefing")?.contains(screen.getByLabelText("box"))).toBe(
+      true,
+    );
+  });
+});
+
+describe("Briefing while the day is planned", () => {
+  it("says what the assistant is at, whoever asked, and the button waits", () => {
+    state.planning = {
+      step: "project",
+      number: 3,
+      of: 5,
+      project: "Garden",
+      since: "2026-11-11T09:00:00Z",
+      usual_seconds: null,
+    };
+    render(<Briefing />);
+    expect(screen.getByText("Going through your projects, 3 of 5: Garden")).toBeTruthy();
+    const bar = screen.getByRole("progressbar", { name: "Planning your day" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("33");
+    expect((screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("says how long the last one took while it writes", () => {
+    const at = { number: 0, of: 0, project: null, since: new Date().toISOString() };
+    state.planning = { ...at, step: "writing", usual_seconds: 45 };
+    render(<Briefing variant="panel" />);
+    expect(screen.getByText("Writing your plan… The last one took 45 seconds.")).toBeTruthy();
+  });
+});
+
 describe("Briefing's Updated stamp", () => {
   it.each(["card", "panel"] as const)("carries the time as well as the day (%s)", (variant) => {
     render(<Briefing variant={variant} />);
@@ -178,7 +229,7 @@ describe("Briefing's Updated stamp", () => {
   });
 });
 
-describe("Briefing's Read it all", () => {
+describe("Briefing's Show more", () => {
   /** The text box as laid out: `lines` of text in room for four. */
   function drawn(lines: number) {
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(lines * 20);
@@ -191,7 +242,7 @@ describe("Briefing's Read it all", () => {
     state.text = "word ".repeat(60);
     const restore = drawn(3);
     const { container } = render(<Briefing />);
-    expect(screen.queryByRole("button", { name: "Read it all" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
     expect(faded(container)).toBe(false);
     restore();
   });
@@ -201,8 +252,23 @@ describe("Briefing's Read it all", () => {
     const restore = drawn(6);
     const { container } = render(<Briefing />);
     expect(faded(container)).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Read it all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
     restore();
+  });
+
+  it("stays as it was left", () => {
+    state.text = "Lead.\n\n### today\n\n- One\n- Two\n- Three\n- Four";
+    render(<Briefing />);
+    expect(screen.queryByText("Four")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(screen.getByText("Four")).toBeTruthy();
+    cleanup();
+    render(<Briefing />);
+    expect(screen.getByText("Four")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    cleanup();
+    render(<Briefing />);
+    expect(screen.queryByText("Four")).toBeNull();
   });
 });

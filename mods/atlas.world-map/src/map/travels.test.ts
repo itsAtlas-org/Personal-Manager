@@ -75,6 +75,14 @@ describe("what is drawn", () => {
     ]);
   });
 
+  it("names every airport from close by, where it stands apart from its town", () => {
+    const names = (step: number) =>
+      drawTravels([travels()], ALL, step).names.features.map(({ properties }) => properties?.name);
+    expect(names(7)).toContain("");
+    expect(names(8)).not.toContain("");
+    expect(names(8)).toHaveLength(3);
+  });
+
   it("is of one year when that was chosen, and only of what is shown", () => {
     const of = (over: Partial<Shown>) => {
       const { routes, spots, names } = drawTravels([travels()], { ...ALL, ...over });

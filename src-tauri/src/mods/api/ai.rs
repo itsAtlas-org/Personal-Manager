@@ -11,6 +11,10 @@
 //!    one company's, never a ladder. A cloud arm on the person's own key ([`own_key_arm`]) is
 //!    outside zero data retention, so it carries a mod's text only after they said yes to that mod
 //!    and that company on this computer ([`own_key`]).
+//!    A call with `only: "this-computer"` takes the route's local arm alone: a cloud arm is dropped
+//!    before anything else looks at it ([`here_alone`]). The arm must be at an address of this
+//!    machine, and its model one that runs there and isn't handed on to Ollama's cloud
+//!    ([`ModelEdge::handed_on`]). Without one it is `MOD-5004` too.
 //! 3. What only the network can say: the local arm's address class (a PUBLIC "local" endpoint is a
 //!    paid hosted service PM cannot price, so it fails closed) and fresh prices, both bounded and
 //!    both before any money is held. A lookup that fails or runs long leaves the route unpriced,
@@ -76,7 +80,9 @@ use super::handlers::{parse, within};
 use super::limits;
 use super::{blocking, grants, recheck, still_current, Authorised, Code, Host, ModError, Reply};
 use crate::error::Billing;
-use crate::llm_gateway::{CallMeta, CloudArm, CloudProvider, LlmOutcome, Provider, RoutePlan};
+use crate::llm_gateway::{
+    CallMeta, CloudArm, CloudProvider, LlmOutcome, LocalArm, Provider, RoutePlan,
+};
 use crate::local_slot::EndpointClass;
 use crate::mods::ai as money;
 use crate::mods::ids::ModId;
@@ -132,6 +138,10 @@ pub trait ModelEdge: Send + Sync {
     /// (counted as public by the caller). A DNS lookup: the caller bounds the wait.
     fn local_class(&self, base_url: &str) -> impl Future<Output = Option<EndpointClass>> + Send;
 
+    /// Whether the local server hands this arm's model on, to Ollama's cloud or to another computer, instead of
+    /// running it. It asks the server: the caller bounds the wait, and counts no answer as yes.
+    fn handed_on(&self, arm: &LocalArm) -> impl Future<Output = bool> + Send;
+
     /// Make sure the cached prices are fresh, for a route with a cloud arm. A user with no OpenRouter
     /// key contacts nothing. Best effort: the caller prices from whatever the cache holds.
     fn refresh_prices(&self) -> impl Future<Output = ()> + Send;
@@ -176,6 +186,11 @@ impl ModelEdge for tauri::AppHandle {
 
     fn local_class(&self, base_url: &str) -> impl Future<Output = Option<EndpointClass>> + Send {
         crate::local_ai::endpoint_class(base_url)
+    }
+
+    async fn handed_on(&self, arm: &LocalArm) -> bool {
+        let token = arm.token.as_ref().map(|t| t.expose());
+        crate::openai_compat::is_handed_on(&arm.base_url, token, &arm.model).await
     }
 
     async fn refresh_prices(&self) {
@@ -255,6 +270,17 @@ fn without_a_paused_key(model: &impl ModelEdge, plan: RoutePlan) -> Option<Route
     }
 }
 
+/// `plan`'s local arm by itself, for a call that may not leave this computer. On battery the person
+/// may have sent the work to the cloud instead, and then there is none: a mod can't undo that.
+fn here_alone(plan: RoutePlan) -> Option<RoutePlan> {
+    match plan {
+        RoutePlan::LocalOnly(local) | RoutePlan::LocalThenCloud { local, .. } => {
+            Some(RoutePlan::LocalOnly(local))
+        }
+        RoutePlan::Cloud(_) | RoutePlan::CloudForPower { .. } => None,
+    }
+}
+
 // --- the arguments ------------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -266,6 +292,17 @@ struct Args {
     /// The mod's own name for the answer, when it is to wait for the mod.
     #[serde(default)]
     keep: Option<String>,
+    /// Who may answer, when not whoever the person chose.
+    #[serde(default)]
+    only: Option<Only>,
+}
+
+/// The one thing a mod may ask for about who answers: less than the person allowed, never more.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+enum Only {
+    /// A model at an address of this machine. Not one on the person's network, and no cloud.
+    #[serde(rename = "this-computer")]
+    ThisComputer,
 }
 
 #[derive(Deserialize)]
@@ -301,6 +338,7 @@ struct Request {
     /// The bound on the prompt's tokens the price is booked on.
     prompt_bytes: u64,
     keep: Option<String>,
+    only: Option<Only>,
 }
 
 impl Request {
@@ -309,6 +347,7 @@ impl Request {
             messages,
             max_tokens,
             keep,
+            only,
         } = parse(args)?;
         if let Some(keep) = &keep {
             check_keep(keep)?;
@@ -354,6 +393,7 @@ impl Request {
             max_tokens: max_tokens.min(limits::MAX_AI_OUTPUT_TOKENS),
             prompt_bytes,
             keep,
+            only,
         })
     }
 }
@@ -479,7 +519,7 @@ pub(super) fn settle_failed_in<H: Host>(host: &H, slot: &Slot, reached_wire: boo
 
 // --- the handler --------------------------------------------------------------------------------
 
-/// `ai.complete({messages, maxTokens, keep?})` → `{text, truncated, model?}`.
+/// `ai.complete({messages, maxTokens, keep?, only?})` → `{text, truncated, model?}`.
 pub(super) async fn complete<H: Host>(
     host: &H,
     auth: &Authorised,
@@ -560,9 +600,14 @@ async fn answer<H: Host>(
         blocking(move || host.model().resolve().map_err(ModError::internal)).await?
     };
     still_current(host, auth)?;
-    let plan = plan
-        .and_then(|p| without_a_paused_key(host.model(), p))
-        .ok_or_else(ModError::no_model)?;
+    let here = request.only == Some(Only::ThisComputer);
+    let plan = if here {
+        plan.and_then(here_alone)
+            .ok_or_else(ModError::no_model_here)?
+    } else {
+        plan.and_then(|p| without_a_paused_key(host.model(), p))
+            .ok_or_else(ModError::no_model)?
+    };
 
     // 3. What only the network can say, before any money is held.
     let class = match local_url(&plan) {
@@ -572,6 +617,24 @@ async fn answer<H: Host>(
             .flatten(),
         None => None,
     };
+    // The address it resolves to, never its name: "localhost" can be anybody's.
+    if here && class != Some(EndpointClass::Loopback) {
+        return Err(ModError::no_model_here());
+    }
+    // An Ollama on this computer lists its cloud's models beside its own, at the same address.
+    if here {
+        let handed_on = match &plan {
+            RoutePlan::LocalOnly(arm) => {
+                tokio::time::timeout(PREP_TIMEOUT, host.model().handed_on(arm))
+                    .await
+                    .unwrap_or(true)
+            }
+            _ => true,
+        };
+        if handed_on {
+            return Err(ModError::no_model_here());
+        }
+    }
     // OpenRouter's price list: a call on the person's own key is priced from PM's bundled one.
     if has_cloud_arm(&plan) && own_key_arm(&plan).is_none() {
         let _ = tokio::time::timeout(PREP_TIMEOUT, host.model().refresh_prices()).await;

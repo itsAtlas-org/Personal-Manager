@@ -87,4 +87,15 @@ describe("what the assistant is told about PM", () => {
     ])
       expect(readPlace(id), id).toBeNull();
   });
+
+  it("still opens the right place from a link to what was the Local AI page", () => {
+    const at = (id: string) => readPlace(id);
+    const ai = (section: string) => ({ kind: "settings", tab: "ai", section });
+    expect(at("settings/localai")).toEqual(ai("sec-ai-computer"));
+    expect(at("settings/localai/sec-localai-endpoint")).toEqual(ai("sec-ai-computer"));
+    expect(at("settings/localai/sec-localai-roles")).toEqual(ai("sec-ai-models"));
+    expect(at("settings/localai/sec-localai-downloaded")).toEqual(ai("sec-ai-local-models"));
+    expect(at("settings/localai/sec-localai-power")).toEqual(ai("sec-localai-power"));
+    expect(at("settings/ai/sec-ai-direct")).toEqual(ai("sec-ai-keys"));
+  });
 });

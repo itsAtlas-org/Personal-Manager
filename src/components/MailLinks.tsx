@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The mails an answer was given (#1499), each a link that opens it in the Mail tab.
+// The mails an answer was given (#1499), each a link that opens it in the Mail tab, or at Google where it
+// is only there.
 
 import { useState } from "react";
-import { mailHref, openTarget } from "../lib/targets";
+import { mailHref, onlineHref, openTarget } from "../lib/targets";
 import type { LookedIn } from "../lib/types";
 import { Button } from "./ui";
 import { say } from "../kit/lib/words";
+
+type Mail = LookedIn["mails"][number];
+
+const hrefOf = (mail: Mail) =>
+  mail.id !== null ? mailHref(mail.id) : mail.url !== null ? onlineHref(mail.url) : "";
 
 /** As many as fit on a line or two. */
 const AT_FIRST = 6;
@@ -19,14 +25,14 @@ export function MailLinks({ mails }: { mails: LookedIn["mails"] }) {
   return (
     <ul className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5" aria-label={say("Mails")}>
       {shown.map((mail) => (
-        <li key={mail.id} className="min-w-0 max-w-64">
+        <li key={hrefOf(mail)} className="min-w-0 max-w-64">
           <a
-            href={mailHref(mail.id)}
+            href={hrefOf(mail)}
             title={mail.label}
             className="block truncate text-ink2 underline underline-offset-2 hover:text-ink"
             onClick={(e) => {
               e.preventDefault();
-              openTarget(mailHref(mail.id));
+              openTarget(hrefOf(mail));
             }}
           >
             {mail.label}

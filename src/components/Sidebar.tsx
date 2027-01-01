@@ -19,9 +19,9 @@ import {
   readHidden,
   readRosterOpen,
   rosterCount,
-  toggleHiddenId,
   writeHidden,
   writeRosterOpen,
+  withShown,
 } from "../lib/calendarPrefs";
 import { localEndpointState, LOCAL_STATE_LABEL, LOCAL_STATE_TOKEN } from "../lib/localStatus";
 import {
@@ -432,8 +432,8 @@ export function Sidebar({
     window.addEventListener("pm:settings-changed", sync);
     return () => window.removeEventListener("pm:settings-changed", sync);
   }, []);
-  function toggleCalendar(id: string) {
-    const next = toggleHiddenId(calHidden, id);
+  function toggleCalendar(ids: readonly string[], shown: boolean) {
+    const next = withShown(calHidden, ids, shown);
     setCalHidden(next);
     writeHidden(next); // announces, so the grid follows
   }
@@ -454,9 +454,9 @@ export function Sidebar({
     // The Personal Manager rows take the colours their entries have on the calendar (as
     // CalendarView's `colorOf` does), not the grey fallback for an unknown calendar.
     return (id: string) => {
-      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system);
-      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system);
-      if (id === TASK_CALENDAR_ID) return taskColor(system);
+      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
+      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
+      if (id === TASK_CALENDAR_ID) return taskColor(system, colorblind);
       return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
   }, [calOverview, calOverlays, system, accent, colorblind]);

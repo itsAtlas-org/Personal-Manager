@@ -142,6 +142,9 @@ export function airportsNamed(words: string): readonly Airport[] {
   );
 }
 
+export const airportsIn = (country: string): readonly Airport[] =>
+  airports().filter((a) => a.country === country);
+
 /** The towns of the airports that are called so in whole: "lisboa" is Lisbon's. `words` are folded. */
 export function townsOfAirports(words: string): readonly Airport[] {
   airports();

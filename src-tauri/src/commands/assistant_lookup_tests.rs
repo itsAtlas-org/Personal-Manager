@@ -95,6 +95,7 @@ fn an_answer(state: &AppState, question: &str, both: bool) -> i64 {
         asked_at: Utc::now(),
         about_pm: None,
         web: Some(&web),
+        health: false,
     };
     focus::keep(&conn, &new, Utc::now()).unwrap();
     chat

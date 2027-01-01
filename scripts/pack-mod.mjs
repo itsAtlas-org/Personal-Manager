@@ -112,6 +112,8 @@ export const PERMISSIONS = [
   "documents.pick",
   "people.relations",
   "pictures.save",
+  "files.save",
+  "health.read",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = [
@@ -125,6 +127,8 @@ export const FIRST_PARTY_PERMISSIONS = [
   "documents.pick",
   "people.relations",
   "pictures.save",
+  "files.save",
+  "health.read",
 ];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
@@ -133,12 +137,16 @@ export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles", "map.laye
 /** Who knows whom there, and its own list, by the same rule. */
 export const PEOPLE_RELATIONS = "people.relations";
 export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
-/** package.rs `ABOUT_PEOPLE`: the two, in its order. */
+/** How the person walked, slept and trained, and its own list, by the same rule. */
+export const HEALTH_READ = "health.read";
+export const BESIDE_HEALTH_READ = ["storage", "ui.tab"];
+/** package.rs `ABOUT_PEOPLE`: the three, in its order. */
 export const ABOUT_PEOPLE = [
   [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES],
   [PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS],
+  [HEALTH_READ, BESIDE_HEALTH_READ],
 ];
-/** The contributions a manifest that asks for either may have, by the same rule. */
+/** The contributions a manifest that asks for one of them may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
 const FORBIDDEN_SECRET_HEADERS = [
   "connection",

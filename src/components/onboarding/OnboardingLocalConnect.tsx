@@ -10,7 +10,6 @@ import {
   setLocalLlmRoleModel,
 } from "../../lib/ipc";
 import { inOllamaCloud, needsCloudAsk, rememberServed } from "../../lib/ollamaCloud";
-import { placeThisComputer } from "../../lib/routeSteps";
 import { CloudModelDialog, type CloudAsk } from "../localai/CloudModelDialog";
 import { inCloudName } from "../localai/measureWords";
 import { Button, Input, Select } from "../ui";
@@ -21,7 +20,7 @@ import { say, sayWith } from "../../kit/lib/words";
  * Studio / llama-server) and pick a model, so a user can start PM with no cloud key (#295). It
  * composes the existing local-AI IPC — nothing new backend-side — and reports readiness up via
  * `onConfigured` (true once an endpoint + a chat model are set and routing is pointed local). The
- * full controls live in Settings → Local AI afterwards; this is just enough to get started.
+ * full controls live in Settings → AI & Models afterwards; this is just enough to get started.
  */
 export function OnboardingLocalConnect({
   onConfigured,
@@ -70,8 +69,6 @@ export function OnboardingLocalConnect({
     try {
       await setLocalLlmRoleModel("chat", m);
       await setLocalLlmRoleModel("background", m);
-      await placeThisComputer("chat", "local");
-      await placeThisComputer("background", "local");
       onConfigured(true);
     } catch (e) {
       setError(String(e));
@@ -137,7 +134,7 @@ export function OnboardingLocalConnect({
       <p className="text-sm text-ink3">
         {inOllamaCloud(model)
           ? sayWith(
-              "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. The model picked below runs in Ollama's cloud, so what it reads leaves this computer. You can fine-tune this later in Settings → Local AI.",
+              "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. The model picked below runs in Ollama's cloud, so what it reads leaves this computer. You can fine-tune this later in Settings → AI & Models.",
               {
                 link: (c) => (
                   <a
@@ -153,7 +150,7 @@ export function OnboardingLocalConnect({
             )
           : !model && onlyCloud
             ? sayWith(
-                "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. The models on that server run in Ollama's cloud, so what they read leaves this computer. You can fine-tune this later in Settings → Local AI.",
+                "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. The models on that server run in Ollama's cloud, so what they read leaves this computer. You can fine-tune this later in Settings → AI & Models.",
                 {
                   link: (c) => (
                     <a
@@ -168,7 +165,7 @@ export function OnboardingLocalConnect({
                 },
               )
             : sayWith(
-                "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. With a server on this computer, nothing leaves it. You can fine-tune this later in Settings → Local AI.",
+                "Run a model on your own machine with <link>Ollama</link>, LM Studio, or any OpenAI-compatible server, then point PM at it. With a server on this computer, nothing leaves it. You can fine-tune this later in Settings → AI & Models.",
                 {
                   link: (c) => (
                     <a

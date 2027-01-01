@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Bobby Yu -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The two questions PM may have the system ask (src-tauri/src/applock/linux.rs). Each one has the person
+     prove that they are the one who is signed in, and allows nothing: PM only learns yes or no. The rpm and
+     the deb put this file in /usr/share/polkit-1/actions, and "Set it up" in Settings does for an AppImage. -->
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>PM (Personal Manager)</vendor>
+  <vendor_url>https://github.com/itsAtlas-org/Personal-Manager</vendor_url>
+  <icon_name>PM</icon_name>
+
+  <action id="org.itsatlas.pm.unlock">
+    <description>Check that it’s you, for PM’s app lock</description>
+    <description xml:lang="de">Für die App-Sperre von PM prüfen, dass du es bist</description>
+    <description xml:lang="hi">PM के ऐप लॉक के लिए जाँचना कि यह आप ही हैं</description>
+    <description xml:lang="zh_CN">为 PM 的应用锁验证是你本人</description>
+    <message>PM asks you to show that it’s you.</message>
+    <message xml:lang="de">PM bittet dich zu bestätigen, dass du es bist.</message>
+    <message xml:lang="hi">PM चाहता है कि आप पुष्टि करें कि यह आप ही हैं।</message>
+    <message xml:lang="zh_CN">PM 需要验证是你本人。</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.itsatlas.pm.remove-data">
+    <description>Check that it’s you before PM removes its data</description>
+    <description xml:lang="de">Prüfen, dass du es bist, bevor PM seine Daten entfernt</description>
+    <description xml:lang="hi">PM का डेटा हटाने से पहले जाँचना कि यह आप ही हैं</description>
+    <description xml:lang="zh_CN">在 PM 移除其数据之前验证是你本人</description>
+    <message>Show that it’s you to go on removing PM’s data.</message>
+    <message xml:lang="de">Bestätige, dass du es bist, um die Daten von PM weiter zu entfernen.</message>
+    <message xml:lang="hi">PM का डेटा हटाना जारी रखने के लिए पुष्टि करें कि यह आप ही हैं।</message>
+    <message xml:lang="zh_CN">请验证是你本人，以继续移除 PM 的数据。</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

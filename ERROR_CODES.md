@@ -56,7 +56,7 @@ itself: quote it, with the mod's name, when you report a problem with a mod.
 Ranges: `1xxx` the call itself · `2xxx` permission · `3xxx` limits · `4xxx` the data · `5xxx` the
 state of PM or the mod · `6xxx` the network · `9xxx` PM's own failure.
 
-Forty-two surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
+Forty-five surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
 `net.fetch`, `secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
 (`calendar.agenda`) and its sync event (`calendar.synced`), the map's calls (`map.status`,
 `map.tile`, `ui.openMapData`) and its event (`map.changed`), and the calls for the people on it
@@ -67,7 +67,7 @@ the lines on Focus (`focus.panel.set`),
 the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`),
 the pick of flights, trains and stays (`ui.pickBookings`) and its event (`bookings.picked`),
 the pick of documents (`ui.pickDocuments`, `ui.openPickedDocument`) and its event (`documents.picked`), the saving of a
-mod's picture (`ui.savePicture`), a
+mod's picture (`ui.savePicture`) and of its data (`ui.saveFile`), the person's health (`health.read`) and its event (`health.changed`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
 `ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
 (`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability
@@ -104,7 +104,7 @@ document engine isn't set up.
 | `MOD-5001` | PM is locked, or its data is closed (another profile has the vault open, or it's still locked). |
 | `MOD-5002` | The mod isn't running: it's paused, parked, still installing, or not turned on yet. |
 | `MOD-5003` | The mod's session ended before the call finished (its tab closed, it was updated or uninstalled, PM locked, or the vault changed). |
-| `MOD-5004` | PM has no AI model a mod can use, so an AI request can't run. Either no Background model can answer right now (none set up, no key saved, a retired or paused model, or Local AI off for a local one), or you said no to this mod using your own key (change that in the Mods tab). |
+| `MOD-5004` | PM has no AI model a mod can use, so an AI request can't run. Either no Background model can answer right now (none set up, no key saved, a retired or paused model, or Local AI off for a local one), or you said no to this mod using your own key (change that in the Mods tab), or the mod asked for a model on this computer only and there is none that can answer. |
 | `MOD-5005` | PM can't tell what the AI model costs, so it can't be sure the request is within the mod's limit, and doesn't run it. |
 | `MOD-5006` | The AI model didn't answer (it was unreachable, refused, or failed). PM doesn't pass on why. |
 | `MOD-5007` | The call needs PM's document engine, which isn't set up yet (saving a note, searching the documents). PM sets nothing up for a mod: set the engine up yourself, then try again. |

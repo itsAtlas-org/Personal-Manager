@@ -46,6 +46,34 @@ export function TabResetSection({
   onReset: () => void | Promise<void>;
   confirmBody: ReactNode;
 }) {
+  return (
+    <div id={RESET_SECTION.id} data-settings-section className="mt-6 border-t border-border pt-4">
+      <ResetRow
+        name={tabName}
+        isDefault={isDefault}
+        onReset={onReset}
+        confirmBody={confirmBody}
+        ofTab
+      />
+    </div>
+  );
+}
+
+/** The same for one part of a page, standing in that part's section. */
+export function ResetRow({
+  name,
+  isDefault,
+  onReset,
+  confirmBody,
+  ofTab = false,
+}: {
+  name: string;
+  isDefault: boolean;
+  onReset: () => void | Promise<void>;
+  confirmBody: ReactNode;
+  /** The whole page's, which its words then say. */
+  ofTab?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,16 +90,21 @@ export function TabResetSection({
       setBusy(false);
     }
   }
-
   return (
-    <div id={RESET_SECTION.id} data-settings-section className="mt-6 border-t border-border pt-4">
+    <div className={ofTab ? undefined : "mt-5 border-t border-border pt-4"}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-ink2">{say("Reset {tabName}", { tabName })}</p>
+          <p className="text-sm font-medium text-ink2">
+            {say("Reset {tabName}", { tabName: name })}
+          </p>
           <p className="text-xs text-ink4">
-            {isDefault
-              ? say("Everything on this tab is at its default.")
-              : say("Restore this tab's settings to their defaults.")}
+            {ofTab
+              ? isDefault
+                ? say("Everything on this tab is at its default.")
+                : say("Restore this tab's settings to their defaults.")
+              : isDefault
+                ? say("All of it is at its default.")
+                : say("Put its settings back to their defaults.")}
           </p>
         </div>
         <Button
@@ -86,7 +119,7 @@ export function TabResetSection({
       {error && <p className="mt-2 text-xs text-st-due">{error}</p>}
       <ConfirmDialog
         open={open}
-        title={say("Reset {tabName} to defaults?", { tabName })}
+        title={say("Reset {tabName} to defaults?", { tabName: name })}
         confirmLabel={say("Reset")}
         onConfirm={() => void run()}
         onClose={() => setOpen(false)}
