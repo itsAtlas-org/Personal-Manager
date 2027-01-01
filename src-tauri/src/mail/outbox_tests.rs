@@ -20,7 +20,7 @@ fn vault() -> Vault {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), KEY).unwrap();
     store::link_gmail(&conn, "mia@example.org", true, true).unwrap();
-    store::link_outlook(&conn, "ann@example.org", false).unwrap();
+    store::link_outlook(&conn, "ann@example.org", false, false).unwrap();
     conn.execute_batch(
         "INSERT INTO mail_folders(id, source_id, path, name, role) \
          VALUES (1, 'gmail:mia@example.org', 'all', 'All', 'all')",

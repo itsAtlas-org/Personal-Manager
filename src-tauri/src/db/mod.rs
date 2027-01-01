@@ -1684,6 +1684,14 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
+             DROP INDEX idx_mail_messages_with; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
@@ -1839,7 +1847,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN entity_id; \
              ALTER TABLE projects  DROP COLUMN entity_id; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; \
              PRAGMA user_version = 9;",
         )
         .unwrap();
@@ -1977,6 +1985,14 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE link_asks; \
+             DROP TABLE link_kinds; \
+             DROP TABLE link_peers; \
+             DROP TABLE link_me; \
+             DROP TABLE sync_clashes; \
+             DROP TABLE sync_aliases; \
+             DROP INDEX idx_mail_messages_with; \
+             DROP TABLE task_people; \
              DROP TABLE health_files; \
              DROP TABLE filing_answers; \
              ALTER TABLE corrections DROP COLUMN model; \
@@ -2129,7 +2145,7 @@ mod tests {
              ALTER TABLE entities DROP COLUMN confidence; \
              ALTER TABLE entities DROP COLUMN user_confirmed; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
-             DROP TABLE chunk_words; DROP TABLE document_texts; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; DROP TABLE pictures; \
              PRAGMA user_version = 10;",
         )
         .unwrap();

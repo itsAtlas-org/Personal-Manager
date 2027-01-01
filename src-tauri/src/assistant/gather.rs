@@ -7,8 +7,8 @@
 //! read as the last check left them, and no lock outlives the call.
 //!
 //! **What stays out:** archived projects with all that is in them, quiet calendars, what the user
-//! declined, the raw turns of a chat, paused mods, and mail (#1450), which is
-//! looked up for a question only (#1499).
+//! declined, the raw turns of a chat and paused mods. Of mail there is only who has waited longest for an
+//! answer (`super::mail_today`, #1709); the rest is looked up for a question (#1499).
 //!
 //! This file cuts text for a model (`openrouter::`), so the contacts fence counts it as a model path. It
 //! may name one function of People and nothing else of it (`who_matters` in `people/for_assistant.rs`, I-40).
@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
+use super::mail_found;
+use super::mail_today;
 use super::mod_data;
 use super::sources::{self, Place};
 use super::work_log;
@@ -150,7 +152,8 @@ pub fn fingerprint(conn: &Connection, ask: &Ask, models: &[String]) -> Result<St
 
 /// Read everything.
 pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
-    let reading = Reading::new(ask);
+    let mut reading = Reading::new(ask);
+    reading.by_mail = true;
     let mut projects = projects::list_active_overviews(conn, &reading.today)?;
     // The inbox is not a project: nothing in it is on track or late, and its documents say they are in none.
     projects.retain(|p| !is_inbox(&p.name));
@@ -159,12 +162,12 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
     let events = reading.events(conn)?;
     let mut documents = reading.documents(conn)?;
     let work = work_log::section(conn, reading.now)?;
-    if let Some((id, _)) = &work {
-        // Its lines have a section of their own.
-        let log = Target::Document { id: *id };
+    if let Some((ids, _)) = &work {
+        // Their lines have a section of their own.
+        let is_log = |t: &Target| matches!(t, Target::Document { id } if ids.contains(id));
         documents
             .items
-            .retain(|i| i.about.as_ref().is_none_or(|a| a.target != log));
+            .retain(|i| i.about.as_ref().is_none_or(|a| !is_log(&a.target)));
     }
     let mut kinds: Vec<Kind> = sources::EVERY.into();
     kinds.retain(|kind| sources::is_for(*kind, Place::Plan));
@@ -175,27 +178,26 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         sections.extend(match kind {
             Kind::Flags => Some(reading.flags(conn, &projects, true)?),
             Kind::Calendar => Some(reading.calendar(&events)),
-            Kind::Tasks => Some(reading.tasks(&all_tasks)),
+            Kind::Tasks => Some(reading.tasks(&all_tasks, &reading.on_tasks(conn, Place::Plan)?)),
             Kind::Milestones => Some(reading.milestones(conn, &projects)?),
             Kind::Projects => Some(reading.projects(conn, &projects)?),
             Kind::Chats => Some(reading.chats(conn)?),
             Kind::Documents => documents.take(),
             Kind::Work => work.take(),
-            Kind::People => Some(reading.people(conn, &events, &names)?),
+            Kind::People => {
+                Some(reading.people(conn, &events, &names, &open_titles(&all_tasks))?)
+            }
             Kind::Pinboard => Some(pinboard(conn)?),
             Kind::Mods => Some(reading.mods(conn, mod_data::LINES_MOST)?),
             Kind::Preferences => Some(preferences(conn)?),
+            Kind::Mail => Some(mail_today::section(conn, reading.now, reading.zone)?),
             // The assistant's own, which the plan's two calls add themselves.
             Kind::Notes | Kind::PutAway => None,
             // Not in this picture. Whoever puts one on the list for the plan reads it here.
-            Kind::Plan | Kind::Passages | Kind::Watched | Kind::Mail | Kind::Health => None,
+            Kind::Plan | Kind::Passages | Kind::Watched | Kind::Health => None,
             Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => None,
         });
     }
-    sections.push(Gathered {
-        note: Some("Mail is looked up for a question only, and isn't in this picture"),
-        ..Gathered::new(Kind::Mail, Vec::new())
-    });
     cite::number(&mut sections);
     Ok(Gathering {
         opening: reading.opening(),
@@ -267,6 +269,9 @@ fn mark_clashes(events: &mut [Event]) {
 pub(super) struct Reading {
     mode: Mode,
     contacts: bool,
+    /// A mail counts as being in touch, out of the accounts the assistant may read. Off, unless whoever made
+    /// this knows that mail may be seen.
+    pub(super) by_mail: bool,
     pub(super) zone: Tz,
     now: DateTime<Utc>,
     pub(super) date: NaiveDate,
@@ -285,12 +290,28 @@ pub(super) fn is_inbox(project: &str) -> bool {
 }
 
 /// The notes behind a line: " (new, over)", or nothing.
-fn in_brackets(notes: &[String]) -> String {
+pub(super) fn in_brackets(notes: &[String]) -> String {
     if notes.is_empty() {
         String::new()
     } else {
         format!(" ({})", notes.join(", "))
     }
+}
+
+/// Who a task is for or about, by the task's id.
+pub(super) type OnTasks = HashMap<i64, String>;
+
+/// What a task's line says of them.
+pub(super) fn for_whom(on: &OnTasks, task: i64) -> Option<String> {
+    on.get(&task).map(|names| format!("for or about {names}"))
+}
+
+/// The open tasks that may stand on somebody's line, by id and title.
+pub(super) fn open_titles(all: &[Task]) -> Vec<(i64, String)> {
+    all.iter()
+        .filter(|t| t.status != tasks::STATUS_DONE && !t.project_archived)
+        .map(|t| (t.id, t.title.clone()))
+        .collect()
 }
 
 /// "1 note", "3 notes".
@@ -303,6 +324,7 @@ impl Reading {
         Self {
             mode: ask.mode,
             contacts: ask.contacts,
+            by_mail: false,
             zone: ask.zone,
             now: ask.now,
             date: clock::today_in_at(ask.zone, ask.now),
@@ -311,6 +333,19 @@ impl Reading {
             since_text: ask
                 .since
                 .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true)),
+        }
+    }
+
+    /// When there was last a mail with each of these addresses, where that may be seen.
+    pub(super) fn last_mail(
+        &self,
+        conn: &Connection,
+        who: &[&str],
+    ) -> Result<HashMap<String, String>> {
+        if self.by_mail {
+            mail_found::last_with(conn, who)
+        } else {
+            Ok(HashMap::new())
         }
     }
 
@@ -532,8 +567,17 @@ impl Reading {
         Gathered::new(Kind::Calendar, items.collect())
     }
 
-    /// Every open task, and what was ticked since the last look.
-    pub(super) fn tasks(&self, all: &[Task]) -> Gathered {
+    /// Who each task is for or about, by name (#1506). Nobody where contacts may not be read: whoever may read
+    /// the tasks alone isn't told that there is somebody.
+    pub(super) fn on_tasks(&self, conn: &Connection, place: Place) -> Result<OnTasks> {
+        if !(self.contacts && sources::is_for(Kind::People, place)) {
+            return Ok(OnTasks::new());
+        }
+        crate::people::for_assistant::named_on_tasks(conn)
+    }
+
+    /// Every open task, and what was ticked since the last look, each with whom `on` names for it.
+    pub(super) fn tasks(&self, all: &[Task], on: &OnTasks) -> Gathered {
         let soon = self.days_ahead(7);
         let mut lines: Vec<(u8, String, i64, Item)> = Vec::new();
         for t in all.iter().filter(|t| !t.project_archived) {
@@ -579,6 +623,7 @@ impl Reading {
                 "9999" => 4,
                 _ => 3,
             };
+            notes.extend(for_whom(on, t.id));
             let mut line = briefing::task_line(t, &[]);
             line.push_str(&in_brackets(&notes));
             let why = t.why.as_deref().filter(|w| !w.trim().is_empty());
@@ -890,6 +935,7 @@ impl Reading {
         conn: &Connection,
         events: &[Event],
         projects: &[String],
+        tasks: &[(i64, String)],
     ) -> Result<Gathered> {
         if !self.contacts {
             return Ok(Gathered {
@@ -911,7 +957,9 @@ impl Reading {
                 guests: &guests,
                 titles: &titles,
                 projects,
+                tasks,
                 since: self.since_text.as_deref(),
+                last_mail: &|who| self.last_mail(conn, who),
             },
         )?;
         let items = who.known.into_iter().map(|k| {

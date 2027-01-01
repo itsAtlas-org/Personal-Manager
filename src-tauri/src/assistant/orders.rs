@@ -313,7 +313,7 @@ impl Asked {
         let all = tasks::list(conn, None, &reading.today)?;
 
         let mut could = vec![
-            reading.tasks(&all),
+            reading.tasks(&all, &gather::OnTasks::new()),
             Gathered::new(Kind::Milestones, {
                 let all = reading.milestones(conn, &overviews)?.items;
                 // One that is met is ticked off already.

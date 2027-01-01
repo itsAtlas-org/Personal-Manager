@@ -121,7 +121,7 @@ async function answer(line: string, aloud: boolean, send?: Parameters<typeof ask
  *
  *  A line about PM itself (#1478) is answered under the box too, from what the page knows of PM.
  *
- *  With the Voice mod and the assistant on, the box has a Talk button. What is said then goes the way of a
+ *  With the Voice mod and the assistant on, the box has an icon for a live talk. What is said then goes the way of a
  *  typed line, and what comes of it is read out (lib/talk/controller.ts).
  *
  *  `onAsk` and `onOpenProject` may say how it went: the box waits for a promise, keeps the line when it

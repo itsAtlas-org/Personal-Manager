@@ -34,6 +34,7 @@ import {
   reindexIndexOnly,
 } from "../lib/ipc";
 import { Markdown } from "../lib/markdown";
+import { VaultPicture } from "./docEditor/VaultPicture";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
 import { useDocZoom } from "../lib/docZoom";
 import { formatDate, formatWhen } from "../lib/format";
@@ -704,7 +705,7 @@ interface ChunkPanel {
  *  them (and they can be drawn honestly). */
 function BodyView({ body, chunk, plain }: { body: string; chunk: ChunkPanel; plain: boolean }) {
   if (!chunk.showChunks) {
-    if (!plain) return <Markdown>{body}</Markdown>;
+    if (!plain) return <Markdown picture={VaultPicture}>{body}</Markdown>;
     return (
       <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink2">
         {body}
@@ -733,7 +734,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
             "Something went wrong reading this document's saved chunk map. This is only a view — your document itself is unaffected.",
           )}
         </ChunkStatusNote>
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -742,7 +743,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
     return (
       <>
         <ChunkStatusNote title={say("Loading chunk boundaries…")} />
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -756,7 +757,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
           )}
         </ChunkStatusNote>
         {reindexError && <p className="mb-3 text-xs text-st-due">{reindexError}</p>}
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -780,7 +781,7 @@ function ChunkArea({ body, chunk }: { body: string; chunk: ChunkPanel }) {
               )}
         </ChunkStatusNote>
         {isIndexOnly && reindexError && <p className="mb-3 text-xs text-st-due">{reindexError}</p>}
-        <Markdown>{body}</Markdown>
+        <Markdown picture={VaultPicture}>{body}</Markdown>
       </>
     );
   }
@@ -1006,7 +1007,7 @@ function Summary({ body, fallbackReason }: { body: string; fallbackReason: strin
       </p>
       {body && (
         <div className="mt-2">
-          <Markdown>{body}</Markdown>
+          <Markdown picture={VaultPicture}>{body}</Markdown>
         </div>
       )}
     </>
@@ -1072,7 +1073,7 @@ function ChunkOverlayView({
               {seg.text}
             </pre>
           ) : (
-            <Markdown>{seg.text}</Markdown>
+            <Markdown picture={VaultPicture}>{seg.text}</Markdown>
           )}
         </div>
       ))}

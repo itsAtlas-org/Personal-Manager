@@ -9,6 +9,7 @@ use crate::assistant::for_chat::{self, Ask, Reader};
 use crate::health::store::{take, Source, SourceKind};
 use crate::health::store_testing::{at, day, empty_store, run};
 use crate::health::{Batch, DayFigure, Record};
+use crate::mods::api::test_support::{insert_mod, ModRow};
 
 const TODAY: &str = "2026-12-29";
 
@@ -64,7 +65,7 @@ fn lines(conn: &Connection, from: &str, to: &str) -> Vec<String> {
         from: day(from),
         to: day(to),
     };
-    let found = look(conn, Some(span), day(TODAY)).unwrap();
+    let found = look(conn, Some(span), &[], day(TODAY)).unwrap();
     found.items.into_iter().map(|i| i.text).collect()
 }
 
@@ -97,14 +98,55 @@ fn a_long_time_is_told_by_the_month_and_an_empty_one_says_so() {
     assert_eq!(year.len(), 3);
 
     let span = Some(Span::day(day("2026-10-01")));
-    let none = look(&conn, span, day(TODAY)).unwrap();
+    let none = look(&conn, span, &[], day(TODAY)).unwrap();
     assert!(none.items.is_empty());
     assert_eq!(none.note, "PM has no health figures of these days");
     // Without a day it is the last two weeks.
-    let usual = look(&conn, None, day(TODAY)).unwrap();
+    let usual = look(&conn, None, &[], day(TODAY)).unwrap();
     assert!(usual.items[0]
         .text
         .starts_with("2026-12-16 to 2026-12-29, average: "));
+}
+
+#[test]
+fn a_trip_is_told_by_its_name_beside_the_days_before_it() {
+    let (_dir, conn) = a_week();
+    let trip = |name: &str, from, to| Trip {
+        name: name.into(),
+        days: Span {
+            from: day(from),
+            to: day(to),
+        },
+        began: Some(day(from)),
+    };
+    let told = |trips: &[Trip]| {
+        let found = look(&conn, None, trips, day(TODAY)).unwrap();
+        let all = found.items.into_iter().map(|i| i.text);
+        all.collect::<Vec<_>>()
+    };
+    let all = told(&[
+        trip("No watch yet", "2020-01-01", "2020-01-09"),
+        trip("By the\nsea", "2026-12-28", TODAY),
+        trip("Older", "2026-12-20", "2026-12-21"),
+        trip("Oldest", "2019-01-01", "2019-01-09"),
+    ]);
+    // The night before it began was still at home.
+    assert!(
+        all[0].starts_with(
+            "The trip By the sea, 2026-12-28 to 2026-12-29, average: 10000 steps (1 day); \
+             asleep 6 h 40 min a night (1 night); "
+        ),
+        "{all:?}"
+    );
+    assert!(all[1].starts_with("Before that, 2026-12-26 to 2026-12-27, average: 8000 steps"));
+    assert_eq!(all[2], "2026-12-28 Mon: 10000 steps");
+    assert_eq!(
+        all.last().unwrap(),
+        "Another trip, Older, 2026-12-20 to 2026-12-21, average: 4000 steps (1 day)"
+    );
+    // With nothing of any trip it isn't the last two weeks instead.
+    let none = told(&[trip("No watch yet", "2020-01-01", "2020-01-09")]);
+    assert!(none.is_empty(), "{none:?}");
 }
 
 /// Nobody but the assistant, and it only with the yes.
@@ -156,4 +198,49 @@ fn no_chat_is_told_them_whatever_it_is_allowed() {
     let answers = crate::assistant::access::Answers::read(&conn, None).unwrap();
     assert!(answers.access().allows(Area::Mail) && !answers.access().allows(Area::Health));
     assert!(answers.states().iter().all(|s| s.area != Area::Health));
+}
+
+/// From what Travel left to the line the model gets: a town finds the days of its trip, where both may be seen.
+#[test]
+fn a_town_finds_the_days_of_the_trip_that_travel_left() {
+    let (_dir, conn) = empty_store();
+    let travel = ModRow::signed("atlas.travel", "first", &["storage", "trips.share"]);
+    insert_mod(&conn, &travel);
+    conn.execute_batch(
+        r#"INSERT INTO mod_grants(mod_id, permission, decision)
+           VALUES ('atlas.travel', 'trips.share', 'granted');
+           INSERT INTO mod_kv(mod_id, key, class, value) VALUES ('atlas.travel', 'pm:trips', 'cache',
+           '{"trips": [{"name": "Summer in Portugal", "from": "2026-03-01", "to": "2026-03-07"}],
+             "towns": [{"town": "Lisbon", "country": "PT", "from": "2026-03-01", "to": "2026-03-05"}]}')"#,
+    )
+    .unwrap();
+    let batch = Batch {
+        days: vec![steps("2026-03-02", 16_000.0), steps("2026-02-27", 7_000.0)],
+        ..Batch::default()
+    };
+    take(&conn, &Source::only(SourceKind::HealthConnect), &batch, 1).unwrap();
+    let told = |areas: &[Area]| {
+        let ask = Ask {
+            reader: Reader::Assistant,
+            typed: "how many steps did I take in Lisbon?",
+            before: None,
+            answer: None,
+            scope: None,
+            pinned: &[],
+            now: "2026-12-29T12:00:00Z".parse().unwrap(),
+            zone: chrono_tz::Tz::UTC,
+            access: &Access::of(areas.iter().copied()),
+        };
+        for_chat::look_up(&conn, &ask).unwrap().text(None)
+    };
+    let both = [Area::Health, Area::Notes];
+    let yes = told(&both);
+    let line = "The trip Summer in Portugal, 2026-03-01 to 2026-03-07, average: 16000 steps";
+    assert!(yes.contains(line), "{yes}");
+    for one in both {
+        assert!(!told(&[one]).contains("Portugal"));
+    }
+    conn.execute("UPDATE mod_grants SET decision = 'denied'", [])
+        .unwrap();
+    assert!(!told(&both).contains("Portugal"));
 }

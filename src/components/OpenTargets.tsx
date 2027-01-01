@@ -11,7 +11,7 @@ import { calendarEvent, listTasks } from "../lib/ipc";
 import { dismissLinkFailure, openLink, showLinkFailure } from "../lib/linkFailure";
 import { readPlace, type Place } from "../lib/pmGuide";
 import { useReader } from "../lib/reader";
-import { readTarget, useTargetOpener, type Target } from "../lib/targets";
+import { readTarget, useTargetOpener, type MailListName, type Target } from "../lib/targets";
 import type { CalendarEvent, Task } from "../lib/types";
 import { TaskEditor } from "./tasks/TaskEditor";
 import { say } from "../kit/lib/words";
@@ -23,7 +23,8 @@ interface OpenTargetsProps {
   onOpenEvent: (event: CalendarEvent) => void;
   onOpenChat: (id: number) => void;
   onOpenPerson: (uid: string) => void;
-  onOpenMail: (id: number) => void;
+  /** One mail, or a list in the Mail tab. */
+  onOpenMail: (what: number | MailListName) => void;
   onOpenPlace: (place: Place) => void;
   /** Before anything of PM's opens: Settings, where the assistant's lines have links too, would lie over it. */
   onLeaveSettings?: () => void;
@@ -58,6 +59,8 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
           return onOpenPerson(target.uid);
         case "mail":
           return onOpenMail(target.id);
+        case "mails":
+          return onOpenMail(target.list);
         case "place": {
           const place = readPlace(target.at);
           return place ? onOpenPlace(place) : showLinkFailure(say("This PM has no such page."));
