@@ -195,6 +195,9 @@ import type {
   ConnectedChange,
   ConnectedOpen,
   ConnectedWrite,
+  BeforeTurning,
+  JoinedText,
+  Turned,
   DocumentEditPolicy,
   DocumentLocation,
   DocumentWrite,
@@ -1272,6 +1275,28 @@ export const deleteDocumentVersion = (docId: number, id: string | null) =>
 /** Send the edit that waits now, with the person's answer to each place that was changed on both sides. */
 export const sendDocumentEdit = (docId: number, chosen: EditAnswer | null) =>
   invoke<DocumentVersions>("send_document_edit", { docId, chosen });
+
+// A Google Doc or a Word file in the cloud as a document of PM's own that stays in step with it.
+
+/** What the file has that a document of PM's can't hold. */
+export const lookBeforeTurning = (docId: number) =>
+  invoke<BeforeTurning>("look_before_turning", { docId });
+
+export const turnIntoDocument = (docId: number) => invoke<Turned>("turn_into_document", { docId });
+
+/** Don't turn this one when it is edited, although its account's files are. */
+export const leaveAsFile = (docId: number) => invoke<void>("leave_as_file", { docId });
+
+/** Somebody has the document in front of them: see whether its original was changed. What comes of it is a
+ *  `document-edit`. */
+export const followOriginal = (docId: number) => invoke<void>("follow_original", { docId });
+
+/** The document stays in PM and the original where it is, and neither follows the other any more. */
+export const endDocumentLink = (docId: number) => invoke<void>("end_document_link", { docId });
+
+/** `mine`, which was typed on `was`, with what came from the original since. Null: it has no original. */
+export const joinDocumentText = (docId: number, was: string, mine: string) =>
+  invoke<JoinedText | null>("join_document_text", { docId, was, mine });
 
 /** An edit was sent, or a version came or went: the document's number. */
 export const onDocumentEdit = (handler: (docId: number) => void): Promise<UnlistenFn> =>

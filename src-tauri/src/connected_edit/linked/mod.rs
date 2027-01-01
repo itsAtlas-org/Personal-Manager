@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A document of PM's own that came from a file in Google Drive or OneDrive, and stays in step with it
-//! (INVARIANTS.md I-60).
+//! (INVARIANTS.md I-63).
 //!
 //! Each of the two is whole by itself, and neither is ever made from the other again after the first time:
 //! what is carried from one to the other is the edit alone ([`carry`], [`crossing`]). What an edit is, on
@@ -19,7 +19,7 @@ mod carry;
 pub(crate) mod crossing;
 pub(crate) mod markdown;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use self::crossing::{OnlyHere, Pictures, There};
 use super::join;
 use super::kept::{from_json, from_word, pack, time, to_json, to_text, unpack, word, Why};
-use super::{refusal, Answer, Engine, Kind, Opened, Raw};
+use super::{refusal, Answer, Engine, Home, Kind, Opened, Raw};
 use crate::error::{Error, Result};
 use crate::file_copies::stamp;
 use crate::index_only::pointer_content_hash;
@@ -220,6 +220,38 @@ pub(crate) fn begun(
         looked_at: None,
         why: None,
     })
+}
+
+// --- which files become documents ----------------------------------------------------------------
+
+/// `settings` key: the files the person wants to stay files, by their source ids.
+const LEFT_KEY: &str = "documents_left_as_files";
+
+/// Whether PM can make documents of files of this kind, there.
+pub(crate) fn can_turn(home: Home, kind: Kind) -> bool {
+    home != Home::Computer && matches!(kind, Kind::GoogleDoc | Kind::Word)
+}
+
+/// Whether the person wants this one to become a document when they edit it.
+pub(crate) fn turns(conn: &Connection, source_id: &str, home: Home, kind: Kind) -> Result<bool> {
+    Ok(can_turn(home, kind)
+        && crate::file_copies::settings_for(conn, source_id)?.turn
+        && !left_as_files(conn)?.contains(source_id))
+}
+
+fn left_as_files(conn: &Connection) -> Result<BTreeSet<String>> {
+    let kept = crate::db::get_setting(conn, LEFT_KEY)?;
+    Ok(kept
+        .map(|kept| from_json(kept.as_bytes()))
+        .transpose()?
+        .unwrap_or_default())
+}
+
+/// The person looked at what would stay behind, and keeps this one the file it is.
+pub(crate) fn stays_a_file(conn: &Connection, source_id: &str) -> Result<()> {
+    let mut left = left_as_files(conn)?;
+    left.insert(source_id.to_string());
+    crate::db::set_setting(conn, LEFT_KEY, &to_text(&left)?)
 }
 
 // --- what a file holds ---------------------------------------------------------------------------

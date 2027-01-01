@@ -15,7 +15,6 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rusqlite::OptionalExtension;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
@@ -111,6 +110,7 @@ fn at_hand(app: &AppHandle, doc_id: i64) -> Result<Option<AtHand>> {
                 kind: link.kind,
                 home: target.home,
                 allowed: true,
+                turns: false,
             },
             target,
             source_id: link.source_id.clone(),
@@ -186,13 +186,7 @@ pub(super) async fn step(app: &AppHandle, doc_id: i64, look: bool) -> Result<boo
 /// Write down how the original stands, and say so where that is news.
 fn stands(app: &AppHandle, doc_id: i64, link: &Link, why: Option<Why>) -> Result<()> {
     let state = app.state::<AppState>();
-    linked::looked(
-        &*state.conn()?,
-        &link.source_id,
-        None,
-        why,
-        Utc::now(),
-    )?;
+    linked::looked(&*state.conn()?, &link.source_id, None, why, Utc::now())?;
     if link.why != why {
         after(app, doc_id, false);
     }
@@ -214,6 +208,7 @@ async fn send(
         now: Value::Array(now.clone()),
     };
     let same = waiting.filter(|kept| kept.edit.mark == link.mark && kept.edit.change == change);
+    let new = same.is_none();
     let kept = match same {
         // Nothing to send until the person has chosen.
         Some(kept) if kept.state == State::Asks => return Ok(true),
@@ -252,13 +247,22 @@ async fn send(
     };
     match kept_edits::deliver(app, doc_id, found, &kept).await? {
         Delivered::There(sent) => {
-            take_over(app, doc_id, found, Some(&now), &sent.saved.opened, text, None).await?;
+            take_over(
+                app,
+                doc_id,
+                found,
+                Some(&now),
+                &sent.saved.opened,
+                text,
+                None,
+            )
+            .await?;
             Ok(true)
         }
         Delivered::Kept {
             state: stands, why, ..
         } => {
-            if (stands, why) != (kept.state, kept.why) {
+            if new || (stands, why) != (kept.state, kept.why) {
                 after(app, doc_id, false);
             }
             Ok(stands != State::Waiting || why.is_some())
@@ -393,7 +397,10 @@ async fn one_step(app: &AppHandle, doc_id: i64, look: bool) -> Result<bool> {
     match step(app, doc_id, look).await {
         Ok(go_on) => Ok(go_on),
         Err(e) => {
-            eprintln!("[documents] a linked document's turn failed: {}", e.technical());
+            eprintln!(
+                "[documents] a linked document's turn failed: {}",
+                e.technical()
+            );
             let link = linked::of(&*app.state::<AppState>().conn()?, doc_id)?;
             if let Some(link) = link {
                 stands(app, doc_id, &link, Some(Why::Refused))?;
@@ -439,7 +446,13 @@ pub(super) async fn undo(app: &AppHandle, doc_id: i64) -> Result<()> {
     let app = app.clone();
     let done = spawn_blocking_result("linked undo", move || {
         let state = app.state::<AppState>();
-        ingest::edit::turned::save_from_original(&state, doc_id, &base_hash, &link.body, &|_| Ok(()))
+        ingest::edit::turned::save_from_original(
+            &state,
+            doc_id,
+            &base_hash,
+            &link.body,
+            &|_| Ok(()),
+        )
     });
     match done.await? {
         DocumentWrite::Saved { .. } => Ok(()),
@@ -458,7 +471,9 @@ pub(super) async fn as_its_own(
         return Ok(None);
     }
     let (text, _) = text_of(app, doc_id).await?;
-    kept_edits::create(app, title, project, text).await.map(Some)
+    kept_edits::create(app, title, project, text)
+        .await
+        .map(Some)
 }
 
 // --- commands ------------------------------------------------------------------------------------
@@ -480,19 +495,15 @@ pub enum Turned {
     Refused { because: Because, message: String },
 }
 
-/// Whether PM makes documents of files of this kind, there.
-fn can_turn(found: &Found) -> bool {
-    found.target.home != Home::Computer
-        && matches!(found.elsewhere.kind, Kind::GoogleDoc | Kind::Word)
-}
-
 const NOT_THIS_KIND: &str =
     "PM can turn Google Docs and Word files in Google Drive or OneDrive into documents of its own, \
      and this is neither.";
 
 fn to_turn(app: &AppHandle, doc_id: i64) -> Result<connected_edit::Answer<Found>> {
     Ok(match find_allowed(app, doc_id)? {
-        Ok(found) if !can_turn(&found) => refused(Because::NotEditable, NOT_THIS_KIND),
+        Ok(found) if !linked::can_turn(found.target.home, found.elsewhere.kind) => {
+            refused(Because::NotEditable, NOT_THIS_KIND)
+        }
         found => found,
     })
 }
@@ -563,9 +574,10 @@ pub async fn turn_into_document(
         if !sent {
             return no(No {
                 because: Because::NotEditable,
-                message: "An edit of this document hasn't arrived where the document lives yet. Send it \
+                message:
+                    "An edit of this document hasn't arrived where the document lives yet. Send it \
                           or throw it away first."
-                    .into(),
+                        .into(),
             });
         }
     }
@@ -593,7 +605,7 @@ pub async fn turn_into_document(
         let state = worker.state::<AppState>();
         state.check_same_vault(found.epoch)?;
         let also = |tx: &rusqlite::Connection| linked::put(tx, &link);
-        let done = ingest::edit::turned::turn_into_document(
+        let done = ingest::edit::turned::document_of_file(
             &state,
             doc_id,
             &link.source_id,
@@ -619,12 +631,22 @@ pub async fn turn_into_document(
     }
 }
 
+/// Keep this one the file it is, although its account's files become documents when they are edited.
+#[tauri::command]
+pub async fn leave_as_file(app: AppHandle, window: tauri::Window, doc_id: i64) -> Result<()> {
+    require_the_main_window(&window)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    if let Some(at) = crate::locations::fetchable(&conn, doc_id)? {
+        linked::stays_a_file(&conn, &at.source_id)?;
+    }
+    Ok(())
+}
+
 /// How a linked document and its original stand.
 #[derive(Debug, Serialize)]
 pub struct LinkedTo {
     pub kind: Kind,
-    /// Where it is opened in the browser.
-    pub address: Option<String>,
     /// When PM last looked there.
     pub looked_at: Option<String>,
     pub why: Option<Why>,
@@ -633,24 +655,12 @@ pub struct LinkedTo {
 
 /// For [`kept_edits`]'s answer to the reader. Blocking.
 pub(super) fn standing(state: &AppState, doc_id: i64) -> Result<Option<LinkedTo>> {
-    let (link, address) = {
-        let conn = state.conn()?;
-        let Some(link) = linked::of(&conn, doc_id)? else {
-            return Ok(None);
-        };
-        let address: Option<Option<String>> = conn
-            .query_row(
-                "SELECT external_ref FROM documents WHERE id = ?1",
-                [doc_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        (link, address.flatten())
+    let Some(link) = linked::of(&*state.conn()?, doc_id)? else {
+        return Ok(None);
     };
     let text = ingest::edit::document_edit_text(state, doc_id)?.body;
     Ok(Some(LinkedTo {
         kind: link.kind,
-        address,
         looked_at: link.looked_at.map(crate::file_copies::stamp),
         why: link.why,
         only_here: link.only_here(&text.unwrap_or_default()),
@@ -659,11 +669,7 @@ pub(super) fn standing(state: &AppState, doc_id: i64) -> Result<Option<LinkedTo>
 
 /// Somebody has a linked document in front of them: PM looks at its original now.
 #[tauri::command]
-pub async fn look_at_original(
-    app: AppHandle,
-    window: tauri::Window,
-    doc_id: i64,
-) -> Result<()> {
+pub async fn follow_original(app: AppHandle, window: tauri::Window, doc_id: i64) -> Result<()> {
     require_the_main_window(&window)?;
     if linked::is_linked(&*app.state::<AppState>().conn()?, doc_id)? {
         soon(&app, doc_id, true);
@@ -674,11 +680,7 @@ pub async fn look_at_original(
 /// End the link of one document. Its text stays in PM, the original where it is, and neither hears of the
 /// other again.
 #[tauri::command]
-pub async fn end_document_link(
-    app: AppHandle,
-    window: tauri::Window,
-    doc_id: i64,
-) -> Result<()> {
+pub async fn end_document_link(app: AppHandle, window: tauri::Window, doc_id: i64) -> Result<()> {
     require_the_main_window(&window)?;
     let state = app.state::<AppState>();
     let _turn = state.edits_at_hand.turn.lock().await;

@@ -76,6 +76,8 @@ pub struct Elsewhere {
     pub home: Home,
     /// PM may change files there. Without it, the first Edit asks ([`allowed`]).
     pub allowed: bool,
+    /// The person wants it to become a document of PM's own when they edit it ([`linked::turns`]).
+    pub turns: bool,
 }
 
 // --- what may be edited -------------------------------------------------------------------------
@@ -207,6 +209,7 @@ pub(crate) fn look(conn: &Connection, id: i64) -> Result<Option<(EditPolicy, Opt
             kind,
             home: target.home,
             allowed: allowed(conn, &target)?,
+            turns: linked::turns(conn, &location.source_id, target.home, kind)?,
         }),
     };
     Ok(Some((policy, Some(target))))
@@ -214,11 +217,7 @@ pub(crate) fn look(conn: &Connection, id: i64) -> Result<Option<(EditPolicy, Opt
 
 /// The file a source id names, with the sign-in that reaches it. `place` is where one on this computer is.
 /// `None` when PM has no account that reads it.
-pub(crate) fn target_of(
-    conn: &Connection,
-    source_id: &str,
-    place: &str,
-) -> Result<Option<Target>> {
+pub(crate) fn target_of(conn: &Connection, source_id: &str, place: &str) -> Result<Option<Target>> {
     if source_id.starts_with("local:") {
         return Ok(Some(Target {
             home: Home::Computer,

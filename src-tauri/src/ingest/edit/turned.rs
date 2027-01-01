@@ -28,7 +28,8 @@ struct Item {
 fn item(conn: &Connection, id: i64) -> Step<Item> {
     let found = conn
         .query_row(
-            "SELECT source_id, external_ref, title, project, tags, importance, reviewed, created_at \
+            "SELECT source_id, external_ref, title, project, tags, importance, reviewed, \
+                    COALESCE(created_at, source_created_at) \
              FROM documents WHERE id = ?1 AND source_type = ?2 AND source_id IS NOT NULL",
             params![id, SOURCE_TYPE_INDEX_ONLY],
             |r| {
@@ -74,7 +75,7 @@ fn own_title(title: &str) -> String {
 /// `also` is written with it.
 ///
 /// Blocking, and called with no DB guard held.
-pub(crate) fn turn_into_document(
+pub(crate) fn document_of_file(
     state: &AppState,
     id: i64,
     source_id: &str,
@@ -130,12 +131,13 @@ pub(super) fn turn_with(
         .into());
     }
     let now = iso_now(&conn)?;
+    let created_at = item.created_at.as_deref().unwrap_or(&now);
     let front = Frontmatter {
         title: &title,
         source_path: "",
         ext: Some("md"),
         content_hash: &content_hash,
-        created_at: item.created_at.as_deref().unwrap_or(&now),
+        created_at,
         ingested_at: &now,
         project: &item.project,
         linked_projects: &item.linked_projects,
@@ -154,12 +156,16 @@ pub(super) fn turn_with(
     let result = (|| -> Result<Document> {
         cipher.write_to(&vault_file, &render_markdown(&front, &text))?;
         replace_chunks(&tx, id, &chunks, &embeddings, false, None)?;
+        // The row is what a Rebuild makes of the file, so what only a sync knows goes, but not who wrote
+        // it, which a Rebuild leaves as well.
         tx.execute(
             "UPDATE documents SET source_type = ?2, source_state = ?3, vault_path = ?4, title = ?5, \
                     content_hash = ?6, ext = 'md', byte_size = ?7, source_path = NULL, \
                     stored_summary = NULL, source_parent_folder_id = NULL, \
                     source_parent_folder_name = NULL, source_folder_path = NULL, \
-                    pm_refreshed_at = ?8, ingested_at = ?8, last_activity = ?8, source_id = ?9 \
+                    source_modified_at = NULL, source_content_hash = NULL, \
+                    source_last_modified_by = NULL, source_created_at = NULL, \
+                    source_size_bytes = NULL, created_at = ?10, pm_refreshed_at = ?8, ingested_at = ?8, last_activity = ?8, source_id = ?9 \
              WHERE id = ?1",
             params![
                 id,
@@ -171,6 +177,7 @@ pub(super) fn turn_with(
                 text.len() as i64,
                 now,
                 source_id,
+                created_at,
             ],
         )?;
         // It is no place a sync looks after any more, and PM needs neither its copy nor its words twice.

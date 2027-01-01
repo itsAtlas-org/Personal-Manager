@@ -2979,7 +2979,7 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     "#,
     // v105: the documents of PM's own that stay in step with a file in the cloud (`connected_edit::linked`,
-    // I-60), as both were when they last said the same. By the file's id and not the document's number,
+    // I-63), as both were when they last said the same. By the file's id and not the document's number,
     // which a Rebuild can give anew. One new table, no backfill. An older PM must not open the store: it
     // would let such a document be changed and say nothing of it to the file.
     //

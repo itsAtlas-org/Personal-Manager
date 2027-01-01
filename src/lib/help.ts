@@ -922,6 +922,18 @@ export const HELP: Record<string, HelpEntry> = {
       "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. A Word file, Google Doc or text file in Google Drive, OneDrive or a watched folder is changed in that place itself, when you press Save. The first time, Google or Microsoft asks if PM may change your files.",
     ),
   },
+  "document-turn": {
+    title: say("Turn into a PM document"),
+    body: say(
+      "Makes a document of PM's own out of a Google Doc or a Word file in Google Drive or OneDrive: in your vault, open at once, with all of the editor's tools. The file stays where it is, and the two stay in step: an edit of one goes into the other. PM looks through the file first and says what its documents can't hold, such as comments, joined table cells, footnotes or headers. Those stay in the file. In Settings, Connectors, you can have PM do this with every document you edit.",
+    ),
+  },
+  "document-linked": {
+    title: say("In step with the original"),
+    body: say(
+      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original.",
+    ),
+  },
   "document-view": {
     title: say("How the document is shown"),
     body: say(
@@ -1853,7 +1865,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive-copies": {
     title: say("Copies on this computer"),
     body: say(
-      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all; you can allow files of any size. The copies are encrypted and only PM can open them, but the information about a document has a button that saves its copy as an ordinary file. They are in no backup of PM unless you turn that on under Backups. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files, and with a PowerPoint or an older Office file in OneDrive PM also keeps the PDF that shows it. If you may edit a document, you can do so offline too, and PM sends the edit later; below you choose what happens when it was changed there as well. Disconnecting the account deletes its copies.",
+      "PM can keep copies of this account's files, so they open at once and without the internet. At first it keeps the files you open in PM, up to 25 MB each and 5 GB in all; you can allow files of any size. The copies are encrypted and only PM can open them, but the information about a document has a button that saves its copy as an ordinary file. They are in no backup of PM unless you turn that on under Backups. While you are online, PM shows a copy only if it is the newest version. Google Docs, Sheets and Slides are kept as Word, Excel and PDF files, and with a PowerPoint or an older Office file in OneDrive PM also keeps the PDF that shows it. If you may edit a document, you can do so offline too, and PM sends the edit later; below you choose what happens when it was changed there as well, and whether the documents you edit become documents of PM's own. Disconnecting the account deletes its copies.",
     ),
   },
   "settings-drive-report": {

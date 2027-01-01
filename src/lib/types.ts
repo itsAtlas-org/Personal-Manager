@@ -1431,6 +1431,8 @@ export interface DocumentElsewhere {
   home: "computer" | "google_drive" | "one_drive";
   /** PM may change files there. If not, `allowConnectedEditing` asks Google or Microsoft first. */
   allowed: boolean;
+  /** Its account's files become documents of PM's own when they are edited. */
+  turns?: boolean;
 }
 
 /** What the document editor opens with. */
@@ -1581,6 +1583,50 @@ export interface DocumentVersions {
   home: DocumentElsewhere["home"];
   edit: (KeptState & { typed_at: string; clashes: EditClash[] }) | null;
   versions: EarlierVersion[];
+  /** For a document of PM's own that stays in step with the one there. */
+  linked?: LinkedTo | null;
+}
+
+/** How a document of PM's own and its original in Google Drive or OneDrive stand. */
+export interface LinkedTo {
+  kind: DocumentElsewhere["kind"];
+  /** When PM last looked there. */
+  looked_at: string | null;
+  /** Why PM can't reach it, if it can't. */
+  why: KeptState["why"];
+  /** What is in PM's document and can't be in the other. */
+  only_here: { pictures: number; lines: number };
+}
+
+/** How many of each thing a file has that a document of PM's can't hold (`sidecar/pm_edit_holds.py`). */
+export type FileHolds = Partial<Record<FileHeld, number>>;
+export type FileHeld =
+  | "comments"
+  | "maybe_comments"
+  | "suggestions"
+  | "pictures"
+  | "joined"
+  | "nested"
+  | "margins"
+  | "notes"
+  | "formulas"
+  | "fields"
+  | "boxes"
+  | "contents"
+  | "tabs";
+
+type NotTurned = { status: "refused"; because: DocumentRefusal; message: string };
+
+export type BeforeTurning =
+  { status: "looked"; home: DocumentElsewhere["home"]; holds: FileHolds } | NotTurned;
+
+export type Turned = { status: "done"; document: Document } | NotTurned;
+
+/** An editor's text with what came from the original, and what is saved (`baseHash` for the next save). */
+export interface JoinedText {
+  text: string;
+  saved: string;
+  base_hash: string;
 }
 
 /**
@@ -1637,6 +1683,8 @@ export interface CopySettings {
   both_changed: "join" | "latest" | "apart" | "ask";
   /** How long PM keeps what a document said before an edit. */
   earlier: "a_month" | "three_months" | "for_good";
+  /** A Google Doc or a Word file becomes a document of PM's own when it is edited. */
+  turn: boolean;
 }
 
 interface CopyCount {

@@ -718,10 +718,13 @@ async fn shown(app: &AppHandle, kind: Kind, version: Version) -> Result<VersionV
 /// The document with the edit of it that isn't where it lives yet, for the reader.
 pub(super) async fn edit_to_show(app: &AppHandle, doc_id: i64) -> Result<Option<VersionView>> {
     let kept = kept::of(&*app.state::<AppState>().conn()?, doc_id)?;
-    Ok(match kept {
-        Some(kept) => Some(shown(app, kept.edit.kind, mine(app, &kept.edit).await?).await?),
-        None => None,
-    })
+    // PM has the text of a linked document itself.
+    Ok(
+        match kept.filter(|kept| !matches!(kept.edit.base, Raw::Page(_))) {
+            Some(kept) => Some(shown(app, kept.edit.kind, mine(app, &kept.edit).await?).await?),
+            None => None,
+        },
+    )
 }
 
 // --- commands ------------------------------------------------------------------------------------

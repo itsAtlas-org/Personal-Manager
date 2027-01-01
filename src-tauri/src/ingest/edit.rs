@@ -569,11 +569,25 @@ pub struct DocumentEdit {
     pub base_hash: Option<String>,
 }
 
+/// What the editor says of a document that stays in step with a file in the cloud.
+fn reaches_the_original(source_id: Option<&str>) -> &'static str {
+    if source_id.is_some_and(|id| id.starts_with("onedrive:")) {
+        "This stays in step with the file in OneDrive: what you save goes there too."
+    } else {
+        "This stays in step with the file in Google Drive: what you save goes there too."
+    }
+}
+
 /// A document's text and what may be done with it.
 pub fn document_edit_text(state: &AppState, id: i64) -> Result<DocumentEdit> {
     let conn = state.conn()?;
     match read_document(state, &conn, id) {
-        Ok((row, policy, found)) => {
+        Ok((row, mut policy, found)) => {
+            if policy.mode == EditMode::InPlace
+                && crate::connected_edit::linked::is_linked(&conn, id)?
+            {
+                policy.reason = reaches_the_original(row.source_id.as_deref());
+            }
             let text = found.map(|f| f.text);
             Ok(DocumentEdit {
                 id,

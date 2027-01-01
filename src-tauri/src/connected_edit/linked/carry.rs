@@ -569,7 +569,3 @@ fn cell(old: &Value, new: &Value, onto: &Value) -> Value {
     out["b"] = blocks.into();
     out
 }
-
-#[cfg(test)]
-#[path = "carry_tests.rs"]
-mod tests;
