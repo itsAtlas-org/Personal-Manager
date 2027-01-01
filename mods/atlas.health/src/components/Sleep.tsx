@@ -10,7 +10,7 @@ import { along, napsIn, nightIn, STAGES, type Night } from "../health/figures";
 import { colourOf, PLAIN } from "../health/palette";
 import { STAGE_NAMES, timeText } from "../health/words";
 import { Card, Table } from "./Card";
-import { Chart } from "./Chart";
+import { Chart, Dotted } from "./Chart";
 import { Value, type Looked } from "./Figures";
 
 export const bedText = ({ bed }: Night): string | null =>
@@ -88,6 +88,19 @@ export function Sleep({ look }: { look: Looked }) {
               ...(withNaps ? [naps > 0 ? timeText(naps) : null] : []),
             ],
           }))}
+          average={
+            average
+              ? [
+                  timeText(average.asleep),
+                  ...(staged
+                    ? STAGES.map((s) => average.stages && timeText(average.stages[s]))
+                    : []),
+                  average.awake === null ? null : timeText(average.awake),
+                  ...(months ? [] : [null]),
+                  ...(withNaps ? [null] : []),
+                ]
+              : undefined
+          }
         />
       ) : (
         <Chart
@@ -95,6 +108,7 @@ export function Sleep({ look }: { look: Looked }) {
           kind="bars"
           area="sleep"
           lines={3}
+          averages={average ? [{ value: average.asleep / 60, text: timeText(average.asleep) }] : []}
           places={places.map(({ step, has: { night, naps } }) => ({
             step,
             value: night && night.asleep / 60,
@@ -121,7 +135,7 @@ export function Sleep({ look }: { look: Looked }) {
           whole={
             average && (
               <>
-                <p className="text-xs text-ink3">{say("Average of a night")}</p>
+                <Dotted>{say("Average of a night")}</Dotted>
                 <Value>{timeText(average.asleep)}</Value>
                 <p className="text-xs">{stagesText(average)}</p>
               </>

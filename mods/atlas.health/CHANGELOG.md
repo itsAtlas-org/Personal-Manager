@@ -2,6 +2,12 @@
 
 Health's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.0
+
+- A dotted line in every chart for the average of the days it shows, with its value beside it: your average steps, hours
+  asleep, and when you went to bed and got up. Tables have a row for it. Today's steps don't count in it.
+- When you went to bed and got up is now shown for a week, a month and a year too.
+
 ## 1.2.0
 
 - A new design. Sleep, movement and body each have a colour and a picture, and a day begins with two large cards: the
