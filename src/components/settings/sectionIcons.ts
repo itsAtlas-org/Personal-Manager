@@ -120,6 +120,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-connectors-files": "folder",
   "sec-connectors-mail": "mail",
   "sec-connectors-health": "heart",
+  "sec-connectors-health-files": "heart",
   "sec-connectors-sign-ins": "key",
   "sec-connectors-speed": "gauge",
   "sec-data-data": "shield",

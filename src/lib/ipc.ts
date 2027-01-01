@@ -48,6 +48,9 @@ import type {
   DictationEvent,
   DayPlanState,
   HealthAccount,
+  HealthFile,
+  HealthHeld,
+  HealthSource,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -2237,6 +2240,20 @@ export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health
 
 /** Read one account's Google Health now, or every one's. Answers when it is read. */
 export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
+
+/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+export const previewHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("preview_health_files", { paths });
+
+/** Keep what those files hold. The same again changes nothing. */
+export const importHealthFiles = (paths: string[]) =>
+  invoke<HealthFile[]>("import_health_files", { paths });
+
+/** What PM has from such files. */
+export const healthFiles = () => invoke<HealthHeld[]>("health_files");
+
+export const removeHealthFiles = (kind: HealthSource) =>
+  invoke<void>("remove_health_files", { kind });
 
 /** Fires when PM has read health data, or begins or ends reading it. */
 export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>

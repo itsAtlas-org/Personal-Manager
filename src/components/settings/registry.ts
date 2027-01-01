@@ -66,6 +66,7 @@ export const CONNECTOR_ANCHORS = {
   people: "sec-connectors-people",
   files: "sec-connectors-files",
   mail: "sec-connectors-mail",
+  healthFiles: "sec-connectors-health-files",
   health: "sec-connectors-health",
   signIns: "sec-connectors-sign-ins",
   /** The iCloud mailboxes, only there when the page is sorted by kind. */
@@ -567,6 +568,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             by: "company",
           },
           {
+            id: CONNECTOR_ANCHORS.healthFiles,
+            label: say("Health files"),
+            hint: say("From Strava, Whoop, Fitbit and Google Fit"),
+            keywords: sayToFind(
+              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts",
+            ),
+            by: "company",
+          },
+          {
             id: CONNECTOR_ANCHORS.device,
             label: say("Folders on this computer"),
             hint: say("Files in the folders you choose"),
@@ -619,9 +629,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.health,
             label: say("Health"),
-            hint: say("Google Health, with Fitbit and Google Fit"),
+            hint: say("Google Health, Fitbit, Strava and Whoop"),
             keywords: sayToFind(
-              "health google fit fitbit steps sleep workouts running weight heart rate watch account sign in link sync",
+              "health google fit fitbit strava whoop steps sleep workouts running weight heart rate watch account sign in link sync",
             ),
             by: "kind",
           },

@@ -1935,6 +1935,14 @@ export interface HealthAccount {
   held: HealthHeld | null;
 }
 
+/** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
+export interface HealthFile extends Omit<HealthHeld, "read_at"> {
+  /** What PM hasn't got of it, or what it has just taken. */
+  taken: { new: number; changed: number; gone: number; days: number; left_out: number };
+  /** Rows PM couldn't read. */
+  unread: number;
+}
+
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */

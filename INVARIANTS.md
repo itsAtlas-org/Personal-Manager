@@ -2560,6 +2560,10 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
   changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
   tables.
+- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit and
+  Fitbit on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
+  recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM
+  has no live link to Strava or Whoop, because their rules for apps allow none that keeps what it reads.
 - **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
   symptom or a note, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
   of them read-only (`google::health_scopes`), and a test names them.

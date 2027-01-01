@@ -23,6 +23,12 @@ export const GOOGLE_PAGES = {
     "https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com,people.googleapis.com,gmail.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com",
 } as const;
 
+/** Where somebody asks for the files a service has of them. Whoop has none: that is in its app. */
+export const EXPORT_PAGES = {
+  strava: "https://www.strava.com/account",
+  takeout: "https://takeout.google.com/",
+} as const;
+
 export const MICROSOFT_REGISTER_URL =
   "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade";
 /** Where a personal account gets the directory Microsoft asks for before it lets anyone register an app. */

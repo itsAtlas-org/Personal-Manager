@@ -48,6 +48,14 @@ impl SourceKind {
             SourceKind::GoogleExport => "google_export",
         }
     }
+
+    /// Whether it came from a file the person chose, and not from an account or the phone.
+    pub fn is_file(self) -> bool {
+        matches!(
+            self,
+            SourceKind::Whoop | SourceKind::Strava | SourceKind::GoogleExport
+        )
+    }
 }
 
 /// One source: a kind, and for Google the account.
