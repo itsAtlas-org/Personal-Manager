@@ -6981,8 +6981,39 @@ export interface SnapchatPick {
   onto: number | null;
 }
 
-/** What became of one chat (`commands::snapchat::ChatDone`). */
-export type SnapchatChatDone = "added" | "continued" | "nothing_new";
+/** What became of one chat of an export (`commands::chat_documents::ChatDone`). */
+export type ImportedChat = "added" | "continued" | "nothing_new";
+
+/** Which number of a WhatsApp chat's dates is which (`whatsapp::Order`). */
+export type WhatsappOrder = "day" | "month" | "year";
+
+/** One chat exported from WhatsApp (`commands::whatsapp::WhatsappChat`). */
+export interface WhatsappChat {
+  name: string;
+  group: boolean;
+  messages: number;
+  /** Of them, the ones with a picture or another file, which stays out. */
+  with_files: number;
+  /** How its dates can be read: one way, or two when nothing in the file settles it. `fresh` are the messages
+   *  that aren't in PM yet, `first` and `last` days, `YYYY-MM-DD`. */
+  readings: {
+    order: WhatsappOrder;
+    first: string;
+    last: string;
+    fresh: number;
+    standing: "new" | "goes_on" | "after_a_gap";
+  }[];
+  /** Who in it may be a contact. `n` is their place in the chat, `shown` what it calls them. */
+  people: { n: number; shown: string; who: { id: number; name: string } }[];
+}
+
+/** What the chosen WhatsApp files hold (`commands::whatsapp::WhatsappPreview`). */
+export interface WhatsappPreview {
+  preview_id: string;
+  chats: WhatsappChat[];
+  /** Files with no chat in them. */
+  others: number;
+}
 
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {

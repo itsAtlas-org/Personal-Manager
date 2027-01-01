@@ -49,6 +49,7 @@ mod calendar_recur;
 mod calendar_repeats;
 mod calendar_write;
 mod chat;
+mod chat_documents;
 mod chat_index;
 mod chat_prefs;
 mod chat_summary;
@@ -126,6 +127,7 @@ mod google_refusal;
 // probe nulls its field on failure rather than erroring.
 mod hardware;
 mod health;
+mod held_export;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
@@ -297,6 +299,7 @@ mod versions;
 mod web_decide;
 mod web_picture;
 mod websearch;
+mod whatsapp;
 #[cfg(target_os = "linux")]
 mod window_ground;
 mod windows_zones;
@@ -846,7 +849,9 @@ pub struct AppState {
     pub people_import: Mutex<people::import::ImportHold>,
     /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
     /// bound to the store epoch. Locked like `people_import`.
-    pub snapchat: Mutex<snapchat::Held>,
+    pub snapchat: Mutex<held_export::Held<snapchat::Export>>,
+    /// The same for chats exported from WhatsApp.
+    pub whatsapp: Mutex<held_export::Held<whatsapp::Export>>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -1265,7 +1270,8 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
-            snapchat: Mutex::new(snapchat::Held::default()),
+            snapchat: Mutex::default(),
+            whatsapp: Mutex::default(),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             links: linked::run::Links::default(),
@@ -1799,6 +1805,9 @@ impl AppState {
             held.clear();
         }
         if let Ok(mut held) = self.snapchat.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.whatsapp.lock() {
             held.clear();
         }
         // So is a search kept for a message in one of its chats, and the links under its answers.
@@ -3093,6 +3102,9 @@ pub fn run() {
             commands::add_snapchat_friends,
             commands::add_snapchat_chat,
             commands::discard_snapchat_export,
+            commands::pick_whatsapp_chats,
+            commands::add_whatsapp_chat,
+            commands::discard_whatsapp_chats,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,

@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.471.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents can bring in chats you exported from WhatsApp."],
+  },
+  {
     version: "3.470.0-alpha",
     date: "2027-01-01",
     highlights: [

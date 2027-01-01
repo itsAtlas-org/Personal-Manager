@@ -904,6 +904,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Drop files or a folder here. PM converts each to Markdown and saves it in your vault on this computer, so you can then delete the original.",
     ),
   },
+  "documents-whatsapp": {
+    title: say("WhatsApp chats"),
+    body: say(
+      "WhatsApp can export a chat as a file, on your phone. PM shows what is in it, and a chat you tick becomes a document under To review, with a heading for each day. Export the same chat again later and only the new messages are added, at the end. Pictures stay out, and nobody is added to People.",
+    ),
+  },
   "documents-rebuild": {
     title: say("Rebuild"),
     body: say(
