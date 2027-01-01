@@ -13,7 +13,7 @@ import { reminders } from "../recall/dates";
 import { DAY, DECK, reminderText } from "../recall/focus";
 import type { RememberStore } from "../recall/store";
 import type { Deck } from "../recall/types";
-import { Practise } from "./Practise";
+import { Practise, type Given } from "./Practise";
 import { useRemember } from "./useRemember";
 import { awayText, dayText, nextText } from "./words";
 
@@ -51,6 +51,7 @@ export function FocusQuiz({
 }) {
   const { ready, locked, decks } = useRemember(store);
   const [looked, setLooked] = useState<number | null>(null);
+  const [last, setLast] = useState<Given | null>(null);
   const [sitting, setSitting] = useState(0);
   const [begun, setBegun] = useState<Card[] | null>(null);
   if (!ready) return <Said>{say("Opening…")}</Said>;
@@ -85,10 +86,21 @@ export function FocusQuiz({
     );
   }
 
+  const done = (count: number, given: Given | null) => {
+    setLooked(count);
+    setLast(given);
+  };
+  /** Another go, with these, or with what is due. */
+  const again = (these: Card[] | null) => {
+    setSitting(sitting + 1);
+    setBegun(these);
+    setLooked(null);
+    setLast(null);
+  };
   const cards = begun ?? cardsFor(sitting === 0 ? line : "", decks, now());
   if (looked === null && cards.length > 0) {
     if (begun === null) setBegun(cards);
-    return <Practise key={sitting} small cards={cards} store={store} onDone={setLooked} />;
+    return <Practise key={sitting} small cards={cards} store={store} onDone={done} />;
   }
   const more = dueNow(decks, now()).length;
   const next = timed(decks, now())[0];
@@ -99,16 +111,19 @@ export function FocusQuiz({
           ? say("Nothing to look at here now.")
           : sayCount(looked, "Done. You looked at {n} thing.", "Done. You looked at {n} things.")}
       </p>
-      {more > 0 ? (
+      {last !== null && (
         <Button
+          variant="tertiary"
           onClick={() => {
-            setSitting(sitting + 1);
-            setBegun(null);
-            setLooked(null);
+            store.putBack(last.card.item.id, last.card.kind, last.ask);
+            again([last.card]);
           }}
         >
-          {sayCount(more, "{n} more", "{n} more")}
+          {say("Take back the last answer")}
         </Button>
+      )}
+      {more > 0 ? (
+        <Button onClick={() => again(null)}>{sayCount(more, "{n} more", "{n} more")}</Button>
       ) : (
         next !== undefined && (
           <p>{say("The next one comes {when}.", { when: nextText(next.due, now()) })}</p>

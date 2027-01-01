@@ -26,6 +26,7 @@ use crate::calendar_editing::{self, Choice, ConsentVerdict, EditingStatus};
 use crate::calendar_fresh::{Freshness, Plan, Verdict};
 use crate::calendar_history::RowVersions;
 use crate::calendar_icloud;
+use crate::calendar_labels::{self, Labels, ShownLabel, When};
 use crate::calendar_write::dto::ListRights;
 use crate::calendar_write::reconcile::Stamp;
 use crate::contacts_accounts;
@@ -2190,6 +2191,11 @@ async fn sync_calendars_of(app: AppHandle, sources: Option<Vec<String>>) -> Resu
             tell_views(&app, Vec::new());
         }
     }
+    let changed: Vec<&calendar::Calendar> = calendars
+        .iter()
+        .filter(|cal| written.contains(&cal.id))
+        .collect();
+    refresh_labels(&app, &changed, When::Labelled).await;
     announce_synced(&app, written);
 
     // History, once the live band is on screen, and after this sync has answered: the first sync of
@@ -2324,6 +2330,12 @@ async fn sync_histories(app: &AppHandle, due: &[HistoryDue]) {
             eprintln!("calendar: packing events older than a year failed: {e}");
         }
     }
+    let changed: Vec<&calendar::Calendar> = due
+        .iter()
+        .map(|d| &d.calendar)
+        .filter(|cal| written.contains(&cal.id))
+        .collect();
+    refresh_labels(app, &changed, When::Unknown).await;
     announce_synced(app, written);
 }
 
@@ -2436,6 +2448,43 @@ fn icloud_states(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>> {
             .map(|a| (a.id, a.state))
             .collect(),
     )
+}
+
+/// Read the labels of each of these calendars again, where that is due ([`calendar_labels::due`]). Runs
+/// before the views are told of the events, so a label and its event show together. A list that can't be
+/// read leaves the last one, and its events their own colours.
+async fn refresh_labels(app: &AppHandle, calendars: &[&calendar::Calendar], when: When) {
+    let state = app.state::<AppState>();
+    let due: Vec<&calendar::Calendar> = {
+        let Ok(conn) = state.conn() else {
+            return;
+        };
+        calendars
+            .iter()
+            .copied()
+            .filter(|cal| calendar_labels::due(&conn, cal, when).unwrap_or(false))
+            .collect()
+    };
+    for cal in due {
+        let Some(email) = calendar::account_email_of(&cal.source_id) else {
+            continue;
+        };
+        let remote = cal.remote_id.as_deref().unwrap_or(&cal.id);
+        match calendar_labels::fetch(&google_calendar_token_key(&email), remote).await {
+            Ok(labels) => {
+                let Ok(conn) = state.conn() else {
+                    return;
+                };
+                if let Err(e) = calendar_labels::store(&conn, &cal.id, &labels) {
+                    eprintln!("calendar: a calendar's labels couldn't be kept: {e}");
+                }
+            }
+            Err(e) => eprintln!(
+                "calendar: a calendar's labels couldn't be read ({})",
+                failure_category(&e)
+            ),
+        }
+    }
 }
 
 pub(super) fn announce_synced(app: &AppHandle, calendar_ids: Vec<String>) {
@@ -2582,6 +2631,11 @@ async fn check_every_google_calendar(app: AppHandle) -> Result<CalendarCheck> {
             briefing::nudge(&state);
         }
     }
+    let changed: Vec<&calendar::Calendar> = calendars
+        .iter()
+        .filter(|cal| report.fetched.contains(&cal.id))
+        .collect();
+    refresh_labels(&app, &changed, When::Unknown).await;
     announce_synced(&app, report.fetched.clone());
     // After the check, so its own changes show at once and the next check isn't held up.
     bring_histories_up_to_date(&app, history_due, live);
@@ -2712,12 +2766,7 @@ pub fn list_all_calendar_events(
     let conn = state.conn()?;
     let rows =
         calendar::list_events_between(&conn, from.as_deref(), to.as_deref(), uid.as_deref())?;
-    let rights = super::calendar_edit::list_rights(&conn, &rows)?;
-    Ok(rows
-        .into_iter()
-        .zip(rights)
-        .map(|(event, rights)| ListedEvent::new(event, rights))
-        .collect())
+    as_listed(&conn, rows)
 }
 
 /// One event by its row's id, as [`list_all_calendar_events`] gives it; `None` once it is gone. For a line
@@ -2728,13 +2777,7 @@ pub fn calendar_event(state: State<'_, AppState>, id: String) -> Result<Option<L
     let Some(row) = calendar::event_by_id(&conn, &id)? else {
         return Ok(None);
     };
-    let rows = [row];
-    let rights = super::calendar_edit::list_rights(&conn, &rows)?;
-    Ok(rows
-        .into_iter()
-        .zip(rights)
-        .map(|(event, rights)| ListedEvent::new(event, rights))
-        .next())
+    Ok(as_listed(&conn, vec![row])?.pop())
 }
 
 /// The most hits one [`search_calendar_events`] call returns.
@@ -2759,12 +2802,7 @@ pub fn search_calendar_events(
     let today = crate::clock::today_sql_in(super::shared::resolve_zone(&conn));
     let hidden = hidden.unwrap_or_default();
     let rows = calendar::search_events(&conn, &query, &now, &today, &hidden, limit)?;
-    let rights = super::calendar_edit::list_rights(&conn, &rows)?;
-    Ok(rows
-        .into_iter()
-        .zip(rights)
-        .map(|(event, rights)| ListedEvent::new(event, rights))
-        .collect())
+    as_listed(&conn, rows)
 }
 
 /// The longest stretch one [`load_calendar_months`] call fetches: four years, inside what one
@@ -2851,6 +2889,11 @@ async fn load_every_calendars_months(app: AppHandle, from: String, to: String) -
         written.retain(|id| keep.contains(id));
     }
     let none_loaded = written.is_empty();
+    let changed: Vec<&calendar::Calendar> = calendars
+        .iter()
+        .filter(|cal| written.contains(&cal.id))
+        .collect();
+    refresh_labels(&app, &changed, When::Unknown).await;
     announce_synced(&app, written);
     match last_err {
         // Every calendar failed (offline, say): say so, so the view can offer to try again.
@@ -2871,17 +2914,33 @@ pub struct ListedEvent {
     /// See [`calendar::description_cut`]. Left out when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub description_cut: bool,
+    /// The event's Google label, when its calendar lists it ([`crate::calendar_labels`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<ShownLabel>,
 }
 
 impl ListedEvent {
-    fn new(event: CalendarEvent, rights: ListRights) -> Self {
+    fn new(event: CalendarEvent, rights: ListRights, labels: &Labels) -> Self {
         let description_cut = calendar::description_cut(event.description.as_deref());
+        let label = labels.of(&event);
         Self {
             event,
             rights,
             description_cut,
+            label,
         }
     }
+}
+
+/// Mirrored rows as the calendar view takes them.
+fn as_listed(conn: &rusqlite::Connection, rows: Vec<CalendarEvent>) -> Result<Vec<ListedEvent>> {
+    let rights = super::calendar_edit::list_rights(conn, &rows)?;
+    let labels = Labels::load(conn)?;
+    Ok(rows
+        .into_iter()
+        .zip(rights)
+        .map(|(event, rights)| ListedEvent::new(event, rights, &labels))
+        .collect())
 }
 
 /// The active PM flags anchored on a calendar event's iCal UID — shown in the event detail popup so a
@@ -3632,8 +3691,10 @@ mod tests {
                 can_respond: false,
                 can_retime: true,
             },
+            &Labels::default(),
         );
         let json = serde_json::to_value(&listed).unwrap();
+        assert!(json.get("label").is_none(), "left out without one");
         assert_eq!(json["summary"], "Dentist");
         assert_eq!(json["edit_block"], serde_json::Value::Null);
         assert_eq!(json["can_delete"], true);
@@ -3663,6 +3724,7 @@ mod tests {
                 can_respond: false,
                 can_retime: false,
             },
+            &Labels::default(),
         );
         let json = serde_json::to_value(&listed).unwrap();
         assert_eq!(json["description_cut"], true);

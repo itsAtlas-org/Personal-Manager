@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calendarEvent, listTasks } from "../lib/ipc";
 import { dismissLinkFailure, openLink, showLinkFailure } from "../lib/linkFailure";
+import type { ModView } from "../lib/nav";
 import { readPlace, type Place } from "../lib/pmGuide";
 import { useReader } from "../lib/reader";
 import { readTarget, useTargetOpener, type MailListName, type Target } from "../lib/targets";
@@ -26,6 +27,7 @@ interface OpenTargetsProps {
   /** One mail, or a list in the Mail tab. */
   onOpenMail: (what: number | MailListName) => void;
   onOpenPlace: (place: Place) => void;
+  onOpenMod: (view: ModView) => void;
   /** Before anything of PM's opens: Settings, where the assistant's lines have links too, would lie over it. */
   onLeaveSettings?: () => void;
 }
@@ -44,8 +46,15 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
       dismissLinkFailure();
       const staysHere = ["place", "public", "online"].includes(target.kind);
       if (!staysHere) toRef.current.onLeaveSettings?.();
-      const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson, onOpenMail, onOpenPlace } =
-        toRef.current;
+      const {
+        onOpenProject,
+        onOpenEvent,
+        onOpenChat,
+        onOpenPerson,
+        onOpenMail,
+        onOpenPlace,
+        onOpenMod,
+      } = toRef.current;
       switch (target.kind) {
         case "project":
           return onOpenProject(target.name);
@@ -61,6 +70,8 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
           return onOpenMail(target.id);
         case "mails":
           return onOpenMail(target.list);
+        case "thing":
+          return onOpenMod(`mod:${target.mod}`);
         case "place": {
           const place = readPlace(target.at);
           return place ? onOpenPlace(place) : showLinkFailure(say("This PM has no such page."));

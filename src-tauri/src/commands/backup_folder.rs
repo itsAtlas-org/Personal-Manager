@@ -23,6 +23,7 @@ use crate::backup::folder_choice::{self, Choice};
 use crate::backup::naming::{self, BackupEntry};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::identity::{self, What};
 use crate::looks::GLANCE;
 use crate::{paths, vault, AppState};
 
@@ -149,6 +150,7 @@ fn in_the_picked<T: Send + 'static>(
 /// `None` when they chose none, which changes nothing.
 #[tauri::command]
 pub async fn choose_backup_folder(app: AppHandle) -> Result<Option<BackupFolderStatus>> {
+    identity::confirm(&app, What::Backup).await?;
     spawn_blocking_result("backup folder", move || {
         // The window can stay open for as long as they like, and it is for this vault that they choose.
         let vault_id = open_vault(&app.state::<AppState>())?;
@@ -183,11 +185,14 @@ pub async fn choose_backup_folder(app: AppHandle) -> Result<Option<BackupFolderS
 
 /// Tick or untick the folder for automatic backups. It stays chosen.
 #[tauri::command]
-pub fn set_backup_folder_enabled(
+pub async fn set_backup_folder_enabled(
     app: AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<()> {
+    if enabled {
+        identity::confirm(&app, What::Backup).await?;
+    }
     match change_the_chosen(&app, &state, |choice| choice.enabled = enabled)? {
         true => Ok(()),
         false => Err(Error::Other("Choose a folder first.".into())),
@@ -240,6 +245,7 @@ pub async fn list_folder_backups(app: AppHandle) -> Result<FolderBackups> {
 pub async fn backup_to_folder(app: AppHandle, passphrase: String) -> Result<()> {
     // Wiped on every way out; `run_backup` does the same with its own.
     let passphrase = zeroize::Zeroizing::new(passphrase);
+    identity::confirm(&app, What::Backup).await?;
     if passphrase.is_empty() {
         return Err(Error::Other("a backup passphrase is required".into()));
     }

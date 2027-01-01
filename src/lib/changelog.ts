@@ -24,6 +24,222 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.501.0-alpha",
+    date: "2027-01-01",
+    highlights: ["The page for linking a phone has moved from Settings to the Dev tab."],
+  },
+  {
+    version: "3.500.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Developers can measure how well PM's search finds things."],
+  },
+  {
+    version: "3.499.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Scanned pages in columns are read one column after the other, and tables stay tables.",
+    ],
+  },
+  {
+    version: "3.498.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can say what a photo shows, with a model on this computer, so you can search for it. Turn it on in Settings, Search.",
+    ],
+  },
+  {
+    version: "3.497.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Photos with words in them are found in Google Drive, OneDrive and watched folders too.",
+    ],
+  },
+  {
+    version: "3.496.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Reading the text in photos needs a download of 40 MB instead of 205."],
+  },
+  {
+    version: "3.495.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM keeps which reader made a document's text, so that a better one later only reads the files it changes.",
+    ],
+  },
+  {
+    version: "3.494.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The calendar shows everybody's birthday from People and Google, each person once, with a Birthdays row to hide or show them.",
+      "Change a birthday from the calendar and it changes on the person.",
+    ],
+  },
+  {
+    version: "3.493.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "On a touchscreen, hold an event and drag it to move it or change its length.",
+      "Quick create has a description.",
+      "Click a link in an event's description to open, change or remove it there.",
+    ],
+  },
+  {
+    version: "3.492.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Bring in a calendar file (.ics) from the arrow beside New event. PM shows what is in it first, invites nobody, and never adds the same event twice.",
+    ],
+  },
+  {
+    version: "3.491.0-alpha",
+    date: "2027-01-01",
+    highlights: ["At the Everything level, a meeting's details show its phone number and PIN."],
+  },
+  {
+    version: "3.490.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Events with a label from Google Calendar have the label's colour, and their details name it.",
+    ],
+  },
+  {
+    version: "3.489.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can turn the rows of a Google Sheet, Excel or CSV file into milestones and keep them in step.",
+    ],
+  },
+  {
+    version: "3.488.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Turn a Google Doc or a Word file into a document of PM's own. The two stay in step.",
+    ],
+  },
+  {
+    version: "3.487.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember has its own pages: flashcards, pictures with hidden parts, a memory walk, and it brings in your decks from Anki.",
+    ],
+  },
+  {
+    version: "3.486.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Photos say the town they were taken in, so you can ask PM for the ones from Edinburgh.",
+    ],
+  },
+  {
+    version: "3.485.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Tell PM on Focus to move or pause something in Remember. It asks first, and you can undo it.",
+    ],
+  },
+  {
+    version: "3.484.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM now asks in one clear way before it saves, changes or deletes something it thought of, and you can undo it.",
+    ],
+  },
+  {
+    version: "3.483.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM asks again that it's you before an export, a backup, or a new connected app.",
+    ],
+  },
+  {
+    version: "3.482.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Choose how often you want to be in touch with somebody. When it is time, they stand at the top of People.",
+    ],
+  },
+  {
+    version: "3.481.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Focus tells you when several things add up: a mail nobody has answered and the deadline that waits for it, or somebody you meet today and what you owe them.",
+    ],
+  },
+  {
+    version: "3.480.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM's assistant knows who a task is for. Ask it what you still have to do for somebody.",
+    ],
+  },
+  {
+    version: "3.479.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Focus shows how much mail is new or waits, and who has waited longest for you, under today's plan.",
+    ],
+  },
+  {
+    version: "3.478.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The trial that reads what goes on in Claude takes ChatGPT, Gemini and other AI apps too, each with its own log. The Developer tab has the prompt to set one up.",
+    ],
+  },
+  {
+    version: "3.477.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Outlook mail can be moved, archived, deleted and marked as read from PM."],
+  },
+  {
+    version: "3.476.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A person's page can show the mail you had with them. Press Show mail in their timeline.",
+    ],
+  },
+  {
+    version: "3.475.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A task can have people on it. Their page shows their open tasks."],
+  },
+  {
+    version: "3.474.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A project page shows the people on it, and you can add or remove them there."],
+  },
+  {
+    version: "3.473.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents you write in PM can have pictures in them."],
+  },
+  {
+    version: "3.472.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health can show your trips beside your steps and sleep, and the assistant can answer about a trip.",
+    ],
+  },
+  {
+    version: "3.471.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Documents can bring in chats you exported from WhatsApp."],
+  },
+  {
+    version: "3.470.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the app lock on, PM locks itself after a while, when your computer sleeps or locks, and with 'Lock PM'. On a Mac it takes Touch ID.",
+    ],
+  },
+  {
+    version: "3.469.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant speaks with expression through ElevenLabs v4 Turbo, and Settings, Voice has filters and previews for choosing a voice.",
+    ],
+  },
+  {
     version: "3.468.0-alpha",
     date: "2027-01-01",
     highlights: ["Answers you save from a chat now say that an AI wrote them."],

@@ -86,6 +86,7 @@ use crate::{briefing, event_kept, event_projects, milestones, secrets, AppState}
 use super::shared::{require_calendar_window, resolve_zone};
 use super::vaults::require_vault_owner;
 
+mod file_import;
 mod icloud_events;
 mod mod_sync;
 mod outlook_io;
@@ -123,6 +124,8 @@ pub struct CalendarEditState {
     /// it and takes it only to write, over a mirror that may have moved on
     /// (`crate::calendar_write::reconcile::keep_newer`).
     pub(crate) sync_lock: tokio::sync::Mutex<()>,
+    /// The calendar file picked last, and how far it has been brought in ([`file_import`]).
+    files: file_import::Files,
     /// One run of a mod's sync at a time ([`mod_sync`]): held across its requests, and taken alone.
     mod_sync: tokio::sync::Mutex<()>,
     /// One pass over the calendars' histories at a time. Taken before the sync lock, never after it.
@@ -9856,7 +9859,7 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
              notifications and colour, and its date if it was added in Google Calendar."
         }
         ReadOnlyReason::DateFromContacts => {
-            "This date comes from Google Contacts, so change it there."
+            "This date is the contact's. Change it on the person in People, or in Google Contacts."
         }
         // On someone else's calendar that you can change, the birthday is theirs (C2-L4).
         ReadOnlyReason::DateFromProfile => {
@@ -10495,6 +10498,141 @@ fn tell_of_mod_sync(app: &AppHandle, mod_id: &str, calendar_id: &str) {
     Host::landed(app, calendar_id);
 }
 
+// --- bringing a calendar file in (#1493) ---
+
+/// Pick an `.ics` file and say what is in it, sending nothing. PM opens the picker, so the path never goes
+/// through the webview, and holds what it read: bringing it in names it by the token in the answer.
+/// `None` when nothing was picked.
+#[tauri::command]
+pub async fn pick_calendar_file(
+    app: AppHandle,
+    window: tauri::Window,
+) -> Result<Option<file_import::CalendarFile>> {
+    use tauri_plugin_dialog::DialogExt;
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let asks = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        asks.dialog()
+            .file()
+            .set_title(crate::app_language::say("Choose a calendar file"))
+            .add_filter("iCalendar", &["ics", "ical", "ifb", "icalendar"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|_| Error::Other("The file dialog didn't open.".into()))?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|_| Error::Other("PM couldn't read the chosen file's place.".into()))?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().chars().take(200).collect())
+        .unwrap_or_default();
+    let here = resolve_zone(&*app.state::<AppState>().conn()?);
+    let contents = crate::blocking::spawn_blocking_result("calendar file", move || {
+        file_import::read_file(&path, here)
+    })
+    .await?;
+    let contents = std::sync::Arc::new(contents);
+    let token = new_session_id();
+    let view = file_import::view(token.clone(), name, &contents);
+    Host::edit(&app).files.put(token, contents)?;
+    Ok(Some(view))
+}
+
+/// How many of the held file's events are in `calendar_id` already, as far as PM's copy of it says.
+#[tauri::command]
+pub fn calendar_file_there(
+    app: AppHandle,
+    window: tauri::Window,
+    token: String,
+    calendar_id: String,
+) -> Result<usize> {
+    require_calendar_window(&window)?;
+    let state = app.state::<AppState>();
+    let Some(contents) = state.calendar_edit.files.contents(&token) else {
+        return Err(Error::Other(file_import::FILE_GONE.into()));
+    };
+    let conn = state.conn()?;
+    match resolve_calendar(&conn, &calendar_id, NO_LONGER_CONNECTED)? {
+        Ok(target) => file_import::there(&conn, &target, &contents),
+        Err(_) => Ok(0),
+    }
+}
+
+/// Bring the held file's events into `calendar_id`, one request for each, going on where an earlier run
+/// stopped. Nobody is invited, and what is there already is left alone.
+#[tauri::command]
+pub async fn bring_in_calendar_file(
+    app: AppHandle,
+    window: tauri::Window,
+    token: String,
+    calendar_id: String,
+) -> Result<file_import::FileBroughtIn> {
+    require_calendar_window(&window)?;
+    require_owner(&app)?;
+    let state = app.state::<AppState>();
+    let (target, choice) = {
+        let conn = state.conn()?;
+        let target = resolve_calendar(&conn, &calendar_id, NO_LONGER_CONNECTED)?
+            .map_err(|why| Error::Other(read_only_message(why).into()))?;
+        // A file holds series, so an unset allow-list refuses it, as it does a repeating create.
+        #[cfg(debug_assertions)]
+        if let Err(message) = dev_allow::check(&conn, &target.remote_calendar, true)? {
+            return Err(Error::Other(message.into()));
+        }
+        let choice = target.service.choice(&conn, &target.email)?;
+        (target, choice)
+    };
+    if !target.selected {
+        return Err(Error::Other(NOT_SYNCED.into()));
+    }
+    // A keychain read, with no lock held.
+    let service = target.service;
+    let editing = service.editing(choice, &target.token_key);
+    if let Some(why) = gate::create_block(editing, target.facts.access_role.as_deref(), None) {
+        return Err(Error::Other(read_only_message(why).into()));
+    }
+    let files = &state.calendar_edit.files;
+    let mut taken = files.take(&token, &target.calendar_id)?;
+    let (contents, stop) = (taken.contents.clone(), taken.stop.clone());
+    let wire = service.wire(&app, &target.email, &target.token_key);
+    let ctx = file_import::Import {
+        wire: &wire,
+        host: &app,
+        target: &target,
+        editing,
+        stop: &stop,
+    };
+    let events = &contents.events;
+    let tell = |done: usize| {
+        let _ = app.emit("calendar://file-import", done);
+    };
+    let problem = file_import::run(&ctx, events, &mut taken.items, tell).await;
+    Ok(service.say(file_import::summed(events, &taken.items, problem)))
+}
+
+/// Stop bringing the file in after the event it is at, or, with `close`, let the file go.
+#[tauri::command]
+pub fn stop_calendar_file(
+    app: AppHandle,
+    window: tauri::Window,
+    token: String,
+    close: bool,
+) -> Result<()> {
+    require_calendar_window(&window)?;
+    let state = app.state::<AppState>();
+    let files = &state.calendar_edit.files;
+    files.stop(&token);
+    if close {
+        files.drop_file(&token);
+    }
+    Ok(())
+}
+
 /// The only code that sends a calendar write to Google. Private, so nothing outside this module can
 /// call it, and the fence script keeps its name out of every model path.
 mod google_io {
@@ -10688,6 +10826,7 @@ mod google_io {
 
 #[cfg(test)]
 mod tests {
+    mod file_import;
     mod icloud;
     mod mod_sync;
     mod outlook;

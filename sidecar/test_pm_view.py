@@ -22,6 +22,7 @@ import unittest
 import zipfile
 from unittest import mock
 
+import pm_ocr
 import pm_sidecar as S
 import pm_view as V
 
@@ -367,28 +368,19 @@ class ViewTests(unittest.TestCase):
     def test_a_scanned_page_is_read_from_its_picture_row_by_row(self):
         seen = []
 
-        class Found:
-            boxes = [
-                [[10, 10], [90, 10], [90, 30], [10, 30]],
-                [[10, 50], [90, 50], [90, 70], [10, 70]],
-                [[200, 12], [260, 12], [260, 32], [200, 32]],
-                [[200, 50], [260, 50], [260, 70], [200, 70]],
-            ]
-
-        class Read:
-            txts = ("Rent", "Deposit", "1,240", "smudge")
-            scores = (0.99, 0.99, 0.98, 0.1)
+        def line(left, top, right, text, score):
+            corners = [[left, top], [right, top], [right, top + 20], [left, top + 20]]
+            return pm_ocr.Line(corners, None, text, score)
 
         class Engine:
-            def load_img(self, pixels):
+            def read(self, pixels):
                 seen.append(pixels.shape)
-                return pixels
-
-            def preprocess_img(self, image):
-                return image, {}
-
-            def run_ocr_steps(self, image, record):
-                return Found, None, Read, list(Read.txts)
+                return [
+                    line(10, 10, 90, "Rent", 0.99),
+                    line(10, 50, 90, "Deposit", 0.99),
+                    line(200, 12, 260, "1,240", 0.98),
+                    line(200, 50, 260, "smudge", 0.1),
+                ]
 
         path = self.scan("scan")
         with (

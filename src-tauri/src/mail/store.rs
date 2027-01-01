@@ -15,6 +15,7 @@
 mod bookings;
 mod found;
 mod gmail;
+mod last_with;
 mod outlook;
 mod rules;
 mod stacks;
@@ -23,6 +24,7 @@ mod threads;
 mod tidy;
 mod today;
 mod waiting;
+mod with;
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +42,7 @@ use crate::error::Result;
 pub use bookings::*;
 pub use found::*;
 pub use gmail::*;
+pub use last_with::*;
 pub use outlook::*;
 pub use rules::*;
 pub use stacks::talk;
@@ -48,6 +51,7 @@ pub use threads::*;
 pub use tidy::*;
 pub use today::*;
 pub use waiting::*;
+pub use with::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

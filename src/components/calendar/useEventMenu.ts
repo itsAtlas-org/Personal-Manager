@@ -22,6 +22,7 @@ import {
   type MenuItem,
 } from "../../kit/lib/contextMenu";
 import {
+  isBirthdayOverlay,
   isMilestoneEvent,
   isModEvent,
   isPinboardEvent,
@@ -29,6 +30,7 @@ import {
   taskIdOfEvent,
 } from "../../kit/lib/calendar-layout";
 import { takersOf, type AddToMod } from "../../lib/addToMod";
+import { personOfOverlay } from "../../lib/birthdays";
 import { overlayTab } from "../../lib/calendarOverlays";
 import type { ModView } from "../../lib/nav";
 import { drawnTitle } from "../../lib/ownEvents";
@@ -37,6 +39,7 @@ import { eventIsPast } from "../../lib/meetings";
 import { openLink } from "../../lib/linkFailure";
 import { runMutation } from "../../lib/runMutation";
 import type {
+  Birthdays,
   Calendar,
   CalendarEvent,
   CalendarOverlay,
@@ -72,6 +75,9 @@ export interface EventMenuDeps {
   /** The mods' groups, for which tab an entry of one opens. */
   overlays: readonly CalendarOverlay[];
   onOpenMod?: (view: ModView) => void;
+  /** Everybody's birthdays, for whose an entry of PM's own is. */
+  birthdays?: Birthdays;
+  onOpenPerson?: (uid: string) => void;
   /** The mods a repeating event can be added to. */
   addToMod?: AddToMod;
   /** Quick create is open: a click on any event goes back to its box, so the menu offers only that. */
@@ -119,6 +125,17 @@ export function eventMenu(
         ? say("{label} entry {summary}", { label: to.label, summary: ev.summary })
         : say("Entry {summary}", { summary: ev.summary }),
       items: [{ label: say("Open in {tab}", { tab: to.tab }), onSelect: () => open(to.view) }],
+    };
+  }
+  if (isBirthdayOverlay(ev)) {
+    const person = deps.birthdays && personOfOverlay(ev, deps.birthdays);
+    const open = deps.onOpenPerson;
+    if (!person || !open) return null;
+    return {
+      label: ev.summary,
+      items: [
+        { label: say("Open {name}", { name: person.name }), onSelect: () => open(person.uid) },
+      ],
     };
   }
   if (isTaskEvent(ev)) {

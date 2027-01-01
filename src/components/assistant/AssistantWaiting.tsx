@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The review (#1445): what the assistant wants to change and waits for a yes, grouped by what it is about.
-// Each can be approved, edited first or turned down; or all at once. Nothing is shown while nothing waits.
+// Each is the one prompt (ChangePrompt); or all at once. Nothing is shown while nothing waits. What was said yes to
+// goes to the log under it.
 
 import { useCallback, useEffect, useState } from "react";
 import { useKeepRead, useLastRead } from "../../lib/kept";
 import { assistantWaiting, decideAssistantChanges, onAssistantChanged } from "../../lib/ipc";
 import type { AssistantEntry } from "../../lib/types";
 import { Button, Callout, SectionLabel } from "../ui";
-import { canEdit, ChangeEditor } from "./ChangeEditor";
-import { ChangeText, MovedOn } from "./ChangeText";
-import { origin } from "./changeWords";
+import { ChangePrompt, onPurpose } from "./ChangePrompt";
+import { isMemory } from "./changeWords";
 import { say, sayWith } from "../../kit/lib/words";
 
 const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
@@ -20,13 +20,14 @@ const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
     has: ({ change }) => change.kind.endsWith("_task") || change.kind === "task_status",
   },
   { title: say("Milestones"), has: ({ change }) => /^(add_)?milestone/.test(change.kind) },
+  { title: say("What PM remembers about you"), has: isMemory },
   { title: say("Reminders"), has: ({ change }) => /^(quiet_|resolve_)/.test(change.kind) },
+  { title: say("In your mods"), has: ({ carrier }) => carrier !== null },
 ];
 
 export function AssistantWaiting() {
   const [entries, setEntries] = useState<AssistantEntry[]>(useLastRead("assistant.waiting", []));
   useKeepRead("assistant.waiting", entries);
-  const [editing, setEditing] = useState<number | null>(null);
   const [refused, setRefused] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,11 +47,13 @@ export function AssistantWaiting() {
     return () => void stop.then((off) => off());
   }, [read]);
 
-  async function decide(of: AssistantEntry[], yes: boolean, anyway = false) {
+  async function decide(yes: boolean) {
     setBusy(true);
     try {
-      const ids = of.map((e) => e.id);
-      const outcomes = await decideAssistantChanges(ids, yes, anyway);
+      const outcomes = await decideAssistantChanges(
+        entries.map((e) => e.id),
+        yes,
+      );
       // One that moved on says so itself: the fresh read brings what is different.
       const why = outcomes.flatMap((o) => (o.result === "refused" ? [[o.id, o.why]] : []));
       setRefused(Object.fromEntries(why));
@@ -76,14 +79,10 @@ export function AssistantWaiting() {
         action={
           entries.length > 1 && (
             <div className="flex gap-2">
-              <Button variant="primary" disabled={busy} onClick={() => void decide(entries, true)}>
+              <Button variant="primary" disabled={busy} {...onPurpose(() => void decide(true))}>
                 {say("Yes to all")}
               </Button>
-              <Button
-                variant="tertiary"
-                disabled={busy}
-                onClick={() => void decide(entries, false)}
-              >
+              <Button variant="tertiary" disabled={busy} onClick={() => void decide(false)}>
                 {say("No to all")}
               </Button>
             </div>
@@ -103,67 +102,16 @@ export function AssistantWaiting() {
           return (
             <div key={title} className="py-3">
               <h3 className="font-head text-sm font-semibold text-ink">{title}</h3>
-              <ul className="divide-y divide-rule">
+              <ul className="mt-2 flex flex-col gap-2">
                 {group.map((entry) => (
-                  <li key={entry.id} className="py-2.5">
-                    <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                      <div className="min-w-60 flex-1">
-                        <ChangeText entry={entry} why />
-                        <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
-                          {origin(entry)}
-                        </p>
-                      </div>
-                      {editing !== entry.id && entry.since.length === 0 && (
-                        <div className="flex gap-2">
-                          <Button
-                            size="sm"
-                            disabled={busy}
-                            onClick={() => void decide([entry], true)}
-                          >
-                            {say("Yes")}
-                          </Button>
-                          {canEdit(entry) && (
-                            <Button
-                              size="sm"
-                              variant="tertiary"
-                              disabled={busy}
-                              onClick={() => setEditing(entry.id)}
-                            >
-                              {say("Edit")}
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="tertiary"
-                            disabled={busy}
-                            onClick={() => void decide([entry], false)}
-                          >
-                            {say("No")}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                    {entry.since.length > 0 && (
-                      <MovedOn
-                        since={entry.since}
-                        goAhead={say("Do it anyway")}
-                        leave="No"
-                        busy={busy}
-                        onGoAhead={() => void decide([entry], true, true)}
-                        onLeave={() => void decide([entry], false)}
-                      />
-                    )}
+                  <li key={entry.id}>
+                    <ChangePrompt
+                      proposed={{ entries: [entry], dropped: 0, offer: false }}
+                      arrives={false}
+                      from
+                      onDone={() => void read()}
+                    />
                     {refused[entry.id] && <Callout className="mt-2">{refused[entry.id]}</Callout>}
-                    {editing === entry.id && (
-                      <ChangeEditor
-                        entry={entry}
-                        onCancel={() => setEditing(null)}
-                        onSaved={() => {
-                          setEditing(null);
-                          void read();
-                        }}
-                      />
-                    )}
                   </li>
                 ))}
               </ul>

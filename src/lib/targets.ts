@@ -10,6 +10,7 @@
 // anything that isn't exactly one of these forms opens nothing.
 
 import { useEffect, type MouseEvent } from "react";
+import { MOD_ID } from "./nav";
 
 /** One thing of PM's that can be opened. */
 export type Target =
@@ -27,6 +28,8 @@ export type Target =
   | { kind: "online"; url: string }
   /** A part of PM itself, as `lib/pmGuide` names it. */
   | { kind: "place"; at: string }
+  /** Something in a mod, which the mod's own tab shows. */
+  | { kind: "thing"; mod: string }
   /** An entry of PM's public list on GitHub: an issue or a pull request. */
   | { kind: "public"; number: number };
 
@@ -80,6 +83,10 @@ export function readTarget(href: string | null | undefined): Target | null {
     const id = rowId(first);
     return id !== null && /^[0-9a-f]{10}$/.test(second ?? "") ? { kind: "document", id } : null;
   }
+  if (kind === "thing") {
+    const mod = second === undefined ? null : decoded(second);
+    return rowId(first) !== null && mod !== null && MOD_ID.test(mod) ? { kind, mod } : null;
+  }
   if (second !== undefined) return null;
   if (kind === "task" || kind === "document" || kind === "chat" || kind === "mail") {
     const id = rowId(first);
@@ -117,10 +124,13 @@ export function useTargetOpener(open: (href: string) => void): void {
 /** The address of a mail, for a link of PM's own to it. */
 export const mailHref = (id: number) => `${TARGET_PREFIX}mail/${id}`;
 
+/** The address of a person's page. */
+export const personHref = (uid: string) => `${TARGET_PREFIX}person/${uid}`;
+
 /** The address of a list in the Mail tab. */
 export const mailListHref = (list: MailListName) => `${TARGET_PREFIX}mails/${list}`;
 
-/** The address of one that is only at Google. */
+/** The address of a mail or an event that is only at Google. */
 export const onlineHref = (url: string) => `${TARGET_PREFIX}online/${encodeURIComponent(url)}`;
 
 /** Open the thing at an address PM wrote. */

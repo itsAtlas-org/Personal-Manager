@@ -138,6 +138,8 @@ This is the whole list. Nothing else leaves the machine from PM itself.
   use one, fetches model weights itself.)
 - **The model that reads Hindi in pictures**, once, when photo text recognition is installed and a photo needs
   it, from Hugging Face (`huggingface.co`). The photo stays on your computer.
+- **The model that says what a photo shows**, once, when you press its button in Settings → Search, from Hugging
+  Face (`huggingface.co`) too. It runs on your computer, and no photo leaves it.
 
 ### The AI you chose
 
@@ -208,7 +210,7 @@ other; to find each other they ask a public relay, `*.relay.n0.iroh.link` ([more
   them no more or you say otherwise.
 - **The lists of the world's postcodes and towns**, if you press Download for them, from GeoNames
   (`download.geonames.org`), which sees your internet address and that you asked for the whole world's, never a
-  country. PM looks addresses up in them on your computer and sends none.
+  country. PM looks up addresses, and the town a photo was taken in, on your computer and sends none of them.
 
 ### What the parts PM is built on report
 
@@ -368,7 +370,7 @@ ElevenLabs key by opening a connection and sending no sound. The key stays in PM
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
 
-In a talk with the assistant (the Talk button beside the Focus box) what you say goes to the assistant as if you
+In a talk with the assistant (the live talk icon beside the Focus box) what you say goes to the assistant as if you
 had typed it, when you pause or press Done: as words, to the model you chose for it, which may be in the cloud.
 The microphone opens again after each answer, until you pause or end the talk. PM's answer is spoken by a voice you download, on your computer, unless you choose
 a company for that too. That is a question of its own, because an answer can hold anything PM knows, such as your
@@ -378,6 +380,18 @@ sentence goes, as text and as it is said, to OpenRouter (with zero data retentio
 models OpenRouter lists as having it) or to ElevenLabs (`api.elevenlabs.io`, with your key and under your account's
 terms, as above). The bar shows the company's name while it speaks. Without a voice, or when a company fails, PM
 is silent and you read the answer. Neither your voice nor PM's is kept.
+
+With a voice that can say a sentence warmly or calmly (ElevenLabs' v4), the assistant's model is asked to put one of
+eleven fixed words for that in front of a sentence. PM takes these words out of the answer before it is shown or
+kept, and gives them only to such a voice. While ElevenLabs reads the answers, PM opens a connection to it
+when a turn of a talk begins, without your key or any words, so that the voice comes sooner.
+
+When you choose a voice of ElevenLabs, PM asks `api.elevenlabs.io`, with your key, for the voices of your account, or
+for those of its library. That request holds your filters and what you typed into the search, and the first one the
+language PM is in. "Use" beside a voice of the library adds it to your account there. A preview is ElevenLabs' own
+recording of the voice. PM fetches it from `elevenlabs.io` or from where ElevenLabs keeps it
+(`storage.googleapis.com`), without your key, and only from there. A voice without a recording says PM's own sample
+instead, which has nothing of yours in it and is charged to your key.
 
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under

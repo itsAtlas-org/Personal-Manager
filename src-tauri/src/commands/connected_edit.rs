@@ -127,9 +127,11 @@ pub(super) struct Found {
     /// Its place, as `document_locations` names it.
     pub source_id: String,
     pub epoch: u64,
+    /// It is a document of PM's own that stays in step with the file (`linked_documents`).
+    pub linked: bool,
 }
 
-fn refused<T>(because: Because, message: &str) -> Answer<T> {
+pub(super) fn refused<T>(because: Because, message: &str) -> Answer<T> {
     Err(No {
         because,
         message: message.into(),
@@ -158,11 +160,12 @@ pub(super) fn find(app: &AppHandle, doc_id: i64) -> Result<Answer<Found>> {
         elsewhere,
         target,
         epoch: state.store_epoch(),
+        linked: false,
     }))
 }
 
 /// The same, once PM may change files there.
-fn find_allowed(app: &AppHandle, doc_id: i64) -> Result<Answer<Found>> {
+pub(super) fn find_allowed(app: &AppHandle, doc_id: i64) -> Result<Answer<Found>> {
     Ok(match find(app, doc_id)? {
         Ok(found) if !found.elsewhere.allowed => refused(
             Because::NeedsPermission,

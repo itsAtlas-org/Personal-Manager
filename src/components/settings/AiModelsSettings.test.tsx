@@ -578,7 +578,7 @@ describe("importing AI memory", () => {
 
   it("clears it once something was imported", async () => {
     const box = await importing(2);
-    await screen.findAllByText(/2 preferences imported/);
+    await screen.findAllByText(/2 preferences found/);
     expect(box.value).toBe("");
   });
 });

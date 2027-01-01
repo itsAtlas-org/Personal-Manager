@@ -10,12 +10,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, cn } from "../../../../src/kit";
 import { say, sayCount } from "../../../../src/kit/lib/words";
-import { answerOf, cardKey, hintsOf, questionOf, type Card, type Said } from "../recall/cards";
+import { answerOf, cardKey, type Card } from "../recall/cards";
 import { optionsFor } from "../recall/options";
 import type { RememberStore } from "../recall/store";
-import type { Rating } from "../recall/types";
+import { nextAfter } from "../recall/timing";
+import type { Ask, Deck, Rating } from "../recall/types";
+import { Answer, Lines, Question } from "./Face";
 import { Options } from "./Options";
 import { useRemember } from "./useRemember";
+import { nextText } from "./words";
 
 /** How many others come before what was forgotten is asked again. */
 const AGAIN_AFTER = 3;
@@ -32,16 +35,24 @@ const CHOSEN_RIGHT: typeof RATINGS = [
   { rating: "knew", label: say("Knew it") },
 ];
 
-const Lines = ({ lines, strong }: { lines: readonly Said[]; strong: boolean }) => (
-  <dl className={cn("space-y-1", strong ? "text-base text-ink" : "text-sm text-ink2")}>
-    {lines.map(({ about, said }, at) => (
-      <div key={at}>
-        {about !== null && <dt className="text-xs text-ink3">{about}</dt>}
-        <dd className="whitespace-pre-line break-words">{said}</dd>
-      </div>
-    ))}
-  </dl>
-);
+/** What an answer changed, so that it can be taken back. */
+export interface Given {
+  card: Card;
+  ask: Ask;
+}
+
+/** What was before it: the questions that were left, and how many had been looked at. */
+interface Step extends Given {
+  queue: readonly Card[];
+  looked: number;
+}
+
+/** The question as it stands in the sets now, which an answer may have changed since this began. */
+function standing(card: Card, decks: readonly Deck[]): { ask: Ask; deck: Deck } | null {
+  const deck = decks.find(({ id }) => id === card.deck.id);
+  const ask = deck?.items.find(({ id }) => id === card.item.id)?.asks[card.kind];
+  return deck === undefined || ask === undefined ? null : { ask, deck };
+}
 
 /** Typing in a box, or pressing a button with the keyboard, is no answer. */
 const isElsewhere = (target: EventTarget | null): boolean =>
@@ -58,71 +69,107 @@ export function Practise({
   store: RememberStore;
   /** In the panel on Focus, which is as tall as what is in it. */
   small?: boolean;
-  onDone: (looked: number) => void;
+  /** With the last answer that was given, which can still be taken back (`store.putBack`). */
+  onDone: (looked: number, last: Given | null) => void;
 }) {
   const { decks, choices } = useRemember(store);
   const [queue, setQueue] = useState(cards);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const [looked, setLooked] = useState(0);
+  const [before, setBefore] = useState<readonly Step[]>([]);
+  /** How many steps of a list are open. */
+  const [steps, setSteps] = useState(0);
   const shown = useRef<HTMLDivElement>(null);
   const card = queue[0];
   // Worked out as the question comes: an answer changes the sets, and the choice stays as it is meanwhile.
   const [all] = useState(decks);
   const options = useMemo(() => (card === undefined ? null : optionsFor(card, all)), [card, all]);
 
-  const next = (rest: readonly Card[], count: number) => {
+  /** What it is before it is answered or put off. */
+  const kept = (): readonly Step[] => {
+    const now = standing(card, store.get().decks);
+    return now === null ? before : [...before, { card, ask: now.ask, queue, looked }];
+  };
+  const go = (rest: readonly Card[], count: number, was = before) => {
     setOpen(false);
     setChosen(null);
+    setSteps(0);
     setLooked(count);
     setQueue(rest);
-    if (rest.length === 0) onDone(count);
+    setBefore(was);
+    if (rest.length === 0) onDone(count, was[was.length - 1] ?? null);
   };
-  const again = () => {
+  const undo = () => {
+    const last = before[before.length - 1];
+    if (before.length === 0) return;
+    store.putBack(last.card.item.id, last.card.kind, last.ask);
+    go(last.queue, last.looked, before.slice(0, -1));
+  };
+  const again = (was = before) => {
     const rest = queue.slice(1);
-    next([...rest.slice(0, AGAIN_AFTER), card, ...rest.slice(AGAIN_AFTER)], looked);
+    go([...rest.slice(0, AGAIN_AFTER), card, ...rest.slice(AGAIN_AFTER)], looked, was);
   };
   const rate = (rating: Rating) => {
+    const was = kept();
     store.answer(card.item.id, card.kind, rating);
-    if (rating === "no") again();
-    else next(queue.slice(1), looked + 1);
+    if (rating === "no") again(was);
+    else go(queue.slice(1), looked + 1, was);
   };
   const later = () => {
+    const was = kept();
     store.later(card.item.id, card.kind);
-    next(queue.slice(1), looked);
+    go(queue.slice(1), looked, was);
   };
 
   // The question that came takes the focus, so that a screen reader says it and the keys go on working.
   const key = card === undefined ? "" : cardKey(card);
-  useEffect(() => shown.current?.focus(), [key, open, chosen, choices, queue]);
+  useEffect(() => shown.current?.focus(), [key, open, steps, chosen, choices, queue]);
 
   if (card === undefined) return null;
-  const right = answerOf(card)[0]?.said ?? "";
+  const answer = answerOf(card);
+  const right = answer[0]?.said ?? "";
+  // The steps of a list come one by one, and the last of them is the whole answer.
+  const isList = card.item.kind === "steps";
+  const show = () => {
+    if (!isList || steps + 1 >= answer.length) setOpen(true);
+    else setSteps(steps + 1);
+  };
   const choosing = choices && options !== null && !open;
   const missed = chosen !== null && chosen !== right;
   const choose = (option: string) => {
     setChosen(option);
     // Kept at once, as every answer: what comes after it is only the way on.
-    if (option !== right) store.answer(card.item.id, card.kind, "no");
+    if (option === right) return;
+    setBefore(kept());
+    store.answer(card.item.id, card.kind, "no");
   };
+  const now = Date.now();
+  const stands = standing(card, decks);
+  const nextOf = (rating: Rating): string =>
+    stands === null
+      ? ""
+      : rating === "no"
+        ? say("in a moment")
+        : nextText(nextAfter(stands.ask, rating, stands.deck, now), now);
   const ratings = open ? RATINGS : chosen === right ? CHOSEN_RIGHT : [];
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isElsewhere(event.target)) return;
     const onButton = event.target instanceof Element && event.target.closest("button") !== null;
     const nth = Number(event.key) - 1;
-    const go = (act: () => void) => {
+    const act = (what: () => void) => {
       event.preventDefault();
-      act();
+      what();
     };
     if (!onButton && (event.key === " " || event.key === "Enter")) {
-      if (missed) go(again);
-      else if (chosen !== null) go(() => rate("knew"));
-      else if (!open && !choosing) go(() => setOpen(true));
+      if (missed) act(() => again());
+      else if (chosen !== null) act(() => rate("knew"));
+      else if (!open && !choosing) act(show);
     }
     const option = choosing && chosen === null ? options[nth] : undefined;
-    if (option !== undefined) go(() => choose(option));
+    if (option !== undefined) act(() => choose(option));
     const rated = ratings[nth];
-    if (rated !== undefined) go(() => rate(rated.rating));
+    if (rated !== undefined) act(() => rate(rated.rating));
   };
 
   return (
@@ -139,38 +186,28 @@ export function Practise({
           // On Focus the buttons stay in sight under a long answer: PM's box ends at 480 pixels.
           small
             ? "max-h-[24rem]"
-            : "max-h-[32rem] rounded-[var(--radius)] border border-border bg-panel p-6",
+            : "max-h-[44rem] rounded-[var(--radius)] border border-border bg-panel p-6",
         )}
       >
-        <div className={small ? "space-y-1" : "space-y-4"}>
-          <p className="text-xs text-ink3">{card.deck.title}</p>
-          <h2
-            className={cn(
-              "break-words font-head font-semibold text-ink",
-              small ? "text-lg" : "text-2xl",
-            )}
-          >
-            {questionOf(card)}
-          </h2>
-        </div>
-        <Lines lines={hintsOf(card)} strong={false} />
+        <Question card={card} open={open || chosen !== null} small={small} />
+        {steps > 0 && !open && <Lines lines={answer.slice(0, steps)} strong />}
         {choosing ? (
           <Options options={options} right={right} chosen={chosen} onChoose={choose} />
         ) : open ? (
-          <div className="border-t border-rule pt-4">
-            <Lines lines={answerOf(card)} strong />
-          </div>
+          <Answer card={card} small={small} />
         ) : (
           // Where the answer comes.
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={show}
             className={cn(
               "w-full rounded-[var(--radius-sm)] border border-dashed border-ink4 bg-surface px-3 text-sm text-ink2 hover:border-accent-text hover:text-ink",
               small ? "py-4" : "py-8",
             )}
           >
-            {say("Click to show the answer")}
+            {isList
+              ? say("Click to show step {n} of {all}", { n: steps + 1, all: answer.length })
+              : say("Click to show the answer")}
           </button>
         )}
       </div>
@@ -179,13 +216,17 @@ export function Practise({
           <Button
             key={rating}
             variant={rating === "knew" ? "primary" : "secondary"}
+            aria-label={`${label}: ${nextOf(rating)}`}
             onClick={() => rate(rating)}
           >
-            {label}
+            <span className="flex flex-col items-center leading-tight">
+              {label}
+              <span className="text-xs font-normal">{nextOf(rating)}</span>
+            </span>
           </Button>
         ))}
         {missed && (
-          <Button variant="primary" onClick={again}>
+          <Button variant="primary" onClick={() => again()}>
             {say("Next")}
           </Button>
         )}
@@ -197,6 +238,11 @@ export function Practise({
         {chosen === null && (
           <Button variant="tertiary" title={say("Ask this tomorrow instead")} onClick={later}>
             {say("Later")}
+          </Button>
+        )}
+        {before.length > 0 && chosen === null && (
+          <Button variant="tertiary" title={say("Take back the last answer")} onClick={undo}>
+            {say("Undo")}
           </Button>
         )}
         <span className="ml-auto text-xs text-ink3">

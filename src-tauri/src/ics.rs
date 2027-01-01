@@ -25,7 +25,7 @@ use crate::calendar_recur::{spec::describe_lines, SeriesStart};
 /// parse and how many expanded occurrences we keep. The 10 MiB body cap (see
 /// `calendar::read_capped`) already bounds the input; these bound the work and the
 /// memory the parse produces. Far above any real personal calendar.
-const MAX_VEVENTS: usize = 50_000;
+pub(crate) const MAX_VEVENTS: usize = 50_000;
 const MAX_EVENTS: usize = 100_000;
 
 /// The window-pure core keeping only the events — a thin wrapper over
@@ -130,7 +130,7 @@ pub(crate) fn unfold(text: &str) -> Vec<String> {
 /// A component inside the event (a `VALARM`) is left out: its lines are the alarm's, not the
 /// event's, and Apple gives each alarm its own `UID`, `DESCRIPTION` and sometimes `ATTENDEE`, which
 /// would otherwise be read as the event's whenever the alarm comes first.
-fn vevents(lines: &[String]) -> (Vec<Vec<String>>, bool) {
+pub(crate) fn vevents(lines: &[String]) -> (Vec<Vec<String>>, bool) {
     let mut blocks = Vec::new();
     let mut cur: Option<Vec<String>> = None;
     let mut nested = 0usize;
@@ -560,7 +560,7 @@ pub(crate) fn is_day(params: &str, value: &str) -> bool {
 /// shows its first occurrence). The lines go through [`rrule_spec`], so the crate meets no zone or
 /// date form of the block's own; a spec it still refuses is retried with the DTSTART pinned to its
 /// UTC instant, for a DTSTART in a DST gap or overlap, which the crate won't place.
-fn rule_set(block: &[String], tz: ChronoTz, all_day: bool) -> Option<rrule::RRuleSet> {
+pub(crate) fn rule_set(block: &[String], tz: ChronoTz, all_day: bool) -> Option<rrule::RRuleSet> {
     // Only expand a day-or-coarser FREQ. Sub-daily frequencies (SECONDLY/MINUTELY/
     // HOURLY) — or an unrecognisable rule — force the iterator to walk a huge number
     // of pre-window occurrences before reaching the agenda window (a CPU hang on sync
@@ -627,7 +627,7 @@ fn occurrences(
 }
 
 /// The most RRULE lines, and separately EXRULE lines, a block may hand the crate.
-const MAX_RULE_LINES: usize = 4;
+pub(crate) const MAX_RULE_LINES: usize = 4;
 /// The most start times one rule may make in a day. BYHOUR × BYMINUTE × BYSECOND can make a DAILY rule
 /// as slow to walk as a SECONDLY one (86,400 a day).
 const MAX_TIMES_PER_DAY: usize = 24;
@@ -635,7 +635,7 @@ const MAX_TIMES_PER_DAY: usize = 24;
 /// Whether one RRULE or EXRULE line is safe to walk from a DTSTART far before the window: a
 /// day-or-coarser FREQ (DAILY/WEEKLY/MONTHLY/YEARLY) making at most [`MAX_TIMES_PER_DAY`] starts a
 /// day. See `rule_set` for why this is an allowlist.
-fn rule_is_walkable(line: &str) -> bool {
+pub(crate) fn rule_is_walkable(line: &str) -> bool {
     // Read where the expansion reads it: a rule hidden behind a quoted ":" would pass as another one.
     let value = value_colon(line).map_or("", |at| &line[at + 1..]);
     let part = |name: &str| {
@@ -736,7 +736,7 @@ fn rrule_spec(
 
 /// The zone a series' wall times are in: its DTSTART's, or the user's for an all-day or floating one
 /// and for a zone PM doesn't know, as [`parse_any`] reads them.
-fn series_zone(params: &str, value: &str, all_day: bool, tz: ChronoTz) -> ChronoTz {
+pub(crate) fn series_zone(params: &str, value: &str, all_day: bool, tz: ChronoTz) -> ChronoTz {
     if all_day {
         tz
     } else if value.trim().ends_with('Z') {
@@ -776,7 +776,12 @@ fn rule_date(
 }
 
 /// Every date the block's `name` lines (EXDATE or RDATE) hold; one PM can't read is left out.
-fn rule_dates(block: &[String], name: &str, all_day: bool, zone: ChronoTz) -> Vec<DateTime<Utc>> {
+pub(crate) fn rule_dates(
+    block: &[String],
+    name: &str,
+    all_day: bool,
+    zone: ChronoTz,
+) -> Vec<DateTime<Utc>> {
     find_props(block, name)
         .into_iter()
         .flat_map(|(params, value)| {
@@ -810,7 +815,7 @@ pub(crate) fn left_out(block: &[String], tz: ChronoTz) -> Vec<String> {
 
 /// The end an `UNTIL=…` part of a rule names (`None` for another part, or one PM can't read). RFC
 /// 5545 has it in UTC for a timed series; a file that gives a bare date means the whole of that day.
-fn until_of(part: &str, all_day: bool, zone: ChronoTz) -> Option<DateTime<Utc>> {
+pub(crate) fn until_of(part: &str, all_day: bool, zone: ChronoTz) -> Option<DateTime<Utc>> {
     let (key, value) = part.split_once('=')?;
     if !key.trim().eq_ignore_ascii_case("UNTIL") {
         return None;
@@ -986,7 +991,12 @@ pub(crate) fn parse_any(
 /// A recurring VEVENT's DTSTART as the start its rule repeats from, for describing the rule: a date,
 /// a wall time in its TZID's zone (or the user's, for a floating time or a zone PM doesn't know, as
 /// [`parse_any`] reads it), or a UTC time, which repeats in UTC.
-fn series_start(params: &str, value: &str, all_day: bool, tz: ChronoTz) -> Option<SeriesStart> {
+pub(crate) fn series_start(
+    params: &str,
+    value: &str,
+    all_day: bool,
+    tz: ChronoTz,
+) -> Option<SeriesStart> {
     let v = value.trim();
     if all_day {
         return NaiveDate::parse_from_str(v, "%Y%m%d")

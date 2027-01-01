@@ -399,9 +399,9 @@ mod tests {
     #[test]
     fn the_version_the_window_and_the_limits_are_the_build_constants() {
         let info = build(table::ROWS, sealed(), Vec::new());
-        assert_eq!(info.api.version, "1.21");
+        assert_eq!(info.api.version, "1.23");
         assert_eq!(info.api.oldest_major, MOD_API_OLDEST_MAJOR);
-        assert!(info.api.window.contains("1.21") && info.api.window.contains("older"));
+        assert!(info.api.window.contains("1.23") && info.api.window.contains("older"));
         // The live table's experimental surfaces, in its order: PR B's four calls and `ai.kept`, PR C3's two calls,
         // the map's three and its people's three, the pick from the calendar, the four of a list kept in one,
         // the three of spoken words, then PR C3's event, the map's, the people's two, the panel on Focus,
@@ -443,11 +443,14 @@ mod tests {
                 "health.read",
                 "ui.pickDocumentText",
                 "ui.pickPeople",
+                "trips.set",
+                "trips.read",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
                 "map.showPlace",
                 "focus.panel.set",
+                "assistant.things.set",
                 "calendar.picked",
                 "calendar.syncChanged",
                 "voice.heard",
@@ -458,7 +461,8 @@ mod tests {
                 "health.changed",
                 "document.text",
                 "people.picked",
-                "storage.changed"
+                "storage.changed",
+                "assistant.asked"
             ]
         );
         let l = &info.limits;
