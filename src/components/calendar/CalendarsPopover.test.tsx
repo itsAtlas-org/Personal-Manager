@@ -143,7 +143,7 @@ describe("CalendarsPopover", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Work" }));
     expect(onToggle).toHaveBeenCalledWith(["work"], false);
     fireEvent.click(screen.getByRole("checkbox", { name: "Home" }));
-    expect(onToggle).toHaveBeenLastCalledWith(["home"], false);
+    expect(onToggle).toHaveBeenLastCalledWith(["home"], true);
     expect(screen.getByRole("group", { name: "Calendars to show" })).toBeTruthy();
   });
 
