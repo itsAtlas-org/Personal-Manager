@@ -92,7 +92,13 @@ fn every_column_is_carried_or_stays_for_a_reason() {
             .unwrap()
             .collect::<std::result::Result<_, _>>()
             .unwrap();
-        let listed: Vec<&str> = kind.carried.iter().chain(kind.stays).copied().collect();
+        let listed: Vec<&str> = kind
+            .carried
+            .iter()
+            .chain(kind.once)
+            .chain(kind.stays)
+            .copied()
+            .collect();
         let once: BTreeSet<String> = listed.iter().map(|c| (*c).to_owned()).collect();
         assert_eq!(
             once.len(),

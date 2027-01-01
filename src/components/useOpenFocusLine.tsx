@@ -3,7 +3,7 @@
 
 // What a press on a mod's line on Focus does, in its panel (#1309) and in the strip (#1272): it opens the
 // line's address, through the backend and by PM's rules for a mod's links, or the mod's tab when the line
-// has none.
+// has none. In a panel shaped `page` that line opens the mod's page there and then, in the panel.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openFocusLine } from "../lib/ipc";
@@ -32,6 +32,7 @@ export function useOpenFocusLine(
   modId: string | null,
   tab: string | null,
   onOpenMod?: (view: ModView) => void,
+  openHere?: (line: string) => void,
 ): OpenFocusLine {
   const row = useModRows().rows.find((r) => r.id === modId);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export function useOpenFocusLine(
           title: say("Open on {site}", { site: line.site }),
         };
       }
+      if (openHere) return { act: () => openHere(line.id), title: say("Open it here") };
       return openTab && { act: openTab, title: say("Open {tab}", { tab }) };
     },
     working,

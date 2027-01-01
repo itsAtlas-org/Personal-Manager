@@ -69,8 +69,9 @@
 //   tab switch is waiting on; Rust holds the deadline. This component only relays it: whoever retires
 //   the frame (ModTabHost for a tab switch) keeps it mounted until the wait is over.
 // - While mounted it keeps the frozen-page watchdog's heartbeat going (`modWatchdog.ts`).
-// - ModTab (the mod's tab) mounts it, and only while the mod's row says it can run and the Mods notice
-//   is accepted on this computer (ModsDisclaimerGate; nothing else may mount it). The frame's
+// - ModTab (the mod's tab) and FocusModPanel (a panel that opens its mod in place) mount it, and only while
+//   the mod's row says it can run and the Mods notice is accepted on this computer (ModsDisclaimerGate;
+//   nothing else may mount it). The frame's
 //   session ends when the frame unmounts (a tab switch, the lock, a pause that changes the row) and
 //   when the backend says `session.closed`: the owner is told through `onClosed` and decides what
 //   replaces the frame. A store that closes under a mounted frame sends no goodbye, so the owner
@@ -114,6 +115,7 @@ import {
   readSecretAsk,
   readBookingsHad,
   readDocumentsWanted,
+  readPeopleWanted,
   readFileToSave,
   readPicture,
   readTaskEditorRequest,
@@ -167,6 +169,8 @@ export interface ModFrameProps {
   /** A press for this frame ("Show on map", "Add to"), until `onHeldTaken` says it was handed over. */
   held?: HeldPress | null;
   onHeldTaken?: (press: HeldPress) => void;
+  /** The frame stands in the mod's panel on Focus, opened by this line of its own, and not in its tab. */
+  onFocus?: { line: string };
 }
 
 export function ModFrame(props: ModFrameProps) {
@@ -265,6 +269,8 @@ interface PageContext {
   source: ModSource;
   /** What draws `secrets.set`'s field and `notify`'s strip (`modPageHooks.ts`). */
   hooks: ModPageHooks;
+  /** Where this frame stands, for `ui.where`. */
+  onFocus: { line: string } | undefined;
   /** A call was answered MOD-5007: PM shows its own "Set it up". */
   onEngineMissing: () => void;
 }
@@ -283,6 +289,8 @@ function performPageAction(
   switch (action) {
     case "theme.get":
       return themeSnapshot(document.documentElement, ctx.theme);
+    case "ui.where":
+      return ctx.onFocus ? { on: "focus", line: ctx.onFocus.line } : { on: "tab", line: null };
     case "ui.openDocument": {
       const id = (args as { id?: unknown } | null)?.id;
       if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
@@ -393,6 +401,32 @@ function performPageAction(
         throw new PageRefusal(
           "rateLimited",
           say("PM can't open the list of your documents now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "ui.pickDocumentText": {
+      // The same list for one document. Its text goes from the backend to this session's frame.
+      if (!ctx.hooks.pickDocumentText) {
+        throw new Error("ui.pickDocumentText: nothing to open the list with");
+      }
+      if (!ctx.hooks.pickDocumentText(ctx.source, session, readDocumentsWanted(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of your documents now: something else is open."),
+        );
+      }
+      return { opened: true };
+    }
+    case "ui.pickPeople": {
+      // PM's own list of people. Who is at the event is shown there, and the mod isn't told.
+      if (!ctx.hooks.pickPeople) {
+        throw new Error("ui.pickPeople: nothing to open the list with");
+      }
+      if (!ctx.hooks.pickPeople(ctx.source, session, readPeopleWanted(args))) {
+        throw new PageRefusal(
+          "rateLimited",
+          say("PM can't open the list of people now: something else is open."),
         );
       }
       return { opened: true };
@@ -569,6 +603,7 @@ function SealedFrame({
   about,
   held = null,
   onHeldTaken,
+  onFocus,
 }: ModFrameProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "opening" });
   /** The session whose frame has its port: from then on it can be told things. */
@@ -729,10 +764,18 @@ function SealedFrame({
     openDocument: openReaderById,
     source,
     hooks,
+    onFocus,
     onEngineMissing,
   });
   useLayoutEffect(() => {
-    pageRef.current = { theme, openDocument: openReaderById, source, hooks, onEngineMissing };
+    pageRef.current = {
+      theme,
+      openDocument: openReaderById,
+      source,
+      hooks,
+      onFocus,
+      onEngineMissing,
+    };
   });
 
   // While this frame is mounted the page proves to PM that it is alive (the frozen-page watchdog: a
@@ -960,12 +1003,15 @@ function SealedFrame({
       aria-label={say("Mod: {name}", { name })}
       data-help={MOD_TAB_HELP_ID}
     >
-      <ModBand
-        name={name}
-        tier={tier}
-        onAbout={canAbout ? () => setAboutOpen(true) : undefined}
-        aboutRef={aboutButton}
-      />
+      {/* On Focus the panel around it says whose it is. */}
+      {!onFocus && (
+        <ModBand
+          name={name}
+          tier={tier}
+          onAbout={canAbout ? () => setAboutOpen(true) : undefined}
+          aboutRef={aboutButton}
+        />
+      )}
       {phase.kind === "open" && (
         <iframe
           key={phase.session}

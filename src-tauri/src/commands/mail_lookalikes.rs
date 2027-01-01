@@ -36,7 +36,9 @@ pub fn mail_lookalikes(
     let own = state.mail.sites.get(epoch, |read, after| {
         let conn = state.conn()?;
         if state.store_epoch() != epoch {
-            return Err(Error::Other("The vault this belongs to was closed in the meantime.".into()));
+            return Err(Error::Other(
+                "The vault this belongs to was closed in the meantime.".into(),
+            ));
         }
         read.part(&conn, after)
     })?;

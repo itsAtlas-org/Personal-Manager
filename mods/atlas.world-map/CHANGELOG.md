@@ -2,6 +2,10 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.9.1
+
+- Some words come from PM's own translations now. Nothing looks different.
+
 ## 1.9.0
 
 - From close by, every airport where a plane route ends has its name. Before, one beside a town that was named already
