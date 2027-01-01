@@ -88,7 +88,7 @@ vi.mock("../lib/ipc", () => ({
   startTalkTurn: async (_language: string, _begins: boolean, on: (e: unknown) => void) => {
     m.ear = on;
     m.listening += 1;
-    return { id: m.listening, company: null, live: true };
+    return { id: m.listening, company: null, live: true, checked: false };
   },
   stopDictation: async (id: number) => {
     m.done(id);

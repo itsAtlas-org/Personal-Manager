@@ -249,7 +249,9 @@ const MOD_PEOPLE = "src-tauri/src/commands/mod_people.rs";
  *    details they asked for;
  *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
  *    says People changed: no contact value either way;
- *  - the map's lists take a country's name from the table of how each writes an address, which has nobody in it. */
+ *  - the map's lists take a country's name from the table of how each writes an address, which has nobody in it;
+ *  - a place of the person's own (#1707) is found from the address they typed for it, by the same reading of a text as
+ *    an address on a record. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
@@ -266,6 +268,8 @@ const MAY_NAME_PEOPLE = new Map([
   ],
   [LETTERS, /\bcrate::people::for_assistant::(for_a_letter|whom_to_write|Letter)\b/g],
   ["src-tauri/src/map_data/geo.rs", /\bcrate::people::address_format::by_code\b/g],
+  ["src-tauri/src/commands/your_places.rs", /\bcrate::people::address_text::wanted\b/g],
+  ["src-tauri/src/your_places_tests.rs", /\bcrate::people::address_text::wanted\b/g],
 ]);
 
 /** What either read may not hold: a way to write, and a word for any other thing PM knows of a person. */
@@ -407,6 +411,14 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "the reminders on Focus that put facts together: who an unanswered mail is with, who a task is for and who comes to a meeting, by name, for the user's own eyes",
   ],
   ["src-tauri/src/commands/adds_up_tests.rs", "its tests, which save invented people"],
+  [
+    "src-tauri/src/commands/network_export.rs",
+    "the LinkedIn and Instagram import: who PM knows already, and the ones the person chose, for the user's own eyes",
+  ],
+  [
+    "src-tauri/src/network_export.rs",
+    "reads LinkedIn's and Instagram's export: borrows the address book's rule for a profile's link, no contact value",
+  ],
   [
     "src-tauri/src/commands/snapchat.rs",
     "the Snapchat import: which friends PM knows already, and the ones the person ticked, for the user's own eyes",

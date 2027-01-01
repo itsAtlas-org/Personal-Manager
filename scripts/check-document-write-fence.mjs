@@ -46,6 +46,8 @@ const IPC_TS = "src/lib/ipc.ts";
 const EDITOR = "src/lib/docEditor/";
 const IN_READER = "src/components/docView/DocumentEdits.tsx";
 const READER = "src/components/DocumentReader.tsx";
+/** What becomes of documents whose account is disconnected. */
+const PARTED = "src/components/PartedDocuments.tsx";
 /** Where a document's text is saved over. For one that has an original, the original follows. */
 const SAVES_RS = "src-tauri/src/ingest/edit.rs";
 
@@ -69,6 +71,8 @@ export const COMMANDS = [
   ["leave_as_file", "leaveAsFile", [`${EDITOR}shown.ts`], LINKED_RS],
   ["follow_original", "followOriginal", [`${EDITOR}shown.ts`, READER], LINKED_RS],
   ["end_document_link", "endDocumentLink", [IN_READER], LINKED_RS],
+  ["documents_parted_by", "documentsPartedBy", [PARTED], LINKED_RS],
+  ["delete_parted_documents", "deletePartedDocuments", [PARTED], LINKED_RS],
   ["join_document_text", "joinDocumentText", [`${EDITOR}session.ts`], LINKED_RS],
 ];
 
@@ -86,7 +90,7 @@ export const GUARDED = [
       [LIB_RS]: /\bmod connected_edit;/g,
       "src-tauri/src/commands/mod.rs": /\b(mod|use) connected_edit\b/g,
       // The policy the reader shows, and whether a save goes on to an original. Nothing that writes.
-      [SAVES_RS]: /\bconnected_edit::(look|Elsewhere|linked::is_linked)\b/g,
+      [SAVES_RS]: /\bconnected_edit::(look|Elsewhere|linked::goes_on)\b/g,
       // A document that goes takes its link with it.
       "src-tauri/src/ingest.rs": /\bconnected_edit::linked::forget\b/g,
       // A disconnected account takes the person's yes with it.

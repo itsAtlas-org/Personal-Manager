@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Webview, Window};
 
+use super::own_voice::only_mine;
 use super::routes;
 
 use crate::assistant::Switches;
@@ -41,7 +42,7 @@ use crate::AppState;
 use crate::{elevenlabs_speech, openai_speech, secrets};
 
 /// Do `what` off the async runtime, and say how things stand after it.
-async fn then_status(
+pub(super) async fn then_status(
     app: AppHandle,
     what: impl FnOnce(&Speech) -> std::result::Result<(), Trouble> + Send + 'static,
 ) -> Result<Status> {
@@ -55,7 +56,7 @@ async fn then_status(
 }
 
 /// The same, for what there is only a use for while the Voice or the Meetings mod runs.
-async fn while_on(
+pub(super) async fn while_on(
     app: AppHandle,
     what: impl FnOnce(&Speech) -> std::result::Result<(), Trouble> + Send + 'static,
 ) -> Result<Status> {
@@ -521,8 +522,8 @@ fn book(app: &AppHandle) -> Book {
     })
 }
 
-type Ears = Box<dyn Listener>;
-type Listen = Box<dyn FnOnce() -> std::result::Result<Ears, Trouble> + Send>;
+pub(super) type Ears = Box<dyn Listener>;
+pub(super) type Listen = Box<dyn FnOnce() -> std::result::Result<Ears, Trouble> + Send>;
 
 /// What will turn speech into words, by the user's choice. Everything that can be missing is asked for
 /// here, before the microphone opens; what takes a while is left to the function it returns.
@@ -623,6 +624,8 @@ pub struct Begun {
     company: Option<&'static str>,
     /// Whether words come while somebody speaks.
     live: bool,
+    /// Whether a passage is among the words only once it is over, and nobody else's voice.
+    checked: bool,
 }
 
 /// Refuses a talk in a window that nobody sees: it is put away, or hidden while PM runs on in the tray.
@@ -633,7 +636,7 @@ fn in_sight(window: &Window) -> Result<()> {
     Err(Error::Other(UNSEEN.into()))
 }
 
-fn for_a_text_box(app: &AppHandle) -> Result<()> {
+pub(super) fn for_a_text_box(app: &AppHandle) -> Result<()> {
     voice::require_on(&app.state::<AppState>(), Switch::TextBoxes)?;
     if app.state::<Recorder>().is_on() {
         return Err(Error::Other(
@@ -655,10 +658,16 @@ fn listen(
     let dictation = app.state::<Dictation>();
     // The text box would hear PM too.
     app.state::<Aloud>().hush_any();
+    let ears = if again.is_none() {
+        ears(app)?
+    } else {
+        late_ears(app)?
+    };
+    let (ears, checked) = only_mine(app, ears)?;
     let id = match again {
-        None => dictation.begin(Microphone::open, ears(app)?, tidier(app), tell),
+        None => dictation.begin(Microphone::open, ears, tidier(app), tell),
         Some(id) => dictation
-            .again(id, late_ears(app)?, tidier(app), tell)
+            .again(id, ears, tidier(app), tell)
             .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?,
     };
     // Once more, for an answer that began to be read in between.
@@ -667,6 +676,7 @@ fn listen(
         id,
         company: by.company().map(CloudProvider::display_name),
         live: again.is_none() && (by == By::Here || by.live().is_some()),
+        checked,
     })
 }
 
@@ -696,7 +706,7 @@ pub async fn start_talk_turn(
         for_a_text_box(&app)?;
         let speech = app.state::<Speech>().inner().clone();
         let (by, aloud) = (speech.by(), speech.aloud());
-        let listen = ears(&app)?;
+        let (listen, checked) = only_mine(&app, ears(&app)?)?;
         if begins || !aloud.headphones {
             // The microphone would hear PM, in this window or in the other one.
             app.state::<Aloud>().hush_any();
@@ -729,6 +739,7 @@ pub async fn start_talk_turn(
                 .map_err(|e| Error::Other(e.to_string()))?,
             company: by.company().map(CloudProvider::display_name),
             live: by == By::Here || by.live().is_some(),
+            checked,
         })
     })
     .await
@@ -904,12 +915,14 @@ pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) 
 /// Listen for a text box in a mod's page (`voice.start`): the same, but the words go to the frame of
 /// `session` as `voice.heard`. PM's page calls it once the dispatcher has allowed the call and the user has
 /// just pressed something; `again` is a number that frame was given. `on_left` hears what is still to come
-/// when the user has left that frame ([`leave_dictation`]).
+/// when the user has left that frame ([`leave_dictation`]), and what another voice said where that frame can't
+/// show the user `others`.
 #[tauri::command]
 pub async fn start_mod_dictation(
     webview: Webview,
     session: String,
     again: Option<u64>,
+    others: bool,
     on_left: Channel<Event>,
 ) -> Result<Begun> {
     mods::main_only(&webview)?;
@@ -929,6 +942,9 @@ pub async fn start_mod_dictation(
                         let (why, again) = (None, None);
                         mods::api::tell_heard(&app, &session, id, &Event::Over { why, again });
                     }
+                    return on_left.send(event).is_ok();
+                }
+                if !others && matches!(event, Event::Another { .. }) {
                     return on_left.send(event).is_ok();
                 }
                 mods::api::tell_heard(&app, &session, id, &event)
@@ -951,7 +967,10 @@ fn at_work(app: &AppHandle, event: &Event) {
 }
 
 /// Tells the window that asked, for as long as it is there.
-fn teller(window: &Window, on_event: Channel<Event>) -> impl Fn(Event) -> bool + Send + 'static {
+pub(super) fn teller(
+    window: &Window,
+    on_event: Channel<Event>,
+) -> impl Fn(Event) -> bool + Send + 'static {
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
     move |event| {

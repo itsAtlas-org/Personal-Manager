@@ -3234,6 +3234,88 @@ const MIGRATIONS: &[&str] = &[
         look TEXT PRIMARY KEY                       -- of the file's address, its version and who looked
     ) WITHOUT ROWID;
     "#,
+    // v119: the links the person saved (`saved_links/`, #1691): which document has which link, so that the
+    // same one isn't kept twice. What the link says is in the document, and nothing of it here.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE saved_links (
+        id         TEXT PRIMARY KEY,      -- random, so that it can mean the same on another device
+        url        TEXT NOT NULL UNIQUE,  -- as `saved_links::link` writes it: one address for one thing
+        came_from  TEXT NOT NULL,         -- 'paste', 'share' or 'browser'
+        document   TEXT NOT NULL,         -- documents.source_id; the document may be gone
+        saved_at   INTEGER NOT NULL       -- unix seconds
+    );
+    "#,
+    // v120: moods from the export of an app that logs them (`health/moods.rs`, I-51, #1729), and which of five
+    // steps the person said each of their moods is. They go with their source. Two new tables and an index, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mood_entries (
+        id          TEXT PRIMARY KEY,           -- random, so that it can mean the same on another device
+        source      TEXT NOT NULL REFERENCES health_sources(id) ON DELETE CASCADE,
+        day         TEXT NOT NULL,              -- YYYY-MM-DD, when it was felt, by the person's clock
+        time        TEXT,                       -- HH:MM; NULL = the app gives only a day
+        name        TEXT NOT NULL,              -- the person's word for the mood
+        step        INTEGER NOT NULL,           -- 1 the lowest to 5 the best
+        activities  TEXT NOT NULL,              -- JSON, a list of names
+        title       TEXT,
+        note        TEXT,
+        added_at    INTEGER NOT NULL            -- unix seconds, when PM first had it: not when it was felt
+    );
+    CREATE INDEX idx_mood_entries_day ON mood_entries(source, day);
+    CREATE TABLE mood_names (
+        source      TEXT NOT NULL REFERENCES health_sources(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        step        INTEGER NOT NULL,
+        PRIMARY KEY (source, name)
+    ) WITHOUT ROWID;
+    "#,
+    // v121: moods entered in PM itself (`health/diary.rs`, I-51): what a day can be given, and the words for the
+    // five steps. The entries are rows of v106's `mood_entries` with the source `pm`; their `activities` are ids
+    // of this table, and their `name` is empty, because the word is the step's. PM's own groups and activities are
+    // in the code, and have a row only for what the person changed. Three new tables, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mood_groups (
+        id          TEXT PRIMARY KEY,           -- random, or PM's own: the same on every device
+        name        TEXT,                       -- NULL = PM's own, in PM's language
+        ordinal     INTEGER NOT NULL,
+        hidden      INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
+    CREATE TABLE mood_activities (
+        id          TEXT PRIMARY KEY,           -- as above, and what an entry holds
+        group_id    TEXT NOT NULL,              -- of `mood_groups`, or one of PM's own that has no row
+        name        TEXT,                       -- NULL = PM's own, in PM's language
+        ordinal     INTEGER NOT NULL,
+        hidden      INTEGER NOT NULL DEFAULT 0, -- no longer offered; the days that have it still say it
+        was         TEXT                        -- its word in the files of the app it came from
+    ) WITHOUT ROWID;
+    CREATE TABLE mood_words (
+        step        INTEGER PRIMARY KEY,        -- 1 the lowest to 5 the best
+        name        TEXT NOT NULL
+    "#,
+    // v122: the person's own places (`your_places.rs`, #1707, I-60): home, work and what else they gave a name.
+    // Truth, and nowhere else. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE own_places (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        kind       TEXT NOT NULL CHECK (kind IN ('home', 'work', 'other')),
+        lat        REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+        lon        REAL NOT NULL CHECK (lon BETWEEN -180 AND 180),
+        exact      TEXT NOT NULL CHECK (exact IN ('spot', 'postcode', 'town')),
+        source     TEXT NOT NULL,                    -- 'you', or the id of the mod that offered it
+        confirmed  INTEGER NOT NULL,                 -- 0 = PM noticed it, and the person hasn't said yes yet
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3359,6 +3441,8 @@ mod tests {
              DROP TABLE tracked_rows;
              DROP TABLE tracked_sources;
              DROP TABLE filing_answers;
+             DROP TABLE saved_links;
+             DROP TABLE own_places;
              ALTER TABLE corrections DROP COLUMN model;
              ALTER TABLE document_proposals DROP COLUMN pipeline_version;
              ALTER TABLE document_proposals DROP COLUMN known_project;
@@ -3367,6 +3451,11 @@ mod tests {
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
              DROP TABLE file_copies;
+             DROP TABLE mood_entries;
+             DROP TABLE mood_names;
+             DROP TABLE mood_groups;
+             DROP TABLE mood_activities;
+             DROP TABLE mood_words;
              DROP TABLE health_records;
              DROP TABLE health_days;
              DROP TABLE health_sources;
@@ -3718,7 +3807,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 118,
+            version, 122,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3772,7 +3861,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, how long a mod's line stands on Focus v104, the person's linked devices v105, what became of filing suggestions v106, who wrote a document v107, the pictures in documents v108, who a task is for v109, finding the mail with somebody v110, how often to be in touch with somebody v111, the things of a mod the assistant may move v112, the documents that stay in step with a file v113, lists whose rows are milestones v114, a meeting's phone number v115, whose a Google birthday is v116, which reader made a text v117, the photos without text v118, the links a person saved v119, moods v120, moods entered in PM v121, the person's own places v122)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7352,6 +7441,32 @@ mod tests {
     }
 
     #[test]
+    fn the_moods_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mood_entries"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    #[test]
+    fn the_diary_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mood_groups"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    #[test]
     fn the_health_step_only_creates_its_tables() {
         let sql = super::MIGRATIONS
             .iter()
@@ -7541,6 +7656,19 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_own_places_step_only_adds_a_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE own_places"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "ALTER ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE ").count(), 1);
     }
 
     #[test]

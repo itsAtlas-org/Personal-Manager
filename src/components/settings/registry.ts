@@ -424,7 +424,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("What it may do"),
             hint: say("On or off, contacts, health, small changes and its model"),
             keywords: sayToFind(
-              "assistant on off switch contacts health ask first just do it permission texting answers focus model",
+              "assistant on off switch contacts health mood moods diary ask first just do it permission texting answers focus model",
             ),
           },
           {
@@ -528,6 +528,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             ),
           },
           {
+            id: "sec-voice-own",
+            label: say("Only my voice"),
+            hint: say("PM learns your voice, and leaves out what others say"),
+            keywords: sayToFind(
+              "recognise learn voice match biometrics somebody else stranger other people speaker sentences read aloud teach forget security",
+            ),
+          },
+          {
             id: "sec-voice-tidy",
             label: say("Tidy up what you said"),
             hint: say("No “um”s, and mended sentences"),
@@ -588,9 +596,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.healthFiles,
             label: say("Health files"),
-            hint: say("From Strava, Whoop, Fitbit and Google Fit"),
+            hint: say("From Strava, Whoop, Fitbit, Google Fit and Daylio"),
             keywords: sayToFind(
-              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts",
+              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts daylio mood moods diary",
             ),
             by: "company",
           },

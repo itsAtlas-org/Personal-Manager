@@ -113,6 +113,7 @@ import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
 import { NotionDialog } from "./imports/NotionDialog";
+import { SaveLinkDialog } from "./imports/SaveLinkDialog";
 import { WhatsappDialog } from "./imports/WhatsappDialog";
 import { TagEditor } from "./TagEditor";
 import { ReviewQueue } from "./ReviewQueue";
@@ -122,7 +123,7 @@ import type { ReviewEdit } from "../lib/reviewProposals";
 import { realProject, useReviewQueue, type ReviewQueue as Queue } from "../lib/useReviewQueue";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
-import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { useDocumentsLeft, useDocumentWrites, withWritten } from "../lib/documentWrites";
 import { sourceFolderOf, useWatching, watchItem, type WatchAsk } from "../lib/watching";
 import {
   dropsAreTheEditors,
@@ -343,7 +344,7 @@ export function DocumentsView({
   // that document — a read-only view onto existing state (rendered body + optional chunk overlay).
   // For an index-only item the reader now fetches the full live body itself, so there's no separate
   // "show full text" here anymore.
-  const { openReader, current: readerDoc, onOpenProject } = useReader();
+  const { openReader, openReaderById, current: readerDoc, onOpenProject } = useReader();
 
   // The duplicate check (#282, moved here by #711). It used to be gated by a Settings toggle, with a
   // dismissible nudge in this view so an off-by-default tool buried in a Settings tab was findable
@@ -358,6 +359,7 @@ export function DocumentsView({
   const [showDuplicates, setShowDuplicates] = useState(false);
   const [whatsapp, setWhatsapp] = useState(false);
   const [notion, setNotion] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
   const duplicatePairs = duplicates?.pairs.length ?? 0;
 
   // Read on mount and again whenever a background check finishes. Read on MOUNT specifically
@@ -701,6 +703,7 @@ export function DocumentsView({
   // What the document editor saved, and what it made: a document filed straight into a project is no
   // landing, so nothing else says it is here.
   useDocumentWrites((doc) => setDocuments((prev) => withWritten(prev, doc)));
+  useDocumentsLeft(() => void refresh({ reap: false }));
 
   // A watched local folder changed under an open list: a rename (its new name), a delete or a move
   // out. Arrivals already come through the landings above; this re-reads the list for the rest, once
@@ -1107,6 +1110,9 @@ export function DocumentsView({
           <Button onClick={() => void newDocument(openProjectName)} data-help="documents-new">
             {say("New document")}
           </Button>
+          <Button onClick={() => setSavingLink(true)} data-help="documents-link">
+            {say("Save a link")}
+          </Button>
           {/* Faint, like Rebuild beside it: a rarely-used tool that acts on this list, not a
               primary action. The count is the whole return on checking in the background — without
               it the button would look identical whether PM had found three duplicates or none, and
@@ -1497,6 +1503,9 @@ export function DocumentsView({
               control, one home. What has changed since #282 is that its answer can already be
               waiting: the background check runs after any sync or import that actually landed
               something, so opening this is often reading a result rather than starting a wait. */}
+          {savingLink && (
+            <SaveLinkDialog onClose={() => setSavingLink(false)} onOpen={openReaderById} />
+          )}
           {whatsapp && <WhatsappDialog onClose={() => setWhatsapp(false)} />}
           {notion && <NotionDialog onClose={() => setNotion(false)} />}
           {showDuplicates && (

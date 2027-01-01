@@ -163,6 +163,15 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 
 - **A web search**, for each chat message you switch it on for, each line in the Focus box you press "Search
   the web" for, or, if you let PM decide, one it decides needs it ([more](#web-search)).
+- **A link you save**, once, when you press "Look at the link". PM opens the page over HTTPS on the public
+  internet, never an address on this machine or your network, with no cookie and a fixed `PM-link/1` user agent.
+  For a YouTube link it asks only YouTube's public address for a title and a channel
+  (`www.youtube.com/oembed`), and Instagram, TikTok, Facebook, X, Threads and LinkedIn it asks nothing. The site
+  sees your internet address and the link. Saving asks the web nothing. What the page says is kept as a document
+  that somebody else wrote (`src-tauri/src/saved_links/`). A page can also come from the browser on this computer,
+  through the extension in `extension/` and the address `atlas-pm:`. Any website and any program can open such an
+  address, once the browser has asked you, so it only fills in PM's window: nothing is saved and no site is asked
+  before you press a button there.
 - **This project's public list of issues and pull requests** (two fixed addresses on `api.github.com`,
   `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming
   to it, at most once an hour, with nothing you typed and nothing about you in the request.
@@ -262,6 +271,11 @@ notes openable by any tool, not a gap to report.
 If you share a vault with another account on the same PC, **changing its passphrase never transfers ownership
 without an explicit confirmation**. A re-key carries the recorded owner forward, and a takeover is a separate,
 confirmed act that PM records in the vault's tamper-evident metadata.
+
+**Your own places** (home, work and others you named in the Teach tab) are in the encrypted store and in your backups. PM asks nobody
+online where one is, no AI gets any, and of the mods only PM's own World Map, if you allow it. In a shared vault PM shows them to
+the vault's owner alone, but whoever can open a shared vault holds the key to its store, and the places are in that store like
+the rest: don't add your home in a vault you share with somebody who shouldn't know it (INVARIANTS.md I-60).
 
 ### Connected files
 
@@ -379,7 +393,7 @@ are in it only if you also let the assistant send those to that company, which E
 sentence goes, as text and as it is said, to OpenRouter (with zero data retention asked for every time, and only
 models OpenRouter lists as having it) or to ElevenLabs (`api.elevenlabs.io`, with your key and under your account's
 terms, as above). The bar shows the company's name while it speaks. Without a voice, or when a company fails, PM
-is silent and you read the answer. Neither your voice nor PM's is kept.
+is silent and you read the answer. Neither your voice nor PM's is kept as sound.
 
 With a voice that can say a sentence warmly or calmly (ElevenLabs' v4), the assistant's model is asked to put one of
 eleven fixed words for that in front of a sentence. PM takes these words out of the answer before it is shown or
@@ -392,6 +406,16 @@ language PM is in. "Use" beside a voice of the library adds it to your account t
 recording of the voice. PM fetches it from `elevenlabs.io` or from where ElevenLabs keeps it
 (`storage.googleapis.com`), without your key, and only from there. A voice without a recording says PM's own sample
 instead, which has nothing of yours in it and is charged to your key.
+
+PM can learn your voice, and then leave out what somebody else says into a text box or to the assistant ("Only my
+voice" in Settings, under Voice, off until you read six sentences aloud for it). A small model that you download does
+that inside PM, on your computer, also when a company turns the speech into words. PM keeps numbers that describe
+your voice, and no sound. They are encrypted with a key that only your computer's keychain has, they are in no
+backup and no export, and "Forget my voice" deletes the key and the numbers. Of other voices nothing is kept. This is no
+lock: a recording of you, or a good copy of your voice made by a computer, sounds like you. So your voice never opens
+PM and never allows anything, and while the check is on a change that the assistant suggests in a talk needs the
+button. What was left out is shown to you, because the check is sometimes wrong. With the app lock on, PM asks whether
+it is you before it learns a voice, forgets it or stops checking.
 
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under
@@ -407,7 +431,7 @@ sound makes an ordinary file where you say, which isn't encrypted.
 
 The document of a meeting can say who spoke. A model that you download in Meetings tells the voices apart, always
 on your computer, also when a company turns the speech into words. It calls them Speaker 1, Speaker 2 and so on.
-PM keeps nothing about a voice once the document is there, so it can't recognise anybody in another meeting. The
+PM keeps nothing about these voices once the document is there, so it can't recognise anybody in another meeting. The
 names are yours to give: PM offers the people on the calendar event of that time and whoever said their own name,
 and writes down only what you save.
 
@@ -502,13 +526,21 @@ back at Google when nothing else in PM uses that account.
 
 ### Health files
 
-An export you downloaded from Strava, Whoop, Google Fit or Fitbit is read on this computer, when
+An export you downloaded from Strava, Whoop, Google Fit, Fitbit or Daylio is read on this computer, when
 you choose it. PM sends nothing anywhere for it and keeps its workouts, sleeps and day figures, encrypted, after you
-press **Add to PM**. Routes, notes and Whoop's journal are left out. Of the file itself PM makes no copy, unless you
+press **Add to PM**. Routes, notes and Whoop's journal are left out. From Daylio PM takes the moods with their
+activities and notes. Of the file itself PM makes no copy, unless you
 tick **Keep the files in PM too**. Such a file is whole, with the routes and notes that are in it. It lies beside the
 store, encrypted with a key of its own that is only in the store, also when your vault isn't encrypted. It is in every
 encrypted backup, because it may be the last one you have, and in no export. You can save it as an ordinary file or
 delete it in Settings → Connectors, and removing that service's data deletes it too.
+
+### Your moods
+
+What you enter in the Moods tab and what you brought in from Daylio is kept encrypted on this
+computer, is in every encrypted backup, and goes nowhere by itself. Of the mods only PM's own Health mod gets it, which
+has no way to send anything. No search and no chat finds it. The assistant sees the moods and what you did, for a
+question about them, only after a switch of their own beside the one below, and never what you wrote.
 
 ### Your health and the assistant
 

@@ -145,6 +145,7 @@ export function MapButtons({
   onOpenHere,
   onShowPeople,
   onShowTravels,
+  onShowOwn,
   onOpenSaved,
   onShowList,
 }: {
@@ -162,12 +163,13 @@ export function MapButtons({
   onOpenHere: () => void;
   onShowPeople: (on: boolean) => void;
   onShowTravels: (change: { showRoutes?: boolean; showSpots?: boolean }) => void;
+  onShowOwn: (on: boolean) => void;
   /** Open the window with the saved places. */
   onOpenSaved: () => void;
   /** There while the list of people could be shown and isn't. */
   onShowList?: () => void;
 }) {
-  const { isReady, view, look, showAreas, showPeople } = state;
+  const { isReady, view, look, showAreas, showPeople, showOwn } = state;
   return (
     <div className="pm-scrollbars flex min-h-0 shrink-[4] items-start justify-between gap-2 overflow-y-auto p-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -217,6 +219,13 @@ export function MapButtons({
           <OnMap>
             <div data-help="world-map-people" className="px-2 py-0.5">
               <Switch label={say("Show people")} checked={showPeople} onChange={onShowPeople} />
+            </div>
+          </OnMap>
+        )}
+        {isReady && (
+          <OnMap>
+            <div data-help="world-map-own" className="px-2 py-0.5">
+              <Switch label={say("Your places")} checked={showOwn} onChange={onShowOwn} />
             </div>
           </OnMap>
         )}

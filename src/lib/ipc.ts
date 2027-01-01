@@ -61,6 +61,12 @@ import type {
   HealthAccount,
   HealthFile,
   HealthHeld,
+  MoodChange,
+  MoodDay,
+  MoodDiary,
+  MoodDraft,
+  MoodEntry,
+  MoodQuestion,
   HealthSource,
   KeptHealthFile,
   MailAccount,
@@ -101,6 +107,12 @@ import type {
   NotionStatus,
   OpenedMail,
   OwnRecord,
+  FoundPlace,
+  OwnPlace,
+  OwnPlaceKind,
+  OfferedAt,
+  OfferedViews,
+  TickedPlace,
   VoiceOnline,
   VoiceTrying,
   VoiceWanted,
@@ -212,6 +224,7 @@ import type {
   ConnectedWrite,
   BeforeTurning,
   JoinedText,
+  PartedDocument,
   Turned,
   DocumentEditPolicy,
   DocumentLocation,
@@ -349,10 +362,15 @@ import type {
   PeopleImportOptions,
   PeopleImportPreview,
   PeopleImportResult,
-  SnapchatPick,
+  PeopleNetwork,
+  NetworkPreview,
+  ExportPick,
   SnapchatPreview,
   ImportedChat,
   WhatsappOrder,
+  LinkToSave,
+  ReadLink,
+  SavedLink,
   WhatsappPreview,
   PeopleMergePreview,
   PeopleSort,
@@ -411,6 +429,7 @@ import type {
   VaultStatus,
   SmartAppControlState,
   TagSummary,
+  AccountMention,
   MilestoneMention,
   WebChoice,
   VoiceAloudChange,
@@ -418,6 +437,7 @@ import type {
   VoiceCloudModel,
   VoiceKeyState,
   VoiceOnlineModel,
+  SentenceRead,
   VoiceStatus,
   VoiceTidiedBy,
   FileChoices,
@@ -1334,6 +1354,15 @@ export const followOriginal = (docId: number) => invoke<void>("follow_original",
 /** The document stays in PM and the original where it is, and neither follows the other any more. */
 export const endDocumentLink = (docId: number) => invoke<void>("end_document_link", { docId });
 
+/** The documents that stay in step with files only this account reaches. `account` is its id, or a provider's
+ *  beginning of one ("gdrive:") for all its accounts. */
+export const documentsPartedBy = (account: string) =>
+  invoke<PartedDocument[]>("documents_parted_by", { account });
+
+/** Delete those of them that have no way to their originals now. Call it once the account is out. */
+export const deletePartedDocuments = (documentIds: number[]) =>
+  invoke<number>("delete_parted_documents", { documentIds });
+
 /** `mine`, which was typed on `was`, with what came from the original since. Null: it has no original. */
 export const joinDocumentText = (docId: number, was: string, mine: string) =>
   invoke<JoinedText | null>("join_document_text", { docId, was, mine });
@@ -1488,6 +1517,7 @@ export const retrievalDiagnose = (symptom: string, query: string, explain: DevRe
 export const listTags = () => invoke<TagSummary[]>("list_tags");
 
 /** Every milestone as the `@` menu offers it: live ones soonest first, finished and archived last. */
+export const listAccountMentions = () => invoke<AccountMention[]>("list_account_mentions");
 export const listMilestoneMentions = () => invoke<MilestoneMention[]>("list_milestone_mentions");
 
 /** Distinct project labels across all documents. */
@@ -2171,7 +2201,7 @@ export const pickSnapchatExport = () => invoke<SnapchatPreview | null>("pick_sna
 /** Bring in the ticked friends, all of them or none. */
 export const addSnapchatFriends = (
   previewId: string,
-  picks: SnapchatPick[],
+  picks: ExportPick[],
   options: PeopleImportOptions,
 ) => invoke<PeopleImportResult>("add_snapchat_friends", { previewId, picks, options });
 
@@ -2182,6 +2212,22 @@ export const addSnapchatChat = (previewId: string, n: number) =>
 /** Forget the export: its window is closed. */
 export const discardSnapchatExport = (previewId: string) =>
   invoke<void>("discard_snapchat_export", { previewId });
+
+/** Choose the files of a LinkedIn or Instagram export and read who is in them, writing nothing. PM opens the
+ *  picker. Resolves to `null` when it was closed without a choice. */
+export const pickNetworkExport = (network: PeopleNetwork) =>
+  invoke<NetworkPreview | null>("pick_network_export", { network });
+
+/** Bring in the ticked ones, all of them or none. */
+export const addNetworkPeople = (
+  previewId: string,
+  picks: ExportPick[],
+  options: PeopleImportOptions,
+) => invoke<PeopleImportResult>("add_network_people", { previewId, picks, options });
+
+/** Forget the export: its window is closed. */
+export const discardNetworkExport = (previewId: string) =>
+  invoke<void>("discard_network_export", { previewId });
 
 /** Choose chats exported from WhatsApp and read what is in them, writing nothing. PM opens the picker.
  *  Resolves to `null` when it was closed without a choice. */
@@ -2199,6 +2245,13 @@ export const addWhatsappChat = (
 /** Forget the chosen chats: their window is closed. */
 export const discardWhatsappChats = (previewId: string) =>
   invoke<void>("discard_whatsapp_chats", { previewId });
+
+/** Find the link in `text` and, if `ask`, ask its site what it is. Nothing is saved. */
+export const readLink = (text: string, ask: boolean) =>
+  invoke<ReadLink>("read_link", { text, ask });
+
+/** Save a link as a document. A link that is saved already only takes the note. */
+export const saveLink = (link: LinkToSave) => invoke<SavedLink>("save_link", { link });
 
 /** Write people as a vCard file, and with `timeline` their timeline as a spreadsheet beside it. The
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
@@ -2480,14 +2533,17 @@ export const googleHealthAccounts = () => invoke<HealthAccount[]>("google_health
 /** Read one account's Google Health now, or every one's. Answers when it is read. */
 export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_health", { email });
 
-/** What export files from Strava, Whoop, Google Fit or Fitbit hold, by service. Keeps nothing. */
+/** What export files from Strava, Whoop, Google Fit, Fitbit or Daylio hold, by service. Keeps nothing. */
 export const previewHealthFiles = (paths: string[]) =>
   invoke<HealthFile[]>("preview_health_files", { paths });
 
 /** Keep what those files hold. The same again changes nothing. With `keepFiles` PM keeps the files too,
- *  encrypted. */
-export const importHealthFiles = (paths: string[], keepFiles: boolean) =>
-  invoke<HealthFile[]>("import_health_files", { paths, keepFiles });
+ *  encrypted. `moods` says which step each mood is, for those the person answered. */
+export const importHealthFiles = (
+  paths: string[],
+  keepFiles: boolean,
+  moods: { name: string; step: number }[],
+) => invoke<HealthFile[]>("import_health_files", { paths, keepFiles, moods });
 
 /** The export files PM keeps, the newest first. */
 export const keptHealthFiles = () => invoke<KeptHealthFile[]>("kept_health_files");
@@ -2505,6 +2561,39 @@ export const deleteKeptHealthFile = (id: string) => invoke<void>("delete_kept_he
 
 /** What PM has from such files. */
 export const healthFiles = () => invoke<HealthHeld[]>("health_files");
+
+/** Each day with a mood and the average of them, for the calendar: no name, no note. */
+export const moodDays = () => invoke<MoodDay[]>("mood_days");
+
+/** What a day can be given in the Moods tab. */
+export const moodDiary = () => invoke<MoodDiary>("mood_diary");
+
+/** The entries from the day `from` up to `to`, which isn't in them. 400 days at most. */
+export const moodEntries = (from: string, to: string) =>
+  invoke<MoodEntry[]>("mood_entries", { from, to });
+
+/** Keeps an entry, a new one or a changed one, and answers with its id. */
+export const saveMood = (entry: MoodDraft) => invoke<string>("save_mood", { entry });
+
+export const deleteMood = (id: string) => invoke<void>("delete_mood", { id });
+
+export const changeMoodChoices = (change: MoodChange) =>
+  invoke<MoodDiary>("change_mood_choices", { change });
+
+/** Makes the activities and words from another app the ones to pick in PM. With `only`, without those that PM
+ *  came with. */
+export const takeOverMoods = (only: boolean) => invoke<MoodDiary>("take_over_moods", { only });
+
+/** When PM asks how the day was, "HH:MM". Null while it doesn't. */
+export const moodReminder = () => invoke<string | null>("mood_reminder");
+export const setMoodReminder = (at: string | null) => invoke<void>("set_mood_reminder", { at });
+
+/** The day without a mood that PM may ask about now. Null when there is nothing to ask. */
+export const moodQuestion = () => invoke<MoodQuestion | null>("mood_question");
+export const answerMoodQuestion = (day: string, step: number) =>
+  invoke<void>("answer_mood_question", { day, step });
+/** Takes the small window with the question away: `later` brings it back in an hour. */
+export const closeMoodQuestion = (later: boolean) => invoke<void>("close_mood_question", { later });
 
 /** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
@@ -3622,6 +3711,27 @@ export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice"
 export const installSpeakers = () => invoke<VoiceStatus>("install_speakers");
 export const removeSpeakers = () => invoke<VoiceStatus>("remove_speakers");
 
+/** Download the model that knows the user's voice from others. */
+export const installOwnVoice = () => invoke<VoiceStatus>("install_own_voice");
+/** Nobody is told apart after that. Asks first whether it's the user. */
+export const removeOwnVoice = () => invoke<VoiceStatus>("remove_own_voice");
+/** Begin with the first sentence. Asks whether it's the user. What PM has learned before stays until the last
+ *  one is read. */
+export const beginLearningVoice = () => invoke<void>("begin_learning_voice");
+/** Forget the sentences that were read. */
+export const endLearningVoice = () => invoke<void>("end_learning_voice");
+/** Opens the microphone for one sentence. `onEvent` ends with `over`, after {@link stopDictation}. */
+export const readSentence = (onEvent: (event: DictationEvent) => void) => {
+  const channel = channelTo<DictationEvent>("read_sentence", onEvent);
+  return invoke<number>("read_sentence", { onEvent: channel });
+};
+/** How that went. Null when PM has locked since: it begins with the first one again. */
+export const sentenceRead = () => invoke<SentenceRead | null>("sentence_read");
+/** Leave out what others say. Turning it off asks first whether it's the user. */
+export const setOnlyMyVoice = (on: boolean) => invoke<VoiceStatus>("set_only_my_voice", { on });
+/** Delete what PM has learned. Asks first whether it's the user. */
+export const forgetMyVoice = () => invoke<VoiceStatus>("forget_my_voice");
+
 /** Let the chosen model listen to its own recording and see whether this computer keeps up. */
 export const tryVoice = () => invoke<VoiceStatus>("try_voice");
 
@@ -3676,14 +3786,21 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
 };
 /** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
  *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more.
- *  `onLeft` hears what is still to come after {@link leaveDictation}. */
+ *  `onLeft` hears what is still to come after {@link leaveDictation}, and what sounded like somebody else when
+ *  that page doesn't show the user `others`. */
 export const startModDictation = (
   session: string,
   again: number | null,
+  others: boolean,
   onLeft: (event: DictationEvent) => void,
 ) => {
   const channel = channelTo<DictationEvent>("start_mod_dictation", onLeft);
-  return invoke<DictationBegun>("start_mod_dictation", { session, again, onLeft: channel });
+  return invoke<DictationBegun>("start_mod_dictation", {
+    session,
+    again,
+    others,
+    onLeft: channel,
+  });
 };
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
@@ -4047,6 +4164,40 @@ export const downloadPlaceLists = () => invoke<MapDataInfo>("download_place_list
 
 /** Whether some photos know where they were taken, and PM lacks the list that would name the town. */
 export const photosWantTowns = () => invoke<boolean>("photos_want_towns");
+
+/** The person's own places, as Teach shows them, or null in a vault that somebody else shares: then the list is
+ *  theirs. None of these calls answers with a position. */
+export const getOwnPlaces = () => invoke<OwnPlace[] | null>("get_own_places");
+
+/** What PM makes of an address, a postcode, a town or a position. Keeps nothing and asks no website. */
+export const findOwnPlace = (text: string, spot: boolean) =>
+  invoke<FoundPlace>("find_own_place", { text, spot });
+
+/** Add a place, or with `id` change one. Without `at` one that is there stays where it is. */
+export const saveOwnPlace = (
+  id: number | null,
+  name: string,
+  kind: OwnPlaceKind,
+  at: string | null,
+  spot: boolean,
+) => invoke<OwnPlace[]>("save_own_place", { id, name, kind, at, spot });
+
+/** Make two into one, which keeps the name of `keep`. */
+export const joinOwnPlaces = (keep: number, gone: number) =>
+  invoke<OwnPlace[]>("join_own_places", { keep, gone });
+
+export const deleteOwnPlace = (id: number) => invoke<OwnPlace[]>("delete_own_place", { id });
+
+/** What PM knows of the places a mod offers: the town each is in, and which of them the person has already. Keeps
+ *  nothing. */
+export const lookAtOfferedPlaces = (places: readonly OfferedAt[]) =>
+  invoke<OfferedViews>("look_at_offered_places", {
+    places: places.map(({ at, exact }) => ({ at, exact })),
+  });
+
+/** Keep the ones the person ticked, as from the mod whose frame `session` is. False when that is gone. */
+export const keepOfferedPlaces = (session: string, places: readonly TickedPlace[]) =>
+  invoke<boolean>("keep_offered_places", { session, places });
 
 /** Stop them, the one that comes and those that wait. The ones that are here stay. */
 export const stopPlaceLists = () => invoke<MapDataInfo>("stop_place_lists");
@@ -4957,6 +5108,8 @@ export const setAssistantSmall = (atOnce: boolean) =>
 export const assistantHealth = () => invoke<HealthYes>("assistant_health");
 export const setAssistantHealth = (enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health", { enabled });
+export const setAssistantMoods = (enabled: boolean) =>
+  invoke<HealthYes>("set_assistant_moods", { enabled });
 export const setAssistantHealthCompany = (company: HealthCompany, enabled: boolean) =>
   invoke<HealthYes>("set_assistant_health_company", { company, enabled });
 

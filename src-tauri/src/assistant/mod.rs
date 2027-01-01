@@ -48,6 +48,7 @@ mod mail_found;
 pub mod mail_today;
 pub mod memories;
 mod mod_data;
+mod mood_found;
 pub mod orders;
 pub mod pick;
 pub mod question;

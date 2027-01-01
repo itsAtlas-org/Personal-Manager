@@ -31,8 +31,10 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { MeetingsView } from "./components/meetings/MeetingsView";
+import { MoodsView } from "./components/moods/MoodsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
+import { HandedPageDialog } from "./components/imports/SaveLinkDialog";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
@@ -168,6 +170,7 @@ import type {
   CalendarEvent,
   EventAt,
   Conversation,
+  HandedPage,
   OwedMeeting,
   Settings,
   SharedVaultAd,
@@ -184,6 +187,7 @@ import {
 } from "./lib/reviewProposals";
 import { whenAppOpens } from "./lib/appLock";
 import { onDocumentsLanded, resetDocumentFeed } from "./lib/documentFeed";
+import { useDocumentsLeft } from "./lib/documentWrites";
 import { subscribeUntilCleanup } from "./lib/subscribe";
 import { onTeardown } from "./lib/teardown";
 import { VaultJoin } from "./components/VaultJoin";
@@ -842,6 +846,7 @@ export default function App() {
       off();
     };
   }, [refreshReviewCount]);
+  useDocumentsLeft(() => void refreshReviewCount());
 
   // Re-read the conversation roster on the way INTO the Chats tab, for the same reason as the badge
   // above: it is the only thing that keeps the tab's per-project chat counts honest.
@@ -990,12 +995,19 @@ export default function App() {
     [],
   );
 
+  const [handedPage, setHandedPage] = useState<HandedPage | null>(null);
   // What a key or `pm --open` asked for (#1310), collected once PM is past every gate below. As Ctrl+K,
   // it changes nothing behind an open dialog, which would lose what that dialog holds: PM is in front,
   // and the person is looking at what they left. What's New holds nothing to lose, and is up by itself on
   // the first start of a new version.
   useOpenRequests(storeOpen && aiReady && !locked && !vault?.deleted_notice, (word) => {
-    const action = isAnyDialogOpen() && !showWhatsNew ? null : openAction(word, navEntries);
+    const asked = openAction(word, navEntries);
+    // A page from the browser holds something too, so it waits for the dialog to close.
+    if (asked?.kind === "save-link") {
+      onceNoDialogIsOpen(() => setHandedPage(asked.page));
+      return;
+    }
+    const action = isAnyDialogOpen() && !showWhatsNew ? null : asked;
     if (action?.kind === "view") setView(action.view);
     else if (action?.kind === "to-review") openReview();
     else if (action?.kind === "new-document") void newDocument();
@@ -1565,6 +1577,7 @@ export default function App() {
                       }}
                       onOpenDocuments={() => setView("documents")}
                       onOpenMod={setView}
+                      onOpenMoods={() => setView("moods")}
                       onConnectCalendar={() => openSettings("connectors")}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                       owed={owedMeetings.meetings}
@@ -1615,6 +1628,10 @@ export default function App() {
                       }
                       onOpenVoice={() => openSettings("voice")}
                     />
+                  </main>
+                ) : view === "moods" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MoodsView />
                   </main>
                 ) : view === "mail" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
@@ -1965,6 +1982,9 @@ export default function App() {
             {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
                 lives outside React, so the curtain above doesn't lose it. */}
             <DocumentEditorHost />
+            {handedPage && (
+              <HandedPageDialog page={handedPage} onClose={() => setHandedPage(null)} />
+            )}
             <LeftSaving />
 
             <OpenTargets

@@ -51,6 +51,8 @@ const ipc = vi.hoisted(() => ({
   moveMilestone: vi.fn(),
   calendarOverlays: vi.fn(),
   calendarBirthdays: vi.fn(),
+  moodDays: vi.fn(),
+  onHealthChanged: vi.fn(),
   onCalendarOverlaysChanged: vi.fn(),
   getPref: vi.fn(),
   setPref: vi.fn(),
@@ -361,6 +363,8 @@ beforeEach(() => {
   ipc.getPref.mockResolvedValue(null);
   ipc.calendarOverlays.mockResolvedValue([]);
   ipc.calendarBirthdays.mockResolvedValue({ people: [], asks: [] });
+  ipc.moodDays.mockResolvedValue([]);
+  ipc.onHealthChanged.mockResolvedValue(() => {});
   ipc.onCalendarOverlaysChanged.mockImplementation((cb: () => void) => {
     overlaysChanged = cb;
     return Promise.resolve(() => {});

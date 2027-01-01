@@ -49,14 +49,20 @@ export class Ear {
   company: string | null = null;
   /** Words come while somebody speaks, and not only at the end. */
   live = true;
+  /** Whether only the person's own voice is among the words. Null until PM has said so. */
+  checked: boolean | null = null;
+  /** The person has said by hand that the words are theirs ({@link theyAreMine}). */
+  byHand = false;
   /** The microphone is open. */
   isOpen = false;
   isOver = false;
   readonly over: Promise<Heard>;
   private end!: (heard: Heard) => void;
   private id: number | null = null;
-  private said: string[] = [];
+  private said: { text: string; mine: boolean }[] = [];
   private now = "";
+  /** What is being said, and nobody has told yet whose voice it is. */
+  private unsure = "";
   /** How loud the room is, how often somebody was louder, and when that was last. */
   private room = 1;
   private loud = 0;
@@ -73,19 +79,53 @@ export class Ear {
     engine
       .listen((event) => this.hear(event), begins)
       .then(
-        ({ id, company, live }) => {
+        ({ id, company, live, checked }) => {
           this.id = id;
           this.company = company;
           this.live = live;
+          this.checked = checked;
           if (this.isOver) forget(engine.drop(id));
+          else if (this.byHand) this.done();
         },
         (e: unknown) => this.finish(String(e)),
       );
   }
 
-  /** The words so far. */
+  /** The words so far, and those that are being said. */
   get text(): string {
-    return joined([...this.said, this.now].filter(Boolean));
+    return joined([this.mine, this.unsure].filter(Boolean));
+  }
+
+  private get mine(): string {
+    const mine = this.said.filter((one) => one.mine).map((one) => one.text);
+    return joined([...mine, this.now].filter(Boolean));
+  }
+
+  /** What sounded like somebody else in this turn. */
+  get others(): string[] {
+    return this.said.filter((one) => !one.mine).map((one) => one.text);
+  }
+
+  /** It was the person, and `before` was too, which an earlier turn left out. That is all they wanted to say. */
+  theyAreMine(before: string[]) {
+    this.said = [...before, ...this.said.map((one) => one.text)].map((text) => ({
+      text,
+      mine: true,
+    }));
+    this.byHand = true;
+    this.done();
+  }
+
+  /** Only the newest so many: what can't be seen any more isn't sent with the rest. */
+  keepOthers(most: number) {
+    const gone = this.others.length - most;
+    let n = 0;
+    this.said = this.said.filter((one) => one.mine || n++ >= gone);
+  }
+
+  /** It was somebody else. */
+  theyAreNot() {
+    this.said = this.said.filter((one) => one.mine);
   }
 
   /** Somebody has said something in this turn, whether or not its words are there yet. */
@@ -111,6 +151,7 @@ export class Ear {
     if (this.id !== null) forget(this.engine.drop(this.id));
     this.said = [];
     this.now = "";
+    this.unsure = "";
     this.finish(null);
   }
 
@@ -119,9 +160,11 @@ export class Ear {
     if (event.kind === "open") this.isOpen = true;
     if (event.kind === "level") this.listenFor(event.level);
     if (event.kind === "words") {
-      this.said.push(...event.done);
+      this.said.push(...event.done.map((text) => ({ text, mine: true })));
       this.now = event.text;
     }
+    if (event.kind === "another") this.said.push({ text: event.text, mine: false });
+    if (event.kind === "saying") this.unsure = event.text;
     if (event.kind === "over") this.finish(event.why);
     else this.on(this, event);
   }
@@ -136,6 +179,7 @@ export class Ear {
   private finish(why: string | null) {
     if (this.isOver) return;
     this.isOver = true;
+    this.unsure = "";
     this.end({ text: this.text, why });
   }
 }

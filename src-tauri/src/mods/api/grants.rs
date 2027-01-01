@@ -36,7 +36,7 @@ use super::{layer_calls, people_mark, trip_calls};
 use crate::mods::ids::ModId;
 use crate::mods::own_key;
 use crate::mods::package::{
-    not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES, TRIPS_SHARE,
+    not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES, PLACES_READ, TRIPS_SHARE,
 };
 use crate::mods::store;
 
@@ -577,15 +577,15 @@ pub fn set_decision(
             // A later yes to the AI must not bring back a yes to the person's own key.
             own_key::forget_mod(conn, id.as_str()).map_err(|e| GrantError::Db(e.to_string()))?;
         }
-        if decision == Decision::Denied && [PEOPLE_PLACES, MAP_LAYERS].contains(&policy.id) {
-            // A map that may show nobody, and no layer, isn't held to towns the next time it is opened. One that
-            // may still show the other says itself when it does no more.
-            let other = if policy.id == MAP_LAYERS {
-                PEOPLE_PLACES
-            } else {
-                MAP_LAYERS
-            };
-            if read_decision(conn, id, other)? != Some(Decision::Granted) {
+        let private = [PEOPLE_PLACES, MAP_LAYERS, PLACES_READ];
+        if decision == Decision::Denied && private.contains(&policy.id) {
+            // A map that may show nobody, no layer and no place of the person's isn't held to towns the next time
+            // it is opened. One that may still show another of them says itself when it does no more.
+            let mut may_show = false;
+            for permission in private {
+                may_show |= read_decision(conn, id, permission)? == Some(Decision::Granted);
+            }
+            if !may_show {
                 people_mark::drop_it(conn, id)?;
             }
         }
@@ -788,10 +788,12 @@ mod tests {
             "documents.words",
             "trips.share",
             "trips.read",
+            "places.read",
+            "places.offer",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
-        // The four about people stand beside short lists only, so no one mod may hold all of them.
+        // The five about people stand beside short lists only, so no one mod may hold all of them.
         let people_asks = ["storage", "people.relations"];
         insert_mod(
             &conn,
@@ -807,7 +809,14 @@ mod tests {
             &conn,
             &ModRow::signed("atlas.remember", "first", &pick_asks),
         );
-        let map_asks = ["storage", "map.tiles", "people.places", "map.layers"];
+        let map_asks = [
+            "storage",
+            "map.tiles",
+            "people.places",
+            "map.layers",
+            "places.read",
+            "places.offer",
+        ];
         let list_asks = [
             "storage",
             "calendar.sync",

@@ -32,7 +32,7 @@ use super::join;
 use super::kept::{from_json, from_word, pack, time, to_json, to_text, unpack, word, Why};
 use super::{refusal, Answer, Engine, Home, Kind, Opened, Raw};
 use crate::error::{Error, Result};
-use crate::file_copies::stamp;
+use crate::file_copies::{source::reached_by, stamp};
 use crate::index_only::pointer_content_hash;
 
 /// How often PM looks whether an original was changed, when nobody has the document open.
@@ -416,6 +416,72 @@ pub(crate) fn is_linked(conn: &Connection, document_id: i64) -> Result<bool> {
         [document_id],
         |r| r.get(0),
     )?)
+}
+
+/// Whether what is saved in a document goes on to its original: it has one, and PM an account that reaches it.
+pub(crate) fn goes_on(conn: &Connection, document_id: i64) -> Result<bool> {
+    let source_id: Option<String> = conn
+        .query_row(
+            "SELECT source_id FROM documents WHERE id = ?1",
+            [document_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(match source_id {
+        Some(source_id) => {
+            is_linked(conn, document_id)? && !reached_by(conn, &source_id)?.is_empty()
+        }
+        None => false,
+    })
+}
+
+/// A document that stays in step with a file, and would have no way to it any more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Parted {
+    pub id: i64,
+    pub title: String,
+    /// Something in it isn't in the file yet.
+    pub unsent: bool,
+}
+
+/// The linked documents whose originals only accounts reach that are `leaving`. One that another account
+/// reaches too goes on as it is, and one that has lost its original before was asked about then.
+pub(crate) fn parted_by(conn: &Connection, leaving: impl Fn(&str) -> bool) -> Result<Vec<Parted>> {
+    parted(conn, |accounts| {
+        !accounts.is_empty() && accounts.iter().all(|account| leaving(account))
+    })
+}
+
+/// Those of `ids` that have lost their original by now.
+pub(crate) fn parted_now(conn: &Connection, ids: &[i64]) -> Result<Vec<i64>> {
+    let all = parted(conn, |accounts| accounts.is_empty())?;
+    let found = all.into_iter().map(|doc| doc.id);
+    Ok(found.filter(|id| ids.contains(id)).collect())
+}
+
+fn parted(conn: &Connection, when: impl Fn(&[String]) -> bool) -> Result<Vec<Parted>> {
+    let mut find = conn.prepare(
+        "SELECT l.source_id, d.id, d.title, d.content_hash <> l.content_hash \
+         FROM document_links l JOIN documents d ON d.source_id = l.source_id AND d.source_type = 'vault' \
+         ORDER BY d.title COLLATE NOCASE, d.id",
+    )?;
+    let rows = find.query_map([], |r| {
+        let doc = Parted {
+            id: r.get(1)?,
+            title: r.get(2)?,
+            unsent: r.get(3)?,
+        };
+        Ok((r.get::<_, String>(0)?, doc))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (source_id, doc) = row?;
+        if when(&reached_by(conn, &source_id)?) {
+            out.push(doc);
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) fn put(conn: &Connection, link: &Link) -> Result<()> {

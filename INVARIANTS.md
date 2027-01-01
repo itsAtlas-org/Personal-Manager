@@ -28,7 +28,7 @@ worse than none.
 
 ### I-01 · A filter confines the candidate set; a score only reorders it — **Held**
 
-A filter decides what retrieval is *allowed* to return (project scope, chat exclusion). A score
+A filter decides what retrieval is *allowed* to return (project scope, a named account, chat exclusion). A score
 adjustment — recency decay, importance, reranking — may only change the order of what survived
 the filter. Recency decay is floored so high that it is worth less than one place in a ranked list:
 age settles a tie, and a stale document that matches better always stays above a fresh one that
@@ -47,6 +47,11 @@ sends no files while the confidence gate is on: that is a rule about the message
 
 An answer leaves out the same question asked before in another chat (`Filters::echoes_of`, #392). It
 is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
+
+What `@` names decides the side: an account (`account_files.rs`, #1700) is a filter and takes every
+other file out, a tag never does, it only adds files or puts them first. A project's and an account's
+chunks are picked inside the two searches, not out of what those returned, so a small one is never
+crowded out.
 
 A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
 It gets the recency floor whatever its date, and loses a fixed amount after the rerank
@@ -1177,8 +1182,8 @@ Rust tests (`keys.rs`, `api/table.rs`), not repeated here.
 ### I-26 · Every PM window is built through `mods::build_window` — **Held**
 
 The main window (`tauri.conf.json` says `"create": false`, and `setup()` builds it through
-`mods::build_main_window`), the briefing panel (`tray.rs`), the pop-out Calendar (`popout.rs`) and
-the pill of a meeting's recording (`pill.rs`) are each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
+`mods::build_main_window`), the briefing panel (`tray.rs`), the pop-out Calendar (`popout.rs`),
+the pill of a meeting's recording (`pill.rs`) and the daily question about moods (`mood_reminder.rs`) are each built by `mods::build_window`, or for the main window by the `build_window_with` it wraps
 (`src-tauri/src/mods/mod.rs`). It adds the navigation guard, the download refusal, the top-frame and
 WebRTC init scripts, WebView2's browser args (which point at PM's sinkhole proxy, or at a dead port
 when the sinkhole couldn't be bound), on Windows PM's one WebView2 environment (which carries those
@@ -1501,7 +1506,7 @@ permission asked at install, none for a permission the mod didn't declare, so a 
 grant for something else; a yes writes a `mod_grants` row only for what is asked at install (a
 first-use permission waits for its prompt), a no is always recorded. D3 and the sealed-engine rule
 run at grant time, so a forbidden pair can't be recorded either. One update no answer allows: a mod
-that has had `people.places`, `people.relations` or `health.read` keeps its storage from version to version, so a version that could pass on
+that has had `people.places`, `people.relations`, `places.read` or `health.read` keeps its storage from version to version, so a version that could pass on
 what it holds is refused until the mod is uninstalled (`policy::may_pass_on_people`; a developer's test
 folder, loaded again with another manifest, isn't held to it). A signed install
 or repair is refused outright while this machine's record of the safety list is unusable (`tab::commands`'s
@@ -1614,7 +1619,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `places.read`, `places.offer`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -2139,6 +2144,8 @@ one of three ways that don't stand in for each other:
   the name of a position. The photo's text then says the town and no longer the numbers, which stay in the
   file's header and the photo's row; a photo at sea says neither. Without the list the text has the numbers,
   as it always had.
+  **So is a place of the person's own**, from the address, postcode or town they type for it, or from a position they
+  paste (I-60).
 
 Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
 a press on Download puts one area in the line, and the one beside the postcodes their files. A
@@ -2161,7 +2168,8 @@ World Map has) is marked by that before one is read, with the one mark: it goes 
 neither, and with a permission only when the mod doesn't have the other. A layer is in the vault's store alone,
 never in a backup, a log or what the assistant reads (`mods/api/layer_calls.rs`), and goes with the mod that left
 it or when the person takes `map.share` from it. `map.share` can't stand beside `people.places`: what a mod knows
-of other people's homes would go to another mod by it.
+of other people's homes would go to another mod by it. **The person's own places** (`places.read`, I-60) mark the page and
+the mod in the same way, with the same mark.
 
  The person can lift the rule itself, by a switch in the same
 window; a computer where nobody did, or whose `map.json` can't be read, keeps to towns. What is already
@@ -2537,8 +2545,9 @@ model read mail for anything else changes this entry on purpose, in the same pul
 
 - **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or the live
   talk icon beside the Focus box, or Record in the Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
-  no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
-  test reads the tree for another.
+  no word it waits for. `Microphone::open` has three callers, `commands/voice.rs`, `commands/meetings.rs` and, for
+  the sentences somebody reads aloud so that PM knows their voice, `commands/own_voice.rs`. A test reads the tree for
+  another.
 - **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and for talking with the assistant,
   which has to be on as well (`commands::talk_on`), and Meetings the one for the recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
@@ -2623,7 +2632,7 @@ model read mail for anything else changes this entry on purpose, in the same pul
   is missing there. The page says whether PM hears any, and what to do while it hears none
   (`speech/system_sound.rs`). It goes into the same sound as the microphone's and is kept or deleted with it.
   `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same test. No text box and no mod gets it.
-- **PM tells voices apart, and knows nobody by theirs.** A meeting's document has "You" and "Others", or Speaker 1,
+- **In a meeting PM tells voices apart, and knows nobody by theirs.** A meeting's document has "You" and "Others", or Speaker 1,
   Speaker 2 and so on, when the switch beside Record is on. During a call that is only which side was louder. For the
   rest a model listens to the whole recording once more after it ended, always on this computer, also when a company
   wrote the words down (`speech/speakers.rs`, `sidecar/pm_speakers.py`, in the document engine's sandbox). What it
@@ -2631,6 +2640,29 @@ model read mail for anything else changes this entry on purpose, in the same pul
   number for one, and can't tell that two meetings had the same person. A name is in the document only when the
   person saved it there. PM offers those on the calendar event and what was said ("I'm Sam"), works that out on the
   page without any model, and shows why (`lib/speakers.ts`, `people/at_meeting.rs`).
+- **One voice PM can know: the person's own, once they have read six sentences for it and for as long as they want
+  it.** Off until then. With "Leave out what others say" on, each passage for a text box or a talk is compared with it
+  on this computer, in PM's own process (`speech/whose.rs`, the crate `voiceprint/`), whoever writes the words down.
+  - *It proves nothing.* A recording of the person passes, and so does a good copy of their voice. So it unlocks
+    nothing, and nothing is ever allowed, or taken for theirs for good, because of it. With it on, a yes that is said
+    in a talk changes nothing either: the button does.
+  - *Nothing is in the box before it is judged.* What is being said is beside it (`Event::Saying`), and goes in once
+    its passage is over and compared. A passage that couldn't be compared stays out, and says so.
+  - *It hides nothing.* What it left out is beside the box, with the words, until the person puts it back or away,
+    also over the next turns of a talk. A passage too short to tell, or one PM isn't sure of, is written down. After a
+    minute of nobody but others the microphone closes.
+  - *It fails closed.* Without the model or without what was learned PM says so and the microphone doesn't open. The
+    model's hash is checked before it is first used; if it is wrong, nothing that was heard is written down. An
+    unreadable `voice.json` leaves the check on while there is a voice to check against. Nothing turns it off but the
+    person: with the speech engine and its models removed in Storage, PM listens to nobody. With the app lock on PM
+    asks first whether it is them, also before it learns a voice or forgets one (`identity::What::Voice`).
+  - *It learns from one person, once.* Six sentences that sound like one voice, within five minutes of that question,
+    each on a press of its own, in the window that asked. Locking PM or leaving that window ends it.
+  - *What is kept is numbers, never sound*, and never of anybody else: those of a passage are wiped once it is
+    judged. They are one file on this computer, encrypted with a key that only the keychain has, a new one for each
+    learning (`voice_profile.rs`). Forgetting deletes the key first. They are in no backup, export, log or error, and
+    no page, mod, app or company gets them. Nothing is learned from what the person says later.
+  - *A meeting isn't checked.* It writes down everybody, and its speakers are told apart as above.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2642,6 +2674,7 @@ the program that has it. A voice in a room is heard by everybody in it too.
 `openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/aloud.rs`, `speech/choice.rs`, `speech/loudspeaker.rs`, `speech/reader.rs`, `speech/online_voice.rs`, `lib/talk/`, `components/talk/`,
 `speech/recorder.rs`, `speech/tape.rs`, `speech/speakers.rs`, `speech/spread.rs`, `sidecar/pm_speakers.py`, `lib/speakers.ts`,
+`speech/whose.rs`, `voice_profile.rs`, `commands/own_voice.rs`, `voiceprint/`, `components/settings/VoiceOwn.tsx`,
 `people/at_meeting.rs`, `pill.rs`, `PillRoot.tsx`, `lib/meetingPill.ts`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, sends sound to another service, or keeps anything about a voice,
@@ -2899,8 +2932,12 @@ A Google Doc or a Word file in Google Drive or OneDrive can become a document of
 `commands::linked_documents`). The file stays where it is. The two are in step: an edit of one goes into the other.
 
 - **It is a document like any other.** Its text and pictures are in the vault, a Rebuild makes it again from its file
-  there, and a backup has it. Nothing that happens to the file, the account or the internet takes anything from it: a
-  file that is deleted there, an account that is disconnected or a link that is ended leaves it as it is.
+  there, and a backup has it. Nothing that happens to the file or the internet takes anything from it: a file that is
+  deleted there or a link that is ended leaves it as it is.
+- **A disconnected account takes it along only when the person says so.** Every dialog that disconnects asks
+  (`PartedDocuments.tsx`), names the documents and keeps them unless told otherwise. They go after the account is out, and
+  only those that were shown and that no connected account reaches by then. One that is kept waits with its link: a new
+  sign-in begins without the yes to change files there, and the document's page asks for it.
 - **What crosses is an edit, never a whole text.** `document_links` keeps the original's page and PM's text from when
   the two were last in step. An edit is the difference to that, on either side, and it changes the same paragraphs on
   the other and nothing else. So what one side can't hold (a comment there, a picture added here) is never a
@@ -2920,7 +2957,7 @@ A Google Doc or a Word file in Google Drive or OneDrive can become a document of
 **Why.** People come to PM with documents that others go on working in. Having a document here must not cut them off
 there, and nothing there may be able to take it away.
 
-**Co-signers.** `connected_edit/linked/`, `commands/linked_documents.rs`, `ingest/edit/turned.rs`, `docEditor/{bring,
+**Co-signers.** `connected_edit/linked/`, `commands/linked_documents.rs`, `PartedDocuments.tsx`, `ingest/edit/turned.rs`, `docEditor/{bring,
 session,shown,turning}.ts`, `scripts/check-document-write-fence.mjs`. What PM's Markdown learns to hold has to be
 taught to `linked/crossing.rs` and `linked/markdown.rs` too, both ways.
 
@@ -2928,14 +2965,26 @@ taught to `linked/crossing.rs` and `linked/markdown.rs` too, both ways.
 
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it unless they say so — **Enforced**
 
-PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:
+PM keeps steps, sleep, workouts, a few body figures and the person's moods (`src-tauri/src/health/`), wherever they
+came from, and:
 
 - **One way in.** Every source hands `store::take` a `Batch`: Google Health, an export file, the phone's Health
   Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
   changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
-  tables.
-- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit and
-  Fitbit on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
+  tables. Moods from another app have two tables and a way in of their own, `moods::take_in`, which keeps the same
+  promises.
+- **A mood is also entered in PM itself, and only the person enters one.** `health/diary.rs` writes it, as one more
+  source (`SourceKind::Pm`), into the table the imported ones are in, so there is one history and every rule here holds
+  for both. It writes no other source's entries, and an import never touches PM's. What can be picked and what the
+  five moods are called is in three tables of its own, `mood_groups`, `mood_activities` and `mood_words`. An entry
+  holds the id of what was picked and never its name, and what some day has can't be deleted, only hidden, so no
+  change to the list changes a day gone by. The day is the one the person's clock showed, kept in words and never
+  moved by a time zone. Only the main window writes (`commands/mood_diary.rs`),
+  and the window of the daily question, which can answer with one of the five steps for the one day PM asks about
+  (`commands/mood_reminder.rs`); no mod, no model and no other app can. That question is a window of PM's own and never
+  a notification, whose text the system and other programs could read, and it isn't asked while PM is locked.
+- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit,
+  Fitbit and Daylio on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
   recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM
   has no live link to Strava or Whoop, because their rules for apps allow none that keeps what it reads.
 - **The file itself is kept only when that is ticked, and never as it is.** Off at first (`health/kept.rs`). A kept
@@ -2944,8 +2993,18 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   `health/files/`, when the person asks for it again. Every backup has it, since it may be the last one there is
   (`strip::Keeps`), no export does, and it goes when the person deletes it or that service's data.
 - **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
-  symptom or a note in the tables, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
+  symptom or a note in the tables for figures, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
   of them read-only (`google::health_scopes`), and a test names them.
+- **Moods stay where they are.** An entry of `health/moods.rs` has the person's own word for the mood, the step from
+  1 to 5 they said it is, their activities and their note, and when PM first had it beside when it was felt. The
+  page that draws the health figures, below, gets them too, with the notes. No other mod and
+  no other device does. They are never documents, so no search and no chat finds one. The assistant sees them on a yes
+  of their own (`HealthYes::moods`), which only the yes to the figures makes possible and which goes with it. Then
+  `assistant/mood_found.rs` tells the same readers the name, the step and the activities, for a question about them in
+  Focus and nothing else, and never what the person wrote. The Calendar tab colours its
+  days by the average of their moods once that is ticked in it, and gets a day and its average, nothing else
+  (`moods::by_day`). They are in every backup and in the export. PM gives no score for how
+  steady somebody's mood is, uses no medical words for it and scolds nobody.
 - **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
   `dailyRollUp`, a question that needs a body. It signs in under a key of its own
   (`google_oauth_token_health::<address>`), never as a part of "Link everything at once", and the page says what
@@ -2954,9 +3013,9 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **Figures of two sources are never added up.** A day's figure is one source's and a run that two have is shown
   once (`health/together.rs`). The rows stay apart, so taking one source out leaves what the others said.
 - **No figure reaches an error or a log.** What stopped a pass is a `Trouble`, whose words are fixed.
-- **Two files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
+- **Three files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
   `mods/` or `mcp` reads `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`, and
-  `assistant/health_found.rs`, below.
+  `assistant/health_found.rs` and `assistant/mood_found.rs`, for the moods.
 - **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage`,
   `ui.tab` and `trips.read`, below (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws
   the figures has no way to send them on. It is told the kind of source, never the account, and `health.changed` says
@@ -3037,6 +3096,38 @@ What changes stored data, and how each asks:
 
 **Co-signers.** `assistant/memories_tests.rs`, `components/assistant/{onePrompt,ChangePrompt}.test.tsx`. A new thing that changes stored data
 gets a row here.
+
+### I-60 · The person's own places are PM's to keep, and a position of theirs goes to the map alone — **Enforced**
+
+Home, work and the other places the person gave a name are one list in the database, and `your_places.rs` is the only
+code that reads or changes it (#1707). No mod, Travel included, keeps the list for PM.
+
+- **The person puts each on it**, in PM's main window. PM says what it found before anything is kept. A mod of Atlas's
+  that read somebody's files may offer places (`places.offer`), which opens PM's own window and keeps nothing: the
+  person ticks the ones PM should know and names them there, none is ticked for them, and the mod is never told which,
+  nor what PM had already. A row that came from elsewhere counts only once they said yes to it (`confirmed`).
+- **The town unless they ask for more.** "Keep the exact spot" is on for a home and a place of work, which are no use
+  without it, and off for every other, and then PM keeps the middle of the town and drops the rest before it is stored.
+  `exact` says which it is, and nothing shows a town or a postcode as if it were the spot.
+- **Finding one asks nobody online**: it is looked up in the lists on this computer (I-44).
+- **PM's page is told the town and how exact it is, never the position.** One thing gets positions: a mod of Atlas's
+  that holds `places.read`, granted by the person (World Map). It can have no internet, no AI and no way to change or
+  save anything elsewhere beside it (`BESIDE_PLACES_READ`, held for its later versions too), and while it shows them
+  the map is streamed no nearer than a town (I-44).
+- **It is one person's.** Every command but the one that asks for the list is the vault owner's, and who joined a
+  shared vault is told only that the list isn't theirs: none in Teach, none on a map, and none can be added
+  (`owns_vault`, which falls open where no owner is recorded, I-20). That is what PM shows, not encryption: who can
+  open the vault holds the key to its store, and SECURITY.md says so.
+- **No model is given any of it**, a name neither: the table has no kind in `assistant/sources.rs` (I-57), and the MCP
+  server has no tool for it. The assistant may learn names one day, by a yes of its own, and never a position.
+- **No error, log line or panic says a name, an address or a position.** The types that hold one can't be printed.
+
+**Why.** The list says where the person sleeps and when nobody is there. It is worth having only if adding to it
+tells nobody.
+
+**Co-signers.** `your_places.rs`, `commands/your_places.rs`, `mods/api/own_place_calls.rs`, `OfferPlacesWindow.tsx`, `people/address_text.rs`,
+`map_data/geo.rs`, `mods/package.rs`, `scripts/{pack-mod,check-mods}.mjs`, `SYNC-SET.md`. A test reads the source and
+fails when another file names the list.
 
 ## 6. Build tooling and dependencies
 

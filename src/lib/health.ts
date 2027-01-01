@@ -46,6 +46,7 @@ export function healthParts(h: Omit<HealthHeld, "read_at">): string {
       sayCount(h.workouts, "{n} workout", "{n} workouts", { n: formatNumber(h.workouts) }),
     ),
     ...some(h.sleeps, sayCount(h.sleeps, "{n} sleep", "{n} sleeps", { n: formatNumber(h.sleeps) })),
+    ...some(h.moods, sayCount(h.moods, "{n} mood", "{n} moods", { n: formatNumber(h.moods) })),
   ];
   if (parts.length === 0 || h.first === null || h.last === null)
     return say("There is no health data in it yet.");
@@ -62,12 +63,15 @@ export const sourceName = (kind: HealthSource): string =>
     google: "Google Health",
     health_connect: "Health Connect",
     strava: "Strava",
+    daylio: "Daylio",
     whoop: "Whoop",
     google_export: say("Google Fit and Fitbit"),
+    pm: "PM",
   })[kind];
 
 /** What keeping a file would change, before the person says yes. */
 export function newInFile(f: HealthFile): string {
+  if (f.kind === "daylio") return newMoods(f.taken);
   const records = f.taken.new + f.taken.changed;
   const some = (n: number, one: string) => (n > 0 ? [one] : []);
   const parts = [
@@ -86,3 +90,27 @@ export function newInFile(f: HealthFile): string {
     ? say("PM has all of it already.")
     : say("New to PM: {parts}.", { parts: sayList(parts) });
 }
+
+/** An export of moods is everything the app has, so an entry can also have been changed or deleted there. */
+function newMoods({ new: added, changed, gone }: HealthFile["taken"]): string {
+  const lines = [
+    added > 0 &&
+      sayCount(added, "New to PM: {n} mood.", "New to PM: {n} moods.", { n: formatNumber(added) }),
+    changed > 0 &&
+      sayCount(changed, "{n} was changed since.", "{n} were changed since.", {
+        n: formatNumber(changed),
+      }),
+    gone > 0 &&
+      sayCount(
+        gone,
+        "{n} isn’t in Daylio any more, so PM takes it out too.",
+        "{n} aren’t in Daylio any more, so PM takes them out too.",
+        { n: formatNumber(gone) },
+      ),
+  ].filter((line): line is string => line !== false);
+  return lines.length === 0 ? say("PM has all of it already.") : lines.join(" ");
+}
+
+/** Whether keeping a file would change nothing. */
+export const hasAll = ({ taken }: Pick<HealthFile, "taken">): boolean =>
+  taken.new + taken.changed + taken.gone + taken.days === 0;

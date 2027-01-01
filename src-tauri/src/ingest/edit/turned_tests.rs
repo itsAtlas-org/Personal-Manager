@@ -39,6 +39,24 @@ fn turn(world: &World, id: i64, also: Also<'_>) -> Result<DocumentWrite> {
     answer(turn_with(&world.state, &Engine::new(), id, ID, TEXT, also))
 }
 
+fn link(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "INSERT INTO document_links(source_id, kind, mark, page, base_at, body, content_hash, \
+             pictures, made_at) VALUES (?1, 'word', 'm', x'', '', x'', 'h', '{}', '')",
+        [ID],
+    )?;
+    Ok(())
+}
+
+fn connect(world: &World) {
+    crate::drive::upsert_account(&world.conn(), "robin@example.org", "Robin").unwrap();
+}
+
+fn disconnect(world: &World) {
+    let sql = "DELETE FROM connector_sources";
+    world.conn().execute(sql, []).unwrap();
+}
+
 #[test]
 fn a_file_becomes_a_document_and_stays_the_same_one() {
     for (vault, world) in World::both() {
@@ -84,16 +102,13 @@ fn a_file_becomes_a_document_and_stays_the_same_one() {
 fn the_editor_says_that_a_save_reaches_the_original_for_as_long_as_it_does() {
     let world = World::plain();
     let id = indexed(&world);
-    let link = |conn: &Connection| {
-        conn.execute(
-            "INSERT INTO document_links(source_id, kind, mark, page, base_at, body, content_hash, \
-                 pictures, made_at) VALUES (?1, 'word', 'm', x'', '', x'', 'h', '{}', '')",
-            [ID],
-        )?;
-        Ok(())
-    };
+    connect(&world);
     saved(turn(&world, id, &link));
     let says = || world.open(id).policy.reason;
+    assert!(says().contains("goes there too"), "{}", says());
+    disconnect(&world);
+    assert!(!says().contains("there too"), "{}", says());
+    connect(&world);
     assert!(says().contains("goes there too"), "{}", says());
     world
         .conn()
@@ -101,6 +116,30 @@ fn the_editor_says_that_a_save_reaches_the_original_for_as_long_as_it_does() {
         .unwrap();
     assert!(!says().contains("there too"));
     assert_eq!(world.open(id).policy.mode, EditMode::InPlace);
+}
+
+/// A disconnect asks what becomes of the documents that stayed in step with files of the account.
+#[test]
+fn only_a_document_without_a_way_to_its_original_goes_with_the_account() {
+    for (vault, world) in World::both() {
+        let id = indexed(&world);
+        connect(&world);
+        saved(turn(&world, id, &link));
+        let gone = std::cell::RefCell::new(Vec::new());
+        let forget = |id| gone.borrow_mut().push(id);
+        let delete = || crate::commands::delete_parted(&world.state, &[id, 999], &forget).unwrap();
+        assert_eq!(delete(), 0, "{vault}: the account is still there");
+        assert_eq!(world.count("documents"), 1);
+
+        disconnect(&world);
+        let files = world.vault_files().len();
+        assert_eq!(delete(), 1, "{vault}");
+        assert_eq!(*gone.borrow(), [id]);
+        assert_eq!(world.vault_files().len(), files - 1, "{vault}");
+        for table in ["documents", "document_links", "chunks"] {
+            assert_eq!(world.count(table), 0, "{vault}: {table}");
+        }
+    }
 }
 
 #[test]

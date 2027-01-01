@@ -202,6 +202,8 @@ pub struct Parts {
     pub sealed: AtomicBool,
     /// PM locked, as `app_locked_for_mods` would say on a platform with a lock.
     pub locked: AtomicBool,
+    /// This account joined a vault that somebody else shares.
+    pub joined: AtomicBool,
     /// The network, scripted: what `net.fetch` resolves and sends through.
     pub hops: ScriptedHops,
     /// The map, streaming off, over a scripted network of its own and this host's folder.
@@ -277,6 +279,7 @@ impl TestHost {
                 hub: Hub::with_delay(interval),
                 sealed: AtomicBool::new(true),
                 locked: AtomicBool::new(false),
+                joined: AtomicBool::new(false),
                 hops: ScriptedHops::new(),
                 map: MapData::over(ScriptedHops::new(), dir.path().to_path_buf()),
                 model: FakeModel::default(),
@@ -367,6 +370,10 @@ impl Host for TestHost {
         // After the read, before the caller acts on it: where a lock enabled "just now" lands.
         self.at(Point::LockRead);
         Ok(answer)
+    }
+
+    fn owns_vault(&self) -> bool {
+        !self.0.joined.load(Ordering::SeqCst)
     }
 
     fn settle(&self, aftermath: crate::milestones::ops::Aftermath) {

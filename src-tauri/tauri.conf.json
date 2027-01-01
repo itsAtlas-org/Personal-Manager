@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PM",
-  "version": "3.501.0-alpha",
+  "version": "3.519.0-alpha",
   "identifier": "org.itsatlas.pm",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -67,7 +67,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "pm.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "pm.desktop"
+      }
+    }
   },
   "plugins": {
     "updater": {
@@ -77,6 +85,11 @@
       ],
       "windows": {
         "installMode": "passive"
+      }
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": ["atlas-pm"]
       }
     }
   }

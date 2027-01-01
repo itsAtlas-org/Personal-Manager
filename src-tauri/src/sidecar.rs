@@ -56,7 +56,7 @@ fn custom_spec(m: &ModelEntry) -> Option<Value> {
     let model_file = m.model_file?;
     let mut local_path = None;
     let hf = match &m.source {
-        Source::HuggingFace(repo) => *repo,
+        Source::HuggingFace(hub) => hub.repo,
         Source::LocalPath(dir) => {
             local_path = Some(dir.to_string_lossy().into_owned());
             LOCAL_MODEL_SOURCE
@@ -77,6 +77,24 @@ fn custom_spec(m: &ModelEntry) -> Option<Value> {
         // Absent (null) for a hub model — the sidecar only passes `specific_model_path` when set.
         "local_path": local_path,
     }))
+}
+
+/// What names `m` in a request: its id, the spec of a model fastembed doesn't know, and for one that is
+/// downloaded the `hub` it comes from, so the helper takes that commit and compares every file.
+fn model_params(m: &ModelEntry) -> Value {
+    let mut params = json!({ "model": m.id });
+    if let Some(spec) = custom_spec(m) {
+        params["custom"] = spec;
+    }
+    if let Source::HuggingFace(hub) = &m.source {
+        let files: Vec<Value> = hub
+            .files
+            .iter()
+            .map(|f| json!({ "name": f.name, "bytes": f.bytes, "sha256": f.sha256 }))
+            .collect();
+        params["hub"] = json!({ "repo": hub.repo, "revision": hub.revision, "files": files });
+    }
+    params
 }
 
 use crate::error::{Error, Result};
@@ -2021,10 +2039,8 @@ impl SidecarManager {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let mut params = json!({ "texts": texts, "model": embedder.id });
-        if let Some(spec) = custom_spec(embedder) {
-            params["custom"] = spec;
-        }
+        let mut params = model_params(embedder);
+        params["texts"] = json!(texts);
         if let Some(b) = batch {
             params["batch_size"] = json!(b);
         }
@@ -2064,10 +2080,8 @@ impl SidecarManager {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let mut params = json!({ "texts": texts, "model": embedder.id });
-        if let Some(spec) = custom_spec(embedder) {
-            params["custom"] = spec;
-        }
+        let mut params = model_params(embedder);
+        params["texts"] = json!(texts);
         let result = self.request("count_tokens", params)?;
         let counts = result["counts"]
             .as_array()
@@ -2101,10 +2115,9 @@ impl SidecarManager {
         if passages.is_empty() {
             return Ok(Vec::new());
         }
-        let mut params = json!({ "query": query, "passages": passages, "model": reranker.id });
-        if let Some(spec) = custom_spec(reranker) {
-            params["custom"] = spec;
-        }
+        let mut params = model_params(reranker);
+        params["query"] = json!(query);
+        params["passages"] = json!(passages);
         let result = self.request("rerank", params)?;
         let scores = result["scores"]
             .as_array()
@@ -3433,9 +3446,12 @@ impl SidecarManager {
     ))]
     fn confined_preflight(&self, proc: &mut Process) -> Result<()> {
         let id = self.req_seq.fetch_add(1, Ordering::Relaxed) + 1;
-        let line =
-            serde_json::to_string(&json!({ "id": id, "method": "worker_selftest", "params": {} }))
-                .map_err(|e| Error::Other(format!("encode selftest: {e}")))?;
+        // With the model it may load, so that it loads one whose files were compared.
+        let params = model_params(&crate::registry::active_embedder());
+        let line = serde_json::to_string(
+            &json!({ "id": id, "method": "worker_selftest", "params": params }),
+        )
+        .map_err(|e| Error::Other(format!("encode selftest: {e}")))?;
         proc.stdin
             .write_all(line.as_bytes())
             .and_then(|()| proc.stdin.write_all(b"\n"))
@@ -3675,8 +3691,8 @@ const SELFTEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60)
 ///
 /// The fetcher is the ONE child that keeps a socket, so it must never receive the user's content.
 /// An embed, count_tokens or rerank request carries it beside the model (the texts, the query, the
-/// passages), and the helper reads only `model` and, for a custom model, its `custom` spec, so it
-/// gets those two, each only when the request has it. `analyze_image` names no model (all the
+/// passages), and the helper reads only what [`model_params`] wrote, so it gets those keys, each only
+/// when the request has it. `analyze_image` names no model (all the
 /// fetcher does for it is build the OCR engine) and its params carry the path of the image
 /// mid-ingest, so it gets `null`, which the helper reads as no params at all (`params or {}`). So
 /// does any other method: the helper has nothing to fetch for one.
@@ -3684,7 +3700,7 @@ fn fetch_params(method: &str, params: &Value) -> Value {
     match method {
         "embed" | "count_tokens" | "rerank" => {
             let mut model = serde_json::Map::new();
-            for key in ["model", "custom"] {
+            for key in ["model", "custom", "hub"] {
                 if let Some(value) = params.get(key) {
                     model.insert(key.to_string(), value.clone());
                 }
@@ -6979,15 +6995,16 @@ done
     #[test]
     fn the_fetcher_is_handed_the_model_and_nothing_of_the_users() {
         // The `--fetch` helper is the ONE child that keeps a socket (issue #286). Of an embed,
-        // count_tokens or rerank request it gets the model id and a custom model's spec, which is
-        // all it reads; the texts, the query and the passages stay behind.
+        // count_tokens or rerank request it gets the model id, a custom model's spec and where
+        // the files come from, which is all it reads; the texts, the query and the passages stay behind.
         let spec = json!({ "hf": "someone/custom-embedder", "dim": 384 });
+        let hub = json!({ "repo": "someone/custom-embedder", "revision": "abc", "files": [] });
         let embed = json!({
-            "model": "custom:abc", "custom": spec, "texts": ["a", "b"], "batch_size": 8
+            "model": "custom:abc", "custom": spec, "hub": hub, "texts": ["a", "b"], "batch_size": 8
         });
         assert_eq!(
             fetch_params("embed", &embed),
-            json!({ "model": "custom:abc", "custom": spec })
+            json!({ "model": "custom:abc", "custom": spec, "hub": hub })
         );
         let count = json!({ "model": "bge-small", "texts": ["a private note"] });
         assert_eq!(
@@ -7415,6 +7432,7 @@ done
             query_prefix: None,
             passage_prefix: None,
             normalize: false,
+            weak_below: None,
             model_file: Some("model.onnx"),
             multilingual: false,
             label: "Local reranker",

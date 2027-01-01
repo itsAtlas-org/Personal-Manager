@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-health": {
     title: say("Your health and the assistant"),
     body: say(
-      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
+      "Lets the assistant answer questions in Focus about your steps, sleep, workouts and body figures. It is off until you turn it on. Only an AI model you run yourself gets the figures, and a company's model only once you turn on the switch with that company's name. Your moods have a switch of their own; what you wrote with them is never read. With a question about your health, PM leaves out every model that may not have them. The daily plan, chats, mods and connected apps never see them, and the answer stays out of PM's log. For this computer only, and off after a restored backup.",
     ),
   },
   "assistant-waiting": {
@@ -95,6 +95,24 @@ export const HELP: Record<string, HelpEntry> = {
       "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
     ),
   },
+  "nav-moods": {
+    title: say("Moods"),
+    body: say(
+      "How your days were: pick one of five moods, then what you did, how you slept or what the weather was like, and write a note if you want. It is kept as you go. The calendar shows the mood of every day, a month or a year at a time, with the moods you brought in from Daylio. You can change the names and what there is to pick. Right-click the tab to pin or hide it.",
+    ),
+  },
+  "mood-pick": {
+    title: say("The mood of a day"),
+    body: say(
+      "Press the face that fits best. That alone is enough for a day. Press another one to change it. A day can have several moods, and the calendar then shows their average.",
+    ),
+  },
+  "mood-reminder": {
+    title: say("Ask me every day"),
+    body: say(
+      "At the time you set, a small window comes up above your others and asks how the day was. Press a face and it is kept, or let it ask again in an hour. It doesn't come when the day has a mood already, while PM is locked, or while PM records a meeting. If you miss it, Focus asks until noon of the next day. With a time before 5 in the morning it asks about the day that has just ended. PM has to be running; closed to the tray is enough.",
+    ),
+  },
   "nav-meetings": {
     title: say("Meetings"),
     body: say(
@@ -122,7 +140,7 @@ export const HELP: Record<string, HelpEntry> = {
   "meeting-names": {
     title: say("Who spoke"),
     body: say(
-      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nobody's voice: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
+      "Give each speaker of this meeting their name once, and PM writes it at everything they said and in the summary. (“You” stays there, and so does a name that is also a word: change those with Edit.) PM offers the people on the calendar event of that time. It fills in a name when somebody said their own, was called by it, or is the only one left, so check it before you save. PM keeps nothing of these voices: it can't know the same person again in the next meeting. For a single line that has the wrong speaker, use Edit.",
     ),
   },
   "nav-calendar": {
@@ -380,7 +398,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-import": {
     title: say("Importing people"),
     body: say(
-      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a Snapchat export you tick which friends become contacts and which saved chats become documents.",
+      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a LinkedIn, Instagram or Snapchat export, only who you choose becomes a contact or gets a link. Instagram gives no names, so you say who somebody is. Snapchat's saved chats can become documents.",
     ),
   },
   "people-export": {
@@ -446,7 +464,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-health-files": {
     title: say("Health files"),
     body: say(
-      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures, and your moods from Daylio. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, and notes and journals other than Daylio's. For Daylio it asks once which of five steps each of your moods is. Choose a newer export later to add what is new; nothing counts twice. Tick Keep the files in PM too and PM keeps the export itself, always encrypted, which makes your backups larger; you can save it as a file again or delete it. Remove takes away what PM has from one service's files, and the ones PM keeps; your own files stay where they are.",
     ),
   },
   "settings-outlook-mail": {
@@ -801,6 +819,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Past their end date, so PM no longer uses them. Nothing is deleted: change or clear the date to bring one back.",
     ),
   },
+  "teach-places": {
+    title: say("Your places"),
+    body: say(
+      "Home, work and other places you gave a name. Add one by its address, its town or a position from a map. PM looks it up on this computer.",
+    ),
+  },
   "settings-sidebar-placement": {
     title: say("Sidebar tabs"),
     body: say(
@@ -922,6 +946,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Drop files or a folder here. PM converts each to Markdown and saves it in your vault on this computer, so you can then delete the original.",
     ),
   },
+  "documents-link": {
+    title: say("Save a link"),
+    body: say(
+      "Paste a link to a video, a post or an article. PM asks the site what it is and saves it as a document under To review, so you can file it and find it again. From YouTube PM gets the title and the channel, from most other pages the text too. Instagram, TikTok, Facebook and X tell PM nothing, so you type the title. Save the same link again and you can add a note to it.",
+    ),
+  },
   "documents-whatsapp": {
     title: say("WhatsApp chats"),
     body: say(
@@ -967,7 +997,13 @@ export const HELP: Record<string, HelpEntry> = {
   "document-linked": {
     title: say("In step with the original"),
     body: say(
-      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original.",
+      "This document is PM's own and has an original in Google Drive or OneDrive. What you save here goes into the original, and PM looks there every ten minutes, and when you open it, for what others changed. If the same was changed on both sides, PM does what you chose in Settings, Connectors. Pictures you add here stay in PM, and with a Google Doc dividing lines too. Ending the link leaves both as they are, and PM never deletes the original. When you disconnect the account, PM asks whether to keep this document.",
+    ),
+  },
+  "document-parted": {
+    title: say("PM documents of this account"),
+    body: say(
+      "These documents are PM's own, and each stays in step with a file in the account you are disconnecting. Keep them, and they stay in PM without following the files. Connect the account again later, and a document's page offers to bring the two in step again. Delete them, and they go from PM with everything only they have. Your files in the cloud stay either way.",
     ),
   },
   "document-view": {
@@ -1250,7 +1286,7 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-composer": {
     title: say("Message box"),
     body: say(
-      "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone. If an earlier message didn't send, Enter queues this one and retries that first.",
+      "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone, or to search only one account's files. If an earlier message didn't send, Enter queues this one and retries that first.",
     ),
   },
   "chat-access": {
@@ -1474,7 +1510,7 @@ export const HELP: Record<string, HelpEntry> = {
   "calendar-filters": {
     title: say("What this view shows"),
     body: say(
-      "Options thins a busy calendar. In Agenda, untick Show done to hide finished tasks, met milestones and past events; late and open work stays. Show events hides the events on the Runway. All-day (Month, Year and Agenda) hides timed events unless a milestone is linked to them. The button shows a number or a dot when something is hidden. Week and Day always show every event. PM remembers your choices; Reset General, in Settings → General, shows everything again.",
+      "Options thins a busy calendar. In Agenda, untick Show done to hide finished tasks, met milestones and past events; late and open work stays. Show events hides the events on the Runway. All-day (Month, Year and Agenda) hides timed events unless a milestone is linked to them. Once there are moods in PM, Colour days by mood shows them in Month and Year: a stronger colour is a better day. The button shows a number or a dot when something is hidden. Week and Day always show every event. PM remembers your choices; Reset General, in Settings → General, shows everything again.",
     ),
   },
   "calendar-description-format": {
@@ -1682,6 +1718,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("ElevenLabs API key"),
     body: say(
       "ElevenLabs turns speech into words and reads aloud, and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
+    ),
+  },
+  "settings-voice-own": {
+    title: say("Only my voice"),
+    body: say(
+      "PM can learn your voice from six sentences you read aloud, and then leave out what somebody else says into a text box or to the assistant. What it left out is shown, with ‘That was me’ for when PM was wrong. It is no lock: a recording of you sounds like you, so your voice never opens PM and never allows anything. In a talk a spoken yes changes nothing while this is on, and you press the button. PM keeps numbers that describe your voice, encrypted on this computer only, and no sound. Where the app lock is on, PM asks whether it’s you before it learns a voice, forgets it or turns this off.",
     ),
   },
   "settings-voice-tidy": {

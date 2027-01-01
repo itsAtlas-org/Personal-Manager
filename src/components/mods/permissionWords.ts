@@ -95,15 +95,17 @@ const WORDS: Record<string, string> = {
   ),
   "pictures.save": say("Save pictures it draws, where you say"),
   "files.save": say("Save what it keeps to a file, where you say"),
-  "health.read": say("Read your steps, sleep, workouts and body figures"),
+  "health.read": say("Read your steps, sleep, workouts, body figures and moods"),
   "people.pick": say("Ask you to pick people, and get what you tick of each"),
   "documents.words": say("Ask you to pick a document, and read that one"),
   "trips.share": say("Give Health the days and towns of your trips"),
   "trips.read": say("Read the days and towns of your trips that Travel gives it"),
+  "places.read": say("Read your own places: their names and where they are"),
+  "places.offer": say("Offer places for your own list, for you to tick"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
- *  itself holds to: `people.places`, `people.relations`, `people.pick` and `health.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
+ *  itself holds to: `people.places`, `people.relations`, `people.pick`, `health.read` and `places.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
  *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
  *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
  *  person's own word for a place they looked at. */
@@ -146,6 +148,12 @@ const NOTES: Record<string, string> = {
   ),
   "trips.share": say(
     "Only Health can read them, and only if you allow it to. It gets the name of a trip, its days and the towns, never an exact place. Travel gets none of your health figures. PM keeps the trips on this computer and leaves them out of backups.",
+  ),
+  "places.offer": say(
+    "PM shows them in a window of its own and keeps only the ones you tick. It isn't told which those are, or what is on your list already.",
+  ),
+  "places.read": say(
+    "They show where you live, so it has no internet access of its own and no AI: PM refuses that to any mod that asks for this. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",
   ),
   "people.pick": say(
     "PM shows you the list. The mod gets only the names and the things you tick there, never a phone number, an email or an address, and it has no internet access: PM refuses that to any mod that asks for this.",

@@ -176,6 +176,19 @@ const TABLES: &[Table] = &[
             plain("answered_at"),
         ],
     },
+    // Without the name, the position and the town: this view is for copying from.
+    Table {
+        name: "own_places",
+        columns: &[
+            plain("id"),
+            plain("kind"),
+            plain("exact"),
+            plain("source"),
+            plain("confirmed"),
+            plain("created_at"),
+            plain("updated_at"),
+        ],
+    },
     Table {
         name: "projects",
         columns: &[
@@ -309,6 +322,7 @@ const COUNT_TABLES: &[&str] = &[
     "preferences",
     "corrections",
     "filing_answers",
+    "own_places",
     "projects",
     "conversations",
     "messages",

@@ -238,6 +238,7 @@ describe("constants agree with package.rs", () => {
     expect(list("BESIDE_PEOPLE_PLACES")).toEqual(pack.BESIDE_PEOPLE_PLACES);
     expect(list("BESIDE_PEOPLE_RELATIONS")).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
     expect(list("BESIDE_HEALTH_READ")).toEqual(pack.BESIDE_HEALTH_READ);
+    expect(list("BESIDE_PLACES_READ")).toEqual(pack.BESIDE_PLACES_READ);
     expect(list("BESIDE_PEOPLE_PICK")).toEqual(pack.BESIDE_PEOPLE_PICK);
     expect(list("CONTRIBUTIONS_BESIDE_PEOPLE")).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(list("CONTRIBUTIONS_BESIDE_PEOPLE_PICK")).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE_PICK);
@@ -245,6 +246,7 @@ describe("constants agree with package.rs", () => {
     expect(rust(/pub const PEOPLE_PLACES: &str = "([^"]+)";/)).toBe(pack.PEOPLE_PLACES);
     expect(rust(/pub const PEOPLE_RELATIONS: &str = "([^"]+)";/)).toBe(pack.PEOPLE_RELATIONS);
     expect(rust(/pub const HEALTH_READ: &str = "([^"]+)";/)).toBe(pack.HEALTH_READ);
+    expect(rust(/pub const PLACES_READ: &str = "([^"]+)";/)).toBe(pack.PLACES_READ);
   });
 
   it("the most combining marks one letter may carry", () => {
@@ -507,6 +509,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     expect(RULES.besidePeoplePlaces).toEqual(pack.BESIDE_PEOPLE_PLACES);
     expect(RULES.besidePeopleRelations).toEqual(pack.BESIDE_PEOPLE_RELATIONS);
     expect(RULES.besideHealthRead).toEqual(pack.BESIDE_HEALTH_READ);
+    expect(RULES.besidePlacesRead).toEqual(pack.BESIDE_PLACES_READ);
     expect(RULES.besidePeoplePick).toEqual(pack.BESIDE_PEOPLE_PICK);
     expect(RULES.contributionsBesidePeople).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE);
     expect(RULES.contributionsBesidePeoplePick).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE_PICK);

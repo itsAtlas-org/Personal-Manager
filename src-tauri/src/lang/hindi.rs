@@ -130,6 +130,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("weight", "वजन|वज़न"),
     ("calories", "कैलोरी"),
     ("my health", "मेरी सेहत"),
+    ("mood", "मूड|मिजाज|मिज़ाज"),
     // The calendar.
     ("calendar", "कैलेंडर|कैलंडर"),
     ("meeting", "मीटिंग|बैठक|मुलाकात"),

@@ -261,6 +261,18 @@ export function stayFile(): Promise<void> {
   });
 }
 
+/** PM lost the yes to change the file a document of its own stays in step with: its account was disconnected
+ *  and is back. Ask as the first Edit does. */
+export function followAgain(doc: Document, home: DocumentElsewhere["home"]): void {
+  if (shown.state === "open" || shown.state === "opening") return;
+  const next = async (): Promise<EditorShown> => {
+    await allowConnectedEditing(doc.id);
+    await followOriginal(doc.id);
+    return { state: "closed" };
+  };
+  show({ state: "asking", title: doc.title, home, next });
+}
+
 /** A document that has an original in the cloud, or had one. */
 export const hasOriginal = (doc: Pick<Document, "source_type" | "source_id">): boolean =>
   doc.source_type === "vault" && /^(?:gdrive|onedrive):/.test(doc.source_id ?? "");

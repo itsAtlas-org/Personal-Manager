@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.501.0-alpha"
+version = "3.519.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -70,6 +70,9 @@ thiserror = "2"
 
 # Content hashing for document dedupe + stable vault filenames.
 sha2 = "0.11"
+# Whether a voice is the user's own (`speech/whose.rs`). PM's own crate, in this repository: the model runs in
+# it, in Rust alone, so that a phone can run the same.
+pm-voiceprint = { path = "../voiceprint" }
 # PM's microphone for voice input (src/speech/microphone.rs, #1268): WASAPI, CoreAudio and ALSA behind
 # one interface. Held on 0.16: from 0.18 on it needs macOS 14.2, and PM runs on 14.0. On Linux it links
 # the system's libasound.so.2 (LGPL, which every desktop has and the deb and rpm ask for). Apache-2.0.

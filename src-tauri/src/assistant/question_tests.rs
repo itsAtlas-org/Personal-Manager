@@ -324,6 +324,20 @@ fn a_question_about_ones_own_health_is_told_from_the_others() {
     ] {
         assert!(!own(line), "{line}");
     }
+    // So are moods, which are a yes of their own.
+    for line in [
+        "how was my mood last week?",
+        "How did I feel on Sunday?",
+        "Wie war meine Stimmung letzte Woche?",
+        "पिछले हफ्ते मेरा मूड कैसा था?",
+        "我上周心情怎么样？",
+    ] {
+        let read = Question::read(line, day);
+        assert_eq!(read.own, [Kind::Mood], "{line}");
+        assert_eq!(read.about, [Kind::Mood], "{line}");
+    }
+    let board = Question::read("where is my mood board?", day);
+    assert!(!board.about.contains(&Kind::Mood));
     // It names a day, and is about nothing on it.
     let night = Question::read("how did I sleep on Monday?", day);
     assert_eq!(night.about, [Kind::Health]);

@@ -246,11 +246,16 @@ release remain the open post-v1 work.
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
     people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
-    once ticked. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
+    once ticked. `network_export.rs` + `commands/network_export.rs` read who somebody is connected with on LinkedIn
+    or Instagram; `people/from_network.rs` matches all three to the address book and never guesses. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
     Documents (`people/from_chat.rs` says who in one may be a contact). What such imports share is
     `held_export.rs` (the chosen file, in memory while its window is open), `chat_documents.rs` +
     `commands/chat_documents.rs` (a chat as a document that a later export goes on in) and, in the page,
-    `src/components/imports/`. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
+    `src/components/imports/`. A link saved from the web (`saved_links/` + `commands/saved_links.rs`) is a
+    document written by the same code: `saved_links/link.rs` brings a link's many addresses down to one,
+    `look.rs` says which sites PM may ask and asks them through `mods/netfetch.rs`, `page.rs` reads an ordinary
+    page. The browser's extension (`extension/`, plain JavaScript, Firefox and Chrome) hands a page over through
+    the address `atlas-pm:` (`open_anywhere/handed.rs`). People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
     mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
@@ -382,8 +387,8 @@ release remain the open post-v1 work.
     lists them) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
-    `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
-    each), `net_screen.rs` (the public-internet screen: an untrusted
+    `pill.rs` / `mood_reminder.rs` (the briefing panel, the pop-out Calendar, the pill of a meeting's
+    recording and the daily question how the day was: a window each), `net_screen.rs` (the public-internet screen: an untrusted
     URL's host is resolved, every address screened, and the survivors pinned onto the client;
     calendar feeds use it, and so does a mod's `net.fetch`, through `mods/netfetch.rs`: only hosts the
     mod declares, no proxy).
@@ -436,8 +441,8 @@ release remain the open post-v1 work.
     and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
-    first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick` and `health.read` (permissions and contributions) is
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `places.read`, `places.offer`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
+    first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick`, `places.read` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_people`).
@@ -452,8 +457,12 @@ release remain the open post-v1 work.
     marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
     than a town until it says it shows nobody (`people.done`). `api/layer_calls.rs` passes where the person was and
     flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way, and `api/trip_calls.rs` the days and towns of their trips from Travel
-    (`trips.share`) to Health (`trips.read`). An address becomes a
-    position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
+    (`trips.share`) to Health (`trips.read`). `api/own_place_calls.rs` gives World Map the person's own places
+    (`places.read`, INVARIANTS.md I-60), and marks it too: the list itself is `your_places.rs`, changed only by
+    `commands/your_places.rs` from "Your places" in the Teach tab (`src/components/TeachPlaces.tsx`), which is never told
+    a position. `places.offer` is the way there for what Travel and World Map know from the person's files: PM's own window
+    (`src/components/mods/OfferPlacesWindow.tsx`) lists them, and keeps the ones the person ticks. An address becomes a
+    position on this computer: `people/address_text.rs` takes a typed one apart, `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
     lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each), which also says which town a position is in (`geo.rs::towns_at`, for photos).
     "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
@@ -593,6 +602,13 @@ release remain the open post-v1 work.
   beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
+  **Only the user's voice, when they want that:** `speech/whose.rs`. `Checked` stands between whatever turns sound into
+  words and whoever is told them, so it is the same for the worker and for a company: what is being said comes as
+  `Event::Saying`, which the page shows beside the box and never in it, and what another voice said as `Event::Another`,
+  which stays beside it until the person decides. The crate `voiceprint/` (a workspace of its own, so that the
+  phone can use it too) has the model's arithmetic and the limits, and its README how often it is wrong. What PM learned
+  is `voice_profile.rs`, the page `components/settings/VoiceOwn.tsx` and its commands `commands/own_voice.rs`. It is
+  never a proof: nothing may be allowed because a voice matched (I-48).
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

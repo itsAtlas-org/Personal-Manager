@@ -54,7 +54,12 @@ impl Look<'_> {
     {
         let (searches, k) = (self.searches, self.k);
         let texts: Vec<String> = searches.iter().map(|s| s.text.clone()).collect();
-        let embeddings = gateway.embed_query(&texts)?;
+        // Without the model (not downloaded, or a file of it wasn't the one PM knows) the words still
+        // find a lot, and an answer from them is better than one that saw no file.
+        let embeddings = gateway.embed_query(&texts).unwrap_or_else(|e| {
+            eprintln!("file-search: searching by words only: {e}");
+            vec![Vec::new(); texts.len()]
+        });
         if embeddings.len() != searches.len() {
             return Ok(None);
         }

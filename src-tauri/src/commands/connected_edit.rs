@@ -12,6 +12,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use super::kept_edits::{self, Delivered};
+use super::linked_documents;
 use super::shared::{store_unchanged, wrong_account};
 use super::vaults::require_vault_owner;
 use crate::blocking::spawn_blocking_result;
@@ -188,9 +189,15 @@ pub async fn allow_connected_editing(
     doc_id: i64,
 ) -> Result<EditPolicy> {
     require_the_main_window(&window)?;
-    let found = match find(&app, doc_id)? {
-        Ok(found) => found,
-        Err(no) => return Err(Error::Other(no.message)),
+    // For one of PM's own that stays in step with a file there, it is that file's account.
+    let original = linked_documents::original_of(&app.state::<AppState>(), doc_id)?;
+    let linked = original.is_some();
+    let found = match original {
+        Some(found) => found,
+        None => match find(&app, doc_id)? {
+            Ok(found) => found,
+            Err(no) => return Err(Error::Other(no.message)),
+        },
     };
     let Some(token_key) = found.target.token_key.clone() else {
         return Ok(found.policy);
@@ -219,6 +226,9 @@ pub async fn allow_connected_editing(
     let conn = state.conn()?;
     store_unchanged(&state, found.epoch, "PM")?;
     connected_edit::set_allowed(&conn, &token_key, true)?;
+    if linked {
+        return Ok(found.policy);
+    }
     match connected_edit::look(&conn, doc_id)? {
         Some((policy, _)) => Ok(policy),
         None => Err(Error::Other("This document isn't in PM any more.".into())),

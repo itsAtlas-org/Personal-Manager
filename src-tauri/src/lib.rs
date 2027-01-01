@@ -19,6 +19,7 @@ macro_rules! eprintln {
 mod adds_up;
 // Your own Anthropic key: the one module that knows Anthropic's wire (its own request, stream and
 // error shapes, not a flavour of the shared dialect) and its key check.
+mod account_files;
 mod anthropic_direct;
 mod app_language;
 mod applock;
@@ -208,8 +209,10 @@ mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
 mod mod_calendar_sync;
 mod mods;
+mod mood_reminder;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
+mod network_export;
 mod notes;
 mod notion;
 mod oauth_loopback;
@@ -268,6 +271,7 @@ mod review;
 // The ordered list of models a role tries: the type, the strict stored shape and the read, and (in
 // `route/edit.rs`) every way a list is written.
 mod route;
+mod saved_links;
 mod secret;
 // The test bench for search (#1708): PM's own search with its real models over made-up files, by hand
 // with `just search-bench` (test-only).
@@ -311,6 +315,7 @@ mod update_delivery;
 mod usage_keys;
 mod vault;
 mod versions;
+mod voice_profile;
 mod web_decide;
 mod web_picture;
 mod websearch;
@@ -321,6 +326,7 @@ mod windows_zones;
 mod wipe;
 mod wire_mark;
 mod written_by;
+mod your_places;
 
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
@@ -869,6 +875,8 @@ pub struct AppState {
     pub snapchat: Mutex<held_export::Held<snapchat::Export>>,
     /// The same for chats exported from WhatsApp.
     pub whatsapp: Mutex<held_export::Held<whatsapp::Export>>,
+    /// The same for somebody's connections on LinkedIn, or followers on Instagram.
+    pub network_export: Mutex<held_export::Held<network_export::Export>>,
     /// A Notion export that is being read or brought over (`notion::run`). Never locked while the DB guard is
     /// taken: only after it, or without it.
     pub notion: notion::run::Runtime,
@@ -1293,6 +1301,7 @@ impl AppState {
             people_import: Mutex::new(people::import::ImportHold::default()),
             snapchat: Mutex::default(),
             whatsapp: Mutex::default(),
+            network_export: Mutex::default(),
             notion: notion::run::Runtime::default(),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
@@ -1830,6 +1839,9 @@ impl AppState {
             held.clear();
         }
         if let Ok(mut held) = self.whatsapp.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = self.network_export.lock() {
             held.clear();
         }
         self.notion.forget();
@@ -2549,6 +2561,7 @@ pub fn run() {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::whose::Learning::default());
             app.manage(speech::aloud::Aloud::default());
             app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
@@ -2739,6 +2752,9 @@ pub fn run() {
             // it fires after unlock, when the store is actually open.
             briefing::spawn_briefing_scheduler(handle.clone());
 
+            // Ask how the day was, once a day at the time the person set. Off until they do.
+            mood_reminder::spawn(handle.clone());
+
             // Keep Google Contacts accounts that are kept in sync current: a 60-second tick that
             // reads each account that is due (every 15 minutes while PM is open). Skipped while no
             // store is open or a vCard import is committing; never holds the DB guard across an
@@ -2813,6 +2829,14 @@ pub fn run() {
             commands::remove_voice,
             commands::install_speakers,
             commands::remove_speakers,
+            commands::install_own_voice,
+            commands::remove_own_voice,
+            commands::begin_learning_voice,
+            commands::end_learning_voice,
+            commands::read_sentence,
+            commands::sentence_read,
+            commands::set_only_my_voice,
+            commands::forget_my_voice,
             commands::try_voice,
             commands::stop_voice,
             commands::set_voice_model,
@@ -3034,6 +3058,7 @@ pub fn run() {
             commands::set_document_replaced_by,
             commands::list_tags,
             commands::list_milestone_mentions,
+            commands::list_account_mentions,
             commands::review_queue,
             commands::review_queue_count,
             commands::cached_proposals,
@@ -3133,9 +3158,14 @@ pub fn run() {
             commands::add_snapchat_friends,
             commands::add_snapchat_chat,
             commands::discard_snapchat_export,
+            commands::pick_network_export,
+            commands::add_network_people,
+            commands::discard_network_export,
             commands::pick_whatsapp_chats,
             commands::add_whatsapp_chat,
             commands::discard_whatsapp_chats,
+            commands::read_link,
+            commands::save_link,
             commands::notion_status,
             commands::pick_notion_export,
             commands::bring_from_notion,
@@ -3264,6 +3294,18 @@ pub fn run() {
             commands::preview_health_files,
             commands::import_health_files,
             commands::health_files,
+            commands::mood_days,
+            commands::mood_diary,
+            commands::mood_entries,
+            commands::save_mood,
+            commands::delete_mood,
+            commands::change_mood_choices,
+            commands::take_over_moods,
+            commands::mood_reminder,
+            commands::set_mood_reminder,
+            commands::mood_question,
+            commands::answer_mood_question,
+            commands::close_mood_question,
             commands::remove_health_files,
             commands::kept_health_files,
             commands::read_kept_health_file,
@@ -3448,6 +3490,8 @@ pub fn run() {
             commands::leave_as_file,
             commands::follow_original,
             commands::end_document_link,
+            commands::documents_parted_by,
+            commands::delete_parted_documents,
             commands::join_document_text,
             commands::file_copies,
             commands::set_file_copies,
@@ -3487,6 +3531,13 @@ pub fn run() {
             commands::set_map_town_level,
             commands::download_place_lists,
             commands::photos_want_towns,
+            commands::get_own_places,
+            commands::find_own_place,
+            commands::save_own_place,
+            commands::join_own_places,
+            commands::delete_own_place,
+            commands::look_at_offered_places,
+            commands::keep_offered_places,
             commands::stop_place_lists,
             commands::delete_place_lists,
             commands::show_in_main_window,
@@ -3700,6 +3751,7 @@ pub fn run() {
             commands::set_assistant_small,
             commands::assistant_health,
             commands::set_assistant_health,
+            commands::set_assistant_moods,
             commands::set_assistant_health_company,
             commands::focus_talk,
             commands::ask_in_focus,
@@ -3758,6 +3810,10 @@ pub fn run() {
                     api.prevent_exit();
                     mods::suspend::quit(app);
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                open_anywhere::opened(app, urls);
             }
             if let tauri::RunEvent::ExitRequested {
                 code: Some(tauri::RESTART_EXIT_CODE),

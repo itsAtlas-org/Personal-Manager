@@ -4,7 +4,7 @@
 // What the main window adds to the page hooks a mod's page actions use (`modPageHooks.ts`; PR C, K5): PM's
 // own task editor for `ui.openTaskEditor`, the "Map data" window for `ui.openMapData`, the list of
 // repeating events for `ui.pickCalendarEvents`, that of flights and stays for `ui.pickBookings`, that of documents for `ui.pickDocuments`
-// and `ui.pickDocumentText`, that of people for `ui.pickPeople`, the Google Calendar window for `ui.openCalendarSync`, the
+// and `ui.pickDocumentText`, that of people for `ui.pickPeople`, that of places a mod offers for `places.offer`, the Google Calendar window for `ui.openCalendarSync`, the
 // way to the People tab for `ui.openPerson`, and to the document engine's setup for MOD-5007's "Set it up".
 // It sits in App beside the document reader, which is where every surface a frame can be on already reaches
 // PM's own views from, so what is opened here stays when the mod's tab is left.
@@ -23,10 +23,12 @@ import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } fr
 
 import { listTasks } from "../../lib/ipc";
 import type { BookingHad, DocumentsWanted, ModEvent } from "../../lib/modsTypes";
+import type { PlaceOffered } from "../../kit/mapData";
 import type { Task, TaskInput } from "../../lib/types";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { MapDataWindow } from "../mapData/MapDataWindow";
 import { TaskEditor } from "../tasks/TaskEditor";
+import { OfferPlacesWindow } from "./OfferPlacesWindow";
 import { PickBookingsWindow } from "./PickBookingsWindow";
 import { PickDocumentsWindow } from "./PickDocumentsWindow";
 import { PickEventsWindow } from "./PickEventsWindow";
@@ -49,6 +51,7 @@ type Picking = { from: ModSource; session: string } & (
   | { of: "bookings"; have: readonly BookingHad[] }
   | { of: "documents" | "text"; wanted: DocumentsWanted }
   | { of: "people"; event: ModEvent | null }
+  | { of: "places"; places: readonly PlaceOffered[] }
 );
 
 export function ModPageHooksHost({
@@ -155,6 +158,11 @@ export function ModPageHooksHost({
       pick({ of: "people", from, session, event }),
     [pick],
   );
+  const offerPlaces = useCallback(
+    (from: ModSource, session: string, places: readonly PlaceOffered[]) =>
+      pick({ of: "places", from, session, places }),
+    [pick],
+  );
   const closePicking = useCallback(() => {
     pickingFor.current = null;
     setPicking(null);
@@ -186,6 +194,7 @@ export function ModPageHooksHost({
       pickDocuments,
       pickDocumentText,
       pickPeople,
+      offerPlaces,
       openCalendarSync,
       openPerson: onOpenPerson,
     }),
@@ -199,6 +208,7 @@ export function ModPageHooksHost({
       pickDocuments,
       pickDocumentText,
       pickPeople,
+      offerPlaces,
       openCalendarSync,
       onOpenPerson,
     ],
@@ -232,6 +242,14 @@ export function ModPageHooksHost({
           from={picking.from}
           session={picking.session}
           event={picking.event}
+          onClose={closePicking}
+        />
+      )}
+      {picking?.of === "places" && (
+        <OfferPlacesWindow
+          from={picking.from}
+          session={picking.session}
+          offered={picking.places}
           onClose={closePicking}
         />
       )}

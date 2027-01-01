@@ -642,6 +642,11 @@ export default tseslint.config(
       "no-restricted-imports": "off",
     },
   },
+  // The browser's extension: plain modules, which run in the browser.
+  {
+    files: ["extension/**/*.js"],
+    languageOptions: { globals: { ...globals.browser, ...globals.webextensions } },
+  },
   // Node tooling (build/check scripts, config files).
   {
     files: ["scripts/**/*.mjs", "*.{js,mjs,ts}", "mods/*.{js,mjs,ts}"],
