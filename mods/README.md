@@ -110,15 +110,16 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `documents.pick` | PM's own mods only. Ask the person to pick documents in a list PM shows them, get only the titles of the ones they tick, and have PM open those. |
 | `pictures.save` | PM's own mods only. Save a picture the mod drew as a file, where the person says each time. |
 | `files.save` | PM's own mods only. Save the mod's own data as a file, where the person says each time. |
+| `health.read` | PM's own mods only. Read the person's steps, sleep, workouts and body figures. |
 | `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save` and `voice.words` are for a mod Atlas made and signed: PM
+`map.tiles`, `people.places`, `people.relations`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `pictures.save`, `files.save`, `health.read` and `voice.words` are for a mod Atlas made and signed: PM
 refuses anyone else's mod that asks for one, as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab`, `map.tiles` and `map.layers`
 beside it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
 `calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
-A mod that asks for `people.relations` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
-They hold for later versions as well: an update of a mod that has had one of the two may ask for
+A mod that asks for `people.relations` or `health.read` may ask for `storage` and `ui.tab` beside it, with the same two contributions.
+They hold for later versions as well: an update of a mod that has had one of the three may ask for
 nothing outside its list, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
 that when you load it again with another manifest: it keeps its storage, in a build and a `PM_DATA_DIR`
@@ -207,7 +208,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.17.
+This PM serves mod API 1.18.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -248,6 +249,8 @@ This PM serves mod API 1.17.
 - **1.16** added what your mod has already to `ui.pickBookings` (`have`, [below](#picking-flights-trains-and-stays)), so
   that PM doesn't offer it again, for PM's own mods. A mod that doesn't send it gets the list as before.
 - **1.17** added saving your mod's own data to a file (`ui.saveFile`, [below](#saving-a-file)), for PM's own mods.
+- **1.18** added the person's health (`health.read` and `health.changed`, [below](#the-persons-health)), for PM's own
+  mods.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -422,6 +425,8 @@ lasting on them yet:
 | `ui.openPickedDocument` | `documents.pick` | Open one of those in PM's own reader. |
 | `ui.savePicture` | `pictures.save` | Save a picture your page drew, where the person says. |
 | `ui.saveFile` | `files.save` | Save your mod's own data as a JSON file, where the person says. |
+| `health.read` | `health.read` | The person's steps, sleep, workouts and body figures of some days, up to 800 at once. |
+| `health.changed` (event) | `health.read` | Something of it changed; ask `health.read` again. |
 | `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
 | `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
@@ -721,6 +726,20 @@ For PM's own mods. `src/kit/relationData.ts` has the names, the shapes and a str
 - Keep nothing of it. Ask again on `people.relationsChanged`, from the first page. Names, labels and words are
   other people's: draw them as plain text.
 - `ui.openContact({ person })` shows PM's People tab on that person. Ask for it on a click.
+
+### The person's health
+
+For PM's own mods. `src/kit/healthData.ts` has the names, the shapes and a strict reader. Health
+(`mods/atlas.health/`) is the one that uses it.
+
+- `health.read({ from, to })` answers `{ first, last, sources, days, sessions }`. `from` is a day (`"2026-03-01"`),
+  `to` the day after the last one, and there are 800 days at most in one call. `first` and `last` are the first and
+  the last day PM has anything of at all, or `null`.
+- A day is `{ day, figures }`, and a day without a figure isn't there. PM has chosen one source for each figure of
+  each day, so nothing is counted twice: don't add anything up yourself.
+- A session is a night, a nap or a workout, with its source. The same workout from two sources comes once.
+- Keep nothing of it. Ask again on `health.changed`, which says only that something changed.
+- Give no medical advice, and call no figure good or bad.
 
 ## Connected apps are not mods
 

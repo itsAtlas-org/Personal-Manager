@@ -1457,7 +1457,7 @@ permission asked at install, none for a permission the mod didn't declare, so a 
 grant for something else; a yes writes a `mod_grants` row only for what is asked at install (a
 first-use permission waits for its prompt), a no is always recorded. D3 and the sealed-engine rule
 run at grant time, so a forbidden pair can't be recorded either. One update no answer allows: a mod
-that has had `people.places` or `people.relations` keeps its storage from version to version, so a version that could pass on
+that has had `people.places`, `people.relations` or `health.read` keeps its storage from version to version, so a version that could pass on
 what it holds is refused until the mod is uninstalled (`policy::may_pass_on_people`; a developer's test
 folder, loaded again with another manifest, isn't held to it). A signed install
 or repair is refused outright while this machine's record of the safety list is unusable (`tab::commands`'s
@@ -1570,7 +1570,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `people.relations`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -2629,8 +2629,12 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **Figures of two sources are never added up.** A day's figure is one source's and a run that two have is shown
   once (`health/together.rs`). The rows stay apart, so taking one source out leaves what the others said.
 - **No figure reaches an error or a log.** What stopped a pass is a `Trouble`, whose words are fixed.
-- **No model gets it.** Nothing in `assistant/`, `llm_gateway/`, `mods/` or `mcp` reads `crate::health`; a test in
-  `health/mod.rs` reads those folders. Letting one in is a decision of its own, for each reader.
+- **No model gets it, and one page does.** Nothing in `assistant/`, `llm_gateway/`, `mods/` or `mcp` reads
+  `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`; a test in `health/mod.rs` reads those
+  folders. Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage` and `ui.tab`
+  (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws the figures has no way to send
+  them on. It is told the kind of source, never the account, and `health.changed` says only that something changed.
+  Letting another reader in is a decision of its own, for each.
 
 ## 6. Build tooling and dependencies
 

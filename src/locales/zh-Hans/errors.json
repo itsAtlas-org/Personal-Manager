@@ -1887,7 +1887,7 @@
   "the file is too big for its file system": "文件超出其文件系统的上限",
   "the file isn't what PM installed": "文件与 PM 安装的不一致",
   "the folder doesn't contain a PM vault any more": "该文件夹中已没有 PM 保险库",
-  "the installed mod may have kept what your address book says about people, and this version could pass that on: uninstall the installed one first, which deletes what it kept": "已安装的模组可能保存了你通讯录中有关联系人的内容，而此版本可能会将其传出：请先卸载已安装的模组，这会删除它保存的内容",
+  "the installed mod may have kept what PM told it about people or your health, and this version could pass that on: uninstall the installed one first, which deletes what it kept": "已安装的模组可能保留了 PM 告诉它的关于他人或你健康的信息，而这个版本可能会把它们传出去：请先卸载已安装的模组，这会删除它保留的内容",
   "the installed mods changed while it was installing": "安装期间已安装的模组发生了变化",
   "the key of the restored vault is missing": "缺少已恢复保险库的密钥",
   "the local endpoint answered, but not in a shape PM recognises": "本地服务器有响应，但格式 PM 无法识别",
