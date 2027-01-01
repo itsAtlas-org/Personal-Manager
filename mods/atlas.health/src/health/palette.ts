@@ -1,25 +1,55 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The colours of the three stages of sleep. DOCUMENTED EXCEPTION to PM's "no hex literals" rule, as People Map's
-// labels are: a stage is told from its neighbours by its hue alone, and PM's tokens (one accent and tinted neutrals)
-// can't express that. Everything else the page draws comes from the tokens.
+// The colours of the page's three areas (sleep, movement, body) and of the three stages of sleep. DOCUMENTED EXCEPTION
+// to PM's "no hex literals" rule, as People Map's labels are: an area has to be told from the others at a glance on
+// every theme, and PM's tokens (one accent and tinted neutrals) can't express that. Everything else the page draws
+// comes from the tokens.
 //
-// Checked for people who see fewer colours, light and dark each on its own background, in the order the stages are
-// stacked (figures.ts). Green is under 3:1 on a light page, so a colour never stands alone: the line above the chart
-// says each stage in words, and the table says them all.
+// Checked for people who see fewer colours, light and dark each on its own background. The stages are one violet in
+// three steps, from the deepest sleep to the lightest, so they never look like another area. A colour never stands
+// alone: an area has its heading and a picture, a stage its name beside it. None of them means good or bad.
 
-import type { Stage } from "./figures";
+import type { CSSProperties } from "react";
+import type { HealthFigure } from "../../../../src/kit/healthData";
+import { isMovement, type Stage } from "./figures";
 
 export type Mode = "dark" | "light";
+export type Area = "sleep" | "movement" | "body";
 
-const STAGE: Record<Mode, Record<Stage, string>> = {
-  light: { deep: "#6a4ce2", light: "#00b894", rem: "#257de0" },
-  dark: { deep: "#9887ef", light: "#00a888", rem: "#338ced" },
+const COLOURS: Record<Mode, Record<Area | Stage, string>> = {
+  light: {
+    sleep: "#6a4ce2",
+    movement: "#0f9d76",
+    body: "#2a7fd4",
+    deep: "#4a2fb8",
+    light: "#7d60ea",
+    rem: "#b09df5",
+  },
+  dark: {
+    sleep: "#9a86f5",
+    movement: "#1fa985",
+    body: "#4a97ea",
+    deep: "#7455e0",
+    light: "#a08cf6",
+    rem: "#d0c6fc",
+  },
 };
-export const stageColour = (stage: Stage, mode: Mode): string => STAGE[mode][stage];
 
-/** One series by itself: the accent as PM makes it legible on every theme. */
-export const SERIES = "var(--accent-text)";
+/** For the page's outermost element: everything in it then asks for a colour by name. */
+export const colourVars = (mode: Mode): CSSProperties =>
+  Object.fromEntries(
+    Object.entries(COLOURS[mode]).map(([name, colour]) => [`--health-${name}`, colour]),
+  );
+export const colourOf = (name: Area | Stage): string => `var(--health-${name})`;
+/** The same colour as a wash behind something. */
+export const washOf = (area: Area, percent = 16): string =>
+  `color-mix(in oklab, ${colourOf(area)} ${percent}%, transparent)`;
+
+export const areaOf = (figure: HealthFigure | "sleep"): Area => {
+  if (figure === "sleep") return "sleep";
+  return isMovement(figure) ? "movement" : "body";
+};
+
 /** A night nobody told the stages of. */
 export const PLAIN = "var(--ink4)";

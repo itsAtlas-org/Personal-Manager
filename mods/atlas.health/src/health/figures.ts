@@ -70,7 +70,7 @@ export const figuresIn = <F extends HealthFigure>(
     answer.days.some(({ day, figures }) => inside(day, stretch) && figures[figure] !== undefined),
   );
 
-/** From the bottom of a bar to its top: the order that keeps neighbours apart (palette.ts). */
+/** From the bottom of a bar to its top, the deepest first (palette.ts). */
 export const STAGES = ["deep", "light", "rem"] as const;
 export type Stage = (typeof STAGES)[number];
 
@@ -150,6 +150,12 @@ export const seriesOf = (answer: HealthAnswer, figure: HealthFigure, today: stri
 /** The same of the minutes asleep. */
 export const sleepSeries = (answer: HealthAnswer): DayValue[] =>
   [...nightsIn(answer, EVER)].map(([day, night]) => ({ day, value: night.asleep }));
+
+/** And of one stage, of the nights that tell them apart. */
+export const stageSeries = (answer: HealthAnswer, stage: Stage): DayValue[] =>
+  [...nightsIn(answer, EVER)].flatMap(([day, { stages }]) =>
+    stages ? [{ day, value: stages[stage] }] : [],
+  );
 
 /** From going to bed to getting up, in minutes from the midnight that `day` begins with: an evening is less than 0. */
 export function bedOf(night: Night | null, day: string): { from: number; to: number } | null {

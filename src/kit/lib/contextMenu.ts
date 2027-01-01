@@ -19,8 +19,14 @@
 // difference. Without it, Duplicate and the sidebar's Pin and Hide would be reachable by mouse alone.
 
 import { useSyncExternalStore } from "react";
+import { linkAddress, type LinkAddress } from "./linkAddress";
 import { MOD } from "./setupGuide";
 import { say } from "./plainWords";
+
+/** Where a link's row leads (kit/lib/linkAddress), and what is wrong with it, if anything. */
+export interface LinkGoes extends LinkAddress {
+  warning?: string;
+}
 
 export type MenuItem =
   | {
@@ -38,6 +44,8 @@ export type MenuItem =
       /** With `checked`: a tick box of its own and not one choice among several. The menu stays open
        *  after a tick when its items came as a function, so the next can be set too. */
       toggle?: boolean;
+      /** For a link's row: where it goes, under the label. */
+      goes?: LinkGoes;
     }
   | { kind: "separator" }
   /** A row of colour choices (a note's tint), each a radio. `color` is a token's name, or `#rrggbb`. */
@@ -70,6 +78,8 @@ export interface ContextMenuOptions {
   /** Add the fallback's Copy (for selected text) and Open link / Copy link (for a link) after the
    *  surface's own items, so a row of selectable text or links keeps them. */
   withFallback?: boolean;
+  /** What is wrong with the link there, said before the address in the fallback's items. */
+  linkWarning?: string;
   /** For a long list: a field above the rows that leaves only those with the typed words in them. This
    *  is what it says while it is empty, such as "Find a folder". */
   search?: string;
@@ -125,6 +135,7 @@ export function openContextMenu(
       e.target ?? null,
       window.getSelection()?.toString() ?? "",
       fallbackActions,
+      options.linkWarning,
     );
   }
   // A separator only when both halves have something: `tidy` drops a stray one.
@@ -322,17 +333,21 @@ export function fallbackItems(
   target: EventTarget | null,
   selection: string,
   actions: FallbackActions,
+  linkWarning?: string,
 ): MenuItem[] {
   const items: MenuItem[] = [];
   const link =
     target instanceof Element ? target.closest<HTMLAnchorElement>("a[href]")?.href : undefined;
   if (link && /^https?:\/\//i.test(link)) {
     const open = actions.openUrl;
-    if (open) items.push({ label: say("Open link"), onSelect: () => open(link) });
-    items.push(
+    const rows: Extract<MenuItem, { onSelect: () => void }>[] = [
       { label: say("Copy link"), onSelect: () => actions.copy(link, say("Link copied")) },
-      { kind: "separator" },
-    );
+    ];
+    if (open) rows.unshift({ label: say("Open link"), onSelect: () => open(link) });
+    // A link's words can say anything, so the first row says where it goes, before it is opened.
+    const at = linkAddress(link);
+    if (at) rows[0].goes = { ...at, warning: linkWarning };
+    items.push(...rows, { kind: "separator" });
   }
   if (selection.trim())
     items.push({ label: say("Copy"), hint: `${MOD}C`, onSelect: () => actions.copy(selection) });
