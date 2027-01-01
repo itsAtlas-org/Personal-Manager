@@ -22,8 +22,12 @@ import { say, sayCount, sayList } from "../kit/lib/words";
 /** The locked phrase for what moving to the cloud buys. Never "stops draining your battery". */
 export const REDUCES_POWER = say("reduces power use by not running inference on your GPU");
 
-/** The levels the switch is offered at, 0 being "Never". The backend clamps to 0..=80. */
-export const THRESHOLD_OPTIONS = [0, 20, 30, 40, 50, 60, 70, 80] as const;
+/** The level that means "as soon as it is unplugged" (power.rs `ANY_CHARGE`). */
+export const ANY_CHARGE = 100;
+/** The charges a move is offered at. The backend clamps to 80. */
+export const LEVELS = [80, 60, 40, 20] as const;
+/** A role the policy may move. The assistant is one of its own here: it reads all of PM. */
+export type PowerRole = LocalRole | "assistant";
 
 /** Typed fixture for the four LocalLlmStatus test factories; also the shape a missing power object
  *  would be read as. Nothing in it can move a role or ask a question. */
@@ -33,10 +37,14 @@ export const INERT_POWER_VIEW: PowerView = {
   has_battery: false,
   state: "mains",
   threshold: 60,
+  wait: 5,
   return_at: 75,
   roles: "both",
   consent: null,
   consent_needed: false,
+  moves_in: null,
+  moving: null,
+  hold: null,
   keep_local: false,
   any_cloud_key: false,
   chat: {
@@ -55,10 +63,19 @@ export const INERT_POWER_VIEW: PowerView = {
     cloud_key: "absent",
     cloud_provider: "openrouter",
   },
+  assistant: {
+    route: "unchanged",
+    blocked: "no_local_model",
+    local_model: null,
+    effective: "nothing",
+    cloud_key: "absent",
+    cloud_provider: "openrouter",
+  },
+  assistant_own: false,
 };
 
-/** The two roles, in the order every sentence names them. */
-const ROLES: readonly LocalRole[] = ["chat", "background"];
+/** The roles, in the order every sentence names them. */
+const ROLES: readonly PowerRole[] = ["chat", "background", "assistant"];
 
 /** A snapshot's power half. A backend older than the policy sends none, and that reads as inert
  *  rather than as a crash on `status.power.chat`. */
@@ -66,15 +83,23 @@ export function powerOf(status: LocalLlmStatus): PowerView {
   return status.power ?? INERT_POWER_VIEW;
 }
 
-function roleView(power: PowerView, role: LocalRole): PowerRoleView {
-  return role === "chat" ? power.chat : power.background;
+function roleView(power: PowerView, role: PowerRole): PowerRoleView {
+  return power[role];
 }
 
 /** The roles a scope choice covers. */
-function covered(scope: PowerScope): LocalRole[] {
-  if (scope === "chat") return ["chat"];
-  if (scope === "background") return ["background"];
-  return ["chat", "background"];
+export function covered(scope: PowerScope | null): PowerRole[] {
+  const parts = scope?.split("+") ?? [];
+  return ROLES.filter((r) => parts.includes(r) || (r !== "assistant" && parts.includes("both")));
+}
+
+/** The scope a set of roles is, for writing it. */
+export function scopeOf(roles: readonly PowerRole[]): PowerScope | null {
+  const chat = roles.includes("chat");
+  const background = roles.includes("background");
+  const work = chat && background ? "both" : chat ? "chat" : background ? "background" : null;
+  if (!roles.includes("assistant")) return work;
+  return work ? `${work}+assistant` : "assistant";
 }
 
 /** The quiet mark a footer row or the composer wears for its role. */
@@ -114,7 +139,7 @@ export function powerGate(
   // explaining which key or role would "make this available" would promise something that won't
   // happen. Only a positive AC reading counts — an unreadable sample is not evidence of a desktop.
   if (!power.has_battery && power.source === "ac") return "no_battery";
-  const blocked = [power.chat.blocked, power.background.blocked];
+  const blocked = ROLES.map((r) => roleView(power, r).blocked);
   if (blocked.every((b) => b !== null)) {
     // Unreadable first: "no key" must never be said about keys PM simply couldn't read.
     if (blocked.includes("key_unreadable")) return "key_unreadable";
@@ -125,23 +150,43 @@ export function powerGate(
   return "ready";
 }
 
-/** "chat" | "background work" | "chat and background work". One role takes "is", both take "are". */
-export function whoPhrase(chat: boolean, background: boolean): string {
+/** "chat", "background work", "chat and background work", and the same with the assistant. */
+export function whoPhrase(chat: boolean, background: boolean, assistant = false): string {
+  if (assistant) {
+    if (chat && background) return say("chat, background work and the assistant");
+    if (chat) return say("chat and the assistant");
+    if (background) return say("background work and the assistant");
+    return say("the assistant");
+  }
   if (chat && background) return say("chat and background work");
   if (chat) return say("chat");
   if (background) return say("background work");
   return say("nothing");
 }
 
-function who(roles: readonly LocalRole[]): string {
-  return whoPhrase(roles.includes("chat"), roles.includes("background"));
+export function who(roles: readonly PowerRole[]): string {
+  return whoPhrase(
+    roles.includes("chat"),
+    roles.includes("background"),
+    roles.includes("assistant"),
+  );
 }
 
 /** What the consent question names as the thing that would leave the machine. */
-export function askPhrase(chat: boolean, background: boolean): string {
+export function askPhrase(roles: readonly PowerRole[]): string {
+  const chat = roles.includes("chat");
+  const background = roles.includes("background");
+  // Named for what it reads: the assistant looks through all of PM.
+  if (roles.includes("assistant")) {
+    if (chat && background)
+      return say("your chats, background work and what the assistant reads (all of PM)");
+    if (chat) return say("your chats and what the assistant reads (all of PM)");
+    if (background) return say("background work and what the assistant reads (all of PM)");
+    return say("what the assistant reads (all of PM)");
+  }
   if (chat && background) return say("your chats and background work");
-  // Named for what it reads: titles, summaries and learning are written from the user's chats, so
-  // a yes to "background work" must not sound like it keeps every word of a conversation local.
+  // Titles, summaries and learning are written from the user's chats, so a yes to "background work"
+  // must not sound like it keeps every word of a conversation local.
   if (background)
     return say(
       "background work (filing, and the titles, summaries and learning PM writes from your chats)",
@@ -149,28 +194,21 @@ export function askPhrase(chat: boolean, background: boolean): string {
   return say("your chats");
 }
 
-/** The scope a set of roles is, for writing a consent. */
-export function scopeOf(chat: boolean, background: boolean): PowerScope | null {
-  if (chat && background) return "both";
-  if (chat) return "chat";
-  if (background) return "background";
-  return null;
-}
-
 /** " at 58%", or nothing when PM has no percentage to quote. */
 function atPercent(percent: number | null): string {
   return percent == null ? "" : say(" at {percent}%", { percent });
 }
 
-const ROLE_NAME: Record<LocalRole, string> = {
+const ROLE_NAME: Record<PowerRole, string> = {
   chat: say("Chat"),
   background: say("Background work"),
+  assistant: say("The assistant"),
 };
 
 /** Why one role can't be moved, as a clause with no full stop (callers punctuate). `row` is what
  *  the role's list calls the Local AI row (`localRowName`). */
 export function blockedReason(
-  role: LocalRole,
+  role: PowerRole,
   blocked: PowerBlocked,
   power: PowerView,
   row = say("This computer"),
@@ -218,80 +256,59 @@ export function blockedReason(
   }
 }
 
-/** The reasons the given roles can't move, deduplicated (two unreadable keys are one sentence). */
-function reasonsFor(roles: readonly LocalRole[], power: PowerView, row?: string): string[] {
-  const out: string[] = [];
-  for (const role of roles) {
-    const blocked = roleView(power, role).blocked;
-    if (blocked === null) continue;
-    const reason = blockedReason(role, blocked, power, row);
-    if (!out.includes(reason)) out.push(reason);
-  }
-  return out;
-}
-
 /** The models these roles run on in Local AI. A role already on the cloud has none to name. */
-function modelsOf(power: PowerView, roles: readonly LocalRole[]): string[] {
-  return roles
+function modelsOf(power: PowerView, roles: readonly PowerRole[]): string[] {
+  const models = roles
     .filter((r) => roleView(power, r).blocked !== "cloud_routing")
     .map((r) => roleView(power, r).local_model ?? "")
     .filter(Boolean);
+  return [...new Set(models)];
 }
 
 /** What a sentence calls them: "your local model", unless one runs in Ollama's cloud. */
-export function mine(power: PowerView | null, roles: readonly LocalRole[] = ROLES): string {
+export function mine(power: PowerView | null, roles: readonly PowerRole[] = ROLES): string {
   return localModelWords(power ? modelsOf(power, roles) : []);
 }
 
 /** Whether any of them runs in Ollama's cloud, so no sentence may call them all local. */
-export function anyInCloud(power: PowerView | null, roles: readonly LocalRole[] = ROLES): boolean {
+export function anyInCloud(power: PowerView | null, roles: readonly PowerRole[] = ROLES): boolean {
   return !!power && modelsOf(power, roles).some((m) => inOllamaCloud(m));
 }
 
 /** Whether all of them run in Ollama's cloud, so moving these roles saves this computer no power. */
-export function nothingToSave(power: PowerView, roles: readonly LocalRole[] = ROLES): boolean {
+export function nothingToSave(power: PowerView, roles: readonly PowerRole[] = ROLES): boolean {
   const models = modelsOf(power, roles);
   return models.length > 0 && models.every((m) => inOllamaCloud(m));
 }
 
-/** The "with your setup" note under one What moves option: what that choice would really move. */
-export function scopeNote(scope: PowerScope, power: PowerView, row?: string): string {
-  const roles = covered(scope);
-  const moving = roles.filter((r) => roleView(power, r).blocked === null);
-  const reasons = reasonsFor(roles, power, row).join("; ");
-  if (moving.length === roles.length)
-    return say("With your setup this moves {moving}.", { moving: who(moving) });
-  if (moving.length === 0)
-    return say("With your setup this moves nothing: {reasons}.", { reasons });
-  return say("With your setup only {moving} would move: {reasons}.", {
-    moving: who(moving),
-    reasons,
-  });
+/** Why ticking this role moves nothing here, as a sentence, or null when it would move. */
+export function roleNote(role: PowerRole, power: PowerView, row?: string): string | null {
+  const blocked = roleView(power, role).blocked;
+  return blocked === null
+    ? null
+    : say("Nothing to move now: {reason}.", { reason: blockedReason(role, blocked, power, row) });
 }
 
 /** The roles the chosen scope covers that nothing else stops from moving. */
-function movableNow(power: PowerView): LocalRole[] {
+function movableNow(power: PowerView): PowerRole[] {
   return covered(power.roles).filter((r) => roleView(power, r).blocked === null);
 }
 
 /** ", after asking you once" when some of those roles haven't been agreed to yet. */
-function askingFirst(power: PowerView, roles: readonly LocalRole[]): string {
-  const agreed = power.consent == null ? [] : covered(power.consent);
+function askingFirst(power: PowerView, roles: readonly PowerRole[]): string {
+  const agreed = covered(power.consent);
   return roles.every((r) => agreed.includes(r)) ? "" : say(", after asking you once");
 }
 
-/** The consent line under the section's controls. */
-export function consentLine(power: PowerView): string {
-  if (power.consent == null) {
-    return say(
-      "PM asks you first, the first time it would move anything to the cloud, and stays on {power} until you answer. Your answer covers what it asked about; if something else could move later, PM asks about that once too.",
-      { power: mine(power) },
-    );
-  }
-  const agreed = covered(power.consent);
-  return say("You've allowed PM to use the cloud on battery for {agreed}.", {
-    agreed: who(agreed),
-  });
+/** Which of the ticked roles PM still has to ask about, or null when it has every answer. */
+export function consentLine(power: PowerView): string | null {
+  const waiting = movableNow(power);
+  const open = askingFirst(power, waiting)
+    ? waiting.filter((r) => !covered(power.consent).includes(r))
+    : [];
+  return open.length === 0
+    ? null
+    : say("PM asks you once before it moves {open} for the first time.", { open: who(open) });
 }
 
 /** The section's live readout, first match wins. The consent buttons are not part of it — the
@@ -323,7 +340,14 @@ export function powerReadout(
       ? say("Plugged in. PM moves back to {power} in about a minute.", { power: mine(power) })
       : say("Plugged in. PM is using {power}.", { power: mine(power) });
   }
+  if (power.moves_in !== null) {
+    return say("On battery{at}. PM is about to move {who} to the cloud.", {
+      at,
+      who: who(covered(power.moving)),
+    });
+  }
   if (power.state === "mains" && power.source === "battery") {
+    if (t === ANY_CHARGE) return say("On battery{at}.", { at });
     return say(
       "On battery{at}. PM waits a minute before acting on a change, so unplugging to move the laptop changes nothing.",
       { at },
@@ -347,6 +371,13 @@ export function powerReadout(
         "{plugged} You've asked PM to keep using {power} until you quit, so nothing moves on battery.",
         { plugged, power: mine(power) },
       );
+    }
+    if (t === ANY_CHARGE) {
+      return say("{plugged} Once you unplug, PM moves {movable} to the cloud{power}.", {
+        plugged,
+        movable: who(movable),
+        power: askingFirst(power, movable),
+      });
     }
     return say("{plugged} On battery at {t}% or below, PM moves {movable} to the cloud{power}.", {
       plugged,
@@ -373,6 +404,12 @@ export function powerReadout(
         "On battery{at}. You asked PM to keep using {power} until you quit, so nothing moves.",
         { at, power: mine(power) },
       );
+    }
+    if (power.hold === "here") {
+      return say("On battery{at}. You chose to stay on {power} until you plug in.", {
+        at,
+        power: mine(power),
+      });
     }
     // A battery that won't say its charge is never "low" (Rust's rule), so there is no level to wait
     // for. And at or below the level, the move is a settle away, not a further drop away.
@@ -404,18 +441,31 @@ export function powerReadout(
           power: mine(power, cloud),
         })
       : say("That {reducespower}", { reducespower: REDUCES_POWER });
-    let text = sayCount(
-      cloud.length,
-      "On battery{at}, so {cloud} is going to the cloud. {saving}. PM moves back to {power} about a minute after you plug in, or if the battery climbs back to {returnAt}%.",
-      "On battery{at}, so {cloud} are going to the cloud. {saving}. PM moves back to {power} about a minute after you plug in, or if the battery climbs back to {returnAt}%.",
-      { at, cloud: who(cloud), saving, power: mine(power, cloud), returnAt: power.return_at },
-    );
+    let text =
+      t === ANY_CHARGE || power.hold === "cloud"
+        ? sayCount(
+            cloud.length,
+            "On battery{at}, so {cloud} is going to the cloud. {saving}. PM moves back to {power} soon after you plug in.",
+            "On battery{at}, so {cloud} are going to the cloud. {saving}. PM moves back to {power} soon after you plug in.",
+            { at, cloud: who(cloud), saving, power: mine(power, cloud) },
+          )
+        : sayCount(
+            cloud.length,
+            "On battery{at}, so {cloud} is going to the cloud. {saving}. PM moves back to {power} about a minute after you plug in, or if the battery climbs back to {returnAt}%.",
+            "On battery{at}, so {cloud} are going to the cloud. {saving}. PM moves back to {power} about a minute after you plug in, or if the battery climbs back to {returnAt}%.",
+            { at, cloud: who(cloud), saving, power: mine(power, cloud), returnAt: power.return_at },
+          );
     // A parked model still on the card is the part of the saving the switch alone doesn't get, and
     // the one place this readout can point at the setting that does.
     const loaded: string[] = [];
     for (const role of cloud) {
       const model = roleView(power, role).local_model;
-      const isLoaded = role === "chat" ? loadedChat : loadedBackground;
+      const isLoaded =
+        role === "chat"
+          ? loadedChat
+          : role === "background" || !power.assistant_own
+            ? loadedBackground
+            : null;
       if (isLoaded === true && model && !loaded.includes(model)) loaded.push(model);
     }
     if (loaded.length > 0) {
@@ -500,24 +550,46 @@ export function powerSummary(
   const movable = movableNow(power);
   if (movable.length === 0)
     return say("On battery, nothing you've chosen would move to the cloud.");
+  if (power.threshold === ANY_CHARGE) {
+    return say("As soon as you unplug, PM moves {movable} to your cloud model{power}.", {
+      movable: who(movable),
+      power: askingFirst(power, movable),
+    });
+  }
   return say(
     "On battery at {threshold}% or below, PM moves {movable} to your cloud model{power}.",
     { threshold: power.threshold, movable: who(movable), power: askingFirst(power, movable) },
   );
 }
 
+/** The roles waiting for the person's yes. */
+export function askedAbout(power: PowerView): PowerRole[] {
+  return ROLES.filter((r) => roleView(power, r).route === "needs_consent");
+}
+
+/** The strip's one line while PM counts down after the plug was pulled. */
+export function movingLine(power: PowerView, seconds: number): string {
+  const moving = who(covered(power.moving));
+  return seconds > 0
+    ? sayCount(
+        seconds,
+        "Unplugged. Moving {moving} to the cloud in {n} second.",
+        "Unplugged. Moving {moving} to the cloud in {n} seconds.",
+        { moving },
+      )
+    : say("Unplugged. Moving {moving} to the cloud.", { moving });
+}
+
 /** The consent question's first paragraph, naming only the roles that are actually waiting on it. */
 export function consentText(power: PowerView): string {
-  const chat = power.chat.route === "needs_consent";
-  const background = power.background.route === "needs_consent";
-  const asked = ROLES.filter((r) => (r === "chat" ? chat : background));
+  const asked = askedAbout(power);
   const local = mine(power, asked);
   // A model in Ollama's cloud costs no power here, so the question can't offer to save any.
   const idle = nothingToSave(power, asked);
   const offer = (model: string) => {
     const words = {
       percent: atPercent(power.percent),
-      work: askPhrase(chat, background),
+      work: askPhrase(asked),
       model,
       local,
     };
@@ -531,7 +603,7 @@ export function consentText(power: PowerView): string {
         "You're on battery{percent}. To reduce power use, PM can send {work} to {model} instead of {local}, until you plug in. Moving the one in Ollama's cloud saves no power.",
         words,
       );
-    return background && !chat
+    return asked.length === 1 && asked[0] !== "chat"
       ? say(
           "You're on battery{percent}. To reduce power use, PM can send {work} to {model} instead of running it on your graphics card, until you plug in.",
           words,
@@ -603,7 +675,12 @@ export function consentText(power: PowerView): string {
     asked.map((r, i) =>
       say("{provider} for {role}", {
         provider: providerName(providers[i]),
-        role: r === "chat" ? say("Chat") : say("Background"),
+        role:
+          r === "chat"
+            ? say("Chat")
+            : r === "background"
+              ? say("Background")
+              : say("the assistant"),
       }),
     ),
   );
@@ -633,14 +710,14 @@ export function consentText(power: PowerView): string {
 /** Whether a role's cloud leg is on a provider with tiers whose key reads as free. A missing word
  *  reads as free (Unknown is free), and a paused one counts too: it can't be asked about, but it
  *  must never read as billed. */
-function roleOnFree(power: PowerView, role: LocalRole): boolean {
+function roleOnFree(power: PowerView, role: PowerRole): boolean {
   const v = roleView(power, role);
   const provider = v.cloud_provider ?? "openrouter";
   return hasTiers(directInfo(provider)) && v.route_terms !== "paid";
 }
 
 /** The providers among `roles` that are on a free key, in order, once each. */
-function freeAsked(roles: readonly LocalRole[], power: PowerView): string[] {
+function freeAsked(roles: readonly PowerRole[], power: PowerView): string[] {
   const out: string[] = [];
   for (const r of roles) {
     const provider = roleView(power, r).cloud_provider ?? "openrouter";
@@ -655,10 +732,11 @@ function freeAsked(roles: readonly LocalRole[], power: PowerView): string[] {
 export function costClause(power: PowerView | null): string {
   const names = cloudNames(power);
   if (!power) return say("is billed to your {names} key", { names });
-  const free = freeAsked(ROLES, power);
+  const roles = covered(power.roles);
+  const free = freeAsked(roles, power);
   if (free.length === 0) return say("is billed to your {names} key", { names });
   const freeNames = sayList(free.map(providerName));
-  const allFree = ROLES.every((r) => roleOnFree(power, r));
+  const allFree = roles.every((r) => roleOnFree(power, r));
   return allFree
     ? say(
         "goes to your {names} key, which PM treats as free: if it is, nothing is billed but Google may train on it, and a key that is really paid is charged at the usual rates",
@@ -671,14 +749,11 @@ export function costClause(power: PowerView | null): string {
 }
 
 /** Who the cloud is, for the On battery copy: "OpenRouter", "OpenAI", or "OpenRouter and OpenAI"
- *  when the two roles are on different providers. */
+ *  when the ticked roles are on different providers. */
 export function cloudNames(power: PowerView | null): string {
   if (!power) return "OpenRouter";
   const names = [
-    ...new Set([
-      power.chat.cloud_provider ?? "openrouter",
-      power.background.cloud_provider ?? "openrouter",
-    ]),
+    ...new Set(covered(power.roles).map((r) => roleView(power, r).cloud_provider ?? "openrouter")),
   ].map(providerName);
   return sayList(names);
 }
@@ -689,9 +764,9 @@ export function directRetentionNote(power: PowerView | null): string | null {
   if (!power) return null;
   const direct = [
     ...new Set(
-      [power.chat.cloud_provider, power.background.cloud_provider].filter(
-        (p): p is NonNullable<typeof p> => p != null && isDirect(p),
-      ),
+      covered(power.roles)
+        .map((r) => roleView(power, r).cloud_provider)
+        .filter((p): p is NonNullable<typeof p> => p != null && isDirect(p)),
     ),
   ];
   if (direct.length === 0) return null;
@@ -700,7 +775,7 @@ export function directRetentionNote(power: PowerView | null): string | null {
   const lines: string[] = [];
   for (const provider of direct) {
     const info = directInfo(provider);
-    const role = ROLES.find((r) => roleView(power, r).cloud_provider === provider);
+    const role = covered(power.roles).find((r) => roleView(power, r).cloud_provider === provider);
     const free = role !== undefined && roleOnFree(power, role);
     const line = info
       ? free
@@ -718,7 +793,7 @@ export function powerDetail(parked: string | null): string {
     ? say("Its own model runs in Ollama's cloud, so this saves no power.")
     : say("That {reducespower}.", { reducespower: REDUCES_POWER });
   return say(
-    "On battery, so PM is sending this to the cloud. {saving} It goes back to {localModelWords} about a minute after you plug in.",
+    "On battery, so PM is sending this to the cloud. {saving} It goes back to {localModelWords} after you plug in.",
     { saving, localModelWords: localModelWords([parked]) },
   );
 }
@@ -726,7 +801,7 @@ export function powerDetail(parked: string | null): string {
 /** A power-routed footer row's title: the cloud model answering, and the local one parked. */
 export function onBatteryRowTitle(cloud: string | null, parked: string | null): string {
   return parked
-    ? say("{x} — on the cloud while you're on battery; {parked} is waiting in Local AI", {
+    ? say("{x} — on the cloud while you're on battery; {parked} is waiting on this computer", {
         x: cloud ?? say("your cloud model"),
         parked,
       })
@@ -746,7 +821,7 @@ export function composerPowerTitle(parked: string | null): string {
     ? say("Its own model runs in Ollama's cloud, so this saves no power.")
     : say("That {reducespower}.", { reducespower: REDUCES_POWER });
   return say(
-    "On battery, so chat is going to your cloud model. {saving} Manage it in Settings → Local AI → On battery.",
+    "On battery, so chat is going to your cloud model. {saving} Manage it in Settings → AI & Models → On battery.",
     { saving },
   );
 }

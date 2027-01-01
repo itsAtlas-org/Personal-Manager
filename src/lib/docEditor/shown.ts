@@ -115,10 +115,6 @@ async function open(
 
 const place = (project: string) => (project === "Unsorted" ? "" : project);
 
-/** Who has to let PM change the file. */
-export const providerOf = (home: DocumentElsewhere["home"]): string =>
-  home === "one_drive" ? "Microsoft" : "Google";
-
 /** What the backend calls the sign-in that asks to change files there (`ask_for_it` in connected_edit.rs). */
 export const editingSignIn = (home: DocumentElsewhere["home"]): string =>
   home === "one_drive" ? say("OneDrive editing") : say("Google Drive editing");

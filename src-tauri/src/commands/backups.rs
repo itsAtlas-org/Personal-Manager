@@ -610,6 +610,33 @@ pub fn save_backup_mod_data(state: State<'_, AppState>, enabled: bool) -> Result
     crate::db::set_bool(&conn, backup::strip::BACKUP_MOD_DATA_KEY, enabled)
 }
 
+/// Whether backups also hold PM's copies of cloud files, and what those take up now.
+#[derive(Debug, Serialize)]
+pub struct BackupCopies {
+    pub keep: bool,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// "Also save copies of cloud files in my backups" (Backup settings). Off unless the user turned it on.
+#[tauri::command]
+pub fn get_backup_copies(state: State<'_, AppState>) -> Result<BackupCopies> {
+    let conn = state.conn()?;
+    let (files, bytes) = crate::file_copies::count_of(&conn)?;
+    Ok(BackupCopies {
+        keep: crate::db::get_bool(&conn, backup::strip::BACKUP_COPIES_KEY, false)?,
+        files,
+        bytes,
+    })
+}
+
+/// Turn it on or off, for the next backup on, at every destination.
+#[tauri::command]
+pub fn save_backup_copies(state: State<'_, AppState>, enabled: bool) -> Result<()> {
+    let conn = state.conn()?;
+    crate::db::set_bool(&conn, backup::strip::BACKUP_COPIES_KEY, enabled)
+}
+
 /// Acknowledge the last run's outcome, so its banner stops coming back.
 ///
 /// The partial-failure banner is a REPLAY: `backup_status` hands the mount effect the stored

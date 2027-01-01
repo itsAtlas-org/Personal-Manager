@@ -89,13 +89,13 @@ describe("the Who did you meet? panel on Focus", () => {
     expect(FOCUS_PANELS.map((p) => p.id)).toEqual([
       "lead",
       "briefing",
+      "actions",
       "today",
       "meetings",
-      "actions",
       "upcoming",
       "projects",
     ]);
-    expect(FOCUS_PANELS[3].label).toBe("Who did you meet?");
+    expect(FOCUS_PANELS[4].label).toBe("Who did you meet?");
   });
 
   it("draws the owed meetings it is given, with the answer ready to press", async () => {

@@ -1307,6 +1307,16 @@ fn title_withheld(role: Option<&str>, it: &serde_json::Value) -> bool {
         }
 }
 
+/// Whether an event with this id of Google's is in the mirror, in whichever calendar.
+pub(crate) fn has_google_event(conn: &Connection, event_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM calendar_events \
+          WHERE id LIKE 'gcal:%' AND substr(id, -length(?1) - 1) = ':' || ?1)",
+        [event_id],
+        |r| r.get(0),
+    )?)
+}
+
 fn parse_events(calendar_id: &str, value: &serde_json::Value) -> Vec<CalendarEvent> {
     let role = value.get("accessRole").and_then(|v| v.as_str());
     value

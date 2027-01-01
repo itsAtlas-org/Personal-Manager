@@ -11,20 +11,25 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use super::kept_edits::{self, Delivered};
 use super::shared::{store_unchanged, wrong_account};
 use super::vaults::require_vault_owner;
 use crate::blocking::spawn_blocking_result;
 use crate::cloud_sync::stage_temp;
 use crate::connected_edit::{
-    self, disk::OnDisk, drive_io::InDrive, onedrive_io::InOneDrive, Answer, Because, Change,
-    Elsewhere, Engine, Home, Kind, No, Opened, Saved, Target,
+    self,
+    disk::OnDisk,
+    join::Side,
+    kept::{State, Why},
+    send::Sent,
+    Answer, Because, Change, Elsewhere, Engine, Home, No, Opened, Target,
 };
 use crate::error::{Error, Result};
 use crate::ingest::edit::EditPolicy;
 use crate::ingest::{self, Document};
 use crate::{drive, google, microsoft, onedrive, AppState};
 
-fn require_the_main_window(window: &tauri::Window) -> Result<()> {
+pub(super) fn require_the_main_window(window: &tauri::Window) -> Result<()> {
     if window.label() == "main" {
         Ok(())
     } else {
@@ -65,6 +70,19 @@ pub enum ConnectedWrite {
         came_back_different: bool,
         /// Search has the new text. Otherwise the next sync brings it.
         indexed: bool,
+        /// It was changed there as well, and what came back has that in it.
+        joined: bool,
+        /// Whose version has something in it that isn't in the document now. PM keeps those.
+        lost: Vec<Side>,
+        /// The edit is a document of its own, because this one was changed there as well.
+        apart: bool,
+    },
+    /// The edit is on this computer, and not where the document lives yet.
+    Kept {
+        document: Document,
+        state: State,
+        why: Option<Why>,
+        message: Option<String>,
     },
     Refused {
         because: Because,
@@ -73,7 +91,7 @@ pub enum ConnectedWrite {
 }
 
 /// The document engine, for [`crate::connected_edit`].
-struct Sidecar(AppHandle);
+pub(super) struct Sidecar(pub AppHandle);
 
 impl Engine for Sidecar {
     async fn ask(
@@ -101,12 +119,14 @@ impl Engine for Sidecar {
 }
 
 /// A document's policy and its file, where the editor may have it.
-struct Found {
-    title: String,
-    policy: EditPolicy,
-    elsewhere: Elsewhere,
-    target: Target,
-    epoch: u64,
+pub(super) struct Found {
+    pub title: String,
+    pub policy: EditPolicy,
+    pub elsewhere: Elsewhere,
+    pub target: Target,
+    /// Its place, as `document_locations` names it.
+    pub source_id: String,
+    pub epoch: u64,
 }
 
 fn refused<T>(because: Because, message: &str) -> Answer<T> {
@@ -116,7 +136,7 @@ fn refused<T>(because: Because, message: &str) -> Answer<T> {
     })
 }
 
-fn find(app: &AppHandle, doc_id: i64) -> Result<Answer<Found>> {
+pub(super) fn find(app: &AppHandle, doc_id: i64) -> Result<Answer<Found>> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     let Some((policy, target)) = connected_edit::look(&conn, doc_id)? else {
@@ -128,7 +148,9 @@ fn find(app: &AppHandle, doc_id: i64) -> Result<Answer<Found>> {
     let (Some(elsewhere), Some(target)) = (policy.elsewhere, target) else {
         return Ok(refused(Because::NotEditable, policy.reason));
     };
+    let source_id = crate::locations::fetchable(&conn, doc_id)?.map(|at| at.source_id);
     Ok(Ok(Found {
+        source_id: source_id.unwrap_or_default(),
         title: conn.query_row("SELECT title FROM documents WHERE id = ?1", [doc_id], |r| {
             r.get(0)
         })?,
@@ -305,31 +327,10 @@ pub async fn open_connected_document(
         Err(no) => Err(no),
         Ok(found) => {
             let engine = Sidecar(app.clone());
-            let at = found.target.at.clone();
-            let key = found.target.token_key.clone().unwrap_or_default();
-            let opened = match (found.elsewhere.kind, found.target.home) {
-                (Kind::GoogleDoc, _) => {
-                    let doc = InDrive {
-                        token_key: key,
-                        id: at,
-                    };
-                    connected_edit::open_doc(&doc, &engine).await?
-                }
-                (_, Home::Computer) => connected_edit::open_file(&OnDisk(at), &engine).await?,
-                (_, Home::GoogleDrive) => {
-                    let file = InDrive {
-                        token_key: key,
-                        id: at,
-                    };
-                    connected_edit::open_file(&file, &engine).await?
-                }
-                (_, Home::OneDrive) => {
-                    let file = InOneDrive {
-                        token_key: key,
-                        id: at,
-                    };
-                    connected_edit::open_file(&file, &engine).await?
-                }
+            let opened = if kept_edits::goes_both_ways(found.target.home) {
+                kept_edits::open(&app, doc_id, &found).await?
+            } else {
+                connected_edit::open_file(&OnDisk(found.target.at.clone()), &engine).await?
             };
             opened.map(|opened| (found, opened))
         }
@@ -346,7 +347,10 @@ pub async fn open_connected_document(
 
 /// Save an edit into a connected document, where it lives. `mark` names the document that was opened;
 /// anything else that is there now stands, and nothing is written. `anyway` is the person's yes to a Word
-/// file that will look different from the editor in places.
+/// file that will look different from the editor in places. `idle_ms` is how long ago the last word was typed.
+///
+/// An edit of a document that goes both ways (`kept_edits`) is kept here first, and nothing that is there
+/// now makes it fail.
 #[tauri::command]
 pub async fn save_connected_document(
     app: AppHandle,
@@ -355,16 +359,49 @@ pub async fn save_connected_document(
     mark: String,
     change: Change,
     anyway: bool,
+    idle_ms: Option<u64>,
 ) -> Result<ConnectedWrite> {
     require_the_main_window(&window)?;
     let state = app.state::<AppState>();
     state.mark_user_activity();
     let answer = match find_allowed(&app, doc_id)? {
         Err(no) => Err(no),
-        Ok(found) => save_to(&app, found, &mark, change, anyway).await?,
+        Ok(found) if kept_edits::goes_both_ways(found.target.home) => {
+            let idle = std::time::Duration::from_millis(idle_ms.unwrap_or(0));
+            let delivered =
+                kept_edits::save(&app, doc_id, &found, &mark, change, anyway, idle).await?;
+            delivered.map(|delivered| match delivered {
+                Delivered::There(sent) => Ok(*sent),
+                Delivered::Kept {
+                    state,
+                    why,
+                    message,
+                } => Err((state, why, message)),
+            })
+        }
+        Ok(found) => {
+            let (file, engine) = (OnDisk(found.target.at), Sidecar(app.clone()));
+            connected_edit::save_file(&file, &engine, &mark, change, anyway)
+                .await?
+                .map(|saved| Ok(Sent::alone(saved, None)))
+        }
     };
-    let saved = match answer {
-        Ok(saved) => saved,
+    let Sent {
+        saved,
+        joined,
+        lost,
+        apart,
+        ..
+    } = match answer {
+        Ok(Ok(sent)) => sent,
+        Ok(Err((stands, why, message))) => {
+            return Ok(ConnectedWrite::Kept {
+                document: ingest::load_document(&*state.conn()?, doc_id)?,
+                state: stands,
+                why,
+                message,
+            });
+        }
         Err(No { because, message }) => return Ok(ConnectedWrite::Refused { because, message }),
     };
     // The edit is where it belongs now. Search follows here, and when it can't (a Rebuild has the index),
@@ -373,6 +410,9 @@ pub async fn save_connected_document(
         || super::connectors::reindex_index_only_core(&app, doc_id)
             .await
             .is_ok();
+    if saved.changed {
+        kept_edits::copy_again(&app, doc_id);
+    }
     let document = ingest::load_document(&*state.conn()?, doc_id)?;
     Ok(ConnectedWrite::Saved {
         document,
@@ -380,33 +420,8 @@ pub async fn save_connected_document(
         changed: saved.changed,
         came_back_different: saved.came_back_different,
         indexed,
+        joined,
+        lost: lost.into_iter().map(|(side, _)| side).collect(),
+        apart,
     })
-}
-
-async fn save_to(
-    app: &AppHandle,
-    found: Found,
-    mark: &str,
-    change: Change,
-    anyway: bool,
-) -> Result<Answer<Saved>> {
-    let engine = Sidecar(app.clone());
-    let id = found.target.at;
-    let token_key = found.target.token_key.unwrap_or_default();
-    match (found.elsewhere.kind, found.target.home) {
-        (Kind::GoogleDoc, _) => {
-            connected_edit::save_doc(&InDrive { token_key, id }, &engine, mark, change).await
-        }
-        (_, Home::Computer) => {
-            connected_edit::save_file(&OnDisk(id), &engine, mark, change, anyway).await
-        }
-        (_, Home::GoogleDrive) => {
-            let file = InDrive { token_key, id };
-            connected_edit::save_file(&file, &engine, mark, change, anyway).await
-        }
-        (_, Home::OneDrive) => {
-            let file = InOneDrive { token_key, id };
-            connected_edit::save_file(&file, &engine, mark, change, anyway).await
-        }
-    }
 }

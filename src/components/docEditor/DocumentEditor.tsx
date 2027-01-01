@@ -56,9 +56,9 @@ import {
   closeEditor,
   editingSignIn,
   editorHoldsText,
-  providerOf,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
+import { providerOf } from "../../lib/docEditor/keptEdit";
 import { useDocZoom } from "../../lib/docZoom";
 import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";
@@ -467,9 +467,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             <EngineNote session={session} />
             {session.tooLong && (
               <IntoView>
-                <Callout tone="warning" body="ink">
-                  {TOO_LONG}
-                </Callout>
+                <Callout live={false}>{TOO_LONG}</Callout>
               </IntoView>
             )}
             {warning && (
@@ -484,12 +482,13 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
                   <span className="min-w-0 flex-1 basis-64">
                     <Refusal text={warning.text} />
                   </span>
-                  {warning.kind === "refused" &&
-                    ["stale", "gone", "not_editable"].includes(warning.because) && (
-                      <Button variant="secondary" size="xs" onClick={() => setSavingAs(true)}>
-                        {say("Save as…")}
-                      </Button>
-                    )}
+                  {(warning.kind === "kept" ||
+                    (warning.kind === "refused" &&
+                      ["stale", "gone", "not_editable"].includes(warning.because))) && (
+                    <Button variant="secondary" size="xs" onClick={() => setSavingAs(true)}>
+                      {say("Save as…")}
+                    </Button>
+                  )}
                   {warning.kind === "refused" && warning.because === "stale" && (
                     <Button
                       variant="tertiary"

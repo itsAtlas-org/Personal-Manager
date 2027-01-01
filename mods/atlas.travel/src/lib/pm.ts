@@ -11,6 +11,7 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import type { MapLayer } from "../../../../src/kit/mapData";
+import type { Had } from "../tickets/have";
 import type { Entry } from "../trips/calendar";
 import type { Wanted } from "../trips/papers";
 import { say } from "../../../../src/kit/lib/words";
@@ -40,6 +41,8 @@ export class PmAnswerError extends PmError {
 export const STALE_REVISION = "MOD-4001";
 export const PERMISSION_OFF = "MOD-2001";
 export const NOT_THERE = "MOD-4002";
+export const TOO_FAST = "MOD-3001";
+export const NO_MODEL = "MOD-5004";
 
 let current: ModHost | null = null;
 
@@ -91,9 +94,9 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 }
 
 /** Ask the person, in PM's own list, which flights, trains and stays of their calendars to bring in. What they
- *  pick comes as `bookings.picked`; nothing comes when they close it. */
-export async function askForBookings(): Promise<void> {
-  await call("ui.pickBookings", {});
+ *  pick comes as `bookings.picked`; nothing comes when they close it. What Travel has already isn't offered again. */
+export async function askForBookings(have: readonly Had[]): Promise<void> {
+  await call("ui.pickBookings", { have });
 }
 
 /** The same with their documents, those that have one of the wanted words first. They come as `documents.picked`. */
@@ -115,6 +118,16 @@ export async function savePicture(name: string, png: string): Promise<boolean> {
   return reply.saved;
 }
 
+/** The most of a file in one call, written as JSON within JSON: PM takes 1 MiB, with its name around it. */
+export const FILE_MOST = 1_000_000;
+
+/** The same for a file of Travel's own data. */
+export async function saveFile(name: string, json: string): Promise<boolean> {
+  const reply = await call("ui.saveFile", { name, json });
+  if (!isRecord(reply) || typeof reply.saved !== "boolean") throw new PmAnswerError("ui.saveFile");
+  return reply.saved;
+}
+
 /** Put these dates on PM's Calendar, in place of the ones sent before. */
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });
@@ -125,4 +138,24 @@ export async function setCalendar(entries: readonly Entry[]): Promise<void> {
 export async function setMapLayer(layer: MapLayer): Promise<void> {
   const reply = await call("map.layer.set", layer);
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("map.layer.set");
+}
+
+export interface ChatMessage {
+  role: "system" | "user";
+  content: string;
+}
+
+/** As long as an answer may be, in tokens. */
+const ANSWER_MOST = 3000;
+
+/** Ask the model the person chose for background work, and give back its words. PM asks them first the first time,
+ *  so it can take as long as they do. With `onlyHere`, a model on this computer answers or none does. */
+export async function askModel(
+  messages: readonly ChatMessage[],
+  onlyHere: boolean,
+): Promise<string> {
+  const where = onlyHere ? { only: "this-computer" } : {};
+  const reply = await call("ai.complete", { messages, maxTokens: ANSWER_MOST, ...where });
+  if (!isRecord(reply) || typeof reply.text !== "string") throw new PmAnswerError("ai.complete");
+  return reply.text;
 }

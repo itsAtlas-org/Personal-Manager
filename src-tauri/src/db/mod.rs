@@ -432,6 +432,7 @@ pub fn open(path: &Path, key: &str) -> Result<Connection> {
     let conn = open_keyed(path, key)?;
     migrations::run(&conn)?;
     apply_wipe_on_delete(&conn, get_bool(&conn, WIPE_ON_DELETE_KEY, true)?)?;
+    crate::marks::start(&conn)?;
     Ok(conn)
 }
 
@@ -521,9 +522,12 @@ pub(crate) fn wipe_step(conn: &Connection, carrying_on: bool, quitting: bool) ->
 fn merge_step(conn: &Connection, carrying_on: bool, quitting: bool) -> Result<bool> {
     let started = get_setting_time(conn, MERGE_STARTED_KEY);
     let due = get_setting(conn, WORDS_DUE_KEY)?.or_else(|| started.is_none().then(|| "new".into()));
-    let Some(due) = due.filter(|due| !carrying_on || due == "merging") else {
+    let Some(due) = due.filter(|due| !carrying_on || due != "new") else {
         return Ok(false);
     };
+    if let Some(stage) = WORDS_STAGES.iter().position(|stage| *stage == due) {
+        return merge_words_step(conn, stage);
+    }
     // FTS5's incremental `optimize`: a negative count starts it, a positive one carries on, and a
     // call that changes fewer than two rows found nothing left to merge.
     let pages: i64 = if due == "merging" {
@@ -567,6 +571,27 @@ fn merge_step(conn: &Connection, carrying_on: bool, quitting: bool) -> Result<bo
     set_setting(conn, WORDS_DUE_KEY, "new")?;
     delete_setting(conn, WORDS_DELETED_KEY)?;
     rebuild_unless_merged_to_top(conn)?;
+    set_setting(conn, WORDS_DUE_KEY, WORDS_STAGES[0])?;
+    Ok(true)
+}
+
+/// What [`WORDS_DUE_KEY`] says while the other index of words, `chunk_words`, has its turn: about to
+/// start, and under way.
+const WORDS_STAGES: [&str; 2] = ["words", "words-merging"];
+
+/// [`merge_step`] for the words kept of connected files. That index can't be rebuilt, having no text, and
+/// needn't be: where a row is deleted it notes so beside the segment, and a merge that starts writes the
+/// segments without those rows, one alone included.
+fn merge_words_step(conn: &Connection, stage: usize) -> Result<bool> {
+    let before = conn.total_changes();
+    conn.execute(
+        "INSERT INTO chunk_words(chunk_words, rank) VALUES ('merge', ?1)",
+        [[-500, 500][stage]],
+    )?;
+    if conn.total_changes() - before >= 2 {
+        set_setting(conn, WORDS_DUE_KEY, WORDS_STAGES[1])?;
+        return Ok(true);
+    }
     delete_setting(conn, WORDS_DUE_KEY)?;
     Ok(false)
 }
@@ -851,6 +876,7 @@ fn unlock(conn: &Connection, key: &str) -> Result<()> {
 ///   (`calendar::search_events`). SQLite's own `lower` and `LIKE` fold only A to Z, so "élodie"
 ///   never found "Élodie". Anything not text (NULL, or a packed BLOB) folds to NULL, which matches
 ///   nothing.
+/// - `pm_board_changes(old, new)`: which cards of the Pinboard differ between two boards (`marks/board.rs`).
 fn register_functions(conn: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     use rusqlite::types::ValueRef;
@@ -863,6 +889,18 @@ fn register_functions(conn: &Connection) -> Result<()> {
                 ValueRef::Text(t) => Some(String::from_utf8_lossy(t).to_lowercase()),
                 _ => None,
             })
+        },
+    )?;
+    conn.create_scalar_function(
+        "pm_board_changes",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let text = |i| match ctx.get_raw(i) {
+                ValueRef::Text(t) | ValueRef::Blob(t) => Some(t),
+                _ => None,
+            };
+            Ok(crate::marks::board_changes(text(0), text(1)))
         },
     )?;
     Ok(())
@@ -1606,6 +1644,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v10.sqlite");
         let conn = open(&path, KEY).unwrap();
+        crate::marks::stop(&conn);
 
         conn.execute_batch(
             // v43/v44: `corrections` and `messages` both predate the rewind point, so unlike
@@ -1631,6 +1670,11 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE document_edits; \
+             DROP TABLE document_versions; \
+             DROP TABLE sync_marks; \
+             DROP TABLE sync_ids; \
+             DROP TABLE file_copies; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -1780,6 +1824,7 @@ mod tests {
              ALTER TABLE documents DROP COLUMN entity_id; \
              ALTER TABLE projects  DROP COLUMN entity_id; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; \
              PRAGMA user_version = 9;",
         )
         .unwrap();
@@ -1888,6 +1933,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v11.sqlite");
         let conn = open(&path, KEY).unwrap();
+        crate::marks::stop(&conn);
 
         conn.execute_batch(
             // v43/v44: `corrections` and `messages` both predate the rewind point, so unlike
@@ -1913,6 +1959,11 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE document_edits; \
+             DROP TABLE document_versions; \
+             DROP TABLE sync_marks; \
+             DROP TABLE sync_ids; \
+             DROP TABLE file_copies; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -2059,6 +2110,7 @@ mod tests {
              ALTER TABLE entities DROP COLUMN confidence; \
              ALTER TABLE entities DROP COLUMN user_confirmed; \
              ALTER TABLE usage_log DROP COLUMN cost_usd; \
+             DROP TABLE chunk_words; DROP TABLE document_texts; \
              PRAGMA user_version = 10;",
         )
         .unwrap();
@@ -2477,6 +2529,51 @@ mod tests {
         }
         while wipe_step(&conn, true, false).unwrap() {}
         assert_eq!(indexed(&conn, &planted[0].word), 0);
+    }
+
+    /// The words kept of connected files have an index of their own, which has no text to be built from
+    /// again.
+    #[test]
+    fn the_words_kept_of_a_connected_file_are_wiped_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let held = |word: &str| -> i64 {
+            conn.query_row(
+                "SELECT count(*) FROM chunk_words_data WHERE instr(block, ?1) > 0",
+                [&word.as_bytes()[4..]],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let planted = plant(&conn);
+        for doc in &planted {
+            conn.execute(
+                "INSERT INTO chunk_words(rowid, content) \
+                 SELECT id, ?2 FROM chunks WHERE document_id = ?1",
+                params![doc.id, doc.word],
+            )
+            .unwrap();
+        }
+        while wipe_step(&conn, false, false).unwrap() {}
+        assert!(held(&planted[0].word) > 0);
+        // One alone, in an index that is already one segment: the hardest to get out.
+        crate::ingest::delete_document(&conn, planted[0].id).unwrap();
+        assert!(held(&planted[0].word) > 0, "a delete only notes it");
+        while wipe_step(&conn, false, true).unwrap() {}
+        assert_eq!(held(&planted[0].word), 0);
+        assert!(held(&planted[1].word) > 0, "the others stay");
+
+        delete_every_other(&conn, &planted[1..]);
+        while wipe_step(&conn, false, true).unwrap() {}
+        for (n, doc) in planted.iter().enumerate().skip(1) {
+            assert_eq!(held(&doc.word) > 0, n % 2 == 0, "document {n}");
+        }
+        conn.execute(
+            "INSERT INTO chunk_words(chunk_words) VALUES ('integrity-check')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(get_setting(&conn, WORDS_DUE_KEY).unwrap(), None);
     }
 
     /// A merge that stops short of the top level keeps the delete's marker and the words under it,

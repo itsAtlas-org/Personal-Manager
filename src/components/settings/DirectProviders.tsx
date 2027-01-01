@@ -26,7 +26,6 @@ export function DirectProviders({
   return (
     <div
       id="sec-ai-direct"
-      data-settings-section
       data-help="settings-direct-keys"
       className="mt-5 border-t border-border pt-4"
     >

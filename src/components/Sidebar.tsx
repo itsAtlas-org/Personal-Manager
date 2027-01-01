@@ -19,9 +19,9 @@ import {
   readHidden,
   readRosterOpen,
   rosterCount,
-  toggleHiddenId,
   writeHidden,
   writeRosterOpen,
+  withShown,
 } from "../lib/calendarPrefs";
 import { localEndpointState, LOCAL_STATE_LABEL, LOCAL_STATE_TOKEN } from "../lib/localStatus";
 import {
@@ -57,7 +57,7 @@ import {
 } from "../lib/calendar-layout";
 import { otherMods, useCalendarOverlays } from "../lib/calendarOverlays";
 import { CalendarSourceList } from "./calendar/CalendarSourceList";
-import { Button, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
+import { Button, cn, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
 import { chatsFromFocus, globalChats, projectChats } from "../lib/chatNav";
 import { APP_SUGGESTED, useAppSuggested } from "../lib/appSuggestions";
 import { AttentionDot } from "./AttentionDot";
@@ -68,6 +68,7 @@ import { SidebarNav } from "./SidebarNav";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { conversationMenuItems } from "../lib/conversationMenu";
 import { projectMenuItems } from "../lib/projectMenu";
+import { PANE_LAYER } from "../lib/streamWindow";
 import { useArchiveProject } from "../lib/archiveProject";
 import { say, sayCount } from "../kit/lib/words";
 import { projectName } from "../lib/projectName";
@@ -333,7 +334,8 @@ export function Sidebar({
   const tabsMenu = useRef<((e: ReactMouseEvent) => void) | null>(null);
   // Which tabs show, and in what order, is lib/nav's (drawn by SidebarNav): Depth's reveals, the
   // Dev tab's developer mode, and what the user pinned or hid.
-  const { modelsVisible, system, accent, colorblind } = useTheme();
+  const { modelsVisible, setModelsVisible, system, accent, colorblind } = useTheme();
+  const whatsNew = useRef<HTMLButtonElement>(null);
   // The conversation awaiting a delete confirmation (null = no dialog open). Held here so the row's
   // hover trash and the confirm modal stay a local concern; the actual purge is `onDelete` (App owns
   // the mutation + list refresh + reselecting after the active chat is deleted).
@@ -431,8 +433,8 @@ export function Sidebar({
     window.addEventListener("pm:settings-changed", sync);
     return () => window.removeEventListener("pm:settings-changed", sync);
   }, []);
-  function toggleCalendar(id: string) {
-    const next = toggleHiddenId(calHidden, id);
+  function toggleCalendar(ids: readonly string[], shown: boolean) {
+    const next = withShown(calHidden, ids, shown);
     setCalHidden(next);
     writeHidden(next); // announces, so the grid follows
   }
@@ -453,9 +455,9 @@ export function Sidebar({
     // The Personal Manager rows take the colours their entries have on the calendar (as
     // CalendarView's `colorOf` does), not the grey fallback for an unknown calendar.
     return (id: string) => {
-      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system);
-      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system);
-      if (id === TASK_CALENDAR_ID) return taskColor(system);
+      if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
+      if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
+      if (id === TASK_CALENDAR_ID) return taskColor(system, colorblind);
       return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
   }, [calOverview, calOverlays, system, accent, colorblind]);
@@ -475,29 +477,48 @@ export function Sidebar({
     />
   );
 
+  function onModelsMenu(e: ReactMouseEvent) {
+    if (!wantsAppMenu(e)) return;
+    openContextMenu(e, say("Models in use"), [
+      { label: say("Change the models…"), onSelect: onOpenModels },
+      {
+        label: say("Hide"),
+        onSelect: () => {
+          setModelsVisible(false);
+          // They take the keyboard's place with them: it goes to the next row.
+          setTimeout(() => whatsNew.current?.focus(), 0);
+        },
+      },
+    ]);
+  }
+
   return (
-    <aside
-      aria-label={say("Sidebar")}
-      // Wherever nothing of its own answers a right-click, the list of tabs does.
-      onContextMenu={(e) => tabsMenu.current?.(e)}
-      style={{ width }}
-      // The width is a share of the window, but never less than the tab names need: a floor in rem, so
-      // it follows the text size, where a share of a small window did not (every name cut short).
-      className="pm-side relative flex h-full min-w-[8rem] flex-col overflow-hidden [container:pm-side/inline-size]"
-    >
-      {/* Right-edge grip: drag to resize; drag all the way to the window edge to snap it shut. */}
-      <div
-        onPointerDown={onStartResize}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={say("Resize sidebar")}
-        data-help="sidebar-resize"
-        title={say("Drag to resize · drag to the edge to hide")}
-        className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${
-          resizing ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
-        }`}
-      />
-      {/* Search sits directly under the window chrome. The name-and-Alpha badge that used to be
+    <>
+      <aside
+        aria-label={say("Sidebar")}
+        // Wherever nothing of its own answers a right-click, the list of tabs does.
+        onContextMenu={(e) => tabsMenu.current?.(e)}
+        style={{ width }}
+        // The width is a share of the window, but never less than the tab names need: a floor in rem, so
+        // it follows the text size, where a share of a small window did not (every name cut short).
+        className={cn(
+          "pm-side relative flex h-full min-w-[8rem] flex-col overflow-hidden [container:pm-side/inline-size]",
+          PANE_LAYER,
+        )}
+      >
+        {/* Right-edge grip: drag to resize; drag all the way to the window edge to snap it shut. */}
+        <div
+          onPointerDown={onStartResize}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={say("Resize sidebar")}
+          data-help="sidebar-resize"
+          title={say("Drag to resize · drag to the edge to hide")}
+          className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${
+            resizing ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
+          }`}
+        />
+        {/* Search sits directly under the window chrome. The name-and-Alpha badge that used to be
           above it is gone — the chrome carries both a few pixels higher, now with the version
           number attached, and two of them side by side was the same fact stated twice. What that
           left behind was a row rendered UNCONDITIONALLY to hold the New button, which only appears
@@ -505,197 +526,341 @@ export function Sidebar({
           Search, and on the two tabs that did show it, one control pushed the whole sidebar down to
           claim a line of its own. New now lives on the Chats row below, where it belongs, and the
           padding here is even with the nav (`p-2` here, `px-2` there). */}
-      <div className="pm-side-search shrink-0 p-2">
-        <button
-          onClick={onOpenPalette}
-          data-help="sidebar-search"
-          title={say("Search and jump to any project, file, conversation, or calendar event")}
-          // A container, so a narrow sidebar can put the hint away instead of spilling it out.
-          className="pm-search @container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink3 hover:text-ink2"
-        >
-          <span>{say("Search…")}</span>
-          {/* Out of sight, not removed, so the button's name is the same at every width. */}
-          <span className="sr-only shrink-0 font-num text-xs text-ink3 @[7.5rem]:not-sr-only">
-            {SHORTCUT_HINT}
-          </span>
-        </button>
-      </div>
+        <div className="pm-side-search shrink-0 p-2">
+          <button
+            onClick={onOpenPalette}
+            data-help="sidebar-search"
+            title={say("Search and jump to any project, file, conversation, or calendar event")}
+            // A container, so a narrow sidebar can put the hint away instead of spilling it out.
+            className="pm-search @container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink3 hover:text-ink2"
+          >
+            <span>{say("Search…")}</span>
+            {/* Out of sight, not removed, so the button's name is the same at every width. */}
+            <span className="sr-only shrink-0 font-num text-xs text-ink3 @[7.5rem]:not-sr-only">
+              {SHORTCUT_HINT}
+            </span>
+          </button>
+        </div>
 
-      {/* Nav + conversations share one scroller: with every optional tab shown, a short window or a
+        {/* Nav + conversations share one scroller: with every optional tab shown, a short window or a
           large text size used to push the footer (What's New / Settings) past the bottom edge, where
           the shell's `overflow-hidden` clipped it and left no way to reach it. `min-h-0` is what lets
           this shrink below its content so the scrollbar appears; the app-wide axis normaliser
           (installed once in App) covers wheel behaviour, so nothing is wired per-surface here.
           The floor is about three nav rows: without one, a tall footer (the Calendar tab's list, at
           a large text size) took the whole height and left no navigation on screen. */}
-      <div className="pm-scroll-shade flex min-h-[7rem] flex-1 flex-col overflow-y-auto overflow-x-hidden">
-        <SidebarNav
-          view={view}
-          onNavigate={onNavigate}
-          reviewCount={reviewCount}
-          peopleCount={peopleCount}
-          onNew={onNew}
-          menuRef={tabsMenu}
-        />
+        <div className="pm-scroll-shade flex min-h-[7rem] flex-1 flex-col overflow-y-auto overflow-x-hidden">
+          <SidebarNav
+            view={view}
+            onNavigate={onNavigate}
+            reviewCount={reviewCount}
+            peopleCount={peopleCount}
+            onNew={onNew}
+            menuRef={tabsMenu}
+          />
 
-        <div className="px-2">
-          {/* The Chats tab shows two sections — your projects, and the chats that belong to no
+          <div className="px-2">
+            {/* The Chats tab shows two sections — your projects, and the chats that belong to no
               project. An OPEN project keeps the old single flat list, fed from App's project chat
               session: in there the sidebar is that project's own history, and a Projects section
               listing every other project would just be a way to leave. */}
-          {view === "chat" && (
-            <div data-help="conversations-list">
-              {/* A failed Archive from a project's menu is said here: the entry would otherwise just
+            {view === "chat" && (
+              <div data-help="conversations-list">
+                {/* A failed Archive from a project's menu is said here: the entry would otherwise just
                   stay put, and the menu click would look like it did nothing. */}
-              {archiveError && (
-                <p role="alert" className="mb-1 px-2 text-xs text-st-blocked">
-                  {archiveError}
-                </p>
-              )}
-              <ChatSection
-                id="projects"
-                title={say("Projects")}
-                count={projectGroups.length}
-                empty={say("No projects yet.")}
-                defaultOpen={!minimal}
-              >
-                {projectGroups.map((g) => (
-                  // One menu per entry (Open, Archive); the Menu key / Shift+F10 on the entry's
-                  // button bubbles to this wrapper.
-                  <div
-                    key={g.project}
-                    onContextMenu={(e) => {
-                      if (!wantsAppMenu(e)) return;
-                      const entry = e.currentTarget;
-                      openContextMenu(
-                        e,
-                        say("Project {project}", { project: projectName(g.project) }),
-                        projectMenuItems({
-                          open: () => onOpenProject(g.project),
-                          archive: () => {
-                            setArchiveError(null);
-                            // The archived entry leaves the list and takes keyboard focus with it, so
-                            // it goes to the next project, else the one before, else the section's
-                            // own toggle. Picked now, while the entry is still in the list.
-                            const next =
-                              entry.nextElementSibling?.querySelector("button") ??
-                              entry.previousElementSibling?.querySelector("button") ??
-                              entry
-                                .closest("[data-help='conversations-list']")
-                                ?.querySelector("button");
-                            archiveProject(g.project, true, rereadArchived)
-                              .then(() =>
-                                // After React has removed the entry; only when focus was lost with
-                                // it, never taken from somewhere the person has since moved to.
-                                setTimeout(() => {
-                                  const at = document.activeElement;
-                                  if (!at || at === document.body || !at.isConnected) {
-                                    next?.focus();
-                                  }
-                                }, 0),
-                              )
-                              .catch((err) =>
-                                setArchiveError(
-                                  say("Couldn't archive {project}: {x}", {
-                                    project: projectName(g.project),
-                                    x: err instanceof Error ? err.message : String(err),
-                                  }),
-                                ),
-                              );
-                          },
-                        }),
-                      );
-                    }}
-                  >
-                    <NavItem
-                      active={false}
-                      onClick={() => onOpenProject(g.project)}
-                      className="mb-1"
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate" title={projectName(g.project)}>
-                          {projectName(g.project)}
-                        </span>
-                        {g.chats.length > 0 && (
-                          <span
-                            className="shrink-0 font-num text-xs text-ink3"
-                            title={sayCount(
-                              g.chats.length,
-                              "{n} chat in this project",
-                              "{n} chats in this project",
-                            )}
-                          >
-                            {g.chats.length}
-                          </span>
-                        )}
-                      </span>
-                    </NavItem>
-                  </div>
-                ))}
-              </ChatSection>
-
-              <ChatSection
-                id="global"
-                title={say("Global chats")}
-                count={unscoped.length}
-                empty={say("No global chats yet.")}
-                defaultOpen
-              >
-                {unscoped.map(chatRow)}
-              </ChatSection>
-
-              {/* What the Focus box looked up on the web. Folded, because its answers are in Focus. */}
-              {fromFocus.length > 0 && (
+                {archiveError && (
+                  <p role="alert" className="mb-1 px-2 text-xs text-st-blocked">
+                    {archiveError}
+                  </p>
+                )}
                 <ChatSection
-                  id="focus"
-                  title={say("From Focus")}
-                  count={fromFocus.length}
-                  empty=""
-                  defaultOpen={false}
+                  id="projects"
+                  title={say("Projects")}
+                  count={projectGroups.length}
+                  empty={say("No projects yet.")}
+                  defaultOpen={!minimal}
                 >
-                  {fromFocus.map(chatRow)}
+                  {projectGroups.map((g) => (
+                    // One menu per entry (Open, Archive); the Menu key / Shift+F10 on the entry's
+                    // button bubbles to this wrapper.
+                    <div
+                      key={g.project}
+                      onContextMenu={(e) => {
+                        if (!wantsAppMenu(e)) return;
+                        const entry = e.currentTarget;
+                        openContextMenu(
+                          e,
+                          say("Project {project}", { project: projectName(g.project) }),
+                          projectMenuItems({
+                            open: () => onOpenProject(g.project),
+                            archive: () => {
+                              setArchiveError(null);
+                              // The archived entry leaves the list and takes keyboard focus with it, so
+                              // it goes to the next project, else the one before, else the section's
+                              // own toggle. Picked now, while the entry is still in the list.
+                              const next =
+                                entry.nextElementSibling?.querySelector("button") ??
+                                entry.previousElementSibling?.querySelector("button") ??
+                                entry
+                                  .closest("[data-help='conversations-list']")
+                                  ?.querySelector("button");
+                              archiveProject(g.project, true, rereadArchived)
+                                .then(() =>
+                                  // After React has removed the entry; only when focus was lost with
+                                  // it, never taken from somewhere the person has since moved to.
+                                  setTimeout(() => {
+                                    const at = document.activeElement;
+                                    if (!at || at === document.body || !at.isConnected) {
+                                      next?.focus();
+                                    }
+                                  }, 0),
+                                )
+                                .catch((err) =>
+                                  setArchiveError(
+                                    say("Couldn't archive {project}: {x}", {
+                                      project: projectName(g.project),
+                                      x: err instanceof Error ? err.message : String(err),
+                                    }),
+                                  ),
+                                );
+                            },
+                          }),
+                        );
+                      }}
+                    >
+                      <NavItem
+                        active={false}
+                        onClick={() => onOpenProject(g.project)}
+                        className="mb-1"
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate" title={projectName(g.project)}>
+                            {projectName(g.project)}
+                          </span>
+                          {g.chats.length > 0 && (
+                            <span
+                              className="shrink-0 font-num text-xs text-ink3"
+                              title={sayCount(
+                                g.chats.length,
+                                "{n} chat in this project",
+                                "{n} chats in this project",
+                              )}
+                            >
+                              {g.chats.length}
+                            </span>
+                          )}
+                        </span>
+                      </NavItem>
+                    </div>
+                  ))}
                 </ChatSection>
-              )}
-            </div>
-          )}
-          {view === "project" && (
-            <div data-help="conversations-list">
-              {/* The project's own New, over the project's own list. Until now the ONLY unconditional
+
+                <ChatSection
+                  id="global"
+                  title={say("Global chats")}
+                  count={unscoped.length}
+                  empty={say("No global chats yet.")}
+                  defaultOpen
+                >
+                  {unscoped.map(chatRow)}
+                </ChatSection>
+
+                {/* What the Focus box looked up on the web. Folded, because its answers are in Focus. */}
+                {fromFocus.length > 0 && (
+                  <ChatSection
+                    id="focus"
+                    title={say("From Focus")}
+                    count={fromFocus.length}
+                    empty=""
+                    defaultOpen={false}
+                  >
+                    {fromFocus.map(chatRow)}
+                  </ChatSection>
+                )}
+              </div>
+            )}
+            {view === "project" && (
+              <div data-help="conversations-list">
+                {/* The project's own New, over the project's own list. Until now the ONLY unconditional
                   way to start a project chat was the sidebar's top New button, which read as a global
                   control; the only other route was the "this conversation has been idle — start a new
                   one?" prompt in ProjectView, which by definition isn't there when you want it. */}
-              <div className="flex items-center justify-between gap-1 px-2 pb-1 pt-2">
-                <p className="min-w-0 truncate text-xs font-semibold text-ink3">
-                  {say("Conversations")}
-                </p>
-                <button
-                  onClick={onNewProjectChat}
-                  data-help="sidebar-new-project-chat"
-                  title={say("New conversation in this project")}
-                  aria-label={say("New conversation in this project")}
-                  className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
-                >
-                  {say("+ New")}
-                </button>
+                <div className="flex items-center justify-between gap-1 px-2 pb-1 pt-2">
+                  <p className="min-w-0 truncate text-xs font-semibold text-ink3">
+                    {say("Conversations")}
+                  </p>
+                  <button
+                    onClick={onNewProjectChat}
+                    data-help="sidebar-new-project-chat"
+                    title={say("New conversation in this project")}
+                    aria-label={say("New conversation in this project")}
+                    className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
+                  >
+                    {say("+ New")}
+                  </button>
+                </div>
+                {conversations.length === 0 && (
+                  <p className="px-2 py-2 text-xs text-ink3">{say("No conversations yet.")}</p>
+                )}
+                {conversations.map((c) => (
+                  <ConversationRow
+                    key={c.id}
+                    conversation={c}
+                    active={c.id === activeId}
+                    onSelect={onSelect}
+                    onMove={setPendingMove}
+                    onDelete={setPendingDelete}
+                  />
+                ))}
               </div>
-              {conversations.length === 0 && (
-                <p className="px-2 py-2 text-xs text-ink3">{say("No conversations yet.")}</p>
-              )}
-              {conversations.map((c) => (
-                <ConversationRow
-                  key={c.id}
-                  conversation={c}
-                  active={c.id === activeId}
-                  onSelect={onSelect}
-                  onMove={setPendingMove}
-                  onDelete={setPendingDelete}
-                />
-              ))}
+            )}
+          </div>
+        </div>
+
+        {/* The footer gives way when the window is too short for it and the floor above. The calendar
+          list is what shrinks; the rest keeps its size, and the footer itself scrolls only if even
+          that is too tall. */}
+        <div className="pm-side-foot flex min-h-0 flex-col overflow-y-auto overflow-x-hidden border-t border-border p-2">
+          {/* The calendar roster, above the briefing. Collapsible and capped with its own scroller:
+            `calendar_overview` returns EVERY registered calendar for every connected source with no
+            `selected` filter, so a couple of Google accounts plus a feed is comfortably 15-25 rows —
+            enough to push the model rows, What's New and Settings off the bottom of a fixed-height
+            footer. Unselected calendars are filtered out: they mirror no events and can never show
+            one, which is far more conspicuous inline than it was inside a popover. */}
+          {view === "calendar" && calOverview && (
+            <div
+              // Open, its floor is the heading and one row of the list.
+              className={`mb-1 flex flex-col border-b border-border pb-2 ${
+                rosterOpen ? "min-h-[4.75rem]" : "shrink-0"
+              }`}
+              data-help="calendar-filter"
+            >
+              {/* Controlled, not `defaultOpen`: this block unmounts whenever you leave the Calendar
+                tab, so an uncontrolled fold reseeded itself open on the way back. The state lives in
+                Sidebar (which never unmounts) AND in localStorage, so the choice survives both a tab
+                change and a restart. */}
+              <Collapsible
+                title={say("Calendars")}
+                meta={`${calCount.shown}/${calCount.total}`}
+                open={rosterOpen}
+                onOpenChange={(o) => {
+                  setRosterOpen(o);
+                  writeRosterOpen(o);
+                }}
+                // Carries the block's height through to the list, which is the part that scrolls. The
+                // heading takes a little more width in a small window, so its count stays beside it and
+                // the list keeps its rows; where the two still don't fit, the count goes below.
+                className="min-h-0 [&>button]:flex-wrap [@media(max-width:50rem)]:[&>button]:-mx-1 [@media(max-width:50rem)]:[&>button]:w-auto [@media(max-width:50rem)]:[&>button]:gap-x-1 [&>div]:min-h-0 [&>div>div]:flex [&>div>div]:min-h-0 [&>div>div]:flex-col"
+              >
+                <div className="max-h-64 min-h-0 overflow-y-auto">
+                  <CalendarSourceList
+                    accounts={calOverview.accounts}
+                    calendars={calOverview.calendars}
+                    overlays={calOverlays}
+                    hidden={calHidden}
+                    onToggle={toggleCalendar}
+                    colorOf={calColorOf}
+                    shapeOf={calShapeOf}
+                    hideUnselected
+                  />
+                </div>
+              </Collapsible>
             </div>
           )}
+          {/* Today's briefing, off by default and switched on in Settings. It sits at the top of the
+            footer — above the model rows at Day/Everything, above What's New at Glance — so it is
+            pinned outside the scroller above and stays put whichever tab is open. With
+            `hideWhenEmpty`, `Briefing` renders nothing at all while there's no briefing yet (the
+            Focus card is where a first run and a failure show). The divider is its own class, not
+            a wrapper's, so an enabled-but-empty store leaves no stray box or divider behind. */}
+          {briefingInSidebar && (
+            <Briefing
+              variant="panel"
+              hideWhenEmpty
+              className="mb-1 shrink-0 border-b border-border px-1 pb-2"
+            />
+          )}
+          {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
+            but is a switch of its own in Settings → Look, and on a right-click, so you can see which
+            model is answering on Glance, or hide it on Everything. Gate the entire button (not just the
+            rows) so no empty, hover-highlighting ghost box is left behind and the divider sits
+            directly above "What's New". */}
+          {modelsVisible && (
+            <button
+              onClick={onOpenModels}
+              onContextMenu={onModelsMenu}
+              data-help="sidebar-models"
+              title={say("Models in use. Click to change, right-click to hide")}
+              // A container, so a row with no room for the model's name beside its label puts it below.
+              className="@container mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface [@media(max-height:40rem)]:py-0.5"
+            >
+              {/* `id` is the OpenRouter list; `local` is what routing will really reach for. The
+                rows used to render `id` unconditionally with no access to routing at all, so a
+                machine answering every turn from its own GPU displayed a cloud model's name — and
+                read together with "Local connected" below, the footer stated the exact inverse of
+                what was happening. */}
+              <ModelRow
+                role={say("Chat")}
+                id={chatModel}
+                local={localAi?.chat_local_model ?? null}
+                awaitingModel={awaitsLocalModel(localAi, "chat")}
+                activity={localModelActivity(localAi, "chat")}
+                power={powerTag(localAi, "chat")}
+                parked={localAi ? powerOf(localAi).chat.local_model : null}
+                fallbacks={chatFallbacks}
+                via={chatVia}
+                viaTitle={chatViaTitle}
+                viaDue={chatViaDue}
+              />
+              <ModelRow
+                role={say("Background")}
+                id={backgroundModel}
+                local={localAi?.background_local_model ?? null}
+                awaitingModel={awaitsLocalModel(localAi, "background")}
+                activity={localModelActivity(localAi, "background")}
+                power={powerTag(localAi, "background")}
+                parked={localAi ? powerOf(localAi).background.local_model : null}
+                fallbacks={backgroundFallbacks}
+                via={backgroundVia}
+                viaTitle={backgroundViaTitle}
+                viaDue={backgroundViaDue}
+              />
+              <LocalRow status={localAi} />
+            </button>
+          )}
+          <button
+            ref={whatsNew}
+            onClick={onOpenWhatsNew}
+            data-help="sidebar-whats-new"
+            // A short window takes the footer's padding in, so the models' second lines don't push
+            // Settings out of sight.
+            className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
+          >
+            {say("What's New")}
+          </button>
+          <button
+            onClick={onOpenSettings}
+            data-help="sidebar-settings"
+            className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
+          >
+            <span className="min-w-0 flex-1 truncate">{say("Settings")}</span>
+            {/* A better-fitting local model is available (#437). A quiet dot, never a count or a
+              badge — it points at somewhere worth looking, it doesn't demand anything. It clears
+              the moment the suggestion is dismissed. */}
+            {appSuggested && <AttentionDot label={APP_SUGGESTED} />}
+            {!appSuggested && betterFit && (
+              <AttentionDot label={say("A better-fitting local model is available")} />
+            )}
+            {!appSuggested && !betterFit && sheetsNudge && (
+              <AttentionDot label={say("A Google account needs reconnecting to index Sheets")} />
+            )}
+            {!appSuggested && !betterFit && !sheetsNudge && contactsNudge && (
+              <AttentionDot label={say("A contacts account needs reconnecting")} />
+            )}
+          </button>
         </div>
-      </div>
-
+      </aside>
+      {/* Beside the sidebar, not in it: its layer would hold their scrim inside it. */}
       <ConfirmDialog
         open={pendingDelete != null}
         title={say("Delete this conversation?")}
@@ -729,148 +894,7 @@ export function Sidebar({
           }}
         />
       )}
-
-      {/* The footer gives way when the window is too short for it and the floor above. The calendar
-          list is what shrinks; the rest keeps its size, and the footer itself scrolls only if even
-          that is too tall. */}
-      <div className="pm-side-foot flex min-h-0 flex-col overflow-y-auto overflow-x-hidden border-t border-border p-2">
-        {/* The calendar roster, above the briefing. Collapsible and capped with its own scroller:
-            `calendar_overview` returns EVERY registered calendar for every connected source with no
-            `selected` filter, so a couple of Google accounts plus a feed is comfortably 15-25 rows —
-            enough to push the model rows, What's New and Settings off the bottom of a fixed-height
-            footer. Unselected calendars are filtered out: they mirror no events and can never show
-            one, which is far more conspicuous inline than it was inside a popover. */}
-        {view === "calendar" && calOverview && (
-          <div
-            // Open, its floor is the heading and one row of the list.
-            className={`mb-1 flex flex-col border-b border-border pb-2 ${
-              rosterOpen ? "min-h-[4.75rem]" : "shrink-0"
-            }`}
-            data-help="calendar-filter"
-          >
-            {/* Controlled, not `defaultOpen`: this block unmounts whenever you leave the Calendar
-                tab, so an uncontrolled fold reseeded itself open on the way back. The state lives in
-                Sidebar (which never unmounts) AND in localStorage, so the choice survives both a tab
-                change and a restart. */}
-            <Collapsible
-              title={say("Calendars")}
-              meta={`${calCount.shown}/${calCount.total}`}
-              open={rosterOpen}
-              onOpenChange={(o) => {
-                setRosterOpen(o);
-                writeRosterOpen(o);
-              }}
-              // Carries the block's height through to the list, which is the part that scrolls. The
-              // heading takes a little more width in a small window, so its count stays beside it and
-              // the list keeps its rows; where the two still don't fit, the count goes below.
-              className="min-h-0 [&>button]:flex-wrap [@media(max-width:50rem)]:[&>button]:-mx-1 [@media(max-width:50rem)]:[&>button]:w-auto [@media(max-width:50rem)]:[&>button]:gap-x-1 [&>div]:min-h-0 [&>div>div]:flex [&>div>div]:min-h-0 [&>div>div]:flex-col"
-            >
-              <div className="max-h-64 min-h-0 overflow-y-auto">
-                <CalendarSourceList
-                  accounts={calOverview.accounts}
-                  calendars={calOverview.calendars}
-                  overlays={calOverlays}
-                  hidden={calHidden}
-                  onToggle={toggleCalendar}
-                  colorOf={calColorOf}
-                  shapeOf={calShapeOf}
-                  hideUnselected
-                />
-              </div>
-            </Collapsible>
-          </div>
-        )}
-        {/* Today's briefing, off by default and switched on in Settings. It sits at the top of the
-            footer — above the model rows at Day/Everything, above What's New at Glance — so it is
-            pinned outside the scroller above and stays put whichever tab is open. With
-            `hideWhenEmpty`, `Briefing` renders nothing at all while there's no briefing yet (the
-            Focus card is where a first run and a failure show). The divider is its own class, not
-            a wrapper's, so an enabled-but-empty store leaves no stray box or divider behind. */}
-        {briefingInSidebar && (
-          <Briefing
-            variant="panel"
-            hideWhenEmpty
-            className="mb-1 shrink-0 border-b border-border px-1 pb-2"
-          />
-        )}
-        {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
-            but is a switch of its own in Settings → Look — so you can see which
-            model is answering on Glance, or hide it on Everything. Gate the entire button (not just the
-            rows) so no empty, hover-highlighting ghost box is left behind and the divider sits
-            directly above "What's New". */}
-        {modelsVisible && (
-          <button
-            onClick={onOpenModels}
-            data-help="sidebar-models"
-            title={say("Models in use — click to change")}
-            // A container, so a row with no room for the model's name beside its label puts it below.
-            className="@container mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface [@media(max-height:40rem)]:py-0.5"
-          >
-            {/* `id` is the OpenRouter list; `local` is what routing will really reach for. The
-                rows used to render `id` unconditionally with no access to routing at all, so a
-                machine answering every turn from its own GPU displayed a cloud model's name — and
-                read together with "Local connected" below, the footer stated the exact inverse of
-                what was happening. */}
-            <ModelRow
-              role={say("Chat")}
-              id={chatModel}
-              local={localAi?.chat_local_model ?? null}
-              awaitingModel={awaitsLocalModel(localAi, "chat")}
-              activity={localModelActivity(localAi, "chat")}
-              power={powerTag(localAi, "chat")}
-              parked={localAi ? powerOf(localAi).chat.local_model : null}
-              fallbacks={chatFallbacks}
-              via={chatVia}
-              viaTitle={chatViaTitle}
-              viaDue={chatViaDue}
-            />
-            <ModelRow
-              role={say("Background")}
-              id={backgroundModel}
-              local={localAi?.background_local_model ?? null}
-              awaitingModel={awaitsLocalModel(localAi, "background")}
-              activity={localModelActivity(localAi, "background")}
-              power={powerTag(localAi, "background")}
-              parked={localAi ? powerOf(localAi).background.local_model : null}
-              fallbacks={backgroundFallbacks}
-              via={backgroundVia}
-              viaTitle={backgroundViaTitle}
-              viaDue={backgroundViaDue}
-            />
-            <LocalRow status={localAi} />
-          </button>
-        )}
-        <button
-          onClick={onOpenWhatsNew}
-          data-help="sidebar-whats-new"
-          // A short window takes the footer's padding in, so the models' second lines don't push
-          // Settings out of sight.
-          className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
-        >
-          {say("What's New")}
-        </button>
-        <button
-          onClick={onOpenSettings}
-          data-help="sidebar-settings"
-          className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
-        >
-          <span className="min-w-0 flex-1 truncate">{say("Settings")}</span>
-          {/* A better-fitting local model is available (#437). A quiet dot, never a count or a
-              badge — it points at somewhere worth looking, it doesn't demand anything. It clears
-              the moment the suggestion is dismissed. */}
-          {appSuggested && <AttentionDot label={APP_SUGGESTED} />}
-          {!appSuggested && betterFit && (
-            <AttentionDot label={say("A better-fitting local model is available")} />
-          )}
-          {!appSuggested && !betterFit && sheetsNudge && (
-            <AttentionDot label={say("A Google account needs reconnecting to index Sheets")} />
-          )}
-          {!appSuggested && !betterFit && !sheetsNudge && contactsNudge && (
-            <AttentionDot label={say("A contacts account needs reconnecting")} />
-          )}
-        </button>
-      </div>
-    </aside>
+    </>
   );
 }
 

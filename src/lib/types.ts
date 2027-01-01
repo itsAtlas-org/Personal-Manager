@@ -320,6 +320,34 @@ export interface DirectProvidersState {
   roles: { chat: RoleProviderView; background: RoleProviderView };
 }
 
+/** What PM keeps of a connected file beside its search index and summary (Rust `kept_text::Keep`). */
+export type KeepOfFiles = "nothing" | "words" | "text";
+
+/** How PM reads files, and what it keeps of the connected ones (Rust `kept_text::Choices`). */
+export interface FileReadingChoices {
+  scans: boolean;
+  sheet_rows: boolean;
+  keep: KeepOfFiles;
+}
+
+/** How far reading the connected files again has come (Rust `file_reading::Progress`). */
+export interface ReadingAgain {
+  running: boolean;
+  done: number;
+  total: number;
+}
+
+/** Settings > Search's choices for files (Rust `FileChoices`). `found` is for how many of 100 questions
+ *  the right passage was found, as `[scans][sheet_rows][nothing, words, text]`, 0 for off and 1 for on. */
+export interface FileChoices {
+  choices: FileReadingChoices;
+  unset: FileReadingChoices;
+  found: number[][][];
+  can_read_scans: boolean;
+  connected_files: number;
+  reading_again: ReadingAgain;
+}
+
 /** Web search from chat (Rust `WebSearchState`). The composer offers its Web toggle when `key` is
  *  "present" and `enabled` is true. The key itself is never sent here. */
 export interface WebSearchState {
@@ -393,15 +421,79 @@ export interface VoiceKeyState {
   limit: LimitView;
 }
 
-/** One of OpenRouter's speech models that keep nothing. */
+/** One of OpenRouter's speech models that keep nothing (Rust `openrouter::SpeechModel`). PM's choice is the
+ *  first of the list. */
 export interface VoiceCloudModel {
   id: string;
   name: string;
+  maker: string | null;
+  /** In dollars, about. Null when OpenRouter doesn't say it in a way PM knows. */
+  usdPerHour: number | null;
+  /** The day OpenRouter takes it away, `YYYY-MM-DD`. */
+  ends: string | null;
+}
+
+/** A voice PM can download, to speak with on this computer (Rust `speech::VoiceView`). */
+export interface VoicePack extends VoiceWeights {
+  about: string;
+  memoryMb: number;
+  /** The languages it speaks, in two letters. */
+  languages: string[];
+  /** The people it can sound like. */
+  sounds: { id: number; woman: boolean }[];
+}
+
+/** A company's voice, as the user chose it (Rust `speech::choice::CloudVoice`). */
+export interface VoiceOnlineChoice {
+  model: string;
+  voice: string;
+  name: string;
+  /** What a thousand letters cost, when the company says so. */
+  usdPerThousand: number | null;
+  /** The speeds it takes, from and to. */
+  speeds: [number, number] | null;
+}
+
+/** A company's model that reads aloud, and its voices (Rust `openrouter::AloudModel`). */
+export interface VoiceOnlineModel {
+  id: string;
+  name: string;
+  maker: string | null;
+  voices: { id: string; name: string; languages: string[] }[];
+  languages: string[];
+  speeds: [number, number] | null;
+  usdPerThousand: number | null;
+  /** The day OpenRouter takes it away, `YYYY-MM-DD`. */
+  ends: string | null;
+}
+
+/** How PM talks with the user (Rust `speech::choice::AloudView`). */
+export interface VoiceAloud {
+  /** Who reads aloud. Never OpenAI. */
+  by: VoiceBy;
+  /** Which of its sounds each voice on this computer has, by the voice's id. */
+  sounds: Record<string, number>;
+  openrouter: VoiceOnlineChoice | null;
+  elevenlabs: VoiceOnlineChoice | null;
+  speed: number;
+  /** How long a pause is the end of what the user says. */
+  patience: "quick" | "normal" | "patient";
+  /** PM may listen while it speaks. */
+  headphones: boolean;
+}
+
+/** What to change of it (Rust `speech::choice::AloudChange`). */
+export interface VoiceAloudChange extends Partial<Omit<VoiceAloud, "sounds">> {
+  /** A voice on this computer, and the sound it gets. */
+  sound?: [string, number];
 }
 
 /** Settings → Voice as it stands (Rust `speech::Status`). */
 export interface VoiceStatus {
   models: VoiceModel[];
+  /** What PM can speak with on this computer. */
+  voices: VoicePack[];
+  aloud: VoiceAloud;
   /** The chosen one's id. */
   model: string;
   /** The one that tells a meeting's voices apart. */
@@ -429,6 +521,10 @@ export interface VoiceTidiedBy {
   model: string | null;
   /** Who reads the words for that, or null when they stay on this computer. */
   sentTo: string | null;
+  /** The first of the user's Background models, when another one does it in its place. */
+  insteadOf: string | null;
+  /** It does so because the computer runs on battery. */
+  onBattery: boolean;
 }
 
 /** Listening that has begun (Rust `commands::voice::Begun`). */
@@ -456,6 +552,21 @@ export type DictationEvent =
   /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };
+
+/** Speaking that PM has got ready for (Rust `commands::voice::Speaks`). */
+export interface SpeakingBegun {
+  /** The number to give it sentences by. */
+  id: number;
+  /** The company that is sent the words, or null when they stay on this computer. */
+  company: string | null;
+}
+
+/** What the person hears of PM (Rust `speech::aloud::Event`). */
+export type SpeakingEvent =
+  /** The sentence with this number, counted from 0, begins to be heard. */
+  | { kind: "saying"; n: number }
+  /** The last one. `why` when it couldn't go on. */
+  | { kind: "over"; why: string | null };
 
 /** Some words of a meeting, and who said them as far as PM can tell while it records: "You", "Others", or
  *  null when nobody asks or nothing tells. */
@@ -489,6 +600,13 @@ export interface Meeting {
   sound: boolean;
 }
 
+/** A meeting that is a document now (Rust `commands::meetings::Recorded`). */
+export interface RecordedMeeting {
+  /** When its recording began. */
+  began: string;
+  document: Document;
+}
+
 /** The pill that floats above the other windows while PM records (Rust `Pill`). */
 export interface MeetingPill {
   on: boolean;
@@ -520,13 +638,24 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled /
- *  Touch ID) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
+ *  polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
+  /** Why it isn't available, where PM can say (Linux). */
+  why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
+  /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
+  prove_first: boolean;
   /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
   locked: boolean;
+}
+
+/** What a Linux system takes besides the password to open PM (`applock::Methods`). */
+export interface AppLockMethods {
+  /** "not_used": a finger is enrolled, and the system doesn't ask for it in a question like PM's. */
+  fingerprint: "no_reader" | "no_finger" | "not_used" | "ready";
+  face: boolean;
 }
 
 // --- "Remove PM data" teardown (Settings → Data & Security) ---
@@ -905,7 +1034,7 @@ export interface ListWalks {
 
 /** A source of an answer — the provenance shown under it. Mirrors `retrieval::Citation`. The backend
  *  reads the rows saved before there were kinds and always sends a `kind`. */
-export type Citation = DocumentCitation | ChatCitation | WebCitation;
+export type Citation = DocumentCitation | ChatCitation | WebCitation | OnlineCitation;
 
 /** One of the person's own documents. */
 export interface DocumentCitation {
@@ -940,6 +1069,15 @@ export interface WebCitation {
   url: string | null;
   /** When PM searched (RFC 3339). */
   fetched_at: string | null;
+}
+
+/** A file of the person's own that was found at its service for this answer and isn't in PM: its page
+ *  there, and the service's name. */
+export interface OnlineCitation {
+  kind: "online";
+  title: string;
+  url: string | null;
+  place: string;
 }
 
 /** One assembled request message shown in the Developer-mode "prompt sent to the API" dropdown —
@@ -1060,7 +1198,8 @@ export type ChatEvent =
 /** What PM looked in for one answer: the parts by title, and each mail that fitted (#1499). */
 export interface LookedIn {
   parts: string[];
-  mails: { id: number; label: string }[];
+  /** One in PM has its `id`, one that is only in Gmail the address of its page there. */
+  mails: { id: number | null; url: string | null; label: string }[];
 }
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
@@ -1358,6 +1497,8 @@ export interface ConnectedOpened {
   body: string | null;
   /** The blocks of a Word file or a Google Doc (`sidecar/pm_edit.py`). */
   page: { blocks: EditBlock[]; pictures: Picture[]; tracked?: boolean } | null;
+  /** The blocks to show instead of the page's: an edit made on it that isn't where the file lives yet. */
+  edited?: EditBlock[];
 }
 
 export type ConnectedOpen =
@@ -1377,8 +1518,70 @@ export type ConnectedWrite =
       came_back_different: boolean;
       /** Search has the new text. Otherwise the next sync brings it. */
       indexed: boolean;
+      /** It was changed there as well, and what came back has that in it. */
+      joined: boolean;
+      /** Whose version has something in it that isn't in the document now. PM keeps those. */
+      lost: EditSide[];
+      /** The edit is a document of its own, because this one was changed there as well. */
+      apart: boolean;
     }
+  | ({
+      /** The edit is on this computer, and not where the file lives yet. */
+      status: "kept";
+      document: Document;
+      message: string | null;
+    } & KeptState)
   | { status: "refused"; because: DocumentRefusal; message: string };
+
+/** Whether backups also hold PM's copies of cloud files, and what those take up now. */
+export interface BackupCopies {
+  keep: boolean;
+  files: number;
+  bytes: number;
+}
+
+/** Made in PM, or where the document lives (`connected_edit::join::Side`). */
+export type EditSide = "here" | "there";
+
+/** How an edit stands that PM keeps and hasn't sent (`connected_edit::kept`). */
+export interface KeptState {
+  /** PM sends it when it can; the person has to choose; the source doesn't take it. */
+  state: "waiting" | "asks" | "stuck";
+  why: "gone" | "not_allowed" | "signed_out" | "refused" | "in_use" | null;
+}
+
+/** A place that was changed on both sides. An empty text: it wasn't there, or was deleted. */
+export interface EditClash {
+  base: string;
+  here: string;
+  there: string;
+  /** Whose is in the document. */
+  taken: EditSide;
+}
+
+/** What the person said to each place, with the places they saw. */
+export interface EditAnswer {
+  clashes: EditClash[];
+  sides: EditSide[];
+}
+
+/** An earlier version of a document. `lost`: the other side's stands where both had changed the same.
+ *  `before`: what PM saved an edit over. */
+export interface EarlierVersion {
+  id: string;
+  what: "lost" | "before";
+  side: EditSide;
+  made_at: string;
+  clashes: EditClash[];
+}
+
+/** What PM keeps of a document's edits: the one that waits, and earlier versions, the newest first. */
+export interface DocumentVersions {
+  /** Where it lives, or lived. */
+  home: DocumentElsewhere["home"];
+  edit: (KeptState & { typed_at: string; clashes: EditClash[] }) | null;
+  versions: EarlierVersion[];
+}
 
 /**
  * One chunk's span in a document, for the reader's chunk-boundary overlay. `start_offset`/`end_offset`
@@ -1402,6 +1605,64 @@ export interface ChunkSpan {
 export interface IndexOnlyFetch {
   body: string;
   aligned: boolean;
+  /** It is from PM's copy, because the source couldn't give it. */
+  copy: CopyInstead | null;
+}
+
+/** That what is shown is PM's copy of a cloud file, and not what the source has now. */
+export interface CopyInstead {
+  kept_at: string;
+  /** The source doesn't have the file any more. Otherwise it couldn't be reached. */
+  gone: boolean;
+}
+
+/** What PM can say of its copy without reading it (`file_copies::Here`). */
+export interface DocumentCopyHere {
+  kept_at: string;
+  size: number;
+  /** What kind of file it is. */
+  ext: string;
+}
+
+/** Which files of an account PM keeps a copy of (`file_copies::Settings`). */
+export interface CopySettings {
+  keep: "nothing" | "opened" | "everything";
+  /** 0: any size. */
+  largest_mb: number;
+  media: boolean;
+  shared: boolean;
+  space_mb: number;
+  gone: "at_once" | "a_month" | "for_good";
+  /** What becomes of a document that was changed in PM and there. */
+  both_changed: "join" | "latest" | "apart" | "ask";
+  /** How long PM keeps what a document said before an edit. */
+  earlier: "a_month" | "three_months" | "for_good";
+}
+
+interface CopyCount {
+  files: number;
+  bytes: number;
+}
+
+export interface FileCopies {
+  /** The ones that are saved. */
+  settings: CopySettings;
+  /** What they come to, or what the draft that was asked about would. */
+  sizes: {
+    /** On this computer now. */
+    kept: CopyCount;
+    /** What "everything" would keep, at the size the source gives. */
+    everything: CopyCount;
+    /** Files among them whose size the source didn't say. */
+    unknown: number;
+    too_large: number;
+    media: number;
+    shared: number;
+    waiting: number;
+    no_room: number;
+    refused: number;
+  };
+  on_battery: boolean;
 }
 
 /** A decrypted image served to the reader as base64 + mime, for a `data:` URL (the asset protocol is off
@@ -1935,10 +2196,33 @@ export interface HealthAccount {
   held: HealthHeld | null;
 }
 
+/** What chosen export files hold of one service (Rust `commands::health_files::HealthFile`). */
+export interface HealthFile extends Omit<HealthHeld, "read_at"> {
+  /** What PM hasn't got of it, or what it has just taken. */
+  taken: { new: number; changed: number; gone: number; days: number; left_out: number };
+  /** Rows PM couldn't read. */
+  unread: number;
+}
+
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "health";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "health" | "live";
+
+/** What of a Google account answers may search at Google (Rust `google_live::Part`). */
+export type GoogleLivePart = "drive" | "gmail" | "calendar";
+
+/** An account they may, with the parts that are ticked. */
+export interface GoogleLiveAccount {
+  email: string;
+  parts: { part: GoogleLivePart; state: "ok" | "unreachable" | "error" }[];
+}
+
+export interface GoogleLiveStatus {
+  on: boolean;
+  has_client: boolean;
+  accounts: GoogleLiveAccount[];
+}
 
 /** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
  *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
@@ -2093,6 +2377,9 @@ export interface MailAccount {
   /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on, and one at
    *  another provider's only where its server can move a mail in one step. */
   can_file: boolean;
+  /** It is told when a mail was read in PM, or marked unread: not an Outlook one, and a Gmail one only once
+   *  filing was turned on. */
+  can_mark: boolean;
   /** The person lets PM send from it. */
   can_send: boolean;
   /** They let PM make rules that run in Gmail or Outlook itself. */
@@ -2352,10 +2639,8 @@ export interface MailRow {
   subject: string;
   snippet: string;
   received_at: string;
-  /** Unread at the server and not opened in PM. */
+  /** Here and, where PM may tell it, in the mailbox too. */
   unread: boolean;
-  /** Read at the server, which PM can't change. */
-  read_there: boolean;
   flagged: boolean;
   answered: boolean;
   /** How many files it has. */
@@ -2759,9 +3044,9 @@ export type FollowOutcome =
  *  its own plain sentence in Settings (spec 4.3, `LOCATION_FAULT_TEXT`): `off` (PM refused in the
  *  system), `denied` (no location service PM may use), `unavailable` (not on this system yet),
  *  `not_installed` (needs the installed PM), `timeout` (the service didn't answer), `no_fix` (it
- *  answered, but gave no position PM could use). */
+ *  couldn't tell where the computer is), `too_coarse` (it only found the rough area). */
 export type LocationFault =
-  "off" | "denied" | "unavailable" | "not_installed" | "timeout" | "no_fix";
+  "off" | "denied" | "unavailable" | "not_installed" | "timeout" | "no_fix" | "too_coarse";
 
 /** One location read with the position gone (location/zone.rs `LocationReading`): the distinct zone
  *  names at the fix and at the edges of its accuracy circle (the fix's own zone first), and when the
@@ -3497,7 +3782,7 @@ export interface StorageMap {
   drawn: boolean;
 }
 export interface StorageReport {
-  /** The on-device components' total, the map's included; the mods' footprint is in `mods`, not added
+  /** The on-device components' total, the map's and the copies' included; the mods' footprint is in `mods`, not added
    *  to it. */
   total_bytes: number;
   components: StorageComponent[];
@@ -3505,6 +3790,8 @@ export interface StorageReport {
   /** Null when there is nothing to say: nothing kept or downloaded, nothing streamed, no mod that draws a
    *  map. */
   map: StorageMap | null;
+  /** PM's copies of files that live in a cloud account. */
+  copies_bytes: number;
 }
 
 /** What the "Map data" window shows (#1269). */
@@ -3520,6 +3807,9 @@ export interface MapDataInfo {
   credit: string;
   /** The areas the person downloaded, the newest first. */
   areas: MapAreaInfo[];
+  /** The folder an area that is downloaded now goes to, and whether that is PM's own. */
+  folder: string;
+  folderIsOwn: boolean;
   /** PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
    *  chose. */
   listUnread: boolean;
@@ -3533,13 +3823,13 @@ export interface MapDataInfo {
   listsComing: string[];
   /** The ones that didn't come, until they are asked for again or PM closes. */
   listsMissed: PlaceListMissed[];
-  /** The countries GeoNames has a list of postcodes for, by two capitals. */
-  listCountries: string[];
+  /** The ones that a press on Download would get. */
+  listsToGet: string[];
 }
 
 /** A list of GeoNames' on this computer. PM places an address by it, and asks nobody. */
 export interface PlaceListInfo {
-  /** A country by its two capitals (ISO 3166-1), or "towns". */
+  /** A country by its two capitals (ISO 3166-1), "towns", or "world" once all of the countries' are here. */
   name: string;
   bytes: number;
   /** When it was downloaded, in milliseconds since 1970. */
@@ -3550,12 +3840,6 @@ export interface PlaceListInfo {
 export interface PlaceListMissed {
   name: string;
   why: string;
-}
-
-/** A country whose list would put somebody on the map, and how many people. */
-export interface PeopleCountry {
-  code: string;
-  people: number;
 }
 
 /** West, south, east, north, in degrees. `west` is the larger where the area crosses the 180th
@@ -4517,6 +4801,23 @@ export interface DailyBriefing {
   plan?: DayPlan | null;
   /** Why there is no plan for today where there should be one. */
   note?: string | null;
+  /** How far the plan is, while one is being made. */
+  planning?: Planning | null;
+  /** The assistant is on, so the Focus box can do more than ask. */
+  assistant?: boolean;
+}
+
+/** Where the making of the day's plan is (`Planning` in src-tauri/src/commands/assistant_report.rs). */
+export interface Planning {
+  step: "reading" | "project" | "writing";
+  /** Which project the first look is at, from 1, and of how many. Both 0 where it reads none. */
+  number: number;
+  of: number;
+  project: string | null;
+  /** When this step began. */
+  since: string;
+  /** What the model took over the last plan. */
+  usual_seconds: number | null;
 }
 
 /** A structured proactive flag (board card 9): a decision the briefing and chat render, anchored on a
@@ -4593,6 +4894,8 @@ export interface FocusExchange {
   about_pm: PmOffer | null;
   /** Where the answer came from, when a chat looked it up on the web. */
   web: FromWeb | null;
+  /** It was told from the person's health figures, so it doesn't go on in a chat. */
+  health: boolean;
   /** The web pages it cites, while PM still has their addresses. Not in the reply to a question, only in
    *  `FocusTalk`. */
   pages?: WebCitation[];
@@ -4894,6 +5197,9 @@ export interface DevRetrievalRow {
   /** A `@tag` pin lifted this chunk: it was fused a second time through the pinned sub-branches,
    *  which is why its fused score outruns what its two branch ranks alone would give. */
   pinned: boolean;
+  /** Found by the search for this question together with the one before it; its ranks and scores are
+   *  that search's. */
+  with_before: boolean;
   decay_factor: number;
   decayed_score: number;
   reranker_score: number | null;
@@ -5510,6 +5816,23 @@ export interface AiProviderStatus {
   /** Whether BACKGROUND has one. Background work gates on this. */
   background_local_configured: boolean;
   onboarding_done: boolean;
+  /** A first set-up that was left on the way: PM goes on with it. */
+  setup_left?: SetupLeft | null;
+}
+
+/** Where a first set-up was left, with the answers nothing else holds yet (settings.rs `SetupLeft`). */
+export interface SetupLeft {
+  level: string;
+  step: string;
+  places: { cloud: boolean; local: boolean; later: boolean };
+  /** What the models' lists were last set up for. */
+  placed: string;
+  /** Setup switched Local AI on itself. */
+  local_ai_here: boolean;
+  /** Folders chosen and not added yet. */
+  folders: string[];
+  /** How files are kept is written, so the search language isn't asked again. */
+  vault_written: boolean;
 }
 
 /** The machine's power source as last read, before PM settles on it (power.rs PowerSource). */
@@ -5517,8 +5840,16 @@ export type PowerSourceName = "ac" | "battery" | "unknown";
 /** What PM acts on, after the level and time guards (power.rs PowerState). "mains" also covers a
  *  machine PM can't read and a reading PM has stopped trusting. */
 export type PowerState = "mains" | "battery" | "battery_low";
-/** Which roles the On battery policy may move (power.rs PowerScope). */
-export type PowerScope = "chat" | "background" | "both";
+/** Which roles the On battery policy may move (power.rs PowerScope). "both" is chat and background
+ *  work; the assistant is always named, as it reads all of PM. */
+export type PowerScope =
+  | "chat"
+  | "background"
+  | "both"
+  | "assistant"
+  | "chat+assistant"
+  | "background+assistant"
+  | "both+assistant";
 /** What the policy is doing to one role right now (llm_gateway.rs PowerRoute). */
 export type PowerRoute = "unchanged" | "needs_consent" | "kept_local" | "cloud";
 /** Why the policy can never move a role, in the order the copy prefers (llm_gateway.rs
@@ -5582,8 +5913,10 @@ export interface PowerView {
   has_battery: boolean;
   /** What PM acts on. */
   state: PowerState;
-  /** The open store's switch level; 0 = never switch. */
+  /** The open store's switch level; 0 = never switch, 100 = as soon as it is unplugged. */
   threshold: number;
+  /** Seconds between the plug and the move, with a level of 100 only. */
+  wait: number;
   /** The level the battery has to climb back to before PM returns to local while unplugged. */
   return_at: number;
   roles: PowerScope;
@@ -5592,6 +5925,12 @@ export interface PowerView {
   consent: PowerScope | null;
   /** Some role would move now but for the one-time question — the consent strip's only trigger. */
   consent_needed: boolean;
+  /** Whole seconds until PM moves `moving` to the cloud, or null when nothing counts down. */
+  moves_in: number | null;
+  /** The roles that go when the count ends. */
+  moving: PowerScope | null;
+  /** What was said about this time on battery ("Stay here", "Switch now"), until the plug is back. */
+  hold: "here" | "cloud" | null;
   /** "Keep using local until I quit PM". In memory only, never saved. */
   keep_local: boolean;
   /** Some OpenRouter key exists for either role. Chat's "no_key" alone can't tell a keyless setup
@@ -5599,6 +5938,9 @@ export interface PowerView {
   any_cloud_key: boolean;
   chat: PowerRoleView;
   background: PowerRoleView;
+  assistant: PowerRoleView;
+  /** The assistant has a list of its own; without one it uses Background's models. */
+  assistant_own: boolean;
 }
 
 /** Live endpoint status for the tab's connection chip (local_ai.rs LocalLlmStatus). */
@@ -6456,6 +6798,31 @@ export interface PeopleImportOptions {
   label?: string | null;
 }
 
+/** What PM knows of a friend in a Snapchat export (`people::from_snapchat::Known`). */
+export type SnapchatKnown =
+  { is: "already" } | { is: "same_name"; who: { id: number; name: string } } | { is: "new" };
+
+/** What a Snapchat export holds (`commands::snapchat::SnapchatPreview`). A row is named by its place. */
+export interface SnapchatPreview {
+  preview_id: string;
+  friends: { name: string; username: string; known: SnapchatKnown }[];
+  /** Deleted and blocked people and open requests, who are left out. */
+  others: number;
+  /** `fresh` are the messages that aren't in PM yet. `first` and `last` are days, `YYYY-MM-DD`. */
+  chats: { name: string; messages: number; fresh: number; first: string; last: string }[];
+  /** Entries with a place, which the Travel mod reads for itself. */
+  places: number;
+}
+
+/** A ticked friend: which one, and the contact they are, or null for a new person. */
+export interface SnapchatPick {
+  n: number;
+  onto: number | null;
+}
+
+/** What became of one chat (`commands::snapchat::ChatDone`). */
+export type SnapchatChatDone = "added" | "continued" | "nothing_new";
+
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {
   name: string;
@@ -6544,6 +6911,16 @@ export interface AssistantSwitches {
   on: boolean;
   contacts: boolean;
   small: AssistantSmall;
+}
+
+/** Whose models can be told the person's health figures: a company in the assistant's list, or Ollama's cloud behind
+ *  the person's own server. */
+export type HealthCompany = CloudProviderId | "ollama";
+
+/** Mirrors `HealthYes` in src-tauri/src/assistant/health_yes.rs. */
+export interface HealthYes {
+  on: boolean;
+  companies: HealthCompany[];
 }
 
 // ---- The day's plan (#1444): `commands/assistant_report.rs`, `assistant/report.rs` ----

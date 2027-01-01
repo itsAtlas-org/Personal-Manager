@@ -47,6 +47,16 @@ const m = vi.hoisted(() => ({
   again: vi.fn(),
   /** What the assistant's log hears of the person's presses. */
   note: vi.fn(),
+  /** Whether there is a Talk button, and what it opens. */
+  talkOn: false,
+  modsChanged: null as null | (() => void),
+  headphones: false,
+  done: vi.fn(),
+  spoken: vi.fn(),
+  ear: null as null | ((e: unknown) => void),
+  listening: 0,
+  mouth: null as null | ((e: unknown) => void),
+  says: [] as string[],
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,
@@ -56,8 +66,39 @@ vi.mock("../lib/ipc", () => ({
   getPref: async () => null,
   setPref: async () => {},
   focusTalk: async () => m.talk,
-  askInFocus: (text: string, words: (w: string) => void) =>
-    new Promise((end, fail) => (m.asked = { text, words, end, fail })),
+  askInFocus: (text: string, words: (w: string) => void, aloud: boolean) =>
+    new Promise((end, fail) => {
+      if (aloud) m.spoken(text);
+      m.asked = { text, words, end, fail };
+    }),
+  talkOn: async () => m.talkOn,
+  onVoiceInputChanged: async () => () => {},
+  onModsChanged: async (changed: () => void) => {
+    m.modsChanged = changed;
+    return () => {};
+  },
+  voiceStatus: async () => ({
+    aloud: { by: "here", headphones: m.headphones },
+    voices: [{ whole: true, languages: ["en"] }],
+  }),
+  startTalkTurn: async (_language: string, _begins: boolean, on: (e: unknown) => void) => {
+    m.ear = on;
+    m.listening += 1;
+    return { id: m.listening, company: null, live: true };
+  },
+  stopDictation: async (id: number) => {
+    m.done(id);
+  },
+  dropDictation: async () => {
+    m.ear = null;
+  },
+  startSpeaking: async (_language: string, on: (e: unknown) => void) => {
+    m.mouth = on;
+    return { id: 1, company: null };
+  },
+  speakSentence: async (_id: number, text: string) => m.says.push(text) > 0,
+  endSpeaking: async () => {},
+  hushSpeaking: async () => {},
   askAboutPm: (text: string, guide: PmGuide, idea: boolean) =>
     new Promise((end, fail) => {
       m.aboutPm = { guide, idea };
@@ -156,6 +197,7 @@ const exchange = (id: number, question: string, answer: string, open = true): Fo
   open,
   about_pm: null,
   web: null,
+  health: false,
 });
 /** PM keeps an answer, and says that something changed. */
 const answered = async (e: FocusExchange) => {
@@ -178,6 +220,9 @@ beforeEach(() => {
   m.lookUp.mockClear();
   m.auto.mockClear();
   m.words = null;
+  Object.assign(m, { talkOn: false, headphones: false, ear: null, listening: 0, mouth: null });
+  m.says = [];
+  m.spoken.mockReset();
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
@@ -193,6 +238,12 @@ afterEach(() => {
     fireEvent.change(line(), { target: { value: "" } });
   cleanup();
   setRegionLocale(null);
+});
+
+const change = (text: string, flag: number | null = null): FocusRoute => ({
+  kind: "change",
+  text,
+  flag,
 });
 
 let batch = 0;
@@ -262,12 +313,6 @@ describe("the Focus box", () => {
     await type("open Atlas", { kind: "edit", project: "Atlas" });
     expect(onOpenProject).toHaveBeenCalledWith("Atlas");
     expect(line().value).toBe("");
-  });
-
-  const change = (text: string, flag: number | null = null): FocusRoute => ({
-    kind: "change",
-    text,
-    flag,
   });
 
   it("shows what a line would change, and still has it after a tab switch, with Undo", async () => {
@@ -718,6 +763,14 @@ describe("a question for the assistant", () => {
     expect(opened).toHaveBeenCalledWith("#pm-open/chat/31");
   });
 
+  it("offers no chat under an answer with health figures in it", async () => {
+    const answer = { ...exchange(3, "how did I sleep?", "Seven hours a night."), health: true };
+    m.talk = { exchanges: [answer], running: null, lookups: [] };
+    show(true);
+    await screen.findByText("Seven hours a night.");
+    expect(screen.queryByRole("button", { name: "Continue in Chat" })).toBeNull();
+  });
+
   it("shows all of them like messages when that is chosen, and follows the choice", async () => {
     m.talk = {
       exchanges: [exchange(3, "and then?", "Rest."), exchange(2, "what is due?", "The budget.")],
@@ -801,6 +854,20 @@ describe("a line about PM itself", () => {
     vi.unstubAllGlobals();
   });
 
+  it("folds a long prompt, with no scroll bar of its own beside the answer's", async () => {
+    await about({
+      prompt: Array.from({ length: 40 }, (_, i) => `Step ${i}`).join("\n"),
+      wish: true,
+    });
+    const words = screen.getByRole("group", { name: "The prompt" });
+    expect(words.className).not.toMatch(/overflow-y-auto/);
+    expect(words.className).toContain("pm-prompt-cut");
+    await press("Show the whole prompt");
+    expect(words.className).not.toContain("pm-prompt-cut");
+    await press("Show less");
+    expect(words.className).toContain("pm-prompt-cut");
+  });
+
   it("shows anybody else how to make it", async () => {
     await about({ wish: true, a_mod: true, looked_online: true });
     const links = screen.getAllByRole("link").map((l) => l.getAttribute("href"));
@@ -810,5 +877,153 @@ describe("a line about PM itself", () => {
     ]);
     expect(screen.queryByRole("button", { name: "Copy prompt" })).toBeNull();
     expect(screen.getByText(/checked its public list/)).toBeTruthy();
+  });
+});
+
+describe("a talk", () => {
+  /** Begins one: PM listens. */
+  const talk = async () => {
+    m.talkOn = true;
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
+    await screen.findByRole("group", { name: "The talk with the assistant" });
+    await vi.waitFor(() => expect(m.ear).not.toBeNull());
+    await act(async () => m.ear!({ kind: "open" }));
+  };
+  /** The person says it, and is done. */
+  const speak = (text: string) => {
+    const turn = m.listening;
+    return act(async () => {
+      m.ear!({ kind: "words", done: [text], text: "" });
+      m.ear!({ kind: "over", why: null, again: null });
+      await vi.waitFor(() => expect(m.asked !== null || m.says.length > 0).toBe(true));
+      expect(m.listening).toBe(turn);
+    });
+  };
+  /** All that PM has said is heard. */
+  const heard = async () => {
+    const before = m.listening;
+    await act(async () => {
+      m.mouth!({ kind: "saying", n: 0 });
+      m.mouth!({ kind: "over", why: null, company: null });
+    });
+    await vi.waitFor(() => expect(m.listening).toBe(before + 1));
+  };
+
+  it("has a button only with the Voice mod and the assistant on", async () => {
+    show();
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
+  });
+
+  it("answers what was said aloud, and listens again", async () => {
+    await talk();
+    m.route = { kind: "answer", text: "what is due today" };
+    await speak("what is due today");
+    expect(m.spoken).toHaveBeenCalledWith("what is due today");
+    await act(async () => m.asked!.words("Two things. "));
+    await vi.waitFor(() => expect(m.says).toEqual(["Two things."]));
+    await answered(exchange(1, "what is due today", "Two things. The **budget** and the pitch."));
+    await vi.waitFor(() => expect(m.says).toEqual(["Two things.", "The budget and the pitch."]));
+    await heard();
+    // What was typed before stays what it was: the talk has a line of its own.
+    expect(line().value).toBe("");
+  });
+
+  it("asks before it changes anything, and a yes presses the button", async () => {
+    await talk();
+    m.ordered = proposed("Buy bread");
+    m.route = change("add a task to buy bread");
+    await speak("add a task to buy bread");
+    await vi.waitFor(() => expect(m.says.join(" ")).toMatch(/Shall I do that\?$/));
+    expect(m.decide).not.toHaveBeenCalled();
+    await heard();
+    await act(async () => {
+      m.ear!({ kind: "words", done: ["Yes, please"], text: "" });
+      m.ear!({ kind: "over", why: null, again: null });
+    });
+    await vi.waitFor(() => expect(m.decide).toHaveBeenCalledWith([batch], true, false));
+  });
+
+  it("says why a yes came to nothing, beside what it was for", async () => {
+    await talk();
+    m.route = { kind: "resolve", flag_id: 4, label: "the deck" };
+    await speak("the deck is done");
+    await vi.waitFor(() => expect(m.says.length).toBeGreaterThan(0));
+    const asked = [...m.says];
+    await heard();
+    m.says = [];
+    m.resolveFlag.mockRejectedValueOnce("PM couldn't save it.");
+    await act(async () => {
+      m.ear!({ kind: "words", done: ["Yes, please"], text: "" });
+      m.ear!({ kind: "over", why: null, again: null });
+    });
+    await vi.waitFor(() =>
+      expect(m.says).toEqual([...asked, "PM couldn't save it.", "Mark done?"]),
+    );
+    expect(screen.getByText("PM couldn't save it.")).toBeTruthy();
+  });
+
+  it("has a button for who is done before PM notices", async () => {
+    await talk();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    await act(async () => m.ear!({ kind: "words", done: [], text: "what is" }));
+    await press("Done");
+    expect(m.done).toHaveBeenCalledWith(m.listening);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pause" }));
+  });
+
+  it("shows with headphones that PM hears while it speaks", async () => {
+    m.headphones = true;
+    await talk();
+    m.route = { kind: "answer", text: "what is due today" };
+    await act(async () => {
+      m.ear!({ kind: "words", done: ["what is due today"], text: "" });
+      m.ear!({ kind: "over", why: null, again: null });
+      await vi.waitFor(() => expect(m.asked).not.toBeNull());
+    });
+    await vi.waitFor(() => expect(m.listening).toBeGreaterThan(1));
+    await act(async () => m.ear!({ kind: "open" }));
+    const bar = screen.getByRole("group", { name: "The talk with the assistant" });
+    expect(bar.textContent).toMatch(/Thinking….*Listening/);
+  });
+
+  it("leaves the reading out to PM, where a screen reader would say it into the microphone", async () => {
+    await talk();
+    m.ordered = proposed("Buy bread");
+    m.route = change("add a task to buy bread");
+    await speak("add a task to buy bread");
+    await vi.waitFor(() => expect(m.says.length).toBeGreaterThan(0));
+    const loud = [...document.querySelectorAll("[role=status]")].filter(
+      (el) => el.getAttribute("aria-live") !== "off" && el.textContent,
+    );
+    expect(loud).toEqual([]);
+  });
+
+  it("doesn't begin again by itself when the assistant is back on", async () => {
+    await talk();
+    const turns = m.listening;
+    m.talkOn = false;
+    await act(async () => m.modsChanged!());
+    expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
+    expect(m.ear).toBeNull();
+    m.talkOn = true;
+    await act(async () => m.modsChanged!());
+    await screen.findByRole("button", { name: "Talk" });
+    await act(async () => {});
+    expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
+    expect(m.listening).toBe(turns);
+  });
+
+  it("is over with the button, and with Escape", async () => {
+    await talk();
+    await press("Talk");
+    expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
+    expect(m.ear).toBeNull();
+    await press("Talk");
+    await vi.waitFor(() => expect(m.ear).not.toBeNull());
+    fireEvent.keyDown(line(), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "The talk with the assistant" })).toBeNull();
+    expect(m.ear).toBeNull();
   });
 });

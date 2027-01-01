@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Whether the two mods that switch PM's microphone on run (Rust `mods/voice.rs`): Voice, for the text
-// boxes, and Meetings, for the recorder. Each is asked once for all who show something for it, and again
-// whenever a mod comes, goes or is paused.
+// boxes and for talking with the assistant where that is on, and Meetings, for the recorder. Each is asked
+// once for all who show something for it, and again whenever a mod comes, goes or is paused.
 
 import { useSyncExternalStore } from "react";
 
-import { meetingsOn, onModsChanged, onVoiceInputChanged, voiceInputOn } from "../ipc";
+import { meetingsOn, onModsChanged, onVoiceInputChanged, talkOn, voiceInputOn } from "../ipc";
 
 function followed(answer: () => Promise<boolean>): () => boolean {
   let on = false;
@@ -41,4 +41,5 @@ function followed(answer: () => Promise<boolean>): () => boolean {
 }
 
 export const useVoiceInputOn = followed(() => voiceInputOn());
+export const useTalkOn = followed(() => talkOn());
 export const useMeetingsOn = followed(() => meetingsOn());

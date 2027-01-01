@@ -33,6 +33,7 @@ struct Catalogue {
     version: u32,
     models: Vec<Model>,
     speakers: Weights,
+    voices: Vec<Voice>,
 }
 
 /// A model's files, and where they come from.
@@ -71,6 +72,37 @@ impl std::ops::Deref for Model {
     fn deref(&self) -> &Weights {
         &self.weights
     }
+}
+
+/// One that reads aloud, in any of its [`Sound`]s.
+#[derive(Deserialize)]
+pub struct Voice {
+    #[serde(flatten)]
+    pub weights: Weights,
+    pub about: String,
+    pub memory_mb: u64,
+    pub threads: u32,
+    /// Which of the engine's ways to read aloud it is made for.
+    pub kind: String,
+    /// In two letters.
+    pub languages: Vec<String>,
+    pub sounds: Vec<Sound>,
+}
+
+impl std::ops::Deref for Voice {
+    type Target = Weights;
+
+    fn deref(&self) -> &Weights {
+        &self.weights
+    }
+}
+
+/// Somebody to listen to.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Sound {
+    /// Its number in the model.
+    pub id: u32,
+    pub woman: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -140,6 +172,22 @@ pub fn first() -> &'static Model {
 /// The one that tells a meeting's voices apart (`sidecar/pm_speakers.py`).
 pub fn speakers() -> &'static Weights {
     &CATALOGUE.speakers
+}
+
+/// The ones that read aloud. Where two know a language, the first is the better one at it.
+pub fn voices() -> &'static [Voice] {
+    &CATALOGUE.voices
+}
+
+pub fn voice(id: &str) -> Option<&'static Voice> {
+    voices().iter().find(|v| v.id == id)
+}
+
+impl Voice {
+    /// `language` in two letters.
+    pub fn speaks(&self, language: &str) -> bool {
+        self.languages.iter().any(|l| l == language)
+    }
 }
 
 impl Model {
@@ -289,6 +337,34 @@ pub mod tests {
         }
         let ids: std::collections::BTreeSet<_> = models().iter().map(|m| &m.id).collect();
         assert_eq!(ids.len(), models().len());
+    }
+
+    #[test]
+    fn every_listed_voice_can_be_fetched_and_loaded() {
+        let worker = include_str!("../../../sidecar/pm_voice.py");
+        for v in voices() {
+            can_be_fetched_and_loaded(v, worker);
+            // The worker looks for every one of them by its name.
+            for f in &v.files {
+                assert!(worker.contains(&f.path), "{}", f.path);
+            }
+            assert!(
+                worker.contains(&format!("    \"{}\": {{", v.kind)),
+                "{}",
+                v.kind
+            );
+            assert!(v.threads >= 1 && !v.sounds.is_empty());
+            assert!(v.languages.iter().all(|l| l.len() == 2));
+            let ids: std::collections::BTreeSet<_> = v.sounds.iter().map(|s| s.id).collect();
+            assert_eq!(ids.len(), v.sounds.len());
+            assert!(
+                model(&v.id).is_none() && speakers().id != v.id,
+                "one folder each"
+            );
+        }
+        for language in ["en", "de", "hi", "zh"] {
+            assert!(voices().iter().any(|v| v.speaks(language)), "{language}");
+        }
     }
 
     #[test]

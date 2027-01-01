@@ -56,7 +56,6 @@ export const NO_WRAPPER_EXPECTED = new Set([
   "phone_keep",
   "phone_kept",
   "phone_mail",
-  "bin_mail",
 ]);
 
 /**

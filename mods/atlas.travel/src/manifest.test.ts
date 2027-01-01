@@ -64,7 +64,8 @@ const namedEvents = named(eventRows.keys());
 // ---- what the page does ---------------------------------------------------------------------------
 
 /** Every call of a run through the page: it opens on a trip, and the person says where they live, changes the
- *  trip, asks for PM's lists of tickets and of documents, opens one, and saves the picture of the year. */
+ *  trip, asks for PM's lists of tickets and of documents, opens one, asks a model for ideas, and saves
+ *  the trips and the picture of the year. */
 let run: MemoryPm;
 const pass = { key: "0f".repeat(16), title: "Boarding pass" };
 
@@ -80,18 +81,39 @@ beforeAll(async () => {
     await boot({ doc: document, win: window, connect: async () => run.host });
     await run.quiet();
   });
+  const press = (name: string) => void fireEvent.click(screen.getByRole("button", { name }));
+  act(() => press("Map"));
   await act(async () => {
     const home = screen.getByLabelText("Where you live, which isn't counted");
     fireEvent.change(home, { target: { value: "NL" } });
-    fireEvent.click(screen.getByRole("button", { name: "Edit the trip Lisbon" }));
   });
+  act(() => press("Passport"));
+  act(() => press("Add a wish"));
+  act(() => press("A whole country"));
+  act(
+    () =>
+      void fireEvent.change(screen.getByLabelText("Country"), {
+        target: { value: "NZ" },
+      }),
+  );
+  await act(async () => press("Add"));
+  act(() => press("Trips"));
+  act(() => press("Lisbon"));
+  act(() => press("Edit the trip Lisbon"));
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Bring in tickets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in trips" }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Look there" }));
     fireEvent.click(screen.getByRole("button", { name: "Add a document to Lisbon" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
-    fireEvent.click(screen.getByRole("button", { name: "Make a picture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save all trips to a file" }));
   });
+  act(() => press("Ask for ideas"));
+  await act(async () => press("Ask the model"));
+  act(() => press("Map"));
+  act(() => press("Make a picture"));
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save the picture" }));
     await run.quiet();
@@ -109,10 +131,18 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these nine", () => {
+  it("the calls the source names are the calls a run makes, and these eleven", () => {
     expect(namedCalls).toEqual([
-      ...["calendar.overlay.set", "map.layer.set", "storage.get", "storage.set", "theme.get"],
-      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments", "ui.savePicture"],
+      ...[
+        "ai.complete",
+        "calendar.overlay.set",
+        "map.layer.set",
+        "storage.get",
+        "storage.set",
+        "theme.get",
+      ],
+      ...["ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
+      ...["ui.saveFile", "ui.savePicture"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
@@ -149,12 +179,16 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
   expect(keys).toEqual([
     { key: "trips", class: "content" },
     { key: "settings", class: "content" },
+    { key: "wishes", class: "content" },
+    // Many trips go on in `trips-2` and so on, which PM keeps and backs up in the same way.
     // Which years of days there are. Each year has a key of its own after it, `private-seen-2026`, which no
     // manifest can list; PM keeps and backs up a key it isn't told about.
+    // A trip's own picture has one too, `private-cover-` and the picture's id.
     { key: "private-seen", class: "content" },
+    { key: "private-homes", class: "content" },
   ]);
-  expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key).sort());
-  expect(given("storage.set", "key")).toEqual(["settings", "trips"]);
+  expect(given("storage.get", "key")).toEqual([...keys.map((k) => k.key), "trips-2"].sort());
+  expect(given("storage.set", "key")).toEqual(["settings", "trips", "wishes"]);
 });
 
 it("there is a help entry for every part of the page that points at one, and no other", () => {

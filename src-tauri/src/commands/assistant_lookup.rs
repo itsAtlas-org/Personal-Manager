@@ -25,7 +25,7 @@ use crate::own_record::asked::{self, Step};
 use crate::{clock, AppState};
 
 use super::assistant_changes::require_changes_window;
-use super::assistant_focus::{answer, talk, words_for, Talk, CHANGED};
+use super::assistant_focus::{answer, talk, words_for, How, Talk, CHANGED};
 use super::conversations::{forget_conversation, send, Lookup, Sending};
 use super::shared::resolve_zone;
 use super::web_search::{has_a_key, plain_words, web_switches};
@@ -307,8 +307,12 @@ async fn find(app: &AppHandle, one: &Looking) -> Result<Exchange> {
     };
     if one.both {
         let beside = lookup::beside(&sent.content);
-        let from = Some((beside.as_str(), &web));
-        let put_together = answer(app, &one.question, from, one.asked_at, &|_: &str| {});
+        let how = How {
+            web: Some((beside.as_str(), &web)),
+            aloud: false,
+            asked_at: one.asked_at,
+        };
+        let put_together = answer(app, &one.question, how, &|_: &str| {});
         match Box::pin(put_together).await {
             Ok(exchange) => return Ok(exchange),
             // The web's half is there and was paid for.
@@ -328,6 +332,7 @@ async fn find(app: &AppHandle, one: &Looking) -> Result<Exchange> {
             asked_at: one.asked_at,
             about_pm: None,
             web: Some(&FromWeb { both: false, ..web }),
+            health: false,
         },
         Utc::now(),
     )

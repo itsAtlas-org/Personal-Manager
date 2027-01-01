@@ -124,15 +124,24 @@ interface Named extends Counted {
 }
 
 const NEAR_DEGREES = 0.7;
+/** From this close an airport is well apart from its town, and has a name of its own. */
+const APART_FROM = 8;
 
 /** The ends of the lines, without the name of one that is as good as in a town that is named already: "Lisbon
- *  (LIS)" beside "Lisbon". */
-function withoutTwins(towns: Iterable<Named>, ends: Iterable<Named>): Named[] {
+ *  (LIS)" beside "Lisbon". From close by that is only the town itself. */
+function withoutTwins(
+  towns: ReadonlyMap<string, Named>,
+  ends: ReadonlyMap<string, Named>,
+  step: number,
+): Named[] {
+  if (step >= APART_FROM) {
+    return [...ends].map(([key, end]) => (towns.has(key) ? { ...end, name: "" } : end));
+  }
   const cell = (n: number) => Math.floor(n / NEAR_DEGREES);
-  const has = new Set([...towns].map(({ at }) => `${cell(at[0])} ${cell(at[1])}`));
+  const has = new Set([...towns.values()].map(({ at }) => `${cell(at[0])} ${cell(at[1])}`));
   const isNear = ([lon, lat]: Position) =>
     [-1, 0, 1].some((x) => [-1, 0, 1].some((y) => has.has(`${cell(lon) + x} ${cell(lat) + y}`)));
-  return [...ends].map((end) => (isNear(end.at) ? { ...end, name: "" } : end));
+  return [...ends.values()].map((end) => (isNear(end.at) ? { ...end, name: "" } : end));
 }
 
 const collection = <G extends LineString | Point>(
@@ -203,7 +212,7 @@ export function drawTravels(
     ),
     names: collection([
       ...[...towns.values()].map(({ name, at, count }) => point(at, { name, count, end: 0 })),
-      ...withoutTwins(towns.values(), ends.values()).map(({ name, at, count }) =>
+      ...withoutTwins(towns, ends, step).map(({ name, at, count }) =>
         point(at, { name, count, end: 1 }),
       ),
     ]),

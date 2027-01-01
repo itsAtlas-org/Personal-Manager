@@ -140,7 +140,6 @@ import {
   readView,
   readZones,
   swipeDays,
-  toggleHiddenId,
   writeAgendaHideDone,
   writeAgendaMode,
   writeTextTable,
@@ -164,6 +163,7 @@ import {
   type CalendarViewMode,
   type RangeBounds,
   type RunwayWindow,
+  withShown,
 } from "../../lib/calendarPrefs";
 import { useHorizontalWheelShift } from "../../lib/useHorizontalWheelShift";
 import { useSettledDate } from "../../lib/useSettledDate";
@@ -738,7 +738,7 @@ export function CalendarView({
     };
   }, [loadEvents, loadMilestones, forgetLater]);
 
-  // A sync or the ~30 s change check wrote events (a change made in Google, say): re-read, so the
+  // A sync or the change check wrote events (a change made in Google, say): re-read, so the
   // open calendar shows it without waiting for a focus change. The overview too, for "synced".
   useEffect(() => {
     let alive = true;
@@ -839,8 +839,8 @@ export function CalendarView({
   // The one place this view writes the set: the pop-out's header popover (`rosterInHeader`), which
   // has no sidebar. Same toggle as the sidebar's, through the shared helper.
   const onToggleCalendar = useCallback(
-    (id: string) => {
-      const next = toggleHiddenId(hidden, id);
+    (ids: readonly string[], shown: boolean) => {
+      const next = withShown(hidden, ids, shown);
       setHidden(next);
       writeHidden(next); // announces, so the other window follows
     },
@@ -1379,9 +1379,9 @@ export function CalendarView({
       colorblind,
     );
     return (calendarId: string) => {
-      if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system);
-      if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system);
-      if (calendarId === TASK_CALENDAR_ID) return taskColor(system);
+      if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system, colorblind);
+      if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system, colorblind);
+      if (calendarId === TASK_CALENDAR_ID) return taskColor(system, colorblind);
       return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
   }, [overview, overlays, system, accent, colorblind]);

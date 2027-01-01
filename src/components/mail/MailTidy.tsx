@@ -28,6 +28,8 @@ import {
 import type { MailAccount, MailGlimpse, MailMove, MailPile, MailPiles } from "../../lib/types";
 import { Button, Callout, Dialog, Progress, Select, Skeleton } from "../ui";
 import { FolderPick } from "./FolderPick";
+import { RunHint } from "../mods/TickRow";
+import { keepUnmarked, useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
 /** The mails of an open pile that are read at once, as many as Rust gives. */
@@ -369,11 +371,12 @@ function Pile(p: {
           <Mails
             ids={pile.mails}
             off={off}
-            onTick={(mail, on) =>
+            onTick={(mails, on) =>
               setOff((was) => {
                 const next = new Set(was);
-                if (on) next.delete(mail);
-                else next.add(mail);
+                for (const mail of mails)
+                  if (on) next.delete(mail);
+                  else next.add(mail);
                 return next;
               })
             }
@@ -388,12 +391,16 @@ function Pile(p: {
 function Mails(p: {
   ids: readonly number[];
   off: ReadonlySet<number>;
-  onTick: (mail: number, on: boolean) => void;
+  onTick: (mails: readonly number[], on: boolean) => void;
 }) {
   const [shown, setShown] = useState(PAGE);
   const [mails, setMails] = useState<MailGlimpse[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wanted = p.ids.slice(0, shown).join(" ");
+  const run = useTickRun(
+    (mails ?? []).map((m) => m.id),
+    p.onTick,
+  );
   useEffect(() => {
     let late = false;
     const ids = wanted.split(" ").filter(Boolean).map(Number);
@@ -410,15 +417,19 @@ function Mails(p: {
   if (mails === null) return <Skeleton className="mt-2 h-10 w-full" />;
   return (
     <div className="mt-2 flex flex-col items-start gap-2 pl-4">
+      <RunHint of={mails.length} />
       <ul className="m-0 flex w-full list-none flex-col p-0">
         {mails.map((m) => (
           <li key={m.id}>
-            <label className="flex items-center gap-3 py-1 text-xs text-ink2">
+            <label
+              onMouseDown={keepUnmarked}
+              className="flex items-center gap-3 py-1 text-xs text-ink2"
+            >
               <input
                 type="checkbox"
                 className="pm-check h-4 w-4 shrink-0"
                 checked={!p.off.has(m.id)}
-                onChange={(e) => p.onTick(m.id, e.target.checked)}
+                onChange={(e) => run.tick(e, m.id, e.target.checked)}
               />
               <span className="w-36 shrink-0 truncate">{partyName(m.from)}</span>
               <span className="min-w-0 flex-1 truncate text-ink">{subjectWords(m.subject)}</span>

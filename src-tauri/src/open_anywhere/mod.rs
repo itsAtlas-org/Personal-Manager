@@ -362,7 +362,7 @@ pub fn show_in_panel(app: &AppHandle, wanted: Panel) -> Option<(f64, f64)> {
 async fn unlocked(app: &AppHandle) -> bool {
     let app = app.clone();
     let read = tauri::async_runtime::spawn_blocking(move || {
-        settings::app_lock_status_of(&app.state::<AppState>()).is_ok_and(|lock| !lock.locked)
+        settings::app_locked_for_mods(&app.state::<AppState>()).is_ok_and(|locked| !locked)
     });
     matches!(tokio::time::timeout(STORE_WAIT, read).await, Ok(Ok(true)))
 }

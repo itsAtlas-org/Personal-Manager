@@ -306,8 +306,7 @@ mod tests {
         );
     }
 
-    /// The person opens the microphone, each time (I-48): one command does it for them, and nothing else in PM
-    /// does. A new caller is a decision, not an accident.
+    /// The person opens the microphone (I-48): these two files do it for them, and nothing else in PM does. A new caller is a decision, not an accident.
     #[test]
     fn two_commands_open_it_and_nothing_else_does() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -352,6 +351,8 @@ mod tests {
             [
                 "commands/meetings.rs",
                 "commands/voice.rs",
+                // What PM says. Never the microphone.
+                "speech/loudspeaker.rs",
                 "speech/microphone.rs",
                 // What the computer plays, for a meeting. Never the microphone.
                 "speech/system_sound.rs",

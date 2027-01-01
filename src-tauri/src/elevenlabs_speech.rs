@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Speech to words by ElevenLabs (Scribe), with the user's own key: a recording as one request, or words
-//! while somebody still speaks, over one WebSocket. `speech/cloud.rs` decides what is sent when; this file
-//! only knows how ElevenLabs wants it, as its own kits of December 2026 do it.
+//! while somebody still speaks, over one WebSocket. And words to speech, a sentence at a time. `speech/cloud.rs`
+//! and `speech/online_voice.rs` decide what is sent when; this file only knows how ElevenLabs wants it, as its
+//! own kits of December 2026 do it.
 //!
 //! ElevenLabs answers no chat, so its key has a place of its own in Settings, under Voice. What it does with
 //! the sound is up to the account: only an enterprise one can ask for zero retention, and the others say in
@@ -16,8 +17,9 @@ use serde_json::{json, Value};
 use crate::cloud_openai;
 use crate::error::{Error, FailureClass, Result};
 use crate::llm_gateway::{attempt_on, CloudProvider};
-use crate::openrouter::{Completion, Usage};
+use crate::openrouter::{AloudModel, AloudVoice, Completion, Usage};
 use crate::speech::line::{self, Event, Line, Protocol};
+use crate::speech::online_voice::Coming;
 use crate::speech::Word;
 
 const FILES_ENDPOINT: &str = "https://api.elevenlabs.io/v1/speech-to-text";
@@ -210,6 +212,156 @@ fn read(text: &str) -> Result<Option<Event>> {
     ))
 }
 
+// ---- Words to speech -------------------------------------------------------------------------------
+
+const ALOUD_ENDPOINT: &str = "https://api.elevenlabs.io/v1/text-to-speech";
+const VOICES_ENDPOINT: &str = "https://api.elevenlabs.io/v2/voices";
+/// The quick one, which knows [`ALOUD_LANGUAGES`].
+pub(crate) const ALOUD_MODEL: &str = "eleven_flash_v2_5";
+/// Dollars for a thousand letters, on 01-01-2027 by its API prices.
+const ALOUD_PRICE: f64 = 0.05;
+const ALOUD_RATE: u32 = 24_000;
+/// It refuses any other.
+const ALOUD_LANGUAGES: &[&str] = &[
+    "en", "de", "hi", "zh", "ar", "bg", "cs", "da", "el", "es", "fi", "fr", "hr", "hu", "id", "it",
+    "ja", "ko", "ms", "nl", "no", "pl", "pt", "ro", "ru", "sk", "sv", "ta", "tr", "uk", "vi",
+];
+
+/// How a sentence is to be read.
+pub(crate) struct How<'a> {
+    /// ElevenLabs' id for it, which is the account's own ([`voices`]).
+    pub voice: &'a str,
+    /// In two letters.
+    pub language: &'a str,
+    pub speed: f32,
+    /// What was read before it.
+    pub before: &'a str,
+}
+
+/// Have `text` read aloud, as plain sound that comes while it is made. ONE request; the caller has asked the
+/// daily limit.
+pub(crate) async fn speak(key: &str, text: &str, how: &How<'_>) -> Result<Coming> {
+    speak_at(ALOUD_ENDPOINT, key, text, how).await
+}
+
+async fn speak_at(url: &str, key: &str, text: &str, how: &How<'_>) -> Result<Coming> {
+    // An id is letters and digits. Anything else would be another address.
+    if how.voice.is_empty() || !how.voice.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(voice_gone());
+    }
+    let mut body = json!({
+        "text": text,
+        "model_id": ALOUD_MODEL,
+        "voice_settings": { "speed": f64::from((how.speed.clamp(0.7, 1.2) * 100.0).round()) / 100.0 },
+    });
+    if ALOUD_LANGUAGES.contains(&how.language) {
+        body["language_code"] = how.language.into();
+    }
+    let before: Vec<char> = how.before.trim().chars().collect();
+    if !before.is_empty() {
+        let last = before.len().saturating_sub(300);
+        body["previous_text"] = before[last..].iter().collect::<String>().into();
+    }
+    let request = line::HTTP
+        .post(format!("{url}/{}/stream", how.voice))
+        .query(&[("output_format", "pcm_24000")])
+        .json(&body);
+    let sending = crate::wire_mark::send(with_key(request, key));
+    let response = tokio::time::timeout(std::time::Duration::from_secs(20), sending)
+        .await
+        .map_err(|_| Error::Other("ElevenLabs took too long to answer.".into()))??;
+    let response = or_refused(response).await?;
+    Ok(Coming {
+        response,
+        rate: ALOUD_RATE,
+        channels: 1,
+    })
+}
+
+/// The account's own voices, as the one model PM uses them with. Nothing is sent but the key.
+pub(crate) async fn voices(key: &str) -> Result<AloudModel> {
+    voices_at(VOICES_ENDPOINT, key).await
+}
+
+async fn voices_at(url: &str, key: &str) -> Result<AloudModel> {
+    let request = line::HTTP
+        .get(url)
+        .query(&[("page_size", "100")])
+        .timeout(std::time::Duration::from_secs(20));
+    let response = or_refused(with_key(request, key).send().await?).await?;
+    let list: Value = response.json().await?;
+    let voices = list["voices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v["is_legacy"] != true)
+        .filter_map(|v| {
+            let id = v["voice_id"].as_str()?.to_owned();
+            let home = v["verified_languages"].as_array().into_iter().flatten();
+            let mut languages: Vec<String> = home
+                .filter_map(|l| l["language"].as_str().map(str::to_owned))
+                .collect();
+            languages.dedup();
+            Some(AloudVoice {
+                name: v["name"].as_str().unwrap_or(&id).trim().to_owned(),
+                id,
+                languages,
+            })
+        })
+        .collect();
+    Ok(AloudModel {
+        id: ALOUD_MODEL.into(),
+        name: "Flash 2.5".into(),
+        maker: Some("ElevenLabs".into()),
+        voices,
+        languages: ALOUD_LANGUAGES.iter().map(|l| (*l).into()).collect(),
+        speeds: Some((0.7, 1.2)),
+        usd_per_thousand: Some(ALOUD_PRICE),
+        ends: None,
+    })
+}
+
+async fn or_refused(response: reqwest::Response) -> Result<reqwest::Response> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let detail = cloud_openai::bounded_error_body(&response.text().await.unwrap_or_default());
+    Err(refused_aloud(status, &detail).with_response_status(status.as_u16()))
+}
+
+fn voice_gone() -> Error {
+    Error::provider(
+        CloudProvider::ElevenLabs,
+        FailureClass::ModelGone,
+        "ElevenLabs doesn't have this voice in your account any more. Choose another one in Settings, \
+         under Voice."
+            .into(),
+    )
+}
+
+/// The same as [`refused`], where it is about reading aloud.
+fn refused_aloud(status: StatusCode, body: &str) -> Error {
+    let detail: Value = serde_json::from_str(body).unwrap_or_default();
+    let detail = &detail["detail"];
+    let word = detail["status"].as_str().or(detail["code"].as_str());
+    let (class, words) = match (word.unwrap_or_default(), status.as_u16()) {
+        ("voice_not_found", _) | (_, 404) => return voice_gone(),
+        ("paid_plan_required", _) => (
+            FailureClass::NoCredit,
+            "ElevenLabs only gives this voice to accounts that pay. Choose another one in Settings, under \
+             Voice.",
+        ),
+        ("missing_permissions", _) | (_, 403) => (
+            FailureClass::KeyBad,
+            "Your ElevenLabs key isn't allowed to read aloud. Allow Text to Speech and Voices for the key at \
+             elevenlabs.io, under API keys.",
+        ),
+        _ => return refused(status, body),
+    };
+    Error::provider(CloudProvider::ElevenLabs, class, words.into())
+}
+
 // ---- What went wrong ------------------------------------------------------------------------------
 
 /// Why ElevenLabs answered with an error, whose body is `{"detail": {"status": …, "message": …}}`, or a list
@@ -279,7 +431,7 @@ fn failure(status: Option<u16>, word: &str, told: &str) -> Error {
             } else {
                 format!("and said: {told}")
             };
-            (Other, format!("ElevenLabs couldn't write that down, {why}"))
+            (Other, format!("ElevenLabs couldn't do that, {why}"))
         }
     };
     Error::provider(CloudProvider::ElevenLabs, class, words)

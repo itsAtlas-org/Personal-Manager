@@ -22,6 +22,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_mark: true,
   can_send: false,
   can_rule: false,
   assistant: null,
@@ -155,7 +156,11 @@ describe("what a press on a folder did", () => {
   const done = { press: 1, moved: [1], missing: 0, stopped: null };
   it("says how many went where, and what didn't", () => {
     expect(filedWords(done, "Trips")).toBe("Moved to Trips.");
-    expect(filedWords(done, "All mail", true)).toBe("Archived.");
+    expect(filedWords(done, "All mail", "archived")).toBe("Archived.");
+    expect(filedWords(done, null, "binned")).toBe("Moved to the bin.");
+    expect(filedWords({ ...done, moved: [1, 2] }, null, "binned")).toBe(
+      "Moved 2 mails to the bin.",
+    );
     expect(filedWords({ ...done, moved: [1, 2] }, "Trips")).toBe("Moved 2 mails to Trips.");
     expect(filedWords({ ...done, moved: [1, 2], missing: 1 }, null)).toBe(
       "Moved 2 mails. 1 mail had already been moved somewhere else.",

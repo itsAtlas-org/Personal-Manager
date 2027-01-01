@@ -23,6 +23,7 @@ export function AssistantAsk({
   onYes,
   onNow,
   onDone,
+  spoken = false,
 }: {
   proposed: AssistantProposed;
   /** How it stands after each press, for a host that has to show it again later. */
@@ -31,6 +32,8 @@ export function AssistantAsk({
   onYes?: () => void;
   /** The person said no, or put away what is done: the strip can go. */
   onDone: () => void;
+  /** PM reads it out itself, in a talk: a screen reader would say it into the microphone. */
+  spoken?: boolean;
 }) {
   const [entries, setEntries] = useState(proposed.entries);
   const [offer, setOffer] = useState(proposed.offer);
@@ -92,7 +95,13 @@ export function AssistantAsk({
       })}
       aria-busy={busy}
     >
-      <ul className="flex flex-col gap-2" role="status">
+      {/* In a talk it is read out, and answered by voice (lib/talk/screen.ts). */}
+      <ul
+        className="flex flex-col gap-2"
+        role="status"
+        aria-live={spoken ? "off" : undefined}
+        data-aloud=""
+      >
         {entries.map((entry) => {
           const stop = held[entry.id];
           return (
@@ -133,6 +142,8 @@ export function AssistantAsk({
                 variant="primary"
                 size="sm"
                 disabled={busy}
+                data-say="yes"
+                data-ask={sayCount(waits.length, "Shall I do that?", "Shall I do all of that?")}
                 onClick={() => void act("yes", ids(waits))}
               >
                 {sayCount(waits.length, "Yes", "Yes, all")}
@@ -146,6 +157,7 @@ export function AssistantAsk({
                 variant="tertiary"
                 size="sm"
                 disabled={busy}
+                data-say="no"
                 onClick={() =>
                   void run(async () => {
                     await decideAssistantChanges(ids(waits), false);
@@ -158,7 +170,12 @@ export function AssistantAsk({
             </>
           )}
           {waits.length === 0 && made.length > 0 && (
-            <Button size="sm" disabled={busy} onClick={() => void act("undo", ids(made))}>
+            <Button
+              size="sm"
+              disabled={busy}
+              data-say="undo"
+              onClick={() => void act("undo", ids(made))}
+            >
               {say("Undo")}
             </Button>
           )}
@@ -193,7 +210,11 @@ export function AssistantAsk({
           ))}
         </div>
       )}
-      {error && <Callout className="mt-2">{error}</Callout>}
+      {error && (
+        <Callout className="mt-2" data-aloud="">
+          {error}
+        </Callout>
+      )}
     </div>
   );
 }

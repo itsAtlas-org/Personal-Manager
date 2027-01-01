@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::error::{Error, Result};
+use crate::google_live::Part;
 use crate::google_refusal::GoogleRefusal;
 use crate::oauth_loopback;
 use crate::one_sign_in::{self, Pass, Service};
@@ -113,6 +114,24 @@ pub const HEALTH_SERVICE: &str = "health";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
+
+/// Reading mail through Google's MCP server for Gmail, which takes no narrower scope. It reads every mail
+/// and the mail settings, and changes and sends nothing.
+pub const GMAIL_LIVE_SCOPE: &str = "https://www.googleapis.com/auth/gmail.readonly";
+/// Reading events and the list of calendars, which is what Google's MCP server for Calendar names.
+pub const CALENDAR_EVENTS_READ_SCOPE: &str =
+    "https://www.googleapis.com/auth/calendar.events.readonly";
+pub const CALENDAR_LIST_READ_SCOPE: &str =
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+
+/// What searching `parts` of an account live asks for, and the address of the account.
+pub fn live_scopes(parts: &[Part]) -> String {
+    let each = Part::ALL.into_iter().filter(|p| parts.contains(p));
+    each.flat_map(|p| p.scopes().iter().copied())
+        .chain([USERINFO_EMAIL_SCOPE, OPENID_SCOPE])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// The scope set of the "Turn on editing" consent: read and write, stated in full. Calendar consents
 /// never ask Google to fold in earlier grants ([`merges_granted_scopes`]), so the read scope the mirror
@@ -339,6 +358,11 @@ fn choose_client(
 /// suffix after `::` in the key (`google_oauth_token_drive::<email>` etc.); the legacy fixed calendar
 /// key has no suffix, so it has no own client.
 fn client_creds_for_token(token_key: &str, token: &Token) -> Result<(String, Secret)> {
+    if token_key.starts_with(secrets::GOOGLE_TOKEN_LIVE_PREFIX) {
+        return secrets::get_google_live_client()?
+            .filter(|(id, _)| token.client_id.as_deref() == Some(id))
+            .ok_or_else(client_gone);
+    }
     let own = match token_key.rsplit_once("::") {
         Some((_, email)) => secrets::get_google_client_for_account(email)?,
         None => None,
@@ -351,11 +375,40 @@ fn client_creds_for_token(token_key: &str, token: &Token) -> Result<(String, Sec
     ) {
         ClientChoice::Own => Ok(own.expect("choose_client only picks Own when one is saved")),
         ClientChoice::Shared => client_creds(),
-        ClientChoice::Gone => Err(Error::Reauth(
-            "The Google Cloud project this account signed in with is no longer saved in PM — \
-             reconnect the account in Settings."
-                .into(),
-        )),
+        ClientChoice::Gone => Err(client_gone()),
+    }
+}
+
+fn client_gone() -> Error {
+    Error::Reauth(
+        "The Google Cloud project this account signed in with is no longer saved in PM — \
+         reconnect the account in Settings."
+            .into(),
+    )
+}
+
+/// The Cloud project a client belongs to: the number its id begins with.
+fn project_of(client_id: &str) -> Option<&str> {
+    let (number, _) = client_id.split_once('-')?;
+    let is_number = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+    is_number.then_some(number)
+}
+
+/// Whether `email`'s sign-in for searching live is at Google one grant with PM's other sign-ins of that
+/// account. Google keeps one for an account and a project, whichever client asked, so revoking either
+/// ends both. Unless the two projects are known to differ, they count as one.
+pub fn live_shares_grant(email: &str) -> bool {
+    let id = |client: Result<Option<(String, Secret)>>| Some(client.ok()??.0);
+    let live = id(secrets::get_google_live_client());
+    let other = id(secrets::get_google_client_for_account(email))
+        .or_else(|| secrets::get_google_client_id().ok().flatten());
+    one_project(live.as_deref(), other.as_deref())
+}
+
+fn one_project(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a.and_then(project_of), b.and_then(project_of)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
     }
 }
 
@@ -514,6 +567,24 @@ pub async fn run_consent_with_client(
         None,
     )
     .await
+}
+
+/// As [`run_consent`], for searching an account through Google's MCP servers: with the client for that,
+/// which is `client` or else the saved one. `email` is the account that is meant, where one is.
+pub async fn run_consent_live(
+    app: &AppHandle,
+    client: Option<(String, String)>,
+    parts: &[Part],
+    email: Option<&str>,
+    success_label: &str,
+) -> Result<Token> {
+    let client = match client {
+        Some((id, secret)) => (id, Secret::from(secret)),
+        None => secrets::get_google_live_client()?.ok_or_else(|| {
+            Error::Other("Paste the Client ID and the Client secret of your project first.".into())
+        })?,
+    };
+    run_consent_inner(app, &live_scopes(parts), success_label, client, email).await
 }
 
 async fn run_consent_inner(
@@ -687,6 +758,24 @@ pub async fn authorized_get_dated(token_key: &str, url: &str, policy: SendPolicy
     Ok(Dated::Body { body, server_time })
 }
 
+/// How far the providers' clock is ahead of this computer's, in milliseconds, at the last answer of Google's
+/// or Microsoft's: both keep the right time. `i64::MIN`: none has answered since PM was started.
+static AHEAD: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
+
+/// How far Google's and Microsoft's clock is ahead of this computer's (behind: less than nothing), to about a
+/// second.
+pub(crate) fn clock_ahead_ms() -> Option<i64> {
+    let ahead = AHEAD.load(std::sync::atomic::Ordering::Relaxed);
+    (ahead != i64::MIN).then_some(ahead)
+}
+
+pub(crate) fn note_the_clock(headers: &reqwest::header::HeaderMap) {
+    if let Some(there) = server_time_of(headers) {
+        let ahead = (there - chrono::Utc::now()).num_milliseconds();
+        AHEAD.store(ahead, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// When a reply says it was sent, from its HTTP `Date` header ("Sat, 10 Oct 2026 10:00:00 GMT").
 pub(crate) fn server_time_of(
     headers: &reqwest::header::HeaderMap,
@@ -718,13 +807,8 @@ pub async fn authorized_get_with_keys(
 }
 
 /// As [`authorized_get`], but returns the raw response BYTES — for Drive file downloads/exports,
-/// whose bodies are not JSON. Caps the body at `max_bytes` so a huge file can't balloon memory.
-pub async fn authorized_get_bytes(token_key: &str, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
-    authorized_get_bytes_with_keys(token_key, url, max_bytes, None).await
-}
-
-/// As [`authorized_get_bytes`], plus the `X-Goog-Drive-Resource-Keys` header (see
-/// [`authorized_get_with_keys`]) for downloading/exporting a link-shared item's body.
+/// whose bodies are not JSON. Caps the body at `max_bytes` so a huge file can't balloon memory. With the
+/// `X-Goog-Drive-Resource-Keys` header (see [`authorized_get_with_keys`]) for a link-shared item's body.
 pub async fn authorized_get_bytes_with_keys(
     token_key: &str,
     url: &str,
@@ -743,6 +827,37 @@ pub async fn authorized_get_bytes_with_keys(
         return Err(refused(resp).await);
     }
     read_capped_bytes(resp, max_bytes).await
+}
+
+/// The start of a download that may take hours: whoever reads the answer notices when nothing comes any
+/// more. From the byte `from` on, or an error when Google would begin again at the first.
+pub async fn authorized_get_from(
+    token_key: &str,
+    url: &str,
+    from: u64,
+    resource_keys: Option<&str>,
+) -> Result<reqwest::Response> {
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    let resp = authorized_read(token_key, SendPolicy::BACKGROUND, |c, bearer| {
+        let mut rb = c.get(url).timeout(LONGEST).bearer_auth(bearer);
+        if from > 0 {
+            rb = rb.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
+        match resource_keys {
+            Some(k) => rb.header("X-Goog-Drive-Resource-Keys", k),
+            None => rb,
+        }
+    })
+    .await?;
+    if !resp.status().is_success() {
+        return Err(refused(resp).await);
+    }
+    if from > 0 && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err(Error::Other(
+            "Google Drive can't go on with that download.".into(),
+        ));
+    }
+    Ok(resp)
 }
 
 /// One-shot authorised JSON GET using an IN-HAND token (not yet persisted) — used right after
@@ -890,6 +1005,7 @@ where
         let bearer = valid_access_token(token_key).await?;
         resp = build(client, bearer.expose()).send().await?;
     }
+    note_the_clock(resp.headers());
     Ok(resp)
 }
 
@@ -1532,6 +1648,40 @@ mod tests {
             busy.to_string(),
             "Google sign-in failed (503 Service Unavailable): try later"
         );
+    }
+
+    /// Two clients of one project are one grant, and so are two PM can't tell apart.
+    #[test]
+    fn live_search_is_a_grant_of_its_own_only_in_another_project() {
+        let (one, two) = (
+            "111-a.apps.googleusercontent.com",
+            "222-a.apps.googleusercontent.com",
+        );
+        assert!(one_project(
+            Some(one),
+            Some("111-b.apps.googleusercontent.com")
+        ));
+        assert!(!one_project(Some(one), Some(two)));
+        for odd in [None, Some(""), Some("-a"), Some("abc-a"), Some("111")] {
+            assert!(one_project(Some(one), odd), "{odd:?}");
+            assert!(one_project(odd, Some(one)), "{odd:?}");
+        }
+    }
+
+    /// It reads what was ticked and says whose it is. Google folds no earlier grant into it.
+    #[test]
+    fn live_search_asks_for_reading_only() {
+        assert_eq!(
+            live_scopes(&[Part::Drive]),
+            "https://www.googleapis.com/auth/drive.readonly \
+             https://www.googleapis.com/auth/userinfo.email openid"
+        );
+        let all = live_scopes(&Part::ALL);
+        for scope in all.split(' ') {
+            let reads = scope.ends_with(".readonly") || scope.ends_with("userinfo.email");
+            assert!(reads || scope == OPENID_SCOPE, "{scope}");
+        }
+        assert!(!merges_granted_scopes(&all));
     }
 
     #[test]

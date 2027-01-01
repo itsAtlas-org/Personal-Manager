@@ -97,6 +97,11 @@ mod event_kept;
 // Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
 // UID, and the guess from its title (#1333).
 mod event_projects;
+// Copies of cloud files on this computer, for opening them at once and without the internet.
+mod file_copies;
+// How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
+// again when the person chooses otherwise.
+mod file_reading;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -114,6 +119,7 @@ mod future_size_tests;
 // shared dialect, plus the tier probe and the free-key refusal).
 mod gemini_direct;
 mod google;
+mod google_live;
 mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
@@ -135,6 +141,8 @@ mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
+// What PM keeps of a connected file: nothing but its summary, its words, or its whole text.
+mod kept_text;
 mod ladder;
 mod lang;
 // A role's list as a plan to run: the planner, the plan type the person's own paths use and the
@@ -177,6 +185,8 @@ mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
 mod map_data;
+/// The id each task, project and Pinboard card has on all of the person's devices, and when it changed.
+mod marks;
 // `PM --mcp`: the pipe a connected app's MCP client talks through. Answered by `main` before `run()`.
 mod mcp_shim;
 pub use mcp_shim::run_mcp_shim;
@@ -269,6 +279,7 @@ mod speech;
 mod sidecar_seccomp;
 mod sidecar_stage;
 mod smart_app_control;
+mod snapchat;
 mod splitter;
 mod spreadsheets;
 mod tags;
@@ -793,6 +804,8 @@ pub struct AppState {
     pub instance_id: String,
     /// Cooperative single-writer lock state for the engaged shared vault, if any.
     pub lock_session: Mutex<lock_session::LockSession>,
+    /// Reading the connected files again after the person chose otherwise (`file_reading`).
+    pub(crate) reading_again: file_reading::Slot,
     /// Snapshot of the currently-running Drive sync (so the UI can resume showing progress after the
     /// user navigates away and back). Empty/`running:false` when no sync is in flight. Listed in
     /// [`AppState::connector_slots`].
@@ -825,6 +838,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// Snapchat's data export while its window is open: other people's names and messages, in memory only,
+    /// bound to the store epoch. Locked like `people_import`.
+    pub snapchat: Mutex<snapchat::Held>,
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
@@ -833,6 +849,12 @@ pub struct AppState {
     /// The PDF the document reader has open, whose pages are drawn as they are reached. In memory only,
     /// bound to the store epoch, let go of when the reader closes.
     pub shown_pdf: commands::ShownPdf,
+    /// The connected documents the editor has open, as they were read, and the turn to send an edit of one.
+    /// In memory only, bound to the store epoch.
+    pub edits_at_hand: commands::EditsAtHand,
+    /// The person opened a cloud file PM is to keep a copy of, or changed what it keeps
+    /// (`file_copies::fetch`).
+    pub copies_wanted: tokio::sync::Notify,
     /// The model whose last filing vocabulary couldn't be used, so it isn't asked again (#684). In
     /// memory only, bound to the store epoch.
     pub seed_refusals: review::SeedRefusals,
@@ -946,6 +968,8 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// How far the day's plan is while it is being made, for a window that opens in the middle of it.
+    pub planning: Mutex<Option<commands::Planning>>,
     /// The question typed in the Focus box that the assistant is answering (#1446).
     pub focus_talk: commands::FocusTalk,
     /// The mail the assistant is writing words for (#1498).
@@ -1026,6 +1050,8 @@ pub(crate) enum IndexHolder {
     VaultCheck,
     /// "Remove and fetch again" for the connected files.
     ConnectorReset,
+    /// A Google Drive account that is disconnected, and everything PM indexed of it with it.
+    Disconnect,
     /// The shared vault going over to another account that asked for it (`lock_session`).
     HandOff,
 }
@@ -1034,7 +1060,11 @@ impl IndexHolder {
     /// Whether it lets go of the index in a moment, so that waiting for it is better than giving up.
     pub(crate) fn is_passing(self) -> bool {
         match self {
-            Self::Saving | Self::VaultCheck | Self::ConnectorReset | Self::HandOff => true,
+            Self::Saving
+            | Self::VaultCheck
+            | Self::ConnectorReset
+            | Self::Disconnect
+            | Self::HandOff => true,
             Self::Rebuild | Self::VaultChange | Self::VaultChangeFailed => false,
         }
     }
@@ -1054,6 +1084,9 @@ impl IndexHolder {
             Self::VaultCheck => "PM is checking your vault's files. Try again in a moment.",
             Self::ConnectorReset => {
                 "PM is removing your connected files so it can fetch them again. Try again in a moment."
+            }
+            Self::Disconnect => {
+                "PM is removing what it indexed of a disconnected account. Try again in a moment."
             }
             Self::HandOff => {
                 "PM is handing this shared vault over to the other account that asked for it."
@@ -1210,6 +1243,7 @@ impl AppState {
             app_unlocked: AtomicBool::new(false),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
+            reading_again: Default::default(),
             drive_sync: Mutex::new(CloudSyncState::default()),
             drive_sync_cancel: AtomicBool::new(false),
             onedrive_sync: Mutex::new(CloudSyncState::default()),
@@ -1220,9 +1254,12 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            snapchat: Mutex::new(snapchat::Held::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
             shown_pdf: commands::ShownPdf::default(),
+            edits_at_hand: commands::EditsAtHand::default(),
+            copies_wanted: tokio::sync::Notify::new(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
@@ -1246,6 +1283,7 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            planning: Mutex::default(),
             focus_talk: commands::FocusTalk::default(),
             mail_writing: commands::MailWriting::default(),
             lookups: commands::Lookups::default(),
@@ -1675,12 +1713,9 @@ impl AppState {
     /// Hand the open store's On battery threshold to the latch (#432). The DB guard is dropped
     /// before the latch's leaf lock is taken, so the two are never held together.
     fn learn_power_threshold(&self) {
-        let threshold = self.conn().ok().and_then(|conn| {
-            db::get_setting(&conn, power::THRESHOLD_KEY)
-                .ok()
-                .map(|v| power::threshold_from(v.as_deref()))
-        });
-        if let Some(t) = threshold {
+        let learned = self.conn().ok().and_then(|conn| power::stored_level(&conn));
+        if let Some((t, wait)) = learned {
+            self.local_ai.power_apply_wait(wait);
             self.local_ai
                 .power_apply_threshold(t, std::time::Instant::now());
         }
@@ -1735,6 +1770,9 @@ impl AppState {
         if let Ok(mut held) = self.people_import.lock() {
             held.clear();
         }
+        if let Ok(mut held) = self.snapchat.lock() {
+            held.clear();
+        }
         // So is a search kept for a message in one of its chats, and the links under its answers.
         self.web_unanswered.vault_changed(self.store_epoch());
         self.web_links.vault_changed(self.store_epoch());
@@ -1742,6 +1780,7 @@ impl AppState {
         self.mail.pages.forget();
         self.mail.booked.forget();
         self.shown_pdf.forget();
+        self.edits_at_hand.forget();
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -2464,6 +2503,7 @@ fn start(context: tauri::Context) {
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::aloud::Aloud::default());
             app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
@@ -2659,6 +2699,8 @@ fn start(context: tauri::Context) {
             // Drive, OneDrive, the watched folders and the calendars, soon after a vault is opened and
             // then every fifteen minutes, whether or not a window is there to see.
             connector_schedule::spawn_scheduler(handle.clone());
+            file_copies::fetch::spawn_fetcher(handle.clone());
+            commands::spawn_edit_sender(handle.clone());
 
             // Read the linked mailboxes every five minutes while PM is open, more often while it is on screen. It only reads (I-47), holds no
             // store guard while a server answers, and does nothing while no mail account is linked.
@@ -2731,8 +2773,10 @@ fn start(context: tauri::Context) {
             commands::save_voice_key,
             commands::clear_voice_key,
             commands::voice_input_on,
+            commands::talk_on,
             commands::meetings_on,
             commands::meeting_status,
+            commands::recorded_meetings,
             commands::meeting_pill,
             commands::set_meeting_pill,
             commands::destroy_meeting_pill,
@@ -2743,12 +2787,21 @@ fn start(context: tauri::Context) {
             commands::save_meeting_sound,
             commands::delete_meeting_sound,
             commands::start_dictation,
+            commands::start_talk_turn,
+            commands::start_speaking,
+            commands::speak,
+            commands::end_speaking,
+            commands::hush,
+            commands::set_voice_aloud,
+            commands::voice_online_voices,
             commands::start_mod_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
             commands::leave_dictation,
             commands::tidy_dictation,
+            commands::file_choices,
+            commands::set_file_choices,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,
@@ -2799,6 +2852,7 @@ fn start(context: tauri::Context) {
             local_ai::set_local_release_policy,
             local_ai::set_local_power_policy,
             local_ai::keep_local_on_battery,
+            local_ai::answer_battery_move,
             local_ai::set_local_model_rescan_cadence,
             // The tab's "Reset to defaults" footer (#445).
             local_ai::local_ai_settings_are_default,
@@ -2823,6 +2877,7 @@ fn start(context: tauri::Context) {
             settings::set_retrieval_confidence_threshold,
             settings::ai_provider_status,
             settings::set_onboarding_done,
+            settings::set_setup_left,
             commands::retrieval_explain,
             commands::retrieval_diagnose,
             settings::language_options,
@@ -2841,6 +2896,8 @@ fn start(context: tauri::Context) {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            settings::app_lock_methods,
+            settings::set_up_app_lock,
             commands::unlock_app,
             commands::vault_status,
             commands::vault_change_status,
@@ -3004,6 +3061,10 @@ fn start(context: tauri::Context) {
             commands::pick_vcard_and_preview,
             commands::commit_vcard_import,
             commands::discard_vcard_preview,
+            commands::pick_snapchat_export,
+            commands::add_snapchat_friends,
+            commands::add_snapchat_chat,
+            commands::discard_snapchat_export,
             commands::export_people,
             commands::people_table_rows,
             commands::search_people,
@@ -3076,6 +3137,7 @@ fn start(context: tauri::Context) {
             commands::save_mail_file,
             commands::file_mail,
             commands::undo_mail_filing,
+            commands::bin_mail,
             commands::mail_rules,
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,
@@ -3096,12 +3158,22 @@ fn start(context: tauri::Context) {
             commands::make_mail_folder,
             commands::expected_mail_folders,
             commands::mail_ready_to_file,
+            commands::google_live_status,
+            commands::set_google_live,
+            commands::link_google_live,
+            commands::check_google_live,
+            commands::leave_out_google_live,
+            commands::unlink_google_live,
             commands::link_google_mail,
             commands::unlink_google_mail,
             commands::link_google_health,
             commands::unlink_google_health,
             commands::google_health_accounts,
             commands::sync_google_health,
+            commands::preview_health_files,
+            commands::import_health_files,
+            commands::health_files,
+            commands::remove_health_files,
             commands::link_outlook_mail,
             commands::unlink_outlook_mail,
             commands::find_mail_server,
@@ -3258,6 +3330,16 @@ fn start(context: tauri::Context) {
             commands::save_connected_document,
             commands::view_document_pages,
             commands::close_document_view,
+            commands::list_document_versions,
+            commands::view_document_version,
+            commands::keep_document_version,
+            commands::delete_document_version,
+            commands::send_document_edit,
+            commands::file_copies,
+            commands::set_file_copies,
+            commands::delete_file_copies,
+            commands::document_copy,
+            commands::save_document_copy,
             commands::open_url,
             commands::cancel_sign_in,
             commands::get_tray_enabled,
@@ -3281,6 +3363,8 @@ fn start(context: tauri::Context) {
             commands::clear_map_data,
             commands::size_map_area,
             commands::choose_map_folder,
+            commands::use_own_map_folder,
+            commands::open_map_folder,
             commands::download_map_area,
             commands::download_next_map_part,
             commands::stop_map_download,
@@ -3288,9 +3372,8 @@ fn start(context: tauri::Context) {
             commands::delete_map_area,
             commands::set_map_town_level,
             commands::download_place_lists,
-            commands::stop_place_list,
-            commands::delete_place_list,
-            commands::people_countries,
+            commands::stop_place_lists,
+            commands::delete_place_lists,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,
@@ -3338,6 +3421,8 @@ fn start(context: tauri::Context) {
             commands::dismiss_backup_missed,
             commands::get_backup_mod_data,
             commands::save_backup_mod_data,
+            commands::get_backup_copies,
+            commands::save_backup_copies,
             commands::set_backup_schedule,
             commands::set_backup_passphrase,
             commands::forget_backup_passphrase,
@@ -3377,6 +3462,7 @@ fn start(context: tauri::Context) {
             mods::mod_documents,
             mods::mod_hand_documents,
             mods::mod_save_picture,
+            mods::mod_save_file,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,
@@ -3469,6 +3555,7 @@ fn start(context: tauri::Context) {
             commands::assistant_plan,
             commands::set_assistant_plan,
             commands::plan_the_day,
+            commands::put_plan_point_away,
             commands::compare_day_plans,
             commands::work_log_state,
             commands::choose_work_log,
@@ -3486,6 +3573,9 @@ fn start(context: tauri::Context) {
             commands::set_watch_sorting,
             commands::entries_in_project,
             commands::set_assistant_small,
+            commands::assistant_health,
+            commands::set_assistant_health,
+            commands::set_assistant_health_company,
             commands::focus_talk,
             commands::ask_in_focus,
             commands::ask_about_pm,
@@ -3539,8 +3629,6 @@ fn start(context: tauri::Context) {
             phone::health::phone_health_forget,
             #[cfg(mobile)]
             commands::phone_mail,
-            #[cfg(mobile)]
-            commands::bin_mail,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

@@ -91,10 +91,8 @@ fn nobody_in_trash_is_on_a_page() {
     let ada = add(&conn, "Ada", vec![detail(KIND_ADDRESS, home)]);
     add(&conn, "Bea", vec![detail(KIND_ADDRESS, "Paris")]);
     assert_eq!(texts(&conn), [home, "Paris"]);
-    assert_eq!(countries(&conn).unwrap().len(), 1);
     trash_people(&conn, &[ada], &[]).unwrap();
     assert_eq!(texts(&conn), ["Paris"]);
-    assert!(countries(&conn).unwrap().is_empty());
     restore_people(&conn, &[ada]).unwrap();
     assert_eq!(texts(&conn), [home, "Paris"]);
 }
@@ -277,7 +275,7 @@ fn an_address_is_read_as_the_time_difference_reads_it() {
     let home = read("Flat 5\n12 Example Road\nLeeds\nZL6 1DR\nUnited Kingdom");
     assert_eq!(home.country, "GB");
     assert_eq!(names(&home), ["Leeds"]);
-    assert_eq!(home.list_that_may_help(), Some("GB"));
+    assert_eq!(home.list(), Some("GB"));
     // Each country's postcode is looked for where that country writes it.
     for (text, town) in [
         ("Calle Ejemplo 5, 29601 Marbella, Málaga, Spain", "Marbella"),
@@ -337,7 +335,7 @@ fn an_address_in_parts_gives_its_postcode_and_town() {
     let places = all(&conn);
     let [home, nowhere] = [&places[0].wanted, &places[1].wanted];
     assert_eq!((home.country, names(home)), ("GB", vec!["Leeds"]));
-    assert_eq!(home.list_that_may_help(), Some("GB"));
+    assert_eq!(home.list(), Some("GB"));
     assert!(home.pin.is_none());
     // A country PM can't read: a town of that name somewhere else must not answer for it.
     assert!(nowhere.country.is_empty() && names(nowhere).is_empty());
@@ -372,50 +370,4 @@ fn a_region_without_a_town_is_no_town() {
     add(&conn, "Ada", vec![state]);
     let wanted = all(&conn).remove(0).wanted;
     assert!(wanted.town.is_none() && wanted.within == ["New York"]);
-}
-
-#[test]
-fn people_are_counted_once_for_each_country_whose_list_would_help() {
-    let (_dir, conn) = store();
-    let uk = "1 Example Road, Leeds ZL6 1DR, UK";
-    add(
-        &conn,
-        "Ada",
-        vec![detail(KIND_ADDRESS, uk), detail(KIND_ADDRESS, uk)],
-    );
-    add(
-        &conn,
-        "Bea",
-        vec![
-            detail(KIND_ADDRESS, uk),
-            DetailDraft {
-                parts: Some(json!({
-                    "city": "Berlin", "postal_code": "10115", "country": "Germany",
-                })),
-                ..detail(KIND_ADDRESS, "10115 Berlin, Germany")
-            },
-            // A house number is no postcode, so France's list isn't offered.
-            detail(KIND_ADDRESS, "Unit 3, 123 Example Avenue, Paris, France"),
-        ],
-    );
-    // No postcode, and no country: no list of postcodes would help.
-    add(
-        &conn,
-        "Cy",
-        vec![
-            detail(KIND_ADDRESS, "Leeds, UK"),
-            detail(KIND_ADDRESS, "Bangor, Wales"),
-            detail(KIND_ADDRESS, "10115 Berlin"),
-        ],
-    );
-    // The list says which Springfield is meant.
-    let illinois = detail(KIND_ADDRESS, "Springfield, Illinois, USA");
-    add(&conn, "Dee", vec![illinois]);
-    let counts = serde_json::to_value(countries(&conn).unwrap()).unwrap();
-    assert_eq!(
-        counts,
-        json!([
-            {"code": "GB", "people": 2}, {"code": "DE", "people": 1}, {"code": "US", "people": 1},
-        ])
-    );
 }

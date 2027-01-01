@@ -272,7 +272,7 @@ describe("the authority rule", () => {
       id: "price-drift",
       provider: "anthropic",
       fields: {
-        model: "claude-sonnet-5-5",
+        model: "claude-sonnet-5-6",
         field: "price_out",
         listed: 12,
         catalogue: 10,
@@ -525,7 +525,7 @@ describe("a price column or row PM does not know on a model PM lists", () => {
       [U.anthropic]: addColumn(ANTHROPIC, "| Claude", "Priority output", "$1 / MTok"),
     });
     const hits = r.findings.filter((f) => f.id === "new-price-dimension");
-    assert.equal(hits.length, 4);
+    assert.equal(hits.length, 6);
     assert.ok(
       hits.every((f) => f.fields.header === "priority-output" && f.provider === "anthropic"),
     );
@@ -533,7 +533,9 @@ describe("a price column or row PM does not know on a model PM lists", () => {
       "claude-fable-5-2",
       "claude-haiku-5-5",
       "claude-opus-5-5",
+      "claude-opus-5-6",
       "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     ]);
   });
 
@@ -599,7 +601,7 @@ describe("a price column or row PM does not know on a model PM lists", () => {
 describe("new models, free tier and cache storage", () => {
   it("a model of PM's families that the catalogue lacks is a new-model finding with its prices; known others and Mythos are not", async () => {
     const row =
-      "| Claude Sonnet 5.6 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok |";
+      "| Claude Sonnet 5.7 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok |";
     const mythos =
       "| Claude Mythos 5.3 | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok | $40 / MTok |";
     const a = await run({
@@ -610,7 +612,7 @@ describe("new models, free tier and cache storage", () => {
       ),
     });
     assert.deepEqual(one(a, "new-model").fields, {
-      model: "claude-sonnet-5.6",
+      model: "claude-sonnet-5.7",
       in: 2,
       cached: 0.1,
       out: 10,
@@ -1040,13 +1042,9 @@ describe("terms and retention pages: phrase assertions", () => {
     }
   });
 
-  it("THE alarm: a model PM lists as not needing retention appearing in Anthropic's Covered Models sentence", async () => {
+  it("THE alarm: a model PM lists as not needing retention appearing in Anthropic's Covered Models list", async () => {
     const r = await run({
-      [U.aRet]: drifted(
-        A_RET,
-        "Claude Fable 5.2, Claude Mythos 5.2,",
-        "Claude Fable 5.2, Claude Opus 5.5, Claude Mythos 5.2,",
-      ),
+      [U.aRet]: drifted(A_RET, "* Claude Opus 5.6", "* Claude Opus 5.6 and Claude Opus 5.5"),
     });
     assert.deepEqual(one(r, "covered-model-listed").fields, {
       model: "claude-opus-5-5",
@@ -1055,9 +1053,9 @@ describe("terms and retention pages: phrase assertions", () => {
     assert.equal(one(r, "covered-model-listed").provider, "anthropic");
   });
 
-  it("a Fable model PM lists dropping out of that sentence is found", async () => {
+  it("a model PM says it of dropping out of that list is found", async () => {
     const r = await run({
-      [U.aRet]: drifted(A_RET, "Claude Fable 5.2, Claude Mythos 5.2,", "Claude Mythos 5.2,"),
+      [U.aRet]: drifted(A_RET, "Claude Fable 5.2, Claude Fable 5.1,", "Claude Fable 5.1,"),
     });
     assert.deepEqual(
       r.findings.map((f) => f.fields.phrase),

@@ -203,7 +203,7 @@ pub enum FailureClass {
     KeyBad,
     /// No credit left, or a spend cap or limit set at the provider.
     NoCredit,
-    /// Anthropic's Fable on a workspace without 30-day retention.
+    /// Anthropic's Fable or Opus 5.6 on a workspace without 30-day retention.
     NeedsRetention,
     /// PM's own setup for the provider is out of date (an effort or output limit it refuses).
     SetupStale,

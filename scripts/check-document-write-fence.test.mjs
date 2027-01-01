@@ -22,14 +22,27 @@ const wrappers = COMMANDS.map(
   ([c, w]) => `export const ${w} = (id: number) =>\n  invoke("${c}");\n`,
 );
 
+const commandsIn = (home) =>
+  COMMANDS.filter(
+    ([, , , at = `${RS}/commands/connected_edit.rs`]) => at === `${RS}/commands/${home}.rs`,
+  )
+    .map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`)
+    .join("");
+
 function problems(extra = {}) {
   const files = {
-    [`${RS}/lib.rs`]: "mod connected_edit;\ncommands::open_connected_document,",
-    [`${RS}/commands/mod.rs`]: "mod connected_edit;\npub use connected_edit::*;",
+    [`${RS}/lib.rs`]:
+      "mod connected_edit;\ncommands::open_connected_document,\ncommands::spawn_edit_sender(app);",
+    [`${RS}/commands/mod.rs`]:
+      "mod connected_edit;\npub use connected_edit::*;\nmod kept_edits;\npub use kept_edits::*;",
     [`${RS}/commands/connected_edit.rs`]:
       "use crate::connected_edit::{self, Answer};\n" +
-      COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+      commandsIn("connected_edit") +
       "fn ask() { google::drive_editing_scopes(); }",
+    [`${RS}/commands/kept_edits.rs`]:
+      "use crate::connected_edit::send;\n" +
+      commandsIn("kept_edits") +
+      "pub fn spawn_edit_sender() {}",
     [`${RS}/connected_edit/mod.rs`]: 'fn open() { engine.ask("edit_open"); }',
     [`${RS}/connected_edit/drive_io.rs`]: 'const DOCS: &str = "https://docs.googleapis.com/v1";',
     [`${RS}/connected_edit/onedrive_io.rs`]: "fn send() { microsoft::file_request(); }",
@@ -42,6 +55,8 @@ function problems(extra = {}) {
       "fn forget() { crate::connected_edit::set_allowed(conn, &key(email), false)?; }",
     [`${RS}/ingest/edit.rs`]: "fn policy() { crate::connected_edit::look(conn, id)? }",
     "src/lib/ipc.ts": wrappers.join(""),
+    "src/components/docView/DocumentEdits.tsx":
+      "documentVersions(1); viewDocumentVersion(1); keepDocumentVersion(1); deleteDocumentVersion(1); sendDocumentEdit(1);",
     "src/lib/docEditor/connected.ts": "openConnectedDocument(1); saveConnectedDocument(1);",
     "src/lib/docEditor/shown.ts": "allowConnectedEditing(1);",
     ...Object.fromEntries(
@@ -69,6 +84,7 @@ describe("document write fence", () => {
   it.each([
     ["the module", "crate::connected_edit::look(conn, id)"],
     ["a command", "commands::save_connected_document(app)"],
+    ["a kept edit", "commands::send_document_edit(app)"],
     ["Google's Docs API", '"https://docs.googleapis.com/v1/documents"'],
     ["OneDrive's write request", "microsoft::file_request()"],
     ["a permission", "google::drive_editing_scopes()"],
@@ -102,6 +118,9 @@ describe("document write fence", () => {
     expect(problems({ "src/components/ChatView.tsx": "ipc.saveConnectedDocument(1);" })).toContain(
       "ChatView.tsx:1",
     );
+    expect(problems({ "src/components/ChatView.tsx": "ipc.sendDocumentEdit(1);" })).toContain(
+      "ChatView.tsx:1",
+    );
     expect(problems({ "src/lib/other.ts": 'invoke("save_connected_document")' })).toContain(
       "other.ts:1",
     );
@@ -125,6 +144,11 @@ describe("document write fence", () => {
           "use crate::connected_edit;\n#[tauri::command]\npub async fn rename_there() {}\npub fn helper() {}",
       }),
     ).toMatch(/defines \[rename_there\][\s\S]*pub fn helper/);
+    expect(
+      problems({
+        [`${RS}/commands/kept_edits.rs`]: "#[tauri::command]\npub async fn send_all() {}",
+      }),
+    ).toContain("defines [send_all]");
     expect(problems({ [`${RS}/microsoft.rs`]: "" })).toContain("no longer names");
   });
 });

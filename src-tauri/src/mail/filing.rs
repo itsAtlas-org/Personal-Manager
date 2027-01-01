@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Filing: the one place where PM changes a mailbox (INVARIANTS.md I-47). A mail goes to another folder
-//! of its account, on a phone to its bin ([`bin`]), a folder is made, and a press is taken back. Each of them
-//! is a press of the person's (`commands/mail_filing.rs`). A move to a folder can also be of a pile of a large
+//! of its account, or to its bin ([`bin`]), a folder is made, and a press is taken back. Each of them is a
+//! press of the person's (`commands/mail_filing.rs`). A move to a folder can also be of a pile of a large
 //! inbox they said yes to ([`tidy`](super::tidy)), or by a rule they made and said yes to
-//! ([`rules`](super::rules)), which can move a mail and mark it read and no more. What the person read in PM is
-//! told from here too ([`read_marks`](super::read_marks)). No model, mod or connected app calls this.
+//! ([`rules`](super::rules)), which can move a mail and mark it read and no more. What the person read in PM is told from here too
+//! ([`read_marks`](super::read_marks)). No model, mod or connected
+//! app calls this.
 //!
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
 //! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
@@ -315,7 +316,6 @@ pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
 }
 
 /// Move mails to the bin of their account, where the provider keeps them for a while. [`undo`] takes it back.
-#[cfg_attr(not(mobile), allow(dead_code))]
 pub async fn bin(app: &AppHandle, mails: &[i64]) -> Result<Filed> {
     let state = app.state::<AppState>();
     let mut kept = state.mail.filing.lock().await;

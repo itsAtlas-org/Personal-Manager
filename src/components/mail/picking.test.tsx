@@ -23,6 +23,7 @@ const ipc = vi.hoisted(() => ({
   syncMailIfDue: vi.fn(),
   setPref: vi.fn(),
   fileMail: vi.fn(),
+  binMail: vi.fn(),
   undoMailFiling: vi.fn(),
   makeMailFolder: vi.fn(),
   expectedMailFolders: vi.fn(),
@@ -68,6 +69,7 @@ const account = (address: string, first: number): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: true,
+  can_mark: true,
   can_send: false,
   can_rule: false,
   assistant: null,
@@ -85,7 +87,6 @@ const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({
   tags: [],
   received_at: "2026-12-29T08:00:00Z",
   unread: false,
-  read_there: false,
   flagged: false,
   answered: false,
   files: 0,
@@ -221,6 +222,17 @@ describe("several mails", () => {
     expect(screen.queryByText("Marked 1 read.")).toBeNull();
   });
 
+  it("are marked unread, and where PM may not tell the mailbox it says so", async () => {
+    ipc.mailOverview.mockResolvedValue([{ ...account(SAM, 1), can_mark: false }]);
+    await show();
+    await pick(1);
+    await press("Mark unread", bar());
+    expect(ipc.markMailOpened).toHaveBeenCalledWith([1], false);
+    expect(
+      screen.getByText("Marked 1 unread, some only in PM: it may not change that mailbox."),
+    ).toBeTruthy();
+  });
+
   it("get a tag together, and lose it only when all had it", async () => {
     inbox = [row(1, { tags: [{ id: 5, name: "Boat" }] }), row(2)];
     await show();
@@ -231,6 +243,15 @@ describe("several mails", () => {
     expect(ipc.putMailTag).toHaveBeenLastCalledWith([2], 5, true);
     await choose("Boat");
     expect(ipc.putMailTag).toHaveBeenLastCalledWith([1, 2], 5, false);
+    // They stay picked for the next tag, and Undo is there too: only what each press changed.
+    expect(bar().getByRole("button", { name: "Undo" }).title).toBe(
+      "Took Boat off 2 mails. Undo (Ctrl+Z)",
+    );
+    await press("Undo", bar());
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([1, 2], 5, true);
+    await undoKey();
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([2], 5, false);
+    expect(bar().queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("of two accounts are archived, each into its own, but moved only one account at a time", async () => {
@@ -257,11 +278,25 @@ describe("several mails", () => {
     expect(screen.getByText("Archived 2 mails.")).toBeTruthy();
   });
 
+  it("are deleted with one press, of several accounts and with what was sent", async () => {
+    inbox = [row(1), row(2, { source_id: `mail:${WORK}`, folder: "Sent" }), row(3)];
+    ipc.binMail.mockResolvedValue({ press: 80, moved: [1, 2], missing: 0, stopped: null });
+    await show();
+    await pick(1);
+    await pick(2);
+    expect(bar().getByRole<HTMLButtonElement>("button", { name: "Archive" }).disabled).toBe(true);
+    await press("Delete", bar());
+    expect(ipc.binMail).toHaveBeenCalledWith([1, 2]);
+    expect(screen.getByText("Moved 2 mails to the bin.")).toBeTruthy();
+    await undoKey();
+    expect(ipc.undoMailFiling).toHaveBeenCalledWith(80);
+  });
+
   it("stay where they are in an account PM may not file in", async () => {
     ipc.mailOverview.mockResolvedValue([{ ...account(SAM, 1), can_file: false }]);
     await show();
     await pick(1);
-    for (const name of ["Archive", "Move to a folder"])
+    for (const name of ["Archive", "Delete", "Move to a folder"])
       expect(bar().getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
     expect(bar().getByRole("button", { name: "Tags" })).toBeTruthy();
   });

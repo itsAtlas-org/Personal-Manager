@@ -35,11 +35,11 @@ vi.mock(
 );
 
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("./SidebarNav", () => ({ SidebarNav: () => null }));
 vi.mock("../lib/briefing", () => ({
   useBriefing: () => ({ briefing: null, busy: false, refresh }),
 }));
 vi.mock("./Briefing", () => ({ Briefing: () => null }));
-vi.mock("./SidebarNav", () => ({ SidebarNav: () => null }));
 
 import { Sidebar } from "./Sidebar";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
@@ -150,6 +150,19 @@ describe("a conversation row's menu", () => {
     expect(handlers.onDelete).toHaveBeenCalledWith(1);
   });
 
+  it("opens its dialogs beside the sidebar, whose own layer would hold them inside it", async () => {
+    mount("chat", [conv(7, "Budget")]);
+    const aside = screen.getByRole("complementary", { name: "Sidebar" });
+    rightClick(screen.getByRole("button", { name: "Budget" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(aside.contains(screen.getByRole("dialog"))).toBe(false);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+
+    rightClick(screen.getByRole("button", { name: "Budget" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to project…" }));
+    expect(aside.contains(await screen.findByRole("dialog"))).toBe(false);
+  });
+
   it("Move to project… opens the picker the 📁 button opens", async () => {
     mount("chat", [conv(1, "Trip plan")]);
     await act(async () => {});
@@ -241,5 +254,30 @@ describe("a project entry's menu", () => {
     await act(async () => {});
     await archiveFromTheKeyboard("Beta");
     expect(document.activeElement).toBe(screen.getByTitle("Atlas").closest("button"));
+  });
+});
+
+describe("the models at the bottom", () => {
+  const block = () => screen.queryByTitle(/^Models in use/);
+  beforeEach(() => localStorage.clear());
+
+  it("has the way to change them and to hide them, and hides them for good", async () => {
+    mount("chat", []);
+    await act(async () => {});
+    rightClick(block()!);
+    const menu = screen.getByRole("menu", { name: "Models in use" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Change the models…", "Hide"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change the models…" }));
+    expect(handlers.onOpenModels).toHaveBeenCalledOnce();
+
+    rightClick(block()!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
+    expect(block()).toBeNull();
+    // The setting in Settings, Look.
+    expect(localStorage.getItem("pm:theme:models")).toBe("hide");
   });
 });

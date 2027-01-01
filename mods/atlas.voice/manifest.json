@@ -1,8 +1,8 @@
 {
   "id": "atlas.voice",
   "name": "Voice",
-  "description": "Speak instead of typing: a microphone on PM's text boxes. The words are worked out on your computer unless you choose otherwise.",
-  "version": "1.1.3",
+  "description": "Speak instead of typing: a microphone on PM's text boxes, and a talk with the assistant that answers you aloud. Hearing and speaking run on your computer unless you choose otherwise.",
+  "version": "1.2.0",
   "apiVersion": { "min": "1.7", "target": "1.7" },
   "publisher": {
     "tier": "first",
@@ -20,6 +20,11 @@
         "id": "voice-speak",
         "title": "Speak instead of typing",
         "body": "Click into a text box and a small microphone appears at its end. Press it, or Ctrl+Shift+D (Cmd+Shift+D on a Mac), and speak. The words go in where the cursor is. Press again to stop, or hold the shortcut and let go when you are done.\nPM shows \"Listening\" beside the box for as long as the microphone is open. Escape and Enter stop it too, and typing or clicking somewhere else ends it at once. After a minute without a word it stops by itself.\nThe Pinboard's notes, lists and titles have the microphone too, once you say yes to its update.\nNothing is sent for you: read the words, then press Enter or the button as you always do."
+      },
+      {
+        "id": "voice-talk",
+        "title": "Talk with the assistant",
+        "body": "With the assistant on, Focus has a Talk button. Press it and say what you would type. PM notices when you have finished, answers aloud, and listens again, until you say \"Goodbye\" or press End talk. In a loud room, press Done when you have finished.\nBefore it changes anything it tells you what, and you say yes or no.\nDownload a voice first in Settings > Voice, under PM's voice: it speaks on your computer. What you say goes to the assistant's model as if you had typed it, and that model may be in the cloud. With a key for OpenRouter or ElevenLabs you can choose one of their voices there instead. Then what PM says to you goes to that company, and PM asks you about that first.\nWith headphones you can interrupt PM by speaking, once you have said there that you wear them."
       },
       {
         "id": "voice-tidy",

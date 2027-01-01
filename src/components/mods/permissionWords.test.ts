@@ -77,6 +77,8 @@ describe("permissionWords", () => {
       "documents.pick",
       "people.relations",
       "pictures.save",
+      "files.save",
+      "health.read",
     ]);
     expect(permissionNote("constructor")).toBeNull();
   });
@@ -86,6 +88,15 @@ describe("permissionWords", () => {
       "It can't read phone numbers, emails, addresses or notes, and it has no internet access: PM refuses that to any mod that asks for this.",
     );
     const beside = /pub const BESIDE_PEOPLE_RELATIONS: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
+    const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(may).toEqual(["storage", "ui.tab"]);
+  });
+
+  it("says more under health.read, and only what the package check holds to", () => {
+    expect(permissionNote("health.read")).toBe(
+      "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
+    );
+    const beside = /pub const BESIDE_HEALTH_READ: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
     const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     expect(may).toEqual(["storage", "ui.tab"]);
   });
@@ -151,7 +162,9 @@ describe("wideningWords", () => {
       "Add something of its own to PM: calendar overlay",
     );
     expect(wideningWords("contribution:focus.panel")).toBe("Have a panel of its own on Focus");
-    expect(wideningWords("contribution:voice.input")).toBe("Put a microphone on PM's text boxes");
+    expect(wideningWords("contribution:voice.input")).toBe(
+      "Put a microphone on PM's text boxes, and let you talk with the assistant",
+    );
     expect(wideningWords("contribution:voice.meetings")).toBe("Add a Meetings tab that records");
   });
 

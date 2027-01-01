@@ -2,6 +2,10 @@
 
 Voice's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.0
+
+- Talk with the assistant: speak, and it answers aloud. Needs the PM that came with it. Help says how.
+
 ## 1.1.3
 
 - Help says how to have what you said tidied up.

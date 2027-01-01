@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 import type { DocumentSession } from "../../lib/docEditor/session";
 import { goBackTo, useLeftSaving } from "../../lib/docEditor/shown";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
-import { Button, Callout, TONE_MIX, TONE_TOKEN } from "../ui";
+import { Button, Callout } from "../ui";
 import { Refusal } from "./Refusal";
 import { say } from "../../kit/lib/words";
 
@@ -30,14 +30,10 @@ function Left({ session }: { session: DocumentSession }) {
   }
   return (
     <Callout
-      tone="warning"
       size="md"
       body="ink"
       live={false}
       className="pointer-events-auto flex items-start justify-between gap-3 text-ink2 shadow-lg"
-      style={{
-        background: `color-mix(in oklab, var(${TONE_TOKEN.warning}) ${TONE_MIX.surface}%, var(--bg))`,
-      }}
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">
         {say("PM couldn’t finish saving “{title}”.", { title })}{" "}

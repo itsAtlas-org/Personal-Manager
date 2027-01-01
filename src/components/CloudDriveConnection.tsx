@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   connectDrive,
   connectOneDrive,
@@ -48,6 +49,7 @@ import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
 import { ConnectorItemRow } from "./ConnectorItemRow";
 import { SharedDrivesManager } from "./DriveSharedDrives";
+import { DriveCopies } from "./DriveCopies";
 import { OneDriveFolders } from "./OneDriveFolders";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { GoogleGrantNote } from "./GoogleGrantNote";
@@ -75,6 +77,8 @@ interface CloudDriveMeta {
   accountNoun: string;
   connectLabel: string;
   disconnectTitle: string;
+  /** What becomes of the files PM indexed, in the dialog that asks. */
+  disconnectFiles: string;
   /** The scope collapsible's title ("Shared drives & scope" / "Folders & scope"). */
   scopeTitle: string;
   /** The all-accounts progress-bar caption. */
@@ -100,6 +104,8 @@ interface CloudDriveMeta {
   syncStatus: () => Promise<DriveSyncState | OneDriveSyncState>;
   /** The per-account scope picker (shared drives for Google, folder tree for OneDrive). */
   scopePicker: (email: string, onSaved: () => void) => ReactNode;
+  /** PM reads files there that others shared with the account. */
+  shared: boolean;
   /** Google only: show the "Reconnect for Sheets" nudge on accounts without the Sheets scope. */
   sheets: boolean;
   /** Google only: offer the Advanced-Protection own-project connect path. */
@@ -114,14 +120,21 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     accountNoun: say("Drive"),
     connectLabel: say("Connect Google Drive"),
     disconnectTitle: say("Disconnect this Google Drive account?"),
+    disconnectFiles: say(
+      "PM forgets this account and deletes everything it indexed from it: what it searches, the summaries, and which project you filed each file in. Your files in Google Drive stay as they are. So does a file PM also reads from another account or folder, or one you imported in full. PM’s copies of this account’s files go too. If you connect the account again, PM indexes its files from the start, as new ones.",
+    ),
     scopeTitle: say("Shared drives & scope"),
     indexingAll: say("Indexing your Drive"),
     firstSyncWhole: "entire Drive",
     blurb: (
       <>
         {sayWith(
-          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each; the full file stays in Drive. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
-          { b: (c) => <strong>{c}</strong>, b2: (c) => <strong>{c}</strong> },
+          "Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short summary of each, as much of its text as you choose in Settings, under Search, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it in Drive and gives the matching parts to the AI you chat with. An account indexes your <b>My Drive</b> by default. Open its scope to add <b2>shared drives</b2> (by folder, unless you choose otherwise).",
+          {
+            b: (c) => <strong>{c}</strong>,
+            b2: (c) => <strong>{c}</strong>,
+            b3: (c) => <strong>{c}</strong>,
+          },
         )}
       </>
     ),
@@ -151,6 +164,7 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     subscribe: onDriveSync,
     syncStatus: driveSyncStatus,
     scopePicker: (email, onSaved) => <SharedDrivesManager email={email} onSaved={onSaved} />,
+    shared: true,
     sheets: true,
     ownProject: true,
   },
@@ -161,14 +175,20 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     accountNoun: "OneDrive",
     connectLabel: say("Connect OneDrive"),
     disconnectTitle: say("Disconnect this OneDrive account?"),
+    disconnectFiles: say(
+      "This disconnects the account. What PM indexed stays and can be found, marked “source unreachable” until you connect the account again. PM’s copies of the files on this computer are deleted. Your files in OneDrive stay as they are.",
+    ),
     scopeTitle: say("Folders & scope"),
     indexingAll: say("Indexing your OneDrive"),
     firstSyncWhole: "entire OneDrive",
     blurb: (
       <>
         {sayWith(
-          "Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short summary of each; the full file stays in OneDrive. When you ask about one, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive by default. Open its scope to index only the <b>folders you choose</b>.",
-          { b: (c) => <strong>{c}</strong> },
+          "Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short summary of each, as much of its text as you choose in Settings, under Search, and an encrypted copy of the files you open, which you can change under <b3>Copies on this computer</b3>. When you ask about a file, PM reads it there and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive by default. Open its scope to index only the <b>folders you choose</b>.",
+          {
+            b: (c) => <strong>{c}</strong>,
+            b3: (c) => <strong>{c}</strong>,
+          },
         )}
       </>
     ),
@@ -198,10 +218,33 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     subscribe: onOneDriveSync,
     syncStatus: oneDriveSyncStatus,
     scopePicker: (email, onSaved) => <OneDriveFolders email={email} onSaved={onSaved} />,
+    shared: false,
     sheets: false,
     ownProject: false,
   },
 };
+
+/** An account's copies, looked up only once somebody opens the fold. */
+function CopiesFold({ account, meta }: { account: string; meta: CloudDriveMeta }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible
+      className="mt-2"
+      open={open}
+      onOpenChange={setOpen}
+      title={<span className="text-xs text-ink3">{say("Copies on this computer")}</span>}
+    >
+      {open && (
+        <DriveCopies
+          account={account}
+          place={meta.title}
+          company={meta.signInName}
+          shared={meta.shared}
+        />
+      )}
+    </Collapsible>
+  );
+}
 
 /**
  * **Cloud-drive connection** (Google Drive / OneDrive — read-only, index-only) under the Connectors
@@ -232,7 +275,10 @@ export function CloudDriveConnection({
   onGrantOutcome?: (outcome: GoogleGrantOutcome | null) => void;
 }) {
   const meta = CLOUD_DRIVE_META[provider];
-  const [status, setStatus] = useState<DriveStatus | OneDriveStatus | null>(null);
+  const [status, setStatus] = useState<DriveStatus | OneDriveStatus | null>(
+    useLastRead(`drive.${provider}`, null),
+  );
+  useKeepRead(`drive.${provider}`, status);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
   // The account awaiting a "re-index everything?" confirmation. Its own state, not folded into
   // `confirmEmail`: the two dialogs say opposite things (one forgets an account, the other re-reads
@@ -511,6 +557,7 @@ export function CloudDriveConnection({
               >
                 {meta.scopePicker(a.email, () => void refresh())}
               </Collapsible>
+              <CopiesFold account={a.id} meta={meta} />
             </>
           ),
         }));
@@ -662,11 +709,7 @@ export function CloudDriveConnection({
         }}
         onClose={() => setConfirmEmail(null)}
       >
-        <p>
-          {say(
-            "This disconnects the account. Its indexed items are kept and stay findable, but marked “source unreachable” until you reconnect — they are never deleted.",
-          )}
-        </p>
+        <p>{meta.disconnectFiles}</p>
         {/* Google revokes an app's access to the whole account, so PM only asks it to when nothing
             else in PM uses the account; the note after the disconnect names what kept it. Backups
             sign in through this same account's Drive sign-in, so that is kept for them too. */}

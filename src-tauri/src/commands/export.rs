@@ -143,8 +143,10 @@ pub(crate) fn export_open_vault(
     // user's own copy of their data, so it keeps the mods' saved data whatever the backup toggle
     // says: that toggle is about what a backup file carries.
     let archive_in = folder_of(dest);
+    // PM's copies of cloud files stay here: the cloud has those files.
+    let keeps = strip::Keeps::MODS;
     let strip::Leaving { copied, .. } =
-        strip::copy_for_leaving(copying, work.path(), true, archive_in, &mut report)?;
+        strip::copy_for_leaving(copying, work.path(), keeps, archive_in, &mut report)?;
     let stop = || state.backup_cancel.load(Ordering::SeqCst);
     write_export_zip(&copied, dest, &stop, &mut report).map_err(|e| job.ended_by(state, e))?;
     strip::clear_copy(work.path(), None)

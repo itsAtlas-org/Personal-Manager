@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   getSettings,
   languageOptions,
@@ -21,12 +22,13 @@ import {
   SettingRow,
   Toggle,
 } from "../ui";
+import { FileChoicesSettings } from "./FileChoicesSettings";
 import { ResetLink } from "./ResetControls";
 import { WebSearchSettings } from "./WebSearchSettings";
 import { say } from "../../kit/lib/words";
 
 /** The Search Settings tab: the vault's search language (with the guided re-index on a populated
- *  vault), the query-time reranking toggle, and web search (`WebSearchSettings`). Self-contained: reranking persists immediately, and
+ *  vault), the query-time reranking toggle, what PM reads and keeps of files (`FileChoicesSettings`), and web search (`WebSearchSettings`). Self-contained: reranking persists immediately, and
  *  the language switch runs its own confirm + rebuild flow. Errors surface inline here, not in a
  *  shared footer. Onboarding has its own, simpler language picker — this is the non-onboarding one. */
 export function SearchSettings() {
@@ -34,8 +36,12 @@ export function SearchSettings() {
   // The out-of-the-box default (from the backend's single defaults source) — drives the per-option
   // "Reset". Re-ranking defaults on.
   const [rerankingDefault, setRerankingDefault] = useState(true);
-  const [langOpts, setLangOpts] = useState<LanguageOptions | null>(null);
-  const [embedderId, setEmbedderId] = useState("");
+  const [langOpts, setLangOpts] = useState<LanguageOptions | null>(
+    useLastRead("search.languages", null),
+  );
+  useKeepRead("search.languages", langOpts);
+  const [embedderId, setEmbedderId] = useState(useLastRead("search.embedder", ""));
+  useKeepRead("search.embedder", embedderId);
   // The pending confirm target, the in-flight switch (drives the guided re-index modal: { to, from }),
   // and any error from the switch itself.
   const [switchTarget, setSwitchTarget] = useState<string | null>(null);
@@ -178,6 +184,7 @@ export function SearchSettings() {
             <Toggle {...a11y} checked={reranking} onChange={(v) => void toggleReranking(v)} />
           )}
         </SettingRow>
+        <FileChoicesSettings />
       </div>
 
       <WebSearchSettings />

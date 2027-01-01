@@ -38,6 +38,9 @@ const ZDR_ENDPOINT: &str = "https://openrouter.ai/api/v1/endpoints/zdr";
 /// Speech to words (`speech/cloud.rs`), and the models that do it.
 const SPEECH_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/transcriptions";
 const SPEECH_MODELS_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/transcriptions/models";
+/// Words to speech (`speech/online_voice.rs`), and the models that do it.
+const ALOUD_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/speech";
+const ALOUD_MODELS_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/speech/models";
 
 // The HTTP client every cloud call shares, and the rule that no request carries an app-attribution
 // header or a `User-Agent`, are in `cloud_openai.rs`; the catalogue and ZDR fetches below go through
@@ -397,17 +400,26 @@ fn parse_intelligence_index(benchmarks: Option<&serde_json::Value>) -> Option<f6
 /// **uncallable** rather than merely less private — so this is the set PM can actually serve.
 /// Public/unauthenticated, like the catalogue. Match key is `model_id`.
 async fn fetch_zdr_model_ids() -> Result<HashSet<String>> {
+    let endpoints = fetch_zdr_endpoints(ZDR_ENDPOINT).await?;
+    Ok(endpoints.into_iter().map(|e| e.model_id).collect())
+}
+
+/// One company that serves a model and keeps nothing, and its price as OpenRouter writes it.
+#[derive(Deserialize)]
+struct ZdrEndpoint {
+    model_id: String,
+    #[serde(default)]
+    pricing: serde_json::Value,
+}
+
+async fn fetch_zdr_endpoints(url: &str) -> Result<Vec<ZdrEndpoint>> {
     #[derive(Deserialize)]
     struct Resp {
-        data: Vec<RawEndpoint>,
-    }
-    #[derive(Deserialize)]
-    struct RawEndpoint {
-        model_id: String,
+        data: Vec<ZdrEndpoint>,
     }
 
     let response = cloud_openai::http()
-        .get(ZDR_ENDPOINT)
+        .get(url)
         .timeout(std::time::Duration::from_secs(30))
         .send()
         .await?;
@@ -421,7 +433,7 @@ async fn fetch_zdr_model_ids() -> Result<HashSet<String>> {
     }
 
     let parsed: Resp = response.json().await?;
-    Ok(parsed.data.into_iter().map(|e| e.model_id).collect())
+    Ok(parsed.data)
 }
 
 /// True when a model id is one of OpenRouter's **router pseudo-models** (`openrouter/free`,
@@ -480,23 +492,118 @@ pub async fn list_models() -> Result<Vec<ModelInfo>> {
 }
 
 /// A speech-to-text model, as Settings lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SpeechModel {
     pub id: String,
     pub name: String,
+    /// Who made it, where OpenRouter's name for it says so.
+    pub maker: Option<String>,
+    /// What an hour of speech costs, about, in dollars ([`usd_per_hour`]).
+    pub usd_per_hour: Option<f64>,
+    /// The day OpenRouter takes it away, as `YYYY-MM-DD`.
+    pub ends: Option<String>,
 }
 
 /// The speech-to-text models that have an endpoint with zero data retention. Like [`list_models`], it
 /// fails rather than list one that PM's own pin would refuse.
 pub async fn list_speech_models() -> Result<Vec<SpeechModel>> {
-    let (models, zdr_ids) = tokio::try_join!(
+    let (models, zdr, more) = tokio::try_join!(
         fetch_speech_models(SPEECH_MODELS_ENDPOINT),
-        fetch_zdr_model_ids()
+        fetch_zdr_endpoints(ZDR_ENDPOINT),
+        // The list does without this.
+        async {
+            Ok(fetch_speech_catalogue("transcription")
+                .await
+                .unwrap_or_default())
+        }
     )?;
-    Ok(models
+    Ok(servable_speech(models, &zdr, &more))
+}
+
+/// What OpenRouter's catalogue adds to its list of speech models.
+#[derive(Deserialize)]
+struct SpeechListing {
+    id: String,
+    /// Its name with a date, which another of OpenRouter's lists may go by.
+    #[serde(default)]
+    canonical_slug: Option<String>,
+    #[serde(default)]
+    expiration_date: Option<String>,
+}
+
+/// The ones that a company serves which keeps nothing, with the price of the dearest of those: which of them
+/// takes a request is OpenRouter's to say.
+fn servable_speech(
+    models: Vec<SpeechModel>,
+    zdr: &[ZdrEndpoint],
+    more: &[SpeechListing],
+) -> Vec<SpeechModel> {
+    models
         .into_iter()
-        .filter(|m| zdr_ids.contains(&m.id))
-        .collect())
+        .filter_map(|model| {
+            let listing = more.iter().find(|l| l.id == model.id);
+            Some(SpeechModel {
+                usd_per_hour: dearest(&model.id, zdr, listing, usd_per_hour)?,
+                ends: listing.and_then(|l| l.expiration_date.clone()),
+                ..model
+            })
+        })
+        .collect()
+}
+
+/// What `price` makes of the dearest company that serves the model and keeps nothing, or `None` when there is
+/// no such company.
+fn dearest(
+    id: &str,
+    zdr: &[ZdrEndpoint],
+    listing: Option<&SpeechListing>,
+    price: fn(&serde_json::Value) -> Option<f64>,
+) -> Option<Option<f64>> {
+    let dated = listing.and_then(|l| l.canonical_slug.as_deref());
+    let mut served = zdr
+        .iter()
+        .filter(|e| e.model_id == id || Some(e.model_id.as_str()) == dated)
+        .peekable();
+    served.peek()?;
+    Some(served.filter_map(|e| price(&e.pricing)).reduce(f64::max))
+}
+
+/// What an hour of speech costs. OpenRouter writes a price without its unit: for most speech models it is
+/// that of a second, for Microsoft's that of an hour. One that charges for the words too counts tokens, and
+/// how many of those an hour has isn't known beforehand.
+fn usd_per_hour(pricing: &serde_json::Value) -> Option<f64> {
+    let sound = price_of_input(pricing)?;
+    let hour = if sound >= 0.01 { sound } else { sound * 3600.0 };
+    (0.005..10.0).contains(&hour).then_some(hour)
+}
+
+/// The price of what goes in, as OpenRouter writes it, for a model that charges for nothing else.
+fn price_of_input(pricing: &serde_json::Value) -> Option<f64> {
+    let price = |key: &str| match &pricing[key] {
+        serde_json::Value::String(text) => text.parse::<f64>().ok(),
+        other => other.as_f64(),
+    };
+    if price("completion").is_some_and(|words| words != 0.0) {
+        return None;
+    }
+    price("prompt")
+}
+
+/// What its catalogue has of the models that give `what`.
+async fn fetch_speech_catalogue(what: &str) -> Result<Vec<SpeechListing>> {
+    #[derive(Deserialize)]
+    struct Resp {
+        data: Vec<SpeechListing>,
+    }
+    let response = cloud_openai::http()
+        .get(MODELS_ENDPOINT)
+        .query(&[("output_modalities", what)])
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(response.json::<Resp>().await?.data)
 }
 
 async fn fetch_speech_models(url: &str) -> Result<Vec<SpeechModel>> {
@@ -526,15 +633,211 @@ async fn fetch_speech_models(url: &str) -> Result<Vec<SpeechModel>> {
     Ok(parsed
         .data
         .into_iter()
-        .map(|m| SpeechModel {
-            name: if m.name.trim().is_empty() {
-                m.id.clone()
-            } else {
-                m.name
-            },
-            id: m.id,
+        .map(|m| {
+            let (maker, name) = maker_and_name(&m.name, &m.id);
+            SpeechModel {
+                id: m.id,
+                name,
+                maker,
+                ..SpeechModel::default()
+            }
         })
         .collect())
+}
+
+/// The two parts of OpenRouter's "Maker: Name".
+fn maker_and_name(name: &str, id: &str) -> (Option<String>, String) {
+    match name.split_once(": ") {
+        Some((maker, name)) => (Some(maker.trim().to_owned()), name.trim().to_owned()),
+        None if name.trim().is_empty() => (None, id.to_owned()),
+        None => (None, name.to_owned()),
+    }
+}
+
+/// A model that reads aloud, as Settings lists it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AloudModel {
+    pub id: String,
+    pub name: String,
+    /// Who made it, where OpenRouter's name for it says so.
+    pub maker: Option<String>,
+    pub voices: Vec<AloudVoice>,
+    /// The languages it is made for, as `de` or `pt-BR`. None when nobody says so.
+    pub languages: Vec<String>,
+    /// The speeds it can be asked for, where it can.
+    pub speeds: Option<(f32, f32)>,
+    /// What a thousand letters cost, in dollars.
+    pub usd_per_thousand: Option<f64>,
+    /// The day OpenRouter takes it away, as `YYYY-MM-DD`.
+    pub ends: Option<String>,
+}
+
+/// Somebody to listen to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct AloudVoice {
+    pub id: String,
+    pub name: String,
+    /// The ones it is at home in, in two letters, as far as anybody says.
+    pub languages: Vec<String>,
+}
+
+/// The models that read aloud, name their voices, and have an endpoint with zero data retention. Like
+/// [`list_models`], it fails rather than list one that PM's own pin would refuse. Nor does it list one whose
+/// price nobody can tell beforehand: nothing comes back with the sound that says what it cost, so the daily
+/// limit would never stop it.
+pub async fn list_aloud_models() -> Result<Vec<AloudModel>> {
+    let (models, zdr, more) = tokio::try_join!(
+        fetch_aloud_models(ALOUD_MODELS_ENDPOINT),
+        fetch_zdr_endpoints(ZDR_ENDPOINT),
+        // The list does without this.
+        async { Ok(fetch_speech_catalogue("speech").await.unwrap_or_default()) }
+    )?;
+    Ok(servable_aloud(models, &zdr, &more))
+}
+
+fn servable_aloud(
+    models: Vec<AloudModel>,
+    zdr: &[ZdrEndpoint],
+    more: &[SpeechListing],
+) -> Vec<AloudModel> {
+    models
+        .into_iter()
+        .filter_map(|model| {
+            let listing = more.iter().find(|l| l.id == model.id);
+            Some(AloudModel {
+                usd_per_thousand: Some(dearest(&model.id, zdr, listing, usd_per_thousand)??),
+                ends: listing.and_then(|l| l.expiration_date.clone()),
+                ..model
+            })
+        })
+        .collect()
+}
+
+/// What a thousand letters cost. Most of these models are paid by the letter; one that counts tokens, or
+/// seconds of sound, has a price for what comes out, and how much that is isn't known beforehand.
+fn usd_per_thousand(pricing: &serde_json::Value) -> Option<f64> {
+    let thousand = price_of_input(pricing)? * 1_000.0;
+    (0.0003..0.5).contains(&thousand).then_some(thousand)
+}
+
+async fn fetch_aloud_models(url: &str) -> Result<Vec<AloudModel>> {
+    #[derive(Deserialize)]
+    struct Resp {
+        data: Vec<serde_json::Value>,
+    }
+    let response = cloud_openai::http()
+        .get(url)
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = crate::error::truncate_detail(&response.text().await.unwrap_or_default());
+        return Err(Error::Other(format!(
+            "OpenRouter's list of voices didn't come ({status}): {detail}"
+        )));
+    }
+    let parsed: Resp = response.json().await?;
+    Ok(parsed.data.iter().filter_map(aloud_model).collect())
+}
+
+/// One of the list, unless PM can't use it: it has to name its voices and give plain sound. PURE.
+fn aloud_model(raw: &serde_json::Value) -> Option<AloudModel> {
+    let id = raw["id"].as_str()?;
+    let speech = raw["output_modalities"]
+        .as_array()?
+        .iter()
+        .find(|m| m["type"] == "speech")?;
+    let can = &speech["supported_parameters"];
+    let words = |list: &serde_json::Value| -> Vec<String> {
+        let list = list.as_array().into_iter().flatten();
+        list.filter_map(|w| w.as_str().map(str::to_owned)).collect()
+    };
+    if !words(&can["response_format"]["values"])
+        .iter()
+        .any(|f| f == "pcm")
+    {
+        return None;
+    }
+    let voices: Vec<_> = words(&can["voice"]["values"])
+        .into_iter()
+        .map(|id| {
+            // Azure's "en-US-Harper:MAI-Voice-2.1" has the model in it.
+            let name = id.split(':').next().unwrap_or(&id).replace('_', " ");
+            // "de-DE-…" and "de_…".
+            let home = id.split(['-', '_']).next().unwrap_or_default();
+            let home =
+                home.len() == 2 && id.len() > 2 && home.chars().all(|c| c.is_ascii_lowercase());
+            AloudVoice {
+                languages: home.then(|| id[..2].to_owned()).into_iter().collect(),
+                name,
+                id,
+            }
+        })
+        .collect();
+    if voices.is_empty() {
+        return None;
+    }
+    let speed = |end: &str| can["speed"][end].as_f64().map(|s| s as f32);
+    let (maker, name) = maker_and_name(raw["name"].as_str().unwrap_or_default(), id);
+    Some(AloudModel {
+        id: id.to_owned(),
+        name,
+        maker,
+        voices,
+        languages: words(&speech["languages"]),
+        speeds: speed("min")
+            .zip(speed("max"))
+            .filter(|(low, high)| *low > 0.0 && low < high),
+        ..AloudModel::default()
+    })
+}
+
+/// Have `text` read aloud, as plain sound that comes while it is made. ONE request; the caller has asked the
+/// daily limit.
+pub(crate) async fn speak(
+    key: &str,
+    model: &str,
+    voice: &str,
+    text: &str,
+    speed: Option<f32>,
+) -> Result<reqwest::Response> {
+    speak_at(ALOUD_ENDPOINT, key, model, voice, text, speed).await
+}
+
+async fn speak_at(
+    url: &str,
+    key: &str,
+    model: &str,
+    voice: &str,
+    text: &str,
+    speed: Option<f32>,
+) -> Result<reqwest::Response> {
+    let mut body = serde_json::json!({
+        "model": model,
+        "voice": voice,
+        "input": text,
+        "response_format": "pcm",
+        "provider": { "zdr": true, "data_collection": "deny" },
+    });
+    if let Some(speed) = speed.filter(|s| (s - 1.0).abs() > 0.01) {
+        body["speed"] = (f64::from((speed * 100.0).round()) / 100.0).into();
+    }
+    // The whole of it may take a while: `online_voice` minds how long nothing comes.
+    let request = cloud_openai::bearer(cloud_openai::http().post(url), key).json(&body);
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        crate::wire_mark::send(request),
+    )
+    .await
+    .map_err(|_| Error::Other("OpenRouter took too long to answer.".into()))??;
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = cloud_openai::bounded_error_body(&response.text().await.unwrap_or_default());
+        return Err(request_error(status, &detail).with_response_status(status.as_u16()));
+    }
+    Ok(response)
 }
 
 /// What goes out for a recording: the sound, the model and the same pin as every other request ([`decorate`]).
@@ -844,6 +1147,7 @@ mod tests {
     // The stream helpers moved to the shared core with the loop that uses them; these tests still
     // hold them, through OpenRouter's flavour.
     use crate::cloud_openai::{is_length_stop, parse_usage};
+    use crate::speech::online_voice::Coming;
 
     fn chunk_error(value: &serde_json::Value) -> Option<Error> {
         cloud_openai::chunk_error(&FLAVOUR, value)
@@ -1439,13 +1743,152 @@ mod tests {
     async fn the_list_of_speech_models_reads_whatever_else_is_in_it() {
         let (url, _asked) = answers(
             "200 OK",
-            r#"{"data":[{"id":"a/one","name":"One","endpoints":[],"created":1},{"id":"a/two"}]}"#,
+            r#"{"data":[{"id":"a/one","name":"One","endpoints":[],"created":1},{"id":"a/two"},{"id":"c/x","name":"C: X 2"}]}"#,
         );
         let models = fetch_speech_models(&url).await.unwrap();
         let names: Vec<_> = models
             .iter()
-            .map(|m| (m.id.as_str(), m.name.as_str()))
+            .map(|m| (m.id.as_str(), m.maker.as_deref(), m.name.as_str()))
             .collect();
-        assert_eq!(names, [("a/one", "One"), ("a/two", "a/two")]);
+        assert_eq!(
+            names,
+            [
+                ("a/one", None, "One"),
+                ("a/two", None, "a/two"),
+                ("c/x", Some("C"), "X 2")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_speech_model_is_listed_only_where_somebody_keeps_nothing_at_the_dearest_price() {
+        let of = |id: &str| SpeechModel {
+            id: id.into(),
+            ..SpeechModel::default()
+        };
+        let zdr: Vec<ZdrEndpoint> = serde_json::from_value(serde_json::json!([
+            { "model_id": "a/one", "pricing": { "prompt": "0.000003", "completion": "0" } },
+            { "model_id": "a/one", "pricing": { "prompt": "0.000011", "completion": "0" } },
+            { "model_id": "a/two-20260101" },
+        ]))
+        .unwrap();
+        let more: Vec<SpeechListing> = serde_json::from_value(serde_json::json!([
+            { "id": "a/two", "canonical_slug": "a/two-20260101", "expiration_date": "2030-02-26" },
+            { "id": "a/one" },
+        ]))
+        .unwrap();
+        let all = vec![of("a/one"), of("a/two"), of("a/kept")];
+        let listed = servable_speech(all.clone(), &zdr, &more);
+        let ids: Vec<_> = listed.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["a/one", "a/two"]);
+        assert!((listed[0].usd_per_hour.unwrap() - 0.0396).abs() < 1e-9);
+        assert_eq!(listed[1].usd_per_hour, None);
+        assert_eq!(listed[1].ends.as_deref(), Some("2030-02-26"));
+        // Without the catalogue it goes by the plain names.
+        assert_eq!(servable_speech(all, &zdr, &[]).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_list_of_voices_has_what_pm_can_use() {
+        let parameters = |voices: &[&str], formats: &[&str]| {
+            serde_json::json!({
+                "voice": { "type": "enum", "values": voices },
+                "response_format": { "type": "enum", "values": formats },
+                "speed": { "type": "range", "min": 0.7, "max": 1.2 },
+            })
+        };
+        let model = |id: &str, name: &str, can: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "name": name,
+                "input_modalities": [{ "type": "text", "max_characters": 5000 }],
+                "output_modalities": [{
+                    "type": "speech", "supported_parameters": can, "languages": ["en", "pt-BR"],
+                }],
+            })
+        };
+        let list = serde_json::json!({ "data": [
+            model("m/reads", "M: Reads", parameters(&["en-US-Ann:Reads", "de_bob", "sarah"], &["mp3", "pcm"])),
+            model("m/mp3", "M: Only MP3", parameters(&["ann"], &["mp3"])),
+            model("m/nobody", "M: Nobody", serde_json::json!({
+                "voice": { "type": "unknown" }, "response_format": { "values": ["pcm"] },
+            })),
+            { "id": "m/odd" },
+            model("m/kept", "M: Kept", parameters(&["ann"], &["pcm"])),
+        ]});
+        let (url, _asked) = answers("200 OK", Box::leak(list.to_string().into_boxed_str()));
+        let models = fetch_aloud_models(&url).await.unwrap();
+        let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m/reads", "m/kept"]);
+        let voices: Vec<_> = models[0]
+            .voices
+            .iter()
+            .map(|v| (v.id.as_str(), v.name.as_str(), v.languages.join(" ")))
+            .collect();
+        assert_eq!(
+            voices,
+            [
+                ("en-US-Ann:Reads", "en-US-Ann", "en".to_owned()),
+                ("de_bob", "de bob", "de".to_owned()),
+                ("sarah", "sarah", String::new()),
+            ]
+        );
+        assert_eq!(models[0].speeds, Some((0.7, 1.2)));
+        assert_eq!(models[0].languages, ["en", "pt-BR"]);
+
+        let zdr: Vec<ZdrEndpoint> = serde_json::from_value(serde_json::json!([
+            { "model_id": "m/reads", "pricing": { "prompt": "0.00004", "completion": "0" } },
+            // By the second of what comes out: no daily limit could count that.
+            { "model_id": "m/kept", "pricing": { "prompt": "0", "completion": "0.0001" } },
+        ]))
+        .unwrap();
+        let listed = servable_aloud(models, &zdr, &[]);
+        assert_eq!(listed.len(), 1);
+        assert!((listed[0].usd_per_thousand.unwrap() - 0.04).abs() < 1e-9);
+        // By the token, and by something that is no letter.
+        let odd = |prompt: &str, completion: &str| {
+            let pricing = serde_json::json!({ "prompt": prompt, "completion": completion });
+            usd_per_thousand(&pricing)
+        };
+        assert_eq!(odd("0.0000005", "0.00001"), None);
+        assert_eq!(odd("0.002", "0"), None);
+    }
+
+    #[tokio::test]
+    async fn words_go_out_to_be_read_with_the_same_pin() {
+        let (url, asked) = answers("200 OK", "ab");
+        let answer = speak_at(&url, "key", "m/reads", "ann", "Good morning.", Some(1.2)).await;
+        // That answer isn't sound: PM plays nothing else, and says so.
+        let e = Coming::of(answer.unwrap()).err().unwrap();
+        assert!(e.to_string().contains("can't play"), "{e}");
+        let asked = asked.recv().unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(asked.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "model": "m/reads",
+                "voice": "ann",
+                "input": "Good morning.",
+                "speed": 1.2,
+                "response_format": "pcm",
+                "provider": { "zdr": true, "data_collection": "deny" },
+            })
+        );
+    }
+
+    #[test]
+    fn an_hours_price_is_told_only_where_the_unit_is_known() {
+        let of = |prompt: serde_json::Value, completion: &str| {
+            usd_per_hour(&serde_json::json!({ "prompt": prompt, "completion": completion }))
+        };
+        // A second's, an hour's, and tokens.
+        assert!((of("0.000056".into(), "0").unwrap() - 0.2016).abs() < 1e-9);
+        assert_eq!(of("0.1".into(), "0"), Some(0.1));
+        assert_eq!(of("0.000002".into(), "0.000012"), None);
+        for unknown in ["0", "-1", "", "x", "40"] {
+            assert_eq!(of(unknown.into(), "0"), None, "{unknown}");
+        }
+        assert!(of(0.0001.into(), "0").is_some());
+        assert_eq!(usd_per_hour(&serde_json::Value::Null), None);
     }
 }

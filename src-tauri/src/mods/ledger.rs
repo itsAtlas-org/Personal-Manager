@@ -1790,9 +1790,7 @@ pub fn on_store_closed(app: &AppHandle) {
     // The MCP socket goes with the store: its connections end and the listener comes down.
     super::mcp::supervisor::on_store_closed(app);
     // Whoever is speaking has no page to speak to any more, and the mod that let them went too.
-    if let Some(dictation) = app.try_state::<crate::speech::dictation::Dictation>() {
-        dictation.drop_any();
-    }
+    crate::speech::hang_up(app);
     if let Some(runtime) = app.try_state::<ModRuntime>() {
         {
             let _ledger = runtime.ledger_lock();
@@ -2284,7 +2282,13 @@ mod tests {
         w.install(&asking("1.0.0", &relations), Approval::Approved)
             .unwrap();
         // Neither something that sends, nor the other permission about people.
-        for also in ["links", "tasks.write", "people.places", "map.tiles"] {
+        for also in [
+            "links",
+            "tasks.write",
+            "people.places",
+            "map.tiles",
+            "health.read",
+        ] {
             refused(&w, &asking("1.1.0", &["storage", "ui.tab", also]));
         }
         // By way of a version that asks for nothing: the person's answer still stands there.
@@ -2298,6 +2302,33 @@ mod tests {
              VALUES ('atlas.map', 'people.relations', 'denied')",
         );
         refused(&w, &asking("1.2.0", &["storage", "ui.tab", "links"]));
+    }
+
+    /// The same for the person's own health.
+    #[test]
+    fn an_update_never_gives_a_mod_that_saw_health_a_way_to_pass_it_on() {
+        let asking = |version: &str, permissions: &[&str]| {
+            pkg(version, |m| {
+                m["permissions"] = permissions
+                    .iter()
+                    .map(|p| serde_json::json!({"id": p, "why": "x"}))
+                    .collect();
+            })
+        };
+        let w = world();
+        let health = ["storage", "ui.tab", "health.read"];
+        w.install(&asking("1.0.0", &health), Approval::Approved)
+            .unwrap();
+        for also in ["links", "ai", "documents.write", "people.relations"] {
+            let r = w.install(
+                &asking("1.1.0", &["storage", "ui.tab", also]),
+                Approval::Approved,
+            );
+            assert!(
+                matches!(r, Err(LedgerError::Refused(Refusal::MayPassOnPeople))),
+                "{also}: {r:?}"
+            );
+        }
     }
 
     /// The same for where people live, and every way round it.

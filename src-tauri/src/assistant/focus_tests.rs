@@ -35,6 +35,7 @@ fn say(conn: &Connection, question: &str, answer: &str, hours_ago: i64) -> i64 {
         asked_at: now() - Duration::hours(hours_ago),
         about_pm: None,
         web: None,
+        health: false,
     };
     keep(conn, &new, now()).unwrap().id
 }
@@ -60,6 +61,7 @@ fn what_an_answer_about_pm_offers_comes_back_with_it() {
         asked_at: now(),
         about_pm: Some(&offer),
         web: None,
+        health: false,
     };
     assert!(keep(&conn, &new, now()).unwrap().about_pm == Some(offer));
     say(&conn, "what's on today?", "Nothing.", 0);
@@ -120,6 +122,7 @@ fn what_the_web_said_steers_nothing() {
         asked_at: now(),
         about_pm: None,
         web: Some(&web),
+        health: false,
     };
     let last = keep(&conn, &new, now()).unwrap();
     assert!(last.web == Some(web));
@@ -144,6 +147,7 @@ fn what_the_web_said_steers_nothing() {
         earlier,
         profile: None,
         web: Some("WHAT A CHAT FOUND"),
+        aloud: false,
     };
     let all = turn.messages(&text);
     let whole: String = all.iter().map(|m| m.content.as_str()).collect();
@@ -203,6 +207,7 @@ fn seen_by(switches: Switches) -> Sees {
     Sees {
         contacts: switches.contacts,
         mail: true,
+        health: false,
     }
 }
 
@@ -311,7 +316,21 @@ fn turn(earlier: Vec<Exchange>) -> Turn<'static> {
         earlier,
         profile: None,
         web: None,
+        aloud: false,
     }
+}
+
+/// How to write for somebody who listens stands among the rules, before what PM learned about them, and only
+/// then.
+#[test]
+fn an_answer_that_is_heard_is_asked_for_as_one() {
+    let mut turn = turn(Vec::new());
+    assert!(!turn.messages("")[0].content.contains(ALOUD));
+    turn.aloud = true;
+    turn.profile = Some("THEY LIKE IT SHORT");
+    let rules = turn.messages("")[0].content.clone();
+    assert!(rules.starts_with(HOW));
+    assert!(rules.find(ALOUD).unwrap() < rules.find("THEY LIKE IT SHORT").unwrap());
 }
 
 /// PM's words are the same for everybody, what was read stays in the user's message, and the line itself
@@ -529,4 +548,47 @@ fn an_answer_that_only_counts_gets_the_names() {
         "- Send the budget is due tomorrow\n- Call the plumber, due 2026-12-31\n\
          - Paint the shed, planned 2026-12-31"
     );
+}
+
+/// Health figures go on only to what may have them: no other question goes on from an answer that holds some, no
+/// chat does, and PM's own record keeps none of it.
+#[test]
+fn an_answer_with_health_figures_goes_nowhere_else() {
+    let (_dir, conn) = store();
+    let day = NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+    let new = New {
+        question: "how did I sleep this week?",
+        answer: "7 h 3 min a night.",
+        model: "m",
+        local: true,
+        asked_at: now(),
+        about_pm: None,
+        web: None,
+        health: true,
+    };
+    let health = keep(&conn, &new, now()).unwrap();
+    assert!(health.health);
+    assert!(with_what_it_leans_on(&conn, health.id, Tz::UTC, now()).is_err());
+
+    let before = earlier(&conn, now()).unwrap();
+    assert!(is_about_health("and last week?", &before, day));
+    assert!(!is_about_health(
+        "what's on my calendar today?",
+        &before,
+        day
+    ));
+    assert!(!is_about_health("and last week?", &[], day));
+
+    let next = say(&conn, "and last week?", "The dentist.", 0);
+    let taken = with_what_it_leans_on(&conn, next, Tz::UTC, now()).unwrap();
+    assert_eq!(questions(&taken), ["and last week?"]);
+
+    let kept: String = conn
+        .query_row(
+            "SELECT coalesce(group_concat(extra), '') FROM assistant_exchanges",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, "{\"about_pm\":null,\"health\":true}");
 }

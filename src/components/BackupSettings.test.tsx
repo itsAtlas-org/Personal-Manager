@@ -67,6 +67,8 @@ vi.mock("../lib/ipc", () => ({
   getBackupSchedule: () => getBackupSchedule(),
   getBackupModData: () => getBackupModData(),
   saveBackupModData: vi.fn(),
+  getBackupCopies: vi.fn(async () => ({ keep: false, files: 0, bytes: 0 })),
+  saveBackupCopies: vi.fn(),
   listGdriveBackups: () => listGdriveBackups(),
   listProtonBackups: () => listProtonBackups(),
   onBackupProgress: (...a: unknown[]) => onBackupProgress(...a),
@@ -425,6 +427,18 @@ describe("Disconnect a backup destination", () => {
 });
 
 // Settings has no Save button: the schedule saves as it changes, and "Keep last" once it's typed.
+describe("Where backups go", () => {
+  it("has a card for each place, Google Drive first", async () => {
+    await mountPanel();
+    const cards = [...document.querySelectorAll(".backup-place")];
+    expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual([
+      "Google Drive",
+      "Proton Drive",
+      expect.stringMatching(/folder/i),
+    ]);
+  });
+});
+
 describe("A folder or a USB drive", () => {
   const USB = "/media/usb/backups";
   const HEADING = "A folder or a USB drive";
@@ -595,6 +609,23 @@ describe("A folder or a USB drive", () => {
     expect(await drive.findByText("Moved 1 older backup to the trash.")).toBeTruthy();
   });
 
+  it("says which version of PM made a backup, and lists those that don't say", async () => {
+    chosen();
+    const WITH = "pm-backup-abc-20270102T101010Z-v3.420.0.pmbackup";
+    listFolderBackups.mockResolvedValue({
+      backups: [WITH, NEWEST].map((name) => ({ name, size: 2048 })),
+      own: 2,
+    });
+    await mountPanel();
+    const row = (name: string) => card().getByTitle(name).closest("li")!;
+    await card().findByTitle(WITH);
+    expect(row(WITH).textContent).toContain("· PM 3.420.0");
+    expect(row(NEWEST).textContent).not.toContain("· PM");
+    // The whole name goes back to the restore.
+    fireEvent.click(within(row(WITH)).getByRole("button", { name: "Restore" }));
+    expect(await card().findByText(WITH, { selector: ".break-all" })).toBeTruthy();
+  });
+
   // A copy somebody made is listed, since it can be restored, but Rust knows it isn't one to trim.
   it("offers to delete no more than the backups Rust counts", async () => {
     chosen();
@@ -724,7 +755,7 @@ describe("the automatic schedule saves as it changes", () => {
     backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
     await mountPanel();
     expect(
-      await screen.findByText("Weekly → Proton Drive, Google Drive (no access on this computer)"),
+      await screen.findByText("Weekly → Google Drive (no access on this computer), Proton Drive"),
     ).toBeTruthy();
     expect(screen.getByText("to Proton Drive").nextSibling?.textContent).toMatch(/^04-03/);
     expect(screen.getByText("to Google Drive").nextSibling?.textContent).toBe("None yet");
@@ -744,7 +775,7 @@ describe("the automatic schedule saves as it changes", () => {
     protonCliStatus.mockReturnValue(new Promise(() => {}));
     backupGdriveStatus.mockReturnValue(new Promise(() => {}));
     await mountPanel();
-    expect(screen.getByText("Weekly → Proton Drive, Google Drive")).toBeTruthy();
+    expect(screen.getByText("Weekly → Google Drive, Proton Drive")).toBeTruthy();
     expect(screen.queryByText(/scheduled backups/)).toBeNull();
   });
 

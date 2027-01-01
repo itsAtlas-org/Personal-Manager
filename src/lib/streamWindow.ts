@@ -91,3 +91,10 @@ export function glideOrJump(
  *  row is added or taken away, which is what scrolling does; a row with a layer of its own is drawn once.
  *  Only on Linux: the engine on Windows draws just what changed, and would lose its sharper text for it. */
 export const ROW_LAYER = IS_LINUX ? "will-change-transform" : undefined;
+
+/** On a pane beside others, and on its content where that is now short and now long: layers that stay.
+ *  WebKitGTK gives a pane a layer, or takes it away, when it begins or stops to scroll, and also when something
+ *  next to it does. While the new layers are painted, a scroll anywhere already takes the old ones off the
+ *  screen, so the whole pane, its background too, is gone for up to a second on a big screen. Only on Linux,
+ *  as above. Never round a `Modal`: a layer like this would hold its `fixed` scrim inside the pane. */
+export const PANE_LAYER = ROW_LAYER;

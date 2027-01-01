@@ -4,14 +4,13 @@
 // A folder or a USB drive: the third place backups go to. None chosen, there, or not there now; the last two
 // are the panel it shares with the clouds (`CloudDestinationPanel`). A drive that isn't there is no error: it
 // is put away, as it should be.
-//
-// The `<div className="mt-6">` wrapper belongs to THIS component — see the note in `ProtonDriveSection`.
 
 import type { ReactNode } from "react";
 
 import type { BackupPhase } from "../../lib/types";
 import { BACKUP_PLACE_NAME, folderAwayWords } from "../../lib/backup";
-import { Button, SectionInfo, SectionLabel } from "../ui";
+import { Button, SectionInfo } from "../ui";
+import { BackupPlaceCard } from "./BackupPlaceCard";
 import { CloudDestinationPanel } from "./CloudDestinationPanel";
 import type { UseFolderBackup } from "./useFolderBackup";
 import { say } from "../../kit/lib/words";
@@ -65,8 +64,12 @@ export function FolderSection({
   );
 
   return (
-    <div className="mt-6" data-help="settings-backup-folder">
-      <SectionLabel>{say("A folder or a USB drive")}</SectionLabel>
+    <BackupPlaceCard
+      name={say("A folder or a USB drive")}
+      kind="folder"
+      inUse={folder === null || folderStatusError ? null : folder.folder !== null}
+      helpId="settings-backup-folder"
+    >
       {folderStatusError ? (
         <div className="mt-2 flex items-center gap-2">
           <span className="text-xs text-st-due">
@@ -161,6 +164,6 @@ export function FolderSection({
           )}
         </p>
       </SectionInfo>
-    </div>
+    </BackupPlaceCard>
   );
 }

@@ -42,10 +42,12 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   on-device OCR) or spreadsheets (indexed row-by-row, not mangled into one blob) — each is
   converted to Markdown, chunked, embedded and indexed locally in a managed Python sidecar,
   set up automatically on first use. The Markdown vault is the rebuildable source of truth.
-- **Index your cloud and your computer without copying a thing.** Connect Google Drive or
+- **Index your cloud and your computer.** Connect Google Drive or
   OneDrive, or point PM at a folder on your own machine (iCloud Drive's too, on a Mac or a PC
   with iCloud for Windows), and it indexes what's inside so it turns up in search — reading
-  each file only to index it, never importing the bytes. Folders stay live: edit a file and it
+  each file to index it, never importing it. Of Google Drive, PM keeps encrypted copies of the
+  files you open (or of everything, or nothing: your choice), so they open without the internet
+  too. Folders stay live: edit a file and it
   re-indexes within seconds. Word files, Google Docs and text files can be edited in PM and are
   saved back where they live, once you allow it for the account.
 - **Grounded answers, with citations.** Ask a question and get an answer drawn from your own
@@ -132,9 +134,10 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   a passphrase to open it from another profile or machine; either way you can export
   everything to plain Markdown at any time. Encryption protects your notes; it never
   locks you in.
-- **Optional app lock.** Ask PM to confirm it's you (e.g. Windows Hello) before it opens
-  — a convenience gate for the window, not a second password on your already-encrypted
-  data.
+- **Optional app lock.** Ask PM to confirm it's you before it opens: with Windows Hello, or
+  on Linux in your desktop's own password window, with a fingerprint or a face where your
+  system takes one (not on macOS yet). A convenience gate for the window, not a second
+  password on your already-encrypted data.
 - **Keeps itself current.** Tagged releases are built and signed in CI; each running app
   downloads updates in the background and offers a one-click restart.
 
@@ -306,8 +309,8 @@ What doesn't travel (by design — re-add on the new machine):
   already-indexed content **remains searchable and citable** (embeddings and
   summaries live in the database); only opening the full original file needs the
   files present.
-- **App lock** re-arms only where the OS can verify (it reads as "not available on
-  Linux yet" — you're never locked out by a restored setting).
+- **App lock** re-arms only where the OS can verify (not on macOS yet, and on Linux once
+  the system knows PM's question — you're never locked out by a restored setting).
 - The Python runtime and on-device models re-download on first use.
 
 ## Useful commands
@@ -369,7 +372,7 @@ if you turn on editing for a Google account), a read of the contacts of a Google
 for People (plus the changes you make in PM, if you turn on sending them for that account), a read of
 the contacts of a Microsoft account you link for People, the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
-area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
+area of it you choose to download, the lists of the world's postcodes and towns, if you choose to download them so that PM can
 place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), the documents there that you edit in PM, and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the

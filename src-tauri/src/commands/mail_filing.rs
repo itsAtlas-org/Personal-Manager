@@ -42,9 +42,8 @@ pub async fn undo_mail_filing(window: tauri::Window, app: AppHandle, press: i64)
     filing::undo(&app, press).await
 }
 
-/// Move mails to their account's bin, on a phone. [`undo_mail_filing`] takes it back. The provider empties the
-/// bin in its own time, and PM never does.
-#[cfg(mobile)]
+/// Move mails to their account's bin. [`undo_mail_filing`] takes it back. The provider empties the bin in its
+/// own time, and PM never does.
 #[tauri::command]
 pub async fn bin_mail(window: tauri::Window, app: AppHandle, mails: Vec<i64>) -> Result<Filed> {
     require_own_mail(&window, &app)?;

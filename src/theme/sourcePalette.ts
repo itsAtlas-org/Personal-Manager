@@ -42,8 +42,7 @@ const hueOf = (system: System, hue: number): string => lchHex([LIGHTNESS, CHROMA
 // Colour-blind-safe (Okabe–Ito) source hues, used when the colour-blind axis is on in place of the
 // accent-derived set. System/accent-independent — under the axis, CVD distinctness matters more than
 // re-tinting with the accent. Six mutually distinguishable chromatic hues that read on both the light
-// and dark --bg (Okabe–Ito's yellow is dropped, being invisible in light mode); the milestone and
-// pinboard overlays keep their own distinct hues (they're single, labelled overlays, not sources).
+// and dark --bg (Okabe–Ito's yellow is dropped, being invisible in light mode).
 const CVD_SOURCES: readonly string[] = [
   "#56b4e9",
   "#e69f00",
@@ -52,6 +51,9 @@ const CVD_SOURCES: readonly string[] = [
   "#d55e00",
   "#cc79a7",
 ];
+// PM's own three beside them: the colours that stay furthest from those six and from each other, seen as
+// they are and with the two common kinds of colour blindness (palettes.test.ts measures it).
+const CVD_OWN = { milestone: "#4433ff", pinboard: "#775555", task: "#5588ff" } as const;
 
 /** The categorical source hues for a System: the six above less the ones near the `accent` scheme's own
  *  accent, which is reserved for chrome. When the colour-blind axis is on, the CVD-safe set above replaces
@@ -98,20 +100,20 @@ export function sourceShapeIndex(calendarIds: string[]): Map<string, number> {
 
 /** The distinct hue for project-milestone events on the calendar (card 7 overlay): never a source's
  *  hue, so an overlay is never taken for a calendar. */
-export function milestoneColor(system: System): string {
-  return hueOf(system, MILESTONE_HUE);
+export function milestoneColor(system: System, colorblind = false): string {
+  return colorblind ? CVD_OWN.milestone : hueOf(system, MILESTONE_HUE);
 }
 
 /** The distinct hue for the pinboard overlay (freeform timeline entries), by the same rule, and apart
  *  from the milestones' so the two overlays never blur together. */
-export function pinboardColor(system: System): string {
-  return hueOf(system, PINBOARD_HUE);
+export function pinboardColor(system: System, colorblind = false): string {
+  return colorblind ? CVD_OWN.pinboard : hueOf(system, PINBOARD_HUE);
 }
 
 /** The distinct hue for the tasks overlay (PA-1), by the same rule. Not a status colour either: a
  *  task's lateness is said by its chip's tone, never by this hue. */
-export function taskColor(system: System): string {
-  return hueOf(system, TASK_HUE);
+export function taskColor(system: System, colorblind = false): string {
+  return colorblind ? CVD_OWN.task : hueOf(system, TASK_HUE);
 }
 
 /** How far apart two hues are to the eye (distance in OKLab). */
@@ -156,7 +158,7 @@ export function modColors(
     colorblind,
   );
   const synced = new Set(calendars.filter((c) => c.selected).map((c) => slots.get(c.id)));
-  const own = [milestoneColor(system), pinboardColor(system), taskColor(system)];
+  const own = [milestoneColor, pinboardColor, taskColor].map((of) => of(system, colorblind));
   const palette = sourcePalette(system, accent, colorblind).filter((hue) =>
     own.every((o) => hueDistance(hue, o) >= TOO_CLOSE),
   );

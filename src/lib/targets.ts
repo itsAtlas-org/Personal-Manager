@@ -21,6 +21,8 @@ export type Target =
   | { kind: "chat"; id: number }
   | { kind: "person"; uid: string }
   | { kind: "mail"; id: number }
+  /** A mail or an event of the person's own that is only at Google: its page there. */
+  | { kind: "online"; url: string }
   /** A part of PM itself, as `lib/pmGuide` names it. */
   | { kind: "place"; at: string }
   /** An entry of PM's public list on GitHub: an issue or a pull request. */
@@ -42,6 +44,21 @@ function decoded(text: string): string | null {
 function rowId(text: string): number | null {
   const id = /^[1-9]\d*$/.test(text) ? Number(text) : 0;
   return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** A page of Gmail's or Google Calendar's, as `google_live` lets through. */
+function isAtGoogle(address: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return false;
+  }
+  const isPlain = url.protocol === "https:" && !url.username && !url.password && !url.port;
+  const isThere =
+    ["mail.google.com", "calendar.google.com"].includes(url.hostname) ||
+    (url.hostname === "www.google.com" && url.pathname.startsWith("/calendar/"));
+  return isPlain && isThere;
 }
 
 /** The thing an address stands for, or null when it isn't one of PM's. */
@@ -73,6 +90,7 @@ export function readTarget(href: string | null | undefined): Target | null {
   if (kind === "place") return { kind, at: text };
   if (kind === "project") return { kind, name: text };
   if (kind === "event") return { kind, id: text };
+  if (kind === "online") return isAtGoogle(text) ? { kind, url: text } : null;
   if (kind === "person") return PERSON_UID.test(text) ? { kind, uid: text } : null;
   return null;
 }
@@ -93,16 +111,46 @@ export function useTargetOpener(open: (href: string) => void): void {
 /** The address of a mail, for a link of PM's own to it. */
 export const mailHref = (id: number) => `${TARGET_PREFIX}mail/${id}`;
 
+/** The same for one that is only at Google. */
+export const onlineHref = (url: string) => `${TARGET_PREFIX}online/${encodeURIComponent(url)}`;
+
 /** Open the thing at an address PM wrote. */
 export function openTarget(href: string): void {
   if (readTarget(href)) opener?.(href);
 }
 
+/** What shows an event on the page it stands on, so that a press on it there needn't leave: Focus's Upcoming,
+ *  while it is on screen. It says whether it has the event. */
+let shower: ((eventId: string) => boolean) | null = null;
+
+export function useEventShower(show: (eventId: string) => boolean): void {
+  useEffect(() => {
+    shower = show;
+    return () => {
+      if (shower === show) shower = null;
+    };
+  }, [show]);
+}
+
+/** On a row about one thing: a press anywhere on it is a press on that. Its words hold the real link. */
+export const OPENS = "data-opens";
+
 /** For the box around words that hold such links: one listener for all of them, as the Markdown renderer
- *  draws them. Each is a real link, so Enter works too. */
+ *  draws them. Each is a real link, so Enter works too. An event that is in Upcoming beside it is shown
+ *  there, and opens in the Calendar otherwise. */
 export function onTargetClick(e: MouseEvent<HTMLElement>): void {
-  const href = (e.target as HTMLElement).closest?.("a[href]")?.getAttribute("href");
+  const href = pressed(e.target as HTMLElement);
   if (!href?.startsWith(TARGET_PREFIX)) return;
   e.preventDefault();
+  const target = readTarget(href);
+  if (target?.kind === "event" && shower?.(target.id)) return;
   openTarget(href);
+}
+
+function pressed(at: HTMLElement): string | null | undefined {
+  const link = at.closest?.("a[href]");
+  if (link) return link.getAttribute("href");
+  // Not for its buttons, nor at the end of words being marked to copy.
+  if (at.closest?.("button, input") || window.getSelection()?.isCollapsed === false) return null;
+  return at.closest?.(`[${OPENS}]`)?.getAttribute(OPENS);
 }

@@ -5,19 +5,23 @@
 
 import { describe, expect, it } from "vitest";
 import { at, flight, stay, trip } from "../testing";
-import { parts, towns, tripName, tripOf, visits, widened } from "./trip";
+import { isOver, parts, towns, tripName, tripOf, visits, widened } from "./trip";
 
 const home = (day: string) => flight({ id: "back", day, from: at("LIS"), to: at("LHR") });
 
 describe("where a trip went", () => {
   it("is where the person says they stayed, whatever the airports are called", () => {
     const t = trip({ stays: [stay({ town: "Sintra" })], journeys: [flight(), home("2026-03-10")] });
-    expect(visits(t)).toEqual([{ town: "Sintra", country: "PT", day: "2026-03-03" }]);
+    expect(visits(t)).toEqual([
+      { town: "Sintra", country: "PT", day: "2026-03-03", until: "2026-03-10" },
+    ]);
   });
 
   it("is where its journeys end otherwise, and not home again", () => {
     const t = trip({ journeys: [home("2026-03-10"), flight()] });
-    expect(visits(t)).toEqual([{ town: "Lisbon", country: "PT", day: "2026-03-03" }]);
+    expect(visits(t)).toEqual([
+      { town: "Lisbon", country: "PT", day: "2026-03-03", until: "2026-03-03" },
+    ]);
   });
 
   it("isn't where they only changed planes", () => {
@@ -55,6 +59,27 @@ it("a trip is as long as what is in it, and never made shorter", () => {
   const t = trip({ journeys: [flight({ day: "2026-03-01" }), home("2026-03-12")] });
   expect(widened(t)).toMatchObject({ from: "2026-03-01", to: "2026-03-12" });
   expect(widened(trip())).toEqual(trip());
+});
+
+describe("a trip without exact days", () => {
+  const month = trip({ known: "month", from: "2009-05-01", to: "2009-05-31" });
+  it("still has whole months when something in it has a day", () => {
+    const wide = widened({ ...month, journeys: [flight({ day: "2009-06-02" })] });
+    expect(wide).toMatchObject({ known: "month", from: "2009-05-01", to: "2009-06-30" });
+  });
+  it("has the days of what is in it when it had none at all", () => {
+    const none = trip({ known: "none", from: "", to: "" });
+    expect(widened({ ...none, stays: [stay({ from: "", to: "" })] })).toMatchObject({ from: "" });
+    expect(widened({ ...none, stays: [stay()] })).toMatchObject({
+      ...{ known: "day", from: "2026-03-03", to: "2026-03-10" },
+    });
+  });
+  it("is over once its month has begun, and takes no journey by its day", () => {
+    expect(isOver(month, "2009-05-02")).toBe(true);
+    expect(isOver(month, "2009-04-30")).toBe(false);
+    expect(isOver(trip(), "2026-03-04")).toBe(false);
+    expect(tripOf([month], flight({ day: "2009-05-10" }))).toBeNull();
+  });
 });
 
 describe("the trip a new journey belongs to", () => {

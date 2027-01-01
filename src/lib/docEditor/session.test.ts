@@ -685,7 +685,7 @@ describe("a file that lives elsewhere", () => {
     type(s, "Hi ");
     expect(s.dirty()).toBe(true);
     await s.save();
-    expect(f.save).toHaveBeenCalledExactlyOnceWith(s.rich!.state.doc, false);
+    expect(f.save).toHaveBeenCalledExactlyOnceWith(s.rich!.state.doc, false, expect.any(Number));
     expect(s.dirty()).toBe(false);
     expect(s.notice?.text).toBe("Saved");
     expect(ipc.saveDocumentText).not.toHaveBeenCalled();

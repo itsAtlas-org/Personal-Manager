@@ -17,9 +17,11 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305};
 use chrono::{DateTime, Utc};
 
+use crate::db;
 use crate::error::{Error, Result};
+use crate::file_copies;
 use crate::secret::Secret;
-use crate::vault::copy::{files, Copying};
+use crate::vault::copy::{files, Copying, Stop};
 use crate::vault::kdf;
 use crate::vault::{self, KeyMode, MarkdownEncryption, VaultMeta};
 use crate::AppState;
@@ -30,6 +32,8 @@ use super::{bundle, format, manifest, naming, BackupPhase, ProgressReader, Stopp
 /// zstd compression level — high, since a backup is cold storage and we optimise ratio
 /// over speed (the whole run happens in the background).
 const ZSTD_LEVEL: i32 = 19;
+/// For what doesn't get any smaller.
+const ZSTD_LEVEL_QUICK: i32 = 1;
 /// Argon2id calibration target for stretching the backup passphrase (~mid of the
 /// 250–500 ms unlock band, matching the vault's own creation target).
 const KDF_TARGET_MS: u64 = 350;
@@ -118,20 +122,30 @@ pub(crate) fn back_up_open_vault(
 ) -> Result<Archive> {
     let job = Job::Backup;
     let copying = Copying::start(state, job)?;
-    let keep_mod_data = strip::keep_mod_data(state).map_err(|e| copying.ended_by(e))?;
+    let keeps = strip::Keeps::in_backups(state).map_err(|e| copying.ended_by(e))?;
     // On disk in PM's own folder, never the OS temp dir (tmpfs, RAM, on many Linux desktops).
     let work = strip::work_dir(&order.data_dir, "pm-backup-", job)?;
     let archive_in = order.dest.as_deref().map_or(work.path(), folder_of);
     // Stripped of what must not leave (D4). The strip is the backup's gate: a copy that couldn't be
     // stripped fails the whole backup.
-    let strip::Leaving { copied, mods } =
-        strip::copy_for_leaving(copying, work.path(), keep_mod_data, archive_in, &mut report)?;
+    let strip::Leaving { mut copied, mods } =
+        strip::copy_for_leaving(copying, work.path(), keeps, archive_in, &mut report)?;
+
+    if keeps.copies {
+        let store = db::open_snapshot(&copied.vault.db_path, copied.key.expose())?;
+        let to = &copied.vault.vault_root;
+        let linked = link_copies(&store, state, &order.data_dir, to);
+        copied
+            .files
+            .extend(linked.map_err(|e| strip::say_if_disk_full(e, job))?);
+    }
 
     let vault_id = copied.settings.vault_id.clone();
     let is_here = order.dest.is_none();
     let path = order.dest.unwrap_or_else(|| {
         let stamp = order.created_at.format(naming::STAMP).to_string();
-        work.path().join(naming::archive_name(&vault_id, &stamp))
+        work.path()
+            .join(naming::archive_name(&vault_id, &stamp, &order.app_version))
     });
     let inputs = PackInputs {
         vault_root: copied.vault.vault_root,
@@ -161,6 +175,40 @@ pub(crate) fn back_up_open_vault(
         path,
         _work: work,
     })
+}
+
+/// Put the copies of cloud files that `store` (the copy that leaves) names beside it in `to`, and say what
+/// they are called in the archive. They are links where the disk has those, so they take no room, and stay
+/// as they are whatever PM does with its own. One that has gone since isn't in the backup: PM fetches that
+/// file again.
+fn link_copies(
+    store: &rusqlite::Connection,
+    state: &AppState,
+    data_dir: &Path,
+    to: &Path,
+) -> Result<Vec<(String, u64)>> {
+    let from = file_copies::folder_of(&*state.conn()?, data_dir)?;
+    let (Some(from), to) = (from, to.join(file_copies::IN_A_BACKUP)) else {
+        return Ok(Vec::new());
+    };
+    std::fs::create_dir_all(&to)?;
+    let mut linked = Vec::new();
+    for name in file_copies::names(store)? {
+        if state.backup_cancel.load(Ordering::SeqCst) {
+            return Err(Job::Backup.stopped(Stop::Asked));
+        }
+        let (from, to) = (from.join(&name), to.join(&name));
+        if std::fs::hard_link(&from, &to).is_err() {
+            match std::fs::copy(&from, &to) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+                Ok(_) => {}
+            }
+        }
+        let len = std::fs::metadata(&to)?.len();
+        linked.push((format!("{}/{name}", file_copies::IN_A_BACKUP), len));
+    }
+    Ok(linked)
 }
 
 /// The folder a file at `dest` is in.
@@ -239,7 +287,18 @@ pub(super) fn pack_as(
 
         let mut done: u64 = 0;
         let mut last_pct: i32 = -1;
+        let is_copy = |src: &Source| matches!(src, Source::File { path, .. } if file_copies::is_in_a_backup(path));
+        let mut quick = false;
         for src in &sources {
+            if is_copy(src) && !quick {
+                // Packed and encrypted already. They are last, and a frame of their own: to the reader the
+                // frames are one stream.
+                let aead_w = zstd_w
+                    .finish()
+                    .map_err(|e| finish_failed(e, "compression failed"))?;
+                zstd_w = zstd::stream::write::Encoder::new(aead_w, ZSTD_LEVEL_QUICK)?;
+                quick = true;
+            }
             match src {
                 Source::Bytes { path, data } => {
                     let inner = &data[..];
@@ -347,7 +406,10 @@ fn enumerate_sources(inputs: &PackInputs) -> Result<Vec<Source>> {
         name: called.to_string_lossy().into_owned(),
         len: std::fs::metadata(store)?.len(),
     });
-    out.extend(files.into_iter().map(in_the_copy));
+    let (copies, files): (Vec<_>, Vec<_>) = files
+        .into_iter()
+        .partition(|(name, _)| file_copies::is_in_a_backup(name));
+    out.extend(files.into_iter().chain(copies).map(in_the_copy));
     Ok(out)
 }
 

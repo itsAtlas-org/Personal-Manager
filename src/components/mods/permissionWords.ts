@@ -51,7 +51,8 @@ export function wideningWords(w: string): string {
       return say("Keep a saved key called “{rest}”", { rest: modText(rest) });
     case "contribution":
       if (rest === "focus.panel") return say("Have a panel of its own on Focus");
-      if (rest === "voice.input") return say("Put a microphone on PM's text boxes");
+      if (rest === "voice.input")
+        return say("Put a microphone on PM's text boxes, and let you talk with the assistant");
       if (rest === "voice.meetings") return say("Add a Meetings tab that records");
       return say("Add something of its own to PM: {rest}", { rest: modText(rest) });
     default:
@@ -91,10 +92,12 @@ const WORDS: Record<string, string> = {
     "Read the names and labels in your address book, and who is related to whom",
   ),
   "pictures.save": say("Save pictures it draws, where you say"),
+  "files.save": say("Save what it keeps to a file, where you say"),
+  "health.read": say("Read your steps, sleep, workouts and body figures"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
- *  itself holds to: `people.places` and `people.relations` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
+ *  itself holds to: `people.places`, `people.relations` and `health.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
  *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
  *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
  *  person's own word for a place they looked at. */
@@ -128,6 +131,12 @@ const NOTES: Record<string, string> = {
   ),
   "pictures.save": say(
     "Your system asks you each time where the picture goes, and nothing is saved if you close its window. The mod learns only whether it was saved.",
+  ),
+  "files.save": say(
+    "Your system asks you each time where the file goes, and nothing is saved if you close its window. The mod learns only whether it was saved. The file isn't encrypted, so keep it somewhere safe.",
+  ),
+  "health.read": say(
+    "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

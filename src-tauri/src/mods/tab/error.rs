@@ -327,9 +327,9 @@ pub(crate) mod tests {
         let e: ModsError = Refusal::MayPassOnPeople.into();
         assert_eq!(
             e.message,
-            "This mod wasn't installed: the installed mod may have kept what your address book says \
-             about people, and this version could pass that on: uninstall the installed one first, \
-             which deletes what it kept."
+            "This mod wasn't installed: the installed mod may have kept what PM told it about \
+             people or your health, and this version could pass that on: uninstall the installed one \
+             first, which deletes what it kept."
         );
     }
 

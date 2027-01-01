@@ -4,7 +4,7 @@
 // What a person says once about a bank's file: which column is what. The columns' names are how the next file
 // from there is known again. PM guesses from those names to fill the form in, and the person confirms it.
 
-import { AMOUNT_MOST, isCurrency } from "../money/amount";
+import { AMOUNT_MOST, isCurrency } from "../../../../src/kit/lib/money";
 import { tidyLine } from "../money/line";
 import {
   currencyIn,

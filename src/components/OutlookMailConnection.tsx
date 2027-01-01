@@ -6,6 +6,7 @@
 // or everything at once.
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import { linkOutlookMail, mailOverview, onMailChanged, unlinkOutlookMail } from "../lib/ipc";
 import { mailboxState } from "../lib/mail";
 import { MICROSOFT_APPS } from "../lib/providerPages";
@@ -42,7 +43,8 @@ export function OutlookMailConnection({
   /** Bumped when that sign-in was saved or cleared, which takes the mailboxes along. */
   refreshSignal?: number;
 }) {
-  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(useLastRead("mail.outlook", null));
+  useKeepRead("mail.outlook", accounts);
   // The address whose Remove is asked about, and the one that was removed last.
   const [removing, setRemoving] = useState<string | null>(null);
   const [removed, setRemoved] = useState<string | null>(null);
@@ -171,7 +173,7 @@ export function OutlookMailConnection({
             <>
               <p>
                 {say(
-                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It changes, moves and deletes nothing, sends only what you write in the Mail tab and press Send on, once you turned sending on there, and makes rules in Outlook only when you do under Rules.",
+                  "PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it, and the text of the last 90 days, encrypted on this computer and in no backup. It changes, moves and deletes nothing, so a mail you read in PM stays unread in Outlook. It sends only what you write in the Mail tab and press Send on, once you turned sending on there, and makes rules in Outlook only when you do under Rules.",
                 )}
               </p>
               <p>

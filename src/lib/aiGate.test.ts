@@ -23,6 +23,20 @@ describe("aiReady", () => {
     expect(aiReady(s({}))).toBe(false);
   });
 
+  it("is false while a first set-up was left on the way, whatever it has set up already", () => {
+    const setup_left = {
+      level: "detailed",
+      step: "models",
+      places: { cloud: true, local: false, later: false },
+      placed: "",
+      local_ai_here: false,
+      folders: [],
+      vault_written: false,
+    };
+    expect(aiReady(s({ has_cloud_key: true, onboarding_done: true, setup_left }))).toBe(false);
+    expect(aiReady(s({ has_cloud_key: true, setup_left: null }))).toBe(true);
+  });
+
   it("is true on a cloud key — existing keyed users, unchanged", () => {
     expect(aiReady(s({ has_cloud_key: true }))).toBe(true);
     // strict superset: the key alone still passes regardless of the new disjuncts

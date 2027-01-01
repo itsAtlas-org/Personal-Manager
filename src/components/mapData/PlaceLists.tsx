@@ -1,70 +1,38 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Postcode lists" in PM's "Map data" window (#1269): the lists of postcodes and towns PM works out where an
-// address is by, on this computer. They are no map, and the words say so beside them. The person ticks the
-// ones they want and presses once, and nothing else fetches one; they come one after another. Which country
-// is asked for says a little about whose addresses are here, so who hears it is said beside the button.
+// "Postcodes and towns" in PM's "Map data" window (#1269): the lists PM works out where an address is by, on
+// this computer. They are no map, and the words say so beside them. They come for the whole world at once, so
+// there is nothing to choose, and GeoNames doesn't hear which countries somebody knows people in. One press
+// downloads what isn't here, and nothing else fetches any of it.
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
-import { deletePlaceList, downloadPlaceLists, getMapData, stopPlaceList } from "../../lib/ipc";
-import type { MapDataInfo, PeopleCountry } from "../../lib/types";
-import { Button, Callout, Field, SectionLabel, Select, VisuallyHidden } from "../ui";
+import { deletePlaceLists, downloadPlaceLists, getMapData, stopPlaceLists } from "../../lib/ipc";
+import type { MapDataInfo } from "../../lib/types";
+import { Button, Callout, SectionLabel, VisuallyHidden } from "../ui";
 import { FocusHeir } from "./FocusHeir";
-import {
-  listTitle,
-  otherCountries,
-  placeRows,
-  rowWords,
-  totalWords,
-  type PlaceListRow,
-} from "./placeWords";
+import { missedWords, placeState, placeWords } from "./placeWords";
 import { useHold } from "./useHold";
 import { say, sayWith } from "../../kit/lib/words";
 
 const LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/";
+const OFF = "shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
-/** Whether there is a box to tick for it: it isn't here, and nobody asked for it yet. */
-const isToGet = (row: PlaceListRow) => row.here === null && row.coming === null;
-
-/** What became of the lists that were on their way at the last look and aren't now. */
-function endedWords(was: readonly string[], info: MapDataInfo): string {
-  return was
-    .filter((name) => !info.listsComing.includes(name))
-    .map((name) => {
-      const missed = info.listsMissed.find((list) => list.name === name);
-      const here = info.lists.some((list) => list.name === name);
-      return `${listTitle(name)}: ${missed ? missed.why : here ? say("downloaded.") : say("stopped.")}`;
-    })
-    .join(" ");
-}
+/** What there is to say once none is on its way any more. */
+const endedWords = (info: MapDataInfo) => [...missedWords(info), placeWords(info)].join(" ");
 
 export function PlaceLists({
   info,
-  counts,
-  asked,
   section,
   onLists,
 }: {
   info: MapDataInfo;
-  /** The countries people are in, or null when PM couldn't count them. */
-  counts: PeopleCountry[] | null;
-  /** The country the window was opened on. */
-  asked?: string;
-  /** For the window to go to it, when it was opened on a country. */
+  /** For the window to go to it, when it was opened for them. */
   section: RefObject<HTMLElement | null>;
   /** How things stand after a press here. */
   onLists: (now: MapDataInfo) => void;
 }) {
-  const [added, setAdded] = useState<string[]>([]);
-  /** The country picked to add. A closed list picks one with every letter typed and every arrow, so it is
-   *  added by a button. */
-  const [other, setOther] = useState("");
-  // The country the person came for is ticked, so that one press gets it. The press is still theirs.
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(
-    () => new Set(asked === undefined ? [] : [asked]),
-  );
   // Only while PM answers, which it does at once: a download holds up nothing in the window.
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -76,160 +44,132 @@ export function PlaceLists({
     };
   }, []);
 
-  // Said to a screen reader when one arrives or doesn't: it can take minutes, and nothing else tells it.
-  const [was, setWas] = useState(info.listsComing);
+  const state = placeState(info);
+  // Said to a screen reader when they are here or one didn't come: it takes minutes, and nothing else tells it.
+  const [was, setWas] = useState(state);
   const [said, setSaid] = useState("");
-  if (was !== info.listsComing) {
-    setWas(info.listsComing);
-    const ended = endedWords(was, info);
-    if (ended) setSaid(ended);
+  if (was !== state) {
+    setWas(state);
+    if (was === "coming") setSaid(endedWords(info));
   }
 
-  const rows = placeRows(counts, info, asked, added);
-  const chosen = rows.filter((row) => isToGet(row) && ticked.has(row.name)).map((row) => row.name);
-  const held = useHold(true);
-  const cantGet = held || busy || chosen.length === 0;
+  const main = useRef<HTMLButtonElement>(null);
+  // Stop becomes Delete when the last one arrives, maybe just as it is pressed, and Download appears with the
+  // window.
+  const toGet = useHold(state === "none" || state === "some");
+  const toDelete = useHold(state === "all" || state === "some");
+  const cantGet = busy || toGet;
+  const cantDelete = busy || toDelete;
 
-  /** Do one thing, and show how the lists stand after it. False when it didn't work. */
-  async function change(what: () => Promise<MapDataInfo>): Promise<boolean> {
+  /** Do one thing, and show how the lists stand after it. `after` is what to say of it when it worked. */
+  async function change(
+    what: () => Promise<MapDataInfo>,
+    after: (now: MapDataInfo) => string = () => "",
+  ) {
     setBusy(true);
     setWrong(null);
-    let done = true;
+    // The same words as the last time are heard again only when they were gone in between.
+    setSaid("");
     let now: MapDataInfo | null;
+    let words = "";
     try {
       now = await what();
+      words = after(now);
     } catch (e) {
-      done = false;
       if (alive.current) setWrong(String(e));
       now = await getMapData().catch(() => null);
     }
-    if (!alive.current) return false;
+    if (!alive.current) return;
     if (now) onLists(now);
+    if (words) setSaid(words);
     setBusy(false);
-    return done;
   }
 
-  function tick(name: string, on: boolean) {
-    setTicked((all) => {
-      const next = new Set(all);
-      if (on) next.add(name);
-      else next.delete(name);
-      return next;
-    });
-  }
-
-  async function download() {
-    if (cantGet) return;
-    // The same words as the last time are heard again only when they were gone in between.
-    setSaid("");
-    const get = async () => {
-      const now = await downloadPlaceLists(chosen);
-      // One can fail before PM has answered.
-      if (alive.current) setSaid(endedWords(chosen, now));
-      return now;
-    };
-    if (await change(get)) setTicked(new Set());
-  }
-
-  function add() {
-    if (other === "") return;
-    setAdded((all) => [...all, other]);
-    tick(other, true);
-    setOther("");
-  }
-
-  async function press({ name, title, coming }: PlaceListRow) {
-    if (busy) return;
-    setSaid("");
-    // It isn't ticked again by itself.
-    tick(name, false);
-    if (coming) await change(() => stopPlaceList(name));
-    else if (await change(() => deletePlaceList(name)))
-      setSaid(say("{title}: deleted.", { title }));
-  }
+  const missed = state === "coming" ? [] : missedWords(info);
 
   return (
     // Focusable, for the window to begin at it.
     <section ref={section} tabIndex={-1} className="focus:outline-none">
-      <SectionLabel as="h3">{say("Postcode lists")}</SectionLabel>
+      <SectionLabel as="h3">{say("Postcodes and towns")}</SectionLabel>
       <p className="mt-2 text-xs text-ink3">
         {say(
-          "A postcode list isn't a map. PM needs it to put people's pins on the map, also while you stream the map. Once it's here, placing people works without the internet, but it brings no map to look at.",
+          "PM needs these lists to put people's pins on the map, also while you stream the map. They cover the whole world, and they're no map themselves. Once they're here, placing people works without the internet.",
         )}
       </p>
       <p className="mt-2 text-xs text-ink3">
         {say(
-          "PM works out where an address is on this computer, by these lists, and sends the address to nobody. A list places someone by their postcode or their town, not at the door. Someone PM can't place by these lists isn't on the map, unless PM already knew where their address is.",
+          "PM works out where an address is on this computer, by these lists, and sends the address to nobody. They place someone by their postcode or their town, not at the door. Someone PM can't place by them isn't on the map, unless PM already knew where their address is.",
         )}
       </p>
-      {counts === null && (
-        <Callout size="md" className="mt-2">
-          {say(
-            "PM couldn't count which countries people are in. Close this window and open it again.",
-          )}
-        </Callout>
-      )}
-      <ul className="mt-2 divide-y divide-border rounded-[var(--radius)] border border-border">
-        {rows.map((row) => (
-          <Row
-            key={row.name}
-            row={row}
-            busy={busy}
-            ticked={ticked.has(row.name)}
-            onTick={(on) => tick(row.name, on)}
-            list={section}
-            onPress={() => void press(row)}
-          />
-        ))}
-      </ul>
-      <Field
-        label={say("Another country")}
-        className="mt-3"
-        description={say(
-          "For a country that isn't on the list above. Its list helps once somebody has an address there.",
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius)] border border-border px-4 py-3">
+        <p className="min-w-0 flex-1 basis-48 text-sm text-ink2" data-testid="place-lists">
+          {placeWords(info)}
+        </p>
+        {/* One button for what comes next, so whoever pressed it keeps the focus. */}
+        {state === "coming" ? (
+          <Button
+            ref={main}
+            key="main"
+            size="sm"
+            aria-label={say("Stop downloading the postcodes and towns")}
+            aria-disabled={busy || undefined}
+            className={OFF}
+            onClick={() => {
+              if (!busy) void change(stopPlaceLists);
+            }}
+          >
+            {say("Stop")}
+          </Button>
+        ) : (
+          state !== "all" && (
+            <Button
+              ref={main}
+              key="main"
+              size="sm"
+              variant="primary"
+              aria-label={
+                state === "some"
+                  ? say("Download the rest of the postcodes and towns")
+                  : say("Download the postcodes and towns")
+              }
+              aria-disabled={cantGet || undefined}
+              className={OFF}
+              onClick={() => {
+                // One can fail before PM has answered.
+                const ended = (now: MapDataInfo) =>
+                  now.listsComing.length > 0 ? "" : endedWords(now);
+                if (!cantGet) void change(downloadPlaceLists, ended);
+              }}
+            >
+              {state === "some" ? say("Download the rest") : say("Download")}
+            </Button>
+          )
         )}
-      >
-        {(a11y) => (
-          <span className="flex items-center gap-2">
-            <Select {...a11y} compact value={other} onChange={(e) => setOther(e.target.value)}>
-              <option value="">{say("Choose a country…")}</option>
-              {otherCountries(rows, info).map(({ code, name }) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-            </Select>
+        {(state === "all" || state === "some") && (
+          <FocusHeir heir={main} orElse={section}>
             <Button
               size="sm"
-              aria-label={say("Add the country")}
-              aria-disabled={other === "" || undefined}
-              className="shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              onClick={add}
+              variant="tertiary"
+              aria-label={say("Delete the postcodes and towns")}
+              aria-disabled={cantDelete || undefined}
+              className={OFF}
+              onClick={() => {
+                if (!cantDelete)
+                  void change(deletePlaceLists, () => say("The postcodes and towns are deleted."));
+              }}
             >
-              {say("Add")}
+              {say("Delete")}
             </Button>
-          </span>
+          </FocusHeir>
         )}
-      </Field>
-      <p className="mt-3 text-xs text-ink3">
-        {say(
-          "The lists come from GeoNames. It can see your internet address and which countries' lists you ask for, and it publishes nothing about what it keeps of that.",
-        )}
-      </p>
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        {/* `aria-disabled`, so whoever pressed it keeps the focus when nothing is ticked any more. */}
-        <Button
-          variant="primary"
-          aria-disabled={cantGet || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          onClick={() => void download()}
-        >
-          {say("Download selected")}
-        </Button>
-        <span role="status" className="min-w-0 flex-1 basis-40 text-xs text-ink3">
-          {totalWords(chosen)}
-        </span>
       </div>
+      {missed.length > 0 && (
+        <ul className="mt-2 space-y-1 text-xs text-st-due">
+          {missed.map((words) => (
+            <li key={words}>{words}</li>
+          ))}
+        </ul>
+      )}
       {wrong && (
         <Callout size="md" className="mt-2">
           {wrong}
@@ -240,9 +180,9 @@ export function PlaceLists({
           {said}
         </span>
       </VisuallyHidden>
-      <p className="mt-2 text-xs text-ink3">
+      <p className="mt-3 text-xs text-ink3">
         {say(
-          "PM counted the people on this computer. Every vault here can use the lists, and they're in no backup.",
+          "They come from GeoNames, the whole world in one go. GeoNames can see your internet address and that you asked for them, and nothing of whom you know or where. It publishes nothing about what it keeps of that. Every vault on this computer can use them, and they're in no backup.",
         )}
       </p>
       <p className="mt-2 text-xs text-ink4">
@@ -263,93 +203,5 @@ export function PlaceLists({
         )}
       </p>
     </section>
-  );
-}
-
-function Row({
-  row,
-  busy,
-  ticked,
-  list,
-  onTick,
-  onPress,
-}: {
-  row: PlaceListRow;
-  busy: boolean;
-  ticked: boolean;
-  /** Where the focus goes when the whole row does. */
-  list: RefObject<HTMLElement | null>;
-  onTick: (on: boolean) => void;
-  /** Take it back while it waits, stop it while it comes, and delete it once it is here. */
-  onPress: () => void;
-}) {
-  const box = useRef<HTMLInputElement>(null);
-  const id = `place-list-${row.name}`;
-  // Stop becomes Delete when the list arrives, maybe just as it is pressed.
-  const toDelete = useHold(row.here !== null && row.coming === null);
-  const cant = busy || (row.coming === null && toDelete);
-  const [does, label] =
-    row.coming === "now"
-      ? [say("Stop"), say("Stop downloading. {title}", { title: row.title })]
-      : row.coming === "waiting"
-        ? [say("Cancel"), say("Cancel the download. {title}", { title: row.title })]
-        : [say("Delete"), say("Delete. {title}", { title: row.title })];
-
-  const words = (
-    <>
-      <span className="block break-words text-sm text-ink2">{row.title}</span>
-      <span id={`${id}-words`} className="mt-0.5 block text-xs text-ink3">
-        {row.coming === "now" ? say("Downloading…") : row.coming ? say("Waiting") : rowWords(row)}
-        {isToGet(row) && row.missed !== null && (
-          <span className="mt-0.5 block text-st-due">{row.missed}</span>
-        )}
-      </span>
-    </>
-  );
-
-  return (
-    <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3">
-      {isToGet(row) ? (
-        <label
-          htmlFor={id}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2"
-          // The second click of two on the button that stood here a moment ago isn't meant for the box.
-          onClick={(e) => {
-            if (e.detail > 1) e.preventDefault();
-          }}
-        >
-          <input
-            ref={box}
-            id={id}
-            type="checkbox"
-            className="mt-1 shrink-0"
-            checked={ticked}
-            aria-label={row.title}
-            aria-describedby={`${id}-words`}
-            onChange={(e) => onTick(e.target.checked)}
-          />
-          <span className="min-w-0">{words}</span>
-        </label>
-      ) : (
-        <>
-          <div className="min-w-0 flex-1 basis-48">{words}</div>
-          {/* One button for all three, so whoever pressed it keeps the focus when it becomes the next. */}
-          <FocusHeir heir={box} orElse={list}>
-            <Button
-              size="sm"
-              variant={row.coming ? "secondary" : "tertiary"}
-              aria-label={label}
-              aria-disabled={cant || undefined}
-              className="shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              onClick={() => {
-                if (!cant) onPress();
-              }}
-            >
-              {does}
-            </Button>
-          </FocusHeir>
-        </>
-      )}
-    </li>
   );
 }

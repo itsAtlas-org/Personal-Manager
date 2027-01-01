@@ -14,7 +14,7 @@
 //!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
 //!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), PM's own record (`record_runs`,
-//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), the key of the map squares kept on this computer
+//!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), what documents said before an edit (`document_versions` of `what = 'before'`: their files stay on this computer), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
@@ -25,6 +25,11 @@
 //!   gift attribution of an unsigned mod that is already uninstalled is blanked the same way (its
 //!   ledger rows outlive its row, and the ledger doesn't record how it was installed, so every
 //!   unsigned mod with no `mods` row is treated as a test mod there).
+//! - **Out unless the user wants them** (`BACKUP_COPIES_KEY`, default off): the copies of cloud files
+//!   (`file_copies`, whose rows hold their keys). The cloud has those files. On, a backup also holds the
+//!   copies themselves (`backup::pack`), encrypted as they are; an export never does.
+//! - **Never taken out:** what is only on this computer of an edited document, an edit that wasn't sent yet
+//!   (`document_edits`) and a version that lost to another (`document_versions` of `what = 'lost'`).
 //! - **Never taken out:** the spend of a mod that has been uninstalled keeps the mod's id
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.
@@ -102,6 +107,35 @@ pub const STRIPPED_MOD_NAME: &str = "a test mod";
 /// `settings` key of "Also save mod data in my backups" (Backup settings): `"true"` or `"false"`,
 /// on when absent. Per vault (it travels in the store's own `settings`), like the schedule.
 pub const BACKUP_MOD_DATA_KEY: &str = "backup_mod_data";
+
+/// `settings` key of "Also save copies of cloud files in my backups": `"true"` or `"false"`, off when
+/// absent. Per vault, as the one above.
+pub const BACKUP_COPIES_KEY: &str = "backup_file_copies";
+
+/// What a copy of the store keeps of what can be left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Keeps {
+    /// What mods have saved.
+    pub mod_data: bool,
+    /// The copies of cloud files: here their rows, and [`super::pack`] puts the files beside them.
+    pub copies: bool,
+}
+
+impl Keeps {
+    /// What mods have saved, and no copies of cloud files.
+    pub(crate) const MODS: Self = Self {
+        mod_data: true,
+        copies: false,
+    };
+
+    /// What this vault's backups keep.
+    pub(crate) fn in_backups(state: &AppState) -> Result<Self> {
+        Ok(Self {
+            mod_data: keep_mod_data(state)?,
+            copies: db::get_bool(&*state.conn()?, BACKUP_COPIES_KEY, false)?,
+        })
+    }
+}
 
 /// The tables a mod's row owns through `mod_id REFERENCES mods(id) ON DELETE CASCADE`. A folder
 /// mod's rows in each go before the mod's own row, so the strip never depends on the cascade
@@ -227,12 +261,12 @@ pub(crate) struct Leaving {
 pub(crate) fn copy_for_leaving(
     copying: Copying<'_>,
     folder: &Path,
-    keep_content: bool,
+    keeps: Keeps,
     archive_in: &Path,
     report: &mut dyn FnMut(BackupPhase, f32),
 ) -> Result<Leaving> {
     let volume = crate::hardware::volume_of;
-    copy_checked(copying, folder, keep_content, archive_in, report, volume)
+    copy_checked(copying, folder, keeps, archive_in, report, volume)
 }
 
 /// [`copy_for_leaving`] with the look at the disks passed in (`volume`: the one holding a folder, none when
@@ -240,7 +274,7 @@ pub(crate) fn copy_for_leaving(
 fn copy_checked(
     copying: Copying<'_>,
     folder: &Path,
-    keep_content: bool,
+    keeps: Keeps,
     archive_in: &Path,
     report: &mut dyn FnMut(BackupPhase, f32),
     volume: impl Fn(&Path) -> Option<Volume>,
@@ -248,6 +282,11 @@ fn copy_checked(
     let (state, job) = (copying.hold.state, copying.job());
     let dest = folder.join(DB_FILENAME);
     let work = work_path(&dest);
+    let copies = if keeps.copies {
+        crate::file_copies::bytes_of(&*state.conn()?)?
+    } else {
+        0
+    };
     let room = |store: u64, files: u64| {
         let (here, there) = (volume(folder), volume(archive_in));
         let same = match (&here, &there) {
@@ -256,7 +295,8 @@ fn copy_checked(
         };
         check_space(
             here,
-            room_needed(store, files, same),
+            // The copies are in the archive, and take no room beside it (`pack::link_copies`).
+            room_needed(store, files, same).saturating_add(if same { copies } else { 0 }),
             Writes::Copy,
             folder,
             job,
@@ -265,14 +305,14 @@ fn copy_checked(
             return Ok(());
         }
         // Both in it as they are, at most: neither may get any smaller.
-        let archive = store.saturating_add(files);
+        let archive = store.saturating_add(files).saturating_add(copies);
         check_space(there, archive, Writes::Archive, archive_in, job)
     };
     let copied = copying
         .copy_into(folder, &work, room, report)
         .inspect_err(|_| discard(&work))?;
     report(BackupPhase::Strip, 0.0);
-    let mods = strip_into(&work, &dest, &copied.key, keep_content, job)?;
+    let mods = strip_into(&work, &dest, &copied.key, keeps, job)?;
     if state.backup_cancel.load(Ordering::SeqCst) {
         return Err(job.stopped(Stop::Asked));
     }
@@ -285,10 +325,10 @@ fn strip_into(
     work: &Path,
     dest: &Path,
     key: &Secret,
-    keep_content: bool,
+    keeps: Keeps,
     job: Job,
 ) -> Result<Vec<BackupMod>> {
-    let stripped = strip_snapshot(work, dest, key.expose(), keep_content);
+    let stripped = strip_snapshot(work, dest, key.expose(), keeps);
     discard(work);
     stripped.map_err(|e| {
         // Nothing half-stripped is left to be picked up by mistake.
@@ -536,10 +576,10 @@ pub(crate) fn strip_snapshot(
     work: &Path,
     dest: &Path,
     key_hex: &str,
-    keep_content: bool,
+    keeps: Keeps,
 ) -> Result<Vec<BackupMod>> {
     let conn = db::open_snapshot(work, key_hex)?;
-    let blanked = strip(&conn, keep_content)?;
+    let blanked = strip(&conn, keeps)?;
     // The keyword index keeps a deleted row's words until its segments are merged, and the VACUUM
     // copies segments as they are: a copy made before the live store's merge would carry them.
     if db::get_bool(&conn, db::WIPE_ON_DELETE_KEY, true)? {
@@ -568,7 +608,7 @@ pub(crate) fn strip_snapshot(
             "{free} free pages survived the vacuum"
         )));
     }
-    let left = leftover(&out, keep_content, &blanked)?;
+    let left = leftover(&out, keeps, &blanked)?;
     if left != 0 {
         return Err(Error::Other(format!(
             "{left} rows were back after the vacuum"
@@ -591,7 +631,7 @@ fn pragma_i64(conn: &Connection, name: &str) -> Result<i64> {
 /// How many rows the strip takes are still in `conn`: D4's tables, folder mods, cache-class (and,
 /// when the content isn't kept, every) `mod_kv` row, and anything still naming one of the mods the
 /// strip blanked (`blanked`: their attribution and spend).
-fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<i64> {
+fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
     let mut sql = format!(
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mail_messages) + (SELECT count(*) FROM mail_folders) \
@@ -604,6 +644,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
          + (SELECT count(*) FROM record_runs) + (SELECT count(*) FROM record_events) + (SELECT count(*) FROM record_days) \
          + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
          + (SELECT count(*) FROM mod_doc_data) \
+         + (SELECT count(*) FROM document_versions WHERE what = 'before') \
          + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
@@ -612,12 +653,15 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
         store::FROM_FOLDER,
         store::KV_CACHE
     );
-    if !keep_content {
+    if !keeps.mod_data {
         sql.push_str(" + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines)");
         sql.push_str(&format!(
             " + (SELECT count(*) FROM settings WHERE {})",
             crate::mod_calendar_sync::ANY_SETTING
         ));
+    }
+    if !keeps.copies {
+        sql.push_str(" + (SELECT count(*) FROM file_copies)");
     }
     let mut left: i64 = conn.query_row(&sql, [], |r| r.get(0))?;
     // An unsigned, uninstalled mod's rows are all its ledger rows with no signature to keep; a
@@ -670,7 +714,7 @@ fn calendar_names(conn: &Connection, id: &str) -> Result<bool> {
 /// because a step that quietly did nothing (a pragma a build ignores, foreign keys off, a delete
 /// that matched nothing it should have) is exactly how a secret would stay in the file. Returns the
 /// ids of the mods whose names it blanked, for the check of the rewritten file.
-fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
+fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     // Freed bytes are overwritten with zeros, not just unlinked.
     conn.execute_batch("PRAGMA secure_delete = ON")?;
     if pragma_i64(conn, "secure_delete")? != 1 {
@@ -789,6 +833,12 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     for key in super::missed::LOCAL_KEYS {
         tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
     }
+    // The copies of cloud files stay on this computer, and their keys with them.
+    if !keeps.copies {
+        tx.execute("DELETE FROM file_copies", [])?;
+    }
+    // So do the files of what documents said before an edit. What is only here isn't one of those.
+    tx.execute("DELETE FROM document_versions WHERE what = 'before'", [])?;
     // The key of the map squares kept on this computer, which stay here.
     tx.execute(
         "DELETE FROM settings WHERE key = ?1",
@@ -799,9 +849,15 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
         &format!("DELETE FROM mod_kv WHERE class = '{}'", store::KV_CACHE),
         [],
     )?;
-    if !keep_content {
+    if !keeps.mod_data {
         tx.execute("DELETE FROM mod_kv", [])?;
         tx.execute("DELETE FROM mod_focus_lines", [])?;
+        // When each of the Pinboard's cards changed (I-54). A board that comes back is looked at anew.
+        tx.execute(
+            "DELETE FROM sync_marks WHERE kind = ?1",
+            [crate::marks::CARD],
+        )?;
+        tx.execute("DELETE FROM sync_ids WHERE kind = ?1", [crate::marks::CARD])?;
         // Their lists for Google Calendar say what those rows say.
         tx.execute(
             &format!(
@@ -819,7 +875,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
         folder: folder_ids,
         orphans: orphan_ids,
     };
-    let left = leftover(conn, keep_content, &blanked)?;
+    let left = leftover(conn, keeps, &blanked)?;
     if left != 0 {
         return Err(Error::Other(format!("{left} rows were still there")));
     }
@@ -1130,6 +1186,7 @@ mod tests {
         overlay: String,
         map_key: String,
         watched: String,
+        copy_key: String,
     }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1169,6 +1226,7 @@ mod tests {
             overlay: fresh_marker("overlay"),
             map_key: fresh_marker("map-key"),
             watched: fresh_marker("watched"),
+            copy_key: fresh_marker("copy-key"),
         };
         add_mod(conn, "atlas.board", "catalogue", true, "active");
         add_mod(conn, "friend.tool", "file", false, "paused");
@@ -1230,6 +1288,16 @@ mod tests {
              VALUES (1, 'k', 0, 'An entry', '', ?1, '', '', '')",
             &[&bulky(&p.watched)],
         );
+        put(
+            "INSERT INTO connector_sources(id, provider, service, label) \
+             VALUES ('gdrive:a@b.com', 'google', 'drive', 'a@b.com')",
+            &[],
+        );
+        put(
+            "INSERT INTO file_copies(document_id, account_id, file, key) \
+             VALUES (?1, 'gdrive:a@b.com', 'f', CAST(?2 AS BLOB))",
+            &[&doc_id, &bulky(&p.copy_key)],
+        );
         p
     }
 
@@ -1269,7 +1337,16 @@ mod tests {
 
     fn leave_as(state: &AppState, dest: &Path, keep_content: bool, job: Job) -> Result<Leaving> {
         let (copying, folder) = (Copying::start(state, job)?, dest.parent().unwrap());
-        copy_for_leaving(copying, folder, keep_content, folder, &mut |_, _| ())
+        copy_for_leaving(
+            copying,
+            folder,
+            Keeps {
+                mod_data: keep_content,
+                ..Keeps::MODS
+            },
+            folder,
+            &mut |_, _| (),
+        )
     }
 
     fn snapshot_dir() -> (tempfile::TempDir, PathBuf) {
@@ -1373,6 +1450,7 @@ mod tests {
             ("a connected app's token", &p.mcp),
             ("the key of the kept map", &p.map_key),
             ("an entry of a watched document", &p.watched),
+            ("the key of a kept cloud file", &p.copy_key),
         ] {
             assert!(!contains(&bytes, v), "{what} reached the file");
         }
@@ -1502,6 +1580,11 @@ mod tests {
                 [FOCUS_LINE],
             )
             .unwrap();
+        const MARK: &str = "INSERT INTO sync_ids(kind, key, uid) \
+                            VALUES ('card', 'n1', 'n1'), ('task', '9000', 'n2'); \
+                            INSERT INTO sync_marks(kind, uid, field, at, turn) \
+                            VALUES ('card', 'n1', '', 'now', 9000), ('task', 'n2', '', 'now', 9000);";
+        state.conn().unwrap().execute_batch(MARK).unwrap();
         for keep in [true, false] {
             let (_d, dest) = snapshot_dir();
             leave(&state, &dest, keep).unwrap();
@@ -1517,6 +1600,18 @@ mod tests {
                 .query_row("SELECT count(*) FROM mod_kv", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(kv, if keep { 1 } else { 0 });
+            for table in ["sync_ids", "sync_marks"] {
+                let marked = |kind: &str| -> bool {
+                    conn.query_row(
+                        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE kind = ?1)"),
+                        [kind],
+                        |r| r.get(0),
+                    )
+                    .unwrap()
+                };
+                assert_eq!(marked("card"), keep, "{table}, keep_content = {keep}");
+                assert!(marked("task"), "{table}");
+            }
             assert_eq!(contains(&bytes, FOCUS_LINE), keep);
         }
     }
@@ -1617,6 +1712,97 @@ mod tests {
         assert!(text("pinboard_moved_sha").is_some());
         assert_eq!(text("pinboard_move_pending"), None);
         assert!(crate::mods::pinboard_move::state(&conn).unwrap().restored);
+    }
+
+    /// Cloud files' copies are in a backup when the person wants them, and then a restored vault has them on a
+    /// computer that never had them. What is only here of an edited document always is.
+    #[test]
+    fn copies_of_cloud_files_go_along_when_they_are_wanted_and_come_back() {
+        use crate::backup::pack::{back_up_open_vault, Order};
+        use crate::backup::restore::restore;
+        use crate::file_copies;
+        const PASSPHRASE: &str = "a passphrase for the test";
+        let key = fresh_key();
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = live_state(dir.path(), &key);
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let words = "the plan for the summer fair ".repeat(300);
+        {
+            let conn = state.conn().unwrap();
+            conn.execute_batch(
+                "DELETE FROM file_copies; \
+                 INSERT INTO documents(id, vault_path, content_hash, title, source_type, source_id) \
+                     VALUES (70, 'idx://a', 'h70', 'Plan', 'index_only', 'gdrive:a@b.com:f1'); \
+                 INSERT INTO document_locations(document_id, source_id, source_state) \
+                     VALUES (70, 'gdrive:a@b.com:f1', 'ok'); \
+                 INSERT INTO document_versions(id, document_id, came_from, kind, what, side, made_at, clashes, \
+                         form, body, file, key, packed, size) VALUES \
+                     ('v1', 70, 'm', 'text', 'lost', 'here', 'x', '[]', 'file', x'01', NULL, NULL, 0, 1), \
+                     ('v2', 70, 'm', 'text', 'before', 'there', 'x', '[]', 'file', NULL, 'f', x'01', 0, 1);",
+            )
+            .unwrap();
+            file_copies::want(&conn, 70, "gdrive:a@b.com:f1").unwrap();
+        }
+        let file = file_copies::Incoming {
+            document_id: 70,
+            source_id: "gdrive:a@b.com:f1".into(),
+            name: "plan.txt".into(),
+            mime: String::new(),
+            version: "v1".into(),
+            ext: "txt".into(),
+            exported: false,
+            bytes: Box::new(std::io::Cursor::new(words.clone().into_bytes())),
+            size: None,
+            beside: None,
+        };
+        let now = chrono::Utc::now();
+        let kept = file_copies::keep(|| state.conn(), &data_dir, file, now).unwrap();
+        assert!(format!("{kept:?}") == "Yes");
+
+        for wanted in [false, true] {
+            db::set_bool(&state.conn().unwrap(), BACKUP_COPIES_KEY, wanted).unwrap();
+            let archive = dir.path().join(format!("{wanted}.pmbackup"));
+            let order = Order {
+                data_dir: data_dir.clone(),
+                dest: Some(archive.clone()),
+                passphrase: PASSPHRASE.to_string().into(),
+                app_version: "test".into(),
+                created_at: now,
+                mods_index: None,
+            };
+            back_up_open_vault(&state, order, |_, _| ()).unwrap();
+
+            let (target, elsewhere) = (
+                dir.path().join(format!("restored-{wanted}")),
+                dir.path().join(format!("elsewhere-{wanted}")),
+            );
+            std::fs::create_dir_all(&elsewhere).unwrap();
+            let never = std::sync::atomic::AtomicBool::new(false);
+            restore(&archive, PASSPHRASE, &target, |_, _| (), &never).unwrap();
+            let brought = target.join(file_copies::IN_A_BACKUP);
+            assert_eq!(brought.is_dir(), wanted);
+            let conn = db::open(&target.join(DB_FILENAME), &key).unwrap();
+            let versions: String = conn
+                .query_row("SELECT group_concat(id) FROM document_versions", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(versions, "v1");
+            let copy = file_copies::read(|| Ok(&conn), &elsewhere, 70);
+            assert_eq!(
+                copy.map(|copy| copy.bytes),
+                wanted.then(|| words.clone().into_bytes())
+            );
+            assert!(!brought.exists(), "they are where this computer has them");
+        }
+        // PM's own are untouched.
+        let own = file_copies::read(|| state.conn(), &data_dir, 70);
+        assert_eq!(own.unwrap().bytes, words.into_bytes());
+        assert_eq!(
+            std::fs::read_dir(data_dir.join(WORK_DIR)).unwrap().count(),
+            0
+        );
     }
 
     #[test]
@@ -1921,7 +2107,14 @@ mod tests {
                         Volume::for_tests(disk, there)
                     })
                 };
-                copy_checked(copying, folder, true, archive_in, &mut |_, _| (), volume)
+                copy_checked(
+                    copying,
+                    folder,
+                    Keeps::MODS,
+                    archive_in,
+                    &mut |_, _| (),
+                    volume,
+                )
             };
             let err = copy(short).unwrap_err().to_string();
             assert!(err.contains("enough free disk space"), "{err}");
@@ -1982,7 +2175,8 @@ mod tests {
                 assert_eq!(state.vault_is_held(), phase == BackupPhase::Snapshot);
             };
             let (copying, folder) = (Copying::start(&state, Job::Backup), dest.parent().unwrap());
-            let copied = copy_for_leaving(copying.unwrap(), folder, true, folder, &mut report);
+            let copied =
+                copy_for_leaving(copying.unwrap(), folder, Keeps::MODS, folder, &mut report);
             assert_eq!(copied.unwrap_err().to_string(), "Backup cancelled.");
             assert!(stopped);
             let was_stripped = !stores_in(&dest).is_empty();

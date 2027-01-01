@@ -21,13 +21,15 @@ function block(length: number, numbers: readonly [number, 2 | 4 | 8, number][]):
   return new Uint8Array(view.buffer);
 }
 
-const deflated = async (text: string): Promise<Uint8Array> => {
-  const packed = new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+const deflated = async (bytes: Uint8Array): Promise<Uint8Array> => {
+  const packed = new Blob([bytes as BlobPart])
+    .stream()
+    .pipeThrough(new CompressionStream("deflate-raw"));
   return new Uint8Array(await new Response(packed).arrayBuffer());
 };
 
 export async function makeZip(
-  files: Readonly<Record<string, string>>,
+  files: Readonly<Record<string, string | Uint8Array>>,
   { wide = false, stored = false }: ZipOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   const MOVED = 0xffffffff;
@@ -35,10 +37,11 @@ export async function makeZip(
   const listed: Uint8Array[] = [];
   let at = 0;
   const words = new TextEncoder();
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, inside] of Object.entries(files)) {
     const title = words.encode(name);
-    const { length: size } = words.encode(text);
-    const packed = stored ? words.encode(text) : await deflated(text);
+    const bytes = typeof inside === "string" ? words.encode(inside) : inside;
+    const { length: size } = bytes;
+    const packed = stored ? bytes : await deflated(bytes);
     const method = stored ? 0 : 8;
     const local = block(30, [
       [0, 4, 0x04034b50],

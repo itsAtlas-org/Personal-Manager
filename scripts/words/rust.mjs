@@ -120,7 +120,7 @@ export function isSentence(text) {
   if (!/^["“‘(]?(?:\p{Lu}|\{)/u.test(text)) return false;
   // SQL, a prompt ("You are PM's …"), markup, a list of names.
   if (
-    /^(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|ATTACH|BEGIN|WITH|VACUUM|REPLACE)\b|\b(?:SELECT .+ FROM|IS (?:NOT )?NULL|AND \w+\.\w+ ?=)/.test(
+    /^(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|ATTACH|BEGIN|WITH|VACUUM|REPLACE|ON CONFLICT)\b|\b(?:SELECT .+ FROM|IS (?:NOT )?NULL|AND \w+\.\w+ ?=)/.test(
       text,
     )
   )

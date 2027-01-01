@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
-  "catalog_version": 7,
-  "content_hash": "sha256:b874a74fa0529455a5fc638017a91b3e67b15cd6d85734b5689abd86a55414df",
+  "catalog_version": 8,
+  "content_hash": "sha256:b35103171a030215ecd28e6b70c5ae62eaae8896b43989c05cb31bc4214fc6b9",
   "generated_at": "2026-12-31",
   "source": "huggingface-gguf",
   "entries": [
@@ -967,6 +967,144 @@
           "sharded": false,
           "ollama": "hf.co/unsloth/Qwen3.6-27B-GGUF:Q8_0",
           "decode_bytes": 27233908736,
+          "decode_slow_bytes": 0
+        }
+      ],
+      "licence": {
+        "id": "apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "open": true,
+        "summary": "A permissive open-source licence. Use, change and redistribute the model freely, including commercially; keep the notices and you are done. Nothing restricts what you may use it for."
+      }
+    },
+    {
+      "repo": "unsloth/Qwen3.8-27B-GGUF",
+      "display_name": "Qwen3.8 27B",
+      "architecture": "qwen35",
+      "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
+      "parameters_b": 27.32,
+      "active_parameters_b": 27.32,
+      "context_length": 262144,
+      "multimodal": true,
+      "reasoning": null,
+      "projector_gb": 0.86,
+      "kv_cache": {
+        "bytes_per_token": 65536,
+        "window_bytes_per_token": 0,
+        "window": null,
+        "state_bytes": 160161792
+      },
+      "fit": "computed",
+      "quants": [
+        {
+          "quant": "Q4_K_M",
+          "file_gb": 15.43,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/Qwen3.8-27B-GGUF:Q4_K_M",
+          "decode_bytes": 15838101504,
+          "decode_slow_bytes": 6279659520
+        },
+        {
+          "quant": "Q5_K_M",
+          "file_gb": 18.51,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/Qwen3.8-27B-GGUF:Q5_K_M",
+          "decode_bytes": 19144720384,
+          "decode_slow_bytes": 910786560
+        },
+        {
+          "quant": "Q6_K",
+          "file_gb": 20.47,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/Qwen3.8-27B-GGUF:Q6_K",
+          "decode_bytes": 20926500864,
+          "decode_slow_bytes": 0
+        },
+        {
+          "quant": "Q8_0",
+          "file_gb": 27.05,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/Qwen3.8-27B-GGUF:Q8_0",
+          "decode_bytes": 27685228544,
+          "decode_slow_bytes": 0
+        }
+      ],
+      "licence": {
+        "id": "apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "open": true,
+        "summary": "A permissive open-source licence. Use, change and redistribute the model freely, including commercially; keep the notices and you are done. Nothing restricts what you may use it for."
+      }
+    },
+    {
+      "repo": "unsloth/gemma-4-31B-it-GGUF",
+      "display_name": "gemma 4 31B it",
+      "architecture": "gemma4",
+      "role_hint": "chat",
+      "languages": [
+        "de",
+        "hi",
+        "zh"
+      ],
+      "parameters_b": 30.7,
+      "active_parameters_b": 30.7,
+      "context_length": 262144,
+      "multimodal": true,
+      "reasoning": null,
+      "projector_gb": 1.12,
+      "kv_cache": {
+        "bytes_per_token": 81920,
+        "window_bytes_per_token": 819200,
+        "window": 1024,
+        "state_bytes": 0
+      },
+      "fit": "computed",
+      "quants": [
+        {
+          "quant": "Q3_K_M",
+          "file_gb": 13.72,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/gemma-4-31B-it-GGUF:Q3_K_M",
+          "decode_bytes": 14720772336,
+          "decode_slow_bytes": 8411504640
+        },
+        {
+          "quant": "Q4_K_M",
+          "file_gb": 17.07,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/gemma-4-31B-it-GGUF:Q4_K_M",
+          "decode_bytes": 18307897584,
+          "decode_slow_bytes": 0
+        },
+        {
+          "quant": "Q5_K_M",
+          "file_gb": 20.17,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/gemma-4-31B-it-GGUF:Q5_K_M",
+          "decode_bytes": 21642565872,
+          "decode_slow_bytes": 0
+        },
+        {
+          "quant": "Q6_K",
+          "file_gb": 23.47,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/gemma-4-31B-it-GGUF:Q6_K",
+          "decode_bytes": 25185650928,
+          "decode_slow_bytes": 0
+        },
+        {
+          "quant": "Q8_0",
+          "file_gb": 30.39,
+          "sharded": false,
+          "ollama": "hf.co/unsloth/gemma-4-31B-it-GGUF:Q8_0",
+          "decode_bytes": 32619841776,
           "decode_slow_bytes": 0
         }
       ],
