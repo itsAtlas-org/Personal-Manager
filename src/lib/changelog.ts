@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.464.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM's pages on GitHub are up to date, with forms for reporting a bug or suggesting an idea.",
+    ],
+  },
+  {
     version: "3.463.0-alpha",
     date: "2027-01-01",
     highlights: [
