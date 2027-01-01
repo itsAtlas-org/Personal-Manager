@@ -174,6 +174,19 @@ describe("an export", () => {
     );
   });
 
+  it("says when Google Takeout made an empty Timeline", async () => {
+    const empty = {
+      "Takeout/Timeline/Settings.json": { hasReportedLocations: false },
+      "Takeout/Timeline/Tombstones.csv": "",
+    };
+    await expect(readExport([await zip(empty)], quiet)).rejects.toThrow(/only your phone does/);
+    const photos = { "Takeout/Google Photos/a.jpg.json": photo(38.71, -9.14) };
+    const both = await readExport([await zip({ ...empty, ...photos })], quiet);
+    expect(both).toMatchObject({ photos: 1, hollow: true });
+    // The phone's own file beside it is all that was missing.
+    expect(await readExport([await zip(photos)], quiet)).toMatchObject({ hollow: false });
+  });
+
   it("stops when it is told to", async () => {
     const file = await zip({ "a.json": photo(1, 1) });
     expect(await readExport([file], { ...quiet, stopped: () => true })).toBeNull();

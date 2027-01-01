@@ -11,6 +11,7 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import type { MapLayer } from "../../../../src/kit/mapData";
+import type { Had } from "../tickets/have";
 import type { Entry } from "../trips/calendar";
 import type { Wanted } from "../trips/papers";
 import { say } from "../../../../src/kit/lib/words";
@@ -91,9 +92,9 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 }
 
 /** Ask the person, in PM's own list, which flights, trains and stays of their calendars to bring in. What they
- *  pick comes as `bookings.picked`; nothing comes when they close it. */
-export async function askForBookings(): Promise<void> {
-  await call("ui.pickBookings", {});
+ *  pick comes as `bookings.picked`; nothing comes when they close it. What Travel has already isn't offered again. */
+export async function askForBookings(have: readonly Had[]): Promise<void> {
+  await call("ui.pickBookings", { have });
 }
 
 /** The same with their documents, those that have one of the wanted words first. They come as `documents.picked`. */

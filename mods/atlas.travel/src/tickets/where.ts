@@ -5,10 +5,11 @@
 // "1 Mill Lane, Leeds LS1 4AB, United Kingdom". What isn't sure stays words, for the person to say.
 
 import { airport, airportsNamed, endOf, fold } from "../places/airports";
+import { countryNamed, onlyAirport } from "../places/countryNames";
 import { townsNamed } from "../places/towns";
 import type { Typed } from "../places/typed";
-import { countries, isCountry } from "../places/world";
-import type { End } from "../trips/types";
+import { isCountry } from "../places/world";
+import type { End, Place } from "../trips/types";
 import type { Stop } from "./picked";
 
 /** Words that no town has, which stand beside its name. */
@@ -44,26 +45,39 @@ const typed = (text: string, end: End | null, country = ""): Typed => ({
   country: end?.country ?? country,
 });
 
+/** Whether these words are a country's name, and of no town in that country. */
+const isOnlyCountry = (words: string, country: string | null, towns: readonly Place[]): boolean =>
+  country !== null && !towns.some((t) => t.country === country && fold(t.town) === words);
+
 /** An airport, for a flight. Of a town with several large ones, the one that `known` has; or else only the town,
- *  since the words don't say more. */
+ *  since the words don't say more. A country's name is no airport's: "China" isn't China Bay in Sri Lanka. It is left
+ *  open, unless the country has only one. */
 export function airportOf(text: string, known: ReadonlySet<string>): Typed {
   const codes = codesIn(text);
   const said = airport(codes[codes.length - 1] ?? null);
   if (said !== null) return typed(text, endOf(said));
-  const words = cleaned(text.split(/[,(/|·]/u)[0]);
-  for (const run of runs(words)) {
-    const found = airportsNamed(run);
+  const parts = text.split(/[,(/|·]/u);
+  let country = parts.length > 1 ? countryNamed(fold(parts[parts.length - 1])) : null;
+  for (const run of runs(cleaned(parts[0]))) {
+    const all = airportsNamed(run);
+    const named = countryNamed(run);
+    if (isOnlyCountry(run, named, all)) {
+      country ??= named;
+      continue;
+    }
+    const found = country === null ? all : all.filter((a) => a.country === country);
     if (found.length === 0) continue;
     const chosen = found.filter((a) => known.has(a.code));
     const [first, second] = chosen.length === 1 ? chosen : found;
-    const { town, country, size } = first;
+    const { town, size } = first;
     if (second === undefined || size > second.size) return typed(text, endOf(first));
     // Several of one town; or of several towns, where nothing says which is meant.
-    return found.every((a) => a.size < size || (a.town === town && a.country === country))
-      ? typed(text, { airport: null, town, country })
+    return found.every((a) => a.size < size || (a.town === town && a.country === first.country))
+      ? typed(text, { airport: null, town, country: first.country })
       : typed(text, null);
   }
-  return typed(text, null);
+  const only = country === null ? null : onlyAirport(country);
+  return typed(text, only === null ? null : endOf(only));
 }
 
 /** The same for one that a mail names, mostly by its letters. */
@@ -72,40 +86,13 @@ export function airportAt({ name, code }: Stop, known: ReadonlySet<string>): Typ
   return said === null ? airportOf(name, known) : typed(name === "" ? code : name, endOf(said));
 }
 
-/** What a country is called beside its name in the person's region. */
-const ALSO: Readonly<Record<string, string>> = {
-  uk: "GB",
-  "great britain": "GB",
-  england: "GB",
-  scotland: "GB",
-  wales: "GB",
-  "northern ireland": "GB",
-  usa: "US",
-  us: "US",
-  "united states of america": "US",
-  deutschland: "DE",
-  espana: "ES",
-  italia: "IT",
-  nederland: "NL",
-  "the netherlands": "NL",
-  brasil: "BR",
-  osterreich: "AT",
-  schweiz: "CH",
-  suisse: "CH",
-};
-
-const countryIn = (text: string): string | null => {
-  const words = fold(text);
-  return ALSO[words] ?? countries().find((c) => fold(c.name) === words)?.code ?? null;
-};
-
 /** The town of an address, or of a station's name. `likely` are countries the person was in on those days. */
 export function townOf(text: string, likely: readonly string[]): Typed {
   let parts = text
     .split(/[,\n(]/u)
     .map((p) => p.trim())
     .filter((p) => p !== "");
-  const country = parts.length > 1 ? countryIn(parts[parts.length - 1]) : null;
+  const country = parts.length > 1 ? countryNamed(fold(parts[parts.length - 1])) : null;
   if (country !== null) parts = parts.slice(0, -1);
   // The first part of an address is its street or its house: "York Road" isn't in York.
   const [first, ...rest] = parts;
@@ -115,6 +102,7 @@ export function townOf(text: string, likely: readonly string[]): Typed {
     const words = cleaned(part.replace(/\S*\d\S*/gu, " "));
     for (const run of runs(words)) {
       const found = townsNamed(run);
+      if (country === null && isOnlyCountry(run, countryNamed(run), found)) continue;
       const there =
         country === null
           ? (found.find((t) => likely.includes(t.country)) ?? found[0])
@@ -130,7 +118,7 @@ export function townOf(text: string, likely: readonly string[]): Typed {
  *  also where Travel has never heard of it. */
 export function townAt(town: string, country: string, likely: readonly string[]): Typed {
   const letters = country.trim().toUpperCase();
-  const code = isCountry(letters) ? letters : countryIn(country);
+  const code = isCountry(letters) ? letters : countryNamed(fold(country));
   if (code === null) return townOf(town, likely);
   const there = townsNamed(fold(town)).find((t) => t.country === code);
   const name = there?.town ?? town.trim();
