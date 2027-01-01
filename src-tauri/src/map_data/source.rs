@@ -40,7 +40,7 @@ const HOST: &str = "tiles.openfreemap.org";
 const LISTS_HOST: &str = "download.geonames.org";
 /// The countries whose own file has only the first half of each code: the whole ones are in another.
 pub(super) const WHOLE_ELSEWHERE: [&str; 3] = ["CA", "GB", "NL"];
-/// A list as it arrives, zipped. The largest is the UK's, 15 MB.
+/// A list as it arrives, zipped. The largest is the one of all countries, 20 MB.
 pub const MAX_LIST: usize = 32 << 20;
 /// How long one may take in all, on a slow line, and how long without another byte of it.
 const LIST_TOTAL: Duration = Duration::from_secs(20 * 60);

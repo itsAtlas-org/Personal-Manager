@@ -10,12 +10,12 @@ import type { MapDataInfo } from "../../lib/types";
 import { appLanguage, say } from "../../kit/lib/words";
 
 const MB = 1024 * 1024;
-/** GeoNames' files, by the names the backend gives them, and about how big each was when it was looked at
+/** GeoNames' files, by the names the backend gives them, and about how big each was on 31-12-2026
  *  (`ALL` in `lists.rs`). The file of the world has only the first half of the codes of the other three
  *  countries, which have one of their own. */
 const PARTS: Record<string, number> = {
   towns: 13 * MB,
-  world: 16 * MB,
+  world: 19 * MB,
   GB: 14 * MB,
   NL: 3.5 * MB,
   CA: 6 * MB,

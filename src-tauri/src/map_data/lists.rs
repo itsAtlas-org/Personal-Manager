@@ -454,7 +454,7 @@ impl<'a> Lines<'a> {
     /// no more than an empty field.
     fn next(&mut self) -> Result<Option<Vec<&str>>, Trouble> {
         while !std::mem::take(&mut self.is_kept) {
-            if (self.good + self.bad) % 4096 == 0 && (self.stopped)() {
+            if (self.good + self.bad).is_multiple_of(4096) && (self.stopped)() {
                 return Err(Trouble::Stopped);
             }
             self.line.clear();
