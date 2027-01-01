@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::Result;
+use crate::readers;
 
 const SCANS_KEY: &str = "read_scans";
 const SHEET_ROWS_KEY: &str = "read_sheet_rows";
@@ -224,41 +225,59 @@ fn keep_no_more_than(tx: &Connection, keep: Keep) -> Result<()> {
 
 /// A connected document as PM has it that isn't as the choices want it, and has to be read again at its
 /// source: more is to be kept of it than is, or PM reads its kind differently now. Only those PM can
-/// reach. `?1` is what to keep and `?2` whether the rows of a Google Sheet are read.
+/// reach. What a reader that has got better read is added in Rust ([`readers::has_got_better`]). `?1` is what to keep and `?2` whether the rows of a Google Sheet are read.
 ///
 /// Google says in a file's address what it is. An Office file in Drive has one of the same kind, and is
 /// read again once for nothing.
 const TO_READ_AGAIN: &str = "\
-    d.source_type = 'index_only' AND d.source_state = 'ok' AND ( \
       (?1 = 'words' AND COALESCE(t.kept, 'nothing') = 'nothing') \
       OR (?1 = 'text' AND COALESCE(t.kept, 'nothing') <> 'text') \
       OR (d.external_ref LIKE 'https://docs.google.com/spreadsheets/%' \
           AND COALESCE(t.sheet_rows, 0) <> ?2) \
       OR (d.external_ref LIKE 'https://docs.google.com/document/%' \
-          AND COALESCE(t.formatted, 0) = 0))";
+          AND COALESCE(t.formatted, 0) = 0)";
 
-pub(crate) fn to_read_again(conn: &Connection) -> Result<Vec<i64>> {
+/// `scans`: the text in pictures can be read, and is wanted.
+pub(crate) fn to_read_again(conn: &Connection, scans: bool) -> Result<Vec<i64>> {
     let choices = Choices::read(conn)?;
     let ids = conn
         .prepare(&format!(
-            "SELECT d.id FROM documents d LEFT JOIN document_texts t ON t.document_id = d.id \
-              WHERE {TO_READ_AGAIN} ORDER BY COALESCE(d.source_modified_at, '') DESC, d.id"
+            "SELECT d.id, {TO_READ_AGAIN}, d.read_by \
+               FROM documents d LEFT JOIN document_texts t ON t.document_id = d.id \
+              WHERE d.source_type = 'index_only' AND d.source_state = 'ok' \
+              ORDER BY COALESCE(d.source_modified_at, '') DESC, d.id"
         ))?
         .query_map(params![choices.keep.as_str(), choices.sheet_rows], |r| {
-            r.get(0)
+            Ok((r.get(0)?, is_wanted(r, scans)?))
         })?
+        .filter_map(|row| match row {
+            Ok((id, wanted)) => wanted.then_some(Ok(id)),
+            Err(e) => Some(Err(e)),
+        })
         .collect::<std::result::Result<_, _>>()?;
     Ok(ids)
 }
 
-pub(crate) fn is_to_be_read_again(conn: &Connection, document: i64) -> Result<bool> {
+/// Of a row with [`TO_READ_AGAIN`] and `documents.read_by` after its first column.
+fn is_wanted(row: &rusqlite::Row<'_>, scans: bool) -> rusqlite::Result<bool> {
+    let read_by: Option<String> = row.get(2)?;
+    Ok(row.get(1)? || readers::has_got_better(read_by.as_deref(), scans))
+}
+
+pub(crate) fn is_to_be_read_again(conn: &Connection, document: i64, scans: bool) -> Result<bool> {
     let choices = Choices::read(conn)?;
     Ok(conn
         .prepare_cached(&format!(
-            "SELECT 1 FROM documents d LEFT JOIN document_texts t ON t.document_id = d.id \
-              WHERE d.id = ?3 AND {TO_READ_AGAIN}"
+            "SELECT d.id, {TO_READ_AGAIN}, d.read_by \
+               FROM documents d LEFT JOIN document_texts t ON t.document_id = d.id \
+              WHERE d.id = ?3 AND d.source_type = 'index_only' AND d.source_state = 'ok'"
         ))?
-        .exists(params![choices.keep.as_str(), choices.sheet_rows, document])?)
+        .query_row(
+            params![choices.keep.as_str(), choices.sheet_rows, document],
+            |r| is_wanted(r, scans),
+        )
+        .optional()?
+        .unwrap_or(false))
 }
 
 #[cfg(test)]
@@ -395,7 +414,7 @@ mod tests {
                 .unwrap()
                 .flatten();
             assert_eq!(from_words, None, "the index of words gives no text back");
-            assert!(to_read_again(&conn).unwrap().is_empty());
+            assert!(to_read_again(&conn, true).unwrap().is_empty());
         }
     }
 
@@ -409,7 +428,7 @@ mod tests {
         keeping(&conn, Keep::Words);
         assert_eq!(text_of(&conn, doc).unwrap(), None);
         assert_eq!(holding(&conn, "chunk_words", "deposit"), 1);
-        assert!(to_read_again(&conn).unwrap().is_empty());
+        assert!(to_read_again(&conn, true).unwrap().is_empty());
 
         keeping(&conn, Keep::Nothing);
         assert_eq!(rows(&conn, "chunk_words"), 0);
@@ -418,7 +437,7 @@ mod tests {
             1,
             "found by its summary again"
         );
-        assert!(to_read_again(&conn).unwrap().is_empty());
+        assert!(to_read_again(&conn, true).unwrap().is_empty());
         // Once more changes nothing: the summary isn't there twice.
         keeping(&conn, Keep::Nothing);
         assert_eq!(rows(&conn, "chunks_fts"), 1);
@@ -432,17 +451,17 @@ mod tests {
         read(&conn, doc, &handbook());
         for keep in [Keep::Words, Keep::Text] {
             keeping(&conn, keep);
-            assert_eq!(to_read_again(&conn).unwrap(), [doc], "{keep:?}");
-            assert!(is_to_be_read_again(&conn, doc).unwrap());
+            assert_eq!(to_read_again(&conn, true).unwrap(), [doc], "{keep:?}");
+            assert!(is_to_be_read_again(&conn, doc, true).unwrap());
             read(&conn, doc, &handbook());
-            assert!(!is_to_be_read_again(&conn, doc).unwrap());
+            assert!(!is_to_be_read_again(&conn, doc, true).unwrap());
         }
         // One that is gone at its source can't be read.
         keeping(&conn, Keep::Nothing);
         keeping(&conn, Keep::Words);
         conn.execute("UPDATE documents SET source_state = 'source_missing'", [])
             .unwrap();
-        assert!(to_read_again(&conn).unwrap().is_empty());
+        assert!(to_read_again(&conn, true).unwrap().is_empty());
     }
 
     #[test]
@@ -455,13 +474,13 @@ mod tests {
         let other = document(&conn, "https://drive.google.com/file/d/2/view");
         read(&conn, sheet, &handbook());
         read(&conn, other, &handbook());
-        assert!(to_read_again(&conn).unwrap().is_empty());
+        assert!(to_read_again(&conn, true).unwrap().is_empty());
         let without = Choices {
             sheet_rows: false,
             ..Choices::default()
         };
         without.write(&conn).unwrap();
-        assert_eq!(to_read_again(&conn).unwrap(), [sheet]);
+        assert_eq!(to_read_again(&conn, true).unwrap(), [sheet]);
     }
 
     /// What an older PM indexed: a summary, and no note of how it was read.
@@ -471,9 +490,13 @@ mod tests {
         keeping(&conn, Keep::Nothing);
         let doc = document(&conn, "https://docs.google.com/document/d/1/edit");
         let plain = document(&conn, "https://drive.google.com/file/d/2/view");
-        assert_eq!(to_read_again(&conn).unwrap(), [doc], "for its headings");
+        assert_eq!(
+            to_read_again(&conn, true).unwrap(),
+            [doc],
+            "for its headings"
+        );
         keeping(&conn, Keep::Words);
-        assert_eq!(to_read_again(&conn).unwrap(), [doc, plain]);
+        assert_eq!(to_read_again(&conn, true).unwrap(), [doc, plain]);
     }
 
     #[test]

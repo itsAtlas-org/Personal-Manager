@@ -2965,6 +2965,13 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
+    // v104: who made a document's text out of its file (`readers.rs`, #1703). One column; empty for every
+    // document there is, which means not known.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE documents ADD COLUMN read_by TEXT;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3066,6 +3073,7 @@ mod tests {
              DROP INDEX idx_documents_version_key;
              DROP INDEX idx_documents_replaced_by;
              ALTER TABLE documents DROP COLUMN version_key;
+             ALTER TABLE documents DROP COLUMN read_by;
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
@@ -3424,7 +3432,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 103,
+            version, 104,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3478,7 +3486,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, which reader made a text v104)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7081,6 +7089,15 @@ mod tests {
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
         assert_eq!(sql.matches("CREATE UNIQUE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_read_by_step_only_adds_its_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN read_by"))
+            .expect("the step that adds read_by");
+        assert_eq!(sql.matches(';').count(), 1, "one statement: {sql}");
     }
 
     fn file_copies_step() -> usize {

@@ -925,6 +925,7 @@ pub async fn dev_apply_change_event(
                         source_modified_at: Some(now.clone()),
                         source_content_hash: Some(new_hash),
                         body,
+                        read_by: None,
                         // Dev affordance (pasted body) — no source folder to tag with, and no
                         // provider to ask about author/created/size either.
                         source_parent_folder_id: None,
@@ -955,6 +956,7 @@ pub async fn dev_apply_change_event(
                         source_modified_at: Some(now.clone()),
                         source_content_hash: Some(new_hash),
                         body,
+                        read_by: None,
                         // Dev affordance (pasted body) — no source folder to tag with, and no
                         // provider to ask about author/created/size either.
                         source_parent_folder_id: None,

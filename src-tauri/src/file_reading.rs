@@ -22,6 +22,7 @@ use crate::connector_sync::StartedBy;
 use crate::error::Result;
 use crate::kept_text::{self, Choices};
 use crate::power_saving::{self, Save};
+use crate::readers::{ReadText, Reader};
 use crate::sidecar::SidecarManager;
 use crate::{db, drive, onedrive, AppState};
 
@@ -80,13 +81,13 @@ pub(crate) fn page_of(heading: &str) -> Option<usize> {
     number.parse::<usize>().ok()?.checked_sub(1)
 }
 
-/// A file as Markdown, and its title if it states one. Gives way between the pages of a scan, so that a
-/// caller that no longer waits stops it there.
+/// A file as Markdown, `None` for one without text, and its title if it states one. Gives way between the
+/// pages of a scan, so that a caller that no longer waits stops it there.
 pub(crate) async fn text_of(
     sidecar: &SidecarManager,
     path: &Path,
     how: &How,
-) -> Result<(String, String)> {
+) -> Result<(Option<ReadText>, String)> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -99,18 +100,19 @@ pub(crate) async fn text_of(
             .ok()
             .and_then(|sheets| crate::spreadsheets::to_markdown(&sheets))
         {
-            return Ok((rows, String::new()));
+            return Ok((ReadText::of(&rows, &[Reader::Rows]), String::new()));
         }
     }
     let (mut text, title) = sidecar.convert(path)?;
+    let mut by = vec![Reader::Convert];
     if ext != "pdf" || how.scans == Scans::No || !sidecar.optional_ocr_ready() {
-        return Ok((text, title));
+        return Ok((ReadText::of(&text, &by), title));
     }
     let scanned = match sidecar.scanned_pages(path) {
         Ok(pages) => pages,
         Err(e) => {
             eprintln!("file-reading: no look for scanned pages ({e})");
-            return Ok((text, title));
+            return Ok((ReadText::of(&text, &by), title));
         }
     };
     let wanted = scanned.into_iter().filter(|n| match &how.scans {
@@ -125,6 +127,9 @@ pub(crate) async fn text_of(
                     text.push_str("\n\n");
                 }
                 text.push_str(&format!("## {}\n\n{}", page_heading(page), read.trim()));
+                if !by.contains(&Reader::Ocr) {
+                    by.push(Reader::Ocr);
+                }
             }
             Ok(_) => {}
             // The text recognition is broken rather than the page: what there is stays.
@@ -134,7 +139,7 @@ pub(crate) async fn text_of(
             }
         }
     }
-    Ok((text, title))
+    Ok((ReadText::of(&text, &by), title))
 }
 
 /// [`text_of`] for code that runs on a thread of its own.
@@ -142,7 +147,7 @@ pub(crate) fn text_of_blocking(
     sidecar: &SidecarManager,
     path: &Path,
     how: &How,
-) -> Result<(String, String)> {
+) -> Result<(Option<ReadText>, String)> {
     tauri::async_runtime::block_on(text_of(sidecar, path, how))
 }
 
@@ -185,9 +190,15 @@ fn show(app: &AppHandle, progress: Progress) {
     let _ = app.emit(PROGRESS_EVENT, progress);
 }
 
+/// Whether the text in pictures can be read, and is wanted.
+fn reads_scans(state: &AppState) -> Result<bool> {
+    Ok(state.sidecar.optional_ocr_ready() && Choices::read(&*state.conn()?)?.scans)
+}
+
 fn waiting(state: &AppState) -> Result<Vec<i64>> {
     let epoch = state.store_epoch();
-    let ids = kept_text::to_read_again(&*state.conn()?)?;
+    let scans = reads_scans(state)?;
+    let ids = kept_text::to_read_again(&*state.conn()?, scans)?;
     Ok(with(state, |again| {
         ids.into_iter()
             .filter(|id| !again.failed.contains(&(epoch, *id)))
@@ -237,11 +248,12 @@ async fn read_waiting(app: &AppHandle, asked_by: StartedBy) -> Result<()> {
                 },
             );
             // Chosen otherwise meanwhile, or read by a sync.
-            if !kept_text::is_to_be_read_again(&*state.conn()?, id)? {
+            let scans = reads_scans(&state)?;
+            if !kept_text::is_to_be_read_again(&*state.conn()?, id, scans)? {
                 continue;
             }
             let read = crate::commands::read_connected_again(app, id).await;
-            let still = kept_text::is_to_be_read_again(&*state.conn()?, id)?;
+            let still = kept_text::is_to_be_read_again(&*state.conn()?, id, scans)?;
             if read.is_err() || still {
                 // The reason stays out of the log: it can name the file.
                 eprintln!("file-reading: document {id} couldn't be read again");

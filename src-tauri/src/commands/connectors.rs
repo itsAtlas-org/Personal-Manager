@@ -19,6 +19,7 @@ use crate::file_reading::{page_of, text_of_blocking, How, Scans};
 use crate::google;
 use crate::ingest::{self, Document};
 use crate::kept_text::Choices;
+use crate::readers::ReadText;
 use crate::vault::hold::HeldFor;
 use crate::{
     cloud_files, cloud_sync, db, drive, file_copies, index_only, kept_text, localfolder, microsoft,
@@ -747,7 +748,7 @@ impl AtSource {
 
 /// What [`fetch_index_only`] came to: the text, the place it was read from, and the source's word for it.
 /// `None` when the source still has the version that was seen.
-type Fetched = Option<(String, crate::locations::Location, Option<String>)>;
+type Fetched = Option<(ReadText, crate::locations::Location, Option<String>)>;
 
 /// Fetch one index-only item's current body live from its source, converted to the same indexable
 /// text the ingest path produces and **trimmed identically** (`input.body.trim()`, index_only.rs), so
@@ -758,11 +759,11 @@ async fn fetch_index_only_text(
     app: &AppHandle,
     doc_id: i64,
     how: &How,
-) -> Result<(String, crate::locations::Location)> {
-    let (body, location, _) = fetch_index_only(app, doc_id, None, how)
+) -> Result<(ReadText, crate::locations::Location)> {
+    let (read, location, _) = fetch_index_only(app, doc_id, None, how)
         .await?
         .ok_or_else(|| Error::Other("This file has no extractable text to show.".into()))?;
-    Ok((body, location))
+    Ok((read, location))
 }
 
 /// [`fetch_index_only_text`], unless the source still has the version `seen`: then one small request
@@ -840,20 +841,19 @@ async fn fetch_index_only(
         })
         .await?;
     }
-    let no_text = || Error::Other("This file has no extractable text to show.".into());
-    // Fetch the body live and convert it exactly like a fresh index. Every branch yields a String,
-    // trimmed uniformly below.
-    let raw = match found {
+    // Fetch the body live and convert it exactly like a fresh index. Trimmed on EVERY branch, by
+    // `ReadText`: the chunk offsets index the trimmed text, so one that isn't shifts the whole overlay.
+    let read = match found {
         AtSource::Local(path) => {
             // Opened or asked about, so it may be downloaded, whatever its folder says of the others. Before
             // the conversion, which one slow download would hold up for every other file.
             cloud_files::bring(&path).await?;
             let (app2, how) = (app.clone(), how.clone());
-            let (markdown, _title) = spawn_blocking_result("local convert", move || {
+            let (read, _title) = spawn_blocking_result("local convert", move || {
                 text_of_blocking(&app2.state::<AppState>().sidecar, &path, &how)
             })
             .await?;
-            markdown
+            read
         }
         AtSource::Cloud(source, file) => {
             // PM's copy is the same file, so the text is the same without the download. Not one that Google
@@ -861,20 +861,15 @@ async fn fetch_index_only(
             let copy = file_copies::fetch::read(app, doc_id)
                 .await
                 .filter(|copy| !copy.exported && version.as_ref() == Some(&copy.version));
-            let body = match copy {
+            match copy {
                 Some(copy) => text_of_copy(app, copy, how).await?,
                 None => source.text(state.inner(), &file, how).await?,
-            };
-            body.ok_or_else(no_text)?
+            }
         }
     };
-    // Trim on EVERY branch, not just local: the chunk offsets index `input.body.trim()`, so the
-    // cloud branches used to return an un-trimmed body that shifted the whole overlay.
-    let body = raw.trim().to_string();
-    if body.is_empty() {
-        return Err(no_text());
-    }
-    Ok(Some((body, location, version)))
+    let read =
+        read.ok_or_else(|| Error::Other("This file has no extractable text to show.".into()))?;
+    Ok(Some((read, location, version)))
 }
 
 /// The text of a copy: of a file that was downloaded as it is, what PM indexes of it.
@@ -882,7 +877,7 @@ async fn text_of_copy(
     app: &AppHandle,
     copy: file_copies::Copy,
     how: &How,
-) -> Result<Option<String>> {
+) -> Result<Option<ReadText>> {
     let (app, how) = (app.clone(), how.clone());
     spawn_blocking_result("read copy", move || {
         let state = app.state::<AppState>();
@@ -926,8 +921,8 @@ async fn text_instead(
     })
     .await
     .ok()?;
-    let text = text_of_copy(app, copy, how).await.ok()??.trim().to_string();
-    (!text.is_empty()).then_some((text, version, Instead { kept_at, gone }))
+    let read = text_of_copy(app, copy, how).await.ok()??;
+    Some((read.text, version, Instead { kept_at, gone }))
 }
 
 /// A document for the assistant, which comes back to it ([`super::read_at_source`]): its text, unless the
@@ -951,8 +946,8 @@ pub(super) async fn read_if_changed(
         }
     };
     Ok(
-        fetched.map_or(Reading::Same, |(text, _, version)| Reading::Text {
-            text,
+        fetched.map_or(Reading::Same, |(read, _, version)| Reading::Text {
+            text: read.text,
             version,
         }),
     )
@@ -1024,7 +1019,7 @@ async fn text_to_read(
     how: &How,
 ) -> Result<(String, Option<Instead>)> {
     match fetch_index_only_text(app, doc_id, how).await {
-        Ok((text, _)) => Ok((text, None)),
+        Ok((read, _)) => Ok((read.text, None)),
         Err(e) => {
             let (text, _, instead) = text_instead(app, doc_id, how).await.ok_or(e)?;
             Ok((text, Some(instead)))
@@ -1078,7 +1073,7 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
     let (body, copy) = match kept {
         Some(text) if scanned => (text, instead.gone.then_some(instead)),
         Some(text) => match fetch_index_only_text(&app, doc_id, &how).await {
-            Ok((live, _)) => (live, None),
+            Ok((live, _)) => (live.text, None),
             Err(_) => (text, Some(instead)),
         },
         None => text_to_read(&app, doc_id, &how).await?,
@@ -1102,16 +1097,16 @@ pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Res
     // Before the item is looked up: another vault has a document by the same number.
     let epoch = app.state::<AppState>().store_epoch();
     let how = How::for_index(Choices::read(&*app.state::<AppState>().conn()?)?);
-    let (body, location) = fetch_index_only_text(app, doc_id, &how).await?;
+    let (read, location) = fetch_index_only_text(app, doc_id, &how).await?;
+    let body = read.text.clone();
     let app2 = app.clone();
-    let embedded = body.clone();
     spawn_blocking_result("reindex", move || -> Result<()> {
         let state = app2.state::<AppState>();
         state.sidecar.ensure_installed()?;
         let _hold = state.hold_same_vault(HeldFor::AMoment, epoch)?;
         let input = {
             let conn = state.conn()?;
-            index_only::reindex_input(&conn, doc_id, &location, embedded)?
+            index_only::reindex_input(&conn, doc_id, &location, read)?
         };
         let gateway = {
             let conn = state.conn()?;

@@ -1671,6 +1671,7 @@ mod tests {
             "DROP INDEX idx_documents_version_key; \
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN read_by; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
@@ -1961,6 +1962,7 @@ mod tests {
             "DROP INDEX idx_documents_version_key; \
              DROP INDEX idx_documents_replaced_by; \
              ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN read_by; \
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
