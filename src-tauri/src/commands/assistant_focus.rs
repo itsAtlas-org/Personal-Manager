@@ -38,11 +38,11 @@ use crate::preferences::{self, PrefContext};
 use crate::retrieval::{Citation, RetrievedChunk};
 use crate::secret::Secret;
 use crate::speech::Speech;
-use crate::{chat, db, tags, AppState};
+use crate::{chat, tags, AppState};
 
 use super::assistant_changes::require_changes_window;
 use super::assistant_lookup::LookingUp;
-use super::conversations::{retrieve_grounding, web_sources, went_before, Connected};
+use super::conversations::{gate_line, retrieve_grounding, web_sources, went_before, Connected};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 use super::web_search::plain_words;
@@ -224,7 +224,7 @@ struct Read {
     watched: Option<Gathered>,
     earlier: Vec<Exchange>,
     profile: Option<String>,
-    threshold: Option<f32>,
+    threshold: f32,
     /// The chats that looked something up for this box.
     web_chats: BTreeSet<i64>,
     /// The chats whose words stay out of this one.
@@ -538,7 +538,7 @@ fn read(
         watched: watch_lines::section(&conn, typed, before, now, zone)?,
         earlier,
         profile: preferences::preferences_preamble(&conn, PrefContext::global())?,
-        threshold: db::retrieval_confidence_threshold(&conn),
+        threshold: gate_line(&conn),
         web_chats: lookup::all(&conn)?,
         health: may.health,
         told_of_mail: match may.mail {

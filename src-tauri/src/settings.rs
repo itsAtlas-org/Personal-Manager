@@ -136,6 +136,8 @@ pub struct Settings {
     /// grounding — or `None` when a dev has disabled the gate. ON by default (card #402); the value and
     /// on/off are tuned by the Developer-mode control. See [`db::retrieval_confidence_threshold`].
     pub retrieval_confidence_threshold: Option<f32>,
+    /// What the gate goes by until somebody sets another number ([`db::default_confidence_threshold`]).
+    pub default_confidence_threshold: f32,
     /// The cloud provider that EFFECTIVELY answers each role, after the read-time demotion of a
     /// direct provider that isn't opted in: "openrouter" or a direct provider's token. The composer
     /// chip, the sidebar footer, the context meter's switch button and the Reset diff read these, so
@@ -169,6 +171,7 @@ impl Settings {
     /// indexing, and the default retrieval depth / confidence gate. Keeping the values here (not
     /// hardcoded again in the frontend) is what keeps "reset" honest as those defaults evolve.
     pub fn defaults() -> Self {
+        let weak_below = crate::registry::weak_below(&crate::registry::active_reranker());
         Settings {
             chat_models: vec![DEFAULT_MODEL.to_string()],
             background_models: vec![DEFAULT_MODEL.to_string()],
@@ -180,7 +183,8 @@ impl Settings {
             reranking: true,
             indexing_speed: "fast".to_string(),
             retrieval_k: crate::retrieval::DEFAULT_TOP_K,
-            retrieval_confidence_threshold: Some(db::DEFAULT_CONFIDENCE_THRESHOLD),
+            retrieval_confidence_threshold: Some(weak_below),
+            default_confidence_threshold: weak_below,
             // Both roles start on OpenRouter, so the cloud primary is the default OpenRouter model.
             chat_provider: CloudProvider::OpenRouter.as_str().to_string(),
             background_provider: CloudProvider::OpenRouter.as_str().to_string(),
@@ -320,6 +324,7 @@ pub fn get_settings(app: tauri::AppHandle) -> Result<Settings> {
             .unwrap_or_else(|| "fast".into()),
         retrieval_k: db::retrieval_k(&conn),
         retrieval_confidence_threshold: db::retrieval_confidence_threshold(&conn),
+        default_confidence_threshold: db::default_confidence_threshold(&conn),
     })
 }
 
@@ -1414,6 +1419,10 @@ mod tests {
         assert_eq!(
             d.retrieval_confidence_threshold,
             db::retrieval_confidence_threshold(&conn)
+        );
+        assert_eq!(
+            d.default_confidence_threshold,
+            db::default_confidence_threshold(&conn)
         );
         // The two roles' effective provider and cloud primary, read as get_settings reads them.
         let chat_models = models_for(&conn, CHAT_MODELS_KEY).unwrap();

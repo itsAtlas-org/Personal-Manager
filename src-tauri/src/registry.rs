@@ -100,7 +100,7 @@ pub enum EmbedRole {
 
 /// One model the pipeline can use. Embedder entries carry a real `dimension`; reranker entries set
 /// it to 0 (they emit a relevance score, not a vector).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelEntry {
     /// Stable logical identifier — also the fastembed model name registered for this entry.
     pub id: &'static str,
@@ -120,8 +120,15 @@ pub struct ModelEntry {
     /// custom model fastembed doesn't auto-prefix is still embedded with the right input.
     pub query_prefix: Option<&'static str>,
     pub passage_prefix: Option<&'static str>,
-    /// Whether to L2-normalize the output vector.
+    /// Whether the model is used with vectors of length 1. fastembed scales a custom model's, and
+    /// bge-small's, but not e5-large's, which come about 27 long, each a little different. Left as they
+    /// are: measured on 960 paragraphs in four languages and with `just search-bench`, scaling them found
+    /// the same.
     pub normalize: bool,
+    /// For a reranker, the score below which the best passage is called a weak match: the confidence
+    /// gate's line unless the user set another (`db::retrieval_confidence_threshold`). Every reranker
+    /// has a scale of its own, so a new one is measured first (`just search-bench`). `None` for embedders.
+    pub weak_below: Option<f32>,
     /// The ONNX file within the source repo for a **custom** model registered via fastembed's
     /// `add_custom_model` (e.g. `onnx/model.onnx`); `None` for a model fastembed bundles.
     pub model_file: Option<&'static str>,
@@ -176,6 +183,7 @@ const BGE_SMALL_EN: ModelEntry = ModelEntry {
     query_prefix: None,
     passage_prefix: None,
     normalize: true,
+    weak_below: None,
     model_file: None,
     multilingual: false,
     label: "English",
@@ -187,7 +195,7 @@ const BGE_SMALL_EN: ModelEntry = ModelEntry {
 /// ([`crate::db::ensure_vec_dim`]). Bundled in fastembed's supported list, so `model_file` is
 /// `None` (no `add_custom_model`) — but the weights still **download on first use** (~1 GB combined
 /// with its paired `bge-reranker-v2-m3`). The same proven e5 pattern as the former e5-small (mean
-/// pooling, L2-normalized, asymmetric `query: ` / `passage: ` prefixes applied in Rust by
+/// pooling, asymmetric `query: ` / `passage: ` prefixes applied in Rust by
 /// [`apply_prefix`]), just wider.
 //
 // Native support CONFIRMED: fastembed 0.8.1's and 0.9.0's `list_supported_models()` list
@@ -243,6 +251,7 @@ const MULTILINGUAL_E5_LARGE: ModelEntry = ModelEntry {
     query_prefix: Some("query: "),
     passage_prefix: Some("passage: "),
     normalize: true,
+    weak_below: None,
     model_file: None,
     multilingual: true,
     label: "Multilingual",
@@ -292,6 +301,9 @@ const MS_MARCO_MINILM: ModelEntry = ModelEntry {
     query_prefix: None,
     passage_prefix: None,
     normalize: false,
+    // Measured on a full vault (2026-07-18): answers with a source behind them score about -6 and up,
+    // questions nothing answers about -11.
+    weak_below: Some(-8.5),
     model_file: None,
     multilingual: false,
     label: "English",
@@ -344,6 +356,9 @@ const BGE_RERANKER_V2_M3: ModelEntry = ModelEntry {
     query_prefix: None,
     passage_prefix: None,
     normalize: false,
+    // Measured with `just search-bench` in four languages: none of the 1,014 questions that were answered
+    // scored below this, and 32 of the 88 nothing answers did (12 at the English model's line).
+    weak_below: Some(-6.0),
     model_file: Some("onnx/model_int8.onnx"),
     multilingual: true,
     label: "Multilingual",
@@ -404,6 +419,14 @@ pub fn reranker_for(embedder: &ModelEntry) -> ModelEntry {
     }
 }
 
+/// The score below which this reranker's best passage is a weak match ([`ModelEntry::weak_below`]).
+pub fn weak_below(reranker: &ModelEntry) -> f32 {
+    reranker
+        .weak_below
+        .or(MS_MARCO_MINILM.weak_below)
+        .expect("the default reranker has one")
+}
+
 /// The embedders offered at vault creation: the bundled 384-d English default and the 1024-d
 /// multilingual `e5-large` (PR 3). They span **different** vector widths now — the vault's
 /// `chunk_vec` is built (or drop+recreated via [`crate::db::ensure_vec_dim`]) to the chosen
@@ -458,6 +481,14 @@ mod tests {
         let r = active_reranker();
         assert_eq!(r.role, Role::Reranker);
         assert_eq!(r.dimension, 0);
+    }
+
+    #[test]
+    fn every_reranker_says_what_a_weak_match_is() {
+        for m in all() {
+            let line = m.weak_below.filter(|score| score.is_finite());
+            assert_eq!(line.is_some(), m.role == Role::Reranker, "{}", m.id);
+        }
     }
 
     #[test]

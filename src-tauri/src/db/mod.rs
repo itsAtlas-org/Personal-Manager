@@ -275,12 +275,15 @@ pub fn set_retrieval_k(conn: &Connection, k: usize) -> Result<()> {
 }
 
 /// The confidence-gate DEFAULT threshold — the minimum top-rerank score for PM to treat retrieved
-/// sources as authoritative. Calibrated on a full vault (2026-07-18): a clean gap separates genuinely-
-/// grounded answers (top rerank score ~ -6 and up) from no-source junk (~ -11), and this sits in it.
-/// Applied when the setting is ABSENT, so the gate is ON by default for every vault; a below-threshold
-/// top score makes PM hedge instead of fabricating around a weak match. A dev can override the value or
-/// disable the gate entirely (see the control in Developer mode); nothing else exposes it.
-pub const DEFAULT_CONFIDENCE_THRESHOLD: f32 = -8.5;
+/// sources as authoritative: the line of the reranker this vault searches with
+/// ([`crate::registry::weak_below`]). Applied when the setting is ABSENT, so the gate is ON by default
+/// for every vault; a below-threshold top score makes PM hedge instead of fabricating around a weak
+/// match. A dev can override the value or disable the gate entirely (see the control in Developer
+/// mode); nothing else exposes it.
+pub fn default_confidence_threshold(conn: &Connection) -> f32 {
+    let embedder = selected_embedder(conn).unwrap_or_else(|_| crate::registry::active_embedder());
+    crate::registry::weak_below(&crate::registry::reranker_for(&embedder))
+}
 
 /// The stored sentinel that DISABLES the gate — deliberately distinct from an absent row, which means
 /// "use the default". Written by the Developer-mode control when the gate is toggled off.
@@ -290,11 +293,11 @@ const CONFIDENCE_GATE_OFF: &str = "off";
 const RETRIEVAL_CONFIDENCE_THRESHOLD_KEY: &str = "retrieval_confidence_threshold";
 
 /// The EFFECTIVE confidence-gate threshold, or `None` when the gate is disabled. Resolution:
-/// - absent -> `Some(DEFAULT_CONFIDENCE_THRESHOLD)` — the gate is ON by default;
+/// - absent -> [`default_confidence_threshold`] — the gate is ON by default;
 /// - the `"off"` sentinel -> `None` — a dev has explicitly disabled it;
 /// - a finite number -> `Some(n)` — a dev override;
-/// - anything else (garbage / non-finite) -> `Some(DEFAULT_CONFIDENCE_THRESHOLD)` — never silently drop
-///   the safety gate.
+/// - anything else (garbage / non-finite) -> [`default_confidence_threshold`] — never silently drop the
+///   safety gate.
 ///
 /// When it returns a value, a retrieval whose TOP rerank score falls below it swaps in the
 /// low-confidence grounding instruction so PM hedges instead of grounding on a weak match. Query-time
@@ -305,13 +308,13 @@ pub fn retrieval_confidence_threshold(conn: &Connection) -> Option<f32> {
         .ok()
         .flatten()
     {
-        None => Some(DEFAULT_CONFIDENCE_THRESHOLD),
+        None => Some(default_confidence_threshold(conn)),
         Some(v) if v.as_str() == CONFIDENCE_GATE_OFF => None,
         Some(v) => Some(
             v.parse::<f32>()
                 .ok()
                 .filter(|t| t.is_finite())
-                .unwrap_or(DEFAULT_CONFIDENCE_THRESHOLD),
+                .unwrap_or_else(|| default_confidence_threshold(conn)),
         ),
     }
 }
@@ -1210,15 +1213,15 @@ mod tests {
         let path = dir.path().join("gate.sqlite");
         let conn = open(&path, KEY).unwrap();
 
-        // Unset ⇒ the gate is ON at the calibrated default, so every vault is protected out of the box.
-        assert_eq!(
-            retrieval_confidence_threshold(&conn),
-            Some(DEFAULT_CONFIDENCE_THRESHOLD)
-        );
+        // Unset ⇒ the gate is ON at the line of the reranker in use, so every vault is protected out
+        // of the box.
+        assert_eq!(retrieval_confidence_threshold(&conn), Some(-8.5));
+        set_selected_embedder(&conn, "intfloat/multilingual-e5-large").unwrap();
+        assert_eq!(retrieval_confidence_threshold(&conn), Some(-6.0));
 
         // A dev override round-trips.
-        set_retrieval_confidence_threshold(&conn, Some(-6.0)).unwrap();
-        assert_eq!(retrieval_confidence_threshold(&conn), Some(-6.0));
+        set_retrieval_confidence_threshold(&conn, Some(-7.0)).unwrap();
+        assert_eq!(retrieval_confidence_threshold(&conn), Some(-7.0));
 
         // Disabling writes the "off" sentinel (NOT a delete), which resolves to None — a state distinct
         // from "absent", so it survives and does NOT fall back to the default.
@@ -1240,7 +1243,7 @@ mod tests {
         set_setting(&conn, RETRIEVAL_CONFIDENCE_THRESHOLD_KEY, "not-a-number").unwrap();
         assert_eq!(
             retrieval_confidence_threshold(&conn),
-            Some(DEFAULT_CONFIDENCE_THRESHOLD)
+            Some(default_confidence_threshold(&conn))
         );
     }
 

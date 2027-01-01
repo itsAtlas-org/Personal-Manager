@@ -7388,6 +7388,7 @@ done
             query_prefix: None,
             passage_prefix: None,
             normalize: false,
+            weak_below: None,
             model_file: Some("model.onnx"),
             multilingual: false,
             label: "Local reranker",
