@@ -1631,6 +1631,7 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE file_copies; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \
@@ -1913,6 +1914,7 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE file_copies; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
              DROP TABLE health_sources; \

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.444.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Files from Google Drive open without the internet, from encrypted copies on this computer. You choose for each account what PM keeps, in Settings under Connectors.",
+    ],
+  },
+  {
     version: "3.443.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -104,7 +104,7 @@ pub fn account_token_key(email: &str) -> String {
 }
 
 /// The `connector_sources.id` for one account, and the item-id namespace prefix.
-fn account_id(email: &str) -> String {
+pub fn account_id(email: &str) -> String {
     format!("gdrive:{email}")
 }
 
@@ -587,6 +587,8 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
     }
     // The yes to changing its files goes with the account, whatever Google goes on granting.
     crate::connected_edit::set_allowed(conn, &account_token_key(email), false)?;
+    // And what it kept on this computer, whichever documents stay.
+    crate::file_copies::forget_account(conn, &account)?;
     // Through the places, never the document's own column: a file PM can still reach somewhere else
     // stays reachable, and the account coming back finds these unreachable and clears them.
     crate::locations::set_source_state(
@@ -955,29 +957,28 @@ pub(crate) fn still_reached(conn: &Connection, email: &str, source_id: &str) -> 
 /// (`swm:`) id is account-independent, so this resolves an account with access (preferring the owner)
 /// from `shared_drive_access` / `shared_with_me_access` respectively.
 pub fn token_key_for_source(conn: &Connection, source_id: &str) -> Result<Option<String>> {
-    if let Some(drive_id) = shared_drive_of(source_id) {
-        let owner: Option<String> = conn
-            .query_row(
-                "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1 \
-                 ORDER BY is_owner DESC LIMIT 1",
-                params![drive_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        return Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(account_token_key)));
-    }
-    if let Some(root_id) = swm_root_of(source_id) {
-        let owner: Option<String> = conn
-            .query_row(
-                "SELECT account_id FROM shared_with_me_access WHERE root_id = ?1 \
-                 ORDER BY is_owner DESC LIMIT 1",
-                params![root_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        return Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(account_token_key)));
-    }
-    Ok(account_of(source_id).map(|email| account_token_key(&email)))
+    Ok(account_for_source(conn, source_id)?.map(|email| account_token_key(&email)))
+}
+
+/// The account PM reads `source_id` with: [`token_key_for_source`] before it is a token's key.
+pub fn account_for_source(conn: &Connection, source_id: &str) -> Result<Option<String>> {
+    let (sql, id) = if let Some(drive_id) = shared_drive_of(source_id) {
+        (
+            "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1 \
+             ORDER BY is_owner DESC LIMIT 1",
+            drive_id,
+        )
+    } else if let Some(root_id) = swm_root_of(source_id) {
+        (
+            "SELECT account_id FROM shared_with_me_access WHERE root_id = ?1 \
+             ORDER BY is_owner DESC LIMIT 1",
+            root_id,
+        )
+    } else {
+        return Ok(account_of(source_id));
+    };
+    let owner: Option<String> = conn.query_row(sql, params![id], |r| r.get(0)).optional()?;
+    Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(str::to_string)))
 }
 
 /// The address of every connected Drive account, as its row has it.
@@ -3214,6 +3215,48 @@ pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(
     let Some((export, ext)) = show_plan(&file.name, &file.mime_type) else {
         return Ok(None);
     };
+    let bytes = fetch_as(token_key, file, export, MAX_FILE_BYTES).await?;
+    Ok(Some((bytes, ext)))
+}
+
+/// A file as PM keeps a copy of it on this computer (`file_copies`).
+pub struct ToKeep {
+    pub bytes: Vec<u8>,
+    pub ext: String,
+    /// Google wrote it out of a document of its own ([`fetch_to_show`]): these aren't the source's bytes.
+    pub exported: bool,
+}
+
+/// A file's bytes to keep on this computer: as [`fetch_to_show`] has them, and the file itself when PM has
+/// no formatted view of its kind. `None` for what has no file at all (a form, a shortcut).
+pub async fn fetch_to_keep(
+    token_key: &str,
+    file: &DriveFile,
+    max_bytes: usize,
+) -> Result<Option<ToKeep>> {
+    let (export, ext) = match show_plan(&file.name, &file.mime_type) {
+        Some(plan) => plan,
+        None if fetch_plan(&file.mime_type) == FetchPlan::Skip => return Ok(None),
+        None => (
+            None,
+            crate::commands::ext_of(&file.name).unwrap_or_else(|| "txt".into()),
+        ),
+    };
+    let bytes = fetch_as(token_key, file, export, max_bytes).await?;
+    Ok(Some(ToKeep {
+        bytes,
+        ext,
+        exported: export.is_some(),
+    }))
+}
+
+/// A file downloaded as it is, or written out by Google as `export`.
+async fn fetch_as(
+    token_key: &str,
+    file: &DriveFile,
+    export: Option<&str>,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
     let mut url = format!("{DRIVE_API}/files/{}", file.id);
     if export.is_some() {
         url.push_str("/export");
@@ -3226,14 +3269,22 @@ pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(
     url.query_pairs_mut()
         .append_pair(key, value)
         .append_pair("supportsAllDrives", "true");
-    let bytes = google::authorized_get_bytes_with_keys(
+    google::authorized_get_bytes_with_keys(
         token_key,
         url.as_str(),
-        MAX_FILE_BYTES,
+        max_bytes,
         resource_key_header(file).as_deref(),
     )
-    .await?;
-    Ok(Some((bytes, ext)))
+    .await
+}
+
+/// The text PM indexes of a file it has the bytes of: what [`fetch_body`] makes of the same download. Only
+/// for the source's own bytes, never an export's.
+pub fn text_of(state: &AppState, name: &str, mime: &str, bytes: Vec<u8>) -> Result<Option<String>> {
+    match fetch_plan(mime) {
+        FetchPlan::DownloadText => Ok(non_empty(&String::from_utf8_lossy(&bytes))),
+        _ => convert_downloaded_binary(state, "pm-drive-", name, Ok(bytes)),
+    }
 }
 
 /// How a file is got for [`fetch_to_show`]: the type Google writes it out as (`None`: it is downloaded
