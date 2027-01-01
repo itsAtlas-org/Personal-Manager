@@ -100,6 +100,11 @@
     ],
     "mail/gmail/odd.rs": ["{words} (label of the person's own)"],
     "map_data/mbtiles.rs": ["Downloaded by PM from OpenFreeMap"],
+    "mods/api/booking_calls.rs": [
+      "A word is at most {WORD_MAX_CHARS} characters.",
+      "At most {HAVE_MAX} that you have already.",
+      "At most {WORDS_MAX} words for a place."
+    ],
     "mods/api/confirm.rs": ["Let the test use \"{value}\"?"],
     "mods/api/doc_storage.rs": [
       "A per-document key is cache: declare it as a cache key, or keep it with storage.set."
