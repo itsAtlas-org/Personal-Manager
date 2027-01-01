@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.474.0-alpha",
+    date: "2027-01-01",
+    highlights: ["A project page shows the people on it, and you can add or remove them there."],
+  },
+  {
     version: "3.473.0-alpha",
     date: "2027-01-01",
     highlights: ["Documents you write in PM can have pictures in them."],

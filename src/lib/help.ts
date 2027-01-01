@@ -2220,6 +2220,12 @@ export const HELP: Record<string, HelpEntry> = {
       "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
     ),
   },
+  "project-people": {
+    title: say("People"),
+    body: say(
+      "The people linked to this project. Click one to open their record in People, where the same link shows under Projects. Add a person looks through the people you have; × takes one off the project and changes nothing else.",
+    ),
+  },
   "project-entries": {
     title: say("From documents you watch"),
     body: say(
@@ -2239,7 +2245,7 @@ export const HELP: Record<string, HelpEntry> = {
   "project-sidebar": {
     title: say("Project panel"),
     body: say(
-      "This project's milestones, tasks and meetings, with its files and a chat that uses this project only. Drag the left edge or the divider to resize.",
+      "This project's milestones, tasks, people and meetings, with its files and a chat that uses this project only. Drag the left edge or the divider to resize.",
     ),
   },
   "project-milestones-panel": {
