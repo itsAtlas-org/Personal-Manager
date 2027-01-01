@@ -190,6 +190,12 @@
       "A task's status is todo, doing or done.",
       "Name a task by id, or give the new task to start from, not both."
     ],
+    "mods/api/trip_calls.rs": [
+      "A town has one line for a name, its country, a first day and a last one, after those of the town before.",
+      "A trip has one line for a name, a first day and a last one.",
+      "That is more trips than a mod may leave.",
+      "Trips are left with the towns they went to."
+    ],
     "mods/headers.rs": [
       "{FIXED_DIRECTIVES}; script-src {base}; style-src {base}; img-src {base}; font-src {base}; frame-ancestors {ancestors}"
     ],

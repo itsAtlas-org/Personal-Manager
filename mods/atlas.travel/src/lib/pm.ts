@@ -11,6 +11,7 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import type { MapLayer } from "../../../../src/kit/mapData";
+import type { TripsLeft } from "../../../../src/kit/tripData";
 import type { Had } from "../tickets/have";
 import type { Entry } from "../trips/calendar";
 import type { Wanted } from "../trips/papers";
@@ -138,6 +139,12 @@ export async function setCalendar(entries: readonly Entry[]): Promise<void> {
 export async function setMapLayer(layer: MapLayer): Promise<void> {
   const reply = await call("map.layer.set", layer);
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("map.layer.set");
+}
+
+/** Leave the days and towns of the trips for Health, in place of what was left before. */
+export async function setTrips(trips: TripsLeft): Promise<void> {
+  const reply = await call("trips.set", trips);
+  if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("trips.set");
 }
 
 export interface ChatMessage {
