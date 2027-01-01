@@ -172,6 +172,7 @@
   "Default notifications are set on each Apple device. Pick a time, or none.": "默认通知在每台 Apple 设备上单独设置。请选择一个时间，或选择无。",
   "Delete this milestone?": "删除此里程碑？",
   "Developer mode is off on this computer. Unsigned mods install only while it is on (Settings, Developer).": "此电脑的开发者模式已关闭。只有开启时才能安装未签名的模组（设置、开发者）。",
+  "Devices can only be linked in PM's main window.": "设备只能在 PM 的主窗口中关联。",
   "Document engine (Python)": "文档引擎 (Python)",
   "Documents are edited only in PM's main window.": "只能在 PM 的主窗口中编辑文档。",
   "Documents can only be edited in PM's main window.": "文档只能在 PM 的主窗口中编辑。",
