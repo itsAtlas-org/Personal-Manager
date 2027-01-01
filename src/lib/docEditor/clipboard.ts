@@ -15,6 +15,7 @@ import { canOpenLink } from "./links";
 import { withoutFile } from "./connectedPage";
 import { hasLongTables, parseMarkdown } from "./parse";
 import { oneLine, pastedBlocks } from "./pastedHtml";
+import { isPicture } from "./picture";
 import { onlySayable } from "./sayable";
 import { docSchema as S } from "./schema";
 import { serializeMarkdown } from "./serialize";
@@ -29,7 +30,9 @@ function oneBlock(slice: Slice): PMNode | null {
 /** What a copy says to other apps: a few words as they read, anything longer as Markdown, so its lists
  *  and tables arrive as something. */
 export function copiedText(slice: Slice): string {
-  const words = slice.content.textBetween(0, slice.content.size, "\n\n", "\n");
+  const words = slice.content.textBetween(0, slice.content.size, "\n\n", (leaf) =>
+    isPicture(leaf) ? leaf.textContent : "\n",
+  );
   if (oneBlock(slice) && slice.openStart > 0) return words;
   try {
     const content = withoutFile(slice.content);

@@ -28,7 +28,9 @@
 //! It is still wrong now and then: of addresses with a region and no postcode about one in a hundred and
 //! fifty, nearly all of them villages taken for another of their name in the same region.
 //!
-//! What comes in is where somebody lives. Nothing here prints it, puts it in an error or keeps it, and no
+//! **And from a position to a town** ([`Lists::towns_at`]), for a photo that says where it was taken.
+//!
+//! What comes in is where somebody lives, or was. Nothing here prints it, puts it in an error or keeps it, and no
 //! type that holds it has a `Debug`.
 
 use std::collections::HashMap;
@@ -111,6 +113,14 @@ impl Spot {
         (self.lat - other.lat).hypot(self.lon - other.lon)
     }
 
+    /// Over the ground.
+    fn km_from(self, other: Self) -> f64 {
+        let (a, b) = (self.lat.to_radians(), other.lat.to_radians());
+        let (up, along) = (b - a, (other.lon - self.lon).to_radians());
+        let half = (up / 2.0).sin().powi(2) + a.cos() * b.cos() * (along / 2.0).sin().powi(2);
+        2.0 * half.sqrt().min(1.0).asin().to_degrees() * KM_PER_DEGREE
+    }
+
     fn known_by(self, precision: Precision) -> Option<Position> {
         Position::new(self.lat, self.lon, precision)
     }
@@ -144,6 +154,13 @@ impl Town {
     }
 }
 
+/// A town by how far off its middle is, and how far it reaches, in kilometres.
+struct Around {
+    far: f64,
+    reach: f64,
+    id: i64,
+}
+
 /// The people of a place that is only in its country's own list: fewer than the list of towns goes down to.
 const UNLISTED: i64 = 500;
 
@@ -163,6 +180,27 @@ const FAR_BETTER_KNOWN: i64 = 1_000;
 
 /// Countries that are one town, for a map.
 const ONE_TOWN: [&str; 6] = ["GI", "HK", "MC", "MO", "SG", "VA"];
+
+/// The furthest a spot is still said to be near a town, in kilometres. At sea it is near none. This and
+/// [`reach`] are what the Travel mod goes by too (`mods/atlas.travel/src/places/towns.ts`).
+const FURTHEST_KM: f64 = 80.0;
+const KM_PER_DEGREE: f64 = 111.2;
+
+/// How far from its middle a town of so many is still that town, in kilometres.
+#[allow(clippy::cast_precision_loss)] // the world has fewer
+fn reach(people: i64) -> f64 {
+    (0.25 * (people as f64 / 1_000.0).sqrt()).max(1.5)
+}
+
+/// Which towns a position is at ([`Lists::towns_at`]).
+pub enum TownsAt {
+    /// The list of towns isn't here, or has no names yet.
+    Unknown,
+    /// None is near: at sea, or far from anywhere.
+    Nowhere,
+    /// In words, with their country: "Leith and Edinburgh, United Kingdom".
+    Near(String),
+}
 
 /// What looking an address up by its postcode came to.
 enum ByPostcode {
@@ -230,7 +268,7 @@ impl Lists {
         let path = lists::path_of(&self.data_dir, name);
         self.open
             .entry(name)
-            .or_insert_with(|| look(&path))
+            .or_insert_with(|| look(&path, name))
             .as_ref()
     }
 
@@ -703,6 +741,92 @@ impl Lists {
             .is_some_and(|conn| areas.iter().any(|area| near(conn, *area)))
     }
 
+    /// Which towns somebody at this position would say they are at: the largest they are in, and before it the
+    /// village or the quarter whose middle they are at, if it has one of its own. In none, the nearest.
+    pub fn towns_at(&mut self, lat: f64, lon: f64) -> TownsAt {
+        if !self.list(lists::TOWNS).is_some_and(has_names) {
+            return TownsAt::Unknown;
+        }
+        let Some(here) = Position::new(lat, lon, Precision::Town) else {
+            return TownsAt::Nowhere;
+        };
+        let here = Spot {
+            lat: here.lat,
+            lon: here.lon,
+        };
+        let near = self.towns_around(here).unwrap_or_default();
+        let inside = || near.iter().filter(|town| town.far <= town.reach);
+        let largest = inside().max_by(|a, b| a.reach.total_cmp(&b.reach));
+        let closest = inside().min_by(|a, b| a.far.total_cmp(&b.far));
+        let mut at: Vec<i64> = match (closest, largest) {
+            (Some(closest), Some(largest)) => vec![closest.id, largest.id],
+            _ => (near.iter())
+                .min_by(|a, b| (a.far - a.reach).total_cmp(&(b.far - b.reach)))
+                .map(|town| town.id)
+                .into_iter()
+                .collect(),
+        };
+        at.dedup();
+        self.in_words(&at).map_or(TownsAt::Nowhere, TownsAt::Near)
+    }
+
+    /// Every town that [`FURTHEST_KM`] may be from.
+    fn towns_around(&mut self, here: Spot) -> Option<Vec<Around>> {
+        let (least, most) = (
+            here.lat - FURTHEST_KM / KM_PER_DEGREE,
+            here.lat + FURTHEST_KM / KM_PER_DEGREE,
+        );
+        let mut rows = self
+            .list(lists::TOWNS)?
+            .prepare_cached("SELECT lat, lon, people, id FROM towns WHERE lat BETWEEN ?1 AND ?2")
+            .ok()?;
+        let all = rows
+            .query_map([least * PER_DEGREE, most * PER_DEGREE], |r| {
+                Ok(Around {
+                    far: here.km_from(spot(r, 0)?),
+                    reach: reach(r.get(2)?),
+                    id: r.get(3)?,
+                })
+            })
+            .ok()?;
+        let near = all.filter_map(Result::ok);
+        Some(
+            near.filter(|town| town.far - town.reach <= FURTHEST_KM)
+                .collect(),
+        )
+    }
+
+    /// Towns by what they are called, and a country once where it is the same one.
+    fn in_words(&mut self, towns: &[i64]) -> Option<String> {
+        let conn = self.list(lists::TOWNS)?;
+        let mut words = String::new();
+        let mut of = String::new();
+        for id in towns {
+            let (called, country, region): (String, String, String) = conn
+                .query_row(
+                    "SELECT called, country, region FROM towns WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .ok()?;
+            // There are many Portlands, and its letters are how the United States say which.
+            let state = match is_letters(&region) && country == "US" {
+                true => [", ", &region].concat(),
+                false => String::new(),
+            };
+            let of_it = [&state, ", ", country_name(&country).unwrap_or(&country)].concat();
+            if !words.is_empty() {
+                if of != of_it {
+                    words.push_str(&of);
+                }
+                words.push_str(" and ");
+            }
+            words.push_str(&called);
+            of = of_it;
+        }
+        (!words.is_empty()).then(|| words + &of)
+    }
+
     fn largest_in(&mut self, country: &str) -> Option<Position> {
         self.list(lists::TOWNS)?
             .query_row(
@@ -798,16 +922,26 @@ fn says(text: &str, name: &str) -> bool {
             .contains(&[" ", name, " "].concat())
 }
 
+/// Whether a list of towns says what they are called: an older PM's doesn't.
+fn has_names(towns: &Connection) -> bool {
+    towns.prepare_cached("SELECT called FROM towns").is_ok()
+}
+
+/// A country's English name by its two letters: what a photo's text has, whatever language PM speaks.
+fn country_name(code: &str) -> Option<&'static str> {
+    crate::people::address_format::by_code(code).map(|row| row.name)
+}
+
 /// Open a list to look in it, never to make or change one. `None` when it isn't here or isn't one this PM
 /// made.
-fn look(path: &Path) -> Option<Connection> {
+fn look(path: &Path, name: &str) -> Option<Connection> {
     let only_look = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, only_look).ok()?;
     conn.busy_timeout(Duration::ZERO).ok()?;
     let format: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .ok()?;
-    (format == lists::FORMAT).then_some(conn)
+    lists::is_readable(name, format).then_some(conn)
 }
 
 #[cfg(test)]

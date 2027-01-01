@@ -7,8 +7,9 @@ use base64::Engine as _;
 use chrono::Datelike;
 use serde_json::{json, Value};
 
-use super::aloud::{Out, Voice as Speaks};
+use super::aloud::{Out, Sentence, Voice as Speaks};
 use super::catalogue::{self, OnDisk, Voice};
+use super::choice::AloudView;
 use super::{spoken, Held, Speech, Trouble};
 
 /// The most signs the engine makes the sound of at once. The first part is shorter, because the user waits
@@ -29,6 +30,8 @@ const NO_VOICE: &str =
 /// Somebody who reads aloud, for one answer.
 pub struct Reader {
     held: Held,
+    /// How it speaks, where that isn't as the user has chosen.
+    trying: Option<AloudView>,
     /// The user's language, for words that could be of any.
     own: String,
     /// All that was read so far: the more there is, the surer its language.
@@ -36,14 +39,15 @@ pub struct Reader {
 }
 
 impl Speech {
-    /// Get ready to read an answer aloud, to somebody whose language is `own`. **Blocking**, for some
-    /// seconds when the engine isn't running.
-    pub fn read_aloud(&self, own: &str) -> Result<Reader, Trouble> {
+    /// Get ready to read an answer aloud, to somebody whose language is `own`, in the voice they chose or in
+    /// the one they are `trying`. **Blocking**, for some seconds when the engine isn't running.
+    pub fn read_aloud(&self, own: &str, trying: Option<AloudView>) -> Result<Reader, Trouble> {
         self.require_a_voice()?;
         let held = self.hold();
         self.set_up()?;
         Ok(Reader {
             held,
+            trying,
             own: own.to_owned(),
             so_far: String::new(),
         })
@@ -84,8 +88,11 @@ impl Speech {
 }
 
 impl Speaks for Reader {
-    fn say(&mut self, text: &str, out: &mut Out) -> Result<(), Trouble> {
-        self.so_far.push_str(text);
+    /// The voices here have one tone.
+    fn say(&mut self, sentences: &[Sentence], out: &mut Out) -> Result<(), Trouble> {
+        let text: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+        let text = text.join(" ");
+        self.so_far.push_str(&text);
         self.so_far.push(' ');
         let language = spoken::language_of(&self.so_far, &self.own);
         let speech = &self.held.speech;
@@ -93,8 +100,8 @@ impl Speaks for Reader {
             .voice_for(&language)
             .ok_or(Trouble::Other(NO_VOICE.into()))?;
         *speech.0.read_last.lock().unwrap() = Some(voice);
-        let choice = speech.aloud();
-        let text = spoken::in_words(text, &language, true, chrono::Local::now().year());
+        let choice = self.trying.clone().unwrap_or_else(|| speech.aloud());
+        let text = spoken::in_words(&text, &language, true, chrono::Local::now().year());
         let parts = parts(&text, FIRST, MOST);
         for (i, part) in parts.iter().enumerate() {
             if !out.wanted() {

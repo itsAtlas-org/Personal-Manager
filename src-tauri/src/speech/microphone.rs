@@ -350,6 +350,8 @@ mod tests {
             names,
             [
                 "commands/meetings.rs",
+                // The sentences PM learns a voice from.
+                "commands/own_voice.rs",
                 "commands/voice.rs",
                 // What PM says. Never the microphone.
                 "speech/loudspeaker.rs",

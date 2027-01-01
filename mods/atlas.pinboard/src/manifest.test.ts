@@ -221,6 +221,7 @@ describe("what the page does is covered by what the manifest asks for", () => {
       "projects.deleted",
       "projects.merged",
       "projects.renamed",
+      "storage.changed",
       "tasks.changed",
       "theme.changed",
     ]);

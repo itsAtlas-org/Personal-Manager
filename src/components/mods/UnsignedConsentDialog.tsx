@@ -341,6 +341,14 @@ export function UnsignedConsentDialog({
             {say("Its panel on Focus: “{focusPanel}”", { focusPanel: modText(screen.focusPanel) })}
           </p>
         )}
+        {screen.assistantThings !== null && (
+          <p className="break-words text-xs text-ink3">
+            {say(
+              "PM's assistant can read its list “{assistantThings}” and suggest another day or a pause for what is in it. Nothing changes without your yes.",
+              { assistantThings: modText(screen.assistantThings) },
+            )}
+          </p>
+        )}
         {screen.voiceInput && (
           <p className="text-xs text-ink3">
             {say(

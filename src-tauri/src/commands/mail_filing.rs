@@ -109,7 +109,7 @@ mod tests {
             );
         }
         let changes = regex::Regex::new(
-            r"\bfiling::(file|bin|undo|make_folder|make|make_label|move_group|relabel_group)\b",
+            r"\bfiling::(file|bin|undo|make_folder|make|make_label|make_in_outlook|move_group|relabel_group|carry_group)\b",
         )
         .unwrap();
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

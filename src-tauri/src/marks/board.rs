@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 /// The lists a thing can hold other things in. Each is a field of its holder too, as the ids in their order.
-const HOLDS: [&str; 2] = ["children", "items"];
+pub(crate) const HOLDS: [&str; 2] = ["children", "items"];
 /// The field that says which thing holds this one: an id, or nothing for the board itself.
-const HELD_BY: &str = "in";
+pub(crate) const HELD_BY: &str = "in";
 
 type Cards<'a> = BTreeMap<&'a str, Card<'a>>;
 
