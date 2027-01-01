@@ -21,6 +21,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use rusqlite::Connection;
 use tauri::{AppHandle, Manager};
 
 use super::filed::{self, Group, Item, Wanted};
@@ -29,7 +30,7 @@ use super::gmail::change::{self, Bin, Change, NOT_ALLOWED, NO_LABEL};
 use super::imap::{parse, Client, Line, MailError, Wire, MOVE_AT_ONCE, NO_FOLDER};
 use super::store::{Provider, Role};
 use super::sync::Store;
-use super::{announce, gmail_client, outlook, outlook_client, signed_in, store, AppStore};
+use super::{announce, gmail_client, later, outlook, outlook_client, signed_in, store, AppStore};
 use crate::error::{Error, Result};
 use crate::AppState;
 
@@ -39,6 +40,8 @@ const KEEP_FOR: i64 = 45;
 const STILL_THERE: Duration = Duration::from_secs(5);
 /// The longest name a folder can be given here.
 const LONGEST_NAME: usize = 80;
+/// The most presses on one mail that are told one after the other in one go.
+const MOST_ROUNDS: usize = 20;
 
 const NOT_A_NAME_HERE: MailError =
     MailError::Failed("PM can't put mail in a folder with this name. Choose another one.");
@@ -62,6 +65,9 @@ pub struct Filed {
     pub moved: Vec<i64>,
     /// How many weren't in their folder any more: moved or deleted somewhere else.
     pub missing: usize,
+    /// How many of the moved the mailbox isn't told of yet, for want of a connection
+    /// ([`later`](super::later)).
+    pub waits: usize,
     /// Why the rest stayed where it is.
     pub stopped: Option<String>,
 }
@@ -73,6 +79,8 @@ pub enum By {
     /// A rule, in the pass that just read the account: nothing else reads it now, and the next pass tries
     /// again what failed.
     Rule,
+    /// The person, some time ago ([`tell_later`]), which comes after a pass.
+    Later,
 }
 
 /// Move the mails of one group. What is moved is saved as it happens, in `done`.
@@ -407,30 +415,221 @@ fn account_of(app: &AppHandle, source_id: &str) -> Step<(u64, store::Account)> {
 
 /// File mails, each in its folder.
 pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
-    let state = app.state::<AppState>();
-    let mut kept = state.mail.filing.lock().await;
-    let groups = {
-        let conn = state.conn()?;
-        filed::groups(&conn, wanted)?
+    let still = |moved: &[i64]| -> Vec<Wanted> {
+        let left = wanted.iter().filter(|w| !moved.contains(&w.id));
+        left.copied().collect()
     };
-    let mut done = move_all(app, &mut kept, &groups, By::Person, now()).await;
-    let known: usize = groups.iter().map(|g| g.items.len()).sum();
-    done.missing += wanted.len().saturating_sub(known);
-    Ok(done)
+    let asks = |conn: &Connection, moved: &[i64]| filed::groups(conn, &still(moved));
+    pressed(app, wanted.len(), asks).await
 }
 
 /// Move mails to the bin of their account, where the provider keeps them for a while. [`undo`] takes it back.
 pub async fn bin(app: &AppHandle, mails: &[i64]) -> Result<Filed> {
-    let state = app.state::<AppState>();
-    let mut kept = state.mail.filing.lock().await;
-    let groups = {
-        let conn = state.conn()?;
-        filed::to_bin(&conn, mails)?
+    let still = |moved: &[i64]| -> Vec<i64> {
+        let left = mails.iter().filter(|m| !moved.contains(m));
+        left.copied().collect()
     };
-    let mut done = move_all(app, &mut kept, &groups, By::Person, now()).await;
-    let known: usize = groups.iter().map(|g| g.items.len()).sum();
-    done.missing += mails.len().saturating_sub(known);
+    let asks = |conn: &Connection, moved: &[i64]| filed::to_bin(conn, &still(moved));
+    pressed(app, mails.len(), asks).await
+}
+
+/// Do what a press on `count` mails `asks` for, but for the mails that are moved already. In an account
+/// without a connection, or where something waits already, it is kept and told [`later`].
+async fn pressed(
+    app: &AppHandle,
+    count: usize,
+    asks: impl Fn(&Connection, &[i64]) -> Result<Vec<Group>>,
+) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let press = now();
+    let (mut done, known, epoch, at_once) = {
+        let conn = state.conn()?;
+        let epoch = state.store_epoch();
+        let groups = asks(&conn, &[])?;
+        let known = known(&groups);
+        let (waiting, at_once) = can_wait(app, &conn, epoch, groups)?;
+        let mut done = Filed::default();
+        keep_for_later(&conn, press, &waiting, &mut done)?;
+        (done, known, epoch, !at_once.is_empty())
+    };
+    let kept_now = done.waits > 0;
+    if at_once {
+        let mut kept = state.mail.filing.lock().await;
+        let groups = {
+            let conn = state.conn()?;
+            state.check_same_vault(epoch)?;
+            asks(&conn, &done.moved)?
+        };
+        let (moved, unreached) = move_all(app, &mut kept, &groups, By::Person, press).await;
+        done.press = done.press.or(moved.press);
+        done.moved.extend(moved.moved);
+        done.missing += moved.missing;
+        done.stopped = moved.stopped;
+        if !unreached.is_empty() {
+            let conn = state.conn()?;
+            state.check_same_vault(epoch)?;
+            let mut left = asks(&conn, &done.moved)?;
+            left.retain(|g| unreached.contains(&g.source_id));
+            keep_for_later(&conn, press, &left, &mut done)?;
+        }
+    }
+    done.missing += count.saturating_sub(known);
+    if done.waits > 0 {
+        announce(app);
+    }
+    if kept_now {
+        try_later(app);
+    }
     Ok(done)
+}
+
+fn known(groups: &[Group]) -> usize {
+    groups.iter().map(|g| g.items.len()).sum()
+}
+
+/// The groups of the accounts that can't be told now, and those of the others.
+fn can_wait(
+    app: &AppHandle,
+    conn: &Connection,
+    epoch: u64,
+    groups: Vec<Group>,
+) -> Result<(Vec<Group>, Vec<Group>)> {
+    let runtime = &app.state::<AppState>().mail;
+    let (mut waiting, mut at_once) = (Vec::new(), Vec::new());
+    for group in groups {
+        let behind = later::waits(conn, &group.source_id)?;
+        match behind || runtime.is_offline(&group.source_id, epoch) {
+            true => waiting.push(group),
+            false => at_once.push(group),
+        }
+    }
+    Ok((waiting, at_once))
+}
+
+fn keep_for_later(conn: &Connection, press: i64, groups: &[Group], done: &mut Filed) -> Result<()> {
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let kept = later::keep(conn, press, groups)?;
+    done.press = Some(press);
+    done.waits += kept.len();
+    done.moved.extend(kept);
+    Ok(())
+}
+
+/// The person says what becomes of a change that stands still ([`later::decide`]).
+pub fn decide(app: &AppHandle, conn: &Connection, id: i64, mine: bool) -> Result<()> {
+    let source_id = later::decide(conn, id, mine)?;
+    announce(app);
+    if let (Some(source_id), true) = (source_id, mine) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { tell_later(&app, &source_id).await });
+    }
+    Ok(())
+}
+
+/// Tell the mailboxes what waits, without waiting for it.
+fn try_later(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let accounts = {
+        let Ok(conn) = state.conn() else { return };
+        store::accounts(&conn).unwrap_or_default()
+    };
+    for account in accounts {
+        // A pass that is on does it at its end.
+        if !state.mail.is_reading(&account.source_id) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { tell_later(&app, &account.source_id).await });
+        }
+    }
+}
+
+/// Tell an account's mailbox what the person did while there was no connection.
+pub(super) async fn tell_later(app: &AppHandle, source_id: &str) {
+    match tell_what_waits(app, source_id).await {
+        Ok(false) => {}
+        // Something came out otherwise than PM thought, or a pass may have asked before it.
+        Ok(true) => super::start(app, Some(source_id.to_string())),
+        // Fixed words, no address.
+        Err(e) => eprintln!("mail: telling what was filed stopped: {}", e.words()),
+    }
+    announce(app);
+}
+
+/// The same, and whether the account is to be read again.
+async fn tell_what_waits(app: &AppHandle, source_id: &str) -> Step<bool> {
+    let state = app.state::<AppState>();
+    let changed = |_| MailError::StoreChanged;
+    let waits = {
+        let conn = state.conn().map_err(changed)?;
+        later::waits(&conn, source_id).map_err(changed)?
+    };
+    if !waits {
+        return Ok(false);
+    }
+    let mut kept = state.mail.filing.lock().await;
+    let (epoch, account) = account_of(app, source_id)?;
+    if !filed::can_file(&account) {
+        return Ok(false);
+    }
+    let mut again = false;
+    // Where mail has labels, a mail that was filed twice takes two rounds.
+    for _ in 0..MOST_ROUNDS {
+        let due = {
+            let conn = state.conn().map_err(changed)?;
+            state.check_same_vault(epoch).map_err(changed)?;
+            later::due(&conn, source_id).map_err(changed)?
+        };
+        if due.is_empty() {
+            break;
+        }
+        let mut refused = false;
+        for one in &due {
+            let mut done = Filed::default();
+            let of_it = std::iter::once(&one.group);
+            let end = move_in(
+                app,
+                &mut kept,
+                source_id,
+                of_it,
+                one.press,
+                &mut done,
+                By::Later,
+            )
+            .await;
+            again |= done.missing > 0 || state.mail.is_reading(source_id);
+            let conn = state.conn().map_err(changed)?;
+            state.check_same_vault(epoch).map_err(changed)?;
+            later::told(&conn, one, &done.moved).map_err(changed)?;
+            if let Err(e) = end {
+                later::refused(&conn, one, e).map_err(changed)?;
+                if matches!(
+                    e,
+                    MailError::Offline
+                        | MailError::Busy
+                        | MailError::SignedOut
+                        | MailError::StoreChanged
+                        | NOT_ALLOWED
+                        | outlook::change::NOT_ALLOWED
+                ) {
+                    return Err(e);
+                }
+                refused = true;
+            }
+        }
+        if refused {
+            break;
+        }
+    }
+    Ok(again)
+}
+
+/// A pile and a rule have their own way of going on later: to them a dead line is one more reason to stop.
+fn all_or_stopped((mut done, unreached): (Filed, Vec<String>)) -> Filed {
+    if !unreached.is_empty() && done.stopped.is_none() {
+        done.stopped = Some(MailError::Offline.words().to_string());
+    }
+    done
 }
 
 /// File a part of a pile the person said yes to ([`tidy`](super::tidy)). All parts are one `press`.
@@ -445,9 +644,13 @@ pub(super) async fn file_part(
     let groups = {
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
-        filed::groups(&conn, wanted)?
+        let mut groups = filed::groups(&conn, wanted)?;
+        later::leave_out(&conn, &mut groups)?;
+        groups
     };
-    Ok(move_all(app, &mut kept, &groups, By::Person, press).await)
+    Ok(all_or_stopped(
+        move_all(app, &mut kept, &groups, By::Person, press).await,
+    ))
 }
 
 /// Take a part of a press back, and say whether there is more of it. What isn't found counts as missing, and
@@ -463,10 +666,12 @@ pub(super) async fn undo_part(
     let mut back = {
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
-        filed::groups_back(&conn, press)?
+        let mut back = later::in_truth_everywhere(&conn, |c| filed::groups_back(c, press))?;
+        later::leave_out(&conn, &mut back.groups)?;
+        back
     };
     let more = back.only(most);
-    let mut done = move_all(app, &mut kept, &back.groups, By::Person, press).await;
+    let mut done = all_or_stopped(move_all(app, &mut kept, &back.groups, By::Person, press).await);
     if done.stopped.is_none() {
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
@@ -485,9 +690,11 @@ pub(super) async fn file_by_rule(app: &AppHandle, wanted: &[Wanted], by: By) -> 
     let mut kept = state.mail.filing.lock().await;
     let groups = {
         let conn = state.conn()?;
-        filed::groups(&conn, wanted)?
+        let mut groups = filed::groups(&conn, wanted)?;
+        later::leave_out(&conn, &mut groups)?;
+        groups
     };
-    let done = move_all(app, &mut kept, &groups, by, now()).await;
+    let done = all_or_stopped(move_all(app, &mut kept, &groups, by, now()).await);
     if let Some(press) = done.press {
         let conn = state.conn()?;
         filed::was_a_rule(&conn, press)?;
@@ -674,21 +881,60 @@ fn marked(items: &[Item], seen: bool) -> Vec<&Item> {
     items.iter().filter(|i| i.mark == Some(seen)).collect()
 }
 
-/// Take a press back: what it moved goes where it was.
+/// Take a press back: what it moved goes where it was. What the mailbox wasn't told of yet it never is.
 pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
     let state = app.state::<AppState>();
+    let way_back =
+        |conn: &Connection| later::in_truth_everywhere(conn, |c| filed::groups_back(c, press));
+    let mut done = Filed::default();
+    let (epoch, at_once) = {
+        let conn = state.conn()?;
+        let epoch = state.store_epoch();
+        let taken = later::take_back(&conn, press)?;
+        let back = way_back(&conn)?;
+        let (waiting, at_once) = can_wait(app, &conn, epoch, back.groups)?;
+        keep_for_later(&conn, now(), &waiting, &mut done)?;
+        // Nothing of it ever left PM.
+        if taken > 0 && at_once.is_empty() && back.stuck + back.gone == 0 {
+            announce(app);
+            if done.waits > 0 {
+                try_later(app);
+            }
+            done.press = None;
+            return Ok(done);
+        }
+        (epoch, at_once)
+    };
+    let kept_now = done.waits > 0;
+    let accounts: Vec<String> = at_once.into_iter().map(|g| g.source_id).collect();
     let mut kept = state.mail.filing.lock().await;
     let back = {
         let conn = state.conn()?;
-        filed::groups_back(&conn, press)?
+        state.check_same_vault(epoch)?;
+        let mut back = way_back(&conn)?;
+        back.groups.retain(|g| accounts.contains(&g.source_id));
+        back
     };
-    let mut done = move_all(app, &mut kept, &back.groups, By::Person, now()).await;
+    let (moved, unreached) = move_all(app, &mut kept, &back.groups, By::Person, now()).await;
+    done.moved.extend(moved.moved);
+    done.missing += moved.missing + back.gone;
+    done.stopped = moved.stopped;
+    if !unreached.is_empty() {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        let mut left = way_back(&conn)?.groups;
+        left.retain(|g| unreached.contains(&g.source_id));
+        keep_for_later(&conn, now(), &left, &mut done)?;
+        announce(app);
+    }
     done.press = None;
-    done.missing += back.gone;
     if back.stuck > 0 && done.stopped.is_none() {
         done.stopped = Some(
             "PM couldn't find all of them again. They are in the folder you moved them to.".into(),
         );
+    }
+    if kept_now {
+        try_later(app);
     }
     Ok(done)
 }
@@ -698,14 +944,16 @@ fn now() -> i64 {
     Utc::now().timestamp_millis()
 }
 
+/// Move mails, and name the accounts that couldn't be reached.
 async fn move_all(
     app: &AppHandle,
     kept: &mut Option<Kept>,
     groups: &[Group],
     by: By,
     press: i64,
-) -> Filed {
+) -> (Filed, Vec<String>) {
     let mut done = Filed::default();
+    let mut unreached = Vec::new();
     let mut accounts: Vec<&str> = groups.iter().map(|g| g.source_id.as_str()).collect();
     accounts.sort_unstable();
     accounts.dedup();
@@ -713,6 +961,14 @@ async fn move_all(
         let of_it = || groups.iter().filter(|g| g.source_id == source_id);
         match move_in(app, kept, source_id, of_it(), press, &mut done, by).await {
             Ok(()) => {}
+            // What the person pressed waits, and the next press needn't find that out again.
+            Err(e @ (MailError::Offline | MailError::Busy)) if by == By::Person => {
+                if e == MailError::Offline {
+                    let state = app.state::<AppState>();
+                    state.mail.went_offline(source_id, state.store_epoch());
+                }
+                unreached.push(source_id.to_string());
+            }
             Err(e) => {
                 // Fixed words, no address.
                 eprintln!("mail: filing stopped: {}", e.words());
@@ -726,7 +982,7 @@ async fn move_all(
         }
     }
     announce(app);
-    done
+    (done, unreached)
 }
 
 async fn move_in<'g>(

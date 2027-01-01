@@ -31,7 +31,8 @@ pub(in crate::mail) struct TestStore {
 
 impl Store for TestStore {
     fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Step<T> {
-        f(&self.conn).map_err(|e| panic!("the store: {e}"))
+        // As `AppStore`.
+        crate::mail::later::in_truth(&self.conn, SOURCE, f).map_err(|e| panic!("the store: {e}"))
     }
     fn announce(&self) {
         self.told.set(self.told.get() + 1);

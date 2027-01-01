@@ -305,6 +305,8 @@ const TABLES: &[(Table, &[&str])] = &[
             "mail_tidying",
             "mail_tidying_mails",
             "mail_tidy_left",
+            "mail_later",
+            "mail_later_was",
         ],
     ),
     (

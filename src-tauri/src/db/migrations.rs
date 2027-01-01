@@ -3109,6 +3109,52 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_with
         ON mail_messages(received_at, from_address, recipients, folder_id, thread, message_id);
     "#,
+    // v111: what the person did with their mail while there was no connection (`mail/later.rs`, the only code
+    // that touches these, I-64). `mail_later` has a row for each mail and press whose mailbox doesn't know of
+    // it yet. PM's copy shows what the press came to, and `mail_later_was` says where such a mail lies at the
+    // server, so that a sync finds the copy as the server has it. Both go with their account and are in no
+    // backup, so that an old copy of PM's data can't move mail. Two new tables, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_later (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id   TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        press       INTEGER NOT NULL,         -- as mail_filings.press, which it becomes
+        mail        INTEGER REFERENCES mail_messages(id) ON DELETE SET NULL,
+        message_id  TEXT,                     -- finds the mail again under another number
+        sender      TEXT NOT NULL,            -- a name or an address, and the subject: to say which mail it is
+        subject     TEXT NOT NULL,
+        from_folder INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        to_folder   INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        to_name     TEXT NOT NULL,            -- what the folder was called, should it be gone
+        had_it      INTEGER NOT NULL,         -- as mail_filings.had_it
+        undoes      INTEGER REFERENCES mail_filings(id) ON DELETE SET NULL,
+        tries       INTEGER NOT NULL DEFAULT 0,
+        stuck       TEXT,                     -- mail::later::Stuck, NULL = it goes when it can
+        why         TEXT,                     -- what the last try said, in PM's own words
+        made_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX idx_mail_later_source ON mail_later(source_id);
+    CREATE INDEX idx_mail_later_mail ON mail_later(mail);
+    CREATE TABLE mail_later_was (
+        mail      INTEGER PRIMARY KEY REFERENCES mail_messages(id) ON DELETE CASCADE,
+        folder_id INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid       INTEGER NOT NULL,
+        labels    TEXT NOT NULL               -- JSON [mail_labels.folder_id]
+    );
+    "#,
+    // v112: mails that go out later (`mail/outbox.rs`, I-47): when the person said, or once there is a
+    // connection. `goes` says which, `goes_at` the time they chose, `held_at` when they said so, and `seal`
+    // what they saw then, so that nothing else can go. Four empty columns, no backfill: no draft waits yet.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mail_drafts ADD COLUMN goes TEXT;     -- mail::outbox::Goes, NULL = it doesn't by itself
+    ALTER TABLE mail_drafts ADD COLUMN goes_at TEXT;  -- UTC
+    ALTER TABLE mail_drafts ADD COLUMN held_at TEXT;  -- UTC
+    ALTER TABLE mail_drafts ADD COLUMN seal TEXT;     -- mail::outbox::Look::seal
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3245,6 +3291,8 @@ mod tests {
              DROP TABLE record_events;
              DROP TABLE record_runs;
              DROP TABLE record_days;
+             DROP TABLE mail_later_was;
+             DROP TABLE mail_later;
              DROP TABLE mail_ruled;
              DROP TABLE mail_rules;
              ALTER TABLE mail_filings DROP COLUMN by_rule;

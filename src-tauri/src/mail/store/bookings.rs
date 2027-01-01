@@ -99,8 +99,11 @@ pub fn maybe_bookings(conn: &Connection) -> Result<Vec<ToLook>> {
     let words = vec!["m.subject LIKE ?"; WORDS.len()].join(" OR ");
     let rows = conn
         .prepare(&format!(
-            "SELECT m.id, f.source_id, m.received_at, m.remote_id, f.path, f.uid_validity, m.uid, m.message_id \
+            "SELECT m.id, f.source_id, m.received_at, m.remote_id, COALESCE(at.path, f.path), \
+                    COALESCE(at.uid_validity, f.uid_validity), COALESCE(w.uid, m.uid), m.message_id \
                FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+               LEFT JOIN mail_later_was w ON w.mail = m.id \
+               LEFT JOIN mail_folders at ON at.id = w.folder_id \
               WHERE f.role NOT IN {AWAY} AND f.role != 'sent' AND ({words}) \
                 AND NOT EXISTS (SELECT 1 FROM mail_labels l JOIN mail_folders g ON g.id = l.folder_id \
                                  WHERE l.message_id = m.id AND g.role = 'sent') \

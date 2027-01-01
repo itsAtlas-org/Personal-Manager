@@ -11,7 +11,7 @@
 //!
 //! - **Always out:** `mod_secrets` (the user's typed credentials; they re-enter them after a
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
-//!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`: other people's letters, and
+//!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`, `mail_drafts`, `mail_draft_files`, `mail_not_waiting`, `mail_tags`, `mail_tagged`, `mail_rules`, `mail_ruled`, `mail_tidying`, `mail_tidying_mails`, `mail_tidy_left`, `mail_later`, `mail_later_was`: other people's letters, and
 //!   the mailbox still has them), the entries of watched documents (`watched_documents`,
 //!   `watched_entries`, and where they were filed, `entry_filings`: the documents still have them, and `watches` stays), PM's own record (`record_runs`,
 //!   `record_events`, `record_days`, and the assistant's log, `record_asked`, `record_asked_steps`: about this computer), what documents said before an edit (`document_versions` of `what = 'before'`: their files stay on this computer), the key of the map squares kept on this computer
@@ -651,6 +651,7 @@ fn leftover(conn: &Connection, keeps: Keeps, blanked: &Blanked) -> Result<i64> {
          + (SELECT count(*) FROM mail_tags) + (SELECT count(*) FROM mail_tagged) \
          + (SELECT count(*) FROM mail_rules) + (SELECT count(*) FROM mail_ruled) \
          + (SELECT count(*) FROM mail_tidying) + (SELECT count(*) FROM mail_tidying_mails) + (SELECT count(*) FROM mail_tidy_left) \
+         + (SELECT count(*) FROM mail_later) + (SELECT count(*) FROM mail_later_was) \
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM record_runs) + (SELECT count(*) FROM record_events) + (SELECT count(*) FROM record_days) \
          + (SELECT count(*) FROM record_asked) + (SELECT count(*) FROM record_asked_steps) \
@@ -816,6 +817,8 @@ fn strip(conn: &Connection, keeps: Keeps) -> Result<Blanked> {
     tx.execute("DELETE FROM mcp_clients", [])?;
     // The mail (I-47): the mailbox has it, and PM reads it again once the account is reconnected.
     // The mails being written go too, so that no old copy can send one again.
+    tx.execute("DELETE FROM mail_later_was", [])?;
+    tx.execute("DELETE FROM mail_later", [])?;
     tx.execute("DELETE FROM mail_draft_files", [])?;
     tx.execute("DELETE FROM mail_not_waiting", [])?;
     tx.execute("DELETE FROM mail_tidying_mails", [])?;

@@ -78,7 +78,7 @@ impl Mailbox {
             Kind::Reply,
             &mail,
             &text,
-            &Answering::default(),
+            Some(&Answering::default()),
             &["sam@example.org".into()],
         )
         .unwrap()

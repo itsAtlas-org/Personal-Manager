@@ -75,7 +75,7 @@ fn tom() -> Party {
 fn about(conn: &Connection, kind: Kind, mail: &Mail, asked: &Answering) -> Draft {
     let account = store::account(conn, SOURCE).unwrap().unwrap();
     let text = mail.text.clone().unwrap();
-    let id = start_about(conn, &account, kind, mail, &text, asked, &own()).unwrap();
+    let id = start_about(conn, &account, kind, mail, &text, Some(asked), &own()).unwrap();
     draft(conn, id).unwrap()
 }
 
@@ -213,7 +213,7 @@ fn a_mail_to_more_than_pm_keeps_is_not_answered_to_all() {
         .collect();
     let got = mail(&v.conn, &tom(), &[mia()], &many);
     let account = store::account(&v.conn, SOURCE).unwrap().unwrap();
-    let start = |kind| start_about(&v.conn, &account, kind, &got, "", &plain(), &own());
+    let start = |kind| start_about(&v.conn, &account, kind, &got, "", Some(&plain()), &own());
     assert!(start(Kind::ReplyAll).is_err());
     assert!(start(Kind::Reply).is_ok());
 }

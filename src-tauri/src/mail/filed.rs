@@ -152,7 +152,7 @@ fn add(groups: &mut Vec<Group>, source_id: &str, from: Place, to: Place, item: I
 }
 
 /// A folder with its account, and what it is for.
-fn place(conn: &Connection, id: i64) -> Result<Option<(String, Role, Place)>> {
+pub(super) fn place(conn: &Connection, id: i64) -> Result<Option<(String, Role, Place)>> {
     Ok(conn
         .query_row(
             "SELECT source_id, role, path, uid_validity FROM mail_folders WHERE id = ?1",
@@ -296,12 +296,68 @@ pub fn to_bin(conn: &Connection, mails: &[i64]) -> Result<Vec<Group>> {
     Ok(out)
 }
 
-fn wears(conn: &Connection, mail: i64, label: i64) -> Result<bool> {
+pub(super) fn wears(conn: &Connection, mail: i64, label: i64) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM mail_labels WHERE message_id = ?1 AND folder_id = ?2)",
         [mail, label],
         |r| r.get(0),
     )?)
+}
+
+/// A mail of a press that was kept ([`later`](super::later)), for the server to be asked about it now.
+pub(super) fn item(
+    conn: &Connection,
+    mail: i64,
+    had_it: bool,
+    undoes: Option<i64>,
+) -> Result<Option<Item>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT uid, remote_id, {OWED} FROM mail_messages m WHERE id = ?1"),
+            [mail],
+            |r| {
+                Ok(Item {
+                    mail: Some(mail),
+                    uid: r.get(0)?,
+                    remote_id: r.get(1)?,
+                    had_it,
+                    mark: r.get(2)?,
+                    undoes,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// What a Gmail mail leaves when it goes to `to` from wherever it is now: the bin, the inbox, a label of the
+/// person's own, or nothing, which is All mail.
+pub(super) fn leaves_now(conn: &Connection, mail: i64, to: i64) -> Result<Option<i64>> {
+    let lies_in: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT f.id, f.role FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+              WHERE m.id = ?1",
+            [mail],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((lies_in, role)) = lies_in else {
+        return Ok(None);
+    };
+    if Role::read(&role) != Role::All {
+        return Ok(Some(lies_in));
+    }
+    let label: Option<i64> = conn
+        .query_row(
+            &format!(
+                "SELECT f.id FROM mail_labels l JOIN mail_folders f ON f.id = l.folder_id \
+                  WHERE l.message_id = ?1 AND f.id <> ?2 AND (f.role = 'inbox' OR f.role IN {CAN_HOLD}) \
+                  ORDER BY f.role <> 'inbox', f.id LIMIT 1"
+            ),
+            [mail, to],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Some(label.unwrap_or(lies_in)))
 }
 
 /// The label a Gmail mail leaves when it is filed: the one the person is `looking` at, or the inbox's.

@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager};
 use crate::error::{Error, Result};
 use crate::mail::filed::{self, Expected, Ready, Wanted};
 use crate::mail::filing::{self, Filed};
+use crate::mail::later::{self, Change};
 use crate::AppState;
 
 use super::mail::require_own_mail;
@@ -49,6 +50,31 @@ pub async fn bin_mail(window: tauri::Window, app: AppHandle, mails: Vec<i64>) ->
     require_own_mail(&window, &app)?;
     not_too_many(mails.len())?;
     filing::bin(&app, &mails).await
+}
+
+/// What the person did with their mail that its mailbox doesn't know of yet, and what of it they have to decide,
+/// as something else happened there meanwhile.
+#[tauri::command(async)]
+pub fn mail_changes(window: tauri::Window, app: AppHandle) -> Result<Vec<Change>> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    later::changes(&conn)
+}
+
+/// Say what becomes of one of [`mail_changes`]: it goes out after all (`mine`), or the mailbox keeps what it
+/// has. One that only waits is taken back with that.
+#[tauri::command(async)]
+pub fn decide_mail_change(
+    window: tauri::Window,
+    app: AppHandle,
+    id: i64,
+    mine: bool,
+) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    filing::decide(&app, &conn, id, mine)
 }
 
 /// Make a folder in an account, or find the one that is called this. Gives back its id.
@@ -99,7 +125,7 @@ mod tests {
             .next()
             .unwrap_or_default();
         let commands: Vec<&str> = shipped.split("#[tauri::command").skip(1).collect();
-        assert_eq!(commands.len(), 6);
+        assert_eq!(commands.len(), 8);
         for chunk in commands {
             let body = chunk.split_once("{\n").expect("a body").1;
             assert!(
@@ -109,7 +135,7 @@ mod tests {
             );
         }
         let changes = regex::Regex::new(
-            r"\bfiling::(file|bin|undo|make_folder|make|make_label|make_in_outlook|move_group|relabel_group|carry_group)\b",
+            r"\bfiling::(file|bin|undo|decide|make_folder|make|make_label|make_in_outlook|move_group|relabel_group|carry_group)\b",
         )
         .unwrap();
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -151,6 +177,9 @@ mod tests {
         // What was read in PM: told by one file, which two commands of the Mail tab and a pass start.
         for (what, by) in [
             (r"\bfiling::tell_marks\b", ["read_marks.rs"]),
+            // What they did without a connection: told after a pass.
+            (r"\bfiling::tell_later\b", ["mod.rs"]),
+            (r"\blater::keep\b", ["filing.rs"]),
             (r"\bread_marks::pressed\b", ["mail.rs"]),
             (r"\bread_marks::tell\b", ["mod.rs"]),
         ] {

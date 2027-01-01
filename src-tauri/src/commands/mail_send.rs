@@ -6,10 +6,12 @@
 //! exactly what would go out, and [`send_mail_draft`] sends that and nothing else. Every command belongs to
 //! PM's main window and the vault's owner, as with every mail command.
 
+use chrono::{DateTime, Utc};
 use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
-use crate::mail::outbox::{self, Draft, Edit, Kind, Look};
+use crate::mail::imap::MailError;
+use crate::mail::outbox::{self, Draft, Edit, Goes, Kind, Look};
 use crate::mail::send::{self, Outcome};
 use crate::mail::store::{self, Account, Mail};
 use crate::mail::text::{Answering, Party};
@@ -73,20 +75,21 @@ pub async fn start_mail_draft(
         .flat_map(|a| [a.sign_in.address, a.owner])
         .collect();
     let account = account(&conn, &mail.row.source_id)?;
-    let id = outbox::start_about(&conn, &account, kind, &mail, &text, &asked, &own)?;
+    let id = outbox::start_about(&conn, &account, kind, &mail, &text, asked.as_ref(), &own)?;
     outbox::draft(&conn, id)
 }
 
 /// The words of a mail and, for an answer, where it asks to be answered. From the server where PM hasn't
-/// got them.
+/// got them. Without a connection an answer begins all the same, and that is asked before it goes out.
 async fn about_it(
     app: &AppHandle,
     mail: &Mail,
     at: Option<&store::AtServer>,
     kind: Kind,
-) -> Result<(String, Answering)> {
+) -> Result<(String, Option<Answering>)> {
     let Some(at) = at else {
-        return Ok((mail.text.clone().unwrap_or_default(), Answering::default()));
+        let text = mail.text.clone().unwrap_or_default();
+        return Ok((text, Some(Answering::default())));
     };
     let text = match &mail.text {
         Some(text) => text.clone(),
@@ -97,12 +100,14 @@ async fn about_it(
                 .text
         }
     };
-    let asked = if kind.answers() {
-        send::answering(app, at).await?
-    } else {
-        Answering::default()
-    };
-    Ok((text, asked))
+    if !kind.answers() {
+        return Ok((text, Some(Answering::default())));
+    }
+    match send::answering(app, at).await {
+        Ok(asked) => Ok((text, Some(asked))),
+        Err(MailError::Offline | MailError::Busy) => Ok((text, None)),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Keep what was changed in a draft.
@@ -150,6 +155,42 @@ pub async fn send_mail_draft(
     send::send(&app, id, &seal).await
 }
 
+/// Have a draft go out later: once there is a connection, at the time `at`, or when the person says so once
+/// more. `seal` as in [`send_mail_draft`]. From then on it can't be changed until it is taken back.
+#[tauri::command(async)]
+pub fn hold_mail_draft(
+    window: tauri::Window,
+    app: AppHandle,
+    id: i64,
+    seal: String,
+    goes: Goes,
+    at: Option<DateTime<Utc>>,
+) -> Result<Draft> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let draft = outbox::hold(&*state.conn()?, id, &seal, goes, at, Utc::now())?;
+    announce(&app);
+    Ok(draft)
+}
+
+/// Take a mail that waits back: it is a draft again.
+#[tauri::command(async)]
+pub fn hold_back_mail_draft(window: tauri::Window, app: AppHandle, id: i64) -> Result<Draft> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let draft = outbox::hold_back(&*state.conn()?, id)?;
+    announce(&app);
+    Ok(draft)
+}
+
+/// Send mails that wait now, each as the person saw it when they had it wait. What came of each is in
+/// [`mail_drafts`].
+#[tauri::command]
+pub async fn send_held_mail(window: tauri::Window, app: AppHandle, ids: Vec<i64>) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    send::send_these(&app, &ids).await
+}
+
 /// The person looked, and says whether a mail PM isn't sure of went out.
 #[tauri::command(async)]
 pub fn decide_mail_draft(window: tauri::Window, app: AppHandle, id: i64, went: bool) -> Result<()> {
@@ -192,7 +233,7 @@ mod tests {
             .next()
             .unwrap_or_default();
         let commands: Vec<&str> = shipped.split("#[tauri::command").skip(1).collect();
-        assert_eq!(commands.len(), 9);
+        assert_eq!(commands.len(), 12);
         for chunk in commands {
             let body = chunk.split_once("{\n").expect("a body").1;
             assert!(
@@ -203,6 +244,10 @@ mod tests {
         }
         let ways = [
             (r"\bsend::send\(", "mail_send.rs"),
+            (r"\bsend::send_these\(", "mail_send.rs"),
+            // Only what the person had wait: by the clock, and after a pass that got through.
+            (r"\bsend::send_due\(", "mod.rs"),
+            (r"\boutbox::hold\(", "mail_send.rs"),
             (r"\boutbox::claim\(", "send.rs"),
             (r"\bauthorized_send_mail\(&", "send.rs"),
             (r"messages/send", "send.rs"),

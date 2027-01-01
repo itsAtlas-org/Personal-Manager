@@ -1330,9 +1330,11 @@ pub fn mail(conn: &Connection, id: i64) -> Result<Option<(Mail, Option<AtServer>
     let Some(row) = found else { return Ok(None) };
     let (recipients, files, text, links, part, folder_id, path, validity, uid, remote_id) = conn
         .query_row(
+        // Where the server has it, whatever the person did with it since (`later`).
         "SELECT m.recipients, m.files, m.body, m.links, m.text_part, f.id, f.path, f.uid_validity, \
-                m.uid, m.remote_id \
-           FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id WHERE m.id = ?1",
+                COALESCE(w.uid, m.uid), m.remote_id \
+           FROM mail_messages m LEFT JOIN mail_later_was w ON w.mail = m.id \
+           JOIN mail_folders f ON f.id = COALESCE(w.folder_id, m.folder_id) WHERE m.id = ?1",
         [id],
         |r| {
             Ok((

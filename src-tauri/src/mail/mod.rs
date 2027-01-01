@@ -50,6 +50,7 @@ pub mod files;
 pub mod filing;
 pub mod gmail;
 pub mod imap;
+pub mod later;
 pub mod learn;
 pub mod letter;
 pub mod looking;
@@ -282,6 +283,8 @@ pub struct Runtime {
     ruling: tokio::sync::Mutex<()>,
     /// The piles a person said yes to are moved one after the other.
     tidying: tidy::Working,
+    /// The mails that waited go out one after the other.
+    going: tokio::sync::Mutex<()>,
     /// The drafts that are being sent, by their rows' ids.
     sending: Mutex<Vec<i64>>,
     /// The pages of the mails opened last.
@@ -357,6 +360,21 @@ impl Runtime {
     /// Whether PM has what had come by then.
     fn has_looked_since(&self, source_id: &str, then: DateTime<Utc>) -> bool {
         self.look(source_id, |l| l.done >= Some(then))
+    }
+
+    /// Whether the last thing PM asked of an account's server didn't get there.
+    fn is_offline(&self, source_id: &str, epoch: u64) -> bool {
+        self.run_of(source_id, epoch).stopped == Some(MailError::Offline)
+    }
+
+    /// The same, learned from a press. The next pass says otherwise.
+    fn went_offline(&self, source_id: &str, epoch: u64) {
+        let run = AccountRun {
+            stopped: Some(MailError::Offline),
+            next_due: None,
+            ..self.run_of(source_id, epoch)
+        };
+        self.put_run(source_id, epoch, run);
     }
 
     /// Whether any account is being read.
@@ -492,7 +510,8 @@ impl sync::Store for AppStore<'_> {
             if now.is_none_or(|a| !a.sign_in.same_mailbox(&self.account.sign_in)) {
                 return Ok(None);
             }
-            f(&conn).map(Some)
+            // What the person did without a connection is out of the way meanwhile.
+            later::in_truth(&conn, &self.account.source_id, f).map(Some)
         };
         write()
             .map_err(|_| MailError::Failed("PM couldn't save what it read."))?
@@ -668,19 +687,34 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
         runtime.put_run(source, epoch, run.clone());
         if !more {
             runtime.looked(source);
+            if went_well {
+                // All of it is here, so PM knows what happened there meanwhile.
+                judge_what_waits(app, epoch, source);
+            }
             break;
         }
         // What came meanwhile is looked at first, and then the copying goes on.
         announce(app);
+        filing::tell_later(app, source).await;
         read_marks::tell(app, source).await;
     }
     drop(claim);
     // What was read in PM during the pass, or didn't get through before it.
     if may_tell {
+        filing::tell_later(app, source).await;
         read_marks::tell(app, source).await;
+        send::send_due(app, Some(source)).await;
     }
     announce(app);
     Read::Done
+}
+
+fn judge_what_waits(app: &AppHandle, epoch: u64, source_id: &str) {
+    let state = app.state::<AppState>();
+    let Ok(conn) = state.conn() else { return };
+    if state.check_same_vault(epoch).is_ok() && later::judge(&conn, source_id).is_err() {
+        eprintln!("mail: PM couldn't look at what waits");
+    }
 }
 
 /// The accounts there are, with the epoch of the store they are in. `None` when none is open.
@@ -774,6 +808,8 @@ pub fn spawn_scheduler(app: AppHandle) {
             tokio::time::sleep(wait).await;
             filing::let_go(&app).await;
             tidy::go(&app);
+            let due = app.clone();
+            tauri::async_runtime::spawn(async move { send::send_due(&due, None).await });
             // With no store open yet, look again soon.
             if look(&app, Trigger::Tick).is_some() {
                 wait = TICK;
@@ -855,6 +891,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("filed.rs", shipped(include_str!("filed.rs"))),
         ("files.rs", include_str!("files.rs")),
         ("filing.rs", shipped(include_str!("filing.rs"))),
+        ("later.rs", include_str!("later.rs")),
         ("learn.rs", shipped(include_str!("learn.rs"))),
         ("letter.rs", shipped(include_str!("letter.rs"))),
         ("looking.rs", include_str!("looking.rs")),
@@ -1108,7 +1145,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_tags\b|\bmail_tagged\b|\bmail_rules\b|\bmail_ruled\b|\bmail_tidying\b|\bmail_tidying_mails\b|\bmail_tidy_left\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_tags\b|\bmail_tagged\b|\bmail_rules\b|\bmail_ruled\b|\bmail_tidying\b|\bmail_tidying_mails\b|\bmail_tidy_left\b|\bmail_later\b|\bmail_later_was\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -1125,6 +1162,8 @@ mod tests {
                 source = source.replace("DROP TABLE mail_tidying_mails;", "");
                 source = source.replace("DROP TABLE mail_tidying;", "");
                 source = source.replace("DROP TABLE mail_tidy_left;", "");
+                source = source.replace("DROP TABLE mail_later_was;", "");
+                source = source.replace("DROP TABLE mail_later;", "");
                 source = source.replace("DROP TABLE mail_rules;", "");
                 source = source.replace("ALTER TABLE mail_filings DROP COLUMN by_rule;", "");
                 source = source.replace("DROP TABLE mail_labels;", "");

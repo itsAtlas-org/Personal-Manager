@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Sending: the one place where a mail leaves PM (INVARIANTS.md I-47). Only `commands/mail_send.rs` calls
-//! this, for the person's own press on what they were just shown; no pass, schedule, model, mod or connected
-//! app does, and nothing is sent later by itself.
+//! Sending: the one place where a mail leaves PM (INVARIANTS.md I-47). `commands/mail_send.rs` calls this for
+//! the person's own press on what they were just shown. A mail they told PM to send later goes by
+//! [`send_due`], which the clock and a pass that got through start, and which knows of no other mail. No model,
+//! mod or connected app calls any of it.
 //!
 //! [`outbox`] says what goes out and keeps it from going twice. Here is the way: Gmail's and Microsoft's own
 //! APIs, Apple's mail server, or the one of a mailbox on a server the person named. Google and Microsoft put
 //! a copy in Sent themselves; for the others PM does.
 
-use chrono::Local;
+use chrono::{Local, Utc};
 use tauri::{AppHandle, Manager};
 
 use super::imap::{Client, MailError, Wire};
@@ -153,9 +154,99 @@ fn password_of(account: &Account) -> Step<crate::secret::Secret> {
         .ok_or(MailError::SignedOut)
 }
 
+/// Send the mails that were to go out by now, and those that waited for the account that was just `reached`.
+/// Needs no page, and called twice at once it sends each only once.
+pub async fn send_due(app: &AppHandle, reached: Option<&str>) {
+    let state = app.state::<AppState>();
+    let _one_at_a_time = state.mail.going.lock().await;
+    let (epoch, due) = {
+        let Ok(conn) = state.conn() else { return };
+        let epoch = state.store_epoch();
+        let due = outbox::due(&conn, reached, Utc::now()).unwrap_or_default();
+        let can_go = |id: &i64| {
+            let of = outbox::draft(&conn, *id)
+                .map(|d| d.source_id)
+                .unwrap_or_default();
+            // The next pass that gets through sends it.
+            reached == Some(of.as_str()) || !state.mail.is_offline(&of, epoch)
+        };
+        let due: Vec<i64> = due.into_iter().filter(can_go).collect();
+        (epoch, due)
+    };
+    for id in due {
+        if send_held(app, epoch, id).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Send mails that wait, by the person's press on them: what goes is what they saw when they had it wait.
+pub async fn send_these(app: &AppHandle, ids: &[i64]) -> Result<()> {
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    let _one_at_a_time = state.mail.going.lock().await;
+    for id in ids {
+        send_held(app, epoch, *id).await?;
+    }
+    Ok(())
+}
+
+/// Send one that waits. What can't go as it is becomes a draft again and says why.
+async fn send_held(app: &AppHandle, epoch: u64, id: i64) -> Result<()> {
+    let state = app.state::<AppState>();
+    let seal = {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        outbox::held(&conn, id)?
+    };
+    // Taken back a moment ago.
+    let Some(seal) = seal else { return Ok(()) };
+    if let Err(why) = send(app, id, &seal).await {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        outbox::not_as_it_was(&conn, id, &why.to_string())?;
+        drop(conn);
+        announce(app);
+    }
+    Ok(())
+}
+
+/// Ask what the headers of an answered mail say, where that wasn't possible when the answer was begun. `false`
+/// when this answer doesn't go now: it says why itself.
+async fn ask_first(app: &AppHandle, epoch: u64, id: i64) -> Result<bool> {
+    let state = app.state::<AppState>();
+    let at = {
+        let conn = state.conn()?;
+        match outbox::unasked(&conn, id)? {
+            None => return Ok(true),
+            Some(mail) => store::mail(&conn, mail)?.and_then(|(_, at)| at),
+        }
+    };
+    let asked = match at {
+        Some(at) => answering(app, &at).await,
+        None => Err(MailError::Gone),
+    };
+    let conn = state.conn()?;
+    state.check_same_vault(epoch)?;
+    let goes = match asked {
+        Ok(asked) => outbox::asked_now(&conn, id, &asked)?,
+        // Nobody can say any more: the sender's own address is as good as in any mail program.
+        Err(MailError::Gone) => outbox::asked_now(&conn, id, &Answering::default())?,
+        Err(why) => {
+            outbox::not_now(&conn, id, why)?;
+            false
+        }
+    };
+    Ok(goes)
+}
+
 /// Send a draft, if what the person saw (`seen`) is what goes out.
 pub async fn send(app: &AppHandle, id: i64, seen: &str) -> Result<Outcome> {
     let state = app.state::<AppState>();
+    if !ask_first(app, state.store_epoch(), id).await? {
+        announce(app);
+        return Ok(Outcome::NotSent);
+    }
     let (epoch, on_its_way, claimed) = {
         let conn = state.conn()?;
         let on_its_way = state.mail.sending(id);
@@ -175,6 +266,8 @@ pub async fn send(app: &AppHandle, id: i64, seen: &str) -> Result<Outcome> {
         match fate {
             Fate::No(NOT_ALLOWED | NO_LONGER_LET_IN) => store::let_send(&conn, &source_id, false)?,
             Fate::No(MailError::SignedOut) => store::mark_refused(&conn, &source_id)?,
+            // The page then offers to send it later.
+            Fate::No(MailError::Offline) => state.mail.went_offline(&source_id, epoch),
             _ => {}
         }
     }

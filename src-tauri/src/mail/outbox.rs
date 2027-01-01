@@ -8,7 +8,12 @@
 //! press can win, and only when the person saw exactly what would go: what they were shown has a
 //! [`Look::seal`], and a draft that changed since has another. A mail that surely didn't go is a draft again
 //! and says why. Where nobody knows, because the line went dead or PM was closed on the way, it stays
-//! [`State::Unsure`] until the person says which it was. Nothing here goes out by itself later.
+//! [`State::Unsure`] until the person says which it was.
+//!
+//! **Later, only when the person said so.** Instead of sending a mail at once they can have it wait ([`hold`]):
+//! for a time they choose, or for a connection, or to be asked again once there is one. It is kept with the
+//! seal of what they saw and can't be changed while it waits. [`due`] says which may go now, and one that would
+//! go out much later than they meant asks first.
 //!
 //! **A stranger's mail decides nothing.** What somebody wrote stands in the quote as text. Whom an answer
 //! goes to comes from that mail's headers, as in every mail program, and the page says so where that
@@ -16,13 +21,15 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, FixedOffset, Local};
+use chrono::{DateTime, Duration, FixedOffset, Local, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::imap::MailError;
 use super::letter::{is_address, words, Along, Letter, Quote};
 use super::store::{self, Account, Mail, Provider};
+use super::sync::stamp;
 use super::text::{Answering, Party, MAX_PEOPLE};
 use crate::error::{Error, Result};
 
@@ -86,6 +93,8 @@ pub enum State {
     Sending,
     /// It may have gone out. Only the person can say.
     Unsure,
+    /// It goes out later, as the person said ([`Goes`]).
+    Waits,
 }
 
 impl State {
@@ -94,9 +103,47 @@ impl State {
             State::Draft => "draft",
             State::Sending => "sending",
             State::Unsure => "unsure",
+            State::Waits => "waits",
         }
     }
 }
+
+/// When a mail that waits goes out. The owner of `mail_drafts.goes`' values (INVARIANTS.md I-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Goes {
+    /// Once there is a connection.
+    Online,
+    /// At the time the person chose.
+    At,
+    /// When they say so once more.
+    Ask,
+}
+
+impl Goes {
+    fn word(self) -> &'static str {
+        match self {
+            Goes::Online => "online",
+            Goes::At => "at",
+            Goes::Ask => "ask",
+        }
+    }
+
+    fn read(word: &str) -> Goes {
+        // A word PM doesn't know is no reason to send anything.
+        [Goes::Online, Goes::At]
+            .into_iter()
+            .find(|g| g.word() == word)
+            .unwrap_or(Goes::Ask)
+    }
+}
+
+/// How long after its time a mail still goes out without another question, and how long one waits for a
+/// connection without one.
+const LATE_MINUTES: i64 = 60;
+const WAITS_HOURS: i64 = 24;
+/// How far ahead a mail can be given a time.
+const MOST_DAYS_AHEAD: i64 = 366;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -126,6 +173,9 @@ struct Origin {
     had_it: Vec<String>,
     /// How many files that mail has that PM hasn't fetched for this one.
     files: usize,
+    /// There was no connection when the answer was begun, so PM doesn't know yet where that mail's sender wants
+    /// answers. It is asked before this goes out ([`asked_now`]).
+    unasked: bool,
 }
 
 /// A file that goes along, as the page shows it.
@@ -161,6 +211,9 @@ pub struct Draft {
     /// How many files of a mail that is handed on PM hasn't fetched yet: they don't go along.
     pub files_left: usize,
     pub changed_at: String,
+    /// Of one that waits: when it goes, and the time the person chose.
+    pub goes: Option<Goes>,
+    pub goes_at: Option<String>,
 }
 
 /// What the person changes in a draft.
@@ -218,16 +271,19 @@ pub fn start_new(conn: &Connection, account: &Account) -> Result<i64> {
 }
 
 /// Start an answer to a mail, or one that hands it on. `text` is the mail's own, `asked` what its headers say
-/// about answers, and `own` every address of the person's that PM knows: nobody answers themselves.
+/// about answers (`None` when it couldn't be asked now), and `own` every address of the person's that PM knows: nobody answers themselves.
 pub fn start_about(
     conn: &Connection,
     account: &Account,
     kind: Kind,
     mail: &Mail,
     text: &str,
-    asked: &Answering,
+    asked: Option<&Answering>,
     own: &[String],
 ) -> Result<i64> {
+    let unasked = asked.is_none() && kind.answers();
+    let nothing = Answering::default();
+    let asked = asked.unwrap_or(&nothing);
     let row = &mail.row;
     let is_own = |p: &Party| own.iter().any(|o| o.eq_ignore_ascii_case(&p.address));
     let mut people = People::default();
@@ -270,6 +326,7 @@ pub fn start_about(
         thread: asked.thread.clone().filter(|_| kind.answers()),
         from: Some(row.from.address.clone()).filter(|a| !a.is_empty() && !is_own(&row.from)),
         files: mail.files.len(),
+        unasked,
         had_it: [&row.from]
             .into_iter()
             .chain(&mail.to)
@@ -404,7 +461,7 @@ fn once_each(people: &mut People) {
 
 const ROW: &str =
     "SELECT id, source_id, kind, about, from_name, people, subject, text, quote, state, said, \
-                          changed_at, origin FROM mail_drafts";
+                          changed_at, origin, goes, goes_at FROM mail_drafts";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<(Draft, Origin)> {
     let read = |n: usize| -> rusqlite::Result<String> { r.get(n) };
@@ -426,7 +483,7 @@ fn row(r: &Row<'_>) -> rusqlite::Result<(Draft, Origin)> {
         text: r.get(7)?,
         quote: quote.and_then(|q| serde_json::from_str(&q).ok()),
         // A word PM doesn't know is no reason to send something again.
-        state: [State::Draft, State::Sending]
+        state: [State::Draft, State::Sending, State::Waits]
             .into_iter()
             .find(|s| s.word() == state)
             .unwrap_or(State::Unsure),
@@ -435,6 +492,8 @@ fn row(r: &Row<'_>) -> rusqlite::Result<(Draft, Origin)> {
         files: Vec::new(),
         files_left: 0,
         changed_at: r.get(11)?,
+        goes: r.get::<_, Option<String>>(13)?.map(|w| Goes::read(&w)),
+        goes_at: r.get(14)?,
     };
     if draft.kind == Kind::Forward {
         draft.files_left = origin.files;
@@ -497,6 +556,7 @@ pub fn save(conn: &Connection, id: i64, edit: &Edit) -> Result<Draft> {
         return Err(said("PM sends a mail to at most 100 people."));
     }
     let (now, mut origin) = read(conn, id)?;
+    still_a_draft(&now)?;
     if store::account(conn, &edit.source_id)?.is_none() {
         return Err(said("This mail account isn't in PM any more."));
     }
@@ -599,12 +659,16 @@ fn touch(conn: &Connection, id: i64) -> Result<()> {
 }
 
 fn still_a_draft(draft: &Draft) -> Result<()> {
+    if draft.state == State::Waits {
+        return Err(said(IT_WAITS));
+    }
     if draft.state != State::Draft {
         return Err(said(ON_ITS_WAY));
     }
     Ok(())
 }
 
+const IT_WAITS: &str = "This mail waits to go out. Take it back first to change it.";
 const ON_ITS_WAY: &str = "This mail is on its way, so it can't be changed any more.";
 
 fn sum(bytes: &[u8]) -> String {
@@ -718,6 +782,8 @@ fn seal(source_id: &str, look: &Look, files: &[(String, String)]) -> Result<Stri
     Ok(sum(all.as_bytes()))
 }
 
+const CHANGED: &str = "This mail changed since you looked at it. Look at it again before it goes.";
+
 /// A mail that is on its way.
 #[derive(Debug)]
 pub struct Claimed {
@@ -738,9 +804,7 @@ pub fn claim(
     let (draft, origin) = read(&tx, id)?;
     let look = look(&tx, id)?;
     if look.seal != seen {
-        return Err(said(
-            "This mail changed since you looked at it. Look at it again before it goes.",
-        ));
+        return Err(said(CHANGED));
     }
     let account = sender(&tx, &draft)?;
     let host = account.sign_in.address.rsplit('@').next().unwrap_or("pm");
@@ -748,7 +812,7 @@ pub fn claim(
     let taken = tx.execute(
         "UPDATE mail_drafts SET state = 'sending', said = NULL, message_id = ?2, \
                 changed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-          WHERE id = ?1 AND state = 'draft'",
+          WHERE id = ?1 AND state IN ('draft', 'waits')",
         params![id, message_id],
     )?;
     if taken != 1 {
@@ -805,9 +869,15 @@ pub fn settle(conn: &Connection, id: i64, fate: super::send::Fate) -> Result<()>
             )?;
         }
         Fate::No(why) => {
+            // Without a connection one that waits goes on waiting.
+            let waits = matches!(why, MailError::Offline | MailError::Busy);
             conn.execute(
-                "UPDATE mail_drafts SET state = 'draft', said = ?2 WHERE id = ?1 AND state = 'sending'",
-                params![id, why.words()],
+                "UPDATE mail_drafts SET said = ?2, \
+                        state = CASE WHEN ?3 AND goes IS NOT NULL THEN 'waits' ELSE 'draft' END, \
+                        goes = CASE WHEN ?3 THEN goes END, goes_at = CASE WHEN ?3 THEN goes_at END, \
+                        seal = CASE WHEN ?3 THEN seal END \
+                  WHERE id = ?1 AND state = 'sending'",
+                params![id, why.words(), waits],
             )?;
         }
         Fate::Unsure => {
@@ -852,11 +922,189 @@ pub fn decide(conn: &Connection, id: i64, went: bool) -> Result<()> {
     let sql = if went {
         "DELETE FROM mail_drafts WHERE id = ?1 AND state = 'unsure'"
     } else {
-        "UPDATE mail_drafts SET state = 'draft', said = NULL, message_id = NULL \
+        "UPDATE mail_drafts SET state = 'draft', said = NULL, message_id = NULL, goes = NULL, \
+                goes_at = NULL, seal = NULL \
           WHERE id = ?1 AND state = 'unsure'"
     };
     conn.execute(sql, [id])?;
     Ok(())
+}
+
+// --- later ------------------------------------------------------------------------------------------------
+
+const LATE: &str =
+    "Its time passed while PM couldn't send it. Look at it and say whether it still goes.";
+const OLD: &str = "It has waited for more than a day. Look at it and say whether it still goes.";
+const ANOTHER_ADDRESS: &str =
+    "The sender of that mail wants answers at another address, which PM has put in. Look at it again.";
+
+/// Have a mail go out later, if the person saw what goes out (`seen`). `at` is the time they chose.
+pub fn hold(
+    conn: &Connection,
+    id: i64,
+    seen: &str,
+    goes: Goes,
+    at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Result<Draft> {
+    if (goes == Goes::At) != at.is_some() {
+        return Err(said("Choose when this mail goes out."));
+    }
+    if at.is_some_and(|at| at <= now) {
+        return Err(said("That time has passed. Choose a later one."));
+    }
+    if at.is_some_and(|at| at > now + Duration::days(MOST_DAYS_AHEAD)) {
+        return Err(said("PM can send a mail at most a year from now."));
+    }
+    let tx = conn.unchecked_transaction()?;
+    still_a_draft(&draft(&tx, id)?)?;
+    if look(&tx, id)?.seal != seen {
+        return Err(said(CHANGED));
+    }
+    tx.execute(
+        "UPDATE mail_drafts SET state = 'waits', said = NULL, goes = ?2, goes_at = ?3, held_at = ?4, \
+                seal = ?5 \
+          WHERE id = ?1 AND state = 'draft'",
+        params![id, goes.word(), at.map(stamp), stamp(now), seen],
+    )?;
+    let draft = draft(&tx, id)?;
+    tx.commit()?;
+    Ok(draft)
+}
+
+/// A mail that waits is a draft again. One that is on its way already isn't.
+pub fn hold_back(conn: &Connection, id: i64) -> Result<Draft> {
+    conn.execute(
+        "UPDATE mail_drafts SET state = 'draft', said = NULL, goes = NULL, goes_at = NULL, seal = NULL \
+          WHERE id = ?1 AND state = 'waits'",
+        [id],
+    )?;
+    let draft = draft(conn, id)?;
+    if draft.state != State::Draft {
+        return Err(said(ON_ITS_WAY));
+    }
+    Ok(draft)
+}
+
+/// The seal of what the person saw when they had a mail wait. `None` once it doesn't.
+pub fn held(conn: &Connection, id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT seal FROM mail_drafts WHERE id = ?1 AND state = 'waits'",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// The mails that may go out now without another word, the first to go first: those whose time has come, and
+/// for the account that was just `reached` those that waited for a connection. What is too late for that asks
+/// from now on.
+pub fn due(conn: &Connection, reached: Option<&str>, now: DateTime<Utc>) -> Result<Vec<i64>> {
+    for (goes, since, before, why) in [
+        (
+            Goes::At,
+            "goes_at",
+            now - Duration::minutes(LATE_MINUTES),
+            LATE,
+        ),
+        (
+            Goes::Online,
+            "held_at",
+            now - Duration::hours(WAITS_HOURS),
+            OLD,
+        ),
+    ] {
+        conn.execute(
+            &format!(
+                "UPDATE mail_drafts SET goes = 'ask', said = ?3 \
+                  WHERE state = 'waits' AND goes = ?1 AND {since} < ?2"
+            ),
+            params![goes.word(), stamp(before), why],
+        )?;
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id FROM mail_drafts WHERE state = 'waits' AND ( \
+                (goes = 'at' AND goes_at <= ?1) OR (goes = 'online' AND source_id = ?2)) \
+          ORDER BY COALESCE(goes_at, held_at), id",
+    )?;
+    let rows = stmt.query_map(params![stamp(now), reached], |r| r.get(0))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// One that was to go doesn't, as it isn't what the person saw any more or its account can't send: it is a
+/// draft again and says why.
+pub fn not_as_it_was(conn: &Connection, id: i64, why: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE mail_drafts SET state = 'draft', said = ?2, goes = NULL, goes_at = NULL, seal = NULL \
+          WHERE id = ?1 AND state = 'waits'",
+        params![id, why],
+    )?;
+    Ok(())
+}
+
+/// One that couldn't be asked about or sent now stays as it is, and says why.
+pub fn not_now(conn: &Connection, id: i64, why: MailError) -> Result<()> {
+    conn.execute(
+        "UPDATE mail_drafts SET said = ?2 WHERE id = ?1 AND state IN ('draft', 'waits')",
+        params![id, why.words()],
+    )?;
+    Ok(())
+}
+
+/// The mail an answer is to, when its headers are still to be asked for.
+pub fn unasked(conn: &Connection, id: i64) -> Result<Option<i64>> {
+    let (draft, origin) = read(conn, id)?;
+    Ok(draft.about.filter(|_| origin.unasked))
+}
+
+/// Now it is known what the answered mail's headers say. `false` when its sender wants answers somewhere else
+/// than where this one goes: then that is put in, and the person looks at it again.
+pub fn asked_now(conn: &Connection, id: i64, asked: &Answering) -> Result<bool> {
+    let (draft, mut origin) = read(conn, id)?;
+    if !origin.unasked {
+        return Ok(true);
+    }
+    origin.unasked = false;
+    origin.before = asked.before.clone();
+    origin.thread = asked.thread.clone();
+    let wants = |p: &Party| {
+        asked
+            .reply_to
+            .iter()
+            .any(|r| r.address.eq_ignore_ascii_case(&p.address))
+    };
+    let their_own = |p: &Party| {
+        origin
+            .from
+            .as_deref()
+            .is_some_and(|from| p.address.eq_ignore_ascii_case(from))
+    };
+    let mut people = draft.people.clone();
+    // Only the sender's own address makes way for it: whom else the person wrote to is theirs to say.
+    let elsewhere = !asked.reply_to.is_empty()
+        && !people.to.iter().any(wants)
+        && people.to.iter().any(their_own);
+    if elsewhere {
+        let at = people.to.iter().position(their_own).unwrap_or(0);
+        people.to.splice(at..=at, asked.reply_to.iter().cloned());
+        once_each(&mut people);
+    }
+    let known = asked.reply_to.iter().map(|p| p.address.to_lowercase());
+    origin.had_it.extend(known);
+    conn.execute(
+        "UPDATE mail_drafts SET origin = ?2, people = ?3 WHERE id = ?1",
+        params![id, json(&origin)?, json(&people)?],
+    )?;
+    if elsewhere {
+        conn.execute(
+            "UPDATE mail_drafts SET state = 'draft', said = ?2, goes = NULL, goes_at = NULL, seal = NULL \
+              WHERE id = ?1",
+            params![id, ANOTHER_ADDRESS],
+        )?;
+    }
+    Ok(!elsewhere)
 }
 
 fn json<T: Serialize>(value: &T) -> Result<String> {
