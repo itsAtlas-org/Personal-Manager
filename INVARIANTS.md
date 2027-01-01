@@ -2570,6 +2570,29 @@ through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which ha
 error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
 of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
+### I-52 · Searching a Google account live only reads, sends a question's naming words, and keeps a title and a link — **Enforced**
+
+An answer can search the person's Google Drive at Google, through Google's MCP server (`google_live/`), beside
+what PM has indexed.
+
+- **Two tools, and both read.** Google's server also creates, shares and deletes. `google_live/mcp.rs` is the only
+  code that calls it, and `Tool` is the list of what it may call, each with its fixed address. A test holds the
+  names to reading verbs and the addresses to Google's.
+- **Off until an account is linked for it**, and then a switch. The sign-in asks for `drive.readonly`, through a
+  client of its own in the keychain, and never borrows the sync's.
+- **Only words of the question go out**, those that name something (`drive::words_of`, at most six): not the
+  question as it was typed, no earlier message, nothing of a file.
+- **Where it is used.** `retrieve_grounding` calls it for an answer that may see the files (`Connected::Read`),
+  without a project and without a pinned tag. The look that only decides whether to ask for leave doesn't.
+- **What is found is that answer's.** It is in no table, no index and no vector store. A file PM has indexed stays
+  that document; any other gets stand-in ids below zero (`RetrievedChunk::has_row` is false), which are never stored
+  or looked up. Among the answer's sources stay its title, its page at Google and the service's name.
+- **It takes nothing away.** Offline, refused, too slow or unreadable: the answer is what it was without it.
+
+**Co-signers.** `google_live/`, `commands/google_live.rs`, `google.rs` (`live_scopes`, `live_shares_grant`),
+`commands/shared.rs` (`GoogleUse::Live`), `retrieval.rs` (`SOURCE_TYPE_ONLINE`, `Citation::Online`),
+`GoogleLiveSearch.tsx`, `WebSource.tsx`. A tool that writes changes this entry first.
+
 ---
 
 ### I-51 · Health data is only read, holds no place, and nobody but the person sees it — **Enforced**

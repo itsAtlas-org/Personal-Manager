@@ -162,6 +162,8 @@ pub enum GoogleUse {
     Contacts,
     /// The same.
     Mail,
+    /// Searching the account through Google's MCP servers. The same.
+    Live,
     /// The same.
     Health,
 }
@@ -194,6 +196,10 @@ pub(super) fn google_grant_users(conn: &Connection, email: &str) -> Result<BTree
             // Without this arm a Calendar disconnect would revoke Contacts' access, and the reverse.
             crate::contacts_accounts::SERVICE => Some(GoogleUse::Contacts),
             crate::google::MAIL_SERVICE => Some(GoogleUse::Mail),
+            // In a project of its own it is a grant of its own.
+            crate::google_live::SERVICE => {
+                crate::google::live_shares_grant(email).then_some(GoogleUse::Live)
+            }
             crate::google::HEALTH_SERVICE => Some(GoogleUse::Health),
             _ => None,
         })
@@ -479,7 +485,7 @@ pub(super) fn asks_before_it_saves(source: &str, function: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use GoogleUse::{Backup, Calendar, Contacts, Drive, Mail};
+    use GoogleUse::{Backup, Calendar, Contacts, Drive, Live, Mail};
 
     fn set(uses: &[GoogleUse]) -> BTreeSet<GoogleUse> {
         uses.iter().copied().collect()
@@ -533,13 +539,13 @@ mod tests {
     /// Drive token outlives a Drive disconnect only while backup signs in through it (#600).
     #[test]
     fn release_plan_releases_the_grant_only_for_the_last_user() {
-        let all = [Calendar, Drive, Backup, Contacts, Mail];
-        for mask in 0..32u8 {
-            let users: BTreeSet<GoogleUse> = (0..5)
+        let all = [Calendar, Drive, Backup, Contacts, Mail, Live];
+        for mask in 0..64u8 {
+            let users: BTreeSet<GoogleUse> = (0..6)
                 .filter(|i| mask & (1 << i) != 0)
                 .map(|i| all[i])
                 .collect();
-            for leaving in [Calendar, Drive, Contacts, Mail] {
+            for leaving in [Calendar, Drive, Contacts, Mail, Live] {
                 let plan = release_plan(&users, leaving);
                 let others: Vec<GoogleUse> =
                     users.iter().copied().filter(|u| *u != leaving).collect();
@@ -782,14 +788,14 @@ mod tests {
     #[test]
     fn google_use_serializes_to_the_strings_the_ui_names() {
         let json = serde_json::to_string(&GoogleDisconnect {
-            kept_for: vec![Calendar, Drive, Backup, Contacts],
+            kept_for: vec![Calendar, Drive, Backup, Contacts, Mail, Live],
             calendar_write: true,
             contacts_write: false,
         })
         .unwrap();
         assert_eq!(
             json,
-            r#"{"kept_for":["calendar","drive","backup","contacts"],"calendar_write":true}"#
+            r#"{"kept_for":["calendar","drive","backup","contacts","mail","live"],"calendar_write":true}"#
         );
         // Only when the kept grant can change contacts does the field appear.
         let json = serde_json::to_string(&GoogleDisconnect {

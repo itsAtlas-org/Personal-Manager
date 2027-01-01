@@ -225,6 +225,7 @@ import type {
   FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
+  GoogleLiveStatus,
   LinkedContacts,
   IcsFeedInfo,
   FeedDuplicate,
@@ -2251,6 +2252,25 @@ export const linkGoogleMail = (o: {
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
+/** The Google accounts whose Drive answers may search at Google itself, and whether they do. No network. */
+export const googleLiveStatus = () => invoke<GoogleLiveStatus>("google_live_status");
+
+export const setGoogleLive = (on: boolean) => invoke<void>("set_google_live", { on });
+
+/** Link one, after its sign-in in the browser. The Client ID and secret are wanted until they are saved.
+ *  `reconnect` names an account that is linked already. Answers with the address. */
+export const linkGoogleLive = (o: {
+  clientId?: string;
+  clientSecret?: string;
+  reconnect?: string;
+}) => invoke<string>("link_google_live", o);
+
+/** Search the account once: fails with what Google says is missing. */
+export const checkGoogleLive = (email: string) => invoke<void>("check_google_live", { email });
+
+export const unlinkGoogleLive = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_live", { email });
 
 /** Read a Google account's Google Health, after its sign-in in the browser. `reconnect` names an account PM
  *  knows, so signing in as another is refused; the project works as in `linkGoogleMail`. Answers with the

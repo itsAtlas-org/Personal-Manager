@@ -21,6 +21,9 @@ export const GOOGLE_PAGES = {
   /** The six before it in one go. */
   allApis:
     "https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com,people.googleapis.com,gmail.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com",
+  /** What searching Google Drive live takes: the Drive API, and Google's MCP server for it. */
+  driveLiveApis:
+    "https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com,drivemcp.googleapis.com",
 } as const;
 
 /** Where somebody asks for the files a service has of them. Whoop has none: that is in its app. */

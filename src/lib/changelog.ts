@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.426.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "An answer can also search your Google Drive at Google. It is off until you turn it on in Settings.",
+    ],
+  },
+  {
     version: "3.425.0-alpha",
     date: "2027-01-01",
     highlights: [

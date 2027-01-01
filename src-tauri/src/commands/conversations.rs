@@ -1546,12 +1546,13 @@ fn fit_looked_up(
     })
 }
 
-/// The chunks a reaction to this answer can be about: the person's own. A web page's ids are stand-ins,
-/// and recorded they would name nothing, or one day somebody else's chunk.
+/// The chunks a reaction to this answer can be about: those in PM. The ids of a web page, and of a file
+/// found at its service, are stand-ins, and recorded they would name nothing, or one day somebody else's
+/// chunk.
 fn file_chunk_ids(retrieved: &[RetrievedChunk]) -> Vec<i64> {
     retrieved
         .iter()
-        .filter(|c| !c.is_web())
+        .filter(|c| c.has_row())
         .map(|c| c.chunk_id)
         .collect()
 }
@@ -2771,14 +2772,22 @@ pub(crate) async fn retrieve_grounding(
             let conn = state.conn()?;
             conn.query_row("SELECT EXISTS(SELECT 1 FROM documents)", [], |r| r.get(0))?
         };
-        if !has_docs {
+        // The person's Google Drive itself is asked too, where they turned that on: for an answer, and not
+        // for one that keeps to a project or to what wears a tag.
+        let may_ask = connected == Connected::Read && project.is_none() && pinned_tags.is_empty();
+        let ready = matches!(state.sidecar.status(), SidecarStatus::Ready);
+        let looking = match may_ask && ready {
+            true => crate::google_live::begin(&*state.conn()?, &query)?,
+            false => None,
+        };
+        if !has_docs && looking.is_none() {
             return Ok(FilesFound {
                 searched: true,
                 ..FilesFound::default()
             });
         }
         // Don't trigger a slow first-run install mid-chat — only embed if ready.
-        if !matches!(state.sidecar.status(), SidecarStatus::Ready) {
+        if !ready {
             return Ok(FilesFound::default());
         }
 
@@ -2832,6 +2841,10 @@ pub(crate) async fn retrieve_grounding(
                 crate::connector_text::read_into(&app, &state, &gateway, &query, pool, k)?
             }
             Connected::NotRead => pool,
+        };
+        let pool = match looking {
+            Some(looking) => looking.join(|| state.conn(), &gateway, &query, pool, k)?,
+            None => pool,
         };
         let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
         // Keep the TOP rerank score (over the whole pool) alongside the selected chunks — the

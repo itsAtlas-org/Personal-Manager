@@ -1726,6 +1726,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Your own Google Cloud 'Desktop app' OAuth client, pasted once and shared by every Google service. PM ships no Google secret; yours stays in your keychain. It connects nothing by itself. Advanced Protection accounts need 'Advanced Protection account? Use its own project'. Disconnecting one service never cuts off another.",
     ),
   },
+  "connectors-google-live": {
+    title: say("Search Google Drive live"),
+    body: say(
+      "Lets an answer search your Google Drive at Google while you wait, beside what PM has synced, so it finds files you never chose and the newest changes. The naming words of your question go to Google; the files read are used for that answer and not kept. It only reads. It needs a client of its own in Google Cloud, with “Use this client for an AI-powered agent” ticked. Check tells you whether Google answers, and what is missing if not.",
+    ),
+  },
   "connectors-microsoft-client": {
     title: say("Microsoft sign-in (one-time setup)"),
     body: say(

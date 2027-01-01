@@ -916,7 +916,7 @@ export interface ListWalks {
 
 /** A source of an answer — the provenance shown under it. Mirrors `retrieval::Citation`. The backend
  *  reads the rows saved before there were kinds and always sends a `kind`. */
-export type Citation = DocumentCitation | ChatCitation | WebCitation;
+export type Citation = DocumentCitation | ChatCitation | WebCitation | OnlineCitation;
 
 /** One of the person's own documents. */
 export interface DocumentCitation {
@@ -951,6 +951,15 @@ export interface WebCitation {
   url: string | null;
   /** When PM searched (RFC 3339). */
   fetched_at: string | null;
+}
+
+/** A file of the person's own that was found at its service for this answer and isn't in PM: its page
+ *  there, and the service's name. */
+export interface OnlineCitation {
+  kind: "online";
+  title: string;
+  url: string | null;
+  place: string;
 }
 
 /** One assembled request message shown in the Developer-mode "prompt sent to the API" dropdown —
@@ -1957,7 +1966,19 @@ export interface HealthFile extends Omit<HealthHeld, "read_at"> {
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "health";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "health" | "live";
+
+/** A Google account whose Drive answers may search at Google (Rust `google_live::LiveAccount`). */
+export interface GoogleLiveAccount {
+  email: string;
+  state: "ok" | "unreachable" | "error";
+}
+
+export interface GoogleLiveStatus {
+  on: boolean;
+  has_client: boolean;
+  accounts: GoogleLiveAccount[];
+}
 
 /** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
  *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
