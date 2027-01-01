@@ -272,7 +272,8 @@ Three formats ship per release, all x86_64 — pick one:
 A **package** install (rpm/deb) can't self-update: the in-app updater only replaces an
 AppImage in place, so PM detects a package install and, rather than a doomed auto-update,
 shows a "reinstall to update" note linking to the releases page. Update by installing the
-next release's package.
+next release's package. If `dnf` refuses the rpm because it isn't signed, allow it once with
+`sudo dnf install --nogpgcheck ./PM-*.rpm`.
 
 Two Linux-specific notes:
 
@@ -407,6 +408,29 @@ holds code only — see [`SECURITY.md`](SECURITY.md) for the security policy and
 gate, and what to verify by hand; [`RELEASING.md`](RELEASING.md) is the release
 runbook; and [`AGENTS.md`](AGENTS.md) is the deep orientation for the codebase and its
 non-negotiable rules.
+
+## Third-party software
+
+`THIRD-PARTY-NOTICES.txt`, attached to each release, lists PM's own dependencies and their
+licences: the Rust crates it is built from, and the npm packages compiled into its interface,
+including the typefaces it self-hosts. It also credits the map data PM embeds: the time zone
+boundaries that turn a location into a time zone (timezone-boundary-builder, © OpenStreetMap
+contributors, under the Open Database License 1.0). Mods are downloaded separately, and each
+carries its own licence and notices.
+
+Windows and Linux builds bundle a relocatable **CPython** runtime from
+[python-build-standalone](https://github.com/astral-sh/python-build-standalone) for the document
+features. Python itself is distributed under the PSF License Agreement. That runtime also links
+**OpenSSL, SQLite, libffi, liblzma, mpdecimal, bzip2, expat and zlib**, each under its own terms,
+so PM ships the licence-bearing build rather than the smaller `install_only` one:
+`python/licenses/` inside the installed app holds one file per component, CPython's own among them
+as `LICENSE.cpython.txt`. They come from the exact build PM pins, so they can't drift from what is
+linked.
+
+The document features also install a small set of **Python packages from PyPI** the first time you
+use them, onto your machine and not inside the installer, which is why they aren't in that file.
+Each is recorded with its licence in [`sidecar/licences.json`](sidecar/licences.json), and a check
+refuses a package whose terms nobody has read.
 
 ## License
 

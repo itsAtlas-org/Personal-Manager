@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.460.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The download page is shorter, with a link for each system, and the update banner says how the update goes in.",
+    ],
+  },
+  {
     version: "3.459.0-alpha",
     date: "2027-01-01",
     highlights: [
