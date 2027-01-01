@@ -51,3 +51,9 @@ pub fn say_again(_app: &AppHandle) {}
 pub fn on_window_event(_window: &tauri::Window, _event: &WindowEvent) {}
 
 pub fn say_recording(_app: &AppHandle, _on: bool) {}
+
+pub fn recording() -> bool {
+    false
+}
+
+pub fn offer_lock(_app: &AppHandle, _on: bool) {}

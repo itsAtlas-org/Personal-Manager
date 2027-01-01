@@ -215,6 +215,21 @@ mod platform;
 #[path = "applock/macos.rs"]
 mod platform;
 
+// --- A phone: PM there has a lock of its own, in its page and in Kotlin (`phone/`) -------
+
+#[cfg(mobile)]
+mod platform {
+    use super::{Error, Reason, Result};
+
+    pub fn available() -> bool {
+        false
+    }
+
+    pub fn verify(_window_handle: isize, _reason: Reason) -> Result<bool> {
+        Err(Error::Other("PM can't ask who you are here.".into()))
+    }
+}
+
 pub use platform::{available, verify};
 #[cfg(target_os = "linux")]
 pub use platform::{methods, set_up, why_not};

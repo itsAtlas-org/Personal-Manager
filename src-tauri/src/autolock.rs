@@ -40,6 +40,14 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
+/// A phone's own lock is its own business (`phone/`).
+#[cfg(mobile)]
+mod computer {
+    pub fn watch(_app: &tauri::AppHandle, _told: impl Fn()) -> crate::error::Result<()> {
+        Ok(())
+    }
+}
+
 #[cfg(target_os = "linux")]
 use linux as computer;
 #[cfg(target_os = "macos")]
@@ -211,6 +219,9 @@ async fn armed(app: &AppHandle) -> Option<Rules> {
 
 /// Watch the time and the computer. Called once, when the windows are there.
 pub fn spawn(app: &AppHandle) {
+    if cfg!(mobile) {
+        return;
+    }
     let state = app.state::<AppState>();
     state.autolock.input();
     let told = {
