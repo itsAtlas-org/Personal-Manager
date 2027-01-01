@@ -751,17 +751,18 @@ pub async fn authorized_get_dated(token_key: &str, url: &str, policy: SendPolicy
     Ok(Dated::Body { body, server_time })
 }
 
-/// How far Google's clock is ahead of this computer's, in milliseconds, at its last answer. `i64::MIN`: it
-/// hasn't answered since PM was started.
+/// How far the providers' clock is ahead of this computer's, in milliseconds, at the last answer of Google's
+/// or Microsoft's: both keep the right time. `i64::MIN`: none has answered since PM was started.
 static AHEAD: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
 
-/// How far Google's clock is ahead of this computer's (behind: less than nothing), to about a second.
+/// How far Google's and Microsoft's clock is ahead of this computer's (behind: less than nothing), to about a
+/// second.
 pub(crate) fn clock_ahead_ms() -> Option<i64> {
     let ahead = AHEAD.load(std::sync::atomic::Ordering::Relaxed);
     (ahead != i64::MIN).then_some(ahead)
 }
 
-fn note_the_clock(headers: &reqwest::header::HeaderMap) {
+pub(crate) fn note_the_clock(headers: &reqwest::header::HeaderMap) {
     if let Some(there) = server_time_of(headers) {
         let ahead = (there - chrono::Utc::now()).num_milliseconds();
         AHEAD.store(ahead, std::sync::atomic::Ordering::Relaxed);

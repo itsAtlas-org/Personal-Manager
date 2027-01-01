@@ -18,7 +18,8 @@ vi.mock("../lib/ipc", () => ipc);
 
 import { DriveCopies } from "./DriveCopies";
 
-const EMAIL = "me@example.com";
+const ACCOUNT = "gdrive:me@example.com";
+const DRIVE = { account: ACCOUNT, place: "Google Drive", company: "Google", shared: true };
 const MB = 1024 * 1024;
 const SETTINGS: CopySettings = {
   keep: "opened",
@@ -72,22 +73,22 @@ afterEach(() => {
 describe("the copies PM keeps of a Drive account", () => {
   it("saves a change as it is made", async () => {
     ipc.fileCopies.mockResolvedValue(copies());
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     fireEvent.change(await screen.findByRole("combobox", { name: "Largest file" }), {
       target: { value: "100" },
     });
     await waitFor(() =>
-      expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, largest_mb: 100 }),
+      expect(ipc.setFileCopies).toHaveBeenCalledWith(ACCOUNT, { ...SETTINGS, largest_mb: 100 }),
     );
   });
 
   it("asks what becomes of a document that both sides changed, copies or not", async () => {
     ipc.fileCopies.mockResolvedValue(copies({}, { keep: "nothing" }));
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     const box = (name: RegExp) => screen.findByRole("combobox", { name });
     fireEvent.change(await box(/change the same document/), { target: { value: "ask" } });
     await waitFor(() =>
-      expect(ipc.setFileCopies).toHaveBeenLastCalledWith(EMAIL, {
+      expect(ipc.setFileCopies).toHaveBeenLastCalledWith(ACCOUNT, {
         ...SETTINGS,
         keep: "nothing",
         both_changed: "ask",
@@ -96,7 +97,7 @@ describe("the copies PM keeps of a Drive account", () => {
     fireEvent.change(await box(/before my edits/), { target: { value: "for_good" } });
     await waitFor(() =>
       expect(ipc.setFileCopies).toHaveBeenLastCalledWith(
-        EMAIL,
+        ACCOUNT,
         expect.objectContaining({ both_changed: "ask", earlier: "for_good" }),
       ),
     );
@@ -104,16 +105,16 @@ describe("the copies PM keeps of a Drive account", () => {
 
   it("says what everything would take before it keeps everything", async () => {
     ipc.fileCopies.mockResolvedValue(copies());
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     await choose("everything");
     const ask = await screen.findByRole("dialog");
-    expect(ipc.fileCopies).toHaveBeenLastCalledWith(EMAIL, { ...SETTINGS, keep: "everything" });
+    expect(ipc.fileCopies).toHaveBeenLastCalledWith(ACCOUNT, { ...SETTINGS, keep: "everything" });
     expect(ask.textContent).toContain("1,200 files, about 3.0 GB");
     expect(ask.textContent).not.toContain("You allow");
     expect(ipc.setFileCopies).not.toHaveBeenCalled();
     press(ask, "Keep everything");
     await waitFor(() =>
-      expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, keep: "everything" }),
+      expect(ipc.setFileCopies).toHaveBeenCalledWith(ACCOUNT, { ...SETTINGS, keep: "everything" }),
     );
   });
 
@@ -121,7 +122,7 @@ describe("the copies PM keeps of a Drive account", () => {
     ipc.fileCopies.mockResolvedValue(
       copies({ everything: { files: 9000, bytes: 9 * 1024 * MB }, unknown: 4 }),
     );
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     await choose("everything");
     const ask = await screen.findByRole("dialog");
     expect(ask.textContent).toContain("You allow 5.0 GB");
@@ -130,20 +131,20 @@ describe("the copies PM keeps of a Drive account", () => {
 
   it("asks before it deletes what is there", async () => {
     ipc.fileCopies.mockResolvedValue(copies({ kept: { files: 3, bytes: 12 * MB } }));
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     await choose("nothing");
     const ask = await screen.findByRole("dialog");
     expect(ask.textContent).toContain("3 files (12 MB)");
     expect(ipc.setFileCopies).not.toHaveBeenCalled();
     press(ask, "Delete the copies");
     await waitFor(() =>
-      expect(ipc.setFileCopies).toHaveBeenCalledWith(EMAIL, { ...SETTINGS, keep: "nothing" }),
+      expect(ipc.setFileCopies).toHaveBeenCalledWith(ACCOUNT, { ...SETTINGS, keep: "nothing" }),
     );
   });
 
   it("stops without asking when there is nothing to delete", async () => {
     ipc.fileCopies.mockResolvedValue(copies());
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     await choose("nothing");
     await waitFor(() => expect(ipc.setFileCopies).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -152,10 +153,10 @@ describe("the copies PM keeps of a Drive account", () => {
 
   it("deletes the copies and keeps the settings", async () => {
     ipc.fileCopies.mockResolvedValue(copies({ kept: { files: 1, bytes: MB } }));
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete these copies" }));
     press(await screen.findByRole("dialog"), "Delete the copies");
-    await waitFor(() => expect(ipc.deleteFileCopies).toHaveBeenCalledWith(EMAIL));
+    await waitFor(() => expect(ipc.deleteFileCopies).toHaveBeenCalledWith(ACCOUNT));
     expect(ipc.setFileCopies).not.toHaveBeenCalled();
   });
 
@@ -167,7 +168,7 @@ describe("the copies PM keeps of a Drive account", () => {
         true,
       ),
     );
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     await keep();
     const text = document.body.textContent;
     expect(text).toContain("On this computer: 2 files, 1 MB.");
@@ -179,11 +180,21 @@ describe("the copies PM keeps of a Drive account", () => {
   it("looks again while files are to come", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     ipc.fileCopies.mockResolvedValueOnce(copies({ waiting: 1 })).mockResolvedValue(copies());
-    render(<DriveCopies email={EMAIL} />);
+    render(<DriveCopies {...DRIVE} />);
     await keep();
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(ipc.fileCopies).toHaveBeenCalledTimes(2);
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(ipc.fileCopies).toHaveBeenCalledTimes(2);
+  });
+
+  it("speaks of the place the files are in, and only offers what PM reads there", async () => {
+    ipc.fileCopies.mockResolvedValue(copies());
+    const one = { account: "onedrive:me@example.com", place: "OneDrive", company: "Microsoft" };
+    const { container } = render(<DriveCopies {...one} shared={false} />);
+    await keep();
+    expect(ipc.fileCopies).toHaveBeenCalledWith("onedrive:me@example.com");
+    expect(container.textContent).toContain("When a file is deleted in OneDrive");
+    expect(container.textContent).not.toMatch(/Google|shared with me/);
   });
 });

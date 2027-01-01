@@ -64,12 +64,25 @@ async fn refused(answer: reqwest::Response) -> Result<Wrote> {
         return Ok(wrote);
     }
     eprintln!("microsoft: a file upload was refused ({status})");
-    Err(Error::Other(match status {
-        StatusCode::FORBIDDEN => {
-            "Microsoft doesn't let you change this file, so nothing was saved.".into()
-        }
-        _ => format!("OneDrive didn't take the file ({status}), so nothing was saved."),
-    }))
+    let words = answer.text().await.unwrap_or_default();
+    Err(Error::Other(why_not(status, &words)))
+}
+
+/// A refusal in words. They keep the status or the reason that tells one that may pass from one that won't
+/// (`file_copies::source`).
+fn why_not(status: StatusCode, words: &str) -> String {
+    if status == StatusCode::INSUFFICIENT_STORAGE || words.contains("quotaLimitReached") {
+        return "This OneDrive is full (quotaLimitReached), so nothing was saved there.".into();
+    }
+    if words.contains("activityLimitReached") {
+        return "OneDrive is busy (activityLimitReached), so nothing was saved there.".into();
+    }
+    if status == StatusCode::FORBIDDEN {
+        return format!(
+            "Microsoft doesn't let you change this file ({status}), so nothing was saved."
+        );
+    }
+    format!("OneDrive didn't take the file ({status}), so nothing was saved.")
 }
 
 impl Files for InOneDrive {
@@ -175,5 +188,16 @@ mod tests {
         assert_eq!(told(StatusCode::PRECONDITION_FAILED), Some(Wrote::Changed));
         assert_eq!(told(StatusCode::LOCKED), Some(Wrote::InUse(IN_USE)));
         assert_eq!(told(StatusCode::FORBIDDEN), None);
+    }
+
+    #[test]
+    fn a_refusal_that_passes_is_told_from_one_that_doesnt() {
+        use crate::file_copies::source::{asks_to_wait, is_refused};
+        let said = |status, words: &str| Error::Other(why_not(status, words));
+        let full = said(StatusCode::INSUFFICIENT_STORAGE, "");
+        let busy = said(StatusCode::FORBIDDEN, r#"{"code":"activityLimitReached"}"#);
+        let never = said(StatusCode::FORBIDDEN, r#"{"code":"accessDenied"}"#);
+        assert!(asks_to_wait(&full) && asks_to_wait(&busy));
+        assert!(is_refused(&never) && !asks_to_wait(&never));
     }
 }

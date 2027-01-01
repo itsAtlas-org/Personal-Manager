@@ -55,6 +55,8 @@ pub enum Why {
     SignedOut,
     /// The edit doesn't fit in what is there now, or the source refused it.
     Refused,
+    /// Another app has the document open there and keeps others from saving it. It waits.
+    InUse,
 }
 
 /// An edit PM kept.

@@ -3,7 +3,7 @@
 
 //! Edits of connected documents that go both ways: kept on this computer first, then sent to where the
 //! document lives, at once or when that can be reached again. Thin over [`crate::connected_edit`], whose
-//! `send` and `kept` own the rules. Google Drive's documents are edited so; the other places come later.
+//! `send` and `kept` own the rules. Documents in Google Drive and in OneDrive are edited so.
 //!
 //! One edit is sent at a time. While a document is open in the editor only the editor sends its edits,
 //! because what comes back is the page it goes on from; [`spawn_edit_sender`] sends the rest.
@@ -27,18 +27,21 @@ use crate::connected_edit::{
     drive_io::InDrive,
     join::{Clash, Side},
     kept::{self, Fresh, KeptEdit, Listed, State, What, Why},
+    onedrive_io::InOneDrive,
     page,
     send::{self, Chosen, Edit, Outcome, Place, Sent, Version},
-    Answer, Change, Home, Kind, No, Opened, Raw, Saved,
+    Answer, Because, Change, Home, Kind, No, Opened, Raw, Saved,
 };
 use crate::error::{Error, Result};
+use crate::file_copies::source;
 use crate::ingest::edit::DocumentWrite;
 use crate::{db, drive, file_copies, google, ingest, paths, settings, AppState};
 
 /// An edit was sent, or a version came or went: the document's number. The reader looks again.
 pub const DOCUMENT_EDIT: &str = "document-edit";
 
-/// `settings` key: how far Google's clock was ahead of this computer's when PM last saved by it, in ms.
+/// `settings` key: how far the providers' clock was ahead of this computer's when PM last saved by it, in
+/// ms.
 pub const CLOCK_AHEAD_KEY: &str = "server_clock_ahead";
 
 /// How long after its last word the editor is taken to be open. It sends what it kept again every minute.
@@ -124,29 +127,38 @@ impl EditsAtHand {
 
 // --- the place -----------------------------------------------------------------------------------
 
-/// A document in Google Drive.
-struct InGoogle<'a> {
-    at: InDrive,
-    kind: Kind,
+/// A document in the cloud.
+struct InTheCloud<'a> {
+    at: At,
     engine: &'a Sidecar,
 }
 
-impl Place for InGoogle<'_> {
+enum At {
+    GoogleDoc(InDrive),
+    Drive(InDrive),
+    OneDrive(InOneDrive),
+}
+
+impl Place for InTheCloud<'_> {
     fn home(&self) -> Home {
-        Home::GoogleDrive
+        match self.at {
+            At::GoogleDoc(_) | At::Drive(_) => Home::GoogleDrive,
+            At::OneDrive(_) => Home::OneDrive,
+        }
     }
     async fn open(&self) -> Result<Answer<Opened>> {
-        if self.kind == Kind::GoogleDoc {
-            connected_edit::open_doc(&self.at, self.engine).await
-        } else {
-            connected_edit::open_file(&self.at, self.engine).await
+        match &self.at {
+            At::GoogleDoc(doc) => connected_edit::open_doc(doc, self.engine).await,
+            At::Drive(file) => connected_edit::open_file(file, self.engine).await,
+            At::OneDrive(file) => connected_edit::open_file(file, self.engine).await,
         }
     }
     async fn save(&self, mark: &str, change: Change) -> Result<Answer<Saved>> {
-        if self.kind == Kind::GoogleDoc {
-            connected_edit::save_doc(&self.at, self.engine, mark, change).await
-        } else {
-            connected_edit::save_file(&self.at, self.engine, mark, change, true).await
+        let engine = self.engine;
+        match &self.at {
+            At::GoogleDoc(doc) => connected_edit::save_doc(doc, engine, mark, change).await,
+            At::Drive(file) => connected_edit::save_file(file, engine, mark, change, true).await,
+            At::OneDrive(file) => connected_edit::save_file(file, engine, mark, change, true).await,
         }
     }
     fn ahead(&self) -> Option<i64> {
@@ -156,7 +168,7 @@ impl Place for InGoogle<'_> {
 
 /// Whether edits of a document are kept here first.
 pub(super) fn goes_both_ways(home: Home) -> bool {
-    home == Home::GoogleDrive
+    home != Home::Computer
 }
 
 /// A Google Doc as the editor needs it, for PM to keep beside the file Google writes out of it. `None` when
@@ -184,7 +196,7 @@ pub(crate) async fn doc_to_edit(app: &AppHandle, source_id: &str) -> Option<Vec<
 
 /// Whether an error says that the source couldn't be asked, rather than what it answered.
 fn is_away(e: &Error) -> bool {
-    matches!(e, Error::Http(_) | Error::Reauth(_))
+    matches!(e, Error::Http(_)) || source::is_signed_out(e)
 }
 
 /// A document for the editor: with the edit of it that waits, or as it is where it lives, or else as PM's
@@ -273,15 +285,15 @@ async fn from_copy(
     Ok((opened, kept_at))
 }
 
-fn place<'a>(found: &Found, engine: &'a Sidecar) -> InGoogle<'a> {
-    InGoogle {
-        at: InDrive {
-            token_key: found.target.token_key.clone().unwrap_or_default(),
-            id: found.target.at.clone(),
-        },
-        kind: found.elsewhere.kind,
-        engine,
-    }
+fn place<'a>(found: &Found, engine: &'a Sidecar) -> InTheCloud<'a> {
+    let token_key = found.target.token_key.clone().unwrap_or_default();
+    let id = found.target.at.clone();
+    let at = match (found.target.home, found.elsewhere.kind) {
+        (Home::OneDrive, _) => At::OneDrive(InOneDrive { token_key, id }),
+        (_, Kind::GoogleDoc) => At::GoogleDoc(InDrive { token_key, id }),
+        _ => At::Drive(InDrive { token_key, id }),
+    };
+    InTheCloud { at, engine }
 }
 
 // --- save ----------------------------------------------------------------------------------------
@@ -361,10 +373,10 @@ pub(super) async fn save(
 fn said(e: &Error) -> (State, Option<Why>, bool) {
     match e {
         Error::Http(_) => (State::Waiting, None, true),
-        Error::Reauth(_) => (State::Stuck, Some(Why::SignedOut), false),
-        e if drive::is_rate_limited(e) => (State::Waiting, None, false),
-        e if drive::is_item_missing(e) => (State::Stuck, Some(Why::Gone), false),
-        e if drive::is_item_forbidden_or_missing(e) => (State::Stuck, Some(Why::NotAllowed), false),
+        e if source::is_signed_out(e) => (State::Stuck, Some(Why::SignedOut), false),
+        e if source::asks_to_wait(e) => (State::Waiting, None, false),
+        e if source::is_gone(e) => (State::Stuck, Some(Why::Gone), false),
+        e if source::is_refused(e) => (State::Stuck, Some(Why::NotAllowed), false),
         _ => (State::Waiting, None, false),
     }
 }
@@ -392,6 +404,10 @@ async fn deliver(
             return Ok(Delivered::There(sent));
         }
         Ok(Ok(Outcome::Ask(clashes))) => (State::Asks, None, None, clashes, false),
+        Ok(Err(No {
+            because: Because::OpenElsewhere,
+            ..
+        })) => (State::Waiting, Some(Why::InUse), None, Vec::new(), false),
         Ok(Err(No { message, .. })) => (
             State::Stuck,
             Some(Why::Refused),
@@ -557,11 +573,14 @@ async fn try_to_send(app: &AppHandle, doc_id: i64, kept: &KeptEdit) -> Result<bo
                     after(app, doc_id, sent.saved.changed);
                     true
                 }
-                Delivered::Kept { state: stands, .. } => {
-                    if stands != kept.state {
+                Delivered::Kept {
+                    state: stands, why, ..
+                } => {
+                    if (stands, why) != (kept.state, kept.why) {
                         after(app, doc_id, false);
                     }
-                    stands != State::Waiting
+                    // One that is in use says nothing of the others.
+                    stands != State::Waiting || why.is_some()
                 }
             });
         }
@@ -689,12 +708,25 @@ pub struct WaitingEdit {
 /// What PM keeps of a document's edits.
 #[derive(Debug, Serialize)]
 pub struct DocumentVersions {
+    /// Where it lives, or lived.
+    pub home: Home,
     pub edit: Option<WaitingEdit>,
     pub versions: Vec<Listed>,
 }
 
+/// Where a document lives, also when it is gone there.
+fn home_of(conn: &Connection, doc_id: i64) -> Result<Home> {
+    let place = crate::locations::fetchable(conn, doc_id)?.map(|at| at.source_id);
+    Ok(match place.as_deref().unwrap_or_default() {
+        at if at.starts_with("onedrive:") => Home::OneDrive,
+        at if at.starts_with("local:") => Home::Computer,
+        _ => Home::GoogleDrive,
+    })
+}
+
 fn versions(conn: &Connection, doc_id: i64) -> Result<DocumentVersions> {
     Ok(DocumentVersions {
+        home: home_of(conn, doc_id)?,
         edit: kept::of(conn, doc_id)?.map(|kept| WaitingEdit {
             state: kept.state,
             why: kept.why,

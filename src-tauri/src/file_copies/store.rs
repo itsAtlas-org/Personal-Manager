@@ -44,7 +44,8 @@ const HELD: u64 = 500 << 20;
 /// A copy, read.
 pub struct Copy {
     pub bytes: Vec<u8>,
-    /// What the editor needs beside an exported file: the document as its own API describes it.
+    /// What goes with the file: of an exported one the document as its own API describes it, which the
+    /// editor needs, and of any other one the PDF the provider makes of it, which the reader shows.
     pub beside: Option<Vec<u8>>,
     pub ext: String,
     /// The type the source gave it.
@@ -53,6 +54,16 @@ pub struct Copy {
     pub exported: bool,
     pub version: String,
     pub kept_at: String,
+}
+
+impl Copy {
+    /// What the reader shows, and its extension.
+    pub fn shown(self) -> (Vec<u8>, String) {
+        match self.beside {
+            Some(pdf) if !self.exported => (pdf, "pdf".into()),
+            _ => (self.bytes, self.ext),
+        }
+    }
 }
 
 /// A file just fetched, to be kept.
@@ -677,11 +688,11 @@ pub fn sweep(conn: &Connection, data_dir: &Path, now: DateTime<Utc>) -> Result<(
 /// The copies of what no account reads any more, such as a shared drive that was unticked.
 fn let_go_of_unread(conn: &Connection) -> Result<()> {
     let places: Vec<(i64, String)> = {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT c.document_id, l.source_id FROM file_copies c \
-             JOIN document_locations l ON l.document_id = c.document_id \
-             WHERE l.source_id LIKE 'gdrive:%'",
-        )?;
+             JOIN document_locations l ON l.document_id = c.document_id WHERE {}",
+            super::source::IN_THE_CLOUD,
+        ))?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<std::result::Result<_, _>>()?
     };

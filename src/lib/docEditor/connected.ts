@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A connected document in the editor: one in a watched folder, in Google Drive or in OneDrive. It is read
-// where it lives and saved there. An edit of one in Google Drive is on this computer first and goes there
+// where it lives and saved there. An edit of one in the cloud is on this computer first and goes there
 // when it can (`kept`), and what was changed there meanwhile comes back with it (`joined`).
 
 import type { Node as PMNode } from "prosemirror-model";
@@ -27,6 +27,7 @@ import {
   type TextStore,
 } from "./session";
 import { say } from "../../kit/lib/words";
+import { placeOf } from "./keptEdit";
 
 /** What Google Docs or Word has no way to say, or only in a way PM can't reach. */
 const KINDS: Record<"word" | "google_doc", PageKind> = {
@@ -42,15 +43,21 @@ const NOT_EXACT = say(
   "PM can't show this document well enough to edit it. Edit it where it lives.",
 );
 
-const THEIRS_LOST = say(
-  "Saved. The same was changed in Google Drive too, and yours is the later change, so it stands. The other is under Earlier versions.",
-);
-const YOURS_LOST = say(
-  "The same was changed in Google Drive too, and that one stands. Yours is under Earlier versions.",
-);
-const BOTH_LOST = say(
-  "Saved, with a part of yours and a part of what was changed in Google Drive. Both are whole under Earlier versions.",
-);
+const theirsLost = (place: string) =>
+  say(
+    "Saved. The same was changed in {place} too, and yours is the later change, so it stands. The other is under Earlier versions.",
+    { place },
+  );
+const yoursLost = (place: string) =>
+  say(
+    "The same was changed in {place} too, and that one stands. Yours is under Earlier versions.",
+    { place },
+  );
+const bothLost = (place: string) =>
+  say(
+    "Saved, with a part of yours and a part of what was changed in {place}. Both are whole under Earlier versions.",
+    { place },
+  );
 
 async function fetchIt(id: number) {
   const got = await openConnectedDocument(id);
@@ -62,15 +69,18 @@ async function fetchIt(id: number) {
 function remark(
   done: Extract<ConnectedWrite, { status: "saved" }>,
   kind: DocumentElsewhere["kind"],
+  policy: DocumentEditPolicy,
 ) {
+  const place = placeOf(policy.elsewhere?.home);
   if (done.apart) {
     return say(
-      "This document was changed in Google Drive too, so your edit is a document of its own in PM now.",
+      "This document was changed in {place} too, so your edit is a document of its own in PM now.",
+      { place },
     );
   }
-  if (done.lost.includes("here") && done.lost.includes("there")) return BOTH_LOST;
-  if (done.lost.length > 0) return done.lost[0] === "there" ? THEIRS_LOST : YOURS_LOST;
-  if (done.joined) return say("Saved, together with what was changed in Google Drive.");
+  if (done.lost.includes("here") && done.lost.includes("there")) return bothLost(place);
+  if (done.lost.length > 0) return done.lost[0] === "there" ? theirsLost(place) : yoursLost(place);
+  if (done.joined) return say("Saved, together with what was changed in {place}.", { place });
   if (done.came_back_different) {
     const app = kind === "google_doc" ? say("Google Docs") : say("Word");
     return say(
@@ -139,7 +149,7 @@ class ConnectedPage implements ElsewhereFile {
     return {
       status: "saved",
       document: done.document,
-      text: remark(done, this.of),
+      text: remark(done, this.of, this.policy),
       joined: done.joined,
       adopt: (state) => {
         this.take(done.opened);
@@ -185,7 +195,7 @@ const textStore = (row: Document, policy: DocumentEditPolicy, onlyText: boolean)
       ...saved,
       base_hash: opened.mark,
       changed,
-      text: remark(done, opened.kind),
+      text: remark(done, opened.kind, policy),
       joined: done.joined ? (opened.body ?? "") : undefined,
     };
   },

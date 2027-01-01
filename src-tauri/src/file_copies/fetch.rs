@@ -17,9 +17,9 @@ use futures_util::{Stream, StreamExt};
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
 
+use super::source::{self, Remote, Source};
 use super::{Incoming, Next, Why};
 use crate::blocking::spawn_blocking_result;
-use crate::drive;
 use crate::error::{Error, Result};
 use crate::{paths, settings, AppState};
 
@@ -133,15 +133,11 @@ pub fn on_battery(state: &AppState) -> bool {
 
 /// What an error from the source says of the file, and whether the account is better left alone for a while.
 fn said(e: &Error) -> (Option<Why>, bool) {
-    if matches!(e, Error::Http(_) | Error::Reauth(_)) || drive::is_rate_limited(e) {
-        return (None, true);
-    }
-    let words = e.technical();
-    if words.contains("(401") {
+    if matches!(e, Error::Http(_)) || source::is_signed_out(e) || source::asks_to_wait(e) {
         (None, true)
-    } else if words.contains("too large") {
+    } else if e.technical().contains("too large") {
         (Some(Why::TooLarge), false)
-    } else if drive::is_item_forbidden_or_missing(e) {
+    } else if source::is_refused(e) {
         (Some(Why::Refused), false)
     } else {
         // This file waits for its next turn too, or it would be the only one that is ever tried.
@@ -150,12 +146,9 @@ fn said(e: &Error) -> (Option<Why>, bool) {
 }
 
 async fn fetch_one(app: &AppHandle, epoch: u64, next: Next) -> Result<Turn> {
-    let token_key = next
-        .account_id
-        .strip_prefix("gdrive:")
-        .map(drive::account_token_key);
+    let source = Source::of_account(&next.account_id);
     let file_id = next.source_id.rsplit_once(':').map(|(_, id)| id);
-    let (Some(token_key), Some(file_id)) = (token_key, file_id) else {
+    let (Some(source), Some(file_id)) = (source, file_id) else {
         return Ok(Turn::Nothing);
     };
     let miss = |why: Why| -> Result<()> {
@@ -177,52 +170,51 @@ async fn fetch_one(app: &AppHandle, epoch: u64, next: Next) -> Result<Turn> {
             Turn::Done
         })
     };
-    let file = match drive::fetch_file(&token_key, file_id).await {
+    let file = match source.file(file_id).await {
         Ok(file) => file,
         Err(e) => return failed(e),
     };
     let about = super::About {
         source_id: &next.source_id,
-        name: &file.name,
-        mime: &file.mime_type,
-        size: file.size_bytes.map(i64::unsigned_abs),
+        name: file.name(),
+        mime: file.mime(),
+        size: file.size(),
     };
     let refusal = super::allowed(&next.settings, &about)
         .err()
-        .or((file.can_download == Some(false)).then_some(Why::Refused));
+        .or((!file.may_be_downloaded()).then_some(Why::Refused));
     if let Some(why) = refusal {
         miss(why)?;
         return Ok(Turn::Done);
     }
-    let (Some(version), Some((export, ext))) = (file.content_hash(), drive::keep_plan(&file))
-    else {
+    let (Some(version), Some(plan)) = (file.version(), file.plan()) else {
         miss(Why::Refused)?;
         return Ok(Turn::Done);
     };
-    if !has_room(&paths::data_dir(app)?, file_size(&file)) {
+    if !has_room(&paths::data_dir(app)?, file.size()) {
         miss(Why::NoRoom)?;
         return Ok(Turn::Done);
     }
     let (id, source_id) = (next.document_id, next.source_id.clone());
-    let kept = if let Some(export) = export {
-        let bytes = match drive::export_to_keep(&token_key, &file, export).await {
+    let kept = if let Some(export) = plan.export {
+        let bytes = match source.export(&file, export).await {
             Ok(bytes) => bytes,
             Err(e) => return failed(e),
         };
-        let fetched = ToKeep::held(bytes, ext, true);
-        keep(app, epoch, id, source_id, &file, version, fetched).await
+        let fetched = ToKeep::held(bytes, plan.ext, true);
+        keep(app, epoch, id, source_id, &source, &file, version, fetched).await
     } else {
         // Written while it arrives, so that no file is ever in memory as a whole.
         let (to, from) = mpsc::channel(WAITING);
         let fetched = ToKeep {
             bytes: Box::new(Arriving::new(from)),
-            size: file_size(&file),
-            ext,
+            size: file.size(),
+            ext: plan.ext,
             exported: false,
         };
         let (kept, brought) = tokio::join!(
-            keep(app, epoch, id, source_id, &file, version, fetched),
-            bring(&token_key, &file, next.settings.largest(), to),
+            keep(app, epoch, id, source_id, &source, &file, version, fetched),
+            bring(&source, &file, next.settings.largest(), to),
         );
         // Without all of it there is no copy either, and this says why.
         if let Err(e) = brought {
@@ -236,10 +228,6 @@ async fn fetch_one(app: &AppHandle, epoch: u64, next: Next) -> Result<Turn> {
         miss(if full { Why::NoRoom } else { Why::Failed })?;
     }
     Ok(Turn::Done)
-}
-
-fn file_size(file: &drive::DriveFile) -> Option<u64> {
-    file.size_bytes.map(i64::unsigned_abs)
 }
 
 /// Whether the disk has room for a file of that size and some to spare. Yes when that can't be told.
@@ -306,17 +294,14 @@ impl Read for Arriving {
 
 /// Download a file to `to`, which also hears when that fails.
 async fn bring(
-    token_key: &str,
-    file: &drive::DriveFile,
+    source: &Source,
+    file: &Remote,
     largest: u64,
     to: mpsc::Sender<Piece>,
 ) -> Result<()> {
-    let open = |from| drive::download(token_key, file, from);
-    let same = || async {
-        let now = drive::fetch_file(token_key, &file.id).await?;
-        Ok(now.content_hash() == file.content_hash())
-    };
-    let brought = pieces(open, same, file_size(file), largest, &to).await;
+    let open = |from| source.download(file, from);
+    let same = || async { Ok(source.file(file.id()).await?.version() == file.version()) };
+    let brought = pieces(open, same, file.size(), largest, &to).await;
     let last = match brought {
         Ok(()) => Ok(Vec::new()),
         Err(_) => Err(io::ErrorKind::UnexpectedEof.into()),
@@ -398,25 +383,23 @@ pub async fn again(app: &AppHandle, document_id: i64) -> Result<()> {
 }
 
 /// Keep what was fetched of a file in the vault of `epoch`.
+#[allow(clippy::too_many_arguments)]
 pub async fn keep(
     app: &AppHandle,
     epoch: u64,
     document_id: i64,
     source_id: String,
-    file: &drive::DriveFile,
+    source: &Source,
+    file: &Remote,
     version: String,
     fetched: ToKeep,
 ) -> Result<()> {
-    let beside = if file.is_google_doc() {
-        crate::commands::doc_to_edit(app, &source_id).await
-    } else {
-        None
-    };
+    let beside = source.beside(app, &source_id, file).await;
     let incoming = Incoming {
         document_id,
         source_id,
-        name: file.name.clone(),
-        mime: file.mime_type.clone(),
+        name: file.name().to_string(),
+        mime: file.mime().to_string(),
         version,
         ext: fetched.ext,
         exported: fetched.exported,
@@ -439,24 +422,20 @@ pub async fn keep(
 
 /// What the source says of a file now. A person is waiting, so when there is a copy to show instead, this
 /// gives up soon.
-pub async fn ask(
-    app: &AppHandle,
-    document_id: i64,
-    token_key: &str,
-    id: &str,
-) -> Result<drive::DriveFile> {
+pub async fn ask(app: &AppHandle, document_id: i64, source: &Source, id: &str) -> Result<Remote> {
     let has_copy = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         super::has(&conn, document_id)?
     };
-    let asked = drive::fetch_file(token_key, id);
+    let asked = source.file(id);
     if !has_copy {
         return asked.await;
     }
-    tokio::time::timeout(SOON, asked)
-        .await
-        .unwrap_or_else(|_| Err(Error::Other("Google Drive didn't answer in time.".into())))
+    tokio::time::timeout(SOON, asked).await.unwrap_or_else(|_| {
+        let silent = format!("{} didn't answer in time.", source.name());
+        Err(Error::Other(silent))
+    })
 }
 
 /// The copy of a document, read off the runtime's own threads.

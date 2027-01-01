@@ -21,9 +21,8 @@ use crate::connected_edit::{
     disk::OnDisk,
     join::Side,
     kept::{State, Why},
-    onedrive_io::InOneDrive,
     send::Sent,
-    Answer, Because, Change, Elsewhere, Engine, Home, No, Opened, Saved, Target,
+    Answer, Because, Change, Elsewhere, Engine, Home, No, Opened, Target,
 };
 use crate::error::{Error, Result};
 use crate::ingest::edit::EditPolicy;
@@ -328,21 +327,10 @@ pub async fn open_connected_document(
         Err(no) => Err(no),
         Ok(found) => {
             let engine = Sidecar(app.clone());
-            let at = found.target.at.clone();
-            let key = found.target.token_key.clone().unwrap_or_default();
-            let opened = match found.target.home {
-                home if kept_edits::goes_both_ways(home) => {
-                    kept_edits::open(&app, doc_id, &found).await?
-                }
-                Home::Computer => connected_edit::open_file(&OnDisk(at), &engine).await?,
-                Home::GoogleDrive => unreachable!("it goes both ways"),
-                Home::OneDrive => {
-                    let file = InOneDrive {
-                        token_key: key,
-                        id: at,
-                    };
-                    connected_edit::open_file(&file, &engine).await?
-                }
+            let opened = if kept_edits::goes_both_ways(found.target.home) {
+                kept_edits::open(&app, doc_id, &found).await?
+            } else {
+                connected_edit::open_file(&OnDisk(found.target.at.clone()), &engine).await?
             };
             opened.map(|opened| (found, opened))
         }
@@ -391,9 +379,12 @@ pub async fn save_connected_document(
                 } => Err((state, why, message)),
             })
         }
-        Ok(found) => save_to(&app, found, &mark, change, anyway)
-            .await?
-            .map(|saved| Ok(Sent::alone(saved, None))),
+        Ok(found) => {
+            let (file, engine) = (OnDisk(found.target.at), Sidecar(app.clone()));
+            connected_edit::save_file(&file, &engine, &mark, change, anyway)
+                .await?
+                .map(|saved| Ok(Sent::alone(saved, None)))
+        }
     };
     let Sent {
         saved,
@@ -433,26 +424,4 @@ pub async fn save_connected_document(
         lost: lost.into_iter().map(|(side, _)| side).collect(),
         apart,
     })
-}
-
-async fn save_to(
-    app: &AppHandle,
-    found: Found,
-    mark: &str,
-    change: Change,
-    anyway: bool,
-) -> Result<Answer<Saved>> {
-    let engine = Sidecar(app.clone());
-    let id = found.target.at;
-    let token_key = found.target.token_key.unwrap_or_default();
-    match found.target.home {
-        Home::Computer => {
-            connected_edit::save_file(&OnDisk(id), &engine, mark, change, anyway).await
-        }
-        Home::GoogleDrive => unreachable!("it goes both ways"),
-        Home::OneDrive => {
-            let file = InOneDrive { token_key, id };
-            connected_edit::save_file(&file, &engine, mark, change, anyway).await
-        }
-    }
 }

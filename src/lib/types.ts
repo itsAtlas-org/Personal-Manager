@@ -1436,7 +1436,7 @@ export type EditSide = "here" | "there";
 export interface KeptState {
   /** PM sends it when it can; the person has to choose; the source doesn't take it. */
   state: "waiting" | "asks" | "stuck";
-  why: "gone" | "not_allowed" | "signed_out" | "refused" | null;
+  why: "gone" | "not_allowed" | "signed_out" | "refused" | "in_use" | null;
 }
 
 /** A place that was changed on both sides. An empty text: it wasn't there, or was deleted. */
@@ -1466,6 +1466,8 @@ export interface EarlierVersion {
 
 /** What PM keeps of a document's edits: the one that waits, and earlier versions, the newest first. */
 export interface DocumentVersions {
+  /** Where it lives, or lived. */
+  home: DocumentElsewhere["home"];
   edit: (KeptState & { typed_at: string; clashes: EditClash[] }) | null;
   versions: EarlierVersion[];
 }

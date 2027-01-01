@@ -13,6 +13,7 @@ use crate::assistant::source::Reading;
 use crate::blocking::spawn_blocking_result;
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::file_copies::source::{Remote, Source};
 use crate::file_copies::Instead;
 use crate::google;
 use crate::ingest::{self, Document};
@@ -723,8 +724,7 @@ pub fn resume_local_folder_sync(app: AppHandle) -> Result<bool> {
 /// An index-only document found at its source, before its text is fetched.
 enum AtSource {
     Local(std::path::PathBuf),
-    Drive(String, drive::DriveFile),
-    OneDrive(String, onedrive::DriveItem),
+    Cloud(Source, Box<Remote>),
 }
 
 impl AtSource {
@@ -738,8 +738,7 @@ impl AtSource {
                 let changed = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
                 Some(format!("{}:{}", about.len(), changed.as_nanos()))
             }
-            AtSource::Drive(_, file) => file.content_hash(),
-            AtSource::OneDrive(_, item) => item.content_hash(),
+            AtSource::Cloud(_, file) => file.version(),
         }
     }
 }
@@ -811,26 +810,13 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
         }
         AtSource::Local(path)
     } else {
-        let item_id = source_id
-            .rsplit_once(':')
-            .map(|(_, id)| id.to_string())
-            .ok_or_else(|| Error::Other("Malformed source id.".into()))?;
         // Drive: a My Drive id names its account directly; a shared-drive id is account-independent,
         // so resolve an account that can reach it (owner first). Read off the lock before the fetch.
-        let drive_token_key = {
-            let conn = state.conn()?;
-            drive::token_key_for_source(&conn, &source_id)?
-        };
-        if let Some(token_key) = drive_token_key {
-            let file = file_copies::fetch::ask(app, doc_id, &token_key, &item_id).await?;
-            AtSource::Drive(token_key, file)
-        } else if let Some(email) = onedrive::account_of(&source_id) {
-            let token_key = onedrive::account_token_key(&email);
-            let item = onedrive::fetch_item(&token_key, &item_id).await?;
-            AtSource::OneDrive(token_key, item)
-        } else {
-            return Err(Error::Other("Unrecognised index-only source.".into()));
-        }
+        let place = Source::of_place(&*state.conn()?, &source_id)?;
+        let (source, file_id) =
+            place.ok_or_else(|| Error::Other("Unrecognised index-only source.".into()))?;
+        let file = file_copies::fetch::ask(app, doc_id, &source, &file_id).await?;
+        AtSource::Cloud(source, Box::new(file))
     };
     // Asked before the text is fetched, so a change made in between is found the next time.
     let version = found.version();
@@ -861,7 +847,7 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
             .await?;
             markdown
         }
-        AtSource::Drive(token_key, file) => {
+        AtSource::Cloud(source, file) => {
             // PM's copy is the same file, so the text is the same without the download. Not one that Google
             // wrote out: what PM indexes of those is another export.
             let copy = file_copies::fetch::read(app, doc_id)
@@ -869,14 +855,9 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
                 .filter(|copy| !copy.exported && version.as_ref() == Some(&copy.version));
             let body = match copy {
                 Some(copy) => text_of_copy(app, copy).await?,
-                None => drive::fetch_body(state.inner(), &token_key, &file).await?,
+                None => source.text(state.inner(), &file).await?,
             };
             body.ok_or_else(no_text)?
-        }
-        AtSource::OneDrive(token_key, item) => {
-            onedrive::fetch_body(state.inner(), &token_key, &item)
-                .await?
-                .ok_or_else(no_text)?
         }
     };
     // Trim on EVERY branch, not just local: the chunk offsets index `input.body.trim()`, so the

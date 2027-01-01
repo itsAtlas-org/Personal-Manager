@@ -11,9 +11,9 @@ import {
   allowEditing,
   closeEditor,
   editingSignIn,
-  providerOf,
   useEditorShown,
 } from "../../lib/docEditor/shown";
+import { providerOf } from "../../lib/docEditor/keptEdit";
 import { useReader } from "../../lib/reader";
 import { SignInWait } from "../SignInWait";
 import { Button, Callout, IconButton, Modal } from "../ui";

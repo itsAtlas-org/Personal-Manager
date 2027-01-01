@@ -235,7 +235,33 @@ pub async fn run_consent(app: &AppHandle, scope: &str, success_label: &str) -> R
 /// `Retry-After` on a 429 throttle. Never touches the DB, so callers hold no lock across it (rule #4).
 pub async fn authorized_get(token_key: &str, url: &str) -> Result<serde_json::Value> {
     let resp = authorized_send(token_key, url).await?;
+    crate::google::note_the_clock(resp.headers());
     json_or_err(resp).await
+}
+
+/// The start of a download that may take hours, from the byte `from` on, or an error when Microsoft would
+/// begin again at the first. `url` is one Graph named for it: it lets in whoever has it, so PM sends no
+/// sign-in there. Whoever reads the answer notices when nothing comes any more.
+pub async fn get_from(url: &str, from: u64) -> Result<reqwest::Response> {
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    let resp = read(|client| {
+        let request = client.get(url).timeout(LONGEST);
+        match from {
+            0 => request,
+            _ => request.header(reqwest::header::RANGE, format!("bytes={from}-")),
+        }
+    })
+    .await?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(Error::Other(format!("OneDrive download failed ({status})")));
+    }
+    if from > 0 && status != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err(Error::Other(
+            "OneDrive can't go on with that download.".into(),
+        ));
+    }
+    Ok(resp)
 }
 
 /// As [`authorized_get`], but returns the raw response BYTES — for OneDrive file content downloads,
@@ -885,6 +911,26 @@ pub fn build_auth_url(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_download_goes_on_from_where_it_was_or_not_at_all() {
+        use crate::direct_test_support::{serve, Reply};
+        let (at, seen) = serve(vec![
+            Reply::Http(200, "all".into()),
+            Reply::Http(206, "l".into()),
+            Reply::Http(200, "all".into()),
+            Reply::Http(404, "{}".into()),
+        ]);
+        assert!(get_from(&at, 0).await.is_ok());
+        assert!(get_from(&at, 2).await.is_ok());
+        assert!(get_from(&at, 2).await.is_err(), "it began again");
+        let gone = get_from(&at, 0).await.unwrap_err().to_string();
+        assert!(gone.contains("(404"), "{gone}");
+        let sent = seen.lock().unwrap().clone();
+        assert_eq!(sent[0].header("range"), None);
+        assert_eq!(sent[1].header("range"), Some("bytes=2-"));
+        assert_eq!(sent[1].header("authorization"), None);
+    }
 
     #[test]
     fn auth_url_carries_pkce_offline_scope_and_no_secret() {

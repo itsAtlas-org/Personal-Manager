@@ -696,7 +696,8 @@ export class DocumentSession {
     this.kept = kept?.state === "waiting" ? sent : null;
     this.sendLater();
     if (!kept) return { kind: "saved", text: done.text ?? say("Saved") };
-    const text = kept.message ? `${keptWords(kept)} ${kept.message}` : keptWords(kept);
+    const words = keptWords(kept, this.policy.elsewhere?.home);
+    const text = kept.message ? `${words} ${kept.message}` : words;
     return { kind: kept.state === "waiting" ? "saved" : "kept", text };
   }
 

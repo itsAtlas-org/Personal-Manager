@@ -29,9 +29,9 @@ use super::reader;
 use crate::blocking::spawn_blocking_result;
 use crate::cloud_sync::stage_temp;
 use crate::error::{Error, Result};
-use crate::file_copies::{self, fetch::ToKeep, Instead};
+use crate::file_copies::{self, fetch::ToKeep, source::Source, Instead};
 use crate::index_only::SourceState;
-use crate::{drive, ingest, onedrive, pathguard, AppState};
+use crate::{ingest, pathguard, AppState};
 
 /// The kinds of file the engine has a formatted view of (`pm_view.view`), by extension.
 pub(crate) const SHOWN: &[&str] = &[
@@ -269,66 +269,56 @@ async fn original_of(
         crate::cloud_files::bring(&path).await?;
         return Ok(Ok(as_it_is(Original::OnDisk(path))));
     }
-    let Some((_, item_id)) = source_id.rsplit_once(':') else {
+    let place = Source::of_place(&*state.conn()?, &source_id)?;
+    let Some((source, file_id)) = place else {
         return nothing();
     };
-    let drive_key = drive::token_key_for_source(&*state.conn()?, &source_id)?;
-    let fetched = if let Some(token_key) = drive_key {
-        return match in_drive(app, doc_id, epoch, &source_id, &token_key, item_id).await {
-            Ok(Some((bytes, ext))) => Ok(Ok(as_it_is(Original::Fetched(bytes, ext)))),
-            Ok(None) => nothing(),
-            Err(e) => from_copy(app, doc_id, epoch, false).await.ok_or(e),
-        };
-    } else if let Some(email) = onedrive::account_of(&source_id) {
-        let token_key = onedrive::account_token_key(&email);
-        let item = onedrive::fetch_item(&token_key, item_id).await?;
-        onedrive::fetch_to_show(&token_key, &item).await?
-    } else {
-        None
-    };
-    Ok(match fetched {
-        Some((bytes, ext)) => Ok(as_it_is(Original::Fetched(bytes, ext))),
-        None => Err(DocumentView::default()),
-    })
+    match in_the_cloud(app, doc_id, epoch, &source_id, &source, &file_id).await {
+        Ok(Some((bytes, ext))) => Ok(Ok(as_it_is(Original::Fetched(bytes, ext)))),
+        Ok(None) => nothing(),
+        Err(e) => from_copy(app, doc_id, epoch, false).await.ok_or(e),
+    }
 }
 
-/// A file in Google Drive as Drive has it now: PM's copy when that is the same version, or the file itself,
-/// which PM then keeps if it may. `None` when there is no formatted view of its kind.
-async fn in_drive(
+/// A file in Google Drive or OneDrive as it is there now: PM's copy when that is the same version, or the
+/// file itself, which PM then keeps if it may. `None` when there is no formatted view of its kind.
+async fn in_the_cloud(
     app: &AppHandle,
     doc_id: i64,
     epoch: u64,
     source_id: &str,
-    token_key: &str,
+    source: &Source,
     file_id: &str,
 ) -> Result<Option<(Vec<u8>, String)>> {
     let state = app.state::<AppState>();
-    let file = file_copies::fetch::ask(app, doc_id, token_key, file_id).await?;
-    let version = file.content_hash();
+    let file = file_copies::fetch::ask(app, doc_id, source, file_id).await?;
+    let version = file.version();
     if let Some(copy) = file_copies::fetch::read(app, doc_id).await {
         if version.as_ref() == Some(&copy.version) {
-            return Ok(
-                Some((copy.bytes, copy.ext)).filter(|(_, ext)| SHOWN.contains(&ext.as_str()))
-            );
+            return Ok(Some(copy.shown()).filter(|(_, ext)| SHOWN.contains(&ext.as_str())));
         }
     }
-    let Some((bytes, ext)) = drive::fetch_to_show(token_key, &file).await? else {
-        // The reader fetches its text, and PM the file itself.
+    let shown = source.show(&file).await?;
+    let Some((bytes, ext)) = shown.as_ref().filter(|(_, ext)| file.kept_as_shown(ext)) else {
+        // The reader has its text or another form of it, and PM fetches the file itself.
         if file_copies::want(&*state.conn()?, doc_id, source_id)? {
             state.copies_wanted.notify_one();
         }
-        return Ok(None);
+        return Ok(shown);
     };
     if let Some(version) = version {
-        let (app, source_id, file) = (app.clone(), source_id.to_string(), file.clone());
-        let kept = ToKeep::held(bytes.clone(), ext.clone(), file.md5.is_none());
+        let (app, source_id) = (app.clone(), source_id.to_string());
+        let kept = ToKeep::held(bytes.clone(), ext.clone(), file.is_written_out());
+        let source = source.clone();
         // Behind what the person is waiting for, which it can't fail either.
         tauri::async_runtime::spawn(async move {
-            let _ = file_copies::fetch::keep(&app, epoch, doc_id, source_id, &file, version, kept)
-                .await;
+            let _ = file_copies::fetch::keep(
+                &app, epoch, doc_id, source_id, &source, &file, version, kept,
+            )
+            .await;
         });
     }
-    Ok(Some((bytes, ext)))
+    Ok(shown)
 }
 
 /// PM's copy, when the source can't give the file. `None` when there is none, and an answer without a
@@ -341,12 +331,13 @@ async fn from_copy(
 ) -> Option<std::result::Result<Found, DocumentView>> {
     let copy = file_copies::fetch::read(app, doc_id).await?;
     let instead = Some(Instead {
-        kept_at: copy.kept_at,
+        kept_at: copy.kept_at.clone(),
         gone,
     });
-    Some(if SHOWN.contains(&copy.ext.as_str()) {
+    let (bytes, ext) = copy.shown();
+    Some(if SHOWN.contains(&ext.as_str()) {
         Ok(Found {
-            file: Original::Fetched(copy.bytes, copy.ext),
+            file: Original::Fetched(bytes, ext),
             epoch,
             changed: false,
             copy: instead,

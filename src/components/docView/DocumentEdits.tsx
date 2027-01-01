@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What PM keeps of a document that is edited both here and in Google Drive, in the reader: an edit that
+// What PM keeps of a document that is edited both here and in the cloud, in the reader: an edit that
 // isn't there yet and what can be done about it, the question whose change stays, and earlier versions.
 
 import { useCallback, useEffect, useId, useState } from "react";
@@ -21,7 +21,7 @@ import type {
   EditSide,
 } from "../../lib/types";
 import type { VersionView } from "../../lib/docView";
-import { keptWords } from "../../lib/docEditor/keptEdit";
+import { keptWords, placeOf } from "../../lib/docEditor/keptEdit";
 import { announceWritten } from "../../lib/documentWrites";
 import { formatWhen } from "../../lib/format";
 import { Button, Callout, ConfirmDialog, Dialog } from "../ui";
@@ -73,6 +73,7 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
   const [said, setSaid] = useState<{ tone: "danger" | "info"; text: string } | null>(null);
   const edit = held.of?.edit ?? null;
   const versions = held.of?.versions ?? [];
+  const place = placeOf(held.of?.home);
   const lost = versions.filter((v) => v.what === "lost").length;
 
   const run = async (act: () => Promise<DocumentVersions | string>) => {
@@ -101,7 +102,7 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
     <div className="shrink-0 space-y-2 border-b border-rule px-4 py-2" data-help="document-edits">
       {edit && (
         <Callout tone={edit.state === "waiting" ? "info" : "warning"} body="ink" live={false}>
-          <p>{keptWords(edit)}</p>
+          <p>{keptWords(edit, held.of?.home)}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {edit.state === "asks" ? (
               <Button size="xs" variant="secondary" onClick={() => setAsking("choose")}>
@@ -153,8 +154,9 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
             <span>
               {sayCount(
                 lost,
-                "This was changed in PM and in Google Drive at once. {n} version that isn’t in it any more is kept.",
-                "This was changed in PM and in Google Drive at once. {n} versions that aren’t in it any more are kept.",
+                "This was changed in PM and in {place} at once. {n} version that isn’t in it any more is kept.",
+                "This was changed in PM and in {place} at once. {n} versions that aren’t in it any more are kept.",
+                { place },
               )}
             </span>
           )}
@@ -171,6 +173,7 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
       {asking === "choose" && edit?.state === "asks" && (
         <WhichStays
           clashes={edit.clashes}
+          place={place}
           onClose={() => setAsking(null)}
           onChosen={(sides) => {
             setAsking(null);
@@ -191,8 +194,8 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
       >
         <p>
           {say(
-            "What you changed in “{title}” is only on this computer. The document in Google Drive stays as it is.",
-            { title: doc.title },
+            "What you changed in “{title}” is only on this computer. The document in {place} stays as it is.",
+            { title: doc.title, place },
           )}
         </p>
       </ConfirmDialog>
@@ -200,6 +203,7 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
         <Versions
           doc={doc}
           versions={versions}
+          place={place}
           busy={busy}
           said={said}
           onKeep={keep}
@@ -217,10 +221,12 @@ const shorter = (title: string) => [...title].slice(0, 170).join("");
 /** Whose change stays, for each place both had changed. */
 function WhichStays({
   clashes,
+  place,
   onChosen,
   onClose,
 }: {
   clashes: EditClash[];
+  place: string;
   onChosen: (sides: EditSide[]) => void;
   onClose: () => void;
 }) {
@@ -234,7 +240,8 @@ function WhichStays({
       onClose={onClose}
       title={say("Which change stays?")}
       subtitle={say(
-        "You and somebody in Google Drive changed the same. Everything else is joined already, and the version that isn’t chosen is kept.",
+        "You and somebody in {place} changed the same. Everything else is joined already, and the version that isn’t chosen is kept.",
+        { place },
       )}
       widthClassName="max-w-2xl"
       footer={
@@ -254,7 +261,7 @@ function WhichStays({
             {say("Mine everywhere")}
           </Button>
           <Button size="xs" variant="secondary" onClick={() => all("there")}>
-            {say("Google Drive’s everywhere")}
+            {say("{place}’s everywhere", { place })}
           </Button>
         </div>
       )}
@@ -286,7 +293,7 @@ function WhichStays({
                     />
                     <span className="min-w-0">
                       <span className="block text-xs text-ink3">
-                        {side === "here" ? say("Yours") : say("In Google Drive")}
+                        {side === "here" ? say("Yours") : say("In {place}", { place })}
                       </span>
                       <span className="whitespace-pre-wrap break-words text-ink">
                         {clash[side] || <em className="text-ink3">{say("Deleted")}</em>}
@@ -303,16 +310,17 @@ function WhichStays({
   );
 }
 
-function whichOne({ what, side }: EarlierVersion): string {
+function whichOne({ what, side }: EarlierVersion, place: string): string {
   if (what === "before") return say("Before an edit of yours");
   return side === "here"
-    ? say("Yours, where Google Drive’s stands now")
-    : say("Google Drive’s, where yours stands now");
+    ? say("Yours, where {place}’s stands now", { place })
+    : say("{place}’s, where yours stands now", { place });
 }
 
 function Versions({
   doc,
   versions,
+  place,
   busy,
   said,
   onKeep,
@@ -321,6 +329,7 @@ function Versions({
 }: {
   doc: Document;
   versions: EarlierVersion[];
+  place: string;
   busy: boolean;
   said: { tone: "danger" | "info"; text: string } | null;
   onKeep: (id: string, title: string) => Promise<void>;
@@ -360,7 +369,7 @@ function Versions({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 basis-56 text-sm">
                     <span className="text-ink">{when}</span>
-                    <span className="block text-xs text-ink3">{whichOne(version)}</span>
+                    <span className="block text-xs text-ink3">{whichOne(version, place)}</span>
                   </span>
                   <Button
                     size="xs"
