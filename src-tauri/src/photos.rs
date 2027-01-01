@@ -258,8 +258,8 @@ pub fn connected_photo_markdown(photo: &ImageAnalysis) -> Option<String> {
         Some(date) => photo_markdown(
             PhotoSourceType::CameraRoll,
             date,
-            photo.lat,
-            photo.lon,
+            // As degrees: which town is near hangs on a list that changes, and isn't in the file.
+            &(photo.lat.zip(photo.lon)).map_or(Taken::Unsaid, |(lat, lon)| Taken::At(lat, lon)),
             text,
         ),
         None => format!("{TEXT_HEADING}\n\n{text}\n"),
