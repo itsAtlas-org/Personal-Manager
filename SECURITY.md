@@ -22,7 +22,8 @@ message you switch it on for and each line in the Focus box you press "Search th
 (read-only unless you turn on editing for a Google, Outlook or iCloud account, after which PM also sends
 the event changes you make to that service), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
-for that account, also writes the changes you make in PM; when you link it, PM also asks Google's
+for that account, also writes the changes you make in PM; the contacts' photos come from Google's servers for pictures,
+`*.googleusercontent.com`, asked without your sign-in; when you link it, PM also asks Google's
 sign-in service, openidconnect.googleapis.com, which account signed in), a read of the contacts and
 calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud hosts,
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
@@ -356,7 +357,8 @@ check" and is never overwritten. All of it goes through one sender, which in a d
 every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then only contacts in it. A
 reply's body from Google never reaches an error message or a log: a failure shows a status and a
 fixed sentence, because Google can echo contact fields back in a refusal; the one exception is the
-"People API isn't turned on" answer, whose body is only Google's enable link. Contacts are third
+"People API isn't turned on" answer, whose body is only Google's enable link. A contact's photo is fetched from
+`https://*.googleusercontent.com` and nowhere else, without a sign-in and without following a redirect. Contacts are third
 parties' personal data: they live in the encrypted store, travel in every backup and export, and can
 be read by everyone who can open a shared vault; Google sync runs only on the profile that holds the
 account's sign-in. They never reach a mod or the connected-apps socket, but for the names and places a
@@ -432,6 +434,13 @@ database, a backup or a log, and a reply's body never reaches an error message o
 that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
 Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
 (INVARIANTS.md I-40).
+
+**Photos of contacts.** PM reads the photos of the contacts in a linked account, and never changes one there. It asks
+only the provider itself: an address in a contact that points anywhere else is never asked, because whoever gave
+you that contact would learn your internet address, or could make PM ask something inside your network. PM keeps no file
+as it came: it draws the picture again, at most 512 pixels, without the place or anything else the camera wrote, and
+keeps it in the encrypted database. No model, mod or connected app is given one.
+
 **Mail.** PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
 A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only
 by what you do in the Mail tab: a mail you open is marked read there, or unread when you press that, and PM

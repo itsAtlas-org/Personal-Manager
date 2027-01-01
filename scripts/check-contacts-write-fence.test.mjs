@@ -929,6 +929,7 @@ describe("contacts write fence", () => {
       `const M: &str = "PATCH";`,
       `use reqwest::Client;`,
       `fn f() { crate::microsoft::authorized_write(key, url); }`,
+      `fn f() { crate::microsoft::authorized_read_pictures(key, url); }`,
     ]) {
       expect(problems({ [pass]: `${read}${body}` }), body).toMatch(
         /pass_microsoft\.rs:2 reads Outlook contacts and names a way to change something/,
@@ -937,6 +938,9 @@ describe("contacts write fence", () => {
     expect(problems({ "src-tauri/src/people_microsoft/map.rs": `const M: &str = "PUT";` })).toMatch(
       /people_microsoft\/map\.rs:1 reads Outlook contacts and names a way/,
     );
+    // A contact's photo has a read of its own.
+    const photo = `fn f() { crate::microsoft::authorized_read_picture(key, url, prefer, most); }`;
+    expect(problems({ [pass]: `${read}${photo}` })).toBe("");
     // A link can be read without the network library's client.
     expect(problems({ [pass]: `use reqwest::Url;\n${read}` })).toBe("");
     // The rule needs the read to be where it looks.

@@ -6345,6 +6345,8 @@ export interface Person {
   id: number;
   uid: string;
   display_name: string;
+  /** The number of their photo, another one whenever the photo changes. Absent reads as none. */
+  photo?: string | null;
   given_name: string;
   middle_name: string;
   family_name: string;
@@ -6487,6 +6489,8 @@ export interface PersonRow {
   id: number;
   uid: string;
   display_name: string;
+  /** The number of their photo, another one whenever the photo changes. Absent reads as none. */
+  photo?: string | null;
   /** The primary email, else the primary phone. */
   primary: string | null;
   /** The first work organisation. */

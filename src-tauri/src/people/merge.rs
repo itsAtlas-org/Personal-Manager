@@ -727,6 +727,9 @@ pub struct UndoStep {
     folded_tasks: Vec<TaskRow>,
     added_tasks: Vec<TaskRow>,
     moved_sources: Vec<i64>,
+    /// Photos that came along with those links. A merge from before PM kept photos has none.
+    #[serde(default)]
+    moved_photos: Vec<i64>,
     /// Waiting creates the merge dropped because the survivor already has a contact (or another
     /// create) on that account, as they stood after the move; Undo puts them back first.
     dropped_creates: Vec<RowImage>,
@@ -1120,6 +1123,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         "UPDATE person_sources SET person_id = ?1 WHERE person_id = ?2",
         params![into, from],
     )?;
+    let moved_photos = super::photos::follow_merge(tx, from, into)?;
     let dropped_creates = drop_redundant_creates(tx, into)?;
 
     // "Not the same person" pairs naming the folded uid move to the survivor's, ordered low to
@@ -1237,6 +1241,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         moved_me,
         relinked,
         moved_sources,
+        moved_photos,
         dropped_creates,
         pairs_before,
         pairs_created,
@@ -1472,6 +1477,7 @@ fn hand_back(tx: &Connection, s: &UndoStep) -> Result<()> {
     }
     super::on_events::unfollow_merge(tx, s.folded, s.survivor, &s.folded_events, &s.added_events)?;
     super::on_tasks::unfollow_merge(tx, s.folded, s.survivor, &s.folded_tasks, &s.added_tasks)?;
+    super::photos::unfollow_merge(tx, s.folded, s.survivor, &s.moved_photos)?;
     Ok(())
 }
 

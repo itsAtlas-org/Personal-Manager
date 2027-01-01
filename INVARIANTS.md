@@ -1834,7 +1834,8 @@ what protects it. The iCloud list of a label deleted in PM goes by the same rule
 changes a contact, `contacts_accounts::can_send` says no for the provider whatever a store's settings
 hold, and what reads them (`people_microsoft/`, `contacts_sync/pass_microsoft.rs`,
 `commands/contacts_microsoft.rs`) names no other HTTP method, no network library and no function of
-`microsoft.rs` but `authorized_read` to reach Graph with: the fence's rule 11. The same files are as
+`microsoft.rs` but `authorized_read`, and `authorized_read_picture` for a contact's photo (both only GET),
+to reach Graph with: the fence's rule 11. The same files are as
 off-limits to a model path, a mod and the MCP server as Google's and Apple's. Sending to Outlook, if it
 is ever built, gets one path of its own here first.
 

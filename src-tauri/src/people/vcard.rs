@@ -375,6 +375,85 @@ fn skipped_name(line: &[u8]) -> Option<&'static str> {
         .find(|s| name.eq_ignore_ascii_case(s.as_bytes()))
 }
 
+/// The photo of a card, as the card has it.
+pub enum CardPhoto {
+    /// The file itself.
+    File(Vec<u8>),
+    /// An address. **Whoever reads a card from a file never follows it**: the card's writer would learn
+    /// where its reader is, or have PM ask something inside the reader's own network.
+    At(String),
+}
+
+/// The first photo in the text of one card. The parser steps over it ([`parse_vcf`]); this builds its line,
+/// up to what a photo may weigh ([`super::photos::MAX_BYTES`]).
+pub fn photo_of(card: &[u8]) -> Option<CardPhoto> {
+    let mut lines = Lines { data: card, pos: 0 };
+    while let Some((first, next)) = lines.peek() {
+        lines.pos = next;
+        if skipped_name(first) != Some("PHOTO") {
+            continue;
+        }
+        let limit = super::photos::MAX_BYTES / 3 * 4 + LINE_MAX;
+        let mut line = first.to_vec();
+        let mut cut = false;
+        let b64 = first.windows(6).any(|w| w.eq_ignore_ascii_case(b"BASE64"));
+        while let Some((next, pos)) = lines.peek() {
+            if starts_with_space(next) {
+                push_piece(&mut line, &next[1..], limit, &mut cut);
+            } else if b64 && !next.is_empty() && !next.contains(&b':') {
+                push_piece(&mut line, next, limit, &mut cut);
+            } else {
+                break;
+            }
+            lines.pos = pos;
+        }
+        return if cut { None } else { photo_in(&line) };
+    }
+    None
+}
+
+fn photo_in(line: &[u8]) -> Option<CardPhoto> {
+    use base64::alphabet::STANDARD;
+    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+    use base64::Engine;
+
+    let head = parse_head(line)?;
+    let value = line[head.value_at..].trim_ascii();
+    let starts = |with: &[u8]| {
+        value
+            .get(..with.len())
+            .is_some_and(|v| v.eq_ignore_ascii_case(with))
+    };
+    let encoded = if starts(b"data:") {
+        // vCard 4: `data:image/jpeg;base64,…`, in which a card may have escaped the comma.
+        let comma = value.iter().position(|b| *b == b',')?;
+        let kind = value[..comma].to_ascii_lowercase();
+        if !kind.windows(7).any(|w| w == b";base64") && !kind.windows(8).any(|w| w == b"\\;base64")
+        {
+            return None;
+        }
+        &value[comma + 1..]
+    } else if starts(b"http:") || starts(b"https:") {
+        return Some(CardPhoto::At(String::from_utf8(value.to_vec()).ok()?));
+    } else if param(&head.params, "VALUE").is_some_and(|v| v.eq_ignore_ascii_case("uri")) {
+        return None;
+    } else {
+        value
+    };
+    let letters: Vec<u8> = encoded
+        .iter()
+        .copied()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    let lenient = GeneralPurposeConfig::new()
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+        .with_decode_allow_trailing_bits(true);
+    let file = GeneralPurpose::new(&STANDARD, lenient)
+        .decode(letters)
+        .ok()?;
+    (!file.is_empty()).then_some(CardPhoto::File(file))
+}
+
 // --- 4. tokenising -------------------------------------------------------------------------------------------
 
 struct Param {

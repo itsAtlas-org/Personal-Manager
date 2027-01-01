@@ -3031,6 +3031,8 @@ pub fn run() {
             commands::delete_task_stack,
             commands::list_people,
             commands::get_person,
+            commands::people_photos,
+            commands::person_photo,
             commands::create_person,
             commands::update_person,
             commands::trash_people,

@@ -61,6 +61,7 @@ pub mod order;
 pub mod outbox;
 pub mod pairs;
 pub mod partial_date;
+pub mod photos;
 pub mod place;
 pub mod relations_for_mods;
 pub(crate) mod social;
@@ -93,6 +94,8 @@ mod meet_tests;
 mod merge_tests;
 #[cfg(test)]
 mod order_tests;
+#[cfg(test)]
+mod photos_tests;
 #[cfg(test)]
 mod pin_tests;
 #[cfg(test)]
@@ -499,6 +502,8 @@ pub struct Person {
     pub on_map: Vec<i64>,
     /// This person is the user ([`me`]). Only [`get_person`] fills it.
     pub is_me: bool,
+    /// The number of their photo ([`photos::number`]), not the photo. Only [`get_person`] fills it.
+    pub photo: Option<String>,
     /// Who was merged into them and can be taken apart again. Only [`get_person`] fills it.
     pub merged: Vec<merge::apart::MergedIn>,
     /// Their own order of the record ([`order`]), or none for the usual one. Only [`get_person`]
@@ -549,6 +554,8 @@ pub struct PersonRow {
     pub is_me: bool,
     /// What they are to the user ([`to_you`]). None for the user's own row.
     pub relations: Vec<String>,
+    /// The number of their photo ([`photos::numbers`]), not the photo.
+    pub photo: Option<String>,
 }
 
 impl std::fmt::Debug for PersonRow {
@@ -1593,6 +1600,7 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
     }
     person.is_me = me::me(conn)? == Some(id);
     person.related_to = links::related_to(conn, id)?;
+    person.photo = photos::number(conn, id)?;
     person.merged = merge::apart::of(conn, id)?;
     person.order = order::of(conn, &person.ident)?;
     Ok(person)
@@ -1739,6 +1747,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         zone_hint: None,
         on_map: Vec::new(),
         is_me: false,
+        photo: None,
         merged: Vec::new(),
         order: None,
     })
@@ -1943,6 +1952,7 @@ fn query_rows(
                     zone_hint: None,
                     is_me: false,
                     relations: Vec::new(),
+                    photo: None,
                 },
             })
         })?
@@ -2003,11 +2013,13 @@ fn query_rows(
     let mut hints = zone_hint::hints(conn, &ids, &zone_hint::today(conn))?;
     let you = me::me(conn)?;
     let mut relations = to_you::by_person(conn)?;
+    let mut photos = photos::numbers(conn)?;
     Ok(raws
         .into_iter()
         .map(|mut raw| {
             raw.row.relations = relations.remove(&raw.row.id).unwrap_or_default();
             raw.row.labels = by_person.remove(&raw.row.id).unwrap_or_default();
+            raw.row.photo = photos.remove(&raw.row.id);
             raw.row.link_states = links.remove(&raw.row.id).unwrap_or_default();
             raw.row.zone_hint = hints.remove(&raw.row.id);
             raw.row.is_me = you == Some(raw.row.id);
