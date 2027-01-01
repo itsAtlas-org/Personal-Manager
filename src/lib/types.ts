@@ -2766,6 +2766,28 @@ export interface MailAfter {
   id: number;
 }
 
+/** A conversation with somebody, on their page (#1506). Mirrors `WithMail` in src-tauri/src/mail/store/with.rs. */
+export interface MailWith {
+  /** The newest mail in it that is from them or to them. */
+  id: number;
+  received_at: string;
+  /** Its sender's words: shown as text, never as markup. */
+  subject: string;
+  from_them: boolean;
+  /** How many of its mails are from them or to them. */
+  mails: number;
+}
+
+/** Mirrors `MailWithPerson` in src-tauri/src/commands/mail_people.rs. */
+export interface MailWithPerson {
+  /** There is a mailbox to read. */
+  linked: boolean;
+  /** Mail shows on people's pages. One switch for all of them, off at first. */
+  shown: boolean;
+  entries: MailWith[];
+  next: MailAfter | null;
+}
+
 /** A mail in a list. All of its words are its sender's: shown as text, never as markup. */
 export interface MailRow {
   id: number;

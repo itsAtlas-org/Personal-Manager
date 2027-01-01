@@ -3242,6 +3242,8 @@ pub fn run() {
             commands::find_sending_server,
             commands::let_server_send,
             commands::list_mail,
+            commands::mail_with_person,
+            commands::show_mail_with_people,
             commands::open_mail,
             commands::mail_page,
             commands::mail_lookalikes,
