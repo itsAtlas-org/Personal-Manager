@@ -81,6 +81,8 @@ fn a_task_says_who_it_is_for_and_each_of_them_has_it() {
 fn a_persons_open_tasks_leave_out_what_is_done_and_keep_what_is_parked() {
     let (_d, conn) = store();
     let sam = person(&conn, "Sam", "Okafor");
+    conn.execute("INSERT INTO projects(name) VALUES ('Alpha')", [])
+        .unwrap();
     let (done, parked, old) = (
         task(&conn, "Done", None),
         task(&conn, "Parked", None),
@@ -96,11 +98,7 @@ fn a_persons_open_tasks_leave_out_what_is_done_and_keep_what_is_parked() {
     .unwrap();
     conn.execute("UPDATE tasks SET parked = 1 WHERE id = ?1", [parked])
         .unwrap();
-    conn.execute(
-        "UPDATE tasks SET project_name = 'Beta' WHERE id = ?1",
-        [old],
-    )
-    .unwrap();
+    crate::projects::rename_project_satellites(&conn, "Alpha", "Beta").unwrap();
     assert_eq!(
         open(&conn, sam),
         ["Parked", "Of a project that was renamed"]
