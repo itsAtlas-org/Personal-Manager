@@ -1,0 +1,204 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// One figure along days or months: bars for what is counted, a line for what is measured. Above it stands what the
+// place under the pointer says, or the whole of it. Every place is as wide as its share of the chart, so there is
+// nothing small to hit, and the arrow keys go along it.
+
+import { useState, type ReactNode } from "react";
+import { say } from "../../../../src/kit/lib/words";
+import { formatNumber } from "../../../../src/kit/lib/format";
+import type { Step } from "../health/days";
+import { scaleOf } from "../health/figures";
+import { SERIES } from "../health/palette";
+
+export interface Place {
+  step: Step;
+  /** In the unit of the chart's lines; null for nothing known. */
+  value: number | null;
+  /** A bar in parts, from its bottom up, each with its share and its colour. */
+  parts?: readonly { key: string; share: number; colour: string }[];
+  /** What it says of itself, without the day. */
+  says: ReactNode;
+}
+
+/** Room for every label: the days of a month take turns. */
+const everyNth = (n: number): number => (n <= 12 ? 1 : 5);
+
+export function Chart({
+  name,
+  kind,
+  places,
+  whole,
+  legend,
+  lines: rows = 2,
+}: {
+  name: string;
+  kind: "bars" | "line";
+  places: readonly Place[];
+  /** What the page says while nothing is pointed at. */
+  whole: ReactNode;
+  legend?: ReactNode;
+  /** How many lines of text it says at most, so that nothing moves while it is pointed at. */
+  lines?: 2 | 3;
+}) {
+  const [at, setAt] = useState<number | null>(null);
+  const known = places.flatMap(({ value }, i) => (value === null ? [] : [{ i, value }]));
+  const lines = scaleOf(
+    known.map(({ value }) => value),
+    { zero: kind === "bars" },
+  );
+  const [bottom, top] = [lines[0], lines[lines.length - 1]];
+  const height = (value: number) => ((value - bottom) / (top - bottom)) * 100;
+  const pointed = at === null ? undefined : places[at];
+  const nth = everyNth(places.length);
+
+  const go = (key: string): number | null | undefined => {
+    const last = places.length - 1;
+    if (key === "ArrowRight") return at === null ? 0 : Math.min(last, at + 1);
+    if (key === "ArrowLeft") return at === null ? last : Math.max(0, at - 1);
+    if (key === "Home") return 0;
+    if (key === "End") return last;
+    if (key === "Escape") return null;
+    return undefined;
+  };
+
+  return (
+    <div className="space-y-2">
+      <div
+        aria-live="polite"
+        className={`text-sm text-ink2 ${rows === 3 ? "min-h-14" : "min-h-10"}`}
+      >
+        {pointed ? (
+          <>
+            <p className="text-xs text-ink3">{pointed.step.name}</p>
+            <div>{pointed.value === null ? say("Nothing known") : pointed.says}</div>
+          </>
+        ) : (
+          whole
+        )}
+      </div>
+      {legend}
+      <div
+        role="group"
+        tabIndex={0}
+        aria-label={say("{name}, a chart. The arrow keys go along it.", { name })}
+        className="flex gap-2 rounded-sm"
+        onKeyDown={(e) => {
+          const next = go(e.key);
+          if (next === undefined) return;
+          e.preventDefault();
+          setAt(next);
+        }}
+        onBlur={() => setAt(null)}
+        onPointerLeave={() => setAt(null)}
+      >
+        <div
+          aria-hidden
+          className="relative h-40 w-9 shrink-0 text-right font-num text-xs text-ink3"
+        >
+          {lines.map((line) => (
+            <span
+              key={line}
+              className="absolute right-0 -translate-y-1/2 leading-none"
+              style={{ top: `${100 - height(line)}%` }}
+            >
+              {formatNumber(line)}
+            </span>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="relative h-40">
+            {lines.map((line) => (
+              <div
+                key={line}
+                aria-hidden
+                className="absolute inset-x-0 border-t border-rule"
+                style={{ top: `${100 - height(line)}%` }}
+              />
+            ))}
+            {kind === "line" && <Line places={places} height={height} at={at} />}
+            <div className="absolute inset-0 flex items-stretch">
+              {places.map(({ step, value, parts }, i) => (
+                <div
+                  key={step.from}
+                  data-place={step.from}
+                  className={`flex min-w-0 flex-1 flex-col items-center justify-end ${at === i ? "bg-ink/10" : ""}`}
+                  onPointerEnter={() => setAt(i)}
+                  onPointerDown={() => setAt(i)}
+                >
+                  {kind === "bars" && value !== null && value > 0 && (
+                    <div
+                      data-bar={step.from}
+                      className="flex min-h-[2px] w-[70%] max-w-6 flex-col-reverse gap-[2px] overflow-hidden rounded-t-[4px]"
+                      style={{ height: `${height(value)}%` }}
+                    >
+                      {(parts ?? [{ key: "all", share: 1, colour: SERIES }])
+                        .filter(({ share }) => share > 0)
+                        .map(({ key, share, colour }) => (
+                          <div key={key} style={{ flex: `${share} 1 0%`, background: colour }} />
+                        ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div aria-hidden className="mt-1 flex text-xs text-ink3">
+            {places.map(({ step }, i) => (
+              <span
+                key={step.from}
+                className="flex min-w-0 flex-1 justify-center overflow-visible whitespace-nowrap"
+              >
+                {(i + 1) % nth === 0 || i === 0 ? step.short : ""}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** From one known value to the next, with a dot on each: what lies between two dots wasn't measured. */
+function Line({
+  places,
+  height,
+  at,
+}: {
+  places: readonly Place[];
+  height: (value: number) => number;
+  at: number | null;
+}) {
+  const dots = places.flatMap(({ step, value }, i) =>
+    value === null
+      ? []
+      : [{ i, day: step.from, x: ((i + 0.5) / places.length) * 100, y: 100 - height(value) }],
+  );
+  return (
+    <div aria-hidden className="absolute inset-0">
+      <svg
+        className="absolute inset-0 h-full w-full overflow-visible"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+      >
+        <polyline
+          points={dots.map(({ x, y }) => `${x},${y}`).join(" ")}
+          fill="none"
+          stroke={SERIES}
+          strokeWidth={2}
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      {dots.map(({ i, day, x, y }) => (
+        <span
+          key={day}
+          data-dot={day}
+          className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface ${at === i ? "size-3" : "size-2"}`}
+          style={{ left: `${x}%`, top: `${y}%`, background: SERIES }}
+        />
+      ))}
+    </div>
+  );
+}

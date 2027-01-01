@@ -130,8 +130,8 @@ describe("the page Settings opens on", () => {
   });
 
   it("falls back to the first page left in its group when the page asked for isn't on the rail", async () => {
-    // Local AI is off here, so its page isn't on the rail: AI & Models stands in.
-    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="localai" />);
+    // Voice input is off here, so its page isn't on the rail: AI & Models stands in.
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="voice" />);
     expect(await screen.findByText("AI tab")).toBeTruthy();
   });
 });

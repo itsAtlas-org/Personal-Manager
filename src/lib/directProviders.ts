@@ -366,7 +366,7 @@ export const DIRECT_PROVIDERS: Record<DirectProviderId, DirectProviderInfo> = {
         "Anthropic can keep what you send for up to 30 days, and for up to 2 years if it flags a request for breaking its usage policy. Zero retention only comes from Anthropic, by agreement with them.",
       ),
       say(
-        "Claude Fable always needs 30-day retention: Anthropic won't run it on a workspace set to zero retention.",
+        "Claude Fable and Claude Opus 5.6 always need 30-day retention: Anthropic won't run them on a workspace set to zero retention.",
       ),
     ],
     detailsTitle: say("What Anthropic keeps"),
@@ -381,7 +381,7 @@ export const DIRECT_PROVIDERS: Record<DirectProviderId, DirectProviderInfo> = {
         "Zero data retention only exists by agreement with Anthropic. Ask Anthropic if you need it.",
       ),
       say(
-        "Claude Fable 5.2 is a model Anthropic only runs with 30-day retention switched on. If your workspace is set to zero retention, Fable fails and the other models carry on working. In the Anthropic Console, put your key in a workspace with Standard data retention.",
+        "Anthropic only runs Claude Fable 5.2 and Claude Opus 5.6 with 30-day retention switched on. If your workspace is set to zero retention, these two fail and the other models carry on working. In the Anthropic Console, put your key in a workspace with Standard data retention.",
       ),
       say(
         "PM asks Anthropic to keep the part of a request that doesn't change in its prompt cache for five minutes, so repeat requests cost less. In chat that part is your learned profile (your preferences in Teach), and caching only helps once your learned profile is long enough. Anthropic says it holds cached prompts in memory for that time.",
@@ -1209,7 +1209,7 @@ export function adoptRoles(view: DirectProviderView | undefined): RoleName[] {
 
 /** The wizard's line beside the role Select when a free key took chat only. */
 export const BACKGROUND_NOT_SET_UP = say(
-  "Background work isn't set up yet. Add a model to Background above, or add an OpenRouter key.",
+  "Background work isn't set up yet. Add a key that covers it too, or a model on this computer.",
 );
 
 /** The sentence under a card or a role when a provider's rows left the lists. A role whose list

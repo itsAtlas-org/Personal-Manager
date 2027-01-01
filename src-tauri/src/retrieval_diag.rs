@@ -228,6 +228,7 @@ mod tests {
             keyword_rank: keyword.then_some(rank),
             fused_score: 0.5 - rank as f64 * 0.01,
             pinned: false,
+            with_before: false,
             decay_factor: 1.0,
             decayed_score: 0.5 - rank as f64 * 0.01,
             reranker_score: Some(0.9 - rank as f32 * 0.1),

@@ -8,21 +8,21 @@
 //!   one twice changes nothing.
 //! - [`together`]: the same walk from a watch, a phone and Strava, shown once. Pure.
 //! - [`google`]: Google Health's client and its pass, only through Google's API. It reads.
+//! - [`files`]: the exports somebody downloaded from Strava, Whoop and Google, read on this computer.
 //! - [`reading`]: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-51). It writes nothing to any service. It keeps no route and no
 //! place, no heart trace, nothing about a cycle and no symptom: there is no field for them. Figures of two
 //! sources are never added up. No figure reaches an error or a log.
 
+pub mod files;
 pub mod google;
 pub mod reading;
-#[allow(dead_code)] // `take`, `days` and `sessions` wait for the export files and the Health tab.
 pub mod store;
-#[allow(dead_code)] // The same.
 pub mod together;
 
 #[cfg(test)]
-mod store_testing;
+pub mod store_testing;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
@@ -51,7 +51,6 @@ pub enum Figure {
     Strain,
 }
 
-#[allow(dead_code)] // As in `store`.
 impl Figure {
     pub const ALL: [Figure; 9] = [
         Figure::Steps,
@@ -396,9 +395,12 @@ mod tests {
         }
     }
 
-    /// No model, mod or connected app reads health data (I-51).
+    /// No model and no connected app reads health data, and one file of the mod API does, for a mod of Atlas's own
+    /// (I-51). Its test may plant some.
     #[test]
-    fn nothing_that_a_model_a_mod_or_an_app_reads_from_knows_health() {
+    fn nothing_that_a_model_or_an_app_reads_from_knows_health_and_one_call_of_the_mods_does() {
+        const CALL: &str = "mods/api/health_calls.rs";
+        const ITS_TEST: &str = "mods/api/health_tests.rs";
         fn all(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -414,6 +416,21 @@ mod tests {
             all(&src.join(folder), &mut files);
         }
         assert!(files.len() > 100, "the folders are where they were");
+        let before = files.len();
+        files.retain(|f| !f.ends_with(CALL) && !f.ends_with(ITS_TEST));
+        assert_eq!(before - files.len(), 2);
+        let call = std::fs::read_to_string(src.join(CALL)).unwrap();
+        for word in [
+            "llm",
+            "assistant",
+            "reqwest",
+            "http",
+            "store::take",
+            "store::forget",
+            "SELECT",
+        ] {
+            assert!(!call.contains(word), "the call for mods has {word}");
+        }
         for file in files
             .iter()
             .filter(|f| f.extension().is_some_and(|e| e == "rs"))

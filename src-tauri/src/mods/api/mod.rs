@@ -94,6 +94,9 @@ mod focus_tests;
 mod gifts;
 pub mod grants;
 mod handlers;
+mod health_calls;
+#[cfg(test)]
+mod health_tests;
 mod layer_calls;
 #[cfg(test)]
 mod layer_tests;

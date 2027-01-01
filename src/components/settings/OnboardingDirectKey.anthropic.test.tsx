@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The first-run wizard's "Your own key" block with two providers. The line names every provider the
-// app knows; a key saved when there is no OpenRouter key takes both roles for that provider; a second
+// The first-run wizard's "Your own key" block with two providers. Each company the app
+// knows has a row; a key saved when there is no OpenRouter key takes both roles for that provider; a second
 // provider saved afterwards never takes a role that has already left OpenRouter; and the models line
 // names Sonnet and Haiku, never Fable.
 
@@ -99,19 +99,18 @@ afterEach(() => {
 });
 
 describe("the wizard with Anthropic", () => {
-  it("names every provider in its line", () => {
+  it("names each company, what its key is for, and turns nothing on by itself", () => {
     render(
       <Harness
         initial={stateWith([openaiView({ opted_in: false }), anthropicView({ opted_in: false })])}
         hasOr={false}
       />,
     );
-    expect(
-      screen.getByText(
-        "Rather not use OpenRouter? Use your own OpenAI, Google Gemini or Anthropic key. It's off unless you turn it on, and it isn't zero data retention.",
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Use my own Anthropic key" })).toBeTruthy();
+    const rows = screen.getAllByRole("switch");
+    expect(rows.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+    expect(screen.getByRole("switch", { name: "Anthropic" })).toBe(rows[0]);
+    expect(screen.getByRole("switch", { name: "OpenAI" })).toBe(rows[1]);
+    expect(screen.getByText("For Claude")).toBeTruthy();
   });
 
   it("points both roles at Anthropic when its key is saved first and OpenRouter has no key", async () => {

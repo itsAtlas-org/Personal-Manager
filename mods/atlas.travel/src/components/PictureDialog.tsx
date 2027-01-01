@@ -12,19 +12,12 @@ import { drawPicture, PICTURE, type Colours, type Letters } from "../picture/dra
 import { countryName } from "../places/world";
 import type { Been } from "../trips/been";
 import { Choice } from "./Choice";
+import { wearing } from "./wearing";
 import { say, sayCommas } from "../../../../src/kit/lib/words";
 
-/** The colours and letters the page has now, as a canvas can take them. */
 function worn(on: HTMLElement): { colours: Colours; letters: Letters } {
-  const probe = document.createElement("span");
-  on.append(probe);
-  const styled = (name: "color" | "font-family", value: string): string => {
-    probe.style.setProperty(name, `var(${value})`);
-    return getComputedStyle(probe).getPropertyValue(name);
-  };
-  const colour = (value: string) => styled("color", value);
-  const font = (value: string) => styled("font-family", value) || "sans-serif";
-  const found = {
+  const { colour, font } = wearing(on);
+  return {
     colours: {
       back: colour("--bg"),
       ink: colour("--ink"),
@@ -35,8 +28,6 @@ function worn(on: HTMLElement): { colours: Colours; letters: Letters } {
     },
     letters: { head: font("--head"), text: font("--ui"), number: font("--num") },
   };
-  probe.remove();
-  return found;
 }
 
 export function PictureDialog({

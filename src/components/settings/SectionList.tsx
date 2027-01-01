@@ -6,6 +6,7 @@
 
 import { useLayoutEffect, useMemo, useState } from "react";
 import { RESET_SECTION, sectionsFor, type SettingsSectionDef, type SettingsTab } from "./registry";
+import { AttentionDot } from "../AttentionDot";
 import { sectionIcon } from "./sectionIcons";
 import { say } from "../../kit/lib/words";
 
@@ -41,12 +42,15 @@ export function SectionList({
   sections,
   open,
   onPick,
+  marked,
 }: {
   title: string;
   sections: readonly SettingsSectionDef[];
   /** The section that is open. */
   open: string | null;
   onPick: (id: string) => void;
+  /** The section a better-fitting local model waits in: the dot of the page goes on there. */
+  marked?: string;
 }) {
   return (
     <nav aria-label={say("{title}: sections", { title })}>
@@ -76,6 +80,9 @@ export function SectionList({
                 <span className="block text-sm font-medium text-ink">{s.label}</span>
                 <span className="block text-xs text-ink3">{s.hint}</span>
               </span>
+              {marked === s.id && (
+                <AttentionDot label={say("A better-fitting local model is available")} />
+              )}
               <span aria-hidden className="pm-set-go">
                 ›
               </span>

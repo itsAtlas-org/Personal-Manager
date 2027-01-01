@@ -148,24 +148,6 @@ export function StorageIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Local AI — a CPU/chip (on-device). */
-export function LocalAiIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <Icon {...props}>
-      <rect width="16" height="16" x="4" y="4" rx="2" />
-      <rect width="6" height="6" x="9" y="9" rx="1" />
-      <path d="M15 2v2" />
-      <path d="M15 20v2" />
-      <path d="M2 15h2" />
-      <path d="M2 9h2" />
-      <path d="M20 15h2" />
-      <path d="M20 9h2" />
-      <path d="M9 2v2" />
-      <path d="M9 20v2" />
-    </Icon>
-  );
-}
-
 /** Accessibility — the universal access symbol: a figure with open arms inside a ring. Deliberately
  *  not the seated/wheeled figure it replaced: this tab is text size, motion, contrast and density,
  *  which is everyone's, and the ringed figure is the symbol that says so. */

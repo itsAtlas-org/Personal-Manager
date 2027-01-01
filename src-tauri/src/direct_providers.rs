@@ -743,11 +743,10 @@ pub(crate) fn tier_for_key(
 /// [`Region::Outside`] left in its place is harmless because [`route_terms`] answers `None` for a
 /// provider without tiers.
 pub(crate) fn tier_context(
-    chat: CloudProvider,
-    background: CloudProvider,
+    roles: impl IntoIterator<Item = CloudProvider>,
 ) -> (Vec<(CloudProvider, Option<String>)>, Region) {
     let mut fps: Vec<(CloudProvider, Option<String>)> = Vec::new();
-    for p in [chat, background] {
+    for p in roles {
         let Some(d) = provider(p).filter(|d| d.tiers) else {
             continue;
         };
@@ -1674,7 +1673,7 @@ mod tests {
         use crate::power::PowerScope;
         let yes = || {
             DirectConsent::NONE
-                .with(OA, PowerScope::Both)
+                .with(OA, PowerScope::BOTH)
                 .as_setting()
                 .unwrap()
         };
@@ -2130,8 +2129,8 @@ mod tests {
     fn a_yes_is_forgotten_only_when_a_known_paid_key_comes_to_read_as_free() {
         use crate::power::PowerScope;
         let yes = DirectConsent::NONE
-            .with(GM, PowerScope::Both)
-            .with(OA, PowerScope::Chat);
+            .with(GM, PowerScope::BOTH)
+            .with(OA, PowerScope::CHAT);
         let (_d, conn) = temp_db();
         let (p, f, u) = (
             Some(KeyTier::Paid),
@@ -2180,7 +2179,7 @@ mod tests {
                 &conn,
                 DIRECT_CONSENT_KEY,
                 &DirectConsent::NONE
-                    .with(GM, PowerScope::Both)
+                    .with(GM, PowerScope::BOTH)
                     .as_setting()
                     .unwrap(),
             )
@@ -2453,7 +2452,7 @@ mod tests {
         assert_eq!(terms(&nyc(), None), None);
         // A person on OpenRouter or OpenAI pays nothing for Gemini: no fingerprint is read (that is a
         // keychain read) and no zone is read.
-        let (fps, region) = tier_context(CloudProvider::OpenRouter, OA);
+        let (fps, region) = tier_context([CloudProvider::OpenRouter, OA]);
         assert!(fps.is_empty() && region == Region::Outside);
         assert_eq!(
             serde_json::to_value(RouteTerms::Blocked).unwrap(),

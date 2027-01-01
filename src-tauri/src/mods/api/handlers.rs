@@ -14,10 +14,10 @@ use serde_json::Value;
 
 use super::{
     ai, booking_calls, calendar_calls, doc_storage, document_calls, documents, embeddings,
-    file_calls, focus_calls, layer_calls, limits, link_calls, map_calls, milestone_calls,
-    net_fetch, note_calls, overlay_calls, pick_calls, picture_calls, place_calls, project_calls,
-    relation_calls, search_calls, storage, surface, sync_calls, task_calls, voice_calls,
-    Authorised, Host, ModError, PageAction, Reply,
+    file_calls, focus_calls, health_calls, layer_calls, limits, link_calls, map_calls,
+    milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls, picture_calls, place_calls,
+    project_calls, relation_calls, search_calls, storage, surface, sync_calls, task_calls,
+    voice_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +93,8 @@ pub enum Method {
     UiSavePicture,
     // A file of the mod's own data, API 1.17.
     UiSaveFile,
+    // How the person walked, slept and trained, API 1.18.
+    HealthRead,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -160,6 +162,7 @@ impl Method {
         Self::UiOpenContact,
         Self::UiSavePicture,
         Self::UiSaveFile,
+        Self::HealthRead,
     ];
 
     pub fn name(self) -> &'static str {
@@ -223,6 +226,7 @@ impl Method {
             Self::UiOpenContact => "ui.openContact",
             Self::UiSavePicture => "ui.savePicture",
             Self::UiSaveFile => "ui.saveFile",
+            Self::HealthRead => "health.read",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -311,6 +315,7 @@ pub(super) async fn run<H: Host>(
         Method::UiOpenContact => place_calls::open_person(args),
         Method::UiSavePicture => picture_calls::save(args),
         Method::UiSaveFile => file_calls::save(args),
+        Method::HealthRead => health_calls::read(host, auth, args).await,
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

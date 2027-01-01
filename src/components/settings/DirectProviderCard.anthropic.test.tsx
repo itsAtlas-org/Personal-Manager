@@ -98,7 +98,7 @@ describe("Anthropic's card", () => {
     expect(screen.getByText("This isn't zero data retention.")).toBeTruthy();
     expect(
       screen.getByText(
-        "Claude Fable always needs 30-day retention: Anthropic won't run it on a workspace set to zero retention.",
+        "Claude Fable and Claude Opus 5.6 always need 30-day retention: Anthropic won't run them on a workspace set to zero retention.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -121,7 +121,9 @@ describe("Anthropic's card", () => {
     render(<Harness initial={anthropicView()} />);
     expect(screen.getByText("What Anthropic keeps")).toBeTruthy();
     expect(screen.getByText(/Checking a key sends Anthropic one tiny test message/)).toBeTruthy();
-    expect(screen.getByText(/Claude Fable 5\.2 is a model Anthropic only runs/)).toBeTruthy();
+    expect(
+      screen.getByText(/Anthropic only runs Claude Fable 5\.2 and Claude Opus 5\.6 with/),
+    ).toBeTruthy();
   });
 
   it("checks a typed key once on Enter, and keeps it only when Anthropic accepts it", async () => {

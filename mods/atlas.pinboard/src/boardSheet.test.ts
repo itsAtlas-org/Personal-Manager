@@ -160,15 +160,14 @@ describe("a card's header can be read on every note colour in every look", () =>
 
 describe("a card's words can be read in the standard colours", () => {
   it("holds 4.5:1, and no two notes come out the same", () => {
-    const card = ':root[data-pin-cards="standard"][data-system] .pm-pin-card[data-kind][data-kind]';
+    const card = '[data-pin-cards="standard"][data-system] .pm-pin-card[data-kind][data-kind]';
     const failures: string[] = [];
     for (const mode of ["light", "dark"] as const) {
+      const wash = share(`:root${mode === "dark" ? '[data-mode="dark"]' : ""}${card}[data-tint]`);
       for (const blind of [false, true]) {
         for (const contrast of ["aa", "high"] as const) {
           const own = standard(mode, blind, contrast);
-          const grounds = NOTE_COLORS.map((t) =>
-            mix(own[t], share(`${card}[data-tint]`), own["panel"]),
-          );
+          const grounds = NOTE_COLORS.map((t) => mix(own[t], wash, own["panel"]));
           expect(new Set([own["panel"], ...grounds]).size).toBe(NOTE_COLORS.length + 1);
           for (const [i, bg] of [own["panel"], ...grounds].entries()) {
             for (const role of ["ink", "ink2", "accent", i === 0 ? "ink4" : quiet()]) {
@@ -216,5 +215,23 @@ describe("a game piece's label can be read on its fill", () => {
       }
     }
     expect([...new Set(failures)]).toEqual([]);
+  });
+});
+
+describe("the board's dots", () => {
+  it("are where cards snap to in every look that draws them", () => {
+    // A radial gradient draws its dot in the middle of a square; a card's corner is at the square's.
+    const dotted = rules
+      .filter((r) => /\.pm-pin-board$/.test(r.selector) && r.body.includes("radial-gradient"))
+      .map((r) => /\[data-system="(\w+)"\]/.exec(r.selector)?.[1]);
+    expect(dotted.sort()).toEqual(["daybook", "plain", "sky"]);
+    const moved = rules.find(
+      (r) =>
+        /\.pm-pin-board$/.test(r.selector) &&
+        r.body.includes(
+          "background-position: calc(var(--pin-cell) / -2) calc(var(--pin-cell) / -2)",
+        ),
+    );
+    for (const look of dotted) expect(moved?.selector).toContain(`[data-system="${look}"]`);
   });
 });

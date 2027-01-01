@@ -6,12 +6,13 @@
 // "Where you've been".
 
 import type { Seen } from "../exports/seen";
-import { spotAt } from "../exports/suggest";
+import { spotAt } from "../exports/nights";
 import { airport } from "../places/airports";
 import { townSpot } from "../places/towns";
 import type { Position } from "../places/world";
 import { dayOf, visits } from "./trip";
-import type { Day, Trip } from "./types";
+import { placeSpot } from "./mapped";
+import type { Day, LineEnds, Trip } from "./types";
 import { LAYER_LIMITS, type MapLayer } from "../../../../src/kit/mapData";
 
 /** The most of it in one call: PM takes 1 MiB, with what the call is wrapped in. */
@@ -36,6 +37,7 @@ export function mapLayer(
   trips: readonly Trip[],
   seen: Seen,
   today: Day,
+  lines: LineEnds = "airports",
   most = BYTES_MOST,
 ): MapLayer {
   const spots = new Map<string, Counted>();
@@ -100,7 +102,11 @@ export function mapLayer(
     .flatMap(({ from, to, year, count }) => {
       const [a, b] = [from, to].map((code) => {
         const known = airport(code);
-        return known && numberOf(code, `${known.town} (${code})`, known.at);
+        if (known === null) return null;
+        const at = lines === "towns" ? placeSpot(known) : null;
+        // The town's own place, where its spots are too.
+        if (at !== null) return numberOf(`${known.country}:${known.town}`, known.town, at);
+        return numberOf(code, `${known.town} (${code})`, known.at);
       });
       return a === null || b === null ? [] : [{ from: a, to: b, year, count }];
     });

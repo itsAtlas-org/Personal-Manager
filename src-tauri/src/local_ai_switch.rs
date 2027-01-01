@@ -60,7 +60,7 @@ pub(crate) const LOCAL_AI_OFF_MESSAGE: &str =
 /// What such a role is told once Local AI is back on and no model has been picked for it yet: the
 /// same instruction, pointed at the tab where local models are chosen.
 pub(crate) const PICK_A_MODEL_MESSAGE: &str =
-    "Local AI has no model picked for this. Pick one in Settings → Local AI to keep using AI.";
+    "Local AI has no model picked for this. Pick one in Settings → AI & Models to keep using AI.";
 
 /// The refusal a command that does local work gives while the switch is off. Reached only by a
 /// stale view or a script: the controls that call these are gone with the tab.

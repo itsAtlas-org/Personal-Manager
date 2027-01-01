@@ -12,8 +12,25 @@
 // the picker only invited someone to pick one. Everyone lands on AA / Standard (see ThemeContext for
 // how a stored value migrates), and the copy below no longer mentions the levels that are gone.
 
-import { Explain, SectionLabel, SegmentedControl, SettingRow, Toggle } from "../ui";
-import { useTheme, type FontScale, type Density, type Contrast } from "../../theme";
+import {
+  Explain,
+  SectionLabel,
+  SegmentedControl,
+  SettingRow,
+  STATUS_LABEL,
+  StatusBadge,
+  Toggle,
+} from "../ui";
+import { SourceDot } from "../calendar/parts/SourceDot";
+import type { ProjectStatus } from "../../lib/types";
+import {
+  sourceColors,
+  sourceShapeIndex,
+  useTheme,
+  type FontScale,
+  type Density,
+  type Contrast,
+} from "../../theme";
 import {
   resetKeyboardPrefs,
   useCharacterShortcuts,
@@ -44,6 +61,38 @@ const CONTRAST_OPTIONS: ReadonlyArray<{ value: Contrast; label: string; title: s
   { value: "aa", label: say("AA"), title: say("Meets WCAG 1.4.3 (4.5:1 body text)") },
   { value: "high", label: say("High"), title: say("AAA — 7:1 body text, firmer borders") },
 ];
+
+const STATUSES = Object.keys(STATUS_LABEL) as ProjectStatus[];
+const CALENDARS = [say("Home"), say("Work"), say("Family"), say("Sports")];
+
+/** The colours the palette changes, as they are now: what to look at when it is switched. */
+function ColourSample() {
+  const { system, accent, colorblind } = useTheme();
+  const colours = sourceColors(CALENDARS, system, accent, colorblind);
+  const shapes = sourceShapeIndex(CALENDARS);
+  return (
+    <div className="mt-3 text-sm" data-testid="colour-sample">
+      <p className="text-xs text-ink3">
+        {colorblind
+          ? say("Now in the palette, and each calendar has a shape of its own too:")
+          : say("These are the colours it changes, in all of PM:")}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+        {STATUSES.map((status) => (
+          <StatusBadge key={status} status={status} />
+        ))}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5 text-ink3">
+        {CALENDARS.map((name) => (
+          <span key={name} className="inline-flex items-center gap-1.5">
+            <SourceDot color={colours.get(name) ?? ""} shapeIndex={shapes.get(name)} />
+            {name}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function AccessibilitySettings() {
   const {
@@ -239,6 +288,7 @@ export function AccessibilitySettings() {
         <SettingRow label={say("Colour-blind-safe palette")}>
           {(a11y) => <Toggle {...a11y} checked={colorblind} onChange={setColorblind} />}
         </SettingRow>
+        <ColourSample />
       </div>
 
       <div id="sec-a11y-keys" data-settings-section className="pm-set-section">
