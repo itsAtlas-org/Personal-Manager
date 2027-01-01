@@ -2,6 +2,18 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.13.0
+
+- Trips are found by where you spent your nights. Travel asks first where you lived, and you can have several homes,
+  each with its days. Visits to one of them are no trips.
+- A night away counts in a town close by too. A day out without a night still isn't a trip.
+- Trips that came out as one can be split and joined, and Travel says where one may be two. The same works for a trip
+  you have, on its own page.
+- A place goes by the main town, not by a small neighbour or the airport's town.
+- Long journeys by train, coach, car and ferry from Timeline are offered too, not only flights.
+- The lines on the maps end on the dots of the places, not at an airport beside them. All of a trip is drawn: flights,
+  trains, coaches, ferries and drives, and dotted where nobody wrote down how you got from one place to the next.
+
 ## 1.12.0
 
 - Bring in trips reads Snapchat's export too: the places in your location history and in your memories. Nothing

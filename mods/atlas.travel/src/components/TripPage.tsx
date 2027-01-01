@@ -22,6 +22,7 @@ import { formatNumber } from "../../../../src/kit/lib/format";
 /** What a press on the page opens. */
 export type Opened =
   | { form: "trip"; trip: Trip }
+  | { form: "cut"; trip: Trip }
   | { form: "journey"; trip: Trip; journey: Journey | null }
   | { form: "stay"; trip: Trip; stay: Stay | null }
   | { form: "cost"; trip: Trip; cost: Cost | null }
@@ -31,6 +32,7 @@ export type Opened =
 
 export function TripPage({
   trip,
+  canCut,
   today,
   rates,
   store,
@@ -39,6 +41,8 @@ export function TripPage({
   onBack,
 }: {
   trip: Trip;
+  /** It can be split, or there is another one to join it with. */
+  canCut: boolean;
   today: Day;
   rates: Rates | null;
   store: TravelStore;
@@ -83,6 +87,11 @@ export function TripPage({
           </div>
           <div className="flex flex-wrap gap-2">
             <CoverButtons trip={trip} store={store} />
+            {canCut && (
+              <Button size="sm" variant="tertiary" onClick={() => onOpen({ form: "cut", trip })}>
+                {say("Split or join")}
+              </Button>
+            )}
             <Button
               size="sm"
               aria-label={say("Edit the trip {name}", { name })}

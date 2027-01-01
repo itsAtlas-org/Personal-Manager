@@ -7,13 +7,14 @@ import { useMemo, useState } from "react";
 import { Button } from "../../../../src/kit";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
+import type { Home } from "../exports/homes";
 import type { Seen } from "../exports/seen";
 import type { Spot } from "../map/flat";
 import { outlineOf } from "../map/outlines";
 import { shareOfWorld } from "../places/continents";
 import { countryName, middleOf, type Position } from "../places/world";
 import { been, type Been, isIn, years } from "../trips/been";
-import { mapped, placeSpot, tripsTo, wishesOn } from "../trips/mapped";
+import { looseEnds, mapped, placeSpot, tripsTo, wishesOn } from "../trips/mapped";
 import { tripName } from "../trips/trip";
 import type { Day, TravelStore, Trip, Wish } from "../trips/types";
 import { cornersOf, flats } from "./canvas";
@@ -39,6 +40,7 @@ type Layer = "ways" | "hot" | "towns" | "wishes";
 export function MapTab({
   trips,
   seen,
+  homes,
   wishes,
   home,
   today,
@@ -49,6 +51,7 @@ export function MapTab({
 }: {
   trips: readonly Trip[];
   seen: Seen;
+  homes: readonly Home[] | null;
   wishes: readonly Wish[];
   home: string | null;
   today: Day;
@@ -64,19 +67,19 @@ export function MapTab({
   const [picturing, setPicturing] = useState(false);
   const [on, setOn] = useState<ReadonlySet<Layer>>(new Set(["ways", "towns", "wishes"]));
   const found = useMemo(
-    () => been(trips, seen, year, home, today),
-    [trips, seen, year, home, today],
+    () => been(trips, seen, year, home, today, homes),
+    [trips, seen, year, home, today, homes],
   );
   const shown = useMemo(() => mapped(trips, seen, year, today), [trips, seen, year, today]);
   const open = useMemo(
     () =>
-      wishesOn(wishes, been(trips, seen, null, home, today), home)
+      wishesOn(wishes, been(trips, seen, null, home, today, homes), home)
         .filter(({ done }) => !done)
         .flatMap(({ wish }): { wish: Wish; at: Position }[] => {
           const at = wish.town === "" ? middleOf(wish.country) : placeSpot(wish);
           return at === null ? [] : [{ wish, at }];
         }),
-    [wishes, trips, seen, home, today],
+    [wishes, trips, seen, home, today, homes],
   );
   const dots = useMemo(
     (): MapDot[] => [
@@ -97,6 +100,7 @@ export function MapTab({
       ...{ seen: new Set(found.countries), strength: on.has("hot") ? 0.28 : 0.55, home },
       ...{
         ways: on.has("ways") ? shown.ways : [],
+        ends: on.has("ways") ? looseEnds(shown.ways, on.has("towns") ? shown.towns : []) : [],
         hot: on.has("hot") ? shown.hot : [],
         names: true,
       },
@@ -115,7 +119,7 @@ export function MapTab({
   );
   const numbers = numbersOf(found);
   const layers: [Layer, string, boolean][] = [
-    ["ways", say("Flight paths"), shown.ways.length > 0],
+    ["ways", say("Routes"), shown.ways.length > 0],
     ["hot", say("Hotspots"), shown.hot.length > 0],
     ["towns", say("Towns"), shown.towns.length > 0],
     ["wishes", say("Wishes"), open.length > 0],
@@ -177,6 +181,7 @@ export function MapTab({
           numbers={numbers}
           been={found}
           seen={seen}
+          homes={homes}
           home={home}
           chosen={chosen}
           store={store}

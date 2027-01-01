@@ -7,12 +7,14 @@ import { useId, useState } from "react";
 import { Button, ConfirmDialog, Select } from "../../../../src/kit";
 import { formatNumber } from "../../../../src/kit/lib/format";
 import { say, sayCount } from "../../../../src/kit/lib/words";
+import { livedIn, type Home } from "../exports/homes";
 import type { Seen } from "../exports/seen";
 import { byContinent, continentName } from "../places/continents";
 import { countries, countryName } from "../places/world";
 import type { Been } from "../trips/been";
 import type { TravelStore } from "../trips/types";
 import { Field } from "./Field";
+import { HomesDialog } from "./HomesStep";
 import type { Chosen } from "./WorldMap";
 import { countText, dayText, endText } from "./words";
 
@@ -25,6 +27,7 @@ export function MapPanel({
   numbers,
   been: found,
   seen,
+  homes,
   home,
   chosen,
   store,
@@ -38,6 +41,7 @@ export function MapPanel({
   numbers: readonly (readonly [string, string])[];
   been: Been;
   seen: Seen;
+  homes: readonly Home[] | null;
   home: string | null;
   chosen: Chosen | null;
   store: TravelStore;
@@ -150,7 +154,7 @@ export function MapPanel({
             </Select>
           )}
         </Field>
-        {seen.size > 0 && <Kept seen={seen} store={store} />}
+        {seen.size > 0 && <Kept {...{ seen, homes, home, store }} />}
       </div>
     </section>
   );
@@ -196,7 +200,18 @@ function Most({
 }
 
 /** What was brought in from Google, and the way to be rid of it. */
-function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
+function Kept({
+  seen,
+  homes,
+  home,
+  store,
+}: {
+  seen: Seen;
+  homes: readonly Home[] | null;
+  home: string | null;
+  store: TravelStore;
+}) {
+  const [housing, setHousing] = useState(false);
   const [asked, setAsked] = useState<"spots" | "all" | null>(null);
   const days = [...seen.keys()].sort();
   const exact = [...seen.values()].some((spots) => spots.some((s) => s.at !== null));
@@ -216,6 +231,9 @@ function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
             })}
       </p>
       <div className="flex flex-wrap gap-1">
+        <Button size="sm" variant="tertiary" onClick={() => setHousing(true)}>
+          {say("Where you lived")}
+        </Button>
         {exact && (
           <Button size="sm" variant="tertiary" onClick={() => setAsked("spots")}>
             {say("Keep only the towns")}
@@ -225,6 +243,13 @@ function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
           {say("Delete these days")}
         </Button>
       </div>
+      {housing && (
+        <HomesDialog
+          homes={livedIn(homes, seen, home)}
+          store={store}
+          onClose={() => setHousing(false)}
+        />
+      )}
       <ConfirmDialog
         open={asked !== null}
         title={asked === "spots" ? say("Forget the exact spots?") : say("Delete these days?")}
@@ -242,7 +267,9 @@ function Kept({ seen, store }: { seen: Seen; store: TravelStore }) {
           ? say(
               "Travel keeps the day and the town. To have the spots again, bring the export in again.",
             )
-          : say("Your trips stay. To have the days again, bring the export in again.")}
+          : say(
+              "Your trips stay. What Travel knows of where you lived goes with the days. To have them again, bring the export in again.",
+            )}
       </ConfirmDialog>
     </div>
   );

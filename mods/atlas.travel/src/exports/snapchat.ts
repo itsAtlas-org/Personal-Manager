@@ -63,7 +63,7 @@ function moment(time: unknown, place: unknown): Moment | null {
   const [at, when] = [position(place), seconds(time)];
   if (at === null || when === null) return null;
   const there = clockAt(when, at[0]);
-  return there && { day: there.day, at, key: `${when} ${at.join(" ")}` };
+  return there && { ...there, at, key: `${when} ${at.join(" ")}` };
 }
 
 const list = (raw: unknown): unknown[] => (Array.isArray(raw) ? (raw as unknown[]) : []);

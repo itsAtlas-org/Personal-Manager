@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.432.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: trips are found by where you spent your nights, with several homes, and can be split and joined. The maps draw a trip's whole route.",
+    ],
+  },
+  {
     version: "3.431.0-alpha",
     date: "2027-01-01",
     highlights: ["Travel: the places of a Snapchat export."],

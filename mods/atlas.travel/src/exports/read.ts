@@ -8,7 +8,15 @@
 import { ZipError, zipEntries, zipText, type ZipEntry } from "../../../../src/kit/lib/zip";
 import { flightLog, type FlightLog } from "./flightLog";
 import { isOwnFile, readOwn, type OwnFile } from "./ownFile";
-import { photoMoment, timeline, type Flown, type Found, type Moment } from "./moments";
+import {
+  photoMoment,
+  timeline,
+  type Flown,
+  type Found,
+  type Moment,
+  type Move,
+  type Slept,
+} from "./moments";
 import { isSnapchatFile, snapchatPlaces } from "./snapchat";
 import { say } from "../../../../src/kit/lib/words";
 
@@ -24,7 +32,7 @@ export interface Reading {
   stopped: () => boolean;
 }
 
-export interface Exported extends Found {
+export interface Exported extends Required<Found> {
   /** How many pictures' files were read, and Snapchat's memories, with or without a place. */
   photos: number;
   /** What the flight logs hold, together, or null when none was among the files. */
@@ -112,16 +120,22 @@ async function readAll(
 ): Promise<Exported | null> {
   const moments = new Map<string, Moment>();
   const flights = new Map<string, Flown>();
+  const nights = new Map<string, Slept>();
+  const moves = new Map<string, Move>();
   let log: FlightLog | null = null;
   let own: OwnFile | null = null;
   let photos = 0;
   let expected = false;
   let timelines = 0;
   let snapchat = false;
-  const take = (found: Found) => {
+  const take = (found: Required<Found>) => {
     timelines += found.moments.length + found.flights.length;
     for (const moment of found.moments) moments.set(moment.key, moment);
     for (const f of found.flights) flights.set(`${f.day} ${f.time}`, f);
+    for (const m of found.moves) moves.set(`${m.left} ${m.by}`, m);
+    for (const night of found.nights) {
+      if (night.minutes > (nights.get(night.day)?.minutes ?? 0)) nights.set(night.day, night);
+    }
   };
   /** False when it isn't one of Snapchat's. */
   const takeSnapchat = (raw: unknown): boolean => {
@@ -193,10 +207,11 @@ async function readAll(
   await Promise.all(Array.from({ length: AT_ONCE }, reader));
   if (stopped()) return null;
   const hollow = expected && timelines === 0;
-  if (photos === 0 && moments.size === 0 && flights.size === 0 && log === null && own === null)
+  if (photos + moments.size + flights.size + moves.size === 0 && log === null && own === null)
     throw new ExportError(hollow ? HOLLOW : snapchat ? NO_PLACES : NOTHING);
   return {
     ...{ moments: [...moments.values()], flights: [...flights.values()] },
+    ...{ nights: [...nights.values()], moves: [...moves.values()] },
     ...{ photos, log, own, hollow },
   };
 }

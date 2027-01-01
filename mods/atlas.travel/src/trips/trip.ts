@@ -4,6 +4,7 @@
 // What a trip is made of, worked out from its parts: what it is called, where it goes, how long it takes,
 // and which trip a new journey belongs to.
 
+import { mayJoin } from "./cut";
 import { addDays, daysBetween, earlier, later, wholeOf } from "./days";
 import type { Day, Journey, JourneyDraft, Place, Stay, StayDraft, Trip } from "./types";
 import { say, sayList } from "../../../../src/kit/lib/words";
@@ -131,6 +132,24 @@ export function widened(trip: Trip): Trip {
 
 /** What days say is only known of a trip that has them. */
 export const isExact = (trip: Pick<Trip, "known">): boolean => trip.known === "day";
+
+/** Whether it can be split: it has places one after the other, and all of them have days. */
+export const isCuttable = (trip: Trip): boolean =>
+  isExact(trip) && trip.stays.length > 1 && trip.stays.every((stay) => stay.from !== "");
+
+/** The trips with days just before and after one, to join it with. */
+export function besides(all: readonly Trip[], trip: Trip): Trip[] {
+  if (!isExact(trip)) return [];
+  const sorted = all
+    .filter(isExact)
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : 1));
+  const n = sorted.findIndex(({ id }) => id === trip.id);
+  const [before, after] = [sorted[n - 1], sorted[n + 1]] as (Trip | undefined)[];
+  return [
+    ...(before !== undefined && mayJoin(before, trip) ? [before] : []),
+    ...(after !== undefined && mayJoin(trip, after) ? [after] : []),
+  ];
+}
 
 /** The longest somebody is away between two journeys that are taken for one trip. */
 export const AWAY_MOST = 60;

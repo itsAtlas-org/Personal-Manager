@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Draws the flat map on a canvas: the countries, the ways that were flown, the hotspots, and the towns with their
+// Draws the flat map on a canvas: the countries, the ways between the places, the hotspots, and the towns with their
 // names as far as there is room. The map that can be zoomed and the small ones on the trips are drawn by this.
 
 import { countryOutlines } from "./outlines";
@@ -34,6 +34,8 @@ export interface Flown {
   from: Position;
   to: Position;
   times: number;
+  /** One that nobody wrote down is dotted. */
+  guessed: boolean;
 }
 
 export interface Drawing {
@@ -46,6 +48,8 @@ export interface Drawing {
   /** The regions of one country over it, and which of them are filled in. */
   regions?: { shapes: readonly Shape[]; seen: ReadonlySet<string> };
   ways: readonly Flown[];
+  /** Where ways end that isn't one of the dots: a smaller dot without a name. */
+  ends: readonly Position[];
   hot: readonly { at: Position; times: number }[];
   /** The ones that matter most first. */
   dots: readonly Dot[];
@@ -233,13 +237,23 @@ export function drawMap(
       );
       pen.globalAlpha = 0.75;
       pen.lineWidth = Math.min(3.5, 1.1 + 0.45 * Math.log2(way.times)) * px;
+      pen.setLineDash(way.guessed ? [0.1 * px, 4.5 * px] : []);
+      if (way.guessed) pen.lineWidth = 2 * px;
       pen.stroke(arc.path);
     }
   }
+  pen.setLineDash([]);
   pen.globalAlpha = 1;
 
   pen.setTransform(ratio, 0, 0, ratio, 0, 0);
   const across = dotSize(scale);
+  pen.fillStyle = look.way;
+  for (const end of drawing.ends) {
+    const at = onScreen(view, size, flat(end));
+    pen.beginPath();
+    pen.arc(at[0], at[1], 0.6 * across, 0, 2 * Math.PI);
+    pen.fill();
+  }
   const seenHere: { at: Spot; name: string }[] = [];
   // The one that matters most is drawn last, on top.
   for (const dot of [...drawing.dots].reverse()) {
