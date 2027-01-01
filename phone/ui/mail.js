@@ -488,6 +488,15 @@ M.Boxes = (L, S) => {
             r("archive", "All mail", "All") +
             r("flash", "Spam", "Spam"),
         ) +
+        line +
+        act(
+          L,
+          "Tidy",
+          "width: 100%; min-height: 48px; padding: 0 12px; display: flex; align-items: center; gap: 10px; text-align: left",
+          sp(`color: ${t.ink2}`, ic("folder", 20)) +
+            sp("flex: 1", "Tidy up the inbox") +
+            sp(`color: ${t.ink3}`, ic("right", 18)),
+        ) +
         own
           .map(
             ([k, fs]) =>

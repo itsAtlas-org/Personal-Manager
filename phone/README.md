@@ -53,6 +53,13 @@ are handed to the phone's own apps. Nobody can be deleted here: that stays on th
 every status and date (`list_project_overviews`), and the link brings them over. The order is the desktop's
 "Smart" one. Merging, renaming and deleting a project stay on the computer, as they ask about its files and chats.
 
+## Tidying up, and mail rules
+
+`ui/tidy.js`: the inbox in piles, as the desktop's "Tidy up" has them. The engine says which mails belong together and
+where they would go (`mail_tidy_piles`), and moves a pile once its Move was pressed, also while another screen is open. A
+pile that was moved can become a rule. Rules are kept on each device by itself; one that runs in Gmail or Outlook works
+for all of them. Writing a rule from nothing stays on the computer.
+
 ## The battery saver
 
 A switch in the menu (`S.on.saver`): nothing on the page moves, the phone doesn't tremble, and PM looks for

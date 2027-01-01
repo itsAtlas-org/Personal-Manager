@@ -28,6 +28,7 @@ import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
 import { openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
 import { rest, scans, startLink } from "./link.js";
+import { openPile, openRules, openTidy, tidyAgain } from "./tidy.js";
 import { openProject, startStone, startTask } from "./projects.js";
 import "./focus.js";
 import "./fonts.js";
@@ -392,6 +393,9 @@ function go(name, arg = "") {
   if (name === "Person") openPerson(arg);
   if (name === "PersonEdit") startEdit(arg);
   if (name === "Project") openProject(arg);
+  if (name === "Tidy") openTidy();
+  if (name === "Pile") openPile(arg);
+  if (name === "Rules") openRules();
   if (name === "Stone") startStone(arg);
   if (name === "TaskEdit") startTask(arg);
   if (name === "HealthOf") S.hpick = null;
@@ -729,6 +733,7 @@ async function begin() {
     soon();
   });
   await startContacts();
+  await on("mail://changed", tidyAgain);
   await start(() => {
     // The look and the notes are there, the accounts not yet: something to see at once.
     S.scr = S.ready ? "Focus" : "Hello";

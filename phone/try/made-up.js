@@ -238,6 +238,11 @@
   let draftNo = 0;
   let pressNo = 0;
   const presses = new Map();
+  // Tidying up, and the rules.
+  const aside = new Set();
+  const moves = [];
+  const tidied = new Map();
+  const rules = structuredClone(start.rules ?? []);
   const tasks = start.empty
     ? []
     : [
@@ -682,6 +687,80 @@
       boxes.find((b) => b.source_id === sourceId).folders.push(f);
       return f.id;
     },
+    mail_tidy_piles: ({ sourceId, days }) => {
+      const box = boxes.find((b) => b.source_id === sourceId);
+      const inbox = box.folders.find((f) => f.role === "inbox").id;
+      const old = (m) => Date.now() - Date.parse(m.row.received_at) >= days * 864e5;
+      const by = new Map();
+      let rest = 0;
+      for (const m of mails.values()) {
+        if (m.box !== box || m.folder !== inbox || !old(m)) continue;
+        // Somebody who wrote once is no pile.
+        const who = `from:${m.row.from.address}`;
+        by.set(who, [...(by.get(who) ?? []), m.row]);
+      }
+      const piles = [];
+      for (const [who, all] of by) {
+        if (all.length < 2) {
+          rest += all.length;
+          continue;
+        }
+        const times = all.map((r) => r.received_at).sort();
+        const own = mails.get(all[0].id).guess;
+        piles.push({
+          who,
+          kind: "person",
+          name: all[0].from.name,
+          mails: all.map((r) => r.id),
+          unread: all.filter((r) => r.unread).length,
+          senders: 1,
+          newest: times.at(-1),
+          oldest: times[0],
+          folder: own ?? null,
+          new_folder: own ? "" : all[0].from.name,
+          left: aside.has(who),
+        });
+      }
+      return { piles: piles.sort((a, b) => b.mails.length - a.mails.length), rest };
+    },
+    mail_tidy_mails: ({ ids }) =>
+      ids.map((id) => {
+        const { from, subject, received_at } = mails.get(id).row;
+        return { id, from, subject, received_at };
+      }),
+    mail_tidy_moves: () => structuredClone(moves),
+    leave_mail_pile: ({ who, left }) => void (left ? aside.add(who) : aside.delete(who)),
+    move_mail_pile: ({ yes }) => {
+      const was = yes.mails.map((id) => [id, mails.get(id).folder]);
+      for (const id of yes.mails) mails.get(id).folder = yes.folder;
+      const n = yes.mails.length;
+      const { source_id, who, name } = yes;
+      const id = (moves[0]?.id ?? 0) + 1;
+      const done = { state: "done", mails: n, moved: n, to_go: 0, trouble: null };
+      moves.unshift({ id, source_id, who, name, folder: yes.folder, ...done });
+      tidied.set(id, was);
+      return id;
+    },
+    say_to_mail_move: ({ id, say }) => {
+      if (say === "take_back") for (const [m, f] of tidied.get(id)) mails.get(m).folder = f;
+      if (["take_back", "close"].includes(say))
+        moves.splice(
+          moves.findIndex((m) => m.id === id),
+          1,
+        );
+    },
+    mail_rules: () => structuredClone(rules),
+    save_mail_rule: ({ rule }) => {
+      const id = Math.max(0, ...rules.map((r) => r.id)) + 1;
+      rules.push({ id, ...rule, on: true, caught: 0, last_at: null, trouble: null, lost: false });
+      return { id, filed: null };
+    },
+    turn_mail_rule: ({ id, on }) => void (rules.find((r) => r.id === id).on = on),
+    delete_mail_rule: ({ id }) =>
+      void rules.splice(
+        rules.findIndex((r) => r.id === id),
+        1,
+      ),
     put_mail_waiting: ({ id, waiting: on }) => void (on ? waiting.add(id) : waiting.delete(id)),
     save_mail_file: () => "content://media/external/downloads/1",
     show_pictures_from: () => null,
