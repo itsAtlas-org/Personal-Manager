@@ -9,6 +9,7 @@ import { townAt, townSpot } from "../places/towns";
 import { distance, type Position } from "../places/world";
 import { addDays, daysBetween, earlier, later } from "../trips/days";
 import { PARTS_MOST } from "../trips/stored";
+import { isExact } from "../trips/trip";
 import type { Day, End, FoundTrip, JourneyDraft, Place, StayDraft, Trip } from "../trips/types";
 import type { Flown } from "./moments";
 import type { Seen, Spot } from "./seen";
@@ -192,7 +193,8 @@ export function suggest(
   }
 
   const flown = flights.flatMap((flight) => journeyOf(flight) ?? []);
-  const taken = (from: Day, to: Day): boolean => trips.some((t) => t.from <= to && t.to >= from);
+  const taken = (from: Day, to: Day): boolean =>
+    trips.some((t) => isExact(t) && t.from <= to && t.to >= from);
   const suggested = found.map(({ days, from, to }) => {
     // The way out can be on the evening before the first photo, and the way back on the day after the last.
     const journeys = flown

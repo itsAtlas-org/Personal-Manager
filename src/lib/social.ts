@@ -12,13 +12,14 @@
 
 import { say } from "../kit/lib/words";
 
-export type Network = "instagram" | "linkedin" | "facebook" | "whatsapp";
+export type Network = "instagram" | "linkedin" | "facebook" | "whatsapp" | "snapchat";
 
 export const NETWORK_NAMES: Record<Network, string> = {
   instagram: say("Instagram"),
   linkedin: "LinkedIn",
   facebook: say("Facebook"),
   whatsapp: "WhatsApp",
+  snapchat: say("Snapchat"),
 };
 
 /** What "Add a social" offers, in this order. */
@@ -27,6 +28,7 @@ export const SOCIAL_SUGGESTIONS = [
   "LinkedIn",
   say("Facebook"),
   "WhatsApp",
+  say("Snapchat"),
   say("Spotify"),
   say("Discord"),
 ] as const;
@@ -44,7 +46,6 @@ const SOCIAL_LABELS = new Set(
     say("Threads"),
     say("Signal"),
     say("Telegram"),
-    say("Snapchat"),
     say("Mastodon"),
     say("Bluesky"),
     say("Reddit"),
@@ -59,6 +60,7 @@ const HOSTS: Record<Network, RegExp> = {
   facebook:
     /^(?:(?:(?:www|m|mbasic|web|[a-z]{2}(?:-[a-z]{2})?)\.)?facebook\.com|(?:www\.)?fb\.com)$/,
   whatsapp: /^(?:wa\.me|(?:api|web)\.whatsapp\.com)$/,
+  snapchat: /^(?:(?:www|web)\.)?snapchat\.com$/,
 };
 /** Social sites PM has no username form for, by the name a row from one is given. */
 const OTHER_SITES: Record<string, RegExp> = {
@@ -72,7 +74,6 @@ const OTHER_SITES: Record<string, RegExp> = {
   Bluesky: /^(?:www\.)?bsky\.app$/,
   Mastodon: /^(?:mastodon\.(?:social|online)|mstdn\.social)$/,
   Telegram: /^t\.me$/,
-  Snapchat: /^(?:www\.)?snapchat\.com$/,
   Reddit: /^(?:(?:www|old)\.)?reddit\.com$/,
   Twitch: /^(?:(?:www|m)\.)?twitch\.tv$/,
   Pinterest: /^(?:(?:www|[a-z]{2})\.)?pinterest\.com$/,
@@ -144,6 +145,13 @@ function whatsappName(s: string): Profile | null {
   return { name: s, url: `https://wa.me/${s}` };
 }
 
+/** `people/from_snapchat.rs` builds the same link. */
+function snapchatName(s: string): Profile | null {
+  return /^[a-z0-9][a-z0-9._-]{1,13}[a-z0-9]$/i.test(s)
+    ? { name: s, url: `https://www.snapchat.com/add/${s}` }
+    : null;
+}
+
 const whatsappNumber = (digits: string): Profile | null =>
   /^[1-9]\d{6,14}$/.test(digits) ? { name: `+${digits}`, url: `https://wa.me/${digits}` } : null;
 
@@ -183,6 +191,12 @@ function fromUrl(network: Network, url: URL): Profile | null {
         return facebookId(url.searchParams.get("id") ?? "");
       if (path.length === 3 && path[0] === "people") return facebookId(path[2]);
       return only === null ? null : facebookName(only, 1);
+    case "snapchat": {
+      const at = path[0] === "add" && path.length === 2 ? path[1] : only;
+      return at === null || (at === only && !at.startsWith("@"))
+        ? null
+        : snapchatName(at.replace(/^@/, ""));
+    }
     case "whatsapp": {
       if (url.hostname !== "wa.me") {
         if (path.length !== 1 || path[0] !== "send") return null;
@@ -214,6 +228,8 @@ export function readProfile(network: Network, input: string): Profile | null {
       const id = /^profile\.php\?id=(\d+)$/.exec(text);
       return id ? facebookId(id[1]) : facebookName(text, 5);
     }
+    case "snapchat":
+      return snapchatName(text);
     case "whatsapp":
       return /^\+[\d\s().-]+$/.test(text)
         ? whatsappNumber(text.replace(/\D/g, ""))

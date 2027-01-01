@@ -51,7 +51,7 @@ import {
 } from "../lib/calendar-layout";
 import { otherMods, overlayTab } from "../lib/calendarOverlays";
 import type { ModView } from "../lib/nav";
-import { upcomingRows, type UpcomingOverlays } from "../lib/upcoming";
+import { rowsUntilTomorrow, upcomingRows, type UpcomingOverlays } from "../lib/upcoming";
 import { markDeclined } from "../lib/calendarEdit/rsvp";
 import {
   milestoneColor,
@@ -122,6 +122,8 @@ interface Props {
   /** Opens an event, or a task by its id, somewhere else. For the small always-on-top window, which has
    *  neither the event's card nor the task editor. */
   onOpenElsewhere?: (what: { event: string } | { task: number }) => void;
+  /** The list begins with today and tomorrow alone, and the rest is a press away. */
+  near?: boolean;
 }
 
 export function FocusUpcoming({
@@ -132,6 +134,7 @@ export function FocusUpcoming({
   onOpenMod,
   onConnectCalendar,
   onOpenElsewhere,
+  near = false,
 }: Props) {
   const { system, accent, colorblind } = useTheme();
   // `deviceZone`: the zone the grid is drawn in, re-read each minute and on focus (#1172).
@@ -344,7 +347,16 @@ export function FocusUpcoming({
       </div>
 
       {mode === "list" ? (
-        <AgendaList rows={rows} colorOf={colorOf} onEventClick={onEventClick} />
+        <AgendaList
+          rows={rows}
+          first={
+            near
+              ? Math.min(LIST_ROWS, Math.max(NEAR_ROWS, rowsUntilTomorrow(rows, overlays.today)))
+              : LIST_ROWS
+          }
+          colorOf={colorOf}
+          onEventClick={onEventClick}
+        />
       ) : (
         // The days strip isn't a scroll container — it renders a window of N days chosen by state —
         // so the app-wide wheel normaliser can do nothing here and a trackpad swipe did nothing at
@@ -458,6 +470,8 @@ export function FocusUpcoming({
 
 /** Rows shown before "more". */
 const LIST_ROWS = 10;
+/** And at least this many where only today and tomorrow are wanted, so that a free day isn't empty. */
+const NEAR_ROWS = 3;
 
 /** What a row is, when it isn't an event. Another mod's date already ends in the mod's name. */
 function kindOf(ev: CalendarEvent): string | null {
@@ -476,15 +490,18 @@ function kindOf(ev: CalendarEvent): string | null {
  *  for. The time stays on one line as a fixed gutter, and the name/location column wraps under it. */
 function AgendaList({
   rows,
+  first,
   colorOf,
   onEventClick,
 }: {
   rows: (AgendaEvent | CalendarEvent)[];
+  /** How many show before "more". */
+  first: number;
   colorOf: (calendarId: string) => string;
   onEventClick: (ev: CalendarEvent, anchor: DOMRect) => void;
 }) {
   const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, LIST_ROWS);
+  const shown = all ? rows : rows.slice(0, first);
   return (
     <>
       <ul className="pm-rows pm-ruled flex flex-col gap-1.5">
@@ -555,7 +572,7 @@ function AgendaList({
           );
         })}
       </ul>
-      {rows.length > LIST_ROWS && (
+      {rows.length > first && (
         <Button
           variant="tertiary"
           size="sm"
@@ -563,7 +580,7 @@ function AgendaList({
           aria-expanded={all}
           onClick={() => setAll((on) => !on)}
         >
-          {all ? say("Show fewer") : say("Show {x} more", { x: rows.length - LIST_ROWS })}
+          {all ? say("Show fewer") : say("Show {x} more", { x: rows.length - first })}
         </Button>
       )}
     </>

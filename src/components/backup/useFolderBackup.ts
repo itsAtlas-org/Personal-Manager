@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   backupFolderStatus,
   backupToFolder,
@@ -41,7 +42,10 @@ export function useFolderBackup({
   refreshSchedule,
 }: FolderBackupDeps) {
   // `folder` = null while looking. A drive that sleeps takes some seconds to say it is there.
-  const [folder, setFolder] = useState<BackupFolderStatus | null>(null);
+  const [folder, setFolder] = useState<BackupFolderStatus | null>(
+    useLastRead("backup.folder", null),
+  );
+  useKeepRead("backup.folder", folder);
   const [folderStatusError, setFolderStatusError] = useState<string | null>(null);
   const [folderBackups, setFolderBackups] = useState<BackupEntry[] | null>(null);
   // How many of them are this vault's, for "keep the last few". Null along with the list.

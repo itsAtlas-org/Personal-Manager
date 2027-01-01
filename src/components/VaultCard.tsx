@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   adoptSharedVault,
   changeVaultPassphrase,
@@ -75,7 +76,8 @@ export function VaultCard({
   /** App lock's state in a word or two. Its switch is a section of its own. */
   appLock?: string | null;
 } = {}) {
-  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [status, setStatus] = useState<VaultStatus | null>(useLastRead("vault", null));
+  useKeepRead("vault", status);
   const [pending, setPending] = useState<Pending>(null);
   const [pass, setPass] = useState("");
   const [confirm, setConfirm] = useState("");

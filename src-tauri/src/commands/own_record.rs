@@ -250,13 +250,18 @@ pub async fn note_asked(
 }
 
 /// The report the person is looking at, so that what is saved is what was read.
-static MADE: Mutex<Option<String>> = Mutex::new(None);
+static MADE: Mutex<Option<Made>> = Mutex::new(None);
 
-fn made() -> std::sync::MutexGuard<'static, Option<String>> {
+struct Made {
+    text: String,
+    to_send: bool,
+}
+
+fn made() -> std::sync::MutexGuard<'static, Option<Made>> {
     MADE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A report on the last `days`, for the person to read. `full` puts in what errors said, which can name files,
+/// A report on the last `days`, for the person to read. With nothing else it is the one to send. `full` puts in what errors said, which can name files,
 /// projects and accounts, `actions` what the person did, and `asked` what they asked the assistant.
 #[tauri::command]
 pub async fn own_record_report(
@@ -269,22 +274,20 @@ pub async fn own_record_report(
     if !DAYS.contains(&days) {
         return Err(Error::Other("A report can't go back that far.".into()));
     }
+    let with = report::With {
+        full,
+        actions,
+        asked,
+    };
     let text = on_store(window, move |conn| {
         let now = chrono::Utc::now().timestamp();
-        report::text(
-            conn,
-            own_record::install(),
-            days,
-            report::With {
-                full,
-                actions,
-                asked,
-            },
-            now,
-        )
+        report::text(conn, own_record::install(), days, with, now)
     })
     .await?;
-    *made() = Some(text.clone());
+    *made() = Some(Made {
+        text: text.clone(),
+        to_send: with.is_to_send(),
+    });
     Ok(text)
 }
 
@@ -293,10 +296,16 @@ pub async fn own_record_report(
 pub async fn save_own_record_report(window: tauri::Window, app: AppHandle) -> Result<bool> {
     use tauri_plugin_dialog::DialogExt;
     require_main_window(&window)?;
-    let text = made()
-        .clone()
+    let (text, to_send) = made()
+        .as_ref()
+        .map(|m| (m.text.clone(), m.to_send))
         .ok_or_else(|| Error::Other("There is no report to save. Make one first.".into()))?;
-    let name = format!("pm-report-{}.txt", chrono::Local::now().format("%d-%m-%Y"));
+    // Told apart in a folder too, so that the wrong one isn't sent.
+    let name = format!(
+        "pm-report-{}{}.txt",
+        if to_send { "" } else { "for-myself-" },
+        chrono::Local::now().format("%d-%m-%Y")
+    );
     spawn_blocking_result("saving a report", move || {
         let picked = app
             .dialog()

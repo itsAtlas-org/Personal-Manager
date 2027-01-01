@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What the person chose about the map, in a small file of this computer's own: whether PM may stream it,
-//! how near while people are shown on it, and which areas they downloaded.
+//! how near while people are shown on it, which areas they downloaded, and the folder for the next ones.
 //!
 //! `data_dir/map.json`, not the store: a restored backup, a shared vault or a copied database must never
 //! switch streaming on where nobody chose it, and an area is a file on this computer. A file that is
@@ -34,20 +34,22 @@ const VERSION: u32 = 1;
 /// Far more than PM writes; a bigger file isn't PM's.
 const MAX_BYTES: u64 = 4 << 20;
 
-/// Both are off until the person says so.
-#[derive(Clone, Copy, Default)]
+/// What they chose for the map as a whole. Both switches are off, and the folder is PM's own, until the person
+/// says otherwise. No `Debug`: a folder's name can say something of whoever chose it.
+#[derive(Clone, Default)]
 pub struct Switches {
     /// PM may fetch the map as it is looked at.
     pub streaming: bool,
     /// ... and as near as streets while people are shown on it. Off is "town level only".
     pub streets: bool,
+    /// Where areas are kept from now on, or `None` for PM's own folder.
+    pub folder: Option<String>,
 }
 
 /// No `Debug`: the areas are places somebody looked at.
 #[derive(Clone, Default)]
 pub struct Choices {
-    pub streaming: bool,
-    pub streets: bool,
+    pub switches: Switches,
     pub areas: Vec<Area>,
     /// There is a file, and it, or an area in it, couldn't be read: [`put_aside`] goes before a write.
     pub unread: bool,
@@ -59,6 +61,8 @@ struct Record<A> {
     streaming: bool,
     #[serde(default)]
     streets: bool,
+    #[serde(default)]
+    folder: Value,
     #[serde(default = "Vec::new")]
     areas: Vec<A>,
 }
@@ -79,9 +83,14 @@ fn read_file(path: &Path) -> Option<Choices> {
         .filter_map(|area| serde_json::from_value::<Area>(area).ok())
         .filter(Area::is_sound)
         .collect();
+    let folder = record.folder.as_str().map(ToOwned::to_owned);
     Some(Choices {
-        streaming: record.streaming,
-        streets: record.streets,
+        switches: Switches {
+            streaming: record.streaming,
+            streets: record.streets,
+            // One that isn't a place on this computer is as good as none chosen.
+            folder: folder.filter(|folder| Path::new(folder).is_absolute()),
+        },
         unread: areas.len() < listed,
         areas,
     })
@@ -99,9 +108,10 @@ pub fn read(dir: &Path) -> Choices {
             })
         })
     };
-    there(FILE).unwrap_or_else(|| Choices {
-        streaming: false,
-        ..there(SET_ASIDE).unwrap_or_default()
+    there(FILE).unwrap_or_else(|| {
+        let mut aside = there(SET_ASIDE).unwrap_or_default();
+        aside.switches.streaming = false;
+        aside
     })
 }
 
@@ -152,11 +162,16 @@ thread_local! {
 pub fn write(dir: &Path, switches: Switches, areas: &[Area]) -> io::Result<()> {
     #[cfg(test)]
     MEANWHILE.with_borrow(|meanwhile| meanwhile.iter().for_each(|work| work()));
-    let Switches { streaming, streets } = switches;
+    let Switches {
+        streaming,
+        streets,
+        folder,
+    } = switches;
     let record = Record {
         v: VERSION,
         streaming,
         streets,
+        folder: folder.into(),
         areas: areas.to_vec(),
     };
     let text = serde_json::to_vec(&record).map_err(io::Error::other)?;
@@ -168,10 +183,10 @@ pub fn write(dir: &Path, switches: Switches, areas: &[Area]) -> io::Result<()> {
 
 /// Write down that the switch is off. On a disk too full to write that, the file that says it is on goes
 /// instead, which comes to the same; or is set aside, when it says which areas there are as well.
-pub fn turn_off(dir: &Path, streets: bool, areas: &[Area]) -> io::Result<()> {
+pub fn turn_off(dir: &Path, switches: Switches, areas: &[Area]) -> io::Result<()> {
     let off = Switches {
         streaming: false,
-        streets,
+        ..switches
     };
     off_by(dir, areas, |dir| write(dir, off, areas))
 }
@@ -222,7 +237,7 @@ mod tests {
         fn from(streaming: bool) -> Self {
             Self {
                 streaming,
-                streets: false,
+                ..Self::default()
             }
         }
     }
@@ -231,31 +246,55 @@ mod tests {
     #[test]
     fn streets_beside_people_are_on_only_where_the_file_says_so() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(!read(dir.path()).streets, "no file");
+        assert!(!read(dir.path()).switches.streets, "no file");
         let both = Switches {
-            streaming: true,
             streets: true,
+            ..true.into()
         };
-        write(dir.path(), both, &[]).unwrap();
-        assert!(read(dir.path()).streets && read(dir.path()).streaming);
-        turn_off(dir.path(), true, &[]).unwrap();
-        assert!(read(dir.path()).streets && !read(dir.path()).streaming);
+        write(dir.path(), both.clone(), &[]).unwrap();
+        assert!(read(dir.path()).switches.streets && read(dir.path()).switches.streaming);
+        turn_off(dir.path(), both, &[]).unwrap();
+        assert!(read(dir.path()).switches.streets && !read(dir.path()).switches.streaming);
         for text in [
             r#"{"v":1,"streaming":true}"#,
             r#"{"v":1,"streaming":true,"streets":"yes"}"#,
             r#"{"v":2,"streaming":true,"streets":true}"#,
         ] {
             std::fs::write(dir.path().join(FILE), text).unwrap();
-            assert!(!read(dir.path()).streets, "{text}");
+            assert!(!read(dir.path()).switches.streets, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_folder_for_the_next_areas_reads_back_and_is_pms_own_for_anything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_str().map(ToOwned::to_owned);
+        let chosen = Switches {
+            folder: folder.clone(),
+            ..true.into()
+        };
+        write(dir.path(), chosen.clone(), &[]).unwrap();
+        assert!(read(dir.path()).switches.folder == folder);
+        turn_off(dir.path(), chosen, &[]).unwrap();
+        assert!(
+            read(dir.path()).switches.folder == folder,
+            "streaming has no say in it"
+        );
+        for other in ["7", "null", r#""maps""#, r#""""#] {
+            let text = [r#"{"v":1,"streaming":true,"folder":"#, other, "}"].concat();
+            std::fs::write(dir.path().join(FILE), text).unwrap();
+            let read = read(dir.path());
+            assert!(read.switches.folder.is_none(), "{other}");
+            assert!(read.switches.streaming && !read.unread, "{other}");
         }
     }
 
     #[test]
     fn a_choice_reads_back_and_anything_else_is_off() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(!read(dir.path()).streaming, "no file");
+        assert!(!read(dir.path()).switches.streaming, "no file");
         write(dir.path(), true.into(), &[]).unwrap();
-        assert!(read(dir.path()).streaming);
+        assert!(read(dir.path()).switches.streaming);
         for text in [
             "",
             "{}",
@@ -265,16 +304,16 @@ mod tests {
         ] {
             std::fs::write(dir.path().join(FILE), text).unwrap();
             let read = read(dir.path());
-            assert!(!read.streaming && read.unread, "{text}");
+            assert!(!read.switches.streaming && read.unread, "{text}");
         }
         let mut long = br#"{"v":1,"streaming":true}"#.to_vec();
         long.resize(MAX_BYTES as usize + 1, b' ');
         std::fs::write(dir.path().join(FILE), &long).unwrap();
-        assert!(!read(dir.path()).streaming, "too big");
+        assert!(!read(dir.path()).switches.streaming, "too big");
         long.truncate(MAX_BYTES as usize);
         std::fs::write(dir.path().join(FILE), &long).unwrap();
         assert!(
-            read(dir.path()).streaming,
+            read(dir.path()).switches.streaming,
             "the spaces alone don't refuse it"
         );
     }
@@ -312,7 +351,7 @@ mod tests {
             std::fs::write(dir.path().join(FILE), bad).unwrap();
             let read = read(dir.path());
             assert!(read.areas == areas[..1] && read.unread, "{is}");
-            assert!(read.streaming, "{is}");
+            assert!(read.switches.streaming, "{is}");
         }
     }
 
@@ -329,7 +368,7 @@ mod tests {
         assert_eq!(later.matches("later").count(), 2);
         std::fs::write(dir.path().join(FILE), later).unwrap();
         let read = read(dir.path());
-        assert!(read.areas == areas && read.streaming && !read.unread);
+        assert!(read.areas == areas && read.switches.streaming && !read.unread);
     }
 
     #[test]
@@ -379,7 +418,7 @@ mod tests {
         let full = |_: &Path| Err(io::Error::from(io::ErrorKind::StorageFull));
         assert!(read(dir.path()).areas == areas, "still on the list");
         off_by(dir.path(), &areas, full).unwrap();
-        assert!(!read(dir.path()).streaming && read(dir.path()).areas == areas);
+        assert!(!read(dir.path()).switches.streaming && read(dir.path()).areas == areas);
         // With no list at all there is nothing to call a success.
         for name in [FILE, SET_ASIDE] {
             remove(&dir.path().join(name)).unwrap();
@@ -395,16 +434,16 @@ mod tests {
         write(dir.path(), true.into(), &[]).unwrap();
         off_by(dir.path(), &[], full).unwrap();
         assert!(!dir.path().join(FILE).exists());
-        assert!(!read(dir.path()).streaming);
+        assert!(!read(dir.path()).switches.streaming);
         off_by(dir.path(), &[], full).unwrap();
         write(dir.path(), true.into(), &[]).unwrap();
-        turn_off(dir.path(), false, &[]).unwrap();
+        turn_off(dir.path(), true.into(), &[]).unwrap();
         assert!(dir.path().join(FILE).exists(), "written where it can be");
-        assert!(!read(dir.path()).streaming);
+        assert!(!read(dir.path()).switches.streaming);
         // Something no file can be written over, and that isn't deleted as one.
         std::fs::remove_file(dir.path().join(FILE)).unwrap();
         std::fs::create_dir(dir.path().join(FILE)).unwrap();
-        assert!(turn_off(dir.path(), false, &[]).is_err());
+        assert!(turn_off(dir.path(), true.into(), &[]).is_err());
     }
 
     /// The disk is likeliest to be full while areas are being downloaded, and turning streaming off then
@@ -417,12 +456,12 @@ mod tests {
         write(dir.path(), true.into(), &areas).unwrap();
         for _ in 0..2 {
             off_by(dir.path(), &areas, full).unwrap();
-            assert!(!read(dir.path()).streaming);
+            assert!(!read(dir.path()).switches.streaming);
             assert!(read(dir.path()).areas == areas);
         }
         // Room again: the one file, and nothing aside to come back later.
         write(dir.path(), true.into(), &[]).unwrap();
-        assert!(read(dir.path()).streaming && read(dir.path()).areas.is_empty());
+        assert!(read(dir.path()).switches.streaming && read(dir.path()).areas.is_empty());
         off_by(dir.path(), &areas, full).unwrap();
         forget(dir.path()).unwrap();
         assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());

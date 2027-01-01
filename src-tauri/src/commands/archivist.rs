@@ -194,7 +194,11 @@ pub(super) fn delete_rows(
 /// Call it with the connection already released (see [`delete_document`] on the lock order), under the
 /// hold the rows went under. Best-effort by design: a file or manifest entry that outlives its row is
 /// harmless and self-healing, which is why the row goes first.
-fn tidy_after_delete(forget: &dyn Fn(i64), hold: &VaultHold<'_>, leftovers: Vec<Leftover>) {
+pub(super) fn tidy_after_delete(
+    forget: &dyn Fn(i64),
+    hold: &VaultHold<'_>,
+    leftovers: Vec<Leftover>,
+) {
     let (mut sources, mut held) = (Vec::new(), Vec::new());
     for left in leftovers {
         // The cached duplicate report is a derived snapshot the panel re-reads on mount, and a pair
@@ -1423,7 +1427,13 @@ mod tests {
         let saving = "PM is saving a document. Try again in a moment.";
         assert_eq!(rebuild_turned_away(Saving), saving);
         assert_eq!(index_taken(Saving, what), saving);
-        for holder in [VaultChange, VaultChangeFailed, VaultCheck, ConnectorReset] {
+        for holder in [
+            VaultChange,
+            VaultChangeFailed,
+            VaultCheck,
+            ConnectorReset,
+            Disconnect,
+        ] {
             for said in [rebuild_turned_away(holder), index_taken(holder, what)] {
                 assert!(!said.to_lowercase().contains("rebuild"), "{said}");
                 assert!(said.contains("again"), "{said}");
@@ -1497,6 +1507,7 @@ mod tests {
             IndexHolder::VaultCheck,
             IndexHolder::Saving,
             IndexHolder::ConnectorReset,
+            IndexHolder::Disconnect,
         ] {
             assert!(!resume_stands_down(Some(holder)), "{holder:?}");
         }

@@ -10,7 +10,7 @@ import { distance, type Position } from "../places/world";
 import { addDays, earlier, later } from "./days";
 import { homes, isAway } from "../exports/suggest";
 import type { Seen } from "../exports/seen";
-import { visits } from "./trip";
+import { dayOf, hasBegun, isExact, visits } from "./trip";
 import type { Day, End, Place, Trip } from "./types";
 
 export interface Flight {
@@ -63,16 +63,18 @@ export function years(trips: readonly Trip[], seen: Seen, today: Day): number[] 
   const found = new Set<number>();
   for (const day of seen.keys()) if (day <= today) found.add(Number(day.slice(0, 4)));
   for (const { from, to } of trips) {
-    if (from > today) continue;
+    if (from === "" || from > today) continue;
     const last = Number(earlier(to, today).slice(0, 4));
     for (let year = Number(from.slice(0, 4)); year <= last; year += 1) found.add(year);
   }
   return [...found].sort((a, b) => b - a);
 }
 
-/** Whether any of a trip that has begun is in the year. */
-export const isIn = ({ from, to }: Trip, year: number | null, today: Day): boolean =>
-  from <= today && (year === null || (from <= `${year}-12-31` && to >= `${year}-01-01`));
+/** Whether any of a trip that has begun is in the year. One without any days is in none, only in all of them. */
+export const isIn = (trip: Trip, year: number | null, today: Day): boolean =>
+  hasBegun(trip, today) &&
+  (year === null ||
+    (trip.from !== "" && trip.from <= `${year}-12-31` && trip.to >= `${year}-01-01`));
 
 export function been(
   trips: readonly Trip[],
@@ -81,14 +83,15 @@ export function been(
   home: string | null,
   today: Day,
 ): Been {
-  const first = year === null ? "0000-01-01" : `${year}-01-01`;
+  const first = year === null ? "" : `${year}-01-01`;
   const last = earlier(year === null ? "9999-12-31" : `${year}-12-31`, today);
-  const within = (day: Day): boolean => first <= day && day <= last;
+  const within = (day: Day | ""): boolean => first <= day && day <= last;
 
-  /** Each with the first day there. */
+  /** Each with the first day there. One that nobody knows the day of comes after the others. */
   const countries = new Map<string, Day>();
-  const visited = (country: string, day: Day) => {
+  const visited = (country: string, on: Day | "") => {
     if (country === home) return;
+    const day = on === "" ? "9999-12-31" : on;
     const have = countries.get(country);
     if (have === undefined || day < have) countries.set(country, day);
   };
@@ -106,21 +109,20 @@ export function been(
     .filter((t) => isIn(t, year, today))
     .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
   for (const trip of begun) {
-    // A stay over New Year is in both years.
-    const until = new Map(trip.stays.map((s) => [`${s.country}:${s.town}:${s.from}`, s.to]));
-    for (const { town, country, day } of visits(trip)) {
-      const end = until.get(`${country}:${town}:${day}`) ?? day;
-      if (day > last || end < first) continue;
+    for (const { town, country, day, until } of visits(trip)) {
+      // A stay over New Year is in both years.
+      if (day > last || until < first) continue;
       visited(country, day);
       towns.set(`${country}:${town}`, { town, country });
     }
-    // A night is the one that begins on its day, and two trips can't both have it.
-    const end = earlier(trip.to, later(last, first));
+    // A night is the one that begins on its day, and two trips can't both have it. Of a month or a year, nobody
+    // knows how many there were.
+    const end = isExact(trip) ? earlier(trip.to, later(last, first)) : "";
     for (let day = later(trip.from, first); day < trip.to && day <= end; day = addDays(day, 1)) {
       if (day < today) away.add(day);
     }
     for (const journey of trip.journeys) {
-      if (journey.by !== "flight" || !within(journey.day)) continue;
+      if (journey.by !== "flight" || !within(dayOf(trip, journey))) continue;
       flights += 1;
       const airline = airlineOf(journey.number);
       if (airline === null) unnamed += 1;

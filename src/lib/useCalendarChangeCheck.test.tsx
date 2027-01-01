@@ -10,7 +10,7 @@
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHECK_EVERY_MS, ICLOUD_CHECK_EVERY_MS } from "./calendarPoll";
+import { CHECK_EVERY_MS, ICLOUD_CHECK_EVERY_MS, LOOKING_CHECK_EVERY_MS } from "./calendarPoll";
 
 const ipc = vi.hoisted(() => ({
   checkGoogleCalendars: vi.fn(() => Promise.resolve({})),
@@ -43,7 +43,7 @@ const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 
 describe("useCalendarChangeCheck", () => {
   it("asks on the schedule nextCheckDelay gives, over and over", () => {
-    renderHook(() => useCalendarChangeCheck(true));
+    renderHook(() => useCalendarChangeCheck(true, false));
     advance(CHECK_EVERY_MS - 1);
     expect(ipc.checkGoogleCalendars).not.toHaveBeenCalled();
     advance(1);
@@ -53,7 +53,7 @@ describe("useCalendarChangeCheck", () => {
   });
 
   it("asks iCloud every two minutes, on focus and on becoming visible, never once stopped", async () => {
-    const { unmount } = renderHook(() => useCalendarChangeCheck(true));
+    const { unmount } = renderHook(() => useCalendarChangeCheck(true, false));
     await pass(ICLOUD_CHECK_EVERY_MS - 1);
     expect(ipc.checkIcloudCalendars).not.toHaveBeenCalled();
     await pass(1);
@@ -81,7 +81,7 @@ describe("useCalendarChangeCheck", () => {
   it("keeps a timed iCloud check until Google's is back, rather than losing it", async () => {
     let done: (v: object) => void = () => {};
     ipc.checkGoogleCalendars.mockReturnValueOnce(new Promise((r) => (done = r)));
-    renderHook(() => useCalendarChangeCheck(true));
+    renderHook(() => useCalendarChangeCheck(true, false));
     // Google's first is still out when iCloud's is due, though its later ones came straight back.
     await pass(ICLOUD_CHECK_EVERY_MS);
     expect(ipc.checkIcloudCalendars).not.toHaveBeenCalled();
@@ -89,8 +89,35 @@ describe("useCalendarChangeCheck", () => {
     expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(1);
   });
 
+  it("asks Google at once and every ten seconds while a calendar is shown, and iCloud no more often", async () => {
+    const { rerender } = renderHook(({ looking }) => useCalendarChangeCheck(true, looking), {
+      initialProps: { looking: false },
+    });
+    await pass(CHECK_EVERY_MS - 1);
+    rerender({ looking: true });
+    expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(1);
+    // The wait that was running has gone.
+    await pass(LOOKING_CHECK_EVERY_MS - 1);
+    expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(2);
+    await pass(LOOKING_CHECK_EVERY_MS * 3);
+    expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(5);
+    // iCloud's two minutes went on over the change: 70 s are gone.
+    await pass(ICLOUD_CHECK_EVERY_MS - 70_000 + 1);
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(1);
+    // Back on another tab, the wait that is running ends, and then it is half a minute again.
+    rerender({ looking: false });
+    await pass(LOOKING_CHECK_EVERY_MS - 1);
+    ipc.checkGoogleCalendars.mockClear();
+    await pass(CHECK_EVERY_MS - 1);
+    expect(ipc.checkGoogleCalendars).not.toHaveBeenCalled();
+    await pass(1);
+    expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing while disabled, and starts when enabled", () => {
-    const { rerender } = renderHook(({ on }) => useCalendarChangeCheck(on), {
+    const { rerender } = renderHook(({ on }) => useCalendarChangeCheck(on, false), {
       initialProps: { on: false },
     });
     advance(CHECK_EVERY_MS * 3);
@@ -101,7 +128,7 @@ describe("useCalendarChangeCheck", () => {
   });
 
   it("skips a check while the window is hidden, and keeps its schedule", () => {
-    renderHook(() => useCalendarChangeCheck(true));
+    renderHook(() => useCalendarChangeCheck(true, false));
     visibility = "hidden";
     advance(CHECK_EVERY_MS * 2);
     expect(ipc.checkGoogleCalendars).not.toHaveBeenCalled();
@@ -111,7 +138,7 @@ describe("useCalendarChangeCheck", () => {
   });
 
   it("checks at once on becoming visible, and on focus", () => {
-    renderHook(() => useCalendarChangeCheck(true));
+    renderHook(() => useCalendarChangeCheck(true, false));
     visibility = "hidden";
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
     expect(ipc.checkGoogleCalendars).not.toHaveBeenCalled();
@@ -124,7 +151,7 @@ describe("useCalendarChangeCheck", () => {
 
   it("swallows a check that fails", async () => {
     ipc.checkGoogleCalendars.mockRejectedValueOnce(new Error("offline"));
-    renderHook(() => useCalendarChangeCheck(true));
+    renderHook(() => useCalendarChangeCheck(true, false));
     advance(CHECK_EVERY_MS);
     await act(async () => {});
     expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(1);
@@ -133,7 +160,7 @@ describe("useCalendarChangeCheck", () => {
   });
 
   it("stops on unmount", () => {
-    const { unmount } = renderHook(() => useCalendarChangeCheck(true));
+    const { unmount } = renderHook(() => useCalendarChangeCheck(true, false));
     unmount();
     advance(CHECK_EVERY_MS * 3);
     act(() => void window.dispatchEvent(new Event("focus")));
@@ -147,7 +174,7 @@ describe("useCalendarChangeCheck", () => {
       stop = s;
       return off;
     });
-    const { unmount } = renderHook(() => useCalendarChangeCheck(true, onTeardown));
+    const { unmount } = renderHook(() => useCalendarChangeCheck(true, false, onTeardown));
     act(() => stop?.());
     advance(CHECK_EVERY_MS * 3);
     expect(ipc.checkGoogleCalendars).not.toHaveBeenCalled();
