@@ -2,6 +2,11 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.12.0
+
+- Bring in trips reads Snapchat's export too: the places in your location history and in your memories. Nothing
+  else in it is opened, so no chat, friend or picture.
+
 ## 1.11.0
 
 - Travel uses the whole window now and has four parts: Trips, Map, Passport and Costs.
