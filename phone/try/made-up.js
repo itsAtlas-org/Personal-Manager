@@ -256,6 +256,93 @@
         do_end: null,
       }));
 
+  // --- contacts -------------------------------------------------------------------------------------
+  const book = new Map();
+  let detailNo = 0;
+  let saves = 0;
+  const put = (id, draft, sources) => {
+    const name = [draft.given_name, draft.family_name].filter(Boolean).join(" ");
+    const was = book.get(id);
+    const typed = draft.display_name && was && draft.display_name !== was.follows;
+    book.set(id, {
+      id,
+      uid: `uid-${id}`,
+      trashed_at: null,
+      labels: [],
+      projects: [],
+      last_met: null,
+      timeline: { entries: [], next: null },
+      ...draft,
+      follows: name,
+      display_name: typed ? draft.display_name : name || draft.details[0]?.value || "",
+      sources,
+      updated_at: `2027-01-01T00:00:${`${saves++}`.padStart(2, "0")}Z`,
+      details: draft.details.map((x, position) => ({
+        label: "",
+        parts: null,
+        from_date: null,
+        to_date: null,
+        is_current: false,
+        ...x,
+        linked: x.linked ? { id: x.linked, in_trash: false } : null,
+        id: x.id ?? ++detailNo,
+        position,
+      })),
+    });
+  };
+  const contact = (given_name, family_name, details, more = {}) =>
+    put(
+      book.size + 1,
+      {
+        display_name: "",
+        given_name,
+        family_name,
+        middle_name: "",
+        name_prefix: "",
+        name_suffix: "",
+        birthday: null,
+        leap_day: null,
+        met_where: "",
+        met_on: null,
+        notes: "",
+        starred: false,
+        ...more,
+        details: details.map(([kind, label, value, parts = null]) => ({
+          kind,
+          label,
+          value,
+          parts,
+        })),
+      },
+      [{ provider: "google", state: "linked" }],
+    );
+  if (!start.empty) {
+    contact(
+      "Priya",
+      "Nair",
+      [
+        ["phone", "mobile", "+44 7700 900123"],
+        ["phone", "work", "020 7946 0101"],
+        ["email", "work", "priya@example.com"],
+        ["address", "home", "12 Example Lane\nBristol\nBS1 4XX"],
+        ["work", "", "Harbour House", { title: "Illustrator" }],
+        ["web", "website", "https://www.example.com/priya"],
+        ["relation", "partner", "Tom Becker"],
+      ],
+      { birthday: "1988-03-04", starred: true, notes: "Likes the early train.\nAllergic to nuts." },
+    );
+    contact("Tom", "Becker", [["phone", "mobile", "+49 1555 0112233"]], { birthday: "--12-24" });
+    contact("Élodie", "Marchand", [["email", "home", "elodie@example.org"]]);
+    contact("", "", [
+      ["work", "", "Bay Dental"],
+      ["phone", "work", "0117 496 0000"],
+    ]);
+    for (const name of "Ada Ben Cleo Dev Ewan Femi Gwen Hugo Isla Jonas Kim Lena Milo Nora Omar".split(
+      " ",
+    ))
+      contact(name, "Example", [["phone", "mobile", `07700 9004${10 + book.size}`]]);
+  }
+
   let client = !start.empty;
   let health = null;
   const madeHealth = () => {
@@ -606,6 +693,85 @@
       return structuredClone(d);
     },
     let_mail_send: () => null,
+    contacts_sync_status: () =>
+      start.empty
+        ? []
+        : [
+            {
+              provider: "google",
+              account: "sam.hart@gmail.com",
+              mode: "live",
+              last_synced_at: new Date().toISOString(),
+              signed_out: false,
+              changes_to_check: 0,
+              skipped: 0,
+              skipped_lists: 0,
+              offline: false,
+              backing_off: false,
+              syncing: false,
+              error: null,
+              paused_since: null,
+            },
+          ],
+    sync_contacts_now: () => engine.contacts_sync_status(),
+    sync_contacts_if_due: () => null,
+    list_people: () =>
+      [...book.values()]
+        .sort((a, b) => a.display_name.localeCompare(b.display_name))
+        .map((x) => ({
+          id: x.id,
+          uid: x.uid,
+          display_name: x.display_name,
+          primary:
+            x.details.find((y) => y.kind === "email")?.value ??
+            x.details.find((y) => y.kind === "phone")?.value ??
+            null,
+          company: x.details.find((y) => y.kind === "work")?.value ?? null,
+          labels: x.labels,
+          starred: x.starred,
+          last_met: null,
+          link_states: {},
+          trashed_at: null,
+          birthday: x.birthday,
+          leap_day: null,
+          zone_hint: null,
+          is_me: false,
+          relations: [],
+        })),
+    search_people: ({ query }) => {
+      const plain = (x) =>
+        x
+          .normalize("NFKD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+      const number = query.replace(/\D/g, "");
+      return engine.list_people().filter((x) => {
+        const all = [x.display_name, ...book.get(x.id).details.map((y) => y.value)];
+        return (
+          plain(all.join(" ")).includes(plain(query)) ||
+          (number.length > 2 && all.some((y) => y.replace(/\D/g, "").includes(number)))
+        );
+      });
+    },
+    get_person: ({ id }) => {
+      if (!book.has(id)) throw "Person not found.";
+      return structuredClone(book.get(id));
+    },
+    star_people: ({ ids, starred }) => {
+      for (const id of ids) book.get(id).starred = starred;
+      return ids.length;
+    },
+    create_person: ({ draft }) => {
+      const id = 900 + book.size;
+      put(id, draft, []);
+      return id;
+    },
+    update_person: ({ id, draft, baseUpdatedAt }) => {
+      const was = book.get(id);
+      if (was.updated_at !== baseUpdatedAt) throw "This person was changed elsewhere.";
+      put(id, draft, was.sources);
+      return { id, display_name: book.get(id).display_name, updated_at: book.get(id).updated_at };
+    },
     mail_people: ({ words }) =>
       people.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(words.toLowerCase())),
     list_tasks: () => tasks,

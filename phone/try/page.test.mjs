@@ -1162,6 +1162,87 @@ describe("the page", { concurrency: 4 }, () => {
     );
   });
 
+  it("lists the contacts, calls them, writes to them and changes them", async (t) => {
+    const p = await open(t);
+    await p.press("Contacts");
+    await p.waitForSelector("text=Priya Nair");
+    const text = await p.innerText("#base");
+    assert.match(text, /Starred\s+PN\s+Priya Nair/);
+    assert.match(text, /\bE\s+[\s\S]*Élodie Marchand/);
+
+    // By a name without its accent, and by a number however it is written.
+    for (const [words, name] of [
+      ["elod", "Élodie Marchand"],
+      ["0117 4960", "Bay Dental"],
+      ["020 7946", "Priya Nair"],
+    ]) {
+      await p.fill("#pq", words);
+      await p.waitForFunction((name) => {
+        const rows = [...document.querySelectorAll('[data-go^="Person:"]')];
+        return rows.length === 1 && rows[0].innerText.includes(name);
+      }, name);
+    }
+    await p.fill("#pq", "");
+
+    await p.press("Person:1");
+    await p.waitForSelector("text=Illustrator, Harbour House");
+    const one = await p.innerText("#base");
+    assert.match(one, /4 March 1988, \d\d years old/);
+    assert.match(one, /From Google/);
+    // Two numbers: which one. The phone's own dialler gets it, plain.
+    await p.evaluate(() => {
+      window.opened = [];
+      window.android.open = (x) => void window.opened.push(x.url);
+    });
+    await p.press("Which:ring");
+    assert.match(await p.innerText("#over"), /\+44 7700 900123[\s\S]*020 7946 0101/);
+    await p.locator('#over [data-go^="!ring:"]').first().click();
+    await p.locator('#base [data-go^="!text:"]').nth(1).click();
+    await p.locator('#base [data-go^="!where:"]').click();
+    await p.waitForFunction(() => window.opened.length === 3);
+    assert.deepEqual(await p.evaluate(() => window.opened), [
+      "tel:%2B447700900123",
+      "smsto:02079460101",
+      "geo:0,0?q=12%20Example%20Lane%2C%20Bristol%2C%20BS1%204XX",
+    ]);
+
+    // Another number, and everything that can't be typed here stays.
+    await p.press("PersonEdit:1");
+    await p.fill("#pe-family", "Nair-Becker");
+    await p.fill("#pe-phone1", "020 7946 0102");
+    await p.press("!perow:email");
+    await p.fill("#pe-email1", "priya@example.net");
+    await p.press("!pesave");
+    await p.waitForSelector("text=Priya Nair-Becker");
+    const now = await p.innerText("#base");
+    assert.match(now, /020 7946 0102/);
+    assert.match(now, /priya@example.net/);
+    assert.match(now, /Illustrator, Harbour House/);
+    assert.match(now, /Allergic to nuts/);
+    assert.match(now, /Tom Becker\s+Partner/);
+    assert.doesNotMatch(now, /0101/);
+
+    await p.press("!star");
+    await p.press("back");
+    assert.doesNotMatch(await p.innerText("#base"), /Starred/);
+
+    await p.press("PersonEdit:new");
+    await p.press("!pesave");
+    assert.match(await p.innerText("#toast"), /Write a name first/);
+    await p.fill("#pe-given", "Wanda");
+    await p.press("!pesave");
+    await p.waitForFunction(() => window.pm.S.scr === "Person");
+    assert.match(await p.innerText("#base"), /Wanda[\s\S]*Only in PM/);
+    await p.press("back");
+    assert.equal(await p.evaluate(() => window.pm.S.scr), "Contacts");
+
+    await p.press("Person:1");
+    await p.waitForSelector("text=Priya Nair-Becker");
+    await p.locator('#base [data-go^="!mailto:"]').first().click();
+    await p.waitForFunction(() => window.pm.S.scr === "Write");
+    assert.match(await p.innerText("#base"), /Priya Nair-Becker/);
+  });
+
   // Every screen and sheet, in every look, on small and wide screens: nothing breaks, nothing sticks out.
   const sizes = {
     pixel: PIXEL,
@@ -1223,6 +1304,9 @@ describe("the page", { concurrency: 4 }, () => {
             Dates: "",
             LinkGone: "aa",
             HealthOf: "sleep",
+            Person: "1",
+            PersonEdit: "1",
+            Which: "ring",
           };
           const skip = [
             "Speak",
@@ -1240,6 +1324,9 @@ describe("the page", { concurrency: 4 }, () => {
             "Write",
             "NewEvent",
           ];
+          // With somebody read, as a person's screen is when it is used.
+          press("Person:1");
+          while (!S.person) await new Promise((r) => setTimeout(r, 10));
           // With something on the Health screen.
           press("!healthon");
           const out = [];

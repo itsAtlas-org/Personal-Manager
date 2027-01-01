@@ -26,6 +26,7 @@ import { loadLeft, signOpen } from "./settings.js";
 import { askCode, byPhone, guarded, heardOfCode, patterns, typeCode } from "./lock.js";
 import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
+import { openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
 import { rest, scans, startLink } from "./link.js";
 import "./focus.js";
 import "./fonts.js";
@@ -52,7 +53,18 @@ import { cards, pulls, touch } from "./touch.js";
 const $ = (s) => document.querySelector(s);
 const [root, base, over, toast] = ["#phone", "#base", "#over", "#toast"].map($);
 const ZOOM = { Small: 0.92, Default: 1, Large: 1.1, XL: 1.2 };
-const TABS = ["Focus", "Main", "Day", "ThreeDays", "Week", "Month", "Agenda", "Notes", "Health"];
+const TABS = [
+  "Focus",
+  "Main",
+  "Day",
+  "ThreeDays",
+  "Week",
+  "Month",
+  "Agenda",
+  "Notes",
+  "Health",
+  "Contacts",
+];
 const HOURS = ["Day", "ThreeDays", "Week"];
 /** Sheets that leave the bar in sight. */
 const ABOVE = ["Menu", "BarPick"];
@@ -372,6 +384,9 @@ function go(name, arg = "") {
   if (name === "Code") askCode(arg);
   if (["Notifs", "Settings", "Security", "Accounts", "Health"].includes(name)) app.status();
   if (name === "Health") openHealth();
+  if (name === "Contacts") openContacts();
+  if (name === "Person") openPerson(arg);
+  if (name === "PersonEdit") startEdit(arg);
   if (name === "HealthOf") S.hpick = null;
   if (HOURS.includes(name) && !S.hint) {
     S.hint = 1;
@@ -397,6 +412,7 @@ function back() {
   S.more = 0;
   [S.scr, S.arg] = to;
   if (S.scr === "Read") openMail(S.arg);
+  if (S.scr === "Person") openPerson(S.arg);
   return "pop";
 }
 
@@ -697,6 +713,7 @@ async function begin() {
     if (S.signing) S.signing.url = "";
     soon();
   });
+  await startContacts();
   await start(() => {
     // The look and the notes are there, the accounts not yet: something to see at once.
     S.scr = S.ready ? "Focus" : "Hello";

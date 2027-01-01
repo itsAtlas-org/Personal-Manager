@@ -8,7 +8,11 @@ import { view } from "./view.js";
 import { M1, S, byPlace, keepNote, noteById, putBetween, remember } from "./store.js";
 import { SWIPE } from "./settings.js";
 import { readHealth } from "./health.js";
+import { freshContacts } from "./contacts.js";
 import { buzz } from "./hours.js";
+
+/** What pulling a list down asks for, where it isn't mail. */
+const PULLED = { Health: () => readHealth(true), Contacts: () => freshContacts() };
 
 const TINT = {
   file: ["accent", "accent_ink"],
@@ -319,10 +323,7 @@ export function touch(page) {
     looking = true;
     q.badge.style.transform = "translateY(62px)";
     q.badge.classList.add("busy");
-    await Promise.allSettled([
-      S.scr === "Health" ? readHealth(true) : fresh(),
-      new Promise((r) => setTimeout(r, 600)),
-    ]);
+    await Promise.allSettled([(PULLED[S.scr] ?? fresh)(), new Promise((r) => setTimeout(r, 600))]);
     looking = false;
     q.badge.remove();
   }

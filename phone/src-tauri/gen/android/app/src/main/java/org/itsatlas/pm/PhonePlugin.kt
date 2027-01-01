@@ -299,7 +299,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun open(invoke: Invoke) {
     val link = Uri.parse(invoke.getArgs().getString("url"))
-    if (link.scheme !in listOf("https", "http", "mailto", "tel", "geo")) {
+    if (link.scheme !in listOf("https", "http", "mailto", "tel", "smsto", "geo")) {
       invoke.reject("PM doesn't open links of this kind.")
       return
     }

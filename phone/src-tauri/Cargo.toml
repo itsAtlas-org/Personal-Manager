@@ -1,6 +1,6 @@
 [package]
 name = "pm-phone"
-version = "0.4.0"
+version = "0.5.0"
 description = "PM on Android"
 authors = ["Bobby Yu"]
 edition = "2021"

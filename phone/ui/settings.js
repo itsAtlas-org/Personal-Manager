@@ -52,6 +52,7 @@ import { newNote, noteWords } from "./notes.js";
 import { safe } from "./lock.js";
 import { healthWords } from "./health.js";
 import { linkWords } from "./link.js";
+import { personRow } from "./contacts.js";
 import {
   S,
   ACC,
@@ -115,7 +116,9 @@ M.Menu = (L, S) => {
             ) +
             sw(L, S.on.saver, "Battery saver", "saver"),
         ) +
-        (out.length ? row(4, out.map((k) => lk(TAB[k][1], k, TAB[k][2])).join("")) : "") +
+        (out.length
+          ? row(Math.min(out.length, 4), out.map((k) => lk(TAB[k][1], k, TAB[k][2])).join(""))
+          : "") +
         row(2, lk("lock", "Lock now", "!lock") + lk("set", "Settings", "Settings")),
     ),
     { above: 1 },
@@ -191,6 +194,7 @@ const SAY = {
   Add: "New mail, event, task or note",
   Speak: "Speak a note right away",
   Focus: "What comes next",
+  Contacts: "Call them, write to them",
   Health: "Sleep, steps and the body, day by day",
 };
 V.Bar = (L, S) => {
@@ -879,7 +883,7 @@ Object.assign(DO, {
       await call("link_icloud_account", {
         appleId: F.apple.trim(),
         appSecret: F.pass.trim(),
-        mode: null,
+        mode: "live",
         calendar: true,
         mail: { address: null },
       });
@@ -1335,12 +1339,12 @@ export function searchSoon() {
   clearTimeout(waits);
   const q = S.q.trim();
   if (!q) {
-    S.found = { q: "", mail: [], events: [] };
+    S.found = { q: "", mail: [], events: [], people: [] };
     return;
   }
   waits = setTimeout(async () => {
     const n = ++asked;
-    const [m, e] = await Promise.allSettled([
+    const [m, e, who] = await Promise.allSettled([
       call("list_mail", {
         wanted: {
           scope: { kind: "everything" },
@@ -1355,12 +1359,14 @@ export function searchSoon() {
         hidden: Object.keys(S.hidden).filter((k) => S.hidden[k]),
         limit: 30,
       }),
+      call("search_people", { query: q, limit: 30 }),
     ]);
     if (n !== asked) return;
     S.found = {
       q,
       mail: m.value?.rows.slice(0, 40).map((r) => putMail(r).id) ?? [],
       events: e.value ?? [],
+      people: who.value ?? [],
       wrong: m.reason ? why(m.reason) : "",
     };
     app.draw();
@@ -1381,6 +1387,7 @@ V.Search = (L, S) => {
   };
   const ml = q ? F.mail.map(M1).filter(Boolean) : [],
     ev = q ? F.events : [],
+    pe = q ? F.people : [],
     nt = q ? S.notes.filter((n) => noteWords(n).toLowerCase().includes(q)) : [];
   const r = (lead, a, b, m, to) =>
     act(
@@ -1417,6 +1424,10 @@ V.Search = (L, S) => {
     );
   };
   const body =
+    sec(
+      "Contacts",
+      pe.map((x) => personRow(L, x)),
+    ) +
     sec("Calendar", ev.map(ce)) +
     sec(
       "Mail",
@@ -1440,14 +1451,15 @@ V.Search = (L, S) => {
     d(
       "flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 4px",
       ib(L, "back", "left", "Back", { z: 24 }) +
-        `<label style="flex: 1; min-width: 0; height: 44px; padding: 0 13px; display: flex; align-items: center; gap: 9px; border: 2px solid ${t.accent}; border-radius: ${L.r14}; background: ${L.fc.bg}; color: ${L.fc.ink}">${ic("search", 20)}<span style="${HID}">Search mail, calendar and notes</span><input id="q" data-in="q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="Mail, calendar, notes" value="${esc(S.q)}" style="flex: 1; min-width: 0; appearance: none; border: 0; background: none; outline: none; font: inherit; font-size: 17px; color: ${L.fc.ink}"></label>`,
+        `<label style="flex: 1; min-width: 0; height: 44px; padding: 0 13px; display: flex; align-items: center; gap: 9px; border: 2px solid ${t.accent}; border-radius: ${L.r14}; background: ${L.fc.bg}; color: ${L.fc.ink}">${ic("search", 20)}<span style="${HID}">Search mail, calendar, notes and contacts</span><input id="q" data-in="q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="Mail, calendar, notes, contacts" value="${esc(S.q)}" style="flex: 1; min-width: 0; appearance: none; border: 0; background: none; outline: none; font: inherit; font-size: 17px; color: ${L.fc.ink}"></label>`,
     ) +
       d(
         "flex: none; display: flex; gap: 8px; padding: 8px 14px 0; overflow-x: auto; scrollbar-width: none",
-        c("All", ev.length + ml.length + nt.length) +
+        c("All", ev.length + ml.length + nt.length + pe.length) +
           c("Mail", ml.length, "mail") +
           c("Calendar", ev.length, "cal") +
-          c("Pinboard", nt.length, "board"),
+          c("Pinboard", nt.length, "board") +
+          c("Contacts", pe.length, "people"),
         'class="scr"',
       ) +
       scr(

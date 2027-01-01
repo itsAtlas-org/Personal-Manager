@@ -7,6 +7,7 @@ import { S, app, keepNote, noteById, remember, remindAll, watchThem } from "./st
 import { DO } from "./parts.js";
 import { keepDraft, lookPeople } from "./mail.js";
 import { searchSoon } from "./settings.js";
+import { findPeople } from "./contacts.js";
 import { tickTask } from "./focus.js";
 import { typedTime } from "./calendar.js";
 import { read } from "./read.js";
@@ -60,6 +61,7 @@ function typed(path, value) {
   if (at < 0) {
     S[path] = value;
     if (path === "q") searchSoon();
+    if (path === "pq") findPeople(value).catch((e) => app.say(why(e), { icon: "x" }));
     return app.draw();
   }
   const [what, key] = [path.slice(0, at), path.slice(at + 1)];

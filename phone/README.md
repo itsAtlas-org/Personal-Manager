@@ -4,13 +4,13 @@ PM's own engine (`src-tauri`, the same code as the desktop's) with a page made f
 tasks and quick notes; the accounts are signed in on the phone, and nothing goes through a server of PM's.
 It lives on the branch `phone-app`.
 
-| Folder | What it is |
-|---|---|
-| `ui/` | The page: plain modules, bundled by Vite. `app.js` runs it, `store.js` holds what it shows, `engine.js` asks the engine |
-| `src-tauri/` | A small crate that joins the engine, the page and Android |
-| `src-tauri/gen/android/app/src/main/java/` | Android's side, in Kotlin |
-| `../src-tauri/src/phone/` | What the engine does differently on a phone |
-| `try/` | The checks |
+| Folder                                     | What it is                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `ui/`                                      | The page: plain modules, bundled by Vite. `app.js` runs it, `store.js` holds what it shows, `engine.js` asks the engine |
+| `src-tauri/`                               | A small crate that joins the engine, the page and Android                                                               |
+| `src-tauri/gen/android/app/src/main/java/` | Android's side, in Kotlin                                                                                               |
+| `../src-tauri/src/phone/`                  | What the engine does differently on a phone                                                                             |
+| `try/`                                     | The checks                                                                                                              |
 
 ## The Pinboard
 
@@ -29,6 +29,19 @@ while nobody looks at PM (`phone_rest`).
 
 `ui/words.js` puts together what Android's recogniser says, which repeats itself, and makes a list of it: new
 lines at pauses, stops and spoken numbers. `try/words.test.mjs` has what a real phone said.
+
+## Health
+
+What `Health` read and `phone/health.rs` stored, shown in PM's own way (`ui/health.js`): one day, each figure
+beside what is usual for the person, and its days along 2 weeks, 3 months or a year. `ui/figures.js` does the
+sums and takes what "usual" means from the Health mod (`mods/atlas.health/src/health/usual.ts`), so that the
+phone and the computer say the same. `try/figures.test.mjs` checks it.
+
+## Contacts
+
+The engine fetches them from Google and iCloud itself (`src-tauri/src/contacts_sync`), without the computer.
+`ui/contacts.js` lists them, finds them (`search_people`), and changes names, numbers, addresses and notes. Calls and messages
+are handed to the phone's own apps. Nobody can be deleted here: that stays on the computer.
 
 ## The battery saver
 
