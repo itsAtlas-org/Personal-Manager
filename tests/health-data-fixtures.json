@@ -24,7 +24,15 @@
       },
       "replies": {
         "accepted": [
-          { "first": null, "last": null, "sources": [], "days": [], "sessions": [], "moods": [], "moodNames": [] },
+          {
+            "first": null,
+            "last": null,
+            "sources": [],
+            "days": [],
+            "sessions": [],
+            "moods": [],
+            "moodNames": []
+          },
           {
             "first": "2024-05-01",
             "last": "2026-03-02",
