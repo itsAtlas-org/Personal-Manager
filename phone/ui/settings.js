@@ -191,6 +191,7 @@ const SAY = {
   Add: "New mail, event, task or note",
   Speak: "Speak a note right away",
   Focus: "What comes next",
+  Health: "Sleep, steps and the body, day by day",
 };
 V.Bar = (L, S) => {
   const t = L.t,

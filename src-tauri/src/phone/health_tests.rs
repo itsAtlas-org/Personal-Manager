@@ -46,6 +46,7 @@ impl Made {
                 json!({ "days": days })
             }
             "distance" | "weight" | "resting" => json!({ "days": [] }),
+            "oxygen" => json!({ "days": [{ "day": TODAY, "value": 97.0 }] }),
             "sleep" => json!({ "records": [night()], "page": -1 }),
             "workout" if what["page"] == -1 => json!({ "records": [run("r1")], "page": 7 }),
             "workout" => json!({ "records": [run("r2")], "page": -1 }),
@@ -77,8 +78,8 @@ fn run(id: &str) -> Value {
             "changed": 1_781_512_300, "sport": "running_treadmill", "title": " " })
 }
 
-const ALL: [&str; 7] = [
-    "distance", "history", "resting", "sleep", "steps", "weight", "workout",
+const ALL: [&str; 8] = [
+    "distance", "history", "oxygen", "resting", "sleep", "steps", "weight", "workout",
 ];
 
 #[test]
@@ -90,6 +91,7 @@ fn the_first_pass_reads_everything_and_says_what_is_whole() {
     let steps: Vec<_> = batch
         .days
         .iter()
+        .filter(|d| d.figure == Figure::Steps)
         .map(|d| (d.day.to_string(), d.value))
         .collect();
     assert_eq!(
@@ -99,6 +101,7 @@ fn the_first_pass_reads_everything_and_says_what_is_whole() {
             ("2024-07-01".to_string(), Some(900.0))
         ]
     );
+    assert!(batch.days.iter().any(|d| d.figure == Figure::BloodOxygen && d.value == Some(97.0)));
     // Two years with steps and three without.
     assert_eq!(made.asked("steps"), 5);
     assert_eq!(made.asked("distance_of"), 2);
@@ -207,4 +210,26 @@ fn a_short_sleep_by_day_is_a_nap_and_one_without_stages_says_nothing_of_them() {
     assert_eq!(nap(told(1_781_524_800, 1)), (true, None, None));
     assert_eq!(nap(told(1_781_524_800, 5)), (false, None, None));
     assert_eq!(nap(told(1_781_470_800, 2)), (false, None, None));
+}
+
+/// What is asked for here has its question, its permission and its line in the app's manifest there.
+#[test]
+fn the_phone_knows_every_figure_by_the_same_name() {
+    let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../phone/src-tauri/gen/android/app/src/main");
+    let read = |file: &str| std::fs::read_to_string(app.join(file)).unwrap();
+    let asks = read("java/org/itsatlas/pm/Health.kt");
+    let (manifest, plugin) = (
+        read("AndroidManifest.xml"),
+        read("java/org/itsatlas/pm/PhonePlugin.kt"),
+    );
+    for name in FIGURES.map(|f| f.0).into_iter().chain(KINDS.map(|k| k.0)) {
+        assert!(asks.contains(&format!("\"{name}\" to ")), "{name} is not read");
+        let permission = asks
+            .split_once(&format!("\"{name}\" to \"android.permission.health."))
+            .and_then(|(_, rest)| rest.split('"').next())
+            .unwrap_or_else(|| panic!("{name} has no permission"));
+        let quoted = format!("\"android.permission.health.{permission}\"");
+        assert!(manifest.contains(&quoted) && plugin.contains(&quoted), "{permission}");
+    }
 }

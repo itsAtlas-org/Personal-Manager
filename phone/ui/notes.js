@@ -43,7 +43,7 @@ import { marginLine, keepDraft } from "./mail.js";
 import { newEvent } from "./calendar.js";
 import { addTask, taskRow } from "./focus.js";
 import { lines } from "./cards.js";
-import { listOf, listener, sentence } from "./words.js";
+import { listener, sentence } from "./words.js";
 import { guess } from "./read.js";
 import { S, app, byPlace, keepNote, dropNote, noteName, remindAll } from "./store.js";
 import { WAVE, heardLevel } from "./wave.js";

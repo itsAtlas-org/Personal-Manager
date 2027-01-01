@@ -1111,12 +1111,32 @@ describe("the page", { concurrency: 4 }, () => {
     await p.press("Health");
     assert.match(await p.innerText("#base"), /PM’s assistant and other AI don’t see it/);
     await p.press("!healthon");
-    await p.waitForFunction(() => /Steps today/.test(document.querySelector("#base").innerText));
+    await p.waitForFunction(() => /The day so far/.test(document.querySelector("#base").innerText));
     const text = await p.innerText("#base");
-    assert.match(text, /6 h 50 min/);
+    assert.match(text, /Outside your usual range\s+Time asleep\s*6 h 15 min/);
     assert.match(text, /23:30 to 06:45/);
-    assert.match(text, /Running\s+Yesterday, 45 min, 7.2 km/);
+    assert.match(text, /3,120\s*Steps\s+usually [\d,]+ in a whole day/);
+    assert.match(text, /Running\s+Yesterday, 17:30\s+45 min, 7.2 km/);
     assert.match(text, /Round the lake/);
+    assert.match(text, /Steps went up/);
+    assert.match(text, /Let PM read more\s+From Health Connect: body fat, VO2 max/);
+
+    // The day before, and back to the newest.
+    await p.press("!hday:-1");
+    assert.match(await p.innerText("#base"), /Yesterday, [\s\S]*The day\s/);
+    await p.press("!hday:0");
+    assert.match(await p.innerText("#base"), /Today, /);
+
+    // One figure along its days, with its average, and one day of it.
+    await p.press("HealthOf:sleep");
+    assert.match(await p.innerText("#base"), /Average of a night\s+7 h \d+ min/);
+    assert.match(await p.innerText("#base"), /To bed, on average\s+2\d:\d\d/);
+    await p.locator('[data-go="!hpick:13"]').first().click();
+    assert.match(await p.innerText("#base"), /6 h 15 min[\s\S]*23:30 to 06:45/);
+    await p.press("!hspan:months");
+    assert.match(await p.innerText("#base"), /Average of a night/);
+    await p.press("back");
+    assert.equal(await p.evaluate(() => window.pm.S.scr), "Health");
     await p.press("HealthOff");
     await p.press("!healthoff");
     assert.match(await p.innerText("#base"), /Choose what PM may read/);
@@ -1202,6 +1222,7 @@ describe("the page", { concurrency: 4 }, () => {
             Sending: S.accounts[0],
             Dates: "",
             LinkGone: "aa",
+            HealthOf: "sleep",
           };
           const skip = [
             "Speak",

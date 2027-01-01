@@ -77,11 +77,18 @@ struct Sum {
     value: f64,
 }
 
-const FIGURES: [(&str, Figure); 4] = [
+const FIGURES: [(&str, Figure); 11] = [
     ("steps", Figure::Steps),
     ("distance", Figure::Distance),
     ("weight", Figure::Weight),
     ("resting", Figure::RestingHeartRate),
+    ("energy", Figure::Energy),
+    ("variability", Figure::HeartRateVariability),
+    ("breathing", Figure::BreathingRate),
+    ("oxygen", Figure::BloodOxygen),
+    ("skin", Figure::SkinTemperature),
+    ("fat", Figure::BodyFat),
+    ("vo2", Figure::Vo2Max),
 ];
 const KINDS: [(&str, Kind); 2] = [("sleep", Kind::Sleep), ("workout", Kind::Workout)];
 

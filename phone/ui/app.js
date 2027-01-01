@@ -52,7 +52,7 @@ import { cards, pulls, touch } from "./touch.js";
 const $ = (s) => document.querySelector(s);
 const [root, base, over, toast] = ["#phone", "#base", "#over", "#toast"].map($);
 const ZOOM = { Small: 0.92, Default: 1, Large: 1.1, XL: 1.2 };
-const TABS = ["Focus", "Main", "Day", "ThreeDays", "Week", "Month", "Agenda", "Notes"];
+const TABS = ["Focus", "Main", "Day", "ThreeDays", "Week", "Month", "Agenda", "Notes", "Health"];
 const HOURS = ["Day", "ThreeDays", "Week"];
 /** Sheets that leave the bar in sight. */
 const ABOVE = ["Menu", "BarPick"];
@@ -372,6 +372,7 @@ function go(name, arg = "") {
   if (name === "Code") askCode(arg);
   if (["Notifs", "Settings", "Security", "Accounts", "Health"].includes(name)) app.status();
   if (name === "Health") openHealth();
+  if (name === "HealthOf") S.hpick = null;
   if (HOURS.includes(name) && !S.hint) {
     S.hint = 1;
     setTimeout(() => {

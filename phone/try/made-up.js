@@ -272,20 +272,50 @@
     });
     return {
       held: { kind: "health_connect", read_at: at(today, 0), sleeps: 412, workouts: 96, days: 731 },
-      days: Array.from({ length: 30 }, (_, i) => ({
-        day: iso(today - 29 + i),
-        figures: {
-          steps: 3200 + ((i * 2741) % 9000),
-          distance: 2400 + ((i * 1871) % 6000),
-          ...(i % 7 ? {} : { weight: 71.4 }),
-          resting_heart_rate: 56 + (i % 4),
-        },
-      })),
+      // Four hundred days that differ a little, the last four weeks with more steps and a calmer heart.
+      days: Array.from({ length: 400 }, (_, i) => {
+        const back = 399 - i;
+        const late = back < 28;
+        const wave = (by, k) => Math.round(by * Math.sin(i * k) + by * 0.5 * Math.sin(i * k * 2.7));
+        const steps = back ? 7600 + (late ? 1700 : 0) + wave(1500, 1.3) : 3120;
+        return {
+          day: iso(today - back),
+          figures: {
+            steps,
+            distance: Math.round(steps * 0.74),
+            energy: 1900 + Math.round(steps / 25),
+            ...(back % 7 === 2 ? { weight: 71.4 + wave(4, 0.9) / 10 } : {}),
+            resting_heart_rate: back ? 57 - (late ? 2 : 0) + wave(1, 2.1) : 61,
+            heart_rate_variability: 62 + wave(6, 1.7),
+            breathing_rate: 14.2 + wave(4, 2.3) / 10,
+            blood_oxygen: 96.5 + wave(1, 1.1) / 2,
+          },
+        };
+      }),
       sessions: [
-        one(today, -0.5, 7.25, { kind: "sleep", asleep: 410, deep: 72, rem: 95, nap: false }),
+        one(today, -0.5, 7.25, {
+          kind: "sleep",
+          asleep: 375,
+          awake: 60,
+          deep: 60,
+          light: 235,
+          rem: 80,
+          nap: false,
+        }),
         one(today - 1, 14, 0.5, { kind: "sleep", nap: true }),
         one(today - 1, 17.5, 0.75, { kind: "workout", activity: "running", distance: 7200 }),
         one(today - 3, 8, 1.2, { kind: "workout", activity: "biking", title: "Round the lake" }),
+        ...Array.from({ length: 399 }, (_, i) =>
+          one(today - 1 - i, -0.2 + 0.5 * Math.sin(i * 1.9), 7.9 + 0.4 * Math.sin(i * 1.1), {
+            kind: "sleep",
+            asleep: 436 + Math.round(20 * Math.sin(i * 1.4)),
+            awake: 30,
+            deep: 80 + Math.round(9 * Math.sin(i)),
+            light: 256,
+            rem: 100,
+            nap: false,
+          }),
+        ),
       ],
     };
   };
@@ -669,7 +699,19 @@
   let allows = [];
   const android = (window.android = {
     healthask: () => ({
-      health: (allows = ["steps", "distance", "sleep", "workout", "weight", "resting", "history"]),
+      health: (allows = [
+        "steps",
+        "distance",
+        "sleep",
+        "workout",
+        "weight",
+        "resting",
+        "history",
+        "energy",
+        "variability",
+        "breathing",
+        "oxygen",
+      ]),
     }),
     status: () => ({
       health: allows,

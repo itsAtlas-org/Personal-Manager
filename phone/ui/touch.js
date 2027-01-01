@@ -7,6 +7,7 @@ import { esc, ic, inkOn } from "./look.js";
 import { view } from "./view.js";
 import { M1, S, byPlace, keepNote, noteById, putBetween, remember } from "./store.js";
 import { SWIPE } from "./settings.js";
+import { readHealth } from "./health.js";
 import { buzz } from "./hours.js";
 
 const TINT = {
@@ -318,7 +319,10 @@ export function touch(page) {
     looking = true;
     q.badge.style.transform = "translateY(62px)";
     q.badge.classList.add("busy");
-    await Promise.allSettled([fresh(), new Promise((r) => setTimeout(r, 600))]);
+    await Promise.allSettled([
+      S.scr === "Health" ? readHealth(true) : fresh(),
+      new Promise((r) => setTimeout(r, 600)),
+    ]);
     looking = false;
     q.badge.remove();
   }

@@ -597,6 +597,13 @@ const PARTS = {
       "EXERCISE",
       "WEIGHT",
       "RESTING_HEART_RATE",
+      "TOTAL_CALORIES_BURNED",
+      "HEART_RATE_VARIABILITY",
+      "RESPIRATORY_RATE",
+      "OXYGEN_SATURATION",
+      "SKIN_TEMPERATURE",
+      "BODY_FAT",
+      "VO2_MAX",
       "HEALTH_DATA_HISTORY",
     ])
       sh(`pm grant ${APP} android.permission.health.READ_${what}`);
