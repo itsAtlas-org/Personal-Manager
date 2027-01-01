@@ -1379,7 +1379,7 @@ export default function App() {
               : undefined
           }
         >
-          <div className={`pm-app flex h-full flex-col text-ink ${helpMode ? "help-mode" : ""}`}>
+          <div className="pm-app flex h-full flex-col text-ink">
             <UpdateBanner update={update} />
             {metaWarning && (
               <div

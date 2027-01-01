@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.415.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings pages open at once instead of going blank for a moment.",
+      "Warnings that matter are red in every look.",
+      "A ? at the top right turns on help mode: hover a coloured area to see what it does.",
+      "Backups: Google Drive, Proton Drive and a folder each have a card of their own.",
+    ],
+  },
+  {
     version: "3.414.0-alpha",
     date: "2027-01-01",
     highlights: [

@@ -855,7 +855,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-a11y-keys": {
     title: say("Single-key shortcuts"),
     body: say(
-      "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
+      "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if you press keys by accident, or control your computer by talking: such a program can type a spoken word as letters, and PM would take a t or a c as a shortcut. PM's own voice input never sets them off. Set per device, including the pop-out Calendar.",
     ),
   },
 
@@ -1675,7 +1675,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-help-mode": {
     title: say("Help mode"),
     body: say(
-      "While this is on, hover any highlighted section to see an explanation like this one.",
+      "While this is on, the areas PM can explain are coloured: hover one to see an explanation like this one. The ? at the top right of the window turns it on and off too.",
     ),
   },
   "settings-app-lock": {

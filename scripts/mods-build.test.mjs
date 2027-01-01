@@ -323,6 +323,7 @@ describe("the real mods/atlas.map", () => {
     // and style.css sets Chinese buttons without a break inside a word.
     // Then the kit moved both: the light and a click's mark stay on the page and are only shifted
     // (lib/pointerFeedback, looks.css), and Skylight's sky is the page's own background again (mods/look.css).
+    // Then the kit moved style.css: a real warning is the same red box in every look (looks.css).
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -334,10 +335,10 @@ describe("the real mods/atlas.map", () => {
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
       "assets/app.js": "218b60fa45290241c40f0fb0dedcff6c8164ae1bdc72630beab017a0bd0ae4ba",
-      "assets/style.css": "9be2231f9f1a98919547a9f6eb2c7209ae7c6427cf492f739399665c3129c171",
+      "assets/style.css": "00f4714c537e221deaa3814611e8ecf7a5b1c73d654c29c1508c835749d149ce",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "2161032fb935bdae117946b5e664b8fc2ba6dd9ce012c7ddb6055ebd6e6b5e29",
+      "2b52d67fa714f1452e31a8e18889d143cefe4439da338b10de22ab07f7ab5594",
     );
   }, 60_000);
 

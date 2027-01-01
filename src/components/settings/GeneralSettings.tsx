@@ -700,7 +700,9 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
       >
         <SettingRow
           label={say("Help mode")}
-          description={say("Hover a highlighted area to see what it does.")}
+          description={say(
+            "Hover a highlighted area to see what it does. The ? at the top right of the window does the same.",
+          )}
           emphasis="strong"
           spacing="none"
           aside={!helpIsDefault && <ResetLink onReset={() => help.setEnabled(false)} />}

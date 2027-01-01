@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   calendarOverview,
   connectGoogleCalendarAccount,
@@ -149,7 +150,8 @@ export function CalendarConnection({
 }) {
   const meta = PROVIDER_META[provider];
   const { devMode } = useDevMode();
-  const [overview, setOverview] = useState<CalendarOverview | null>(null);
+  const [overview, setOverview] = useState<CalendarOverview | null>(useLastRead("calendars", null));
+  useKeepRead("calendars", overview);
   const { busy, error: ownError, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);

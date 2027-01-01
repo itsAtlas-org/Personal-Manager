@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   clearWebSearchKey,
   saveWebSearchKey,
@@ -34,7 +35,8 @@ import { say } from "../../kit/lib/words";
  *  26-12-2026: a record of the queries for at most 90 days, for billing and troubleshooting, "subject
  *  to Brave's legal obligations". Read it again before changing the sentence. */
 export function WebSearchSettings() {
-  const [state, setState] = useState<WebSearchState | null>(null);
+  const [state, setState] = useState<WebSearchState | null>(useLastRead("web-search", null));
+  useKeepRead("web-search", state);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState("");

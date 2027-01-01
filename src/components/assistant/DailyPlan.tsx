@@ -8,6 +8,7 @@
 // In developer mode the same facts can go to a second model, to compare the two.
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   assistantPlan,
   compareDayPlans,
@@ -37,7 +38,8 @@ const dollars = (usd: number) =>
 
 export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
   const { devMode } = useDevMode();
-  const [now, setNow] = useState<DayPlanState | null>(null);
+  const [now, setNow] = useState<DayPlanState | null>(useLastRead("assistant.plan", null));
+  useKeepRead("assistant.plan", now);
   const [asked, setBusy] = useState(false);
   const planning = usePlanning();
   const busy = asked || planning !== null;

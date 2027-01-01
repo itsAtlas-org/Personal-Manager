@@ -7,6 +7,7 @@
 // tab (#1447), one at a time, as only that may change a calendar.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import {
   assistantLog,
   onAssistantChanged,
@@ -26,7 +27,8 @@ const PAGE = 20;
 const MOST = 100;
 
 export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) => void }) {
-  const [log, setLog] = useState<Log | null>(null);
+  const [log, setLog] = useState<Log | null>(useLastRead("assistant.log", null));
+  useKeepRead("assistant.log", log);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [held, setHeld] = useState<Record<number, AssistantOutcome>>({});
   const [busy, setBusy] = useState(false);
