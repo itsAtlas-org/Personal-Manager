@@ -300,8 +300,8 @@ export interface Plan {
   vault: boolean;
   /** PM has, or is getting, a model to work with. */
   ai: boolean;
-  /** One in the cloud and one on this computer, so a battery has something to choose between. */
-  both: boolean;
+  /** There is a battery, and a model in the cloud and one on this computer to choose between on it. */
+  battery: boolean;
   /** PM can lock itself on this computer. */
   lock: boolean;
   /** Screens a link led to that this level doesn't ask. */
@@ -318,7 +318,7 @@ export function chaptersOf(plan: Plan): { name: string; steps: string[] }[] {
     (LEVELS.indexOf(plan.level) >= LEVELS.indexOf(s.from) &&
       there(s, plan.features) &&
       (s.id !== "lock" || plan.lock) &&
-      (s.id !== "battery" || plan.both) &&
+      (s.id !== "battery" || plan.battery) &&
       (s.id !== "helpers" || plan.ai));
   return CHAPTERS.map(({ name, steps }) => ({
     name,

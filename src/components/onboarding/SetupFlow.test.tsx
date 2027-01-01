@@ -21,6 +21,7 @@ const { world } = vi.hoisted(() => ({
       onboarding_done: false,
     },
     switchOn: false,
+    hasBattery: true,
     /** Whether an OpenRouter key is kept, where that differs from the chat model having a key. */
     openRouterKey: null as boolean | null,
     /** iCloud Drive's folder on this computer. */
@@ -57,6 +58,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       }),
       vault_status: () => ({ mode: "device", markdown_encrypted: false }),
       get_local_ai_switch: local,
+      local_llm_status: () => ({ power: { has_battery: world.hasBattery } }),
       set_local_ai_enabled: () => {
         world.switchOn = args.on as boolean;
         return local();
@@ -111,6 +113,7 @@ beforeEach(() => {
   localStorage.clear();
   world.calls = [];
   world.switchOn = false;
+  world.hasBattery = true;
   world.openRouterKey = null;
   world.failOnce = null;
   world.projects = [];
@@ -607,6 +610,21 @@ describe("how much there is to set up", () => {
     tick("Pick later");
     await next();
     expect(heading()).toBe("How should PM keep your files?");
+  });
+
+  it("doesn't ask about the battery on a computer that has none", async () => {
+    world.switchOn = true;
+    world.hasBattery = false;
+    await open(false, "Detailed");
+    await until("Where should PM's AI run?");
+    tick("In the cloud");
+    tick("On this computer");
+    await settle();
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-made-up" } });
+    press("pretend a model is connected");
+    await next();
+    await next();
+    expect(heading()).toBe("What else should AI help with?");
   });
 
   it("goes back to a chapter from the bar, and on from where the last run stopped", async () => {

@@ -25,6 +25,7 @@ import {
   listLocalFolders,
   listProjectOverviews,
   setFilesEncrypted,
+  localLlmStatus,
   setOnboardingDone,
   setOpenRouterKey,
   setVaultEmbedder,
@@ -132,6 +133,13 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
     local: !!status && (status.local_configured || status.background_local_configured),
     later: false,
   };
+  // A computer without a battery isn't asked what to do on it.
+  const [hasBattery, setHasBattery] = useState(true);
+  useEffect(() => {
+    localLlmStatus()
+      .then((s) => setHasBattery(s.power.has_battery))
+      .catch(() => {});
+  }, []);
   const planFor = (l: Level) =>
     chaptersOf({
       level: l,
@@ -141,7 +149,8 @@ function Flow({ onDone, again = false }: SetupFlowProps) {
       lock: PLATFORM !== "linux",
       // Run again, a tick changes nothing by itself, so what is set up counts too.
       ai: !places.later || (again && (today.cloud || today.local)),
-      both: (places.cloud && places.local) || (again && today.cloud && today.local),
+      battery:
+        hasBattery && ((places.cloud && places.local) || (again && today.cloud && today.local)),
       also,
     });
   const chapters = planFor(level);

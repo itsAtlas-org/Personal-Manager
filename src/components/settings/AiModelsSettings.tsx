@@ -411,7 +411,7 @@ export function AiModelsSettings({
 
   // The ordered list of each job. With Local AI on, the models on this computer stand under it.
   const lists = (
-    <div className="space-y-5">
+    <>
       <div>
         <SectionLabel>{say("Which model does what")}</SectionLabel>
         <p className="mt-1 text-xs text-ink3">{LIST_RULE}</p>
@@ -430,72 +430,74 @@ export function AiModelsSettings({
           ))}
         </SectionInfo>
       </div>
-      {/* First in the section, above the cloud models it offers: the reader who just switched
+      <div className="mt-5 space-y-5">
+        {/* First in the section, above the cloud models it offers: the reader who just switched
             Local AI off lands here, and this is what they are being asked to do. */}
-      {localAi && (
-        <LocalAiPickPrompt
-          sw={localAi}
-          chatModel={routes.chat ? cloudModelOf("chat") : null}
-          backgroundModel={routes.background ? cloudModelOf("background") : null}
-          background={routes.background}
+        {localAi && (
+          <LocalAiPickPrompt
+            sw={localAi}
+            chatModel={routes.chat ? cloudModelOf("chat") : null}
+            backgroundModel={routes.background ? cloudModelOf("background") : null}
+            background={routes.background}
+            onError={setError}
+          />
+        )}
+        <RoleRoute
+          role="chat"
+          route={routes.chat}
+          dp={dp.state}
+          openRouterKey={orKey.chat}
+          local={localFacts.chat}
+          helpId="settings-chat-models"
+          onRoute={onRoute}
+          onChanged={() => void routes.reload()}
+          onError={setError}
+          defaultRoute={defaults?.chat_route}
+          failed={routes.failed}
+          notes={false}
+        />
+        <RoleRoute
+          role="background"
+          route={routes.background}
+          dp={dp.state}
+          openRouterKey={orKey.background}
+          local={localFacts.background}
+          helpId="settings-background-models"
+          onRoute={onRoute}
+          onChanged={() => void routes.reload()}
+          onError={setError}
+          defaultRoute={defaults?.background_route}
+          failed={routes.failed}
+          notes={false}
+        />
+        <AssistantModels
+          routes={routes}
+          dp={dp.state}
+          openRouterKey={orKey.background}
+          local={localFacts.assistant}
+          onRoute={onRoute}
           onError={setError}
         />
-      )}
-      <RoleRoute
-        role="chat"
-        route={routes.chat}
-        dp={dp.state}
-        openRouterKey={orKey.chat}
-        local={localFacts.chat}
-        helpId="settings-chat-models"
-        onRoute={onRoute}
-        onChanged={() => void routes.reload()}
-        onError={setError}
-        defaultRoute={defaults?.chat_route}
-        failed={routes.failed}
-        notes={false}
-      />
-      <RoleRoute
-        role="background"
-        route={routes.background}
-        dp={dp.state}
-        openRouterKey={orKey.background}
-        local={localFacts.background}
-        helpId="settings-background-models"
-        onRoute={onRoute}
-        onChanged={() => void routes.reload()}
-        onError={setError}
-        defaultRoute={defaults?.background_route}
-        failed={routes.failed}
-        notes={false}
-      />
-      <AssistantModels
-        routes={routes}
-        dp={dp.state}
-        openRouterKey={orKey.background}
-        local={localFacts.assistant}
-        onRoute={onRoute}
-        onError={setError}
-      />
-      {canPushToCloud && (
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <SectionLabel>{say("Use the cloud when a chat interrupts")}</SectionLabel>
-            <p className="mt-1 text-xs text-ink3">
-              {say(
-                "Off: when a chat takes {localModelWords} away from background work, the job waits and tries again later. On: the job goes to the cloud company chosen in the next cloud model of the Background list, with whatever it is working on (documents, chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod sends), under the same privacy rules and daily limits as any other cloud request.",
-                { localModelWords: localModelWords([localFacts.background.model]) },
-              )}
-            </p>
+        {canPushToCloud && (
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <SectionLabel>{say("Use the cloud when a chat interrupts")}</SectionLabel>
+              <p className="mt-1 text-xs text-ink3">
+                {say(
+                  "Off: when a chat takes {localModelWords} away from background work, the job waits and tries again later. On: the job goes to the cloud company chosen in the next cloud model of the Background list, with whatever it is working on (documents, chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod sends), under the same privacy rules and daily limits as any other cloud request.",
+                  { localModelWords: localModelWords([localFacts.background.model]) },
+                )}
+              </p>
+            </div>
+            <Toggle
+              checked={pushedToCloud}
+              onChange={(on) => void changePushedToCloud(on)}
+              ariaLabel={say("Use the cloud when a chat interrupts")}
+            />
           </div>
-          <Toggle
-            checked={pushedToCloud}
-            onChange={(on) => void changePushedToCloud(on)}
-            ariaLabel={say("Use the cloud when a chat interrupts")}
-          />
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </>
   );
 
   return (

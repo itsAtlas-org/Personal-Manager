@@ -18,6 +18,7 @@ import {
 } from "../../lib/ipc";
 import { openLink } from "../../lib/linkFailure";
 import { inOllamaCloud, rememberServed } from "../../lib/ollamaCloud";
+import { plainModelName } from "../../lib/plainModelName";
 import { PLATFORM } from "../../lib/setupGuide";
 import type {
   LocalLlmConfig,
@@ -222,7 +223,7 @@ export function LocalGuide({
   const nameOf = (id: string) =>
     (pick && (pick.kind === "owned" ? pick.id : pick.tag) === id ? pick.display_name : null) ??
     recs?.curated.find((r) => r.ollama_pull === id || r.gpu_pull?.tag === id)?.display_name ??
-    id;
+    plainModelName(id);
   const get =
     wanted !== null
       ? { tag: wanted, rec: offers.find((r) => tagOf(r) === wanted), gb: null }
@@ -286,7 +287,7 @@ export function LocalGuide({
 
   const another = (own.length > 1 || offers.length > 1 || (own.length > 0 && offers.length > 0)) &&
     !coming && (
-      <Button variant="tertiary" onClick={() => setChoosing(true)}>
+      <Button variant="tertiary" className="-ml-3" onClick={() => setChoosing(true)}>
         {say("Choose another")}
       </Button>
     );

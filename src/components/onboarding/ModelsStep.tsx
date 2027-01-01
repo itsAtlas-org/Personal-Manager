@@ -11,6 +11,7 @@ import { useState } from "react";
 import { directPickerRows, isEligible, providerName } from "../../lib/directProviders";
 import { routeAdd, routeAssistantOwn, routeMove, routeRemove, routeStatus } from "../../lib/ipc";
 import { needsCloudAsk } from "../../lib/ollamaCloud";
+import { plainModelName } from "../../lib/plainModelName";
 import { assistantDataLine, rowName } from "../../lib/roleRoute";
 import type { CloudProviderId, ListRole, RouteRow, RouteView } from "../../lib/types";
 import type { UseDirectProviders } from "../../lib/useDirectProviders";
@@ -99,7 +100,14 @@ export function ModelsStep({
       if (!out.has(key)) out.set(key, { key, provider, model, name });
     };
     const from = (row: RouteRow) =>
-      offer(row.provider, row.model, named(row.provider, rowName(row)));
+      offer(
+        row.provider,
+        row.model,
+        named(
+          row.provider,
+          rowName(row.kind === "local" ? { ...row, name: plainModelName(row.name) } : row),
+        ),
+      );
     lists[role]?.entries.forEach(from);
     for (const list of Object.values(lists))
       list?.entries.filter((r) => r.kind === "cloud").forEach(from);
@@ -109,7 +117,7 @@ export function ModelsStep({
         "local",
         "",
         rowName({
-          name: local.model,
+          name: plainModelName(local.model),
           model: local.model,
           provider: "local",
           local_elsewhere: local.elsewhere,
@@ -196,7 +204,7 @@ export function ModelsStep({
             );
           };
           return (
-            <div key={role} className="grid gap-x-8 gap-y-3 py-4 first:pt-0 sm:grid-cols-2">
+            <div key={role} className="grid gap-x-8 gap-y-3 py-4 first:pt-0 sm:grid-cols-[2fr_3fr]">
               <div>
                 <h2 className="text-base font-semibold text-ink">{name}</h2>
                 <p className="text-sm text-ink3">{line}</p>

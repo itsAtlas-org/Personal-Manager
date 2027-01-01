@@ -10,10 +10,17 @@ import { chaptersOf, NOT_ASKED, SCREENS, screenWith, stepFor, type Level } from 
 
 const all = { localAi: true, apps: true, voice: true };
 const none = { localAi: false, apps: false, voice: false };
-const steps = (level: Level, features = all, also: string[] = [], ai = true, both = true) =>
-  chaptersOf({ level, features, projects: true, vault: true, ai, both, lock: true, also }).flatMap(
-    (c) => c.steps,
-  );
+const steps = (level: Level, features = all, also: string[] = [], ai = true, battery = true) =>
+  chaptersOf({
+    level,
+    features,
+    projects: true,
+    vault: true,
+    ai,
+    battery,
+    lock: true,
+    also,
+  }).flatMap((c) => c.steps);
 
 const shown = SCREENS.flatMap((s) =>
   s.parts.flatMap((p) => [...p.sections, ...(p.more ?? [])].map((id) => ({ tab: p.tab, id }))),
