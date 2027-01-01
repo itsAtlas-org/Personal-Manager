@@ -12,9 +12,9 @@ import {
   homeCurrency,
   readAmount,
 } from "../../../../src/kit/lib/money";
-import { categories, categoryText, isCategory, sums } from "../trips/costs";
+import { categories, categoryText, isCategory, mainCurrency, sums } from "../trips/costs";
 import { WHAT_MOST } from "../trips/stored";
-import type { Cost, CostDraft, CostFor, Rates, Trip } from "../trips/types";
+import type { Budget, Cost, CostDraft, CostFor, Rates, Trip } from "../trips/types";
 import { Field } from "./Field";
 import { FormDialog, TextField } from "./FormDialog";
 import { say } from "../../../../src/kit/lib/words";
@@ -210,6 +210,55 @@ export function RatesForm({
             onChange={(text) => setTyped({ ...typed, [currency]: text })}
           />
         ))}
+    </FormDialog>
+  );
+}
+
+/** What a trip may cost. */
+export function BudgetForm({
+  budget,
+  trip,
+  rates,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  budget: Budget | null;
+  trip: Trip;
+  rates: Rates | null;
+  onSave: (budget: Budget) => void;
+  onDelete?: () => void;
+  onClose: () => void;
+}) {
+  const [currency, setCurrency] = useState(
+    budget?.currency ?? mainCurrency(trip.costs, rates) ?? homeCurrency(navigator.languages),
+  );
+  const [amount, setAmount] = useState(budget ? amountText(budget.amount, budget.currency) : "");
+  const [tried, setTried] = useState(false);
+  const read = readAmount(amount, currency);
+  const good = read !== null && read > 0;
+  return (
+    <FormDialog
+      title={say("Budget")}
+      action={say("Save")}
+      onClose={onClose}
+      onDelete={onDelete}
+      onSubmit={() => {
+        setTried(true);
+        if (good) onSave({ amount: read, currency });
+      }}
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TextField
+          label={say("What the trip may cost")}
+          value={amount}
+          most={20}
+          number
+          fault={tried && !good ? say("Type an amount, such as 129.50.") : null}
+          onChange={setAmount}
+        />
+        <CurrencyField label={say("Currency")} value={currency} onChange={setCurrency} />
+      </div>
     </FormDialog>
   );
 }

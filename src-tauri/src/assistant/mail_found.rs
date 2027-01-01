@@ -9,6 +9,8 @@
 //! whether it asks for what is new or what waits. Each mail goes along with who wrote it, when, its subject and
 //! the start of what its sender wrote, without what it quotes.
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use rusqlite::Connection;
@@ -18,14 +20,18 @@ use super::cite::Target;
 use super::gather;
 use super::question::{fold, Question, Span};
 use crate::error::Result;
+use crate::google_live::{self, gmail};
 use crate::lang;
 use crate::mail::store::{self, Found, Readable, Sought, Waiting};
+use crate::mail::text::Party;
 
 /// The most mails told of where the question's words find them, where it asks for a list, and where it didn't
 /// ask for mail at all.
 const FOUND_MOST: usize = 8;
 const LIST_MOST: usize = 20;
 const BESIDE_MOST: usize = 3;
+/// How many mails of one conversation that Google found.
+const OF_A_THREAD: usize = 2;
 /// How much of a mail goes along: of one that was found by its words, and of one in a list.
 const TEXT_CHARS: usize = 900;
 const LIST_CHARS: usize = 240;
@@ -136,11 +142,126 @@ pub fn may_be_read(conn: &Connection) -> Result<bool> {
     Ok(!store::readable(conn)?.addresses.is_empty())
 }
 
+/// What to look for in the Gmail accounts that are searched at Google: the same as here, in so far as Google
+/// can tell. Who waits for whom is PM's to work out, so that isn't asked there.
+pub fn at_google(question: &Question, asked: bool, today: NaiveDate) -> Option<gmail::Sought> {
+    let named: Vec<String> = looked_for(question, asked);
+    let words = google_live::as_typed(&question.typed, &named);
+    if !asked {
+        // As in PM's own copy: all of them, and more than one.
+        return (words.len() > 1).then(|| gmail::Sought {
+            words,
+            ..gmail::Sought::default()
+        });
+    }
+    if question.says_one_of(ON_OTHERS) || question.says_one_of(ON_ME) {
+        return None;
+    }
+    Some(gmail::Sought {
+        words,
+        days: question
+            .span
+            .filter(|s| s.from <= today)
+            .map(|s| (s.from, s.to)),
+        unread: question.says_one_of(NEW),
+        some_will_do: true,
+    })
+}
+
+/// The mails of the conversations Google found that fit, the best conversation first. One that PM has is that
+/// mail, unless it is among those `told` of.
+pub fn from_google(
+    conn: &Connection,
+    question: &Question,
+    asked: bool,
+    threads: &[Vec<gmail::Mail>],
+    told: &HashSet<i64>,
+    zone: Tz,
+) -> Result<Vec<Item>> {
+    let words = looked_for(question, asked);
+    let mut picked: Vec<&gmail::Mail> = Vec::new();
+    for thread in threads {
+        let hits = |mail: &gmail::Mail| {
+            let (name, address) = &mail.from;
+            let all = format!("{name} {address} {} {}", mail.subject, mail.text);
+            let said = question.words_in(&all);
+            let of_them = question.words.iter().zip(said);
+            of_them.filter(|(w, is)| *is && words.contains(w)).count()
+        };
+        let mut all: Vec<(usize, &gmail::Mail)> = thread.iter().map(|m| (hits(m), m)).collect();
+        // The newest first.
+        all.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| y.at.cmp(&x.at)));
+        let best = all.first().map_or(0, |(n, _)| *n);
+        if !asked && best < words.len() {
+            continue;
+        }
+        // Google knows more forms of a word than PM does, so none of them here is no reason to drop it.
+        let most = if best == 0 { 1 } else { OF_A_THREAD };
+        let fit = all.into_iter().filter(|(n, _)| *n == best).take(most);
+        picked.extend(fit.map(|(_, mail)| mail));
+    }
+    picked.truncate(if asked { FOUND_MOST } else { BESIDE_MOST });
+    let accounts: HashSet<&str> = picked.iter().map(|m| m.account.as_str()).collect();
+    let chars = if words.is_empty() {
+        LIST_CHARS
+    } else {
+        TEXT_CHARS
+    };
+    let mut items = Vec::new();
+    for (at, mail) in picked.iter().enumerate() {
+        let held = store::held(conn, &mail.account, &mail.id)?;
+        if held.is_some_and(|id| told.contains(&id)) {
+            continue;
+        }
+        let party = |(name, address): &(String, String)| Party {
+            name: name.clone(),
+            address: address.clone(),
+        };
+        let found = Found {
+            id: held.unwrap_or_default(),
+            account: mail.account.clone(),
+            from: party(&mail.from),
+            to: mail.to.iter().map(party).collect(),
+            sent: mail.sent,
+            subject: mail.subject.clone(),
+            received_at: mail.at.clone(),
+            unread: mail.unread,
+            text: store::senders_words(&mail.text),
+        };
+        let mut said = line(&found, zone, accounts.len() > 1, chars);
+        let target = match (held, &mail.url) {
+            (Some(id), _) => Some(Target::Mail { id }),
+            (None, url) => {
+                said.push_str(" (in Gmail, not in PM)");
+                url.clone().map(|url| Target::Online { url })
+            }
+        };
+        let item = Item::new(u8::try_from(at).unwrap_or(u8::MAX), said);
+        items.push(match target {
+            Some(target) => item.about(target, gather::title(&label(&found))),
+            None => item,
+        });
+    }
+    Ok(items)
+}
+
+/// The words a mail is looked for by.
+fn looked_for(question: &Question, asked: bool) -> Vec<String> {
+    question
+        .words
+        .iter()
+        .filter(|w| !asked || !ABOUT_MAIL.contains(&w.as_str()))
+        .cloned()
+        .collect()
+}
+
 /// What is looked up, and for whom it is said.
 pub struct Wanted<'a> {
     pub question: &'a Question,
     /// The question is about mail. Else only a mail that holds every word of it is told of.
     pub asked: bool,
+    /// Gmail is searched at Google too, and what is found there comes later.
+    pub at_google: bool,
     /// Contacts the question is about, by the names they go by in PM.
     pub people: &'a [String],
     pub now: DateTime<Utc>,
@@ -155,18 +276,14 @@ pub fn look(conn: &Connection, wanted: &Wanted<'_>) -> Result<Option<Mails>> {
             items: Vec::new(),
             others: 0,
             note: Some(match readable.kept {
+                _ if wanted.at_google => "No mail fits",
                 0 => "No mail account is linked to PM",
                 _ => "The user hasn't let the assistant read any of their mail accounts",
             }),
         }));
     }
     let question = wanted.question;
-    let words: Vec<String> = question
-        .words
-        .iter()
-        .filter(|w| !wanted.asked || !ABOUT_MAIL.contains(&w.as_str()))
-        .cloned()
-        .collect();
+    let words = looked_for(question, wanted.asked);
     if !wanted.asked {
         // One word is too little to go by: "Rome?" isn't about every mail that says Rome.
         if words.len() < 2 {

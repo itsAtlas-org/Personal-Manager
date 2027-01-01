@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { applyFolderToggle, pruneStrandedSeed, type FolderSelection } from "../lib/folderScope";
+import { keepUnmarked, type TickRun, useTickRun } from "../kit/lib/useTickRun";
 import { say } from "../kit/lib/words";
 
 /** The minimal folder shape the picker renders — Drive, OneDrive and local folder rows all satisfy it. */
@@ -104,6 +105,18 @@ function FolderChildren({
     };
   }, [loadChildren, parentId]);
 
+  // A row of folders at one level, never those inside them: they follow the folder they are in.
+  const run = useTickRun(
+    (folders ?? []).map((f) => f.id),
+    (ids, on) =>
+      onChange(
+        ids.reduce((was, id) => applyFolderToggle(was, id, ancestorIncluded, on), {
+          selected,
+          excluded,
+        }),
+      ),
+  );
+
   if (error) return <p className="px-2 py-1 text-xs text-st-due">{error}</p>;
   if (folders == null) return <p className="px-2 py-1 text-xs text-ink4">{say("Loading…")}</p>;
   if (folders.length === 0)
@@ -118,6 +131,7 @@ function FolderChildren({
           key={f.id}
           loadChildren={loadChildren}
           folder={f}
+          run={run}
           selected={selected}
           excluded={excluded}
           onChange={onChange}
@@ -134,6 +148,7 @@ function FolderChildren({
 function FolderNode({
   loadChildren,
   folder,
+  run,
   selected,
   excluded,
   onChange,
@@ -143,6 +158,7 @@ function FolderNode({
 }: {
   loadChildren: LoadChildren;
   folder: PickerFolder;
+  run: TickRun<string>;
   selected: string[];
   excluded: string[];
   onChange: (next: FolderSelection) => void;
@@ -184,21 +200,15 @@ function FolderNode({
         >
           {open ? "▾" : "▸"}
         </button>
-        <label className={`flex items-center gap-1.5 py-0.5 ${disabled ? "opacity-50" : ""}`}>
+        <label
+          onMouseDown={keepUnmarked}
+          className={`flex items-center gap-1.5 py-0.5 ${disabled ? "opacity-50" : ""}`}
+        >
           <input
             type="checkbox"
             checked={included}
             disabled={disabled}
-            onChange={(e) =>
-              onChange(
-                applyFolderToggle(
-                  { selected, excluded },
-                  folder.id,
-                  ancestorIncluded,
-                  e.target.checked,
-                ),
-              )
-            }
+            onChange={(e) => run.tick(e, folder.id, e.target.checked)}
           />
           <span className="truncate text-ink2">{folder.name}</span>
         </label>

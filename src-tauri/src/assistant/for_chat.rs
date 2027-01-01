@@ -21,6 +21,9 @@
 //! Mail (#1499) is told of only where the question is about it, or where one holds all of its words, and only of
 //! the accounts the person lets the assistant read ([`super::mail_found`], which nothing else asks).
 //!
+//! Where the person lets PM search their Gmail or Google Calendar at Google ([`crate::google_live`]), this file says
+//! what to look for there ([`Found::at_google`]), by the same access, and puts what was found beside the rest.
+//!
 //! This file may name four things of People and nothing else of it (`people/for_assistant.rs`, I-40).
 
 use std::collections::HashSet;
@@ -40,6 +43,7 @@ use crate::calendar::{self, AgendaEvent, Attendee, CalendarEvent};
 use crate::clock;
 use crate::error::Result;
 use crate::event_projects::{Answer, Links};
+use crate::google_live::{self, Part as Live};
 use crate::projects::{self, ProjectOverview};
 use crate::tasks::{self, Task};
 
@@ -150,7 +154,11 @@ pub fn needs(conn: &Connection, ask: &Ask<'_>) -> Result<Vec<Area>> {
     }
     // A yes for mail helps only where an account may be read, and a project's own chat has none. The assistant
     // is asked here whether a question is about the person's own things, and that one is.
-    if ask.reader == Reader::Chat && (ask.scope.is_some() || !mail_found::may_be_read(conn)?) {
+    if ask.reader == Reader::Chat
+        && (ask.scope.is_some()
+            || !(mail_found::may_be_read(conn)?
+                || !google_live::searched(conn, Live::Gmail)?.is_empty()))
+    {
         areas.retain(|a| *a != Area::Mail);
     }
     areas.sort_unstable();
@@ -168,6 +176,10 @@ pub struct Found {
     asks_for_files: bool,
     /// Everything the days asked for hold, where the message asks after those days and nothing narrower.
     pub then: Vec<Then>,
+    /// What is still to be looked for at Google, in the person's mail and calendar there.
+    pub(crate) at_google: google_live::Wanted,
+    question: Question,
+    reading: Reading,
 }
 
 /// One thing on a day that was asked for.
@@ -204,9 +216,106 @@ impl Found {
         bundle::what_changed(&self.opening, &sections, room.min(most))
     }
 
+    /// Add what Google found in the person's own mail and calendar for [`Self::at_google`], but for what PM
+    /// has and told of.
+    pub(crate) fn add_from_google(
+        &mut self,
+        conn: &Connection,
+        found: &google_live::Own,
+    ) -> Result<()> {
+        let events = self.events_from_google(conn, &found.events)?;
+        if !events.is_empty() {
+            // Above the line that says where the data begins.
+            let there = count(i64::try_from(events.len()).unwrap_or(i64::MAX), "event");
+            let says = format!(
+                "\n{there} more from Google Calendar, not counted above, marked as not in PM."
+            );
+            let at = self.opening.rfind(LOOKED_UP).unwrap_or(self.opening.len());
+            self.opening.insert_str(at, &says);
+        }
+        self.add(Kind::Calendar, events);
+
+        let asked = self.question.asks(Kind::Mail);
+        let told: HashSet<i64> = self.mails().into_iter().filter_map(|m| m.id).collect();
+        let zone = self.reading.zone;
+        let mails =
+            mail_found::from_google(conn, &self.question, asked, &found.threads, &told, zone)?;
+        self.add(Kind::Mail, mails);
+        Ok(())
+    }
+
+    fn events_from_google(
+        &self,
+        conn: &Connection,
+        events: &[google_live::calendar::Event],
+    ) -> Result<Vec<Item>> {
+        let mut items = Vec::new();
+        for found in events {
+            let e = &found.event;
+            // PM has it, and has told of it or has a reason not to.
+            if calendar::has_google_event(conn, &e.id)? {
+                continue;
+            }
+            let (mut line, _) = self.reading.event_line(e, Fresh::No);
+            if found.is_first_of_many {
+                line.push_str(" (repeats, and this is its first time)");
+            }
+            let guests = e.attendees.iter().filter(|g| !g.is_self);
+            let names: Vec<&str> = guests
+                .filter_map(|g| g.name.as_deref().or(g.email.as_deref()))
+                .take(GUESTS_MOST)
+                .collect();
+            if !names.is_empty() {
+                line.push_str(&format!(", with {}", names.join(", ")));
+            }
+            let notes = plain(e.description.as_deref().unwrap_or_default());
+            if !notes.is_empty() && self.question.span.is_none() {
+                line.push_str(&format!(". Notes: {notes}"));
+            }
+            line.push_str(" (in Google Calendar, not in PM)");
+            let item = Item::new(1, line);
+            items.push(match &found.url {
+                Some(url) => item.about(
+                    Target::Online { url: url.clone() },
+                    gather::title(&e.summary),
+                ),
+                None => item,
+            });
+        }
+        Ok(items)
+    }
+
+    /// Put `items` in the section of their kind.
+    fn add(&mut self, kind: Kind, items: Vec<Item>) {
+        if items.is_empty() {
+            return;
+        }
+        if !self.looked.contains(&kind) {
+            self.looked.push(kind);
+        }
+        self.most = self.most.max(ASKED_TOKENS);
+        match self.sections.iter_mut().find(|s| s.kind == kind) {
+            Some(section) => {
+                section.items.extend(items);
+                // It said why there was none.
+                section.note = None;
+            }
+            None => self.sections.push(Gathered {
+                asked: self.question.asks(kind),
+                ..Gathered::new(kind, items)
+            }),
+        }
+    }
+
     /// Whether the message asked after its files, or the past chats that are searched with them.
     pub fn asks_for_files(&self) -> bool {
         self.asks_for_files
+    }
+
+    /// Whether anything of a mail is in it, with a link or without.
+    pub fn tells_of_mail(&self) -> bool {
+        let mut mail = self.sections.iter().filter(|s| s.kind == Kind::Mail);
+        mail.any(|s| !s.items.is_empty())
     }
 
     /// The mails that were found, for a link to each. A subject is the mail's, so this has no `Debug`.
@@ -214,12 +323,14 @@ impl Found {
         let mail = self.sections.iter().filter(|s| s.kind == Kind::Mail);
         mail.flat_map(|s| &s.items)
             .filter_map(|i| i.about.as_ref())
-            .filter_map(|about| match about.target {
-                Target::Mail { id } => Some(FoundMail {
-                    id,
-                    label: about.label.clone(),
-                }),
-                _ => None,
+            .filter_map(|about| {
+                let (id, url) = match &about.target {
+                    Target::Mail { id } => (Some(*id), None),
+                    Target::Online { url } => (None, Some(url.clone())),
+                    _ => return None,
+                };
+                let label = about.label.clone();
+                Some(FoundMail { id, url, label })
             })
             .collect()
     }
@@ -233,12 +344,18 @@ impl Found {
 /// A mail an answer was given, as the screen links to it.
 #[derive(Clone, serde::Serialize)]
 pub struct FoundMail {
-    pub id: i64,
+    /// A mail in PM,
+    pub id: Option<i64>,
+    /// or its page at Google.
+    pub url: Option<String>,
     pub label: String,
 }
 
 /// In how many days each is told apart, where a message asks after several.
 const DAY_BY_DAY_MOST: i64 = 14;
+
+/// The last line of PM's own above the data.
+const LOOKED_UP: &str = "\nLooked up for this message, everything between the two marks:";
 
 /// The least worth sending: the opening and a few lines.
 pub const LEAST_TOKENS: i64 = 500;
@@ -288,6 +405,7 @@ pub fn look_up(conn: &Connection, ask: &Ask<'_>) -> Result<Found> {
         looked: Vec::new(),
         events_then: Vec::new(),
         over_then: 0,
+        at_google: google_live::Wanted::default(),
     };
     picker.pick()
 }
@@ -307,6 +425,7 @@ struct Picker<'a> {
     events_then: Vec<(Span, Then)>,
     /// How many more there were in those days, which are over and not meant.
     over_then: usize,
+    at_google: google_live::Wanted,
 }
 
 impl Picker<'_> {
@@ -380,6 +499,9 @@ impl Picker<'_> {
             asks_for_files: self.question.asks(Kind::Documents) || self.question.asks(Kind::Chats),
             looked: self.looked,
             then,
+            at_google: self.at_google,
+            question: self.question,
+            reading: self.reading,
         })
     }
 
@@ -421,7 +543,7 @@ impl Picker<'_> {
             text.push_str(&format!("\n{then}"));
         }
         if !holds.is_empty() {
-            text.push_str("\nLooked up for this message, everything between the two marks:");
+            text.push_str(LOOKED_UP);
         }
         Ok(text)
     }
@@ -438,7 +560,9 @@ impl Picker<'_> {
             });
         }
         let mail = mail_found::holds(self.conn)?;
+        let at_google = google_live::searched(self.conn, Live::Gmail)?;
         Ok(match (mail.addresses.is_empty(), mail.kept) {
+            (true, 0) if !at_google.is_empty() => String::new(),
             (true, 0) => "\nNo mail account is linked to PM.".into(),
             (true, _) => "\nThe user keeps their mail from the assistant, and so from chats. They can allow it for \
                           each account in Settings, under Connectors."
@@ -678,6 +802,13 @@ impl Picker<'_> {
                     count(mail.mails, "mail")
                 ));
             }
+            let at_google = google_live::searched(self.conn, Live::Gmail)?;
+            if !at_google.is_empty() {
+                parts.push(format!(
+                    "the Gmail of {}, searched at Google for a message that needs it",
+                    at_google.join(" and ")
+                ));
+            }
         }
         if self.may(Area::Learned) {
             parts.push("what PM has learned about how the user likes things".into());
@@ -914,6 +1045,19 @@ impl Picker<'_> {
         }
         if looked {
             self.looked.push(Kind::Calendar);
+        }
+        if asked
+            && self.ask.scope.is_none()
+            && self.named.is_empty()
+            && !google_live::searched(self.conn, Live::Calendar)?.is_empty()
+        {
+            let words = google_live::as_typed(&self.question.typed, &self.question.words);
+            let span = span.or_else(|| words.is_empty().then(|| days(CALENDAR_DAYS)));
+            self.at_google.events = Some(google_live::calendar::Sought {
+                words,
+                days: span.map(|s| (s.from, s.to)),
+                zone: self.reading.zone,
+            });
         }
         let section = (looked || !items.is_empty() || self.ask.scope.is_none()).then(|| Gathered {
             asked,
@@ -1182,11 +1326,16 @@ impl Picker<'_> {
     /// The mails that fit. `known` is whom the question is about among the contacts, where those may be seen.
     fn mail(&mut self, known: &[String]) -> Result<Option<Gathered>> {
         let asked = self.question.asks(Kind::Mail);
+        let at_google = !google_live::searched(self.conn, Live::Gmail)?.is_empty();
+        if at_google {
+            self.at_google.mail = mail_found::at_google(&self.question, asked, self.reading.date);
+        }
         let found = mail_found::look(
             self.conn,
             &mail_found::Wanted {
                 question: &self.question,
                 asked,
+                at_google,
                 people: known,
                 now: self.ask.now,
                 today: self.reading.date,

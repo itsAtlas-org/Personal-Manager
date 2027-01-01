@@ -21,6 +21,7 @@ export {
   TONE_TEXT_TOKEN,
   TONE_MIX,
   tintedBadge,
+  toneGround,
   toneMix,
   toneSurface,
   type Tone,

@@ -400,7 +400,7 @@ describe("standing — where the user stands, first match wins", () => {
 
   it("says a job left on a local model has nothing to answer with until a server is connected", () => {
     // Disconnect keeps the routing. "Nothing" with a key present is that job — not a missing key —
-    // and Assign roles shows no rows to say so while nothing is connected.
+    // and Local model for each job shows no rows to say so while nothing is connected.
     const left = {
       config: cfg({ base_url: null, chat_routing: "local" }),
       detected: [],
@@ -1216,7 +1216,7 @@ describe("steps — four, in order, with at most one next", () => {
     expect(roles.line).toBe(plan?.sentence);
   });
 
-  it("step 3 never offers an embedder, and without a candidate points at Assign roles", () => {
+  it("step 3 never offers an embedder, and without a candidate points at Local model for each job", () => {
     // No pick, so step 2 is done by the server's own models and step 3 is the one to do.
     const roles = steps(
       input({
@@ -1324,7 +1324,7 @@ describe("steps — four, in order, with at most one next", () => {
       )[2];
       expect(mixed.line).not.toContain("too big");
     }
-    // It writes background work's model only, and is not Assign roles' own button name.
+    // It writes background work's model only, and is not Local model for each job' own button name.
     expect(swap.secondary).toEqual([
       {
         kind: "assign",
@@ -1964,7 +1964,7 @@ describe("the card's copy keeps the tab's rules", () => {
       /^Look now$/,
       /^What to check$/,
       /^Go to All models$/,
-      /^Go to Assign roles$/,
+      /^Go to Local model for each job$/,
       /^How to raise it$/,
     ];
     for (const l of labels)

@@ -43,6 +43,7 @@ export function AddModelPicker({
   dp,
   openRouterKey,
   local,
+  subtitle = say("It goes at the end of the list. You can move it afterwards."),
   onClose,
   onAdd,
 }: {
@@ -53,6 +54,8 @@ export function AddModelPicker({
   dp: DirectProvidersState | null;
   openRouterKey: boolean;
   local: LocalFacts;
+  /** Where the model goes. */
+  subtitle?: string;
   onClose: () => void;
   /** Adds the row. A refusal throws, and its words are shown here. */
   onAdd: (provider: CloudProviderId | "local", model: string) => Promise<void>;
@@ -85,7 +88,7 @@ export function AddModelPicker({
       onClose={onClose}
       chrome="bar"
       title={say("Add a model to {role}", { role: roleName(role) })}
-      subtitle={say("It goes at the end of the list. You can move it afterwards.")}
+      subtitle={subtitle}
       closeLabel={say("Cancel")}
       widthClassName="max-w-2xl"
     >

@@ -11,6 +11,8 @@ import { Button } from "../ui";
 import { FolderName } from "./FolderName";
 import { FolderPick, type PickedFolder } from "./FolderPick";
 import { AccountDot } from "./MailBoxes";
+import { RunHint } from "../mods/TickRow";
+import { useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
 interface Props {
@@ -55,6 +57,11 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
       return next;
     });
 
+  const run = useTickRun(
+    groups.flatMap((g) => g.mails.map((m) => m.id)),
+    tick,
+  );
+
   const ticked = groups.flatMap((g) =>
     g.mails.filter((m) => !off.has(m.id)).map((m) => ({ id: m.id, folder: g.id })),
   );
@@ -87,6 +94,7 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
           {groups.length > 0 ? say("Not now") : say("Close")}
         </Button>
       </div>
+      <RunHint of={groups.reduce((n, g) => n + g.mails.length, 0)} />
       {groups.map((g) => {
         const ids = g.mails.map((m) => m.id);
         const on = ids.filter((id) => !off.has(id)).length;
@@ -122,7 +130,7 @@ export function SortRead({ mails, accounts, colors, onMove, onMake, onClose }: P
                     aria-label={say("Move {subject}", { subject: subjectWords(m.subject) })}
                     className="pm-check h-4 w-4 shrink-0"
                     checked={!off.has(m.id)}
-                    onChange={() => tick([m.id], off.has(m.id))}
+                    onChange={(e) => run.tick(e, m.id, e.target.checked)}
                   />
                   <span className="min-w-0 flex-1" title={guessWords(m.guess)}>
                     <span className="block truncate text-sm text-ink">{partyName(m.from)}</span>

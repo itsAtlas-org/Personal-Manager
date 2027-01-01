@@ -57,14 +57,14 @@ export function SaveBackupNowSection({
           <Button variant="primary" onClick={onSaveLocal} disabled={!backupValid}>
             {say("Save to this computer…")}
           </Button>
-          {protonConnected && (
-            <Button variant="secondary" onClick={onSaveProton} disabled={!backupValid || busy}>
-              {say("Save to Proton Drive…")}
-            </Button>
-          )}
           {gdriveGranted && (
             <Button variant="secondary" onClick={onSaveGdrive} disabled={!backupValid || busy}>
               {say("Save to Google Drive…")}
+            </Button>
+          )}
+          {protonConnected && (
+            <Button variant="secondary" onClick={onSaveProton} disabled={!backupValid || busy}>
+              {say("Save to Proton Drive…")}
             </Button>
           )}
           {folderHere && (
@@ -83,7 +83,7 @@ export function SaveBackupNowSection({
         {backupValid && !protonConnected && !gdriveGranted && !folderHere && (
           <p className="text-xs text-ink4">
             {say(
-              "Connect Proton Drive or Google Drive below, or choose a folder on a USB drive, to also keep backups away from this computer.",
+              "Connect Google Drive or Proton Drive below, or choose a folder on a USB drive, to also keep backups away from this computer.",
             )}
           </p>
         )}

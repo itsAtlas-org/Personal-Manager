@@ -97,7 +97,7 @@ fn off_doesnt_wait_for_the_files() {
             drop(keeping);
             assert!(turned.join().unwrap());
         });
-        assert!(!choices::read(dir.path()).streaming);
+        assert!(!choices::read(dir.path()).switches.streaming);
     }
 }
 

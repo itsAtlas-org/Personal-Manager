@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A report from PM's own record. The person reads the whole text here before it goes anywhere, and what is
-// saved or copied is that text.
+// saved or copied is that text. There are two (Atlas, 31-12-2026): one with nothing private in it, for anybody to
+// send, and one for themselves, with whatever they tick. It opens on the first.
 
 import { useEffect, useState } from "react";
 import { ownRecordReport, saveOwnRecordReport } from "../../lib/ipc";
@@ -17,6 +18,12 @@ const DAYS = [
 ] as const;
 type Days = (typeof DAYS)[number]["value"];
 
+const WHICH = [
+  { value: "send", label: say("To send") },
+  { value: "own", label: say("For myself") },
+] as const;
+type Which = (typeof WHICH)[number]["value"];
+
 export function RecordReport({
   hasActions,
   hasAsked,
@@ -29,9 +36,11 @@ export function RecordReport({
   onClose: () => void;
 }) {
   const [days, setDays] = useState<Days>("7");
-  const [full, setFull] = useState(false);
+  const [which, setWhich] = useState<Which>("send");
+  const [full, setFull] = useState(true);
   const [actions, setActions] = useState(hasActions);
   const [asked, setAsked] = useState(false);
+  const own = which === "own";
   const [text, setText] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,13 +50,13 @@ export function RecordReport({
     setText(null);
     setNote(null);
     setError(null);
-    ownRecordReport(Number(days), full, actions, asked)
+    ownRecordReport(Number(days), own && full, own && actions, own && asked)
       .then((t) => !gone && setText(t))
       .catch((e) => !gone && setError(String(e)));
     return () => {
       gone = true;
     };
-  }, [days, full, actions, asked]);
+  }, [days, own, full, actions, asked]);
 
   async function save() {
     setNote(null);
@@ -100,44 +109,52 @@ export function RecordReport({
     >
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <SegmentedControl
+          ariaLabel={say("Which report")}
+          options={WHICH}
+          value={which}
+          onChange={(v: Which) => setWhich(v)}
+        />
+        <SegmentedControl
           ariaLabel={say("How far back")}
           options={DAYS}
           value={days}
           onChange={(v: Days) => setDays(v)}
         />
-        <label className="flex items-center gap-2 text-sm text-ink2">
-          <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
-          {say("With the text of errors")}
-        </label>
-        {hasActions && (
-          <label className="flex items-center gap-2 text-sm text-ink2">
-            <input
-              type="checkbox"
-              checked={actions}
-              onChange={(e) => setActions(e.target.checked)}
-            />
-            {say("With what you did")}
-          </label>
-        )}
-        {hasAsked && (
-          <label className="flex items-center gap-2 text-sm text-ink2">
-            <input type="checkbox" checked={asked} onChange={(e) => setAsked(e.target.checked)} />
-            {say("With what you asked the assistant")}
-          </label>
-        )}
       </div>
+      {own && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex items-center gap-2 text-sm text-ink2">
+            <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
+            {say("With the text of errors")}
+          </label>
+          {hasActions && (
+            <label className="flex items-center gap-2 text-sm text-ink2">
+              <input
+                type="checkbox"
+                checked={actions}
+                onChange={(e) => setActions(e.target.checked)}
+              />
+              {say("With what you did")}
+            </label>
+          )}
+          {hasAsked && (
+            <label className="flex items-center gap-2 text-sm text-ink2">
+              <input type="checkbox" checked={asked} onChange={(e) => setAsked(e.target.checked)} />
+              {say("With what you asked the assistant")}
+            </label>
+          )}
+        </div>
+      )}
       <p className="mt-2 text-xs text-ink3">
-        {full
+        {own
           ? say(
-              "That text can name your files, projects and accounts. Look through it before you share it.",
+              "Not one to send around. It says when you used PM, and the text of errors can name your files, projects and accounts.",
             )
-          : asked
-            ? null
-            : say(
-                "Without that text, the report holds only times, counts and names from PM’s code.",
-              )}
+          : say(
+              "Nothing private is in it, so anyone can send it to whoever fixes PM. It says which parts of PM went wrong or were slow, how often and on which days, and what system it runs on. No names, words, files or accounts, and no times of day.",
+            )}
       </p>
-      {asked && (
+      {own && asked && (
         <p className="mt-2 text-xs text-ink3">
           {say(
             "What you typed to the assistant and what it answered is in it word for word, with any names, mails and events in it.",

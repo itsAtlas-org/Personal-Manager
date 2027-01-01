@@ -45,6 +45,7 @@ pub mod export;
 pub mod fold;
 pub mod for_assistant;
 pub mod for_mods;
+pub mod from_snapchat;
 pub mod guest_matches;
 pub mod import;
 pub mod labels;
@@ -72,6 +73,8 @@ pub mod zone_hint;
 mod address_format_tests;
 #[cfg(test)]
 mod expected_tests;
+#[cfg(test)]
+mod from_snapchat_tests;
 #[cfg(test)]
 mod guest_matches_tests;
 #[cfg(test)]
@@ -253,9 +256,6 @@ pub fn announce_changed(app: &tauri::AppHandle) {
     let _ = app.emit(PEOPLE_CHANGED, ());
     crate::mods::api::events::app_people_changed(app);
 }
-
-/// The countries whose postcode lists would place somebody, for PM's own "Map data" window.
-pub use for_mods::{countries, InCountry};
 
 // --- the merge Undo shelf (AppState holds the mutex; the rules live in `merge`) -----------------------
 

@@ -15,9 +15,12 @@ import { isCategory } from "../trips/costs";
 import { earlier, isDay, later, readTime, wholeOf } from "../trips/days";
 import {
   COSTS_MOST,
+  DAY_MOST,
   DETAIL_NAME_MOST,
   DETAIL_VALUE_MOST,
   DETAILS_MOST,
+  DIARY_MOST,
+  diaryLength,
   isPeople,
   KIND_MOST,
   NAME_MOST,
@@ -28,19 +31,24 @@ import {
   readOne,
   readPaper,
   REFERENCE_MOST,
+  TODO_MOST,
+  TODOS_MOST,
   WHAT_MOST,
 } from "../trips/stored";
 import { inOrder, isExact, staysInOrder, towns, widened } from "../trips/trip";
 import type {
+  Budget,
   Cost,
   Day,
   Detail,
+  DiaryDay,
   End,
   Journey,
   Known,
   Paper,
   Place,
   Stay,
+  ToDo,
   Trip,
   TripInFile,
 } from "../trips/types";
@@ -110,6 +118,14 @@ const inFile = (trip: Trip) => ({
       ...{ category, amount: Number(amountText(amount, currency)), currency, what: some(what) },
     })),
   ),
+  budget: trip.budget
+    ? {
+        amount: Number(amountText(trip.budget.amount, trip.budget.currency)),
+        currency: trip.budget.currency,
+      }
+    : undefined,
+  diary: list(trip.diary),
+  checklist: list(trip.todos.map(({ text, done }) => ({ text, done: done || undefined }))),
   documents: list(trip.papers),
 });
 
@@ -294,6 +310,9 @@ function endIn(of: Reader, name: "from" | "to"): End | null {
   return place && { ...place, airport: code === "" ? null : code };
 }
 
+/** More days than any trip has, in a diary. */
+const DAYS_MOST = 5000;
+
 const MEANS = ["flight", "train", "coach", "ferry", "car"] as const;
 
 /** One of its fields that is a whole day, or "" when it says none. */
@@ -344,16 +363,13 @@ function journeyIn(of: Reader, trip: Pick<Trip, "known">): Omit<Journey, "id"> |
   return { by, day, time, from, to, number, reference };
 }
 
-function costIn(of: Reader): Omit<Cost, "id"> | null {
-  of.only(["category", "amount", "currency", "what"]);
-  const what = of.text("what", WHAT_MOST);
-  const category = of.has("category") ? of.get("category") : "other";
-  if (!isCategory(category)) of.wrong("category");
+/** An amount and its currency. */
+function moneyIn(of: Reader): Budget | null {
   const currency = of.text("currency", NUMBER_MOST).toUpperCase();
   if (currency === "") of.missing("currency");
   else if (!isCurrency(currency)) of.wrong("currency");
   if (!of.has("amount")) of.missing("amount");
-  if (!isCategory(category) || !isCurrency(currency) || !of.has("amount")) return null;
+  if (!isCurrency(currency) || !of.has("amount")) return null;
   const said = of.get("amount");
   const exact = typeof said === "number" ? said * 10 ** decimalsOf(currency) : NaN;
   const amount = Math.round(exact);
@@ -362,7 +378,46 @@ function costIn(of: Reader): Omit<Cost, "id"> | null {
     of.wrong("amount");
     return null;
   }
-  return { category, amount, currency, what };
+  return { amount, currency };
+}
+
+function costIn(of: Reader): Omit<Cost, "id"> | null {
+  of.only(["category", "amount", "currency", "what"]);
+  const what = of.text("what", WHAT_MOST);
+  const category = of.has("category") ? of.get("category") : "other";
+  if (!isCategory(category)) of.wrong("category");
+  const money = moneyIn(of);
+  return isCategory(category) && money !== null ? { category, ...money, what } : null;
+}
+
+function budgetIn(of: Reader): Budget | null {
+  if (!of.has("budget")) return null;
+  const one = of.inside("budget");
+  if (one === null) {
+    of.wrong("budget");
+    return null;
+  }
+  one.only(["amount", "currency"]);
+  const budget = moneyIn(one);
+  if (budget?.amount === 0) one.wrong("amount");
+  return budget;
+}
+
+function diaryIn(of: Reader): DiaryDay | null {
+  of.only(["day", "text"]);
+  const [day, text] = [dayIn(of, "day"), of.text("text", DAY_MOST)];
+  if (!of.has("day")) of.missing("day");
+  if (text === "") of.missing("text");
+  return day === "" || text === "" ? null : { day, text };
+}
+
+function toDoIn(of: Reader): Omit<ToDo, "id"> | null {
+  of.only(["text", "done"]);
+  const text = of.text("text", TODO_MOST);
+  const done = of.get("done") ?? false;
+  if (text === "") of.missing("text");
+  if (typeof done !== "boolean") of.wrong("done");
+  return text === "" || typeof done !== "boolean" ? null : { text, done };
 }
 
 function detailIn(of: Reader): Detail | null {
@@ -385,7 +440,7 @@ function paperIn(of: Reader): Paper | null {
 
 const TRIP_FIELDS = [
   ...["id", "name", "kind", "people", "from", "to", "note"],
-  ...["details", "places", "journeys", "costs", "documents"],
+  ...["details", "places", "journeys", "costs", "budget", "diary", "checklist", "documents"],
 ];
 
 function tripIn(raw: unknown, number: number): TripInFile | Fault {
@@ -403,6 +458,9 @@ function tripIn(raw: unknown, number: number): TripInFile | Fault {
   const people = of.has("people") ? of.get("people") : null;
   if (people !== null && !isPeople(people)) of.wrong("people");
   const id = of.has("id") ? of.get("id") : null;
+  const diary = of.each("diary", DAYS_MOST, diaryIn);
+  const written = new Set(diary.map(({ day }) => day));
+  if (written.size < diary.length || diaryLength(diary) > DIARY_MOST) of.wrong("diary");
   const numbered = <T>(parts: readonly T[]) => parts.map((part, n) => ({ ...part, id: `p${n}` }));
   const trip = readOne({
     name,
@@ -415,10 +473,14 @@ function tripIn(raw: unknown, number: number): TripInFile | Fault {
     journeys: numbered(of.each("journeys", PARTS_MOST, (one) => journeyIn(one, known))),
     costs: numbered(of.each("costs", COSTS_MOST, costIn)),
     papers: of.each("documents", PAPERS_MOST, paperIn),
+    budget: budgetIn(of),
+    diary,
+    todos: numbered(of.each("checklist", TODOS_MOST, toDoIn)),
   });
   if (trip === null && why.length === 0) of.wrong("documents");
   if (trip === null || why.length > 0) return { number, name, why };
-  const whole = widened({ ...trip, id: "" });
+  const { cover, ...whole } = widened({ ...trip, id: "" });
+  void cover;
   // Travel's own ids are kept, so that a trip that is there is known again whatever became of its name.
   return { ...whole, id: typeof id === "string" && /^[a-z0-9-]{1,64}$/.test(id) ? id : null };
 }
@@ -439,7 +501,7 @@ function isSame(a: TripInFile, b: Trip): boolean {
   if (a.id === b.id) return true;
   if (a.from !== b.from || a.to !== b.to || a.known !== b.known) return false;
   const places = (trip: TripInFile): string =>
-    towns({ ...trip, id: "" })
+    towns({ ...trip, id: "", cover: "" })
       .map(({ town, country }) => `${country}:${fold(town)}`)
       .sort()
       .join(" ");

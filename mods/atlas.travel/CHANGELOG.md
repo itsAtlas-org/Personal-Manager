@@ -7,6 +7,21 @@ Travel's own history. Its version is the one in `manifest.json`, separate from P
 - Bring in trips reads Snapchat's export too: the places in your location history and in your memories. Nothing
   else in it is opened, so no chat, friend or picture.
 
+## 1.11.0
+
+- Travel uses the whole window now and has four parts: Trips, Map, Passport and Costs.
+- Trips are cards with a small map, or a picture of yours, and how long it is until then or ago. Past trips are by
+  year and can be searched.
+- A trip has a page of its own: day by day with a diary, a checklist for before you go, a budget and what is left
+  of it, its documents, and a map.
+- The map can be moved and zoomed. Press a country or a town to see your trips there. Flight paths, hotspots, towns
+  and wishes can each be shown or hidden.
+- The passport has a stamp for each country, challenges that count by themselves, the regions of 18 countries such as
+  the states of the US, and a wish list that ticks itself.
+- Costs adds up all trips year by year, trip by trip and by what it was for.
+- The file with all trips has the budget, the diary and the checklist too. An older Travel leaves trips from this
+  version as they are and can't open them.
+
 ## 1.10.0
 
 - A trip can hold more: what kind it was, such as a cruise or a conference, how many went, details by your own

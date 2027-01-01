@@ -13,11 +13,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { INERT_POWER_VIEW, REDUCES_POWER } from "../../lib/powerRoute";
+import { ANY_CHARGE, INERT_POWER_VIEW, REDUCES_POWER } from "../../lib/powerRoute";
 import type { LocalGpuResidency, LocalLlmStatus, PowerRoleView, PowerView } from "../../lib/types";
 
 const setLocalPowerPolicy = vi.fn();
 const keepLocalOnBattery = vi.fn();
+const answerBatteryMove = vi.fn();
 const localGpuResidency = vi.fn();
 const releaseLocalGpu = vi.fn();
 const getLocalReleasePolicy = vi.fn();
@@ -31,6 +32,7 @@ const setTrayEnabled = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   setLocalPowerPolicy: (...a: unknown[]) => setLocalPowerPolicy(...a),
   keepLocalOnBattery: (...a: unknown[]) => keepLocalOnBattery(...a),
+  answerBatteryMove: (...a: unknown[]) => answerBatteryMove(...a),
   localGpuResidency: () => localGpuResidency(),
   releaseLocalGpu: () => releaseLocalGpu(),
   getLocalReleasePolicy: () => getLocalReleasePolicy(),
@@ -77,6 +79,7 @@ const power = (over: Partial<PowerView> = {}): PowerView => ({
   has_battery: true,
   chat: movable(),
   background: movable(),
+  assistant: movable(),
   ...over,
 });
 
@@ -119,24 +122,23 @@ function show(
   );
 }
 
-const threshold = () =>
-  screen.getByRole("combobox", { name: "Switch to the cloud at" }) as HTMLSelectElement;
-const radios = () => screen.getAllByRole("radio") as HTMLInputElement[];
-const keepLocal = () =>
-  screen.getByRole("switch", { name: "Keep using local until I quit PM" }) as HTMLButtonElement;
+const move = () =>
+  screen.getByRole("switch", { name: "Move to the cloud when unplugged" }) as HTMLButtonElement;
+const soon = () => screen.getByRole("combobox", { name: "How soon" }) as HTMLSelectElement;
+const ticks = () => screen.queryAllByRole("checkbox") as HTMLInputElement[];
 
-/** Every control, for the "rendered and disabled" visibility rule. */
-function expectAllDisabled() {
-  expect(threshold().disabled).toBe(true);
-  expect(radios()).toHaveLength(3);
-  for (const r of radios()) expect(r.disabled).toBe(true);
-  expect(keepLocal().disabled).toBe(true);
+/** What the section shows while it can't act: the switch, off limits, and nothing to choose. */
+function expectShut() {
+  expect(move().disabled).toBe(true);
+  expect(screen.queryByRole("combobox", { name: "How soon" })).toBeNull();
+  expect(ticks()).toHaveLength(0);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   setLocalPowerPolicy.mockResolvedValue(undefined);
   keepLocalOnBattery.mockResolvedValue(undefined);
+  answerBatteryMove.mockResolvedValue(undefined);
   localGpuResidency.mockResolvedValue(residency());
   releaseLocalGpu.mockResolvedValue(0);
   getLocalReleasePolicy.mockResolvedValue({
@@ -157,12 +159,12 @@ describe("a server on another machine (#1202)", () => {
     const only = power({
       chat: movable({ blocked: "local_only" }),
       background: movable({ blocked: "local_only" }),
+      assistant: movable({ blocked: "local_only" }),
     });
     const { container } = show(status(only), { elsewhere: true });
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/This computer/);
     for (const sentence of [
-      "a job whose list starts with Your Local AI server and has a cloud model after it.",
       "Chat's list is only Your Local AI server, with no cloud model after it.",
       "put Your Local AI server above a cloud model in a role's list in AI & Models.",
       "Only a role whose list starts with Your Local AI server, with a cloud model after it, ever moves.",
@@ -171,16 +173,6 @@ describe("a server on another machine (#1202)", () => {
       expect(text).toContain(sentence);
     }
     expect(text).toContain("leaves this computer");
-  });
-});
-
-describe("a model in Ollama's cloud", () => {
-  it("names the setting without calling the model local", () => {
-    const cloud = movable({ local_model: "gpt-oss:120b-cloud" });
-    show(status(power({ chat: cloud })));
-    expect(
-      screen.getByRole("switch", { name: "Don't move anything until I quit PM" }),
-    ).toBeTruthy();
   });
 });
 
@@ -195,7 +187,7 @@ describe("when the section can't act", () => {
     );
     // Not "you're using OpenRouter for everything": a keyless user uses nothing at all.
     expect(screen.queryByText(/OpenRouter for everything/)).toBeNull();
-    expectAllDisabled();
+    expectShut();
   });
 
   it("tells a keyless user PM works without it, and offers nothing to click", () => {
@@ -204,6 +196,7 @@ describe("when the section can't act", () => {
         power({
           chat: movable({ blocked: "no_key" }),
           background: movable({ blocked: "no_key" }),
+          assistant: movable({ blocked: "no_key" }),
         }),
       ),
     );
@@ -216,7 +209,7 @@ describe("when the section can't act", () => {
     expect(screen.getByText("Adding a cloud key would make this available.")).toBeTruthy();
     // A nudge, not a sales pitch: no button invites a key.
     expect(within(container).queryAllByRole("button", { name: /key/i })).toHaveLength(0);
-    expectAllDisabled();
+    expectShut();
   });
 
   it("never calls keys it couldn't read 'no key'", () => {
@@ -225,6 +218,7 @@ describe("when the section can't act", () => {
         power({
           chat: movable({ blocked: "key_unreadable" }),
           background: movable({ blocked: "no_key" }),
+          assistant: movable({ blocked: "no_key" }),
         }),
       ),
     );
@@ -239,6 +233,7 @@ describe("when the section can't act", () => {
         power({
           chat: movable({ blocked: "local_only" }),
           background: movable({ blocked: "cloud_routing", local_model: null }),
+          assistant: movable({ blocked: "cloud_routing", local_model: null }),
         }),
       ),
     );
@@ -251,7 +246,7 @@ describe("when the section can't act", () => {
     expect(body.textContent).toContain(
       "put This computer above a cloud model in a role's list in AI & Models.",
     );
-    expectAllDisabled();
+    expectShut();
   });
 
   it("treats a machine with no battery as always plugged in", () => {
@@ -261,93 +256,121 @@ describe("when the section can't act", () => {
         "No battery found, so PM treats this machine as always plugged in. Nothing here changes how it works.",
       ),
     ).toBeTruthy();
-    expectAllDisabled();
+    expectShut();
   });
 
   it("presents nothing as the user's choice before PM has read it", () => {
     show(null);
-    expectAllDisabled();
-    // No 60% dressed up as a stored value, and no radio checked.
-    expect(threshold().value).toBe("");
-    expect(within(threshold()).queryByRole("option", { selected: true })?.textContent).not.toBe(
-      "60%",
-    );
-    for (const r of radios()) expect(r.checked).toBe(false);
+    expectShut();
     // A switch can only look "off"; its title says that isn't an answer.
-    const keep = screen.getByRole("switch", { name: "Keep using local until I quit PM" });
-    expect(keep.getAttribute("title")).toBe("PM hasn't read this yet.");
+    expect(move().getAttribute("title")).toBe("PM hasn't read this yet.");
     // And no readout or gate copy claims anything either.
     expect(screen.queryByText(/unavailable/)).toBeNull();
     expect(screen.queryByText(/Plugged in|On battery at/)).toBeNull();
   });
 });
 
+/** Moving as soon as it is unplugged, after the five seconds. */
+const unplug = { threshold: ANY_CHARGE, wait: 5, return_at: 100 };
+
 describe("the controls", () => {
-  it("sends the level picked, and 0 for Never", () => {
-    show(status(power()));
-    fireEvent.change(threshold(), { target: { value: "40" } });
-    expect(setLocalPowerPolicy).toHaveBeenCalledWith({ threshold: 40 });
-    fireEvent.change(threshold(), { target: { value: "0" } });
-    expect(setLocalPowerPolicy).toHaveBeenLastCalledWith({ threshold: 0 });
-    expect(within(threshold()).getByRole("option", { name: "Never" })).toBeTruthy();
+  it("turns on as 'after 5 seconds', which is the yes for what is ticked", () => {
+    show(status(power({ threshold: 0, roles: "both" })));
+    expect(move().getAttribute("aria-checked")).toBe("false");
+    expect(ticks()).toHaveLength(0);
+    fireEvent.click(move());
+    expect(setLocalPowerPolicy).toHaveBeenCalledWith({
+      threshold: ANY_CHARGE,
+      wait: 5,
+      consent: "both",
+    });
+    // Optimistic until the next snapshot says otherwise.
+    expect(soon().value).toBe("any:5");
   });
 
-  it("shows a stored level that isn't on the list as itself", () => {
+  it("says what moving costs before it is turned on", () => {
+    const { container } = show(status(power({ threshold: 0 })));
+    expect(container.textContent).toContain("leaves this computer");
+    expect(container.textContent).toContain("billed to your OpenRouter key");
+  });
+
+  it("turns off as never", () => {
+    show(status(power(unplug)));
+    fireEvent.click(move());
+    expect(setLocalPowerPolicy).toHaveBeenCalledWith({ threshold: 0 });
+  });
+
+  it("offers five seconds, at once, and the charges", () => {
+    show(status(power(unplug)));
+    expect(Array.from(soon().options).map((o) => o.textContent)).toEqual([
+      "After 5 seconds",
+      "At once",
+      "Only at 80% charge or less",
+      "Only at 60% charge or less",
+      "Only at 40% charge or less",
+      "Only at 20% charge or less",
+    ]);
+    fireEvent.change(soon(), { target: { value: "any:0" } });
+    expect(setLocalPowerPolicy).toHaveBeenLastCalledWith({ threshold: ANY_CHARGE, wait: 0 });
+    fireEvent.change(soon(), { target: { value: "40" } });
+    expect(setLocalPowerPolicy).toHaveBeenLastCalledWith({ threshold: 40, wait: undefined });
+  });
+
+  it("shows a stored charge or wait that isn't on the list as itself", () => {
     show(status(power({ threshold: 65, return_at: 80 })));
-    expect(threshold().value).toBe("65");
-    expect(within(threshold()).getByRole("option", { name: "65%" })).toBeTruthy();
-    expect(screen.getByText(/When the battery falls to 65%/).textContent).toContain(
-      "climbs back to 80%",
-    );
+    expect(soon().value).toBe("65");
+    expect(soon().selectedOptions[0].textContent).toBe("Only at 65% charge or less");
+    cleanup();
+    show(status(power({ ...unplug, wait: 12 })));
+    expect(soon().selectedOptions[0].textContent).toBe("After 12 seconds");
   });
 
-  it("shows all three What moves options with who each suits, and what each would move here", () => {
-    show(status(power({ background: movable({ blocked: "local_only" }) })));
-    const [both, chat, background] = radios();
-    expect(both.checked).toBe(true);
-    // All three "Suits you if" details at once, never one revealed by picking.
-    expect(screen.getAllByText(/Suits you if/)).toHaveLength(3);
-    expect(both.closest("label")?.textContent).toContain(
-      "With your setup only chat would move: Background work's list is only This computer, with no cloud model after it.",
+  it("has a tick for chat, background work and the assistant, each its own yes", () => {
+    show(status(power({ ...unplug, roles: "both" })));
+    const [chat, background, assistant] = ticks();
+    expect([chat.checked, background.checked, assistant.checked]).toEqual([true, true, false]);
+    expect(assistant.closest("label")?.textContent).toContain(
+      "It reads all of PM, so that goes to the cloud too.",
     );
-    expect(chat.closest("label")?.textContent).toContain("With your setup this moves chat.");
-    expect(background.closest("label")?.textContent).toContain(
-      "With your setup this moves nothing: Background work's list is only This computer, with no cloud model after it.",
-    );
+    fireEvent.click(assistant);
+    // The yes is for what was ticked just now, not for the two that were ticked before.
+    expect(setLocalPowerPolicy).toHaveBeenCalledWith({
+      roles: "both+assistant",
+      consent: "assistant",
+    });
     fireEvent.click(chat);
-    expect(setLocalPowerPolicy).toHaveBeenCalledWith({ roles: "chat" });
+    expect(setLocalPowerPolicy).toHaveBeenLastCalledWith({
+      roles: "background+assistant",
+      consent: undefined,
+    });
   });
 
-  it("works for a background-key-only setup, and says why chat can't move", () => {
-    show(status(power({ any_cloud_key: true, chat: movable({ blocked: "no_key" }) })));
-    expect(threshold().disabled).toBe(false);
-    const chatOnly = screen.getByRole("radio", { name: /^Chat only/ });
-    expect(chatOnly.closest("label")?.textContent).toContain(
+  it("is off once nothing is left to move", () => {
+    show(status(power({ ...unplug, roles: "chat" })));
+    fireEvent.click(ticks()[0]);
+    expect(setLocalPowerPolicy).toHaveBeenCalledWith({ threshold: 0 });
+  });
+
+  it("says beside a tick why it would move nothing here", () => {
+    show(status(power({ ...unplug, any_cloud_key: true, chat: movable({ blocked: "no_key" }) })));
+    expect(move().disabled).toBe(false);
+    expect(ticks()[0].closest("label")?.textContent).toContain(
       "Chat uses your main OpenRouter key, and only a background key is set up",
     );
-  });
-
-  it("lets the override be armed on mains", () => {
-    show(status(power()));
-    expect(keepLocal().disabled).toBe(false);
-    fireEvent.click(keepLocal());
-    expect(keepLocalOnBattery).toHaveBeenCalledWith(true);
-    // Optimistic until the next snapshot says otherwise.
-    expect(keepLocal().getAttribute("aria-checked")).toBe("true");
   });
 
   it("puts a rejected write back to the stored value and reports it", async () => {
     setLocalPowerPolicy.mockRejectedValueOnce(new Error("vault locked"));
     show(status(power()));
-    fireEvent.change(threshold(), { target: { value: "40" } });
+    fireEvent.change(soon(), { target: { value: "40" } });
     await waitFor(() => expect(onError).toHaveBeenCalledWith("Error: vault locked"));
-    expect(threshold().value).toBe("60");
+    expect(soon().value).toBe("60");
   });
 
   it("takes a fresh snapshot as the truth over what it assumed", () => {
     const view = show(status(power()));
-    fireEvent.change(threshold(), { target: { value: "40" } });
-    expect(threshold().value).toBe("40");
+    fireEvent.change(soon(), { target: { value: "40" } });
+    expect(soon().value).toBe("40");
     // The backend clamped or refused it quietly: the snapshot wins.
     view.rerender(
       <LocalAiPower
@@ -357,7 +380,43 @@ describe("the controls", () => {
         onError={onError}
       />,
     );
-    expect(threshold().value).toBe("30");
+    expect(soon().value).toBe("30");
+  });
+});
+
+describe("what can be done right now", () => {
+  const low = { source: "battery", state: "battery_low", percent: 50, consent: "both" } as const;
+  const names = () =>
+    ["Switch now", "Stay here", "Move back now", "Let it move again"].filter((name) =>
+      screen.queryByRole("button", { name }),
+    );
+
+  it("offers to go or to stay while the count runs", () => {
+    show(status(power({ ...unplug, ...low, state: "mains", moves_in: 4, moving: "both" })));
+    expect(names()).toEqual(["Switch now", "Stay here"]);
+    fireEvent.click(screen.getByRole("button", { name: "Switch now" }));
+    expect(answerBatteryMove).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(answerBatteryMove).toHaveBeenLastCalledWith(false);
+  });
+
+  it("offers the way back once something has moved", () => {
+    show(status(power({ ...unplug, ...low, chat: movable({ route: "cloud" }) })));
+    expect(names()).toEqual(["Move back now"]);
+    fireEvent.click(screen.getByRole("button", { name: "Move back now" }));
+    expect(answerBatteryMove).toHaveBeenCalledWith(false);
+  });
+
+  it("offers to let it move again after 'keep using local'", () => {
+    show(status(power({ ...unplug, ...low, keep_local: true })));
+    expect(names()).toEqual(["Let it move again"]);
+    fireEvent.click(screen.getByRole("button", { name: "Let it move again" }));
+    expect(keepLocalOnBattery).toHaveBeenCalledWith(false);
+  });
+
+  it("offers nothing while plugged in", () => {
+    show(status(power({ ...unplug, consent: "both" })));
+    expect(names()).toEqual([]);
   });
 });
 
@@ -402,8 +461,9 @@ describe("the readout", () => {
     }
   });
 
-  it("offers to withdraw consent once it is given, naming what it covers", () => {
-    show(status(power({ consent: "background" })));
+  it("offers to take consent back wherever the switch can't be used", () => {
+    // Taking back permission for data to leave the machine is never something to go looking for.
+    show(status(power({ consent: "background" })), { anyLocal: false });
     expect(
       screen.getByText("You've allowed PM to use the cloud on battery for background work."),
     ).toBeTruthy();
@@ -425,6 +485,7 @@ describe("the readout", () => {
           power({
             chat: movable({ blocked: "no_key" }),
             background: movable({ blocked: "no_key" }),
+            assistant: movable({ blocked: "no_key" }),
           }),
         ),
         {},
@@ -461,54 +522,7 @@ describe("the readout", () => {
   });
 });
 
-describe("the two groups", () => {
-  it("says what each one saves and what it costs, unfolded", () => {
-    const { container } = show(status(power()));
-    const headings = Array.from(container.querySelectorAll("h3")).map((h) => h.textContent);
-    expect(headings).toEqual(["Moving work to the cloud", "Handing back the graphics card"]);
-    expect(container.textContent).toContain(
-      `Saves: sending requests to your cloud model ${REDUCES_POWER}. Costs: what you send leaves this computer and is billed to your OpenRouter key, and PM asks you before the first time.`,
-    );
-    expect(container.textContent).toContain(
-      "Costs: the next message waits a few seconds while the model loads again. Works with Ollama; nothing leaves this computer.",
-    );
-    // The tray lives in Model memory, and the pointer names it rather than a direction.
-    expect(container.textContent).toContain(
-      `With the tray icon on (under ${sectionLabel("sec-localai-lifecycle")}), closing the window doesn't quit PM, so it stays on.`,
-    );
-    // Ready: nothing is folded away.
-    expect(screen.queryByRole("button", { name: "What you could set here" })).toBeNull();
-  });
-
-  it("folds both groups for a cloud-only setup, keeping the controls mounted and disabled", async () => {
-    const { container } = show(null, { configured: false, anyLocal: false });
-    const fold = screen.getByRole("button", { name: "What you could set here" });
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    // Mounted, so what the section would do is still there; disabled, because it can't yet.
-    expectAllDisabled();
-    await waitFor(() => expect(getLocalReleasePolicy).toHaveBeenCalled());
-    expect(batteryRow().disabled).toBe(true);
-    expect(batteryRow().closest("[inert]")).not.toBeNull();
-    expect(container.querySelectorAll("h3")).toHaveLength(2);
-  });
-
-  it("folds them on a machine with no battery too", () => {
-    show(status(power({ has_battery: false, source: "ac", percent: null })));
-    expect(
-      screen.getByRole("button", { name: "What you could set here" }).getAttribute("aria-expanded"),
-    ).toBe("false");
-  });
-
-  it("keeps the consent line and Withdraw outside the fold", () => {
-    // Taking back permission for data to leave the machine is never something to go looking for.
-    show(status(power({ consent: "both" })), { anyLocal: false });
-    expect(screen.getByRole("button", { name: "What you could set here" })).toBeTruthy();
-    const withdraw = screen.getByRole("button", { name: "Withdraw" });
-    expect(withdraw.closest("[inert]")).toBeNull();
-    fireEvent.click(withdraw);
-    expect(setLocalPowerPolicy).toHaveBeenCalledWith({ consent: "none" });
-  });
-
+describe("the question", () => {
   it("asks the consent question as the section, not as the app-wide strip", () => {
     show(
       status(
@@ -522,7 +536,7 @@ describe("the two groups", () => {
       ),
     );
     expect(screen.getByText(/You can change any of this below\./)).toBeTruthy();
-    expect(screen.queryByText(/in Settings → Local AI → On battery/)).toBeNull();
+    expect(screen.queryByText(/in Settings → AI & Models → On battery/)).toBeNull();
   });
 });
 

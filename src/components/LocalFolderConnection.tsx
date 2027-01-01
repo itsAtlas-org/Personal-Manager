@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   addLocalFolder,
   listLocalFolders,
@@ -144,7 +145,8 @@ function OnlyInCloudNote({
 export function LocalFolderConnection() {
   // `null` until the first list arrives. It asks the disk about every folder, so a network share that
   // doesn't answer holds it up, and "no folders yet" would be untrue meanwhile.
-  const [listed, setListed] = useState<LocalFolder[] | null>(null);
+  const [listed, setListed] = useState<LocalFolder[] | null>(useLastRead("folders", null));
+  useKeepRead("folders", listed);
   const folders = listed ?? [];
   const [confirmRemove, setConfirmRemove] = useState<LocalFolder | null>(null);
   const [confirmDownload, setConfirmDownload] = useState<LocalFolder | null>(null);

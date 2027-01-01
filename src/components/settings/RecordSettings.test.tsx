@@ -50,6 +50,10 @@ const press = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name }));
   await act(async () => {});
 };
+const own = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "For myself" }));
+  await act(async () => {});
+};
 const open = async () => {
   render(<RecordSettings />);
   await act(async () => {});
@@ -83,14 +87,14 @@ describe("What PM records", () => {
     expect(turn).toHaveBeenCalledWith(false);
   });
 
-  it("shows the report before it can be saved, without what errors said unless ticked", async () => {
+  it("opens on the report to send, with nothing to tick, and shows it before it can be saved", async () => {
+    state.mockResolvedValue({ ...SOME, actions: true, did: 3, minutes: 1, asked: 2 });
     await open();
     await press("Make a report…");
+    expect(report).toHaveBeenLastCalledWith(7, false, false, false);
     expect(screen.getByText("7 days, full false")).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: "With the text of errors" }));
-    await act(async () => {});
-    expect(screen.getByText("7 days, full true")).toBeTruthy();
-    expect(screen.getByText(/can name your files, projects and accounts/)).toBeTruthy();
+    expect(screen.getByText(/Nothing private is in it/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     await press("Save…");
     expect(screen.getByRole("status").textContent).toBe("Saved.");
   });
@@ -111,8 +115,14 @@ describe("What PM records", () => {
     await open();
     expect(screen.getByText(/3 things you did, 1 minute of use/)).toBeTruthy();
     await press("Make a report…");
-    expect(report).toHaveBeenLastCalledWith(7, false, true, false);
+    await own();
+    expect(report).toHaveBeenLastCalledWith(7, true, true, false);
+    expect(screen.getByText(/Not one to send around/)).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "With what you did" }));
+    await act(async () => {});
+    expect(report).toHaveBeenLastCalledWith(7, true, false, false);
+    // Back to the other one, whatever is ticked here.
+    fireEvent.click(screen.getByRole("button", { name: "To send" }));
     await act(async () => {});
     expect(report).toHaveBeenLastCalledWith(7, false, false, false);
   });
@@ -120,6 +130,7 @@ describe("What PM records", () => {
   it("leaves what was asked of the assistant out of a report until that is ticked", async () => {
     await open();
     await press("Make a report…");
+    await own();
     expect(
       screen.queryByRole("checkbox", { name: "With what you asked the assistant" }),
     ).toBeNull();
@@ -127,10 +138,11 @@ describe("What PM records", () => {
     state.mockResolvedValue({ ...SOME, asked: 2 });
     await open();
     await press("Make a report…");
-    expect(report).toHaveBeenLastCalledWith(7, false, false, false);
+    await own();
+    expect(report).toHaveBeenLastCalledWith(7, true, false, false);
     fireEvent.click(screen.getByRole("checkbox", { name: "With what you asked the assistant" }));
     await act(async () => {});
-    expect(report).toHaveBeenLastCalledWith(7, false, false, true);
+    expect(report).toHaveBeenLastCalledWith(7, true, false, true);
     expect(screen.getByText(/is in it word for word/)).toBeTruthy();
   });
 
