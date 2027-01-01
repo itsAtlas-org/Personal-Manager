@@ -2211,7 +2211,7 @@ export const HELP: Record<string, HelpEntry> = {
   "task-people": {
     title: say("People on a task"),
     body: say(
-      "Who this task is for, or about. Their names show on the task in its project, and the task shows on their record in People until it is done. Only PM knows: nobody is told, and mods and connected apps that read your tasks don't see it.",
+      "Who this task is for, or about. Their names show on the task in its project, and the task shows on their record in People until it is done. PM's assistant and your chats know it where they may read both your tasks and your contacts. The people aren't told, and mods and connected apps that read your tasks don't see it.",
     ),
   },
   "person-tasks": {

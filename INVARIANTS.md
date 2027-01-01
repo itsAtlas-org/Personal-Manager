@@ -1921,11 +1921,15 @@ The MCP server has no such tool, and the fence's rule 9 fails the build when ano
 through two doors, the mods' API (`tasks.read`) and a connected app's `tasks` tool (I-39), and neither carries a
 person, or says that there is one, because a task now has one: whoever was allowed the tasks was not allowed the
 contacts. So the links stand beside the task (`task_people`, by ids), `tasks::Task` has no field for them, and their
-names are joined on only for the user's own screens (`people/on_tasks.rs`, `commands/task_people.rs`). The fence
+names are joined on only for the user's own screens and PM's assistant (`people/on_tasks.rs`, `commands/task_people.rs`). The fence
 keeps the table, the module and its commands off every model path, mod and the MCP server, and a test at each door
 asks for the tasks before and after people are put on them and wants the same answer
-(`mods/api/task_tests.rs`, `mods/mcp/dispatch_tests.rs`). A linked device and the assistant aren't told either. A
-mod, an app or a model that should know is a new decision, made here.
+(`mods/api/task_tests.rs`, `mods/mcp/dispatch_tests.rs`). A linked device isn't told either.
+PM's own assistant is, because the person decided that it may read every contact: a task's line names who it is for,
+and a person's line the open tasks they are on, through `people/for_assistant.rs`. Both only where the tasks and the
+contacts may be read, so a chat that was allowed one of the two gets what it got before, and another app's question to
+the assistant, which never reads contacts, hears of nobody. A mod or an app that should know is a new decision, made
+here.
 
 **What the person ticks in PM's own list goes to a mod too, and the mod reads nothing for it** (`people.pick`, mod API
 1.20; Atlas's own mods alone, for one that helps the person remember who somebody is before they meet). The mod asks for

@@ -320,7 +320,7 @@ release remain the open post-v1 work.
     `commands/event_people.rs` is the commands, and no model path reads either);
     `task_people.rs` (who a task is for, or about: the user's own links, by id, beside the task and never in
     `tasks::Task`, so neither the mods' API nor a connected app's `tasks` tool can carry one (I-40);
-    `people/on_tasks.rs` joins the names on for the user's own screens, `commands/task_people.rs` is the commands);
+    `people/on_tasks.rs` joins the names on for the user's own screens and PM's assistant, `commands/task_people.rs` is the commands);
     `people/expected.rs` (who a new meeting would have, for the guest field and Google Meet: worked out from
     the year's calendars and People, no model; it only offers, and invites nobody);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
