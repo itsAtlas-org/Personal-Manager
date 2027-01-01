@@ -5,8 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 import type { Seen } from "../exports/seen";
+import { airport } from "../places/airports";
 import { at, flight, stay, trip } from "../testing";
-import { looseEnds, mapped, placeSpot, route, tripsTo, wishesOn } from "./mapped";
+import { mapped, marks, placeSpot, route, tripsTo, wishesOn } from "./mapped";
 
 const TODAY = "2026-12-20";
 const seen: Seen = new Map([
@@ -32,7 +33,9 @@ describe("the map's marks", () => {
 
   it("are only of the year, and of nothing that is still to come", () => {
     const next = trip({ id: "t2", from: "2027-01-02", to: "2027-01-09", journeys: [flight()] });
-    expect(mapped([past, next], seen, 2025, TODAY)).toEqual({ towns: [], ways: [], hot: [] });
+    expect(mapped([past, next], seen, 2025, TODAY)).toEqual({
+      ...{ towns: [], ways: [], ports: [], hot: [] },
+    });
     expect(mapped([next], new Map(), null, TODAY).ways).toEqual([]);
   });
 
@@ -46,14 +49,34 @@ describe("a trip's own map", () => {
   const place = (town: string, country: string) => ({ airport: null, town, country });
   const spot = (town: string, country: string) => placeSpot({ town, country });
 
-  it("has one line there and back, which ends on the town's dot, also before it begins", () => {
-    const { towns, ways, countries } = route(past);
+  it("has one line there and back between the airports, and each belongs to its town", () => {
+    const { towns, ways, ports } = route(past);
+    const [lhr, lis] = ["LHR", "LIS"].map((code) => airport(code)!.at);
+    expect(ways).toEqual([{ from: lhr, to: lis, times: 1, guessed: false }]);
+    const { dots, ports: shown, ends } = marks({ ways, ports }, towns);
+    expect(shown.map(({ name, away }) => [name, away === null])).toEqual([
+      ["London Heathrow airport (LHR)", true],
+      ["Lisbon Humberto Delgado airport (LIS)", false],
+    ]);
+    expect(dots.map((dot) => dot.ports)).toEqual([[shown[1].away]]);
+    expect(ends).toEqual([]);
+  });
+
+  it("has a lone dot where a line ends that is for no town it shows", () => {
+    const train = flight({ by: "train", from: place("Paris", "FR"), to: place("Lisbon", "PT") });
+    const { towns, ways, ports } = route(trip({ stays: [stay()], journeys: [train] }));
+    expect(ports).toEqual([]);
+    expect(marks({ ways, ports }, towns).ends).toEqual([spot("Paris", "FR")]);
+  });
+
+  it("can end its lines on the towns' dots instead, also before it begins", () => {
+    const { towns, ways, ports, countries } = route(past, "towns");
     expect(towns.map(({ town }) => town)).toEqual(["Lisbon"]);
     expect(ways).toEqual([
       { from: spot("London", "GB"), to: towns[0].at, times: 1, guessed: false },
     ]);
     expect(countries).toEqual(["PT"]);
-    expect(looseEnds(ways, towns)).toEqual([spot("London", "GB")]);
+    expect(marks({ ways, ports }, towns).ends).toEqual([spot("London", "GB")]);
   });
 
   it("follows several days by plane, train and ferry, and dots the way nobody wrote down", () => {
@@ -74,7 +97,7 @@ describe("a trip's own map", () => {
         flight({ id: "j3", day: "2026-06-12", from: at("HER"), to: at("LHR") }),
       ],
     });
-    const { ways, towns } = route(long);
+    const { ways, towns } = route(long, "towns");
     const [athens, naxos, crete] = towns.map(({ at }) => at);
     const london = spot("London", "GB");
     expect(ways.map(({ from, to, guessed }) => [from, to, guessed])).toEqual([
@@ -82,6 +105,14 @@ describe("a trip's own map", () => {
       [athens, naxos, false],
       [naxos, crete, true],
       [crete, london, false],
+    ]);
+    const [lhr, ath, her] = ["LHR", "ATH", "HER"].map((code) => airport(code)!.at);
+    expect(route(long).ways.map(({ from, to }) => [from, to])).toEqual([
+      [lhr, ath],
+      // The ferry sets out from the town, whose dot the airport belongs to.
+      [athens, naxos],
+      [naxos, crete],
+      [her, lhr],
     ]);
   });
 

@@ -66,7 +66,7 @@ export function Cover({
   return (
     <div ref={box} aria-hidden className={cn("relative overflow-hidden bg-surface", className)}>
       {picture === null ? (
-        <TripMap trip={trip} names={names} className="h-full w-full" />
+        <TripMap trip={trip} lines={store.get().lines} names={names} className="h-full w-full" />
       ) : (
         <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
       )}

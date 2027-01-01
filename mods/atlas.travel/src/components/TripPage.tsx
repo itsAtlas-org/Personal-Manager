@@ -145,6 +145,7 @@ export function TripPage({
           {trip.cover !== "" && places !== "" && (
             <TripMap
               trip={trip}
+              lines={store.get().lines}
               names
               className="h-52 w-full rounded-[var(--radius)] border border-border2 bg-surface"
             />

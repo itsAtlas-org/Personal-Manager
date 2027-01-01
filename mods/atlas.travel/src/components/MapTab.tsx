@@ -14,9 +14,9 @@ import { outlineOf } from "../map/outlines";
 import { shareOfWorld } from "../places/continents";
 import { countryName, middleOf, type Position } from "../places/world";
 import { been, type Been, isIn, years } from "../trips/been";
-import { looseEnds, mapped, placeSpot, tripsTo, wishesOn } from "../trips/mapped";
+import { mapped, marks, placeSpot, tripsTo, wishesOn } from "../trips/mapped";
 import { tripName } from "../trips/trip";
-import type { Day, TravelStore, Trip, Wish } from "../trips/types";
+import type { Day, LineEnds, TravelStore, Trip, Wish } from "../trips/types";
 import { cornersOf, flats } from "./canvas";
 import { MapPanel } from "./MapPanel";
 import { PictureDialog } from "./PictureDialog";
@@ -44,6 +44,7 @@ export function MapTab({
   wishes,
   home,
   today,
+  lines,
   store,
   chosen,
   onChoose,
@@ -55,6 +56,7 @@ export function MapTab({
   wishes: readonly Wish[];
   home: string | null;
   today: Day;
+  lines: LineEnds;
   store: TravelStore;
   chosen: Chosen | null;
   onChoose: (chosen: Chosen | null) => void;
@@ -70,7 +72,10 @@ export function MapTab({
     () => been(trips, seen, year, home, today, homes),
     [trips, seen, year, home, today, homes],
   );
-  const shown = useMemo(() => mapped(trips, seen, year, today), [trips, seen, year, today]);
+  const shown = useMemo(
+    () => mapped(trips, seen, year, today, lines),
+    [trips, seen, year, today, lines],
+  );
   const open = useMemo(
     () =>
       wishesOn(wishes, been(trips, seen, null, home, today, homes), home)
@@ -81,7 +86,7 @@ export function MapTab({
         }),
     [wishes, trips, seen, home, today, homes],
   );
-  const dots = useMemo(
+  const plain = useMemo(
     (): MapDot[] => [
       ...(on.has("towns")
         ? shown.towns.map(({ at, town, country }) => ({ at, name: town, place: { town, country } }))
@@ -95,17 +100,22 @@ export function MapTab({
     ],
     [on, shown, open],
   );
+  /** What stands at the ends of the lines, and the dots, which grow over their airports. */
+  const { dots, ports, ends } = useMemo(
+    () => marks(on.has("ways") ? shown : { ways: [], ports: [] }, plain),
+    [on, shown, plain],
+  );
   const drawing = useMemo(
     () => ({
       ...{ seen: new Set(found.countries), strength: on.has("hot") ? 0.28 : 0.55, home },
       ...{
         ways: on.has("ways") ? shown.ways : [],
-        ends: on.has("ways") ? looseEnds(shown.ways, on.has("towns") ? shown.towns : []) : [],
+        ...{ ports, ends },
         hot: on.has("hot") ? shown.hot : [],
         names: true,
       },
     }),
-    [found, shown, on, home],
+    [found, shown, on, home, ports, ends],
   );
   const fit = useMemo(
     (): readonly Spot[] =>
@@ -183,6 +193,7 @@ export function MapTab({
           seen={seen}
           homes={homes}
           home={home}
+          lines={lines}
           chosen={chosen}
           store={store}
           onChoose={onChoose}

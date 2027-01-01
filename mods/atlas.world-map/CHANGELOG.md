@@ -2,6 +2,11 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.9.0
+
+- From close by, every airport where a plane route ends has its name. Before, one beside a town that was named already
+  never had one.
+
 ## 1.7.0
 
 - The places you saved in Google Maps, on the map: the starred ones and your lists. Google gives them out only

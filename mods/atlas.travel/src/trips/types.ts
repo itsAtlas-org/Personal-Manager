@@ -157,6 +157,9 @@ export interface Rates {
   worth: Readonly<Record<string, number>>;
 }
 
+/** Where the lines of flights end on the maps. */
+export type LineEnds = "airports" | "towns";
+
 /** A trip somebody's photos say they made. */
 export interface FoundTrip {
   from: Day;
@@ -178,6 +181,7 @@ export interface TravelState {
   homeGuessed: boolean;
   /** What the person wants costs shown in, or null for each in its own currency. */
   rates: Rates | null;
+  lines: LineEnds;
   /** Where they were day by day, from what they brought in. */
   seen: Seen;
   /** Where they lived and when, as they said it when they brought something in, or null before. */
@@ -256,6 +260,7 @@ export interface TravelStore {
   forgetSeen(): void;
   setHome(country: string | null): void;
   setRates(rates: Rates | null): void;
+  setLines(lines: LineEnds): void;
   dismissNotice(): void;
   /** Resolves when nothing is on its way to PM any more. */
   idle(): Promise<void>;

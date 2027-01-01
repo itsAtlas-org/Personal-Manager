@@ -266,7 +266,7 @@ describe("the map", () => {
     await show([trip({ stays: [stay()] })]);
     open("Map");
     expect(number("In the air")).toBe("0 hours");
-    expect(screen.queryByText(/airport|airline/i)).toBeNull();
+    expect(screen.queryByText(/\d airport|airline/i)).toBeNull();
   });
 
   it("goes to another year, or to all of them", async () => {
@@ -282,6 +282,13 @@ describe("the map", () => {
     type("Year", "2024");
     expect(number("Nights away")).toBe("3");
     expect(number("Countries")).toBe("1");
+  });
+
+  it("lets the person say where the lines of flights end", async () => {
+    await show([past]);
+    open("Map");
+    type("Where the lines of flights end", "towns");
+    expect(store.get().lines).toBe("towns");
   });
 
   it("counts the home country when it isn't home, and flies in miles in America", async () => {
