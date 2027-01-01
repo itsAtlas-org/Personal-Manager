@@ -225,7 +225,9 @@ const CHAPTERS: readonly Chapter[] = [
         id: "record",
         from: "everything",
         title: say("What may PM record?"),
-        say: say("It stays on this computer."),
+        say: say(
+          "It stays on this computer. If something goes wrong, you can make a report with nothing private in it, and send that.",
+        ),
         parts: [{ tab: "data", sections: ["sec-data-record"] }],
       },
       {

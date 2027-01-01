@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AMERICAN, BRITISH, setRegionLocale } from "../../../../src/kit/lib/region";
 import { connectPm } from "../lib/pm";
-import { at, flight, memoryPm, refuse, stay, trip } from "../testing";
+import { at, cost, flight, memoryPm, refuse, stay, trip } from "../testing";
 import { createTravelStore } from "../trips/store";
 import type { TravelStore, Trip } from "../trips/types";
 import { TravelView } from "./TravelView";
@@ -94,23 +94,115 @@ describe("adding", () => {
 
   it("takes a flight by the airports' letters and the keyboard, and begins a trip with it", async () => {
     await show();
-    press("Add a flight or journey");
-    type("From", "LHR");
-    fireEvent.blur(screen.getByLabelText("From"));
-    type("To", "new york");
-    fireEvent.keyDown(screen.getByLabelText("To"), { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByLabelText("To"), { key: "ArrowUp" });
-    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter" });
-    day("Day", "05-01-2027");
+    press("Add a trip");
+    type("How do you get there? (optional)", "flight");
+    type("Where from", "LHR");
+    fireEvent.blur(screen.getByLabelText("Where from"));
+    type("Where to", "new york");
+    fireEvent.keyDown(screen.getByLabelText("Where to"), { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByLabelText("Where to"), { key: "ArrowUp" });
+    fireEvent.keyDown(screen.getByLabelText("Where to"), { key: "Enter" });
+    day("First day", "05-01-2027");
     type("Leaves at (optional)", "25:00");
     press("Add");
     expect(screen.getByText("Type a time, such as 09:40.")).toBeTruthy();
     type("Leaves at (optional)", "9:40");
     press("Add");
     const [added] = store.get().trips;
+    expect(added).toMatchObject({ stays: [], to: "2027-01-05" });
+    expect(added.journeys).toHaveLength(1);
     expect(added.journeys[0]).toMatchObject({ time: "09:40", from: at("LHR") });
     expect(added.journeys[0].to).toMatchObject({ town: "New York", country: "US" });
     expect(screen.getByText("Flight to New York")).toBeTruthy();
+  });
+
+  it("takes the flights there and back with the stay between them", async () => {
+    await show();
+    press("Add a trip");
+    type("How do you get there? (optional)", "flight");
+    type("Where from", "LHR");
+    fireEvent.blur(screen.getByLabelText("Where from"));
+    type("Where to", "LIS");
+    fireEvent.blur(screen.getByLabelText("Where to"));
+    day("First day", "05-01-2027");
+    day("Last day", "09-01-2027");
+    type("Flight number (optional)", "XY 1");
+    press("Add");
+    expect(store.get().trips).toMatchObject([
+      {
+        ...{ from: "2027-01-05", to: "2027-01-09", stays: [{ town: "Lisbon" }] },
+        journeys: [
+          { day: "2027-01-05", number: "XY 1", from: at("LHR"), to: at("LIS") },
+          { day: "2027-01-09", number: "", from: at("LIS"), to: at("LHR") },
+        ],
+      },
+    ]);
+  });
+
+  it("puts a flight alone in the trip it belongs to", async () => {
+    await show([
+      trip({
+        from: "2027-01-03",
+        to: "2027-01-10",
+        stays: [stay({ from: "2027-01-03", to: "2027-01-10" })],
+      }),
+    ]);
+    press("Add a trip");
+    type("How do you get there? (optional)", "flight");
+    type("Where from", "LIS");
+    fireEvent.blur(screen.getByLabelText("Where from"));
+    type("Where to", "LHR");
+    fireEvent.blur(screen.getByLabelText("Where to"));
+    day("First day", "10-01-2027");
+    press("Add");
+    expect(store.get().trips).toMatchObject([{ id: "t1", journeys: [{ to: at("LHR") }] }]);
+  });
+
+  it("takes one from long ago with only its month, and all there is to say about it", async () => {
+    await show();
+    press("Add a trip");
+    type("Where to", "bergen");
+    fireEvent.click(screen.getByRole("option", { name: /^Bergen, Norway/ }));
+    type("When", "month");
+    press("Add");
+    expect(screen.getByText("Choose a month.")).toBeTruthy();
+    expect(screen.getByText("Type a year, such as 2009.")).toBeTruthy();
+    type("Month", "5");
+    type("Year", "2009");
+    press("Name, kind of trip, note and details");
+    type("Kind of trip (optional)", "cruise");
+    type("How many went (optional)", "two");
+    press("Add a detail");
+    type("Name of detail 1", "Ship");
+    type("Value of detail 1", "Example Star");
+    press("Add");
+    expect(screen.getByText("Type a number, such as 2.")).toBeTruthy();
+    type("How many went (optional)", "2");
+    press("Add");
+    expect(store.get().trips[0]).toMatchObject({
+      ...{ known: "month", from: "2009-05-01", to: "2009-05-31", kind: "cruise", people: 2 },
+      ...{ details: [{ name: "Ship", value: "Example Star" }], stays: [{ town: "Bergen" }] },
+    });
+    const row = screen.getByRole("heading", { name: "Bergen" }).closest("li");
+    expect(row?.textContent).toContain("May 2009");
+    expect(row?.textContent).toContain("Cruise · 2 people");
+    expect(row?.textContent).toContain("Ship:Example Star");
+  });
+
+  it("takes a kind of the person's own, and a trip nobody knows the year of", async () => {
+    await show();
+    press("Add a trip");
+    type("Where to", "lisb");
+    fireEvent.click(screen.getByRole("option", { name: "Lisbon, Portugal" }));
+    type("When", "none");
+    press("Name, kind of trip, note and details");
+    type("Kind of trip (optional)", "own");
+    type("What kind it was", "Pilgrimage");
+    press("Add");
+    expect(store.get().trips[0]).toMatchObject({ known: "none", from: "", kind: "Pilgrimage" });
+    // It is under every year, since it has none of its own.
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Year" }).value).toBe("all");
+    expect(screen.getByText("Pilgrimage")).toBeTruthy();
   });
 
   it("Escape closes the list and not the form", async () => {
@@ -216,6 +308,102 @@ describe("changing", () => {
     expect(store.get().trips).toHaveLength(0);
     expect(screen.getByText("No trips yet")).toBeTruthy();
   });
+});
+
+describe("what a trip cost", () => {
+  const paid = trip({
+    stays: [stay()],
+    costs: [
+      cost({ amount: 12950, what: "Example Inn" }),
+      cost({ id: "c2", category: "food", amount: 4000, currency: "USD", what: "" }),
+    ],
+  });
+  const costs = () => screen.getByRole("list", { name: "Costs of Lisbon" });
+
+  it("is added as lines, and counted for the trip and the year, each currency by itself", async () => {
+    await show([past]);
+    press("Add a cost to Lisbon");
+    press("Add");
+    expect(screen.getByText("Type an amount, such as 129.50.")).toBeTruthy();
+    type("Amount", "129.50");
+    type("Paid in", "EUR");
+    type("What it was (optional)", "Example Inn");
+    press("Add");
+    press("Add a cost to Lisbon");
+    // The next one begins with the currency of the last.
+    expect(screen.getByLabelText<HTMLSelectElement>("Paid in").value).toBe("EUR");
+    type("Amount", "40");
+    type("Paid in", "USD");
+    type("For", "food");
+    press("Add");
+    press("Costs: €129.50 and US$40.00");
+    expect(costs().textContent).toContain("Example Inn€129.50 · Accommodation");
+    expect(costs().textContent).toContain("FoodUS$40.00");
+    const year = screen.getByText("What the trips that began in 2026 cost").closest("div")
+      ?.parentElement?.textContent;
+    expect(year).toContain("€129.50 and US$40.00");
+    expect(year).toContain("Accommodation€129.50");
+  });
+
+  it("is in one currency once the person gave a rate, and not before", async () => {
+    await show([paid]);
+    press("Costs: €129.50 and US$40.00");
+    fireEvent.click(screen.getAllByRole("button", { name: "Show in one currency" })[0]);
+    type("Show costs in", "EUR");
+    type("1 USD in EUR (optional)", "much");
+    press("Save");
+    expect(screen.getByText("Type a rate, such as 0.86.")).toBeTruthy();
+    type("1 USD in EUR (optional)", "0.5");
+    press("Save");
+    expect(screen.getByRole("button", { name: "Costs: about €149.50" })).toBeTruthy();
+    // What was paid stays as it was paid.
+    expect(costs().textContent).toContain("US$40.00");
+    fireEvent.click(screen.getAllByRole("button", { name: "Change the rates" })[0]);
+    type("Show costs in", "");
+    press("Save");
+    expect(store.get().rates).toBeNull();
+  });
+
+  it("can be changed and taken out", async () => {
+    await show([paid]);
+    press("Costs: €129.50 and US$40.00");
+    press("Edit Example Inn");
+    type("Amount", "130");
+    press("Save");
+    expect(store.get().trips[0].costs[0]).toMatchObject({ id: "c1", amount: 13000 });
+    press("Edit Example Inn");
+    press("Take it out");
+    expect(store.get().trips[0].costs.map((c) => c.id)).toEqual(["c2"]);
+  });
+});
+
+it("shows the beginning of a long note until the rest is asked for", async () => {
+  await show([trip({ stays: [stay()], note: "A long day. ".repeat(60) })]);
+  const more = screen.getByRole("button", { name: "Show the whole note" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(more);
+  expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
+});
+
+it("changes a trip's days into only their month", async () => {
+  await show([past]);
+  press("Edit the trip Lisbon");
+  type("When", "month");
+  // The month it was in is there already.
+  press("Save");
+  expect(store.get().trips[0]).toMatchObject({
+    known: "month",
+    from: "2026-03-01",
+    to: "2026-03-31",
+  });
+});
+
+it("saves all trips to a file where the person says", async () => {
+  const pm = await show([past]);
+  await act(async () => press("Save all trips to a file"));
+  const [{ args }] = pm.of("ui.saveFile");
+  expect(args).toMatchObject({ name: "Trips from Travel 2026-12-20" });
+  expect((args as { json: string }).json).toContain('"reference": "ABC123"');
 });
 
 it("puts a document with a trip, opens it and takes it off again", async () => {

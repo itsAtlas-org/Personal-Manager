@@ -37,7 +37,13 @@ export function EngineNote({
   const failed = !working && engine.failed != null;
   return (
     <IntoView when={engine}>
-      <Callout tone="warning" body="ink" live className={className}>
+      <Callout
+        tone={working ? "warning" : "danger"}
+        body="ink"
+        live={false}
+        role="status"
+        className={className}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 basis-64">
             {working

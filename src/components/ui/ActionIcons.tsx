@@ -171,6 +171,27 @@ export function ArchiveIcon() {
   );
 }
 
+/** A bin with its lid: delete a mail. */
+export function BinIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M4 6.5h16" />
+      <path d="M9 6.5V4.8A1.8 1.8 0 0 1 10.8 3h2.4A1.8 1.8 0 0 1 15 4.8v1.7" />
+      <path d="m6 6.5.8 12.6A2 2 0 0 0 8.8 21h6.4a2 2 0 0 0 2-1.9L18 6.5" />
+      <path d="M10 11v5.5M14 11v5.5" />
+    </svg>
+  );
+}
+
 /** A luggage label: the person's own tags. */
 export function TagIcon() {
   return (

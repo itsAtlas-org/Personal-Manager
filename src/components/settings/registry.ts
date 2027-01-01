@@ -689,9 +689,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-data-applock",
             label: say("App lock"),
-            hint: say("Lock PM when you step away"),
+            hint: say("Checks that it’s you before PM opens"),
             keywords: sayToFind(
-              "app lock password passphrase pin unlock security privacy fingerprint",
+              "app lock password passphrase pin unlock security privacy fingerprint face howdy polkit",
             ),
           },
           {

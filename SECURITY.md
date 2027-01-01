@@ -65,7 +65,7 @@ has the drive sees a backup's name and size, and a small file with a random numb
 which stays when you stop using the folder and which you can delete once no PM backs up there,
 and needs the passphrase to open a backup). PM itself has no
 telemetry, analytics, or crash reporting: what it records about its own failures, and with your yes
-about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
+about what you do in it, stays on this computer (Settings → Data & Security → What PM records), and a report leaves only when you save or copy one yourself. The report to send has nothing of yours in it: no names, words, files or accounts, nothing you did, and no times of day. A log of what you ask the assistant, word for word, exists only if you turn it on in the Developer tab, and stays on this computer the same way.
 It also switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
@@ -222,7 +222,8 @@ half an hour. An error says what went wrong in PM's words and never quotes Brave
 labels), besides the two sign-in scopes below. With those PM sends Gmail nothing but reads. Only when you press
 **Turn on filing** for an account does it ask for two more: `gmail.messages.modify`, to change the labels of your
 mail, and `gmail.labels.create`, to make a label. None of them can delete a mail for good or send one, though
-leave to change labels may also let its holder put mail in the bin; PM has no code that does. A stolen
+leave to change labels also lets its holder put mail in the bin. PM does that only when you press Delete, and
+Undo takes it out again; it never empties a bin. A stolen
 sign-in could read all of that account's mail, password-reset links included, and with filing on hide a mail
 from the inbox. When you press **Turn on sending** for an account it asks for `gmail.send`, which can send mail
 as you and read none (see Sending mail below). When you make a rule that runs in Gmail itself it asks once for

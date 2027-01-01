@@ -9,13 +9,14 @@
 import type { ReactNode } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DailyBriefing } from "./types";
+import type { DailyBriefing, Planning } from "./types";
 
 const ipc = vi.hoisted(() => ({
   getDailyBriefing: vi.fn(),
   refreshDailyBriefing: vi.fn(),
   syncDailyBriefing: vi.fn(),
   onBriefingUpdated: vi.fn(),
+  onPlanning: vi.fn(),
 }));
 vi.mock("./ipc", () => ipc);
 
@@ -30,6 +31,7 @@ const NO_PROVIDER =
   "No AI provider is set up yet — add an OpenRouter key, or set up a local model.";
 
 let announce: () => void;
+let tell: (now: Planning | null) => void;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -37,6 +39,10 @@ beforeEach(() => {
   ipc.syncDailyBriefing.mockResolvedValue(OLD);
   ipc.onBriefingUpdated.mockImplementation((cb: () => void) => {
     announce = cb;
+    return Promise.resolve(() => {});
+  });
+  ipc.onPlanning.mockImplementation((cb: (now: Planning | null) => void) => {
+    tell = cb;
     return Promise.resolve(() => {});
   });
 });
@@ -116,6 +122,32 @@ describe("the Refresh button's call", () => {
     await act(async () => announce());
     await waitFor(() => expect(result.current.briefing).toEqual(NEW));
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("the making of a plan", () => {
+  const at: Planning = {
+    step: "writing",
+    number: 0,
+    of: 0,
+    project: null,
+    since: "2026-11-20T09:00:00Z",
+    usual_seconds: 30,
+  };
+
+  it("is followed step by step, whoever began it", async () => {
+    const { result } = await loaded();
+    expect(result.current.planning).toBeNull();
+    act(() => tell(at));
+    expect(result.current.planning).toEqual(at);
+    act(() => tell(null));
+    expect(result.current.planning).toBeNull();
+  });
+
+  it("shows in a window that opens in the middle of it", async () => {
+    ipc.getDailyBriefing.mockResolvedValue({ ...OLD, planning: at });
+    const { result } = mount(false);
+    await waitFor(() => expect(result.current.planning).toEqual(at));
   });
 });
 

@@ -942,6 +942,8 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// How far the day's plan is while it is being made, for a window that opens in the middle of it.
+    pub planning: Mutex<Option<commands::Planning>>,
     /// The question typed in the Focus box that the assistant is answering (#1446).
     pub focus_talk: commands::FocusTalk,
     /// The mail the assistant is writing words for (#1498).
@@ -1242,6 +1244,7 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            planning: Mutex::default(),
             focus_talk: commands::FocusTalk::default(),
             mail_writing: commands::MailWriting::default(),
             lookups: commands::Lookups::default(),
@@ -2822,6 +2825,8 @@ pub fn run() {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            settings::app_lock_methods,
+            settings::set_up_app_lock,
             commands::unlock_app,
             commands::vault_status,
             commands::vault_change_status,
@@ -3057,6 +3062,7 @@ pub fn run() {
             commands::save_mail_file,
             commands::file_mail,
             commands::undo_mail_filing,
+            commands::bin_mail,
             commands::mail_rules,
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,
@@ -3362,6 +3368,7 @@ pub fn run() {
             mods::mod_documents,
             mods::mod_hand_documents,
             mods::mod_save_picture,
+            mods::mod_save_file,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

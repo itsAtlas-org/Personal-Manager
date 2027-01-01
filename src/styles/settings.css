@@ -32,6 +32,9 @@
   --ink4: inherit;
   --faint: inherit;
   --st-due: inherit;
+  --alert: inherit;
+  --alert-edge: inherit;
+  --alert-ink: inherit;
   --st-blocked: inherit;
   --st-quick: inherit;
   --st-look: inherit;
@@ -213,7 +216,7 @@
 .pm-settings-page[data-layout="beside"]
   :is(.pm-set-content, .pm-set-content > div)
   > :not([data-settings-section], :empty)
-  + [data-settings-section] {
+  ~ [data-settings-section] {
   margin-top: 1rem;
 }
 

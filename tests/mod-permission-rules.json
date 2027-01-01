@@ -10,7 +10,8 @@
     "bookings.pick",
     "documents.pick",
     "people.relations",
-    "pictures.save"
+    "pictures.save",
+    "files.save"
   ],
   "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles", "map.layers"],
   "besidePeopleRelations": ["storage", "ui.tab"],
