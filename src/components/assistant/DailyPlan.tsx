@@ -24,7 +24,7 @@ import { formatClock, formatDateTime, shortModel } from "../../lib/format";
 import type { ComparedPlan, DayPlanState, RouteRow } from "../../lib/types";
 import { DayPlan } from "../DayPlan";
 import { PlanningBar } from "../PlanningBar";
-import { Button, Callout, Card, Input, SectionLabel, Select, Skeleton } from "../ui";
+import { Button, Callout, Card, Input, SectionLabel, Select, Skeleton, Toggle } from "../ui";
 import { say, sayCount } from "../../kit/lib/words";
 
 /** The hours a day can begin at. */
@@ -130,7 +130,11 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
                 </button>
               )}
             </p>
-            <Choices now={now} disabled={busy} onChange={(h, l) => take(setAssistantPlan(h, l))} />
+            <Choices
+              now={now}
+              disabled={busy}
+              onChange={(h, l, m) => take(setAssistantPlan(h, l, m))}
+            />
           </div>
         </div>
       )}
@@ -179,7 +183,7 @@ function Choices({
 }: {
   now: DayPlanState;
   disabled: boolean;
-  onChange: (hour: number, limit: number | null) => Promise<void>;
+  onChange: (hour: number, limit: number | null, mail: boolean) => Promise<void>;
 }) {
   const kept = now.limit_usd === null ? "" : limitFieldText(now.limit_usd);
   const [text, setText] = useState(kept);
@@ -190,7 +194,7 @@ function Choices({
     const limit = text.trim() ? parseLimit(text) : null;
     const bad = text.trim() !== "" && limit === null;
     setWrong(bad);
-    if (!bad && text.trim() !== kept) void onChange(now.hour, limit);
+    if (!bad && text.trim() !== kept) void onChange(now.hour, limit, now.mail);
   }
 
   return (
@@ -200,7 +204,7 @@ function Choices({
         <Select
           value={now.hour}
           disabled={disabled}
-          onChange={(e) => void onChange(Number(e.target.value), now.limit_usd)}
+          onChange={(e) => void onChange(Number(e.target.value), now.limit_usd, now.mail)}
         >
           {HOURS.map((h) => (
             <option key={h} value={h}>
@@ -234,6 +238,23 @@ function Choices({
           {say("Enter an amount above 0, or leave it empty for no limit.")}
         </p>
       )}
+      <div className="flex w-full items-start gap-3">
+        <Toggle
+          checked={now.mail}
+          disabled={disabled}
+          onChange={(mail) => void onChange(now.hour, now.limit_usd, mail)}
+          aria-labelledby="assistant-plan-mail"
+          aria-describedby="assistant-plan-mail-hint"
+        />
+        <div className="min-w-0">
+          <p id="assistant-plan-mail">{say("Show mail with it")}</p>
+          <p id="assistant-plan-mail-hint" className="text-xs text-ink3">
+            {say(
+              "How many conversations are new and how many wait, with the ones that have waited longest for you. Only from accounts the assistant may read.",
+            )}
+          </p>
+        </div>
+      </div>
       <p className="w-full text-xs text-ink3">
         {say(
           "PM makes the plan at this time if it is running, and otherwise when you start it. When nothing has changed since the last one, it asks no model.",

@@ -365,6 +365,9 @@ pub fn write_card(out: &mut String, card: &Card) {
     if let Some(day) = card.leap_day {
         w.line(None, "X-PM-LEAP-DAY", "", day.word());
     }
+    if let Some(every) = card.keep_in_touch {
+        w.line(None, "X-PM-KEEP-IN-TOUCH", "", &every.word());
+    }
     w.line(None, "END", "", "VCARD");
     *out = w.out;
 }

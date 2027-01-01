@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ipc = vi.hoisted(() => ({ calendarOverview: vi.fn() }));
+const ipc = vi.hoisted(() => ({ appLockStatus: vi.fn(), calendarOverview: vi.fn() }));
 vi.mock("./ipc", () => ipc);
 
 import {
@@ -24,8 +24,9 @@ const host: ActionHost = {
   newChat: noop,
   openBackup: noop,
   showWhatsNew: noop,
+  lock: noop,
 };
-const all: ActionState = { calendarWritable: true, noEventsBecause: null };
+const all: ActionState = { calendarWritable: true, noEventsBecause: null, canLock: true };
 
 /** The ids matched, and whether they go first. */
 function ids(query: string, state = all, h = host) {
@@ -121,7 +122,11 @@ describe("what a query asks to do", () => {
   });
 
   it("says why an event can't be added, when one is asked for and nothing else is", () => {
-    const none: ActionState = { calendarWritable: false, noEventsBecause: "Not here." };
+    const none: ActionState = {
+      calendarWritable: false,
+      noEventsBecause: "Not here.",
+      canLock: false,
+    };
     expect(matchActions("add event Dentist", none, host).why).toBe("Not here.");
     // Not when something else answers, or it can be, or the reason isn't known, or it wasn't asked.
     expect(matchActions("add", none, host).why).toBeUndefined();
@@ -148,6 +153,7 @@ describe("what availability is read from", () => {
   });
 
   it("can add an event only where a calendar takes one", async () => {
+    ipc.appLockStatus.mockResolvedValue({ enabled: true, available: true });
     const overview = { accounts: [account], editing: { g: "on" }, calendars: [calendar] };
     ipc.calendarOverview.mockResolvedValue(overview);
     expect(await loadActionState()).toEqual(all);
@@ -155,12 +161,14 @@ describe("what availability is read from", () => {
     expect(await loadActionState()).toEqual({
       calendarWritable: false,
       noEventsBecause: expect.stringMatching(/^Turn on editing for a Google account/),
+      canLock: true,
     });
     // A calendar link is read-only in PM.
     const feed = { accounts: [{ id: "a", provider: "ical" }], editing: {}, calendars: [] };
     ipc.calendarOverview.mockResolvedValue(feed);
     expect((await loadActionState()).noEventsBecause).toMatch(/only add events to a Google/);
     ipc.calendarOverview.mockRejectedValue(new Error("locked"));
+    ipc.appLockStatus.mockRejectedValue(new Error("locked"));
     expect(await loadActionState()).toEqual(NOTHING_KNOWN);
   });
 });

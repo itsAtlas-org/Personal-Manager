@@ -23,6 +23,7 @@ use crate::error::{Error, Result};
 use crate::held_export::STALE;
 use crate::people::{self, from_chat};
 use crate::whatsapp::{self, Chat, Export, Kept, Message, Order, Place};
+use crate::written_by::WrittenBy;
 use crate::{chat_documents, db, AppState};
 
 /// Which chats are in PM, and up to where: JSON, a list of [`Kept`].
@@ -236,7 +237,13 @@ pub async fn add_whatsapp_chat(
             .get(n)
             .filter(|chat| chat.orders.contains(&order))
             .ok_or_else(|| Error::Other(STALE.into()))?;
-        add_chat(&state, chat, order, &people, &mut App(&app2))
+        add_chat(
+            &state,
+            chat,
+            order,
+            &people,
+            &mut App(&app2, WrittenBy::NotKnown),
+        )
     })
     .await?;
     if linked && done != ChatDone::NothingNew {

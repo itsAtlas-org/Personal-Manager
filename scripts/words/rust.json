@@ -5,7 +5,7 @@
     "windows_zones\\.rs$",
     "^people/address_format",
     "^mods/engine",
-    "^assistant/(?:for_app|for_chat|bundle|gather|health_found|mail_found|about_pm|watch_lines|letters_)",
+    "^assistant/(?:for_app|for_chat|bundle|gather|health_found|mood_found|mail_found|mail_today|about_pm|watch_lines|letters_)",
     "^speech/(?:minutes|spoken|tidy)",
     "^mods/mcp/",
     "^briefing",
@@ -122,6 +122,7 @@
     ],
     "mods/api/file_calls.rs": ["A file's name is one line of at most {NAME_MAX_CHARS} characters."],
     "mods/api/handlers.rs": ["A call's arguments are an object.", "This call takes no arguments."],
+    "mods/api/health_calls.rs": ["Name a first day and the day after the last, 800 at most."],
     "mods/api/layer_calls.rs": [
       "A map layer is its places, its routes and its spots.",
       "A place of a map layer has one line for a name, and is on Earth.",
@@ -133,7 +134,6 @@
       "A square of the map is three whole numbers: z, and an x and a y inside the world.",
       "Name an area by its bounds, or a country by its two capital letters, or neither."
     ],
-    "mods/api/health_calls.rs": ["Name a first day and the day after the last, 800 at most."],
     "mods/api/milestone_calls.rs": [
       "A milestone's status is not_started, in_progress, almost_done or done."
     ],
@@ -190,6 +190,12 @@
       "A task's status is todo, doing or done.",
       "Name a task by id, or give the new task to start from, not both."
     ],
+    "mods/api/trip_calls.rs": [
+      "A town has one line for a name, its country, a first day and a last one, after those of the town before.",
+      "A trip has one line for a name, a first day and a last one.",
+      "That is more trips than a mod may leave.",
+      "Trips are left with the towns they went to."
+    ],
     "mods/headers.rs": [
       "{FIXED_DIRECTIVES}; script-src {base}; style-src {base}; img-src {base}; font-src {base}; frame-ancestors {ancestors}"
     ],
@@ -205,6 +211,7 @@
     "mods/tab/kit.rs": [
       "PM serves mod API {0} and, for mods built for an older major, majors {1} up to {2}. A mod built for an older major in that window runs, marked \"built for an older PM\"; one built only for a major before it is parked until it is updated."
     ],
+    "mood_reminder.rs": ["PM asks how your day was"],
     "open_anywhere/portal.rs": ["CreateSession: no session"],
     "openai_direct.rs": ["Reply with OK."],
     "people/meet.rs": [
@@ -235,7 +242,6 @@
       "the model reply exceeded the size limit",
       "the model stream sent an oversized line"
     ],
-    "applock.rs": ["biometric app-lock isn't implemented on macOS yet"],
     "backup/adopt_mods.rs": ["developer mode couldn't be reset ({e})", "{name} is parked: {other}"],
     "backup/destination.rs": ["your backup folder"],
     "backup/folder.rs": [
@@ -611,7 +617,11 @@
       "the model returned an empty reply",
       "the model's reply was cut off before it finished"
     ],
-    "people/import.rs": ["some details (over the limit)", "where you met"],
+    "people/import.rs": [
+      "how often to be in touch",
+      "some details (over the limit)",
+      "where you met"
+    ],
     "people/labels.rs": ["label name"],
     "people/merge.rs": ["place and date you met"],
     "people/mod.rs": [

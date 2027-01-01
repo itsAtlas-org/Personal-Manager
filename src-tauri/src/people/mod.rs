@@ -36,7 +36,9 @@
 //! search with a contact's name in it ([`name_check`], by `web_decide.rs` alone).
 
 pub mod address_format;
+pub mod address_text;
 pub mod at_meeting;
+pub mod birthdays;
 pub mod card;
 pub mod deletes;
 pub mod dupes;
@@ -45,11 +47,14 @@ pub mod export;
 pub mod fold;
 pub mod for_assistant;
 pub mod for_mods;
+pub mod for_remembering;
+pub mod for_reminders;
 pub mod from_chat;
 pub mod from_network;
 pub mod from_snapchat;
 pub mod guest_matches;
 pub mod import;
+pub mod in_touch;
 pub mod labels;
 pub mod links;
 pub mod me;
@@ -57,6 +62,7 @@ pub mod meet;
 pub mod merge;
 pub mod name_check;
 pub mod on_events;
+pub mod on_tasks;
 pub mod order;
 pub mod outbox;
 pub mod pairs;
@@ -486,6 +492,8 @@ pub struct Person {
     pub labels: Vec<LabelRef>,
     /// The newest `met` entry's date, or none.
     pub last_met: Option<String>,
+    /// How often the user wants to be in touch with them, and when it is time again ([`in_touch`]).
+    pub in_touch: Option<in_touch::InTouch>,
     /// The first page of their timeline, newest first; the rest comes from `list_timeline`.
     pub timeline: timeline::TimelinePage,
     pub sources: Vec<SourceInfo>,
@@ -585,6 +593,8 @@ pub enum ListFilter {
     Unlabelled,
     /// Everyone who is any of these to the user ("Family" is several of them), the user aside.
     Relations(Vec<String>),
+    /// Everyone linked to the project, by its own name as the project's page has it.
+    Project(String),
 }
 
 /// How a list is ordered.
@@ -661,6 +671,23 @@ fn person_exists(conn: &Connection, id: i64) -> Result<bool> {
         params![id],
         |r| r.get(0),
     )?)
+}
+
+/// The email addresses somebody is found by elsewhere in PM, in the form they compare by. None for somebody in
+/// Trash, and none for the person's own record: they don't look themselves up.
+pub fn addresses_to_find(conn: &Connection, person: i64) -> Result<Vec<String>> {
+    if me::me(conn)? == Some(person) {
+        return Ok(Vec::new());
+    }
+    let found = conn
+        .prepare(
+            "SELECT DISTINCT d.value_key FROM person_details d JOIN people p ON p.id = d.person_id \
+              WHERE d.person_id = ?1 AND d.kind = 'email' AND d.value_key <> '' \
+                AND p.trashed_at IS NULL",
+        )?
+        .query_map(params![person], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(found)
 }
 
 /// The ids that exist, deduplicated, in the order given.
@@ -1706,6 +1733,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         details,
         labels: labels_of(conn, id)?,
         last_met: timeline::last_met(conn, id)?,
+        in_touch: in_touch::of(conn, id, &in_touch::Mail::default())?,
         timeline: timeline::TimelinePage {
             entries: Vec::new(),
             next: None,
@@ -1838,6 +1866,14 @@ fn query_rows(
             let keys: Vec<String> = words.iter().map(|w| fold_key(w)).collect();
             values.push(SqlValue::Text(Value::from(keys).to_string()));
             values.push(me::me(conn)?.map_or(SqlValue::Null, SqlValue::Integer));
+        }
+        ListFilter::Project(name) => {
+            wheres.push(
+                "p.trashed_at IS NULL AND EXISTS (SELECT 1 FROM person_projects pp \
+                  WHERE pp.person_id = p.id AND pp.project_name = ?)"
+                    .into(),
+            );
+            values.push(SqlValue::Text(name));
         }
     }
     if let Some(q) = query {

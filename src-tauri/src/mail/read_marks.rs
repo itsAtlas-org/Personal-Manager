@@ -7,7 +7,7 @@
 //!
 //! **PM's copy is the list of what is left to tell** ([`filed::owed`]). A press is written there first, so it
 //! isn't lost when the line is dead or PM is closed a moment later: it is told after the next pass that gets
-//! through. What can't be told at all (an Outlook account, or a Gmail one in which PM may not file) stays in PM
+//! through. What can't be told at all (a Gmail or Outlook account in which PM may not file) stays in PM
 //! until it can.
 //!
 //! **Beside a pass.** One that is reading the account may have asked for its marks before they were changed, and

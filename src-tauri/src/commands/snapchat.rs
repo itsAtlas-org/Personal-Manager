@@ -23,6 +23,7 @@ use crate::held_export::STALE;
 use crate::people::from_snapchat::{self, Known, Pick};
 use crate::people::import::{ImportOptions, ImportResult};
 use crate::snapchat::{self, Export, Upto};
+use crate::written_by::WrittenBy;
 use crate::{chat_documents, db, people, AppState};
 
 /// Which conversations are in PM, and up to where: JSON, by Snapchat's name for each.
@@ -212,7 +213,7 @@ pub async fn add_snapchat_chat(
     spawn_blocking_result("Snapchat chat", move || {
         let state = app.state::<AppState>();
         let export = held(&state, &preview_id)?;
-        add_chat(&state, &export, n, &mut App(&app))
+        add_chat(&state, &export, n, &mut App(&app, WrittenBy::NotKnown))
     })
     .await
 }

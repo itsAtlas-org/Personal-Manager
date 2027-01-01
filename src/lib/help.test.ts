@@ -526,7 +526,7 @@ describe("the Google Contacts help", () => {
     const body = HELP["settings-contacts-writing"].body;
     expect(body).toMatch(/see, edit, download and permanently delete your contacts/);
     expect(body).toMatch(
-      /never relation to you, where you met, where they are now, map pins, your timeline or projects/,
+      /never relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline or projects/,
     );
     expect(body).toMatch(/only when you tick the box/);
   });

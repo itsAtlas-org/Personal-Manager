@@ -3,14 +3,18 @@
 
 //! The chats of an export as documents: what Snapchat's import (`commands/snapchat.rs`) and WhatsApp's
 //! (`commands/whatsapp.rs`) share. A chat is a new document, written by the editor's own code, and a later
-//! export puts its new messages at the end of it, whatever the person changed above.
+//! export puts its new messages at the end of it, whatever the person changed above. A saved link
+//! (`commands/saved_links.rs`) is written by the same code.
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
-use crate::ingest::edit::{create_document, document_edit_text, save_document_text, DocumentWrite};
+use crate::ingest::edit::{
+    create_document_by, document_edit_text, save_document_text, DocumentWrite,
+};
+use crate::written_by::WrittenBy;
 use crate::{ingest, AppState};
 
 /// A document is cut here, well under the most it can be saved with, so that the next export's messages fit.
@@ -45,7 +49,8 @@ pub(super) trait Writer {
     fn append(&mut self, id: i64, more: &str) -> Result<bool>;
 }
 
-pub(super) struct App<'a>(pub(super) &'a AppHandle);
+/// PM's own writer, and who the documents it makes are by.
+pub(super) struct App<'a>(pub(super) &'a AppHandle, pub(super) WrittenBy);
 
 impl App<'_> {
     /// What the person is told of a document that was written, or the refusal as an error in its own words.
@@ -64,9 +69,12 @@ impl App<'_> {
 
 impl Writer for App<'_> {
     fn create(&mut self, title: &str, text: &str) -> Result<String> {
-        let write = create_document(&self.0.state::<AppState>(), title, "", text, None)?;
-        self.landed(write)?
-            .ok_or_else(|| Error::Other("PM couldn't keep that chat.".into()))
+        let write = create_document_by(&self.0.state::<AppState>(), title, text, self.1)?;
+        self.landed(write)?.ok_or_else(|| {
+            Error::Other(
+                "PM couldn't save that. Check that the disk isn't full and try again.".into(),
+            )
+        })
     }
 
     fn append(&mut self, id: i64, more: &str) -> Result<bool> {

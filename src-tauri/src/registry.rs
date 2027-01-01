@@ -37,16 +37,45 @@ pub enum Runtime {
 /// Stage-4 learned reranker (trained on-device, loaded from disk).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// A Hugging Face repo id fastembed fetches. For a **bundled** model this is the model id
-    /// itself; for a **custom** model (PR 2) it is the repo serving the ONNX export, which may
-    /// differ from the model's logical `id` (e.g. an `onnx-community/…` mirror).
-    HuggingFace(&'static str),
+    /// The Hugging Face repo that serves the ONNX export, which may differ from the model's logical
+    /// `id` (e.g. an `onnx-community/…` mirror).
+    HuggingFace(Hub),
     /// A model living on disk (e.g. a locally-trained reranker) — the **directory** holding the
     /// ONNX export and its tokenizer files, not the `.onnx` file itself. `ModelEntry::model_file`
     /// names the file within it, exactly as it does for a hub model. The directory is what
     /// fastembed's `specific_model_path` takes; `sidecar::custom_spec` carries it across.
     #[allow(dead_code)]
     LocalPath(PathBuf),
+}
+
+/// A Hugging Face repo at one commit, and the files PM takes from it. A repo can change under its
+/// name, so the helper downloads that commit, compares every file with its SHA-256 before a model is
+/// loaded from it, and deletes one that differs (`_fetch_checked` in `pm_sidecar.py`).
+///
+/// To change a model: the commit and the checksums of the large files are on the repo's page, those of
+/// the small ones come from a download. The repo's name is written as the Hub writes it: in other
+/// capitals the model would be downloaded again (`_adopt_case_variant_cache`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hub {
+    pub repo: &'static str,
+    pub revision: &'static str,
+    pub files: &'static [ModelFile],
+}
+
+/// One file of a [`Hub`] repo. `name` is its path in the repo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelFile {
+    pub name: &'static str,
+    pub bytes: u64,
+    pub sha256: &'static str,
+}
+
+const fn file(name: &'static str, bytes: u64, sha256: &'static str) -> ModelFile {
+    ModelFile {
+        name,
+        bytes,
+        sha256,
+    }
 }
 
 /// Pooling strategy applied to a model's token outputs to get one vector. Reranking entries score
@@ -71,7 +100,7 @@ pub enum EmbedRole {
 
 /// One model the pipeline can use. Embedder entries carry a real `dimension`; reranker entries set
 /// it to 0 (they emit a relevance score, not a vector).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelEntry {
     /// Stable logical identifier — also the fastembed model name registered for this entry.
     pub id: &'static str,
@@ -91,8 +120,15 @@ pub struct ModelEntry {
     /// custom model fastembed doesn't auto-prefix is still embedded with the right input.
     pub query_prefix: Option<&'static str>,
     pub passage_prefix: Option<&'static str>,
-    /// Whether to L2-normalize the output vector.
+    /// Whether the model is used with vectors of length 1. fastembed scales a custom model's, and
+    /// bge-small's, but not e5-large's, which come about 27 long, each a little different. Left as they
+    /// are: measured on 960 paragraphs in four languages and with `just search-bench`, scaling them found
+    /// the same.
     pub normalize: bool,
+    /// For a reranker, the score below which the best passage is called a weak match: the confidence
+    /// gate's line unless the user set another (`db::retrieval_confidence_threshold`). Every reranker
+    /// has a scale of its own, so a new one is measured first (`just search-bench`). `None` for embedders.
+    pub weak_below: Option<f32>,
     /// The ONNX file within the source repo for a **custom** model registered via fastembed's
     /// `add_custom_model` (e.g. `onnx/model.onnx`); `None` for a model fastembed bundles.
     pub model_file: Option<&'static str>,
@@ -112,11 +148,42 @@ const BGE_SMALL_EN: ModelEntry = ModelEntry {
     max_tokens: 512,
     tokenizer: "BAAI/bge-small-en-v1.5",
     runtime: Runtime::OnnxFastembed,
-    source: Source::HuggingFace("BAAI/bge-small-en-v1.5"),
+    source: Source::HuggingFace(Hub {
+        repo: "Qdrant/bge-small-en-v1.5-onnx-Q",
+        revision: "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+        files: &[
+            file(
+                "model_optimized.onnx",
+                66465124,
+                "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431",
+            ),
+            file(
+                "config.json",
+                706,
+                "13582bcf2effc85b7bf3d3f5532e686bc1c9ce86bb009d10f0ec33cbe92299dd",
+            ),
+            file(
+                "special_tokens_map.json",
+                695,
+                "5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a",
+            ),
+            file(
+                "tokenizer.json",
+                711396,
+                "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+            ),
+            file(
+                "tokenizer_config.json",
+                1242,
+                "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53",
+            ),
+        ],
+    }),
     pooling: Pooling::Mean,
     query_prefix: None,
     passage_prefix: None,
     normalize: true,
+    weak_below: None,
     model_file: None,
     multilingual: false,
     label: "English",
@@ -128,7 +195,7 @@ const BGE_SMALL_EN: ModelEntry = ModelEntry {
 /// ([`crate::db::ensure_vec_dim`]). Bundled in fastembed's supported list, so `model_file` is
 /// `None` (no `add_custom_model`) — but the weights still **download on first use** (~1 GB combined
 /// with its paired `bge-reranker-v2-m3`). The same proven e5 pattern as the former e5-small (mean
-/// pooling, L2-normalized, asymmetric `query: ` / `passage: ` prefixes applied in Rust by
+/// pooling, asymmetric `query: ` / `passage: ` prefixes applied in Rust by
 /// [`apply_prefix`]), just wider.
 //
 // Native support CONFIRMED: fastembed 0.8.1's and 0.9.0's `list_supported_models()` list
@@ -144,11 +211,47 @@ const MULTILINGUAL_E5_LARGE: ModelEntry = ModelEntry {
     max_tokens: 512,
     tokenizer: "intfloat/multilingual-e5-large",
     runtime: Runtime::OnnxFastembed,
-    source: Source::HuggingFace("intfloat/multilingual-e5-large"),
+    source: Source::HuggingFace(Hub {
+        repo: "Qdrant/multilingual-e5-large-onnx",
+        revision: "ac6781cd1cf88b8306a536d7c9d18a5bd57cc14b",
+        files: &[
+            file(
+                "model.onnx",
+                545851,
+                "1c09780c907c8a91a77a6ab1fd231f79e090d2907ca431223703dfebeed3d36c",
+            ),
+            file(
+                "model.onnx_data",
+                2235363328,
+                "0cf1883fee81c63819a44e2ba0efa51d4043d9759685a4ebebbde97e0623d15c",
+            ),
+            file(
+                "config.json",
+                716,
+                "1de8c3be1f344c0eefa4962480a006f8639f416dfafaa95a770e3cf4bceae6a4",
+            ),
+            file(
+                "special_tokens_map.json",
+                964,
+                "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+            ),
+            file(
+                "tokenizer.json",
+                17082756,
+                "f59925fcb90c92b894cb93e51bb9b4a6105c5c249fe54ce1c704420ac39b81af",
+            ),
+            file(
+                "tokenizer_config.json",
+                1147,
+                "f90024142df07163e5e6c5b9a6ad7c8c68b22a9112af11e3db4559a9ff90f737",
+            ),
+        ],
+    }),
     pooling: Pooling::Mean,
     query_prefix: Some("query: "),
     passage_prefix: Some("passage: "),
     normalize: true,
+    weak_below: None,
     model_file: None,
     multilingual: true,
     label: "Multilingual",
@@ -163,11 +266,44 @@ const MS_MARCO_MINILM: ModelEntry = ModelEntry {
     max_tokens: 512,
     tokenizer: "Xenova/ms-marco-MiniLM-L-6-v2",
     runtime: Runtime::OnnxFastembed,
-    source: Source::HuggingFace("Xenova/ms-marco-MiniLM-L-6-v2"),
+    source: Source::HuggingFace(Hub {
+        repo: "Xenova/ms-marco-MiniLM-L-6-v2",
+        revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+        files: &[
+            file(
+                "onnx/model.onnx",
+                90992115,
+                "c623d0bcb99f4622beb413eaef00cfbe5db20df9f1dd982da4b4f26022881870",
+            ),
+            file(
+                "config.json",
+                824,
+                "d827779a72d27ae68cf878a6fc2e954542663fe21ca515d9f4783fc96be2d37e",
+            ),
+            file(
+                "special_tokens_map.json",
+                125,
+                "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+            ),
+            file(
+                "tokenizer.json",
+                711396,
+                "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+            ),
+            file(
+                "tokenizer_config.json",
+                1242,
+                "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53",
+            ),
+        ],
+    }),
     pooling: Pooling::None,
     query_prefix: None,
     passage_prefix: None,
     normalize: false,
+    // Measured on a full vault (2026-07-18): answers with a source behind them score about -6 and up,
+    // questions nothing answers about -11.
+    weak_below: Some(-8.5),
     model_file: None,
     multilingual: false,
     label: "English",
@@ -185,11 +321,44 @@ const BGE_RERANKER_V2_M3: ModelEntry = ModelEntry {
     max_tokens: 512,
     tokenizer: "BAAI/bge-reranker-v2-m3",
     runtime: Runtime::OnnxFastembed,
-    source: Source::HuggingFace("onnx-community/bge-reranker-v2-m3-ONNX"),
+    source: Source::HuggingFace(Hub {
+        repo: "onnx-community/bge-reranker-v2-m3-ONNX",
+        revision: "6f5ff65298512715a1e669753bc754d2bc8f367b",
+        files: &[
+            file(
+                "onnx/model_int8.onnx",
+                570727094,
+                "912fc1215c2dbff6499700534bd8d31253af01573861abbfc43afd1fab6cce5d",
+            ),
+            file(
+                "config.json",
+                848,
+                "122e922dcfed6503c8721e6fe1daf090340c3d95ca7f3aa3a72730b321a51cfd",
+            ),
+            file(
+                "special_tokens_map.json",
+                964,
+                "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+            ),
+            file(
+                "tokenizer.json",
+                17082900,
+                "8bf8afbfd11306bd872018c53bfdf2e160a56f8edbcf49933324404791c148d3",
+            ),
+            file(
+                "tokenizer_config.json",
+                1203,
+                "b87c8703482b0300d3da30e201519aa641f6a450f5eb5bf1e624afbf70c74d80",
+            ),
+        ],
+    }),
     pooling: Pooling::None,
     query_prefix: None,
     passage_prefix: None,
     normalize: false,
+    // Measured with `just search-bench` in four languages: none of the 1,014 questions that were answered
+    // scored below this, and 32 of the 88 nothing answers did (12 at the English model's line).
+    weak_below: Some(-6.0),
     model_file: Some("onnx/model_int8.onnx"),
     multilingual: true,
     label: "Multilingual",
@@ -250,6 +419,14 @@ pub fn reranker_for(embedder: &ModelEntry) -> ModelEntry {
     }
 }
 
+/// The score below which this reranker's best passage is a weak match ([`ModelEntry::weak_below`]).
+pub fn weak_below(reranker: &ModelEntry) -> f32 {
+    reranker
+        .weak_below
+        .or(MS_MARCO_MINILM.weak_below)
+        .expect("the default reranker has one")
+}
+
 /// The embedders offered at vault creation: the bundled 384-d English default and the 1024-d
 /// multilingual `e5-large` (PR 3). They span **different** vector widths now — the vault's
 /// `chunk_vec` is built (or drop+recreated via [`crate::db::ensure_vec_dim`]) to the chosen
@@ -304,6 +481,14 @@ mod tests {
         let r = active_reranker();
         assert_eq!(r.role, Role::Reranker);
         assert_eq!(r.dimension, 0);
+    }
+
+    #[test]
+    fn every_reranker_says_what_a_weak_match_is() {
+        for m in all() {
+            let line = m.weak_below.filter(|score| score.is_finite());
+            assert_eq!(line.is_some(), m.role == Role::Reranker, "{}", m.id);
+        }
     }
 
     #[test]
@@ -427,6 +612,39 @@ mod tests {
         // bge is symmetric: text is untouched for either role.
         assert_eq!(apply_prefix(&bge, EmbedRole::Query, &texts), texts);
         assert_eq!(apply_prefix(&bge, EmbedRole::Passage, &texts), texts);
+    }
+
+    /// A model without these would be downloaded as whatever its repo holds that day.
+    #[test]
+    fn every_downloaded_model_has_a_revision_and_checksums() {
+        let hex = |text: &str, length| {
+            text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        };
+        for model in all() {
+            let Source::HuggingFace(hub) = &model.source else {
+                continue;
+            };
+            // A branch's name would follow the branch.
+            assert!(hex(hub.revision, 40), "{}: not a commit", model.id);
+            for file in hub.files {
+                assert!(hex(file.sha256, 64), "{}: {}", model.id, file.name);
+                assert!(file.bytes > 0, "{}: {}", model.id, file.name);
+            }
+            let has = |name| hub.files.iter().any(|f| f.name == name);
+            // What fastembed reads beside the model.
+            for name in [
+                "config.json",
+                "tokenizer.json",
+                "tokenizer_config.json",
+                "special_tokens_map.json",
+            ] {
+                assert!(has(name), "{}: {name} is missing", model.id);
+            }
+            match model.model_file {
+                Some(name) => assert!(has(name), "{}: {name} is missing", model.id),
+                None => assert!(hub.files.iter().any(|f| f.name.ends_with(".onnx"))),
+            }
+        }
     }
 
     #[test]

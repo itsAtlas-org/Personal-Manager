@@ -24,7 +24,7 @@ pub fn one_line(text: &str) -> String {
 }
 
 /// Somebody's words as Markdown that shows them as they were typed. A new line stays one.
-fn as_typed(text: &str) -> String {
+pub fn as_typed(text: &str) -> String {
     let mut lines = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let mut out = String::with_capacity(line.len());

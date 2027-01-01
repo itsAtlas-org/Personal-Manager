@@ -115,6 +115,8 @@ function answer(filter: PeopleFilter): PersonRow[] {
   if (filter === "Unlabelled") return live.filter((r) => r.labels.length === 0);
   if ("Relations" in filter)
     return live.filter((r) => r.relations?.some((v) => filter.Relations.includes(v)));
+  // The tab itself never asks for a project's people: that is the project page's.
+  if ("Project" in filter) return [];
   return live.filter((r) => r.labels.some((l) => l.id === filter.Label));
 }
 

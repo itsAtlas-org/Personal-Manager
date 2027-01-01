@@ -110,6 +110,27 @@ pub fn list_by_ical(calendar: &str, ical: &str, page_token: Option<&str>) -> Req
     }
 }
 
+/// The ids in use on a calendar, deleted events' among them (`showDeleted`), a series as one: what is
+/// there already before a file is brought in (#1493). A page of up to 2,500; `page_token` is the
+/// previous page's `nextPageToken`.
+pub fn ids_on(calendar: &str, page_token: Option<&str>) -> RequestPlan {
+    let mut query = vec![
+        ("singleEvents", "false"),
+        ("showDeleted", "true"),
+        ("maxResults", "2500"),
+        ("fields", "nextPageToken,items(id,iCalUID,status)"),
+    ];
+    if let Some(token) = page_token {
+        query.push(("pageToken", token));
+    }
+    RequestPlan {
+        method: Method::Get,
+        url: url(&["calendars", calendar, "events"], &query),
+        if_match: None,
+        body: None,
+    }
+}
+
 /// The new parts PM split off the series `series` (its private `pmSplitOf` note), live ones only, as
 /// stored (`singleEvents=false`): only what reading an overlap needs. Google may copy the note onto a
 /// part's own exceptions, so `recurringEventId` comes too, to tell them apart (C9a-3b critique L4).
@@ -283,6 +304,19 @@ mod tests {
             "{}",
             sneaky.url
         );
+    }
+
+    #[test]
+    fn the_ids_on_a_calendar_include_deleted_events_and_read_a_series_as_one() {
+        let first = ids_on("me@example.com", None);
+        assert_eq!(first.method, Method::Get);
+        for part in ["singleEvents=false", "showDeleted=true", "maxResults=2500"] {
+            assert!(first.url.contains(part), "{part} in {}", first.url);
+        }
+        assert!(!first.url.contains("pageToken=")); // `nextPageToken` is a field asked for
+        assert!(ids_on("me@example.com", Some("p2"))
+            .url
+            .contains("pageToken=p2"));
     }
 
     #[test]

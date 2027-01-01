@@ -323,7 +323,7 @@ fn import(state: &AppState, path: &Path) -> Result<Document> {
     let opts = IngestOpts {
         copy_photos_to_vault: true,
     };
-    match ingest_one(&hold, &gateway, path, opts)? {
+    match ingest_one(&hold, &gateway, path, opts, &Taken::At)? {
         Outcome::Indexed { document, warning } => {
             assert_eq!(warning, None);
             Ok(document)
@@ -434,6 +434,21 @@ fn a_note_saved_through_the_app_is_saved_before_the_vault_changes() {
         finished(changing);
         world.is_whole();
     });
+}
+
+/// "Save as note" under an answer (#1712). The mark comes from the note's id, which PM's page makes, and a
+/// second save keeps it.
+#[test]
+fn a_saved_answer_says_that_an_ai_wrote_it() {
+    use crate::written_by::WrittenBy;
+    let world = World::new();
+    let saved = note(&world.state, "chat-12", "Bread wants a day.").unwrap();
+    assert_eq!(saved.written_by, WrittenBy::Ai);
+    let again = note(&world.state, "chat-12", "Bread wants two days.").unwrap();
+    assert_eq!((again.id, again.written_by), (saved.id, WrittenBy::Ai));
+    // A note of the Pinboard: typed or pasted, nobody knows.
+    let own = note(&world.state, "w-12", "Buy rye.").unwrap();
+    assert_eq!(own.written_by, WrittenBy::NotKnown);
 }
 
 /// A chat's first turn is put in its file and its document made. A later one also changes what the file
@@ -549,7 +564,7 @@ fn the_rest_of_an_import_is_not_begun_once_the_vault_is_closed() {
         copy_photos_to_vault: true,
     };
     for name in ["plan.txt", "walrus.png", "budget.csv"] {
-        let refused = ingest_one(&hold, &gateway, &world.file(name), opts);
+        let refused = ingest_one(&hold, &gateway, &world.file(name), opts, &Taken::At);
         assert!(refused
             .map(drop)
             .unwrap_err()
