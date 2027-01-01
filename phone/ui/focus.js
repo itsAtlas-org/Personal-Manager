@@ -9,11 +9,29 @@ import { TODAY, NOW, wd, label, hm, isoDay } from "./days.js";
 import { call, why } from "./engine.js";
 import { marginLine } from "./mail.js";
 import { until } from "./calendar.js";
+import { pressing, projectRow } from "./projects.js";
 import { S, app, eventsOn, mailsIn, loadTasks } from "./store.js";
 
-/** A task with its box. */
-export const taskRow = ({ t }, x) =>
-  `<label data-key="t${esc(x.id)}" style="min-height: 44px; display: flex; align-items: center; gap: 12px; cursor: pointer"><input class="ck" type="checkbox" data-task="${esc(x.id)}"${x.done ? " checked" : ""}><span style="flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere${x.done ? "; opacity: 0.72; text-decoration: line-through" : ""}">${esc(x.t)}</span><span style="flex: none; font-size: 13px; color: ${/late$/.test(x.due) ? t.st_due : t.ink3}">${esc(x.due)}</span></label>`;
+/** A task with its box. Its words open the whole of it. */
+export const taskRow = (L, x) =>
+  d(
+    "min-height: 44px; display: flex; align-items: center",
+    `<label style="flex: none; width: 36px; min-height: 44px; display: flex; align-items: center; cursor: pointer"><input class="ck" type="checkbox" data-task="${esc(x.id)}" aria-label="${esc(x.t)}"${x.done ? " checked" : ""}></label>` +
+      act(
+        L,
+        `TaskEdit:${x.id}`,
+        "flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 12px; text-align: left",
+        sp(
+          `flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere${x.done ? "; opacity: 0.72; text-decoration: line-through" : ""}`,
+          esc(x.t),
+        ) +
+          sp(
+            `flex: none; font-size: 13px; color: ${/late$/.test(x.due) ? L.t.st_due : L.t.ink3}`,
+            esc(x.due),
+          ),
+      ),
+    `data-key="t${esc(x.id)}"`,
+  );
 
 V.Focus = (L, S) => {
   const t = L.t,
@@ -136,6 +154,10 @@ V.Focus = (L, S) => {
     tasks = [...S.tasks].sort((a, b) =>
       (a.day ?? "9") < (b.day ?? "9") ? -1 : (a.day ?? "9") > (b.day ?? "9") ? 1 : 0,
     ),
+    soon = (S.projects ?? [])
+      .filter((x) => x.status === "due_soon" && !x.archived)
+      .sort(pressing)
+      .slice(0, 3),
     near = S.allTasks ? tasks : tasks.slice(0, 6);
   const pd = (x) => (b === "margin" || b === "front" || b === "plain" ? x : d("padding: 0 5px", x));
   const one =
@@ -157,6 +179,20 @@ V.Focus = (L, S) => {
               )
             : "")
         : p(`color: ${t.ink3}`, "No tasks")) +
+      (S.aside.length
+        ? act(
+            L,
+            "!aside",
+            `min-height: 40px; font-size: 14px; font-weight: 600; color: ${t.accent_text}`,
+            S.showAside ? "Hide what is set aside" : `${S.aside.length} set aside`,
+            "",
+            `aria-expanded="${!!S.showAside}"`,
+          ) + (S.showAside ? S.aside.map((x) => taskRow(L, x)).join("") : "")
+        : "") +
+      (soon.length
+        ? sec("Projects due soon", "Projects", `All${ic("right", 15, 2.2)}`) +
+          soon.map((x) => projectRow(L, x)).join("")
+        : "") +
       (wait.length
         ? sec("Waiting on you", "!box:you", `Open${ic("right", 15, 2.2)}`) +
           wait
@@ -240,7 +276,11 @@ M.Task = (L, S) => [
         L,
         ["Today", "Tomorrow", "No date"].map((x) => [x, "!taskday:" + x, S.task.day === x]),
       ) +
-      btn(L, "!savetask", "Save", { i: "check", h: 46 }),
+      d(
+        "display: flex; gap: 10px",
+        btn(L, "!fulltask", "More", { k: "sec", h: 46, label: "Its project, dates and more" }) +
+          btn(L, "!savetask", "Save", { i: "check", h: 46, s: "flex: 1" }),
+      ),
   ),
 ];
 
@@ -267,6 +307,13 @@ export async function addTask(title, day = "Today", why_ = "") {
   return t;
 }
 Object.assign(DO, {
+  // What was typed goes along (`startTask`).
+  fulltask() {
+    return app.press("TaskEdit:more");
+  },
+  aside() {
+    S.showAside = S.showAside ? 0 : 1;
+  },
   alltasks() {
     S.allTasks = 1;
   },
@@ -304,7 +351,7 @@ Object.assign(DO, {
 });
 /** A task's box was ticked, or the tick taken away. */
 export async function tickTask(id, on) {
-  const x = S.tasks.find((t) => t.id === id);
+  const x = [...S.tasks, ...S.aside].find((t) => t.id === id);
   if (!x) return;
   x.done = on ? 1 : 0;
   app.draw();

@@ -14,6 +14,7 @@ export const TAB = {
   Calendar: ["Calendar", "cal", "Day"],
   Mail: ["Mail", "mail", "Main"],
   Pinboard: ["Pinboard", "board", "Notes"],
+  Projects: ["Projects", "flag", "Projects"],
   Contacts: ["Contacts", "people", "Contacts"],
   Health: ["Health", "heart", "Health"],
   Menu: ["Menu", "menu", "Menu"],
@@ -21,7 +22,7 @@ export const TAB = {
   Speak: ["Speak", "mic", "Speak:board"],
 };
 export const CAN = Object.keys(TAB); // what the bottom bar can hold
-export const NOWTABS = ["Focus", "Calendar", "Mail", "Pinboard", "Contacts", "Health"];
+export const NOWTABS = ["Focus", "Calendar", "Mail", "Pinboard", "Projects", "Contacts", "Health"];
 export const barOf = (S) =>
   S.bar.map((k) => ({ k, label: TAB[k][0], icon: TAB[k][1], to: TAB[k][2] }));
 export const tabbed = (L, S, on, inner) => page(L, on, inner, barOf(S));

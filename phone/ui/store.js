@@ -19,6 +19,7 @@ import {
   long,
   moment,
   month,
+  short,
   monthNo,
   stamp,
   wheel,
@@ -89,7 +90,11 @@ export const S = {
   task: { t: "", day: "Today" },
   phone: {},
   code: null,
-  projects: [],
+  /** Every project with its status and milestones, once they were asked for. */
+  projects: null,
+  /** Tasks that were set aside. */
+  aside: [],
+  pnew: "",
   signing: null,
   form: { id: "", secret: "", apple: "", pass: "" },
   fresh: 1,
@@ -670,32 +675,42 @@ export async function loadLists() {
 }
 export async function loadTasks() {
   const all = await call("list_tasks", { project: null });
-  S.tasks = all
-    .filter((t) => t.status !== "done" && !t.parked && !t.project_archived)
+  const open = all
+    .filter((t) => t.status !== "done" && !t.project_archived)
     .map((t) => ({
       id: t.id,
       t: t.title,
       due: dueOf(t),
       day: t.effective_deadline ?? t.do_start,
       project: t.project_name ?? undefined,
+      raw: t,
     }));
+  S.tasks = open.filter((x) => !x.raw.parked);
+  S.aside = open.filter((x) => x.raw.parked);
+}
+export async function loadProjects() {
+  const all = await call("list_project_overviews");
+  // What no project was named for isn't one.
+  S.projects = all.filter((x) => x.name.toLowerCase() !== "unsorted");
+}
+/** A date as it is said beside something that is due: "2 days late", "tomorrow", "Friday", "3 Mar". */
+export function said(day) {
+  const n = fromIso(day);
+  return n < TODAY
+    ? `${TODAY - n} day${TODAY - n > 1 ? "s" : ""} late`
+    : n === TODAY
+      ? "today"
+      : n === TODAY + 1
+        ? "tomorrow"
+        : n < TODAY + 7
+          ? long(n).split(" ")[0]
+          : short(n);
 }
 function dueOf(t) {
   const by = t.effective_deadline ?? t.deadline;
   const day = by ?? t.do_end ?? t.do_start;
   if (!day) return "";
-  const n = fromIso(day);
-  const said =
-    n < TODAY
-      ? `${TODAY - n} day${TODAY - n > 1 ? "s" : ""} late`
-      : n === TODAY
-        ? "today"
-        : n === TODAY + 1
-          ? "tomorrow"
-          : n < TODAY + 7
-            ? long(n).split(" ")[0]
-            : `${new Date(day).getDate()} ${month(n).slice(0, 3)}`;
-  return by && n > TODAY + 1 ? `by ${said}` : said;
+  return by && fromIso(day) > TODAY + 1 ? `by ${said(day)}` : said(day);
 }
 
 // --- keeping up -----------------------------------------------------------------------------------
@@ -758,6 +773,7 @@ export async function reloadAll() {
   await Promise.allSettled([
     loadLists(),
     loadTasks(),
+    loadProjects(),
     loadBox(S.box),
     loadBox("you"),
     wantDays(TODAY - 40, TODAY + 75),
@@ -782,6 +798,7 @@ export async function start(first) {
   await on("tasks://changed", () => {
     // One that was just ticked here stays for a moment, and the list is read after that (`tickTask`).
     if (!S.tasks.some((x) => x.done)) loadTasks().then(() => app.draw());
+    loadProjects().then(() => app.draw());
   });
   await reloadAll();
   lookAgain();

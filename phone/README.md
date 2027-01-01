@@ -47,6 +47,12 @@ The engine fetches them from Google and iCloud itself (`src-tauri/src/contacts_s
 `ui/contacts.js` lists them, finds them (`search_people`), and changes names, numbers, addresses and notes. Calls and messages
 are handed to the phone's own apps. Nobody can be deleted here: that stays on the computer.
 
+## Projects and tasks
+
+`ui/projects.js`: a project's status, milestones, tasks and meetings, and the whole of a task. The engine works out
+every status and date (`list_project_overviews`), and the link brings them over. The order is the desktop's
+"Smart" one. Merging, renaming and deleting a project stay on the computer, as they ask about its files and chats.
+
 ## The battery saver
 
 A switch in the menu (`S.on.saver`): nothing on the page moves, the phone doesn't tremble, and PM looks for

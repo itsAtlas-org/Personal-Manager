@@ -28,6 +28,7 @@ import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
 import { openContacts, openPerson, startContacts, startEdit } from "./contacts.js";
 import { rest, scans, startLink } from "./link.js";
+import { openProject, startStone, startTask } from "./projects.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -64,6 +65,7 @@ const TABS = [
   "Notes",
   "Health",
   "Contacts",
+  "Projects",
 ];
 const HOURS = ["Day", "ThreeDays", "Week"];
 /** Sheets that leave the bar in sight. */
@@ -360,6 +362,7 @@ function go(name, arg = "") {
     if (name === "AccountMore") S.acname = S.names[arg]?.n ?? "";
     if (name === "Notifs") app.status();
     if (name === "Task") DO.focus("ttxt");
+    if (name === "NewProject") DO.focus("pname");
     S.sheet = [name, arg];
     return "sheet";
   }
@@ -388,6 +391,9 @@ function go(name, arg = "") {
   if (name === "Contacts") openContacts();
   if (name === "Person") openPerson(arg);
   if (name === "PersonEdit") startEdit(arg);
+  if (name === "Project") openProject(arg);
+  if (name === "Stone") startStone(arg);
+  if (name === "TaskEdit") startTask(arg);
   if (name === "HealthOf") S.hpick = null;
   if (HOURS.includes(name) && !S.hint) {
     S.hint = 1;
