@@ -52,7 +52,7 @@ function BeforeGoogleAsks() {
     <div className="mt-2 space-y-1.5 text-xs text-ink3">
       <p>
         {say(
-          "PM will read your steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate from Google Health, to show them to you in PM. It reads nothing else: no routes, no heart traces, no cycles, no symptoms. It changes nothing there.",
+          "PM will read your steps, distance, active minutes, energy, workouts, sleep, weight, body fat, VO2 max, resting heart rate, heart rate variability, and breathing, blood oxygen and skin temperature asleep from Google Health, to show them to you in PM. It reads nothing else: no routes, no heart traces, no cycles, no symptoms. It changes nothing there.",
         )}
       </p>
       <p>

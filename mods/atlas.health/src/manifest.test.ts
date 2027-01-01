@@ -94,6 +94,8 @@ describe("what the page does is covered by what the manifest asks for", () => {
 
   it("has help for every part of the page that points at one, and no other", () => {
     const anchors = Array.from(CODE.matchAll(/(?:data-)?help="([^"]*)"/g)).map((m) => m[1]);
-    expect(manifest.contributions.help.map((h) => h.id).sort()).toEqual(anchors.sort());
+    expect(manifest.contributions.help.map((h) => h.id).sort()).toEqual(
+      [...new Set(anchors)].sort(),
+    );
   });
 });

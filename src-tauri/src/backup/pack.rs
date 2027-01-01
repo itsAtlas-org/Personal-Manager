@@ -123,6 +123,11 @@ pub(crate) fn back_up_open_vault(
     let job = Job::Backup;
     let copying = Copying::start(state, job)?;
     let keeps = strip::Keeps::in_backups(state).map_err(|e| copying.ended_by(e))?;
+    // Asked now: once the copy is made, the vault may go to PM in another account.
+    let beside = match keeps.has_files() {
+        true => folder_beside(state, &order.data_dir).map_err(|e| copying.ended_by(e))?,
+        false => None,
+    };
     // On disk in PM's own folder, never the OS temp dir (tmpfs, RAM, on many Linux desktops).
     let work = strip::work_dir(&order.data_dir, "pm-backup-", job)?;
     let archive_in = order.dest.as_deref().map_or(work.path(), folder_of);
@@ -131,10 +136,10 @@ pub(crate) fn back_up_open_vault(
     let strip::Leaving { mut copied, mods } =
         strip::copy_for_leaving(copying, work.path(), keeps, archive_in, &mut report)?;
 
-    if keeps.copies {
+    if let Some(beside) = beside {
         let store = db::open_snapshot(&copied.vault.db_path, copied.key.expose())?;
         let to = &copied.vault.vault_root;
-        let linked = link_copies(&store, state, &order.data_dir, to);
+        let linked = link_copies(&store, state, &beside, to);
         copied
             .files
             .extend(linked.map_err(|e| strip::say_if_disk_full(e, job))?);
@@ -177,20 +182,22 @@ pub(crate) fn back_up_open_vault(
     })
 }
 
-/// Put the copies of cloud files that `store` (the copy that leaves) names beside it in `to`, and say what
-/// they are called in the archive. They are links where the disk has those, so they take no room, and stay
-/// as they are whatever PM does with its own. One that has gone since isn't in the backup: PM fetches that
-/// file again.
+/// Where the open vault's copies and export files are, with what it brought along from a backup itself.
+fn folder_beside(state: &AppState, data_dir: &Path) -> Result<Option<PathBuf>> {
+    file_copies::folder_to_read(&*state.conn()?, data_dir)
+}
+
+/// Put the copies of cloud files and the export files that `store` (the copy that leaves) names beside it in
+/// `to`, and say what they are called in the archive. They are links where the disk has those, so they take
+/// no room, and stay as they are whatever PM does with its own. One that isn't in `from` any more isn't in
+/// the backup.
 fn link_copies(
     store: &rusqlite::Connection,
     state: &AppState,
-    data_dir: &Path,
+    from: &Path,
     to: &Path,
 ) -> Result<Vec<(String, u64)>> {
-    let from = file_copies::folder_of(&*state.conn()?, data_dir)?;
-    let (Some(from), to) = (from, to.join(file_copies::IN_A_BACKUP)) else {
-        return Ok(Vec::new());
-    };
+    let to = to.join(file_copies::IN_A_BACKUP);
     std::fs::create_dir_all(&to)?;
     let mut linked = Vec::new();
     for name in file_copies::names(store)? {

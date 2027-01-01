@@ -32,7 +32,9 @@ export const HEALTH_SOURCES = [
 ] as const;
 export type HealthSourceKind = (typeof HEALTH_SOURCES)[number];
 
-/** A day's figures: metres, minutes, kilocalories, beats a minute, milliseconds, kilograms, and Whoop's own two. */
+/** A day's figures: metres, minutes, kilocalories, beats a minute, milliseconds, kilograms, and Whoop's own two; then
+ *  breaths a minute, per cent and degrees Celsius asleep, body fat in per cent, and VO2 max in ml a minute and kg. The
+ *  last five came after 1.18, so an older PM's answer and an older mod's reader leave them out. */
 export const HEALTH_FIGURES = [
   "steps",
   "distance",
@@ -43,6 +45,11 @@ export const HEALTH_FIGURES = [
   "weight",
   "recovery",
   "strain",
+  "breathing_rate",
+  "blood_oxygen",
+  "skin_temperature",
+  "body_fat",
+  "vo2_max",
 ] as const;
 export type HealthFigure = (typeof HEALTH_FIGURES)[number];
 

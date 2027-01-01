@@ -285,11 +285,11 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
               <div id="storage-copies" className={ROW}>
                 <div className="min-w-0">
                   <span className="text-sm font-medium text-ink">
-                    {say("Copies of your Google Drive files")}
+                    {say("Copies of your files")}
                   </span>
                   <p className="mt-0.5 text-xs text-ink3">
                     {say(
-                      "So that they open without the internet. Each account in Connectors has its own settings for them.",
+                      "Files from Google Drive and OneDrive, so that they open without the internet, and health exports you had PM keep. Connectors has the settings for each.",
                     )}
                   </p>
                 </div>

@@ -14,7 +14,7 @@ import { Card, Table } from "./Card";
 import { Chart } from "./Chart";
 import { Value, type Looked } from "./Figures";
 
-const bedText = ({ bed }: Night): string | null =>
+export const bedText = ({ bed }: Night): string | null =>
   bed &&
   say("{from} to {to}", {
     from: formatClock(clockOf(bed.start, bed.offset)),

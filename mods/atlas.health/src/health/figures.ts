@@ -10,7 +10,8 @@ import type {
   SleepSession,
   WorkoutSession,
 } from "../../../../src/kit/healthData";
-import type { Step, Stretch } from "./days";
+import { dateOf, type Step, type Stretch } from "./days";
+import { USUAL_DAYS, type DayValue } from "./usual";
 
 /** What is counted over a day. Today's is not finished. */
 export const MOVEMENT = [
@@ -26,9 +27,17 @@ export const BODY = [
   "weight",
   "recovery",
   "strain",
+  "breathing_rate",
+  "blood_oxygen",
+  "skin_temperature",
+  "body_fat",
+  "vo2_max",
 ] as const satisfies readonly HealthFigure[];
 export type Movement = (typeof MOVEMENT)[number];
 export type Body = (typeof BODY)[number];
+
+export const isMovement = (figure: HealthFigure): figure is Movement =>
+  (MOVEMENT as readonly HealthFigure[]).includes(figure);
 
 const inside = (day: string, { from, to }: Stretch): boolean => day >= from && day < to;
 
@@ -47,8 +56,7 @@ export function figureIn(
     const value = figures[figure];
     return inside(day, stretch) && value !== undefined ? [{ day, value }] : [];
   });
-  const counted = (MOVEMENT as readonly string[]).includes(figure);
-  const over = counted ? all.filter(({ day }) => day !== today) : all;
+  const over = isMovement(figure) ? all.filter(({ day }) => day !== today) : all;
   return mean((over.length > 0 ? over : all).map(({ value }) => value));
 }
 
@@ -101,14 +109,19 @@ function nightOf(sleeps: readonly SleepSession[]): Night {
   };
 }
 
-/** The night of a day, or the average night of more; null for none. Naps are no part of it. */
-export function nightIn(answer: HealthAnswer, stretch: Stretch): Night | null {
+/** Each night by the day it ended on, naps left out. */
+function nightsIn(answer: HealthAnswer, stretch: Stretch): Map<string, Night> {
   const byDay = new Map<string, SleepSession[]>();
   for (const s of answer.sessions) {
     if (!isSleep(s) || s.nap || !inside(s.day, stretch)) continue;
     byDay.set(s.day, [...(byDay.get(s.day) ?? []), s]);
   }
-  const nights = [...byDay.values()].map(nightOf);
+  return new Map([...byDay].map(([day, sleeps]) => [day, nightOf(sleeps)]));
+}
+
+/** The night of a day, or the average night of more; null for none. Naps are no part of it. */
+export function nightIn(answer: HealthAnswer, stretch: Stretch): Night | null {
+  const nights = [...nightsIn(answer, stretch).values()];
   if (nights.length < 2) return nights[0] ?? null;
   const staged = nights.flatMap((n) => (n.stages ? [n.stages] : []));
   const part = (stage: Stage) => mean(staged.map((s) => s[stage])) ?? 0;
@@ -124,6 +137,70 @@ export function nightIn(answer: HealthAnswer, stretch: Stretch): Night | null {
     bed: null,
   };
 }
+
+const EVER: Stretch = { from: "", to: "~" };
+
+/** All of PM's answer about one figure, day by day, for usual.ts. Today's is left out of what is still counted. */
+export const seriesOf = (answer: HealthAnswer, figure: HealthFigure, today: string): DayValue[] =>
+  answer.days.flatMap(({ day, figures }) => {
+    const value = figures[figure];
+    return value === undefined || (isMovement(figure) && day === today) ? [] : [{ day, value }];
+  });
+
+/** The same of the minutes asleep. */
+export const sleepSeries = (answer: HealthAnswer): DayValue[] =>
+  [...nightsIn(answer, EVER)].map(([day, night]) => ({ day, value: night.asleep }));
+
+/** From going to bed to getting up, in minutes from the midnight that `day` begins with: an evening is less than 0. */
+export function bedOf(night: Night | null, day: string): { from: number; to: number } | null {
+  if (!night?.bed) return null;
+  const { start, end, offset } = night.bed;
+  const d = dateOf(day);
+  const midnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 60_000;
+  return { from: start / 60 + offset - midnight, to: end / 60 + offset - midnight };
+}
+
+export const bedSeries = (answer: HealthAnswer): { from: DayValue[]; to: DayValue[] } => {
+  const all = [...nightsIn(answer, EVER)].flatMap(([day, night]) => {
+    const bed = bedOf(night, day);
+    return bed ? [{ day, bed }] : [];
+  });
+  return {
+    from: all.map(({ day, bed }) => ({ day, value: bed.from })),
+    to: all.map(({ day, bed }) => ({ day, value: bed.to })),
+  };
+};
+
+/** What isn't measured every day: the last one stands until there is another. */
+const LASTING: readonly HealthFigure[] = ["weight", "body_fat", "vo2_max"];
+
+/** The figure on `day`, or of what isn't measured every day the last one in the thirty days before. */
+export function latestOn(
+  all: readonly DayValue[],
+  figure: HealthFigure,
+  day: string,
+  earliest: string,
+): DayValue | null {
+  const from = LASTING.includes(figure) ? earliest : day;
+  return all.reduce<DayValue | null>(
+    (last, one) =>
+      one.day >= from && one.day <= day && (last === null || one.day > last.day) ? one : last,
+    null,
+  );
+}
+export const LASTS_DAYS = USUAL_DAYS;
+
+/** The last digit the page shows of a figure, in the figure's own unit: less is no difference (usual.ts). */
+const FINE: readonly HealthFigure[] = [
+  "weight",
+  "strain",
+  "breathing_rate",
+  "skin_temperature",
+  "body_fat",
+  "vo2_max",
+];
+export const stepOf = (figure: HealthFigure): number =>
+  figure === "distance" ? 100 : FINE.includes(figure) ? 0.1 : 1;
 
 /** Minutes of the naps in it. */
 export const napsIn = (answer: HealthAnswer, stretch: Stretch): number =>

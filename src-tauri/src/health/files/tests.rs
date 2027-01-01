@@ -13,6 +13,10 @@ use crate::health::store::{self, Source};
 use crate::health::store_testing::{at, day, empty_store};
 use crate::health::{Kind, Workout};
 
+fn open(chosen: &[PathBuf], zone: Zone) -> Result<Vec<Found>, Trouble> {
+    Ok(open_each(chosen, zone)?.0)
+}
+
 /// An hour ahead of UTC, all year.
 fn cet(_: i64) -> i32 {
     60
@@ -108,10 +112,11 @@ Gewicht,Radgewicht,Verstrichene Zeit,Bewegungszeit,Distanz,Max. Tempo,Tempo,Höh
 const CYCLES: &str = "Cycle start time,Cycle end time,Cycle timezone,Recovery score %,\
 Resting heart rate (bpm),Heart rate variability (ms),Skin temp (celsius),Blood oxygen %,Day Strain,\
 Energy burned (cal),Max HR (bpm),Average HR (bpm),Sleep onset,Wake onset,Asleep duration (min),\
-Light sleep duration (min),Deep (SWS) duration (min),REM duration (min),Awake duration (min)\n\
+Light sleep duration (min),Deep (SWS) duration (min),REM duration (min),Awake duration (min),\
+Respiratory rate (rpm)\n\
 2026-02-01 23:30:00,2026-02-02 23:10:00,UTC+01:00,67,52,61,34.1,96,12.4,2480,170,71,\
-2026-02-01 23:30:00,2026-02-02 07:00:00,420,200,90,130,30\n\
-2026-02-02 23:10:00,,UTC+01:00,,,,,,3.1,900,120,66,,,,,,,\n";
+2026-02-01 23:30:00,2026-02-02 07:00:00,420,200,90,130,30,14.2\n\
+2026-02-02 23:10:00,,UTC+01:00,,,,,,3.1,900,120,66,,,,,,,,\n";
 const SLEEPS: &str = "Cycle start time,Cycle end time,Cycle timezone,Sleep onset,Wake onset,\
 Asleep duration (min),Light sleep duration (min),Deep (SWS) duration (min),REM duration (min),\
 Awake duration (min),Nap\n\
@@ -141,6 +146,9 @@ fn whoop_gives_its_days_sleeps_and_workouts_once() {
         (Figure::HeartRateVariability, 61.0),
         (Figure::Strain, 12.4),
         (Figure::Energy, 2480.0),
+        (Figure::SkinTemperature, 34.1),
+        (Figure::BloodOxygen, 96.0),
+        (Figure::BreathingRate, 14.2),
     ] {
         assert_eq!(figure(&found, which, "2026-02-02"), Some(is), "{which:?}");
     }
@@ -259,6 +267,57 @@ fn fitbits_new_tables_join_a_sleep_with_its_stages() {
         .unwrap();
     assert_eq!(workout(walk).activity, "walking");
     assert_eq!(workout(walk).distance, Some(3200.0));
+}
+
+#[test]
+fn googles_tables_of_one_figure_a_day_and_not_those_by_the_minute() {
+    let found = one(&[
+        (
+            "Google Health/daily_respiratory_rate.csv",
+            "timestamp,breaths per minute,data source\n2026-01-02T00:00:00Z,14.6,Watch\n",
+        ),
+        (
+            "Google Health/daily_oxygen_saturation.csv",
+            "timestamp,average percentage,lower bound percentage\n2026-01-02T00:00:00Z,95.8,91\n",
+        ),
+        (
+            "Google Health/daily_sleep_temperature_derivations.csv",
+            "timestamp,nightly temperature celsius\n2026-01-02T00:00:00Z,33.9\n",
+        ),
+        (
+            "Google Health/heart_rate_variability_2026-01-01.csv",
+            "timestamp,average heart rate variability milliseconds\n2026-01-02T01:00:00Z,10\n",
+        ),
+    ]);
+    for (which, is) in [
+        (Figure::BreathingRate, Some(14.6)),
+        (Figure::BloodOxygen, Some(95.8)),
+        (Figure::SkinTemperature, Some(33.9)),
+        (Figure::HeartRateVariability, None),
+    ] {
+        assert_eq!(figure(&found, which, "2026-01-02"), is, "{which:?}");
+    }
+}
+
+/// What PM keeps of the files when the person wants them, and what it makes of a kept one.
+#[test]
+fn it_says_which_files_held_something_and_reads_one_from_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let strava = zip_of(dir.path(), "strava.zip", &[("activities.csv", STRAVA)]);
+    let other = dir.path().join("notes.csv");
+    std::fs::write(&other, "a,b\n1,2\n").unwrap();
+    let inside = dir.path().join("whoop");
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::write(inside.join("sleeps.csv"), SLEEPS).unwrap();
+    let chosen = [strava.clone(), other, inside];
+    let (found, useful) = open_each(&chosen, &cet).unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(useful, [(strava.clone(), vec![SourceKind::Strava])]);
+
+    let bytes = std::fs::read(strava).unwrap();
+    let held = open_held("Strava.ZIP", &bytes, &cet).unwrap();
+    assert_eq!(held[0].batch, found[0].batch);
+    assert_eq!(open_held("a.txt", b"", &cet).unwrap_err(), Trouble::Nothing);
 }
 
 /// A watch and a phone count the same walk. So do the same file in two archives.
