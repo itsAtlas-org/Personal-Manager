@@ -565,7 +565,8 @@ fn merge_contact_full(
 
     let link = row.as_ref().map(|r| r.id);
     let changed = write_outcome(tx, person_id, &pm, &outcome)?;
-    let renamed = match unstructured_rename(&google, base_snap.as_ref(), &pm.card) {
+    let renamed = match unstructured_rename(&google, base_snap.as_ref().map(|s| &s.card), &pm.card)
+    {
         // Their name was in parts and is one text there now: PM, which followed the parts, is left with
         // none and would call them by an email or a number.
         None if followed && !no_parts(&pm.card) && !google.display_name.is_empty() => {
@@ -784,7 +785,12 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
 // --- writing what the merge decided -------------------------------------------------------------------
 
 /// Apply the merge's changes to PM's rows. Returns whether anything changed.
-fn write_outcome(tx: &Connection, person_id: i64, pm: &PmSide, outcome: &Outcome) -> Result<bool> {
+pub(super) fn write_outcome(
+    tx: &Connection,
+    person_id: i64,
+    pm: &PmSide,
+    outcome: &Outcome,
+) -> Result<bool> {
     if outcome.apply.is_empty() {
         return Ok(false);
     }
@@ -1037,8 +1043,8 @@ pub(super) fn remove_label(tx: &Connection, person_id: i64, name: &str) -> Resul
 /// when its own person has no parts either and still carries the name the snapshot had (nobody typed
 /// another). A contact left with no name at all goes by a number or an address of its own
 /// ([`Card::goes_by_a_detail`]), which nobody called them: whoever had a name keeps it.
-fn unstructured_rename(google: &Card, base: Option<&Snap>, pm: &Card) -> Option<String> {
-    let base = &base?.card;
+pub(super) fn unstructured_rename(google: &Card, base: Option<&Card>, pm: &Card) -> Option<String> {
+    let base = base?;
     let before = base.display_name.as_str();
     (!(google.goes_by_a_detail() && !base.goes_by_a_detail())
         && no_parts(google)

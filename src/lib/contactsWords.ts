@@ -1020,12 +1020,34 @@ export const conflictLine = (c: ContactConflict, provider = "google") =>
             c3: conflictSide(c, c.google),
           },
         )
-      : say("{c}: in PM {c2}, in {provider} {c3}", {
-          c: fieldWords(c),
-          c2: conflictSide(c, c.pm),
-          provider: providerName(provider),
-          c3: conflictSide(c, c.google),
-        });
+      : isFromFile(provider)
+        ? say("{c}: in PM {c2}, in the file {c3}", {
+            c: fieldWords(c),
+            c2: conflictSide(c, c.pm),
+            c3: conflictSide(c, c.google),
+          })
+        : say("{c}: in PM {c2}, in {provider} {c3}", {
+            c: fieldWords(c),
+            c2: conflictSide(c, c.pm),
+            provider: providerName(provider),
+            c3: conflictSide(c, c.google),
+          });
+
+/** A question about a contact file brought in again (Rust `contacts_sync/from_file.rs`), not about a linked
+ *  address book: there is no account, and nothing is sent. */
+export const isFromFile = (provider: string) => provider === "vcard";
+
+/** Where the other side of a question comes from, over its rows. */
+export const askedByWords = (provider: string, account: string) =>
+  isFromFile(provider)
+    ? say("From the file you imported")
+    : `${contactsBookName(provider)} (${account})`;
+
+/** The button that takes the other side's value. */
+export const takeTheirsWords = (provider: string) =>
+  isFromFile(provider)
+    ? say("Use the file's")
+    : say("Use {provider}'s", { provider: providerName(provider) });
 
 /** A stable key for a conflict: its own field, item and attribute. */
 export const conflictKey = (c: Pick<ContactConflict, "field" | "item_key" | "attribute">) =>

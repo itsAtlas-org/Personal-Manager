@@ -14,8 +14,8 @@ use serde_json::json;
 use super::card::Card;
 use super::export::{self, ExportScope, TIMELINE_STEM};
 use super::import::{
-    self, commit_held, commit_in, prepare, preview_counts, read_capped, ImportHold, ImportOptions,
-    ImportResult, STALE, TOO_BIG,
+    self, commit_file_in, commit_held, commit_in, prepare, preview_counts, read_capped, ImportHold,
+    ImportOptions, ImportResult, STALE, TOO_BIG,
 };
 use super::merge::MergeChoices;
 use super::tests::{add_meeting, count, detail, draft, leapling, person, store, stored_leap, text};
@@ -126,7 +126,7 @@ fn export_vcf(conn: &Connection, scope: &ExportScope) -> String {
 fn import_text(conn: &Connection, vcf: &str, options: &ImportOptions) -> ImportResult {
     let parsed = prepare(parse_vcf(vcf.as_bytes()));
     let tx = conn.unchecked_transaction().unwrap();
-    let result = commit_in(&tx, &parsed.cards, options).unwrap();
+    let result = commit_file_in(&tx, &parsed.cards, options).unwrap();
     tx.commit().unwrap();
     result
 }
@@ -458,7 +458,7 @@ fn a_folded_uid_resolves_to_the_survivor() {
 }
 
 #[test]
-fn a_reimport_by_uid_only_adds_and_lists_what_pm_kept() {
+fn a_reimport_by_uid_adds_what_is_new_and_leaves_what_the_user_changed() {
     let (_dir, conn) = store();
     let first = "BEGIN:VCARD\nUID:file-uid-1\nFN:Cleo Example\nBDAY:1990-04-15\nEMAIL:cleo@example.com\nEND:VCARD\n";
     let result = import_text(&conn, first, &plain());
@@ -486,9 +486,8 @@ fn a_reimport_by_uid_only_adds_and_lists_what_pm_kept() {
     let second = "BEGIN:VCARD\nUID:file-uid-1\nFN:Cleo Example\nBDAY:1990-04-15\nEMAIL:cleo@example.com\nEMAIL:cleo.new@example.com\nTEL:+44 20 7946 0103\nEND:VCARD\n";
     let result = import_text(&conn, second, &plain());
     assert_eq!((result.added, result.updated), (0, 1));
-    assert_eq!(result.kept.len(), 1);
-    assert_eq!(result.kept[0].name, "Cleo Example");
-    assert_eq!(result.kept[0].fields, vec!["birthday"]);
+    // The file says what it said before, so PM's birthday is no question.
+    assert_eq!((result.kept.len(), result.asked), (0, 0));
     let after = get_person(&conn, id).unwrap();
     assert_eq!(after.born_on.as_deref(), Some("1991-01-01"));
     assert_eq!(

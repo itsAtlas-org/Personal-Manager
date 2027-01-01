@@ -246,8 +246,9 @@ release remain the open post-v1 work.
     error string, and a type holding them never derives `Debug`: CodeQL gates on it.
   - **Google Contacts** — `contacts_accounts.rs` (the per-account link, the consent and the
     settings keys), `contacts_sync/` (the scheduler and one pass per account: PM's changes sent,
-    then Google's read and merged; `outbound.rs` is the sending half), `people_google/` (the pure
-    core: mapping, the three-way merge, request plans, the error classifier) and
+    then Google's read and merged; `outbound.rs` is the sending half;
+    `from_file.rs` merges a contact file imported again by the same rules, and never takes away what
+    the file leaves out), `people_google/` (the pure core: mapping, the three-way merge, request plans, the error classifier) and
     `commands/contacts_google.rs`, whose private `contacts_io::Sender` (its `PeopleWire::send`) is the
     only code that sends a change to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`,
     which also fails any Rust file that names the address book without a reasoned entry on its

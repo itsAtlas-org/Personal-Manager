@@ -368,7 +368,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-import": {
     title: say("Importing people"),
     body: say(
-      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a Snapchat export you tick which friends become contacts and which saved chats become documents.",
+      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. Import the same file again and PM takes what changed in it, and asks where you changed the same thing. What a file leaves out stays in PM, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a Snapchat export you tick which friends become contacts and which saved chats become documents.",
     ),
   },
   "people-export": {
@@ -404,7 +404,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-changes": {
     title: say("Changes to check"),
     body: say(
-      "Things from Google, iCloud or Outlook Contacts that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's (or iCloud's or Outlook's), or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
+      "Things from Google, iCloud or Outlook Contacts, or from a contact file you imported again, that need your decision. If both sides changed the same detail, choose Keep PM's, Use Google's (or the other side's), or Keep both for a whole item like a phone number. If a contact was deleted there, choose Keep in PM only, Move to Trash or Add back. PM also asks about changed or deleted lists and labels, and says when it can't send a change without losing something. Nothing is decided for you. Answers reach an account only while PM is sending to it.",
     ),
   },
   "settings-contacts": {

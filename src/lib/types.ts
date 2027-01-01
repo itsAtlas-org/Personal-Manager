@@ -6941,6 +6941,9 @@ export interface PeopleImportResult {
   /** Names of people who came back from Trash. */
   restored: string[];
   kept: PeopleImportKept[];
+  /** Questions now open, where the file and the user changed the same thing ("Changes to check"). Absent
+   *  from an import that only fills in. */
+  asked?: number;
   /** People in this import who now have a possible duplicate. */
   review: number;
   /** New people with no look-alike: the ones "Also add these people to Google Contacts" adds. */

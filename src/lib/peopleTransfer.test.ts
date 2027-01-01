@@ -66,11 +66,11 @@ describe("the preview", () => {
 
   it("words the already-in-PM and look-alike counts", () => {
     expect(texts(preview({ already: 3, look_alike: 2 }))).toEqual([
-      "3 are already in PM. PM fills in what's missing and keeps what you have.",
+      "3 are already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       "2 look like people you have. You can merge them after the import.",
     ]);
     expect(texts(preview({ already: 1, look_alike: 1 }))).toEqual([
-      "1 is already in PM. PM fills in what's missing and keeps what you have.",
+      "1 is already in PM. PM takes what is new in the file, and asks where you changed the same thing.",
       "1 looks like someone you have. You can merge them after the import.",
     ]);
   });
@@ -183,7 +183,7 @@ describe("the result", () => {
     expect(importedLine({ ...result, added: 3 })).toBe("Imported 3 people.");
     expect(importedLine({ ...result, added: 1 })).toBe("Imported 1 person.");
     expect(importedLine({ ...result, added: 2, updated: 1, unchanged: 4 })).toBe(
-      "Imported 7 people. 2 new, 1 filled in, 4 already complete.",
+      "Imported 7 people. 2 new, 1 updated, 4 already complete.",
     );
   });
 

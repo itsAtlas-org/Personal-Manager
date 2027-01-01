@@ -80,6 +80,8 @@ mod from_snapchat_tests;
 #[cfg(test)]
 mod guest_matches_tests;
 #[cfg(test)]
+mod import_again_tests;
+#[cfg(test)]
 mod import_tests;
 #[cfg(test)]
 mod labels_tests;

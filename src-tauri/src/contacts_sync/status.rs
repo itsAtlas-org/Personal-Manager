@@ -300,8 +300,8 @@ fn changed_list_deletes(conn: &Connection, only: Option<&AcctKey>) -> Result<Vec
     Ok(out)
 }
 
-/// The items waiting for the user, for one account or all of them: conflicts and deleted contacts by
-/// person name, then the deletes PM held back (contacts, then lists), then label notes. People in Trash
+/// The items waiting for the user, for one account or all of them: conflicts (a contact file's among them,
+/// [`super::from_file`], on no account) and deleted contacts by person name, then the deletes PM held back (contacts, then lists), then label notes. People in Trash
 /// are left out of all but the second.
 pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeItem>> {
     let only = only.map(|a| a.key());
@@ -309,8 +309,8 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
         "SELECT s.id, s.person_id, p.display_name, s.provider, s.account, s.state, s.synced_at, \
                 s.conflicts \
            FROM person_sources s JOIN people p ON p.id = s.person_id \
-          WHERE s.provider <> ?1 AND p.trashed_at IS NULL \
-            AND (s.state = ?2 OR (s.conflicts IS NOT NULL AND s.state = ?3)) \
+          WHERE p.trashed_at IS NULL \
+            AND ((s.state = ?2 AND s.provider <> ?1) OR (s.conflicts IS NOT NULL AND s.state = ?3)) \
           ORDER BY p.sort_key, s.id",
     )?;
     type Row = (
