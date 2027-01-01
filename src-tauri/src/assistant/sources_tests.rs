@@ -187,6 +187,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Tasks]), &["tasks"]),
+    (Of(&[Kind::Tasks, Kind::People]), &["task_people"]),
     (
         Of(&[Kind::Projects]),
         &["projects", "project_activity", "project_activity_daily"],
@@ -345,10 +346,6 @@ const TABLES: &[(Table, &[&str])] = &[
     (
         Left("the files of pictures in documents: names and two dates"),
         &["pictures"],
-    ),
-    (
-        Left("who a task is for: people stay in PM (I-40)"),
-        &["task_people"],
     ),
     (
         Left("a mod's own notes on a document, which no other mod sees either"),

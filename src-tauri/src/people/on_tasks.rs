@@ -3,7 +3,9 @@
 
 //! The people the user linked to a task, by name: [`crate::task_people`] knows them by id alone, and this is
 //! where the address book says who they are. For the user's own eyes: a task's row and its editor, and the open
-//! tasks on a person's record. No model reads it, and no mod, connected app or linked phone is told (I-40).
+//! tasks on a person's record. PM's assistant reads it
+//! through [`super::for_assistant`], where it may read the tasks and the contacts. No mod, connected app or
+//! linked phone is told (I-40).
 //!
 //! Somebody in Trash isn't shown, and is on the task again when they come back. Deleted for good, their rows
 //! go with them (the foreign key). A merge puts whoever stays on the tasks of the one folded in.

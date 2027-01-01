@@ -100,7 +100,7 @@ pub(super) fn of(kind: Kind) -> Source {
             &[Focus, Plan, Chat, ProjectChat, App],
             Some(events),
         ),
-        // Tasks, with their days and projects.
+        // Tasks, with their days and projects. Who one is for stands on it only where People may be read too.
         Kind::Tasks => (
             Some(Area::Work),
             &[Focus, Plan, Chat, ProjectChat, App],
@@ -139,7 +139,7 @@ pub(super) fn of(kind: Kind) -> Source {
             &[Focus, Chat, ProjectChat, App],
             None,
         ),
-        // Contacts, and when the person last saw them.
+        // Contacts, when the person last saw them, and the open tasks that are for or about them.
         Kind::People => (
             Some(Area::People),
             &[Focus, Plan, Chat, ProjectChat],

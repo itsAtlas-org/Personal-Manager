@@ -258,7 +258,7 @@ const MAY_NAME_PEOPLE = new Map([
     "src-tauri/src/commands/connectors.rs",
     /\bcontacts_microsoft::release_every_account\b|\bcrate::people::announce_changed\b/g,
   ],
-  [GATHER, /\bcrate::people::for_assistant::(who_matters|Now)\b/g],
+  [GATHER, /\bcrate::people::for_assistant::(who_matters|named_on_tasks|Now)\b/g],
   [
     FOR_CHAT,
     /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
