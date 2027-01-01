@@ -9,6 +9,7 @@ use crate::assistant::for_chat::{self, Ask, Reader};
 use crate::health::store::{take, Source, SourceKind};
 use crate::health::store_testing::{at, day, empty_store, run};
 use crate::health::{Batch, DayFigure, Record};
+use crate::mods::api::test_support::{insert_mod, ModRow};
 
 const TODAY: &str = "2026-12-29";
 
@@ -197,4 +198,49 @@ fn no_chat_is_told_them_whatever_it_is_allowed() {
     let answers = crate::assistant::access::Answers::read(&conn, None).unwrap();
     assert!(answers.access().allows(Area::Mail) && !answers.access().allows(Area::Health));
     assert!(answers.states().iter().all(|s| s.area != Area::Health));
+}
+
+/// From what Travel left to the line the model gets: a town finds the days of its trip, where both may be seen.
+#[test]
+fn a_town_finds_the_days_of_the_trip_that_travel_left() {
+    let (_dir, conn) = empty_store();
+    let travel = ModRow::signed("atlas.travel", "first", &["storage", "trips.share"]);
+    insert_mod(&conn, &travel);
+    conn.execute_batch(
+        r#"INSERT INTO mod_grants(mod_id, permission, decision)
+           VALUES ('atlas.travel', 'trips.share', 'granted');
+           INSERT INTO mod_kv(mod_id, key, class, value) VALUES ('atlas.travel', 'pm:trips', 'cache',
+           '{"trips": [{"name": "Summer in Portugal", "from": "2026-03-01", "to": "2026-03-07"}],
+             "towns": [{"town": "Lisbon", "country": "PT", "from": "2026-03-01", "to": "2026-03-05"}]}')"#,
+    )
+    .unwrap();
+    let batch = Batch {
+        days: vec![steps("2026-03-02", 16_000.0), steps("2026-02-27", 7_000.0)],
+        ..Batch::default()
+    };
+    take(&conn, &Source::only(SourceKind::HealthConnect), &batch, 1).unwrap();
+    let told = |areas: &[Area]| {
+        let ask = Ask {
+            reader: Reader::Assistant,
+            typed: "how many steps did I take in Lisbon?",
+            before: None,
+            answer: None,
+            scope: None,
+            pinned: &[],
+            now: "2026-12-29T12:00:00Z".parse().unwrap(),
+            zone: chrono_tz::Tz::UTC,
+            access: &Access::of(areas.iter().copied()),
+        };
+        for_chat::look_up(&conn, &ask).unwrap().text(None)
+    };
+    let both = [Area::Health, Area::Notes];
+    let yes = told(&both);
+    let line = "The trip Summer in Portugal, 2026-03-01 to 2026-03-07, average: 16000 steps";
+    assert!(yes.contains(line), "{yes}");
+    for one in both {
+        assert!(!told(&[one]).contains("Portugal"));
+    }
+    conn.execute("UPDATE mod_grants SET decision = 'denied'", [])
+        .unwrap();
+    assert!(!told(&both).contains("Portugal"));
 }

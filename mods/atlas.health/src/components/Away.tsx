@@ -81,6 +81,8 @@ const textOf = (key: Compared, value: number): string => {
 /** A time of day is no length. */
 const hasBars = (key: Compared): boolean => key !== "bed" && key !== "up";
 
+const VALUE = "font-num text-sm font-semibold text-ink";
+
 /** The days away beside those at home. */
 function SideBySide({
   title,
@@ -95,7 +97,7 @@ function SideBySide({
 }) {
   if (rows.length === 0) return null;
   return (
-    <Card title={title} help="health-trips" icon="away" area="away">
+    <Card title={title} help="health-trips" icon="away" area="away" className="lg:col-span-2">
       <p className="text-xs text-ink3">{about}</p>
       {as === "table" ? (
         <Table
@@ -107,34 +109,47 @@ function SideBySide({
           }))}
         />
       ) : (
-        <dl className="space-y-4">
+        <dl className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
           {rows.map(({ key, home, away }) => {
             const most = Math.max(home, away) || 1;
+            const both = [
+              { name: say("Away"), value: away, colour: colourOf("away") },
+              { name: say("At home"), value: home, colour: PLAIN },
+            ];
             return (
               <div key={key} data-beside={key} className="space-y-1.5">
                 <dt className="text-sm text-ink2">{nameOf(key)}</dt>
-                {[
-                  { name: say("Away"), value: away, colour: colourOf("away") },
-                  { name: say("At home"), value: home, colour: PLAIN },
-                ].map(({ name, value, colour }) => (
-                  <dd
-                    key={name}
-                    className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-x-3 text-xs text-ink3"
-                  >
-                    <span>{name}</span>
-                    <span aria-hidden className="h-2.5">
-                      {hasBars(key) && (
+                {hasBars(key) ? (
+                  both.map(({ name, value, colour }) => (
+                    <dd
+                      key={name}
+                      className="grid grid-cols-[5rem_minmax(0,1fr)_5.5rem] items-center gap-x-3 text-xs text-ink3"
+                    >
+                      <span>{name}</span>
+                      <span aria-hidden className="h-2.5">
                         <span
                           className="block h-full min-w-[3px] rounded-[4px]"
                           style={{ width: `${(value / most) * 100}%`, background: colour }}
                         />
-                      )}
-                    </span>
-                    <span className="text-right font-num text-sm font-semibold text-ink">
-                      {textOf(key, value)}
-                    </span>
-                  </dd>
-                ))}
+                      </span>
+                      <span className={`text-right ${VALUE}`}>{textOf(key, value)}</span>
+                    </dd>
+                  ))
+                ) : (
+                  <div className="flex flex-wrap gap-x-8 gap-y-1">
+                    {both.map(({ name, value, colour }) => (
+                      <dd key={name} className="flex items-center gap-2 text-xs text-ink3">
+                        <span
+                          aria-hidden
+                          className="h-2.5 w-[3px]"
+                          style={{ background: colour }}
+                        />
+                        {name}
+                        <span className={VALUE}>{textOf(key, value)}</span>
+                      </dd>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -148,13 +163,14 @@ function SideBySide({
 export function AwayAndHome({ look, away }: { look: Looked; away: Away }) {
   const { answer, of, today, as } = look;
   const rows = besideHome(answer, away, of, of, today);
-  const most = (which: "away" | "home") => Math.max(0, ...rows.map(({ days }) => days[which]));
+  // A figure that wasn't measured every day has fewer, but the first one says how the days were spent.
+  const days = rows[0]?.days ?? { away: 0, home: 0 };
   return (
     <SideBySide
       title={say("Away and at home")}
       about={say("An average day, of {n} days away and {m} at home.", {
-        n: formatNumber(most("away")),
-        m: formatNumber(most("home")),
+        n: formatNumber(days.away),
+        m: formatNumber(days.home),
       })}
       rows={rows}
       as={as}

@@ -368,7 +368,7 @@ describe("with the person's trips", () => {
   it("puts the days away beside those at home, and opens a trip at its first week", async () => {
     const pm = await open({ span: "year", trips: true }, holiday);
     expect(
-      card("Away and at home").getByText("An average day, of 9 days away and 57 at home."),
+      card("Away and at home").getByText("An average day, of 9 days away and 54 at home."),
     ).toBeTruthy();
     expect(beside("Away and at home")[0]).toEqual(["steps", "Away13,833", "At home6,769"]);
     const trip = card("Your trips").getAllByRole("listitem");

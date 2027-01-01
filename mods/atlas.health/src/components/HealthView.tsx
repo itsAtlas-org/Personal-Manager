@@ -287,7 +287,7 @@ export function HealthView({ store }: { store: HealthStore }) {
               />
             )}
             {away && (
-              <div className="grid gap-4 lg:grid-cols-2 lg:[&>:only-child]:col-span-2">
+              <>
                 <AwayAndHome look={look} away={away} />
                 <Trips
                   look={look}
@@ -297,7 +297,7 @@ export function HealthView({ store }: { store: HealthStore }) {
                     store.goTo(day);
                   }}
                 />
-              </div>
+              </>
             )}
             <Workouts look={look} />
           </div>

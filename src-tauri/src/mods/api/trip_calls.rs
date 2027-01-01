@@ -13,8 +13,9 @@
 //!
 //! **Towns and days, never a spot**, and only away from home: the mod leaves no day it takes for one at home. It is
 //! one row of its storage under a key no mod can name, which the assistant doesn't read as a mod's own words
-//! (`assistant::mod_data`; for a question about health it finds the days of a trip here, [`known`]), `cache`, so that no backup has it, and it goes with the mod, and with the permission when
-//! the person takes that away (`grants::set_decision`).
+//! (`assistant::mod_data`; for a question about health it finds the days of a trip here, [`known`]), `cache`, so that
+//! no backup has it, and it goes with the mod, and with the permission when the person takes that away
+//! (`grants::set_decision`).
 
 use chrono::{Datelike, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
