@@ -94,7 +94,9 @@ export function knownFacts(doc: Document): KnownFacts {
   const written = id.startsWith("doc:");
   const note = id.startsWith("note:");
   if (!written && !note && !id.startsWith("mod:")) return facts;
-  const mine = written || (note && !id.startsWith("note:chat-")) ? YOU : null;
+  // A link that was saved is written like any document, but its words are the site's.
+  const theirs = doc.written_by === "other";
+  const mine = !theirs && (written || (note && !id.startsWith("note:chat-"))) ? YOU : null;
   return {
     author: facts.author ?? mine,
     modifiedBy: facts.modifiedBy ?? mine,
