@@ -105,12 +105,15 @@ const UNDER = "data-under-vault-cover";
 export function UnderVaultChangeCover({
   className,
   children,
+  ...marks
 }: {
   className?: string;
   children: ReactNode;
+  /** The page is under the app lock's cover too (AppLockCover). */
+  "data-under-app-lock"?: string;
 }) {
   return (
-    <div {...{ [UNDER]: "" }} className={className} inert={isChanging(useVaultChange())}>
+    <div {...marks} {...{ [UNDER]: "" }} className={className} inert={isChanging(useVaultChange())}>
       {children}
     </div>
   );

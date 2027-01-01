@@ -15,7 +15,13 @@ import { themeVars, type ThemeVars } from "./tokens";
 import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
 import { SYSTEMS, MODES, ACCENTS, CONTRASTS, STATUS_KEYS, type System } from "./profiles";
 import { fillLum, labOf, lumOfLab, lumOfSrgb, srgbOf } from "./paint";
-import { milestoneColor, pinboardColor, sourcePalette, taskColor } from "./sourcePalette";
+import {
+  birthdayColor,
+  milestoneColor,
+  pinboardColor,
+  sourcePalette,
+  taskColor,
+} from "./sourcePalette";
 import { TONE_MIX, TONE_TEXT_TOKEN, TONE_TOKEN } from "../kit/ui/tone";
 
 // Luminance of a token value, whether it's an oklch(L C H) string or a #hex (the mono --bg pin).
@@ -394,6 +400,7 @@ describe("event words on the looks' own fills clear 4.5:1", () => {
                 milestoneColor(system),
                 pinboardColor(system),
                 taskColor(system),
+                birthdayColor(system),
               ];
               for (const [ground, g] of grounds(v)) {
                 const rgb = (name: string) => srgbOf(labOf(g[name as `--${string}`]));

@@ -56,6 +56,13 @@ const ALLOWED = [
     why: "Reads MoE expert counts out of a binary GGUF header over HTTP range requests. A maintained format library prevents a correctness bug we cannot cheaply verify by hand; dev-only, never shipped, and the generator is deliberately not part of `just check`.",
   },
   {
+    file: "scripts/app-lock-cover.test.mjs",
+    specifier: "vitest",
+    why: "The repo's existing test runner, on the same terms as the entries below. It holds together one mark that a stylesheet and three sources spell, so that PM's lock really hides the page; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",
+    pinExempt:
+      "Same reason as the other vitest entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
+  },
+  {
     file: "scripts/bundle-rpm.test.mjs",
     specifier: "vitest",
     why: "The repo's existing test runner, on the same terms as the entries below. The rpm's version label is otherwise exercised only by the Linux bundle dry-run and a release, so its rule is pinned where `just frontend-test` (which has node_modules) collects it through the vitest include glob; no dependency is added.",
@@ -73,6 +80,13 @@ const ALLOWED = [
     file: "scripts/dev-mods.test.mjs",
     specifier: "vitest",
     why: "The repo's existing test runner, on the same terms as the entries around it. The script signs a list PM must accept and puts back a data folder's own record afterwards; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",
+    pinExempt:
+      "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
+  },
+  {
+    file: "scripts/search-bench.test.mjs",
+    specifier: "vitest",
+    why: "The repo's existing test runner, on the same terms as the entries around it. It holds the sums behind `just search-bench`, whose numbers decide what changes in the search; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",
     pinExempt:
       "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
   },

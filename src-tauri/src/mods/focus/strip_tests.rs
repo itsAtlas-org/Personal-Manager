@@ -7,9 +7,9 @@ use rusqlite::params;
 use serde_json::json;
 
 use super::super::panels;
-use super::super::tests::install_as;
+
 use super::*;
-use crate::mods::api::test_support::{store, ModRow};
+use crate::mods::api::test_support::{install_as, store, ModRow};
 
 fn strip_mod(conn: &Connection, id: &'static str, lines: &[&str]) {
     install_as(

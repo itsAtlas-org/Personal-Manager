@@ -262,14 +262,12 @@ export const NOT_ASKED: Record<string, string> = {
   // Nobody is asked for it before they look for it.
   [CONNECTOR_ANCHORS.health]: "by itself",
   [CONNECTOR_ANCHORS.healthFiles]: "the same",
+  "sec-voice-own": "the same",
   // The same setting as on another page.
   "sec-a11y-text": "reading",
   "sec-a11y-font": "reading",
   "sec-a11y-motion": "feel",
   "sec-power-models": "battery",
-  // Nobody is asked for it before they have PM on a phone.
-  "sec-devices-linked": "by itself",
-  "sec-devices-how": "by itself",
   // Lists, tools and information: nothing to choose.
   "sec-general-setup": "this is it",
   "sec-ai-usage": "information; a limit is set beside its key",
@@ -281,7 +279,6 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-assistant-try": "a tool",
   "sec-ai-local-models": "a list",
   "sec-power-more": "a list",
-  "sec-devices-both": "a list",
   "sec-localai-lifecycle": "a detail",
   "sec-data-remove": "a tool",
   "sec-data-license": "information",

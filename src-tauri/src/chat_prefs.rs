@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Chat-stated preference extraction (board card 7F, #145) — the background engine that notices when a
-//! user EXPLICITLY states a preference inside a chat ("I always want dates as DD-MM-YYYY") and writes it
-//! as a typed [`crate::preferences`] record, `source = 'chat'`, unconfirmed, surfaced in Teach as a
-//! "Suggested" preference the user keeps, edits, or dismisses.
+//! user EXPLICITLY states a preference inside a chat ("I always want dates as DD-MM-YYYY") and asks, in that
+//! chat and in Teach, whether PM is to remember it (#1713, [`crate::assistant::changes`]).
 //!
 //! The shape, and the locked card decisions it honours:
 //!
 //!   * **Explicit only; gated through review.** We extract ONLY what the user stated in so many words —
-//!     never a preference INFERRED from behaviour (that is Stage 5). Each record lands unconfirmed at a
-//!     seed confidence, so it is a suggestion in Teach, never a silently-applied rule. The model reply is
-//!     untrusted DATA: extracted + validated defensively, then deduped so a re-stated preference is
-//!     captured once.
+//!     never a preference INFERRED from behaviour (that is Stage 5). Each waits for the person's yes, and
+//!     is no [`crate::preferences`] record before that. The model reply is untrusted DATA: extracted +
+//!     validated defensively, then deduped so a re-stated preference is asked about once.
 //!   * **Authored user content only.** We feed the model the USER side of the new turns only — never the
 //!     assistant's replies or the RAG context assembled into the prompt — the same authored-only
 //!     discipline `chat_index::render_authored_segment` enforces for embedding.
@@ -33,15 +31,14 @@ use std::time::Duration;
 
 use chrono::{NaiveDate, NaiveDateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
+use crate::assistant::changes::{self, From, Now, Origin};
+use crate::assistant::memories;
 use crate::error::{Error, Result};
 use crate::preferences::{self, DraftPreference};
 use crate::{chat, clock, entities, AppState};
 
-/// Seed confidence for a chat-extracted record: an explicit statement, but auto-captured and not yet
-/// vouched for by the user — so it lands below 1.0 and unconfirmed, awaiting a "Keep" in Teach.
-const SEED_CONFIDENCE: f64 = 0.6;
 /// Skip the model call when the new user text is shorter than this — a couple of words can't carry a
 /// stated preference, and it saves a call on trivial exchanges the triviality filter didn't already cut.
 const MIN_CONTENT_CHARS: usize = 15;
@@ -71,28 +68,6 @@ fn extractable_user_turns(pairs: &[chat::TurnPair]) -> Vec<String> {
         .collect()
 }
 
-/// Resolve a draft's project NAME to a canonical entity, WITHOUT creating one — an untrusted chat
-/// mention must never mint a new project (that would pollute the canonical list). A project-scoped draft
-/// whose name resolves to nothing is downgraded to `global` (the value is still worth suggesting; the
-/// user can re-scope it in Teach) rather than inventing an entity or dropping the preference. Returns the
-/// `(scope, entity_id)` to store.
-fn resolve_draft_target(
-    conn: &Connection,
-    draft: &DraftPreference,
-) -> Result<(String, Option<i64>)> {
-    if draft.scope != preferences::SCOPE_PROJECT {
-        return Ok((draft.scope.clone(), None));
-    }
-    let resolved = match draft.project_name.as_deref().map(str::trim) {
-        Some(name) if !name.is_empty() => entities::resolve_project(conn, name, false)?,
-        _ => None,
-    };
-    match resolved {
-        Some(id) => Ok((preferences::SCOPE_PROJECT.to_string(), Some(id))),
-        None => Ok((preferences::SCOPE_GLOBAL.to_string(), None)),
-    }
-}
-
 /// The person's day the newest message the model is shown was written on: what "until Friday"
 /// counts from. A stored time is UTC without saying so; one that can't be read falls back to today.
 fn written_on(pairs: &[chat::TurnPair], zone: chrono_tz::Tz) -> NaiveDate {
@@ -103,69 +78,32 @@ fn written_on(pairs: &[chat::TurnPair], zone: chrono_tz::Tz) -> NaiveDate {
     clock::today_in_at(zone, at)
 }
 
-/// Persist the extracted drafts: resolve each to its target, skip any that already exist (dedup), and
-/// insert the rest as unconfirmed `source='chat'` suggestions — then advance the extraction cursor to
-/// `cursor_to`, all in one transaction so the cursor and the records commit together. Returns how many
-/// records were newly inserted. Pure DB logic — unit-tested without the model.
-///
-/// One said again with another end isn't lost as a duplicate: a suggestion still waiting takes the
-/// new end, and a record the person wrote or kept gets a suggestion beside it, for them to decide.
+/// Put what was found before the person, and remember how far this chat was read (`cursor_to`), all or nothing.
+/// It waits in the chat and in Teach ([`changes::suggest`]). Answers how many are new.
 fn persist_extraction(
-    conn: &mut Connection,
+    conn: &Connection,
     conversation_id: i64,
-    drafts: &[DraftPreference],
+    found: &[DraftPreference],
     cursor_to: i64,
+    model: Option<&str>,
 ) -> Result<usize> {
-    let tx = conn.transaction()?;
-    let mut inserted = 0usize;
-    for (i, draft) in drafts.iter().enumerate() {
-        let (scope, entity_id) = resolve_draft_target(&tx, draft)?;
-        // The batch is checked too: a draft already ended is never "already stored".
-        if drafts[..i].contains(draft) {
-            continue;
-        }
-        let twins = preferences::live_twins(
-            &tx,
-            &scope,
-            entity_id,
-            draft.condition.as_deref(),
-            &draft.value,
+    let origin = Origin {
+        conversation: Some(conversation_id),
+        ..Origin::of(From::Chat)
+    };
+    let zone = crate::commands::resolve_zone(conn);
+    let now = Now {
+        today: clock::today_sql_in(zone),
+        zone,
+    };
+    let drafts = memories::drafts(conn, found)?;
+    changes::suggest(conn, origin, drafts, &now, model, |tx| {
+        tx.execute(
+            "UPDATE chat_sessions SET prefs_covers_up_to_turn_id = ?1 WHERE conversation_id = ?2",
+            params![cursor_to, conversation_id],
         )?;
-        if !twins.is_empty() {
-            // Already stored. Saying it again without an end isn't taking the end away.
-            let Some(ends_on) = draft.ends_on.as_deref() else {
-                continue;
-            };
-            if twins
-                .iter()
-                .any(|t| t.confirmed && t.ends_on.as_deref() == Some(ends_on))
-            {
-                continue;
-            }
-            if let Some(waiting) = twins.iter().find(|t| !t.confirmed) {
-                preferences::set_ends_on(&tx, waiting.id, Some(ends_on))?;
-                continue;
-            }
-        }
-        let id = preferences::add_preference(
-            &tx,
-            &scope,
-            entity_id,
-            draft.condition.as_deref(),
-            &draft.value,
-            preferences::SOURCE_CHAT,
-            SEED_CONFIDENCE,
-            false,
-        )?;
-        preferences::set_ends_on(&tx, id, draft.ends_on.as_deref())?;
-        inserted += 1;
-    }
-    tx.execute(
-        "UPDATE chat_sessions SET prefs_covers_up_to_turn_id = ?1 WHERE conversation_id = ?2",
-        params![cursor_to, conversation_id],
-    )?;
-    tx.commit()?;
-    Ok(inserted)
+        Ok(())
+    })
 }
 
 /// Extract stated preferences from ONE conversation's new turns, if any: short read lock (the cursor +
@@ -365,17 +303,18 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
     // 4. Short write lock: land the records (resolve + dedup) and advance the cursor together; log spend.
     let inserted = {
         let state = app.state::<AppState>();
-        let mut conn = state.conn()?;
+        let conn = state.conn()?;
         // In the vault the turns were read from: another has a conversation by the same number.
         state.check_same_vault(epoch)?;
-        let inserted = persist_extraction(&mut conn, conversation_id, &drafts, cursor_to)?;
         let model = completion
             .model
             .as_deref()
             .or(Some(route.primary_model_id()));
+        let inserted = persist_extraction(&conn, conversation_id, &drafts, cursor_to, model)?;
         crate::commands::log_usage(&conn, "chat_prefs", model, &completion.usage, &meta);
         inserted
     };
+    let _ = app.emit(crate::commands::ASSISTANT_CHANGED, ());
     Ok(inserted)
 }
 
@@ -588,14 +527,19 @@ mod tests {
         );
     }
 
-    /// Each stored row as (value's end, confirmed), oldest first.
-    fn rows(conn: &Connection) -> Vec<(Option<String>, bool)> {
-        conn.prepare("SELECT ends_on, user_confirmed FROM preferences ORDER BY id")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .map(std::result::Result::unwrap)
-            .collect()
+    /// What waits: what each would change, as its kind and its fields that are set.
+    fn waits(conn: &Connection) -> Vec<String> {
+        let all = changes::waiting(conn).unwrap().into_iter();
+        all.map(|e| {
+            let change = serde_json::to_value(&e.change).unwrap();
+            let set = change.as_object().unwrap().iter();
+            let set = set.filter(|(_, v)| !v.is_null()).map(|(_, v)| match v {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            });
+            set.collect::<Vec<_>>().join(" | ")
+        })
+        .collect()
     }
 
     fn paris(ends_on: Option<&str>) -> DraftPreference {
@@ -605,111 +549,72 @@ mod tests {
         }
     }
 
-    fn row(ends_on: Option<&str>, confirmed: bool) -> (Option<String>, bool) {
-        (ends_on.map(String::from), confirmed)
-    }
-
     #[test]
-    fn a_waiting_suggestion_takes_the_end_it_is_said_again_with() {
+    fn a_waiting_one_takes_the_end_it_is_said_again_with() {
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = open_db(dir.path());
+        let conn = open_db(dir.path());
         let conv = session(&conn, None);
-        let mut say = |ends_on| persist_extraction(&mut conn, conv, &[paris(ends_on)], 2).unwrap();
+        let say = |ends_on| persist_extraction(&conn, conv, &[paris(ends_on)], 2, None).unwrap();
 
         assert_eq!(say(None), 1);
         assert_eq!(say(Some("9999-01-01")), 0);
         assert_eq!(say(Some("9999-01-05")), 0);
         assert_eq!(say(None), 0, "saying less takes no end away");
-        assert_eq!(rows(&conn), [row(Some("9999-01-05"), false)]);
+        assert_eq!(waits(&conn), ["9999-01-05 | add_memory | I am in Paris"]);
     }
 
+    /// The old end holds until the yes, and the yes leaves one.
     #[test]
-    fn a_kept_one_said_again_with_another_end_is_suggested_and_keeping_that_leaves_one() {
+    fn a_kept_one_said_again_with_another_end_asks_to_change_that() {
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = open_db(dir.path());
+        let conn = open_db(dir.path());
         let conv = session(&conn, None);
-        let id = preferences::add_preference(
-            &conn,
-            "global",
-            None,
-            None,
-            "I am in Paris",
-            preferences::SOURCE_USER,
-            1.0,
-            true,
-        )
-        .unwrap();
+        let add = |value| {
+            let source = preferences::SOURCE_USER;
+            preferences::add_preference(&conn, "global", None, None, value, source, 1.0, true)
+        };
+        let id = add("I am in Paris").unwrap();
         preferences::set_ends_on(&conn, id, Some("9999-01-01")).unwrap();
-        let mut say = |ends_on| persist_extraction(&mut conn, conv, &[paris(ends_on)], 2).unwrap();
+        let say = |ends_on| persist_extraction(&conn, conv, &[paris(ends_on)], 2, None).unwrap();
 
         assert_eq!(say(None), 0);
         assert_eq!(say(Some("9999-01-01")), 0, "the same end is nothing new");
         assert_eq!(say(Some("9999-01-05")), 1);
-        assert_eq!(say(Some("9999-01-07")), 0, "one suggestion, not two");
-        assert_eq!(
-            rows(&conn),
-            [
-                row(Some("9999-01-01"), true),
-                row(Some("9999-01-07"), false)
-            ]
-        );
+        assert_eq!(say(Some("9999-01-07")), 0, "one question, not two");
+        assert_eq!(waits(&conn), [format!("9999-01-07 | {id} | edit_memory")]);
+        let ends = || preferences::stored(&conn, id).unwrap().unwrap().ends_on;
+        assert_eq!(ends().as_deref(), Some("9999-01-01"));
 
-        let waiting: i64 = conn
-            .query_row(
-                "SELECT id FROM preferences WHERE user_confirmed = 0",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        preferences::confirm_preference(&conn, waiting).unwrap();
-        assert_eq!(rows(&conn), [row(Some("9999-01-07"), true)]);
-        // The one that stayed is the person's own row, and keeping it again changes nothing.
-        preferences::confirm_preference(&conn, id).unwrap();
-        assert_eq!(rows(&conn), [row(Some("9999-01-07"), true)]);
+        let now = Now {
+            today: "2026-12-29".into(),
+            zone: chrono_tz::UTC,
+        };
+        let waiting = changes::waiting(&conn).unwrap()[0].id;
+        let _ = changes::decide(&conn, &[waiting], true, false, &now).unwrap();
+        assert_eq!(ends().as_deref(), Some("9999-01-07"));
+        assert_eq!(preferences::list_preferences(&conn).unwrap().len(), 1);
     }
 
     #[test]
-    fn persist_keeps_the_end_date_and_an_ended_one_is_captured_once_per_batch() {
+    fn what_was_said_waits_once_names_its_chat_and_moves_the_cursor() {
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = open_db(dir.path());
+        let conn = open_db(dir.path());
         let conv = session(&conn, None);
-        let mut paris = draft("global", None, "I am in Paris");
-        paris.ends_on = Some("2000-01-07".into());
-
-        let batch = [paris.clone(), paris.clone()];
-        assert_eq!(persist_extraction(&mut conn, conv, &batch, 2).unwrap(), 1);
-        let ends_on: String = conn
-            .query_row("SELECT ends_on FROM preferences", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(ends_on, "2000-01-07");
-        // It has ended, so saying it again later is a new suggestion.
-        assert_eq!(persist_extraction(&mut conn, conv, &[paris], 4).unwrap(), 1);
-    }
-
-    #[test]
-    fn persist_inserts_dedups_and_advances_the_cursor() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut conn = open_db(dir.path());
-        let conv = session(&conn, None);
-
         let drafts = vec![
             draft("global", None, "Use DD-MM-YYYY dates"),
-            draft("global", None, "  use dd-mm-yyyy dates  "), // dup of the first (case/space-insensitive)
+            draft("global", None, "  use dd-mm-yyyy dates  "), // the same, in other letters
         ];
-        let inserted = persist_extraction(&mut conn, conv, &drafts, 4).unwrap();
-        assert_eq!(inserted, 1, "the duplicate is skipped");
+        let say = || persist_extraction(&conn, conv, &drafts, 4, Some("a/model")).unwrap();
+        assert_eq!(say(), 1);
+        assert_eq!(say(), 0, "the same turns read again");
 
-        let (value, source, confirmed): (String, String, bool) = conn
-            .query_row(
-                "SELECT value, source, user_confirmed FROM preferences",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)),
-            )
-            .unwrap();
-        assert_eq!(value, "Use DD-MM-YYYY dates");
-        assert_eq!(source, "chat", "stored with the chat origin");
-        assert!(!confirmed, "surfaces as an unconfirmed suggestion");
-
+        let waiting = changes::waiting(&conn).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].about, "Use DD-MM-YYYY dates");
+        assert_eq!(waiting[0].origin.from, From::Chat);
+        assert_eq!(waiting[0].origin.conversation, Some(conv));
+        let kept = preferences::list_preferences(&conn).unwrap();
+        assert!(kept.is_empty(), "nothing is kept before the yes");
         let cursor: Option<i64> = conn
             .query_row(
                 "SELECT prefs_covers_up_to_turn_id FROM chat_sessions WHERE conversation_id = ?1",
@@ -717,33 +622,18 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(cursor, Some(4), "cursor advanced to the newest turn");
-
-        // Re-running the SAME drafts inserts nothing (both now dedup against the stored record).
-        let again = persist_extraction(&mut conn, conv, &drafts, 4).unwrap();
-        assert_eq!(again, 0, "idempotent across sweeps");
+        assert_eq!(cursor, Some(4));
     }
 
     #[test]
-    fn unresolved_project_draft_is_downgraded_to_global_not_invented() {
+    fn a_project_that_is_not_there_is_left_out_and_never_made() {
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = open_db(dir.path());
+        let conn = open_db(dir.path());
         let conv = session(&conn, None);
-
-        // "Nonesuch" resolves to no existing entity → downgrade to global, don't mint a project.
-        persist_extraction(
-            &mut conn,
-            conv,
-            &[draft("project", Some("Nonesuch"), "Keep replies terse")],
-            8,
-        )
-        .unwrap();
-        let (scope, entity): (String, Option<i64>) = conn
-            .query_row("SELECT scope, entity_id FROM preferences", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .unwrap();
-        assert_eq!(scope, "global");
-        assert_eq!(entity, None);
+        let drafts = [draft("project", Some("Nonesuch"), "Keep replies terse")];
+        persist_extraction(&conn, conv, &drafts, 8, None).unwrap();
+        assert_eq!(waits(&conn), ["add_memory | Keep replies terse"]);
+        let projects = entities::canonical_project_names(&conn).unwrap();
+        assert!(!projects.iter().any(|p| p == "Nonesuch"));
     }
 }

@@ -15,7 +15,9 @@ import { CoreTaskList } from "./CoreTaskList";
 import { ContextMenuHost } from "../ui/ContextMenuHost";
 import { closeContextMenu } from "../../lib/contextMenu";
 
-let tasksChanged: (() => void) | null = null;
+const listeners = new Set<() => void>();
+/** A task was written somewhere: everybody who listens hears it. */
+const tasksChanged = () => listeners.forEach((heard) => heard());
 
 vi.mock("../../lib/ipc", () => ({
   addTask: vi.fn(async () => 99),
@@ -28,11 +30,11 @@ vi.mock("../../lib/ipc", () => ({
   listTasks: vi.fn(async () => []),
   listTaskStacks: vi.fn(async () => []),
   onTasksChanged: vi.fn(async (handler: () => void) => {
-    tasksChanged = handler;
-    return () => {
-      tasksChanged = null;
-    };
+    listeners.add(handler);
+    return () => listeners.delete(handler);
   }),
+  onPeopleChanged: vi.fn(async () => () => {}),
+  peopleOnTasks: vi.fn(async () => ({})),
   reorderTasks: vi.fn(async () => {}),
   updateTask: vi.fn(async () => {}),
 }));
@@ -97,7 +99,8 @@ function task(over: Partial<Task> = {}): Task {
 beforeEach(() => {
   vi.clearAllMocks();
   depth = "standard";
-  tasksChanged = null;
+  listeners.clear();
+  mocked.peopleOnTasks.mockResolvedValue({});
   // clearAllMocks keeps implementations: start each test from an empty store.
   mocked.listTasks.mockResolvedValue([]);
   mocked.listTaskStacks.mockResolvedValue([]);
@@ -181,8 +184,8 @@ describe("CoreTaskList", () => {
     render(<CoreTaskList project="Atlas" />);
     await screen.findByText("Before");
     mocked.listTasks.mockResolvedValueOnce([task({ title: "After" })]);
-    await waitFor(() => expect(tasksChanged).not.toBeNull());
-    act(() => tasksChanged?.());
+    await waitFor(() => expect(listeners.size).toBeGreaterThan(0));
+    act(() => tasksChanged());
     expect(await screen.findByText("After")).toBeTruthy();
   });
 
@@ -298,5 +301,42 @@ describe("CoreTaskList right-click menu", () => {
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }),
     );
     expect(mocked.deleteTask).not.toHaveBeenCalled();
+  });
+});
+
+describe("who a task is for (#1506)", () => {
+  const ada = { id: 1, uid: "a", name: "Ada Example" };
+  const ben = { id: 2, uid: "b", name: "Ben Example" };
+  const cleo = { id: 3, uid: "c", name: "Cleo Example" };
+
+  it("shows their names on the row, and a click opens the record", async () => {
+    mocked.listTasks.mockResolvedValue([task({ id: 1 }), task({ id: 2, title: "Nobody's" })]);
+    mocked.peopleOnTasks.mockResolvedValue({ "1": [ada, ben] });
+    const onOpenPerson = vi.fn();
+    render(<CoreTaskList project="Atlas" onOpenPerson={onOpenPerson} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ben Example/ }));
+    expect(onOpenPerson).toHaveBeenCalledWith("b");
+    expect(screen.getAllByText(/Ada Example/)).toHaveLength(1);
+  });
+
+  it("names two and counts the rest, as plain text where no record can be opened", async () => {
+    mocked.listTasks.mockResolvedValue([task()]);
+    mocked.peopleOnTasks.mockResolvedValue({ "1": [ada, ben, cleo] });
+    render(<CoreTaskList project="Atlas" />);
+    await screen.findByText(/Ben Example/);
+    expect(screen.queryByRole("button", { name: /Example/ })).toBeNull();
+    expect(screen.queryByText(/Cleo Example/)).toBeNull();
+    expect(screen.getByText("+1").title).toBe("Cleo Example");
+  });
+
+  it("reads them again when a task changes, and lists the tasks when they can't be read", async () => {
+    mocked.listTasks.mockResolvedValue([task()]);
+    mocked.peopleOnTasks.mockRejectedValueOnce("locked");
+    render(<CoreTaskList project="Atlas" />);
+    await screen.findByText("Write the pitch");
+    expect(screen.queryByRole("alert")).toBeNull();
+    mocked.peopleOnTasks.mockResolvedValue({ "1": [ada] });
+    act(() => tasksChanged());
+    await screen.findByText(/Ada Example/);
   });
 });

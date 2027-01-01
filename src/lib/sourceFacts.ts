@@ -93,7 +93,9 @@ export function knownFacts(doc: Document): KnownFacts {
   }
   const written = id.startsWith("doc:");
   const note = id.startsWith("note:");
-  if (!written && !note && !id.startsWith("mod:")) return facts;
+  // A file in the cloud that became a document of PM's own, with the author it had there.
+  const turned = id.startsWith("gdrive:") || id.startsWith("onedrive:");
+  if (!written && !note && !turned && !id.startsWith("mod:")) return facts;
   // A link that was saved is written like any document, but its words are the site's.
   const theirs = doc.written_by === "other";
   const mine = !theirs && (written || (note && !id.startsWith("note:chat-"))) ? YOU : null;
