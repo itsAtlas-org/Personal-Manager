@@ -82,6 +82,17 @@ pub(super) fn focus_changed<T>(value: T) -> Wrote<T> {
     }
 }
 
+/// A write that may have settled what PM's assistant asked of the mod, so its log says something else.
+pub(super) fn log_changed<T>(value: T) -> Wrote<T> {
+    Wrote {
+        value,
+        aftermath: Aftermath {
+            log: true,
+            ..Aftermath::default()
+        },
+    }
+}
+
 /// Run `work` as a read, under the guard, then ask once more whether the call is current.
 pub(super) async fn read<H: Host, T: Send + 'static>(
     host: &H,

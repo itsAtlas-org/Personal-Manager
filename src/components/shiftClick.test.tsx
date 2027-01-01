@@ -101,7 +101,8 @@ describe("Shift and a click", () => {
     );
     click("Tasks");
     click("one", true);
-    expect(onToggle.mock.calls[1][0]).toHaveLength(2);
+    // Tasks, the birthdays under it, and the calendar.
+    expect(onToggle.mock.calls[1][0]).toHaveLength(3);
     expect(onToggle.mock.calls[1][0]).toContain("one");
     expect(onToggle.mock.calls[1][1]).toBe(false);
   });

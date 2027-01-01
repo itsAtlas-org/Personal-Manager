@@ -19,7 +19,7 @@ import type { CalendarAsk } from "../../lib/calendarAsk";
 import type { AssistantEntry, AssistantLog as Log, AssistantOutcome } from "../../lib/types";
 import { Button, Callout, SectionLabel } from "../ui";
 import { ChangeText, MovedOn } from "./ChangeText";
-import { isEvent, origin, verb } from "./changeWords";
+import { cameToNothing, isEvent, origin, verb } from "./changeWords";
 import { useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
@@ -172,7 +172,7 @@ export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) =
                       <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
                         <span className="font-num">{formatDateTime(entry.at)}</span> ·{" "}
                         {origin(entry)}
-                        {entry.undone_at && (
+                        {entry.undone_at && !cameToNothing(entry) && (
                           <>
                             {" "}
                             {say("· Undone")}{" "}

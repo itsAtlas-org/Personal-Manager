@@ -19,6 +19,7 @@ use crate::event_kept;
 use crate::event_projects::Reach;
 use crate::ingest::load_document;
 use crate::people::at_meeting::{self, AtMeeting};
+use crate::people::birthdays::{self, Birthdays};
 use crate::people::expected::{self, Expected, Meeting};
 use crate::people::on_events::{self, DueReminder, EventKept};
 use crate::speech::minutes;
@@ -120,6 +121,37 @@ pub fn remind_of_event(
     drop(conn);
     event_kept::announce_changed(&app);
     Ok(now)
+}
+
+/// Whose birthdays the Calendar draws, and which a calendar has already. Off the main thread: it reads
+/// everybody, and it is asked again whenever a calendar synced.
+#[tauri::command]
+pub async fn calendar_birthdays(window: Window, app: AppHandle) -> Result<Birthdays> {
+    require_people_window(&window)?;
+    spawn_blocking_result("whose birthdays there are", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        birthdays::birthdays(&conn)
+    })
+    .await
+}
+
+/// "No" to whether a birthday is somebody's: kept, so PM doesn't ask it again.
+#[tauri::command]
+pub fn not_their_birthday(
+    window: Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    event_id: String,
+    person: i64,
+) -> Result<()> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    let ev = event_kept::mirrored(&conn, &event_id)?;
+    event_kept::never_on(&conn, &ev, person)?;
+    drop(conn);
+    event_kept::announce_changed(&app);
+    Ok(())
 }
 
 /// What an event was made with, once its calendar has it: `made` is the UID its create answered with.

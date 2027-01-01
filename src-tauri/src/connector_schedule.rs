@@ -95,8 +95,8 @@ pub(crate) async fn read_files(app: AppHandle, shared_with_me: bool, asked_by: S
     if state.index_free_soon().await.is_err() {
         return false;
     }
-    if let Err(e) = file_reading::look_for_scans(&state) {
-        eprintln!("file-reading: the scans weren't looked for ({e})");
+    if let Err(e) = file_reading::look_for_pictures(&state) {
+        eprintln!("file-reading: the scans and photos weren't looked for ({e})");
     }
     let _ = cloud_sync::drive_sync_core(&app, None, shared_with_me, StartedBy::Pm).await;
     let _ = cloud_sync::onedrive_sync_core(&app, None, StartedBy::Pm).await;

@@ -33,9 +33,11 @@ import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { MeetingsView } from "./components/meetings/MeetingsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
+import { HandedPageDialog } from "./components/imports/SaveLinkDialog";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
+import { useReachOut } from "./components/people/useReachOut";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
 import { forgetAllMergeOffers } from "./lib/mergeOffers";
 import { Composer } from "./components/Composer";
@@ -74,7 +76,7 @@ import { WhatsNew } from "./components/WhatsNew";
 import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
-import type { Target } from "./lib/targets";
+import type { MailListName, Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
 import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
@@ -134,6 +136,7 @@ import {
   listConversations,
   onFocusTalk,
   listSharedVaults,
+  lockApp,
   markActivity,
   onBriefingWindowClosed,
   onDocumentLanded,
@@ -166,6 +169,7 @@ import type {
   CalendarEvent,
   EventAt,
   Conversation,
+  HandedPage,
   OwedMeeting,
   Settings,
   SharedVaultAd,
@@ -180,7 +184,9 @@ import {
   resetArrivalProposals,
   runProposalsAfterSync,
 } from "./lib/reviewProposals";
+import { whenAppOpens } from "./lib/appLock";
 import { onDocumentsLanded, resetDocumentFeed } from "./lib/documentFeed";
+import { useDocumentsLeft } from "./lib/documentWrites";
 import { subscribeUntilCleanup } from "./lib/subscribe";
 import { onTeardown } from "./lib/teardown";
 import { VaultJoin } from "./components/VaultJoin";
@@ -337,6 +343,8 @@ export default function App() {
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
   const storeOpen = !loading && !vaultNeedsUnlock && !vault?.fault && vaultLock?.active !== false;
   const owedMeetings = useOwedMeetings(storeOpen, view);
+  // Who it is time to be in touch with: the same badge, and the top of the People tab.
+  const toReach = useReachOut(storeOpen, view);
   // Google Contacts: the "Changes to check" count joins the People badge, an account Google signed
   // out lights Settings' dot, and opening People (or coming back to the window) nudges the sync.
   const contactsAttention = useContactsAttention(storeOpen, view);
@@ -622,6 +630,8 @@ export default function App() {
 
   // The app lock's switch is in the store, so a boot with the store closed couldn't ask: without this its
   // lock screen never came, while PM's own half went on refusing as locked.
+  // The pop-out Calendar can unlock PM too.
+  useEffect(() => whenAppOpens(() => setLocked(false)), []);
   async function followAppLock() {
     const lock = await appLockStatus().catch(() => null);
     if (lock?.locked) setLocked(true);
@@ -835,6 +845,7 @@ export default function App() {
       off();
     };
   }, [refreshReviewCount]);
+  useDocumentsLeft(() => void refreshReviewCount());
 
   // Re-read the conversation roster on the way INTO the Chats tab, for the same reason as the badge
   // above: it is the only thing that keeps the tab's per-project chat counts honest.
@@ -983,12 +994,19 @@ export default function App() {
     [],
   );
 
+  const [handedPage, setHandedPage] = useState<HandedPage | null>(null);
   // What a key or `pm --open` asked for (#1310), collected once PM is past every gate below. As Ctrl+K,
   // it changes nothing behind an open dialog, which would lose what that dialog holds: PM is in front,
   // and the person is looking at what they left. What's New holds nothing to lose, and is up by itself on
   // the first start of a new version.
   useOpenRequests(storeOpen && aiReady && !locked && !vault?.deleted_notice, (word) => {
-    const action = isAnyDialogOpen() && !showWhatsNew ? null : openAction(word, navEntries);
+    const asked = openAction(word, navEntries);
+    // A page from the browser holds something too, so it waits for the dialog to close.
+    if (asked?.kind === "save-link") {
+      onceNoDialogIsOpen(() => setHandedPage(asked.page));
+      return;
+    }
+    const action = isAnyDialogOpen() && !showWhatsNew ? null : asked;
     if (action?.kind === "view") setView(action.view);
     else if (action?.kind === "to-review") openReview();
     else if (action?.kind === "new-document") void newDocument();
@@ -1072,8 +1090,13 @@ export default function App() {
 
   /** The mail a line in the Focus box asks for, until the Mail tab has it. */
   const [mailAsk, setMailAsk] = useState<string | null>(null);
-  /** The mail a link leads to, until the Mail tab has opened it. */
-  const [mailShown, setMailShown] = useState<number | null>(null);
+  /** The mail or the list a link leads to, until the Mail tab has opened it. */
+  const [mailShown, setMailShown] = useState<number | MailListName | null>(null);
+  /** Open a mail, or a list of it, in the Mail tab. */
+  const openMailIn = (what: number | MailListName) => {
+    setMailShown(what);
+    setView("mail");
+  };
 
   /** What a line in the Focus box asks of the calendar, after the person's yes there, or its undo. */
   function toCalendar(ask: CalendarAsk) {
@@ -1474,6 +1497,7 @@ export default function App() {
                   peopleCount={peopleBadgeCount(
                     owedMeetings.meetings.length,
                     contactsAttention.changes,
+                    toReach.length,
                   )}
                   betterFit={betterFit}
                   sheetsNudge={sheetsNudge}
@@ -1570,6 +1594,7 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       onUpgrade={handleUpgrade}
                       onBack={() => setView("focus")}
+                      onOpenPerson={openPerson}
                       onOpenDocuments={() => setView("documents")}
                     />
                   </main>
@@ -1588,6 +1613,7 @@ export default function App() {
                       asked={eventAsked}
                       onAskedTaken={() => setEventAsked(null)}
                       onOpenPerson={openPerson}
+                      changesPeople
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
                   </main>
@@ -1635,9 +1661,11 @@ export default function App() {
                       add={personAdd}
                       onAddTaken={() => setPersonAdd(null)}
                       onOpenProject={openProject}
+                      onOpenMail={openMailIn}
                       onShowPlace={showPlace.show}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
+                      toReach={toReach}
                       onOpenContactsSettings={(anchor) => {
                         // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.
@@ -1712,6 +1740,7 @@ export default function App() {
                     <h1 className="sr-only">{say("Chats")}</h1>
                     <ChatView
                       messages={chat.messages}
+                      conversationId={activeId}
                       prompts={chat.prompts}
                       confidences={chat.confidences}
                       providers={chat.providers}
@@ -1920,6 +1949,7 @@ export default function App() {
                     newChat: startGlobalChat,
                     openBackup: () => openSettings("backup"),
                     showWhatsNew: () => setShowWhatsNew(true),
+                    lock: () => void lockApp().catch(() => {}),
                   }}
                 />
               )}
@@ -1946,6 +1976,9 @@ export default function App() {
             {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
                 lives outside React, so the curtain above doesn't lose it. */}
             <DocumentEditorHost />
+            {handedPage && (
+              <HandedPageDialog page={handedPage} onClose={() => setHandedPage(null)} />
+            )}
             <LeftSaving />
 
             <OpenTargets
@@ -1954,10 +1987,8 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
-              onOpenMail={(id) => {
-                setMailShown(id);
-                setView("mail");
-              }}
+              onOpenMail={openMailIn}
+              onOpenMod={setView}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);

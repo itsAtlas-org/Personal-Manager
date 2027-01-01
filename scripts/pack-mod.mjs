@@ -114,6 +114,8 @@ export const PERMISSIONS = [
   "pictures.save",
   "files.save",
   "health.read",
+  "people.pick",
+  "documents.words",
   "trips.share",
   "trips.read",
 ];
@@ -131,6 +133,8 @@ export const FIRST_PARTY_PERMISSIONS = [
   "pictures.save",
   "files.save",
   "health.read",
+  "people.pick",
+  "documents.words",
   "trips.share",
   "trips.read",
 ];
@@ -144,14 +148,24 @@ export const BESIDE_PEOPLE_RELATIONS = ["storage", "ui.tab"];
 /** How the person walked, slept and trained, and its own list, by the same rule. */
 export const HEALTH_READ = "health.read";
 export const BESIDE_HEALTH_READ = ["storage", "ui.tab", "trips.read"];
-/** package.rs `ABOUT_PEOPLE`: the three, in its order. */
-export const ABOUT_PEOPLE = [
-  [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES],
-  [PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS],
-  [HEALTH_READ, BESIDE_HEALTH_READ],
-];
+/** What the person ticks about people in PM's own list, and its own list, by the same rule. */
+export const PEOPLE_PICK = "people.pick";
+export const BESIDE_PEOPLE_PICK = ["storage", "ui.tab", "calendar.read", "ai", "documents.words"];
 /** The contributions a manifest that asks for one of them may have, by the same rule. */
 export const CONTRIBUTIONS_BESIDE_PEOPLE = ["nav.tab", "help"];
+export const CONTRIBUTIONS_BESIDE_PEOPLE_PICK = [
+  "nav.tab",
+  "help",
+  "focus.panel",
+  "assistant.things",
+];
+/** package.rs `ABOUT_PEOPLE`: the four, in its order, each with its two lists. */
+export const ABOUT_PEOPLE = [
+  [PEOPLE_PLACES, BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE],
+  [PEOPLE_RELATIONS, BESIDE_PEOPLE_RELATIONS, CONTRIBUTIONS_BESIDE_PEOPLE],
+  [HEALTH_READ, BESIDE_HEALTH_READ, CONTRIBUTIONS_BESIDE_PEOPLE],
+  [PEOPLE_PICK, BESIDE_PEOPLE_PICK, CONTRIBUTIONS_BESIDE_PEOPLE_PICK],
+];
 const FORBIDDEN_SECRET_HEADERS = [
   "connection",
   "content-length",
@@ -506,13 +520,13 @@ export function permissionFault(tier, asked, contributions) {
     const voice = ["voice.input", "voice.meetings"].find((c) => contributions.includes(c));
     if (voice) return `only an Atlas mod may have a ${voice}`;
   }
-  for (const [about, beside] of ABOUT_PEOPLE) {
+  for (const [about, beside, may] of ABOUT_PEOPLE) {
     if (!asked.has(about)) continue;
     const other = [...asked].sort(cmp).find((p) => p !== about && !beside.includes(p));
     if (other !== undefined) {
       return `a mod that asks for ${quote(about)} may not ask for ${quote(other)} too`;
     }
-    const drawn = contributions.find((c) => !CONTRIBUTIONS_BESIDE_PEOPLE.includes(c));
+    const drawn = contributions.find((c) => !may.includes(c));
     if (drawn !== undefined) return `a mod that asks for ${quote(about)} may not have a ${drawn}`;
   }
   return null;
@@ -686,7 +700,15 @@ export function checkManifest(raw, files) {
       raw.contributions,
       "contributions",
       [],
-      ["nav.tab", "calendar.overlay", "focus.panel", "voice.input", "voice.meetings", "help"],
+      [
+        "nav.tab",
+        "calendar.overlay",
+        "focus.panel",
+        "assistant.things",
+        "voice.input",
+        "voice.meetings",
+        "help",
+      ],
     );
     if ("nav.tab" in c) {
       fields(c["nav.tab"], "nav.tab", ["label"]);
@@ -699,10 +721,14 @@ export function checkManifest(raw, files) {
     }
     if ("focus.panel" in c) {
       const { shape } = fields(c["focus.panel"], "focus.panel", ["label"], ["shape"]);
-      if (shape !== undefined && shape !== "panel" && shape !== "strip") {
-        manifestError('focus.panel\'s shape must be "panel" or "strip"');
+      if (shape !== undefined && !["panel", "strip", "page"].includes(shape)) {
+        manifestError('focus.panel\'s shape must be "panel", "strip" or "page"');
       }
       plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
+    }
+    if ("assistant.things" in c) {
+      fields(c["assistant.things"], "assistant.things", ["label"]);
+      plainText("assistant.things' label", c["assistant.things"].label, 40, false, false);
     }
     for (const voice of ["voice.input", "voice.meetings"])
       if (voice in c) fields(c[voice], voice, []);

@@ -51,6 +51,8 @@ export function wideningWords(w: string): string {
       return say("Keep a saved key called “{rest}”", { rest: modText(rest) });
     case "contribution":
       if (rest === "focus.panel") return say("Have a panel of its own on Focus");
+      if (rest === "assistant.things")
+        return say("Let PM's assistant read its list and suggest changes to it");
       if (rest === "voice.input")
         return say("Put a microphone on PM's text boxes, and let you talk with the assistant");
       if (rest === "voice.meetings") return say("Add a Meetings tab that records");
@@ -94,12 +96,14 @@ const WORDS: Record<string, string> = {
   "pictures.save": say("Save pictures it draws, where you say"),
   "files.save": say("Save what it keeps to a file, where you say"),
   "health.read": say("Read your steps, sleep, workouts, body figures and moods"),
+  "people.pick": say("Ask you to pick people, and get what you tick of each"),
+  "documents.words": say("Ask you to pick a document, and read that one"),
   "trips.share": say("Give Health the days and towns of your trips"),
   "trips.read": say("Read the days and towns of your trips that Travel gives it"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
- *  itself holds to: `people.places`, `people.relations` and `health.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
+ *  itself holds to: `people.places`, `people.relations`, `people.pick` and `health.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
  *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
  *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
  *  person's own word for a place they looked at. */
@@ -142,6 +146,12 @@ const NOTES: Record<string, string> = {
   ),
   "trips.share": say(
     "Only Health can read them, and only if you allow it to. It gets the name of a trip, its days and the towns, never an exact place. Travel gets none of your health figures. PM keeps the trips on this computer and leaves them out of backups.",
+  ),
+  "people.pick": say(
+    "PM shows you the list. The mod gets only the names and the things you tick there, never a phone number, an email or an address, and it has no internet access: PM refuses that to any mod that asks for this.",
+  ),
+  "documents.words": say(
+    "PM shows you the list. The mod gets the title and the text of the one you tick, and it can't see your other documents.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

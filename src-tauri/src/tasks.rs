@@ -34,6 +34,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::task_people::{self, OnTask};
 
 /// Emitted (with `()`) after every task or stack write, once the DB guard is dropped. Every live
 /// view listens for it, so a change made on one surface shows on all of them.
@@ -659,11 +660,37 @@ pub fn count_for_project(conn: &Connection, name: &str) -> Result<i64> {
 /// Add a task at the end of the global order. A milestone link fills in the project when none is
 /// given. Returns the new id. Its own transaction: [`add_in`] is the same write for a caller that
 /// has one open.
+#[cfg(test)]
 pub fn add(conn: &Connection, fields: &TaskFields, source: &str) -> Result<i64> {
     let tx = conn.unchecked_transaction()?;
     let id = add_in(&tx, fields, source)?;
     tx.commit()?;
     Ok(id)
+}
+
+/// Two people on each of `tasks`, for the tests at the doors a task leaves PM through: what is at a door may not
+/// name the links itself (INVARIANTS.md I-40). Returns how many links there are.
+#[cfg(test)]
+pub fn put_two_people_on(conn: &Connection, tasks: &[i64]) -> usize {
+    let tx = conn.unchecked_transaction().unwrap();
+    let mut links = 0;
+    for name in ["Ada Example", "Ben Example"] {
+        tx.execute(
+            "INSERT INTO people(uid, display_name) VALUES (lower(hex(randomblob(16))), ?1)",
+            [name],
+        )
+        .unwrap();
+        let person = tx.last_insert_rowid();
+        for task in tasks {
+            task_people::add_in(&tx, *task, &[person]).unwrap();
+            links += 1;
+        }
+    }
+    assert!(tasks
+        .iter()
+        .all(|t| task_people::on(&tx, *t).unwrap().len() == 2));
+    tx.commit().unwrap();
+    links
 }
 
 /// [`add`] inside the caller's transaction: it opens none and commits none, so a caller can put
@@ -875,6 +902,10 @@ pub struct StoredTask {
     pub ordinal: i64,
     pub source: String,
     pub created_at: String,
+    /// Who it is for, by id, so that a deleted task that comes back has them again. Not one of the things
+    /// the user is shown of a change, and never given to a model (I-40).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<OnTask>,
 }
 
 impl StoredTask {
@@ -900,7 +931,7 @@ impl StoredTask {
 
 /// The row of task `id`, or `None` when there is none.
 pub fn stored(conn: &Connection, id: i64) -> Result<Option<StoredTask>> {
-    Ok(conn
+    let task = conn
         .query_row(
             "SELECT title, why, project_name, milestone_id, event_uid, do_start, do_end, deadline, \
                     deadline_kind, deadline_from, lane, stack_id, parked, status, completed_at, \
@@ -927,10 +958,18 @@ pub fn stored(conn: &Connection, id: i64) -> Result<Option<StoredTask>> {
                     ordinal: r.get(15)?,
                     source: r.get(16)?,
                     created_at: r.get(17)?,
+                    people: Vec::new(),
                 })
             },
         )
-        .optional()?)
+        .optional()?;
+    Ok(match task {
+        Some(task) => Some(StoredTask {
+            people: task_people::on(conn, id)?,
+            ..task
+        }),
+        None => None,
+    })
 }
 
 /// Make task `id` what `was` says, status and finishing time included; one that was deleted comes back
@@ -989,7 +1028,7 @@ pub fn put_back_in(tx: &Connection, id: i64, was: &StoredTask) -> Result<()> {
             was.created_at
         ],
     )?;
-    Ok(())
+    task_people::put_back_in(tx, id, &was.people)
 }
 
 /// Turn checklist lines into tasks in one transaction, under the canonical spelling of `project`

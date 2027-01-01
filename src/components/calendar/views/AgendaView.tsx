@@ -23,7 +23,7 @@ import {
 } from "../../../lib/calendar-layout";
 import { declinedName, isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { useDepth } from "../../../theme";
-import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
+import { eventFill, eventHover, inkOn, ownColour } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
 import { say, sayCommas } from "../../../kit/lib/words";
 
@@ -112,7 +112,7 @@ export function AgendaView({
             <ul className="flex flex-1 flex-col gap-1">
               {g.items.map((ev) => {
                 const clickable = !!onEventClick && !ev.inert;
-                const own = eventColour(ev.color_id);
+                const own = ownColour(ev);
                 const ghost = draftNote(ev);
                 const declined = isDeclined(ev);
                 const time = eventTime(ev, g.day);

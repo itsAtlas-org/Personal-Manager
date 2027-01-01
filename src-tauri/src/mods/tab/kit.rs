@@ -441,6 +441,8 @@ mod tests {
                 "ui.savePicture",
                 "ui.saveFile",
                 "health.read",
+                "ui.pickDocumentText",
+                "ui.pickPeople",
                 "trips.set",
                 "trips.read",
                 "calendar.synced",
@@ -448,6 +450,7 @@ mod tests {
                 "people.changed",
                 "map.showPlace",
                 "focus.panel.set",
+                "assistant.things.set",
                 "calendar.picked",
                 "calendar.syncChanged",
                 "voice.heard",
@@ -455,7 +458,11 @@ mod tests {
                 "bookings.picked",
                 "documents.picked",
                 "people.relationsChanged",
-                "health.changed"
+                "health.changed",
+                "document.text",
+                "people.picked",
+                "storage.changed",
+                "assistant.asked"
             ]
         );
         let l = &info.limits;

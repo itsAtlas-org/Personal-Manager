@@ -86,6 +86,7 @@ pub struct ModDto {
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
     pub focus_panel: Option<String>,
+    pub assistant_things: Option<String>,
     /// It is the switch for PM's voice input.
     pub voice_input: bool,
     /// The same for its meeting recorder.
@@ -349,6 +350,7 @@ fn pending_dto(pilot: &Pilot) -> ModDto {
         nav_tab: Some(pilot.tab_label.to_owned()),
         calendar_overlay: None,
         focus_panel: None,
+        assistant_things: None,
         voice_input: false,
         voice_meetings: false,
         shows_places: false,
@@ -413,6 +415,7 @@ pub struct ManifestView {
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
     pub focus_panel: Option<String>,
+    pub assistant_things: Option<String>,
     pub voice_input: bool,
     /// The same for its meeting recorder.
     pub voice_meetings: bool,
@@ -464,6 +467,7 @@ pub fn read_manifest(manifest: &str) -> ManifestView {
         nav_tab: text(&v["contributions"]["nav.tab"]["label"]),
         calendar_overlay: text(&v["contributions"]["calendar.overlay"]["label"]),
         focus_panel: text(&v["contributions"]["focus.panel"]["label"]),
+        assistant_things: text(&v["contributions"]["assistant.things"]["label"]),
         voice_input: v["contributions"][VOICE_INPUT].is_object(),
         voice_meetings: v["contributions"][VOICE_MEETINGS].is_object(),
         help: list(&v["contributions"]["help"])
@@ -698,6 +702,7 @@ fn dto(
         nav_tab: m.nav_tab.clone(),
         calendar_overlay: m.calendar_overlay.clone(),
         focus_panel: m.focus_panel.clone(),
+        assistant_things: m.assistant_things.clone(),
         voice_input: m.voice_input,
         voice_meetings: m.voice_meetings,
         shows_places,
@@ -774,7 +779,7 @@ mod tests {
                 "permissions": [{"id": "documents.meta", "why": "to draw them"}, {"nope": 1}],
                 "internetHosts": ["example.com", 7],
                 "contributions": {"nav.tab": {"label": "Map"}, "calendar.overlay": {"label": "Dates"},
-                    "focus.panel": {"label": "Lines"}, "voice.input": {}, "voice.meetings": {}},
+                    "focus.panel": {"label": "Lines"}, "assistant.things": {"label": "Cards"}, "voice.input": {}, "voice.meetings": {}},
                 "apiVersion": {"min": "1.0", "target": "1.0"},
             })
             .to_string(),
@@ -788,6 +793,7 @@ mod tests {
         assert_eq!(m.nav_tab.as_deref(), Some("Map"));
         assert_eq!(m.calendar_overlay.as_deref(), Some("Dates"));
         assert_eq!(m.focus_panel.as_deref(), Some("Lines"));
+        assert_eq!(m.assistant_things.as_deref(), Some("Cards"));
         assert!(m.voice_input && m.voice_meetings);
         assert_eq!(
             m.api,

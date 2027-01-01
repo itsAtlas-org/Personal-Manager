@@ -147,7 +147,9 @@ fn export_then_import_is_identity() {
     let conf = create_label(&conn, "Conference 2026").unwrap();
     label_people(&conn, &[id], family).unwrap();
     label_people(&conn, &[id], conf).unwrap();
+    in_touch::keep(&conn, &[id], in_touch::Every::from_word("P6W")).unwrap();
     let original = card_of(&conn, id);
+    assert!(original.keep_in_touch.is_some());
 
     let vcf = export_vcf(&conn, &all());
     // What was written reads back as exactly the card it was written from.
@@ -168,6 +170,31 @@ fn export_then_import_is_identity() {
     again.ident = None;
     expected.ident = None;
     assert!(again == expected, "the imported person differs");
+}
+
+/// A file fills in how often to be in touch where PM has nothing, and never changes what PM has.
+#[test]
+fn a_file_says_how_often_to_be_in_touch_only_where_pm_has_nothing() {
+    let (_dir, conn) = store();
+    let file = |word: &str| card_file(&["UID:ann-1", &format!("X-PM-KEEP-IN-TOUCH:{word}")]);
+    let every = |id| {
+        get_person(&conn, id)
+            .unwrap()
+            .in_touch
+            .map(|t| t.every.word())
+    };
+    let first = import_text(&conn, &card_file(&["UID:ann-1"]), &plain());
+    let id = first.touched[0];
+    assert!(every(id).is_none());
+    assert_eq!(import_text(&conn, &file("P6W"), &plain()).updated, 1);
+    assert_eq!(every(id).as_deref(), Some("P6W"));
+    assert_eq!(import_text(&conn, &file("P6W"), &plain()).unchanged, 1);
+    let other = import_text(&conn, &file("P1W"), &plain());
+    assert_eq!(other.kept[0].fields, ["how often to be in touch"]);
+    // A word that is no period is left out, as if the line wasn't there.
+    let odd = import_text(&conn, &file("=HYPERLINK(1)"), &plain());
+    assert_eq!((odd.unchanged, odd.kept.len()), (1, 0));
+    assert_eq!(every(id).as_deref(), Some("P6W"));
 }
 
 #[test]

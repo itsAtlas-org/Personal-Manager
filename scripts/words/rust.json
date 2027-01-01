@@ -5,7 +5,7 @@
     "windows_zones\\.rs$",
     "^people/address_format",
     "^mods/engine",
-    "^assistant/(?:for_app|for_chat|bundle|gather|health_found|mood_found|mail_found|about_pm|watch_lines|letters_)",
+    "^assistant/(?:for_app|for_chat|bundle|gather|health_found|mood_found|mail_found|mail_today|about_pm|watch_lines|letters_)",
     "^speech/(?:minutes|spoken|tidy)",
     "^mods/mcp/",
     "^briefing",
@@ -241,7 +241,6 @@
       "the model reply exceeded the size limit",
       "the model stream sent an oversized line"
     ],
-    "applock.rs": ["biometric app-lock isn't implemented on macOS yet"],
     "backup/adopt_mods.rs": ["developer mode couldn't be reset ({e})", "{name} is parked: {other}"],
     "backup/destination.rs": ["your backup folder"],
     "backup/folder.rs": [
@@ -614,7 +613,11 @@
       "the model returned an empty reply",
       "the model's reply was cut off before it finished"
     ],
-    "people/import.rs": ["some details (over the limit)", "where you met"],
+    "people/import.rs": [
+      "how often to be in touch",
+      "some details (over the limit)",
+      "where you met"
+    ],
     "people/labels.rs": ["label name"],
     "people/merge.rs": ["place and date you met"],
     "people/mod.rs": [
