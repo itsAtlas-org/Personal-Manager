@@ -7,7 +7,7 @@
 import { formatDateOnly, localFormat, monthAndYear, pad2 } from "../../../../src/kit/lib/format";
 import { say } from "../../../../src/kit/lib/words";
 
-export type Span = "week" | "month" | "year";
+export type Span = "day" | "week" | "month" | "year";
 
 export interface Stretch {
   from: string;
@@ -28,8 +28,9 @@ const shifted = (day: string, years: number, months: number, days: number): stri
 };
 export const addDays = (day: string, n: number): string => shifted(day, 0, 0, n);
 
-/** The week (from Monday, as in PM's Calendar), month or year that `day` is in. */
+/** The day itself, or the week (from Monday, as in PM's Calendar), month or year that it is in. */
 export function stretchOf(span: Span, day: string): Stretch {
+  if (span === "day") return { from: day, to: addDays(day, 1) };
   const d = dateOf(day);
   if (span === "week") {
     const from = addDays(day, -((d.getDay() + 6) % 7));
@@ -45,6 +46,7 @@ export function stretchOf(span: Span, day: string): Stretch {
 
 /** The one `by` after it, or before for less than 0. */
 export function movedBy(span: Span, { from }: Stretch, by: number): Stretch {
+  if (span === "day") return stretchOf(span, addDays(from, by));
   if (span === "week") return stretchOf(span, addDays(from, 7 * by));
   return stretchOf(span, span === "month" ? shifted(from, 0, by, 0) : shifted(from, by, 0, 0));
 }
@@ -64,10 +66,12 @@ export function clockOf(at: number, offset: number): Date {
 const year = localFormat({ year: "numeric" });
 const weekday = localFormat({ weekday: "short" });
 const shortMonth = localFormat({ month: "short" });
+const inFull = localFormat({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const inWords = localFormat({ weekday: "short", day: "numeric", month: "short" });
 
 /** What stands above the page for it. */
 export function titleOf(span: Span, { from, to }: Stretch): string {
+  if (span === "day") return inFull(dateOf(from));
   if (span === "year") return year(dateOf(from));
   if (span === "month") return monthAndYear(dateOf(from));
   return say("{from} to {to}", {

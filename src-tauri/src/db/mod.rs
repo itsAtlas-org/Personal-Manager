@@ -1679,6 +1679,7 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE health_files; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
@@ -1968,6 +1969,7 @@ mod tests {
              DROP TABLE mail_tidy_left; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
+             DROP TABLE health_files; \
              DROP TABLE sync_marks; \
              DROP TABLE sync_ids; \
              DROP TABLE file_copies; \

@@ -87,7 +87,7 @@ describe("Google Health in Settings", () => {
     const said = text();
     const button = said.indexOf("Link Google Health");
     for (const words of [
-      "steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate",
+      "steps, distance, active minutes, energy, workouts, sleep, weight, body fat, VO2 max, resting heart rate, heart rate variability, and breathing, blood oxygen and skin temperature asleep",
       "no routes, no heart traces, no cycles, no symptoms",
       "encrypted on this computer",
       "No AI model sees them, unless you let the assistant",

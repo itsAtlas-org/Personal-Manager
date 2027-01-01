@@ -24,6 +24,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.455.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "A new page in Settings, Power: power saving by hand, or by itself when a laptop is unplugged, with a tick for each thing it saves on.",
+    ],
+  },
+  {
+    version: "3.454.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health opens with your day beside what is usual for you, and can keep the export files you add, encrypted.",
+    ],
+  },
+  {
     version: "3.453.0-alpha",
     date: "2027-01-01",
     highlights: [

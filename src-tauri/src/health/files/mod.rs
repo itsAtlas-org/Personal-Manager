@@ -21,9 +21,9 @@ mod whoop;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
@@ -159,32 +159,34 @@ impl Pile {
     }
 }
 
-/// Everything PM knows in the chosen files, archives and folders, one for each service.
-pub fn open(chosen: &[PathBuf], zone: Zone) -> Result<Vec<Found>, Trouble> {
-    let mut reader = Reader {
-        zone,
-        strava: Pile::default(),
-        whoop: Pile::default(),
-        google: Pile::default(),
-        seen: HashSet::new(),
-        names: 0,
-        bytes: 0,
-    };
+/// Which of the chosen files hold something, and of which services. A folder isn't one of them.
+pub type Useful = Vec<(PathBuf, Vec<SourceKind>)>;
+
+/// Everything PM knows in the chosen files, archives and folders, one for each service, and which of the chosen
+/// files it came from.
+pub fn open_each(chosen: &[PathBuf], zone: Zone) -> Result<(Vec<Found>, Useful), Trouble> {
+    let mut reader = Reader::new(zone);
+    let mut useful = Vec::new();
     for path in chosen {
         reader.path(path, 0)?;
+        let kinds: Vec<SourceKind> = std::mem::take(&mut reader.kinds).into_iter().collect();
+        if !kinds.is_empty() && path.is_file() {
+            useful.push((path.clone(), kinds));
+        }
     }
-    let found: Vec<Found> = [
-        (SourceKind::Strava, reader.strava),
-        (SourceKind::Whoop, reader.whoop),
-        (SourceKind::GoogleExport, reader.google),
-    ]
-    .into_iter()
-    .filter_map(|(kind, pile)| pile.found(kind))
-    .collect();
-    if found.is_empty() {
-        return Err(Trouble::Nothing);
+    Ok((reader.found()?, useful))
+}
+
+/// [`open_each`] for one file PM holds the bytes of.
+pub fn open_held(name: &str, bytes: &[u8], zone: Zone) -> Result<Vec<Found>, Trouble> {
+    let mut reader = Reader::new(zone);
+    let name = name.to_lowercase();
+    if name.ends_with(".zip") {
+        reader.zip(std::io::Cursor::new(bytes))?;
+    } else if is_text(&name) {
+        reader.file(&name, bytes)?;
     }
-    Ok(found)
+    reader.found()
 }
 
 /// What a table or list is, from its name and its first lines.
@@ -213,13 +215,43 @@ struct Reader<'a> {
     strava: Pile,
     whoop: Pile,
     google: Pile,
+    /// The services something was read of since this was last emptied.
+    kinds: BTreeSet<SourceKind>,
     /// Files already read: a folder and the archive it came from hold the same minutes twice.
     seen: HashSet<[u8; 32]>,
     names: usize,
     bytes: u64,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(zone: Zone<'a>) -> Self {
+        Reader {
+            zone,
+            strava: Pile::default(),
+            whoop: Pile::default(),
+            google: Pile::default(),
+            kinds: BTreeSet::new(),
+            seen: HashSet::new(),
+            names: 0,
+            bytes: 0,
+        }
+    }
+
+    fn found(self) -> Result<Vec<Found>, Trouble> {
+        let found: Vec<Found> = [
+            (SourceKind::Strava, self.strava),
+            (SourceKind::Whoop, self.whoop),
+            (SourceKind::GoogleExport, self.google),
+        ]
+        .into_iter()
+        .filter_map(|(kind, pile)| pile.found(kind))
+        .collect();
+        if found.is_empty() {
+            return Err(Trouble::Nothing);
+        }
+        Ok(found)
+    }
+
     fn path(&mut self, path: &Path, depth: usize) -> Result<(), Trouble> {
         self.count()?;
         let name = path
@@ -259,7 +291,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn zip(&mut self, file: File) -> Result<(), Trouble> {
+    fn zip(&mut self, file: impl Read + Seek) -> Result<(), Trouble> {
         let mut zip = ZipArchive::new(BufReader::new(file)).map_err(|_| Trouble::Unreadable)?;
         for n in 0..zip.len() {
             self.count()?;
@@ -300,6 +332,11 @@ impl Reader<'_> {
         if bytes.len() as u64 >= ONE || self.bytes > ALL {
             return Err(Trouble::TooBig);
         }
+        self.kinds.insert(match shape {
+            Shape::Strava => SourceKind::Strava,
+            Shape::Whoop(_) => SourceKind::Whoop,
+            Shape::Table(_) | Shape::List(_) => SourceKind::GoogleExport,
+        });
         if !self.seen.insert(Sha256::digest(&bytes).into()) {
             return Ok(());
         }

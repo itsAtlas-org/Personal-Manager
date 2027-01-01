@@ -2204,6 +2204,17 @@ export interface HealthFile extends Omit<HealthHeld, "read_at"> {
   unread: number;
 }
 
+/** An export file PM keeps (Rust `health::kept::KeptFile`). */
+export interface KeptHealthFile {
+  id: string;
+  name: string;
+  /** Bytes. */
+  size: number;
+  /** Unix seconds. */
+  kept_at: number;
+  kinds: HealthSource[];
+}
+
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */

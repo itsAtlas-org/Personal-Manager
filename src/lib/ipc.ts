@@ -59,6 +59,7 @@ import type {
   HealthFile,
   HealthHeld,
   HealthSource,
+  KeptHealthFile,
   MailAccount,
   MailAfter,
   MailDraft,
@@ -2364,13 +2365,29 @@ export const syncGoogleHealth = (email?: string) => invoke<void>("sync_google_he
 export const previewHealthFiles = (paths: string[]) =>
   invoke<HealthFile[]>("preview_health_files", { paths });
 
-/** Keep what those files hold. The same again changes nothing. */
-export const importHealthFiles = (paths: string[]) =>
-  invoke<HealthFile[]>("import_health_files", { paths });
+/** Keep what those files hold. The same again changes nothing. With `keepFiles` PM keeps the files too,
+ *  encrypted. */
+export const importHealthFiles = (paths: string[], keepFiles: boolean) =>
+  invoke<HealthFile[]>("import_health_files", { paths, keepFiles });
+
+/** The export files PM keeps, the newest first. */
+export const keptHealthFiles = () => invoke<KeptHealthFile[]>("kept_health_files");
+
+/** Read a kept one once more, for what a newer PM finds in it. */
+export const readKeptHealthFile = (id: string) =>
+  invoke<HealthFile[]>("read_kept_health_file", { id });
+
+/** Save a kept one as the ordinary file `path`. */
+export const saveKeptHealthFile = (id: string, path: string) =>
+  invoke<void>("save_kept_health_file", { id, path });
+
+/** Delete a kept one. What was read from it stays. */
+export const deleteKeptHealthFile = (id: string) => invoke<void>("delete_kept_health_file", { id });
 
 /** What PM has from such files. */
 export const healthFiles = () => invoke<HealthHeld[]>("health_files");
 
+/** Takes out what came from one service's files, and the files of it that PM keeps. */
 export const removeHealthFiles = (kind: HealthSource) =>
   invoke<void>("remove_health_files", { kind });
 

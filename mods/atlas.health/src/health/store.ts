@@ -8,7 +8,8 @@ import type { HealthAnswer } from "../../../../src/kit/healthData";
 import { say } from "../../../../src/kit/lib/words";
 import { CODE, PmError, getStored, readHealth, setStored } from "../lib/pm";
 import { addDays, dayOf, movedBy, stretchOf, type Span, type Stretch } from "./days";
-import { BODY, MOVEMENT, type Body, type Movement } from "./figures";
+import { BODY, hasAnything, MOVEMENT, type Body, type Movement } from "./figures";
+import { DAYS_NEEDED, dayToShow } from "./usual";
 
 export interface Settings {
   span: Span;
@@ -17,7 +18,7 @@ export interface Settings {
   body: Body;
 }
 const DEFAULTS: Settings = {
-  span: "week",
+  span: "day",
   as: "chart",
   movement: "steps",
   body: "resting_heart_rate",
@@ -44,7 +45,7 @@ export function readSettings(value: unknown): Settings {
   const one = <T extends string>(v: unknown, of: readonly T[], otherwise: T): T =>
     of.find((each) => each === v) ?? otherwise;
   return {
-    span: one(kept.span, ["week", "month", "year"], DEFAULTS.span),
+    span: one(kept.span, ["day", "week", "month", "year"], DEFAULTS.span),
     as: one(kept.as, ["chart", "table"], DEFAULTS.as),
     movement: one(kept.movement, MOVEMENT, DEFAULTS.movement),
     body: one(kept.body, BODY, DEFAULTS.body),
@@ -71,9 +72,16 @@ export function createHealthStore(
     for (const listener of [...listeners]) listener();
   };
 
+  /** Nobody has said which day they want to see yet. */
+  let opening = true;
   let reading = false;
   let again = false;
-  /** Ask PM about the days on the page, and as many before them. Something that changes while it answers is one more
+  /** From where on PM is asked: as many days as the page shows once more before them, and for a day all that says
+   *  what is usual. */
+  const askedFrom = (span: Span, shown: Stretch) =>
+    span === "day" ? addDays(shown.from, -DAYS_NEEDED) : movedBy(span, shown, -1).from;
+
+  /** Ask PM about the days on the page, and those before them. Something that changes while it answers is one more
    *  question afterwards, not a second at once. */
   async function refresh(): Promise<void> {
     if (reading) {
@@ -85,7 +93,17 @@ export function createHealthStore(
       again = false;
       const { shown, settings } = state;
       try {
-        const said = await read(movedBy(settings.span, shown, -1).from, shown.to);
+        const said = await read(askedFrom(settings.span, shown), shown.to);
+        // Before the watch has handed anything over, a morning begins with the day before.
+        if (opening && settings.span === "day" && said.last !== null && !hasAnything(said, shown)) {
+          opening = false;
+          const day = dayToShow([said.last], state.today);
+          if (day !== shown.from && shown === state.shown) {
+            set({ shown: stretchOf("day", day) });
+            again = true;
+            continue;
+          }
+        }
         set({
           today: dayOf(now()),
           answer: { span: settings.span, of: shown, said },
@@ -106,6 +124,7 @@ export function createHealthStore(
   }
 
   function show(shown: Stretch): void {
+    opening = false;
     if (shown.from === state.shown.from && shown.to === state.shown.to) return;
     set({ shown });
     void refresh();
