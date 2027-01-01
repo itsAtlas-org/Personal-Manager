@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.416.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Long lists of checkboxes: tick one, hold Shift and click another to tick everything between them.",
+    ],
+  },
+  {
     version: "3.415.0-alpha",
     date: "2027-01-01",
     highlights: [

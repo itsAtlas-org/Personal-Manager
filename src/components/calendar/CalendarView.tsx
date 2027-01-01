@@ -140,7 +140,6 @@ import {
   readView,
   readZones,
   swipeDays,
-  toggleHiddenId,
   writeAgendaHideDone,
   writeAgendaMode,
   writeTextTable,
@@ -164,6 +163,7 @@ import {
   type CalendarViewMode,
   type RangeBounds,
   type RunwayWindow,
+  withShown,
 } from "../../lib/calendarPrefs";
 import { useHorizontalWheelShift } from "../../lib/useHorizontalWheelShift";
 import { useSettledDate } from "../../lib/useSettledDate";
@@ -839,8 +839,8 @@ export function CalendarView({
   // The one place this view writes the set: the pop-out's header popover (`rosterInHeader`), which
   // has no sidebar. Same toggle as the sidebar's, through the shared helper.
   const onToggleCalendar = useCallback(
-    (id: string) => {
-      const next = toggleHiddenId(hidden, id);
+    (ids: readonly string[], shown: boolean) => {
+      const next = withShown(hidden, ids, shown);
       setHidden(next);
       writeHidden(next); // announces, so the other window follows
     },
