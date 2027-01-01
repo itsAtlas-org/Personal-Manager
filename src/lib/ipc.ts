@@ -86,6 +86,7 @@ import type {
   MailRuleWhen,
   MailRuleWords,
   MailTag,
+  MailWithPerson,
   MailWritten,
   MailSendOutcome,
   MailToFile,
@@ -2638,6 +2639,14 @@ export const mailForWords = (words: string) => invoke<MailForWords>("mail_for_wo
 
 /** People the person wrote to before whose name or address has these words, the most written to first. */
 export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
+
+/** A page of the mail with somebody, newest first, for their page in People. Empty while that is off. */
+export const mailWithPerson = (person: number, after: MailAfter | null) =>
+  invoke<MailWithPerson>("mail_with_person", { person, after });
+
+/** Show mail on people's pages, or not: one switch for all of them. */
+export const showMailWithPeople = (shown: boolean) =>
+  invoke<void>("show_mail_with_people", { shown });
 
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");

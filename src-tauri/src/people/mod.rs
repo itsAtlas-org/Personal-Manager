@@ -660,6 +660,23 @@ fn person_exists(conn: &Connection, id: i64) -> Result<bool> {
     )?)
 }
 
+/// The email addresses somebody is found by elsewhere in PM, in the form they compare by. None for somebody in
+/// Trash, and none for the person's own record: they don't look themselves up.
+pub fn addresses_to_find(conn: &Connection, person: i64) -> Result<Vec<String>> {
+    if me::me(conn)? == Some(person) {
+        return Ok(Vec::new());
+    }
+    let found = conn
+        .prepare(
+            "SELECT DISTINCT d.value_key FROM person_details d JOIN people p ON p.id = d.person_id \
+              WHERE d.person_id = ?1 AND d.kind = 'email' AND d.value_key <> '' \
+                AND p.trashed_at IS NULL",
+        )?
+        .query_map(params![person], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(found)
+}
+
 /// The ids that exist, deduplicated, in the order given.
 fn existing_ids(conn: &Connection, ids: &[i64]) -> Result<Vec<i64>> {
     let mut seen = HashSet::new();

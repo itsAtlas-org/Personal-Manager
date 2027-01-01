@@ -366,6 +366,11 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ["src-tauri/src/commands/mail.rs", "the Mail tab's commands: whether an account has a password"],
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
   [
+    "src-tauri/src/commands/mail_people.rs",
+    "a person's addresses, to find the mail with them for their page: the user's own eyes, while it is switched on",
+  ],
+  ["src-tauri/src/commands/mail_people_tests.rs", "its tests, which make people up"],
+  [
     "src-tauri/src/commands/event_people.rs",
     "who is coming to a calendar event or was at one PM recorded, by name, for its details, the reminder on Focus and the speakers of a meeting: the user's own eyes",
   ],

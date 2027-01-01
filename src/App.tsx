@@ -1074,6 +1074,11 @@ export default function App() {
   const [mailAsk, setMailAsk] = useState<string | null>(null);
   /** The mail a link leads to, until the Mail tab has opened it. */
   const [mailShown, setMailShown] = useState<number | null>(null);
+  /** Open a mail in the Mail tab. */
+  const openMailIn = (id: number) => {
+    setMailShown(id);
+    setView("mail");
+  };
 
   /** What a line in the Focus box asks of the calendar, after the person's yes there, or its undo. */
   function toCalendar(ask: CalendarAsk) {
@@ -1636,6 +1641,7 @@ export default function App() {
                       add={personAdd}
                       onAddTaken={() => setPersonAdd(null)}
                       onOpenProject={openProject}
+                      onOpenMail={openMailIn}
                       onShowPlace={showPlace.show}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
@@ -1955,10 +1961,7 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
-              onOpenMail={(id) => {
-                setMailShown(id);
-                setView("mail");
-              }}
+              onOpenMail={openMailIn}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);

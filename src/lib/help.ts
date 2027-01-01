@@ -380,7 +380,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-timeline": {
     title: say("A person's timeline"),
     body: say(
-      "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Someone in Trash has a timeline you can read but not change.",
+      "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Show mail adds the mail you had with people, found by the email addresses on their records: one line for a conversation, on everybody's page, and a click opens it in Mail. It is off until you turn it on, doesn't count as having met, and nothing of it is saved here. Someone in Trash has a timeline you can read but not change.",
     ),
   },
   "people-meet": {
