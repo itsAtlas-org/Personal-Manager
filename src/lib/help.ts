@@ -985,7 +985,19 @@ export const HELP: Record<string, HelpEntry> = {
   "document-editor-save": {
     title: say("Save and Save as"),
     body: say(
-      "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. You can close the document while it saves. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+      "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project waits under To review as Unsorted. PM doesn't save by itself, but it keeps what you typed: close the document or PM and it is under Not saved yet in Documents, and there again when you open the document. Discard throws it away. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    ),
+  },
+  "document-editor-place": {
+    title: say("Window or full page"),
+    body: say(
+      "Shows the document as a full page in the Documents tab, so you can go to another tab and come back to it, or in a window over what you were doing. PM remembers which you like.",
+    ),
+  },
+  "documents-unsaved": {
+    title: say("Not saved yet"),
+    body: say(
+      "What you typed in the document editor and didn't save. Open goes on with it, Discard throws it away. Search and the assistant know only what was saved.",
     ),
   },
   "documents-add": {

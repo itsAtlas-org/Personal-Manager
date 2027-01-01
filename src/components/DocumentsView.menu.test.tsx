@@ -21,6 +21,7 @@ vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
     listDocuments: vi.fn(async () => data.docs),
+    listDocumentDrafts: vi.fn(async () => ({ store: "here", drafts: [] })),
     duplicateSnapshot: vi.fn(async () => null),
     getPref: vi.fn(async () => null),
     setPref: vi.fn(async () => {}),

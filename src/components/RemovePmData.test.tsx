@@ -113,6 +113,8 @@ describe("Remove PM data finish screen", () => {
     const reported = vi.fn();
     const stop = watchUnsavedText(reported);
     await wipeKeys();
+    // Writing the text down is tried first, and here it can't be.
+    await act(async () => {});
     expect(ipc.wipePmData).not.toHaveBeenCalled();
     act(() => answerUnsavedAsk(true));
     await screen.findByText(/saved key\(s\) removed/);

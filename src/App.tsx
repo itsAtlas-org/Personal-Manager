@@ -81,7 +81,7 @@ import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
-import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
+import { DocumentEditorHost, DocumentEditorPage } from "./components/docEditor/DocumentEditorHost";
 import { takeLanguagePlace } from "./lib/changeLanguage";
 import { LeftSaving } from "./components/docEditor/LeftSaving";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
@@ -1656,12 +1656,14 @@ export default function App() {
                   </main>
                 ) : view === "documents" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    <DocumentsView
-                      reviewCount={reviewCount}
-                      showReview={reviewAsk}
-                      onReviewed={refreshReviewCount}
-                      onOpenSettings={() => openSettings("ai")}
-                    />
+                    <DocumentEditorPage>
+                      <DocumentsView
+                        reviewCount={reviewCount}
+                        showReview={reviewAsk}
+                        onReviewed={refreshReviewCount}
+                        onOpenSettings={() => openSettings("ai")}
+                      />
+                    </DocumentEditorPage>
                   </main>
                 ) : view === "teach" ? (
                   <main className="flex h-full flex-1 flex-col">
@@ -1943,9 +1945,15 @@ export default function App() {
 
             <BriefingPanel />
 
-            {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
+            {/* The document editor's window, over the reader and any tab (#1135). What is typed in it
                 lives outside React, so the curtain above doesn't lose it. */}
-            <DocumentEditorHost />
+            <DocumentEditorHost
+              view={view}
+              onView={(tab: View) => {
+                setShowSettings(false);
+                setView(tab);
+              }}
+            />
             <LeftSaving />
 
             <OpenTargets

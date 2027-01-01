@@ -118,6 +118,13 @@ model's path and nothing on a mod's side names any of it, and the path calls no 
   isn't enough: the person's own yes is kept beside it (`document_editing_allowed`) and goes when the
   account goes.
 
+**What is typed and not saved is not the document.** The editor writes it down as it is typed
+(`document_drafts.rs`, in the store, so encrypted as the store is), and it is there again when the document is
+opened, also after PM was closed or has crashed. Only the editor reads it: the reader, search, a chat, the
+assistant and a mod go on with what was saved, and only Save takes this path to the document. A draft goes when
+its text is saved or the person discards it, and a document that is deleted leaves its draft behind. Typed on a
+version that isn't the document any more, it is never saved over the newer one unasked.
+
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
 imported file is named by the hash of the text it arrived with and keeps that name through every edit.
 Builds from before the editor still assume it does, and would write over and then delete an edited file,

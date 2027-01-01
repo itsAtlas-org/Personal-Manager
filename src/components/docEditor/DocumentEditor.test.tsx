@@ -20,6 +20,10 @@ import type {
 } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
+  listDocumentDrafts: vi.fn(async () => ({ store: "here", drafts: [] })),
+  // Nothing can be written down here, so everything that would lose the text asks (Drafts.test.tsx has
+  // the other half).
+  keepDocumentDraft: vi.fn(async () => Promise.reject(new Error("The vault is changing."))),
   documentEditText: vi.fn(),
   saveDocumentText: vi.fn(),
   createDocument: vi.fn(),
@@ -133,7 +137,7 @@ async function mount() {
           <button type="button">Opener</button>
           <Reading />
           <Curtain>
-            <DocumentEditorHost />
+            <DocumentEditorHost view="documents" onView={() => {}} />
           </Curtain>
         </ReaderProvider>
       </CapabilityProvider>
@@ -578,7 +582,7 @@ describe("saving", () => {
     await openDocument();
     type("Mine. ");
     press("Escape");
-    expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
     // `fireEvent` says false for an event that was prevented.
     expect(press("s", { ctrlKey: true })).toBe(false);
     expect(ipc.saveDocumentText).not.toHaveBeenCalled();
@@ -927,13 +931,13 @@ describe("closing with something unsaved", () => {
     await openDocument();
     type("Mine. ");
     leave();
-    expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("Keep editing");
     press("Escape");
     expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
     expect(session().text()).toMatch(/^Mine\. /);
     leave();
-    const ask = screen.getByRole("dialog", { name: "Discard changes?" });
+    const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
     fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
     expect(editorShown().state).toBe("closed");
   });
@@ -960,7 +964,7 @@ describe("closing with something unsaved", () => {
         expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
       }
       escape();
-      expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+      expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
       press("Escape");
       expect(document.activeElement).toBe(page());
       change(({ tr, selection: { from } }) => tr.delete(from - 4, from));
@@ -1082,7 +1086,7 @@ describe("a quit the backend holds", () => {
     expect(questions()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     const go = vi.fn();
-    act(() => beforeLosingText("restart", go));
+    await act(async () => beforeLosingText("restart", go));
     await act(
       async () => void fireEvent.click(screen.getByRole("button", { name: "Copy my text" })),
     );
@@ -1115,7 +1119,8 @@ describe("a quit the backend holds", () => {
     // Answered there, too: a quit isn't kept waiting for the change.
     await act(async () => setVaultChange("closing"));
     expect(questions()).toHaveLength(1);
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^Discard/ })));
+    const discard = screen.getByRole("button", { name: "Discard and quit PM" });
+    await act(async () => void fireEvent.click(discard));
     expect(answers()).toEqual([false, true]);
     await act(async () => setVaultChange("still"));
   });

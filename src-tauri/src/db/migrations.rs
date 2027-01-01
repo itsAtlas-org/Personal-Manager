@@ -3063,6 +3063,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assistant_batches ADD COLUMN model TEXT;
     ALTER TABLE assistant_changes ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;  -- rewritten before the yes
     "#,
+    // v107: what was typed in the document editor and not saved (`document_drafts.rs`). One new table, no
+    // backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE document_drafts (
+        id          TEXT PRIMARY KEY,               -- random, the editor's
+        document_id INTEGER UNIQUE REFERENCES documents(id) ON DELETE SET NULL,  -- NULL: of its own
+        vault_path  TEXT,                           -- finds the document again when a Rebuild renumbers them
+        title       TEXT NOT NULL,                  -- as its box has it
+        renamed     INTEGER NOT NULL,               -- and that is another than the document's
+        project     TEXT,                           -- NULL: where the document is filed
+        form        TEXT NOT NULL,                  -- document_drafts::Form
+        mark        TEXT,                           -- the version of the document it was typed on
+        body        BLOB NOT NULL,                  -- zstd
+        typed_at    TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3170,6 +3188,7 @@ mod tests {
              DROP TABLE mail_tidying_mails;
              DROP TABLE mail_tidying;
              DROP TABLE mail_tidy_left;
+             DROP TABLE document_drafts;
              DROP TABLE document_edits;
              DROP TABLE document_versions;
              DROP TABLE link_asks;
@@ -3534,7 +3553,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 106,
+            version, 107,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -7233,6 +7252,19 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    #[test]
+    fn the_document_drafts_step_only_adds_a_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE document_drafts"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "ALTER ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
     }
 
     /// What is there reads "not known": nobody can say now which model made an older suggestion.

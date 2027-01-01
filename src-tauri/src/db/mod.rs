@@ -1677,6 +1677,7 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE document_drafts; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE link_asks; \
@@ -1975,6 +1976,7 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE document_drafts; \
              DROP TABLE document_edits; \
              DROP TABLE document_versions; \
              DROP TABLE link_asks; \

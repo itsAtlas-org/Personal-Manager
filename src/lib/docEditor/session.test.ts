@@ -540,13 +540,17 @@ describe("opening", () => {
     expect(editorShown()).toEqual({ state: "failed", title: "Notes", message: "A chat." });
   });
 
-  it("never replaces a document that is open", async () => {
+  it("replaces a document with text in it that can't be written down only after asking", async () => {
     await newDocument("Unsorted");
     const shown = editorShown();
-    expect(shown.state === "open" && shown.session.project).toBe("");
+    if (shown.state !== "open") throw new Error("the editor is closed");
+    expect(shown.session.project).toBe("");
+    type(shown.session, "x");
     await editDocument(row());
+    await settled();
     expect(editorShown()).toBe(shown);
     expect(ipc.documentEditText).not.toHaveBeenCalled();
+    answerUnsavedAsk(false);
   });
 
   it("goes ahead unless something would be lost", async () => {
@@ -558,10 +562,12 @@ describe("opening", () => {
     const shown = editorShown();
     if (shown.state === "open") type(shown.session, "x");
     beforeLosingText("restart", go);
+    await settled();
     expect(go).toHaveBeenCalledTimes(2);
     answerUnsavedAsk(false);
     expect(go).toHaveBeenCalledTimes(2);
     beforeLosingText("restart", go);
+    await settled();
     answerUnsavedAsk(true);
     expect(go).toHaveBeenCalledTimes(3);
   });
@@ -664,6 +670,9 @@ describe("the title and the project", () => {
   });
 });
 
+/** What couldn't be written down was tried by now. */
+const settled = () => new Promise((r) => setTimeout(r));
+
 describe("a file that lives elsewhere", () => {
   const page = (words: string) =>
     S.nodes.doc.create(null, S.nodes.paragraph.create({ align: "justify" }, S.text(words)));
@@ -673,6 +682,9 @@ describe("a file that lives elsewhere", () => {
     page: page("There"),
     save: vi.fn(async () => ({ status: "saved" as const, document: row() })),
     read: vi.fn(async () => page("New")),
+    mark: "m1",
+    toDraft: (now) => now.textContent,
+    fromDraft: (written) => page(written),
     ...over,
   });
 

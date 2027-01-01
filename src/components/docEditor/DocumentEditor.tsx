@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What is inside the document editor's dialog (#1135): the title, the project and the dates, the text (as
+// What is inside the document editor, in its window or on its page (#1135, #1137): the title, the project and the dates, the text (as
 // a page or as Markdown), and under it the toolbar beside Close and Save. The text and every write are the session's
 // (lib/docEditor/session.ts); this shows them and asks the questions.
 //
-// Nothing typed is lost without being asked about: Close, Escape, a press outside and "Open original" all
-// come through `leave`. The question itself is UnsavedQuestion's, which a quit asks too.
+// Nothing typed is lost: Close, Escape, a press outside and "Open original" all come through `leave`, which
+// has it written down first (lib/docEditor/drafts.ts). Only "Discard" throws it away.
 
 import {
   type CSSProperties,
@@ -54,12 +54,16 @@ import { type DocumentSession, noEngine } from "../../lib/docEditor/session";
 import {
   beforeLosingText,
   closeEditor,
+  discardTyped,
   editingSignIn,
   editorHoldsText,
+  setEditorPlace,
+  useEditorPlace,
   useUnsavedAsk,
 } from "../../lib/docEditor/shown";
 import { providerOf } from "../../lib/docEditor/keptEdit";
 import { useDocZoom } from "../../lib/docZoom";
+import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { insertTable } from "../../lib/docEditor/tables";
 import { IS_MAC } from "../../lib/setupGuide";
 import { stopSignInsFor } from "../../lib/signInPages";
@@ -71,6 +75,7 @@ import { DocumentFacts, DocumentTitle } from "./DocumentFacts";
 import { EngineNote } from "./EngineNote";
 import { EditorToolbar, type ToolbarHandle, type ToolbarKey } from "./EditorToolbar";
 import { FindPanel } from "./FindPanel";
+import { PlaceIcon } from "./icons";
 import { IntoView } from "./IntoView";
 import { type PlainDocHandle, PlainDocEditor } from "./PlainDocEditor";
 import { Refusal } from "./Refusal";
@@ -130,6 +135,8 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
   const zoom = useDocZoom(session);
   const [savingAs, setSavingAs] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const page = useEditorPlace() === "page";
   /** "Discard changes?" is up (UnsavedQuestion). */
   const leaving = useUnsavedAsk() != null;
 
@@ -177,7 +184,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     return () => window.removeEventListener("beforeunload", onUnload);
   }, []);
 
-  const asking = savingAs || reloading || leaving;
+  const asking = savingAs || reloading || discarding || leaving;
   // Going on with the document means going on in its text. A question gives focus back to whatever had
   // it, which can be outside the editor (a press on the window's own Close takes it there) or a button
   // that has gone with what it was about (Reload, "Set it up now"), and then focus is on nothing, or on
@@ -189,7 +196,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     settled.current = { asking, notice, engine };
     if (asking) return;
     if (was.asking === asking && was.notice === notice && was.engine === engine) return;
-    const dialog = document.getElementById(titleId)?.closest("[role=dialog]");
+    const dialog = document.getElementById(titleId)?.closest("[role=dialog], [data-editor-page]");
     const at = document.activeElement;
     if (at === dialog || !dialog?.contains(at)) (editor.current ?? plain.current)?.focus();
   }, [asking, notice, engine, titleId]);
@@ -229,13 +236,15 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
     const onKey = (e: KeyboardEvent) => {
       const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!mod || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f" || asking) return;
+      // On a page, another dialog can be over it.
+      if (page && isAnyDialogOpen()) return;
       // Never the browser's own, which would look through the whole window.
       e.preventDefault();
       if (!e.repeat) openFind();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [asking, openFind]);
+  }, [asking, openFind, page]);
 
   // On the window: a press on the dialog's own background leaves focus outside this component.
   useEffect(() => {
@@ -244,14 +253,14 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       if (!mod || e.altKey || e.key.toLowerCase() !== "s") return;
       // Never the browser's own Save, also while a question is up.
       e.preventDefault();
-      if (e.repeat || asking) return;
+      if (e.repeat || asking || (page && isAnyDialogOpen())) return;
       // A new document is one to begin with.
       if (!e.shiftKey || session.id == null) save();
       else saveAs();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [asking, save, saveAs, session]);
+  }, [asking, page, save, saveAs, session]);
 
   function toggleLink() {
     if (rich) editor.current?.run(link ? closeLinkPanel : openLinkPanel);
@@ -398,11 +407,15 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
             </>
           )}
           <IconButton
-            label={say("Close")}
+            label={page ? say("Show in a window") : say("Full page")}
             variant="subtle"
             className="ml-2"
-            onClick={() => leave(session)}
+            data-help="document-editor-place"
+            onClick={() => setEditorPlace(page ? "window" : "page")}
           >
+            <PlaceIcon page={page} />
+          </IconButton>
+          <IconButton label={say("Close")} variant="subtle" onClick={() => leave(session)}>
             ✕
           </IconButton>
         </div>
@@ -414,6 +427,16 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
         {(session.plainOnly ?? session.note) && (
           <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink3">
             {session.plainOnly ?? session.note}
+          </p>
+        )}
+        {session.resumed && session.dirty() && (
+          <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink2">
+            {session.why ??
+              (isNew
+                ? say("You typed this before and didn’t save it yet.")
+                : say(
+                    "This has what you typed before and didn’t save. The saved document is still without it.",
+                  ))}
           </p>
         )}
 
@@ -614,6 +637,15 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2" data-help="document-editor-save">
+          {session.dirty() && (
+            <Button
+              variant="tertiary"
+              aria-disabled={busy || undefined}
+              onClick={() => !busy && setDiscarding(true)}
+            >
+              {say("Discard…")}
+            </Button>
+          )}
           <Button variant="tertiary" onClick={() => leave(session)}>
             {say("Close")}
           </Button>
@@ -644,6 +676,25 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
       </div>
 
       {savingAs && <SaveAsDialog session={session} onClose={() => setSavingAs(false)} />}
+      <ConfirmDialog
+        open={discarding}
+        title={say("Discard what you typed?")}
+        confirmLabel={say("Discard")}
+        cancelLabel={say("Keep it")}
+        danger
+        initialFocus="cancel"
+        onConfirm={() => {
+          setDiscarding(false);
+          discardTyped();
+        }}
+        onClose={() => setDiscarding(false)}
+      >
+        {isNew
+          ? say("“{title}” was never saved, so nothing is left of it after this.", { title })
+          : say("“{title}” stays as it was last saved. What you typed after that is lost.", {
+              title,
+            })}
+      </ConfirmDialog>
       <ConfirmDialog
         open={reloading}
         title={say("Reload this document?")}

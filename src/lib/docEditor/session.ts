@@ -3,11 +3,10 @@
 
 // The one document being edited (#1135): its text, what was last saved, and every write.
 //
-// It lives outside React on purpose. What someone has typed is only here until they save (there are no
-// drafts on disk), so nothing that takes the page down may take it too: the vault being handed to another
-// account unmounts everything in App, and the editor finds the same session, undo and all, when it comes
-// back. A reload or a quit does lose it, which is why both ask first (shown.ts). A page that has frozen
-// can't be asked: PM reloads it and what wasn't saved is gone (`mods::watchdog`).
+// It lives outside React on purpose: another tab, or the vault being handed to another account, unmounts
+// what is on screen, and the editor finds the same session, undo and all, when it comes back. What was typed
+// and not saved is on disk a moment later too (drafts.ts), so a reload, a quit or a page that froze loses at
+// most the last second. What opens it again is `resume`.
 
 import type { EditorState, Transaction } from "prosemirror-state";
 import type { Node as PMNode } from "prosemirror-model";
@@ -25,6 +24,7 @@ import {
 } from "../ipc";
 import type {
   Document,
+  DocumentDraft,
   DocumentEdit,
   DocumentEditPolicy,
   DocumentElsewhere,
@@ -93,6 +93,12 @@ export interface ElsewhereFile {
   save: (page: PMNode, anyway: boolean, typedAt: number) => Promise<ElsewhereSaved>;
   /** The file as it is now, for "Reload". */
   read: () => Promise<PMNode>;
+  /** Names the version the next save is made on. */
+  readonly mark: string;
+  /** The page as a draft has it, which only the same version can take back, or null for one the file can't
+   *  hold; and back again. */
+  toDraft: (page: PMNode) => string | null;
+  fromDraft: (written: string) => PMNode;
 }
 
 export type ElsewhereSaved =
@@ -191,11 +197,25 @@ function cannotSay(block: PMNode): string {
   );
 }
 
+/** A page of a file that lives elsewhere, as Markdown: its words, and the formatting that can say. */
+export const pageAsText = (page: PMNode): string =>
+  serializeMarkdown(S.nodes.doc.create(null, withoutFile(page.content)), null);
+
+const CHANGED_SINCE = say(
+  "This document was changed after you typed this. Save as keeps yours as a document of its own. Reload shows the document as it is now.",
+);
+
 let sessions = 0;
 
 export class DocumentSession {
   /** Tells one session from another on screen: a new document has no id. */
   readonly key = ++sessions;
+  /** What its draft is called on disk. */
+  draftId: string = crypto.randomUUID();
+  /** It was opened with what somebody typed before and didn't save. */
+  resumed = false;
+  /** Why what was typed isn't in the document it was typed in. */
+  why: string | null = null;
   /** The document in PM, or null for a new one that hasn't been saved. */
   id: number | null = null;
   title = "";
@@ -285,6 +305,62 @@ export class DocumentSession {
     s.policy = file.policy;
     s.showPage(file.page);
     return s;
+  }
+
+  // --- what is kept of it before it is saved (drafts.ts) ---
+
+  /** Names the version of the document this is typed on. */
+  get mark(): string | null {
+    return this.file?.mark ?? this.base;
+  }
+
+  /** What was typed, whole. Whether Markdown can say what the page shows is a save's question: here the
+   *  words count. */
+  draft(): DocumentDraft {
+    const { rich, file } = this;
+    const page = rich && file ? file.toDraft(rich.state.doc) : null;
+    const text = () => {
+      if (!rich) return this.plain;
+      if (file) return pageAsText(rich.state.doc);
+      return serializeMarkdown(rich.state.doc, rich.source);
+    };
+    return {
+      id: this.draftId,
+      document_id: this.id,
+      title: this.shownTitle,
+      renamed: this.id == null ? this.typedTitle.trim() !== "" : this.renamed,
+      project: this.id == null || this.refiled ? this.project : null,
+      form: page == null ? "text" : "page",
+      mark: this.mark,
+      body: page ?? text(),
+    };
+  }
+
+  /** Put back what was typed and not saved. False, with nothing changed, when it is a page of a version
+   *  the file doesn't have any more. */
+  resume(draft: DocumentDraft): boolean {
+    const old = this.id != null && draft.mark !== this.mark;
+    if (this.file && (old || draft.form !== "page")) return false;
+    this.draftId = draft.id;
+    if (draft.renamed && !this.namedElsewhere) this.typedTitle = draft.title;
+    if (draft.project != null) this.project = draft.project;
+    if (this.file) {
+      const page = this.file.fromDraft(draft.body);
+      this.rich = { state: editorState(page, this.file.kind ?? { markdown: false }), source: null };
+    } else {
+      this.plain = draft.body;
+      this.rich = this.aside = null;
+      this.showRich();
+      this.measure();
+      if (old && this.textDirty()) {
+        // The next save is refused, as it is when the document changes while it is open.
+        this.base = draft.mark;
+        this.notice = { kind: "refused", because: "stale", text: CHANGED_SINCE };
+      }
+    }
+    this.resumed = this.dirty();
+    this.changed();
+    return true;
   }
 
   /** The file lives elsewhere, and there is no Markdown of it. */
@@ -386,10 +462,7 @@ export class DocumentSession {
     if (!page) return { text: this.plain, misread: null };
     const { doc, source } = page;
     // Only to copy it: a save hands over the page itself.
-    if (!source) {
-      const words = S.nodes.doc.create(null, withoutFile(doc.content));
-      return { text: serializeMarkdown(words, null), misread: null };
-    }
+    if (!source) return { text: pageAsText(doc), misread: null };
     if (this.wrote?.doc !== doc || this.wrote.source !== source) {
       let written: Written;
       try {

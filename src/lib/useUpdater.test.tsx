@@ -170,6 +170,7 @@ describe("useUpdater restart", () => {
     expect(install).not.toHaveBeenCalled();
     expect(localStorage.getItem("pm.update.attemptedVersion")).toBeNull();
     act(() => result.current.restart());
+    await act(async () => {});
     act(() => answerUnsavedAsk(true));
     await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
   });
@@ -185,6 +186,7 @@ describe("useUpdater restart", () => {
     act(() => answerUnsavedAsk(false));
     expect(relaunch).not.toHaveBeenCalled();
     act(() => result.current.restart());
+    await act(async () => {});
     act(() => answerUnsavedAsk(true));
     await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
     expect(install).toHaveBeenCalledTimes(1);

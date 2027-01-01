@@ -12,6 +12,10 @@ import type { EditBlock } from "../../lib/docEditor/connectedTypes";
 import type { ConnectedOpened, Document } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
+  listDocumentDrafts: vi.fn(async () => ({ store: "here", drafts: [] })),
+  // Nothing can be written down here, so everything that would lose the text asks (Drafts.test.tsx has
+  // the other half).
+  keepDocumentDraft: vi.fn(async () => Promise.reject(new Error("The vault is changing."))),
   allowConnectedEditing: vi.fn(),
   cancelSignIn: vi.fn(async () => {}),
   documentEditPolicy: vi.fn(),
@@ -71,7 +75,7 @@ async function open(opened: ConnectedOpened, allowed = true) {
     <ThemeProvider>
       <CapabilityProvider>
         <ReaderProvider view="documents">
-          <DocumentEditorHost />
+          <DocumentEditorHost view="documents" onView={() => {}} />
         </ReaderProvider>
       </CapabilityProvider>
     </ThemeProvider>,
