@@ -10,6 +10,7 @@
 //! stores on one computer, with a connection that breaks off at any moment (`tests`).
 
 mod cards;
+mod health;
 mod say;
 mod store;
 mod take;

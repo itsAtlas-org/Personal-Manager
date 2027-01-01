@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::health::{Have, TheMonth, Want};
+
 /// Goes up when an older device can no longer follow.
 pub(super) const VERSION: u32 = 1;
 /// A part of a round is closed once it has this many bytes. One thing can be larger.
@@ -23,6 +25,9 @@ pub(super) enum Say {
     Hello(Hello),
     Part(Part),
     Took(Took),
+    Have(Have),
+    Want(Want),
+    Month(TheMonth),
     /// Something a newer device says. Nobody answers it.
     #[serde(other)]
     Unknown,

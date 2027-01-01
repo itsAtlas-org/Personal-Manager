@@ -16,10 +16,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::cards;
 use super::say::{Again, Hello, Part, Say, Thing, Took, Upto, PART, VERSION};
 use super::take::{self, Changed};
-use super::{store, tell};
+use super::{health, store, tell};
 use crate::error::{Error, Result};
 use crate::marks::{self, CARD};
 
+/// Whether this device takes the phone's health data. A row of `settings`.
+pub(crate) const TAKES_HEALTH: &str = "link_takes_health";
 /// How often a thing is asked for in a row.
 const ASK: u32 = 5;
 /// The longest name a device may have.
@@ -38,6 +40,9 @@ pub(crate) struct Talk {
     orders: take::Orders,
     /// How often the same was asked for, until a round left nothing to ask.
     asked: BTreeMap<(String, String), u32>,
+    /// Whether this is the phone that reads Health Connect. Another device takes it from there.
+    reads_health: bool,
+    health: health::Said,
 }
 
 struct Other {
@@ -56,6 +61,15 @@ pub(crate) struct Heard {
 impl Talk {
     /// Begin, with the first word to send.
     pub fn start(conn: &Connection, link: &str, my_name: &str) -> Result<(Talk, Vec<u8>)> {
+        Self::start_as(conn, link, my_name, cfg!(mobile))
+    }
+
+    pub(super) fn start_as(
+        conn: &Connection,
+        link: &str,
+        my_name: &str,
+        reads_health: bool,
+    ) -> Result<(Talk, Vec<u8>)> {
         let me = me(conn)?;
         let their: Option<String> = conn
             .query_row(
@@ -83,6 +97,9 @@ impl Talk {
                 );
             }
         }
+        if !reads_health && crate::db::get_bool(conn, TAKES_HEALTH, true)? {
+            takes.insert(health::KIND.to_owned(), Vec::new());
+        }
         let hello = Say::Hello(Hello {
             version: VERSION,
             device: me.clone(),
@@ -102,6 +119,8 @@ impl Talk {
             again: Vec::new(),
             orders: take::Orders::new(),
             asked: BTreeMap::new(),
+            reads_health,
+            health: health::Said::default(),
         };
         Ok((talk, bytes(&hello)?))
     }
@@ -137,6 +156,21 @@ impl Talk {
                 self.took(&tx, took)?;
                 answers = self.round(&tx)?;
             }
+            Say::Have(have) => {
+                if self.takes_health(&tx)? {
+                    let (want, less) = health::want(&tx, &mut self.health, have, now())?;
+                    answers.extend(want.map(Say::Want));
+                    heard.changed.health = less;
+                }
+            }
+            Say::Want(want) => {
+                if self.reads_health && self.other.is_some() {
+                    answers.extend(health::months(&tx, &want)?.into_iter().map(Say::Month));
+                }
+            }
+            Say::Month(month) => {
+                heard.changed.health = self.takes_health(&tx)? && health::take(&tx, month, now())?;
+            }
             Say::Unknown => {}
         }
         for answer in &answers {
@@ -148,7 +182,18 @@ impl Talk {
 
     /// What changed here and hasn't been told, unless a round is still out.
     pub fn more(&mut self, conn: &Connection) -> Result<Vec<Vec<u8>>> {
-        self.round(conn)?.iter().map(bytes).collect()
+        let mut all = self.round(conn)?;
+        let wants = |other: &Other| other.takes.contains_key(health::KIND);
+        if self.reads_health && self.other.as_ref().is_some_and(wants) {
+            all.extend(health::have(conn, &mut self.health)?.map(Say::Have));
+        }
+        all.iter().map(bytes).collect()
+    }
+
+    fn takes_health(&self, conn: &Connection) -> Result<bool> {
+        Ok(!self.reads_health
+            && self.other.is_some()
+            && crate::db::get_bool(conn, TAKES_HEALTH, true)?)
     }
 
     fn hello(&mut self, conn: &Connection, hello: Hello) -> Result<()> {
@@ -326,6 +371,10 @@ impl Talk {
         }
         Ok(())
     }
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
 }
 
 /// This store's own name among the person's devices. A copy of the store doesn't have it (`backup::strip`):

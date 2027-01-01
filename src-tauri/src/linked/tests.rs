@@ -18,6 +18,8 @@ struct Side {
     _dir: tempfile::TempDir,
     conn: Connection,
     name: &'static str,
+    /// It is the phone that reads Health Connect.
+    reads_health: bool,
     talk: Option<Talk>,
 }
 
@@ -37,6 +39,7 @@ impl Side {
             _dir: dir,
             conn,
             name,
+            reads_health: false,
             talk: None,
         };
         side.pair("one");
@@ -169,7 +172,8 @@ fn note(id: &str, text: &str) -> Value {
 fn meet(a: &mut Side, b: &mut Side, cut: usize) -> usize {
     let mut ways: [VecDeque<Vec<u8>>; 2] = Default::default();
     for (side, way) in [&mut *a, &mut *b].into_iter().zip(&mut ways) {
-        let (talk, hello) = Talk::start(&side.conn, &side.link(), side.name).unwrap();
+        let (talk, hello) =
+            Talk::start_as(&side.conn, &side.link(), side.name, side.reads_health).unwrap();
         side.talk = Some(talk);
         way.push_back(hello);
     }
@@ -694,6 +698,7 @@ fn a_store_from_a_backup_catches_up() {
         _dir: copy,
         conn,
         name: "Laptop",
+        reads_health: false,
         talk: None,
     };
     back.pair("two");
@@ -754,6 +759,100 @@ fn an_older_device_gets_the_rest_once_it_is_newer() {
         b_talk.hear(&b.conn, br#"{"say":"something_new"}"#).is_ok(),
         "what a newer one says is passed over"
     );
+}
+
+/// What Health Connect says on the phone, read at `now`.
+fn walked(side: &Side, now: i64, days: &[(&str, f64)], nights: &[&str]) {
+    use crate::health::{store, Batch, DayFigure, Days, Figure, Kind, Record};
+    let ever = Days {
+        from: "2026-01-01".parse().unwrap(),
+        to: "2027-12-31".parse().unwrap(),
+    };
+    let batch = Batch {
+        records: nights
+            .iter()
+            .map(|day| {
+                let start: chrono::DateTime<chrono::Utc> =
+                    format!("{day}T01:00:00Z").parse().unwrap();
+                serde_json::from_value::<Record>(json!({
+                    "id": format!("night-{day}"),
+                    "start": start.timestamp(),
+                    "end": start.timestamp() + 7 * 3600,
+                    "offset": 0,
+                    "app": "Watch",
+                    "changed": null,
+                    "kind": "sleep",
+                    "stages": [],
+                    "nap": false,
+                }))
+                .unwrap()
+            })
+            .collect(),
+        days: days
+            .iter()
+            .map(|(day, steps)| DayFigure {
+                day: day.parse().unwrap(),
+                figure: Figure::Steps,
+                value: Some(*steps),
+            })
+            .collect(),
+        gone: Vec::new(),
+        whole_kinds: vec![(Kind::Sleep, ever)],
+        whole_figures: vec![(Figure::Steps, ever)],
+    };
+    let tx = side.conn.unchecked_transaction().unwrap();
+    let source = store::Source::only(store::SourceKind::HealthConnect);
+    store::take_in(&tx, &source, &batch, now).unwrap();
+    tx.commit().unwrap();
+}
+
+const WALKED: &str = "SELECT day || ' ' || figure || ' ' || value FROM health_days ORDER BY 1";
+const SLEPT: &str = "SELECT ref FROM health_records ORDER BY ref";
+
+#[test]
+fn health_goes_from_the_phone_to_the_laptop() {
+    let (mut phone, mut laptop) = two();
+    phone.reads_health = true;
+    let days = [("2026-11-30", 900.0), ("2026-12-01", 7000.0)];
+    walked(&phone, 10, &days, &["2026-12-01", "2026-12-24"]);
+    sync(&mut phone, &mut laptop);
+    assert_eq!(laptop.list(WALKED), phone.list(WALKED));
+    assert_eq!(laptop.list(SLEPT), ["night-2026-12-01", "night-2026-12-24"]);
+
+    // What was taken away there goes here too, a whole month of it as well.
+    walked(&phone, 20, &[("2026-12-01", 7100.0)], &["2026-12-01"]);
+    sync(&mut phone, &mut laptop);
+    assert_eq!(laptop.list(WALKED), ["2026-12-01 steps 7100.0"]);
+    assert_eq!(laptop.list(SLEPT), ["night-2026-12-01"]);
+}
+
+#[test]
+fn only_months_that_differ_are_sent() {
+    let (mut phone, mut laptop) = two();
+    phone.reads_health = true;
+    walked(
+        &phone,
+        10,
+        &[("2026-11-30", 900.0), ("2026-12-01", 7000.0)],
+        &[],
+    );
+    sync(&mut phone, &mut laptop);
+    let quiet = meet(&mut phone, &mut laptop, usize::MAX);
+    // Read again, and one day is new: what there is, what is wanted of it, and that month.
+    let days = [("2026-11-30", 900.0), ("2026-12-01", 7200.0)];
+    walked(&phone, 20, &days, &[]);
+    assert_eq!(meet(&mut phone, &mut laptop, usize::MAX), quiet + 2);
+    assert_eq!(laptop.list(WALKED), phone.list(WALKED));
+}
+
+#[test]
+fn a_laptop_that_does_not_want_health_gets_none() {
+    let (mut phone, mut laptop) = two();
+    phone.reads_health = true;
+    crate::db::set_setting(&laptop.conn, talk::TAKES_HEALTH, "false").unwrap();
+    walked(&phone, 10, &[("2026-12-01", 7000.0)], &["2026-12-01"]);
+    sync(&mut phone, &mut laptop);
+    assert!(laptop.list(WALKED).is_empty() && laptop.list(SLEPT).is_empty());
 }
 
 #[test]
