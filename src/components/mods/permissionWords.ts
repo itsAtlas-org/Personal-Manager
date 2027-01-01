@@ -94,10 +94,12 @@ const WORDS: Record<string, string> = {
   "pictures.save": say("Save pictures it draws, where you say"),
   "files.save": say("Save what it keeps to a file, where you say"),
   "health.read": say("Read your steps, sleep, workouts and body figures"),
+  "people.pick": say("Ask you to pick people, and get what you tick of each"),
+  "documents.words": say("Ask you to pick a document, and read that one"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
- *  itself holds to: `people.places`, `people.relations` and `health.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
+ *  itself holds to: `people.places`, `people.relations`, `people.pick` and `health.read` are refused beside `internet` and `links` (`ABOUT_PEOPLE` in
  *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
  *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
  *  person's own word for a place they looked at. */
@@ -137,6 +139,12 @@ const NOTES: Record<string, string> = {
   ),
   "health.read": say(
     "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
+  ),
+  "people.pick": say(
+    "PM shows you the list. The mod gets only the names and the things you tick there, never a phone number, an email or an address, and it has no internet access: PM refuses that to any mod that asks for this.",
+  ),
+  "documents.words": say(
+    "PM shows you the list. The mod gets the title and the text of the one you tick, and it can't see your other documents.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

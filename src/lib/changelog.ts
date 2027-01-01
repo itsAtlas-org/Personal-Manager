@@ -24,6 +24,65 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.467.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Small changes to what PM writes in its own log."],
+  },
+  {
+    version: "3.466.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember's quiz on Focus is only as tall as it needs to be, and you can pick the answer from a few choices.",
+    ],
+  },
+  {
+    version: "3.465.0-alpha",
+    date: "2027-01-01",
+    highlights: ["PM now keeps count of how often its filing suggestions are right."],
+  },
+  {
+    version: "3.464.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM's pages on GitHub are up to date, with forms for reporting a bug or suggesting an idea.",
+    ],
+  },
+  {
+    version: "3.463.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM warns when a link or a sender's address looks like a well-known site but isn't.",
+    ],
+  },
+  {
+    version: "3.462.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings has a page for linking PM on your phone, for when PM for Android is there.",
+    ],
+  },
+  {
+    version: "3.461.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "New mod: Remember. It helps you remember people, birthdays, what is in a test and what you want to say in a talk, with a short quiz on Focus.",
+    ],
+  },
+  {
+    version: "3.460.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The download page is shorter, with a link for each system, and the update banner says how the update goes in.",
+    ],
+  },
+  {
+    version: "3.459.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health's charts show your average as a dotted line, and when you went to bed and got up by week, month and year.",
+    ],
+  },
+  {
     version: "3.458.0-alpha",
     date: "2027-01-01",
     highlights: ["Right-click a link to see where it really goes before you open it."],

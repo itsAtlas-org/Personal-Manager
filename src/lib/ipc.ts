@@ -130,6 +130,9 @@ import type {
   DocumentsWanted,
   ModBooking,
   ModDocument,
+  ModEvent,
+  ModPeopleAt,
+  ModPerson,
   RepeatingEvent,
   TestModStatus,
   UninstallPreview,
@@ -263,6 +266,8 @@ import type {
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
+  LinkDifference,
+  LinkedDevices,
   PowerSave,
   PowerSaving,
   PowerScope,
@@ -2454,6 +2459,11 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 /** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
 export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
 
+/** Which of these hosts are written to be taken for another site, each with that site. Compared on this
+ *  computer, with no lookup online. */
+export const mailLookalikes = (hosts: readonly string[]) =>
+  invoke<Record<string, string>>("mail_lookalikes", { hosts });
+
 /** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
  *  can't be had. */
 export const mailWebPicture = (id: number, number: number) =>
@@ -4242,6 +4252,31 @@ export const setLocalPowerPolicy = (p: {
     consent: p.consent ?? null,
   });
 
+/** The person's other devices, a code that waits for one, and how they connect (Settings › Devices). */
+export const linkedDevices = () => invoke<LinkedDevices>("linked_devices");
+/** Make a code for a phone to scan. It comes with {@link linkedDevices}. */
+export const linkedInvite = () => invoke<void>("linked_invite");
+/** Take the code back. */
+export const linkedCancel = () => invoke<void>("linked_cancel");
+/** Both devices show the same six digits. */
+export const linkedAgree = (link: string) => invoke<void>("linked_agree", { link });
+/** End a link. What came over it stays. */
+export const linkedRemove = (link: string) => invoke<void>("linked_remove", { link });
+/** What is left out stays as it is. An empty name is the computer's own again. */
+export const linkedSettings = (p: { name?: string; relay?: boolean; takesHealth?: boolean }) =>
+  invoke<void>("linked_settings", {
+    name: p.name ?? null,
+    relay: p.relay ?? null,
+    takesHealth: p.takesHealth ?? null,
+  });
+/** The person read that a device ended the link. */
+export const linkedEndedRead = () => invoke<void>("linked_ended_read");
+/** What two devices changed before they met, and which version stayed. */
+export const linkedDifferences = () => invoke<LinkDifference[]>("linked_differences");
+/** Something about a link changed: read it again. */
+export const onLinkedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("linked-changed", () => handler());
+
 /** Power saving: what is chosen and what is on (Settings › Power). */
 export const powerSaving = () => invoke<PowerSaving>("power_saving");
 
@@ -4488,6 +4523,27 @@ export const modDocuments = (wanted: DocumentsWanted) =>
  *  when the frame wasn't told, as `modHandEvents`. */
 export const modHandDocuments = (session: string, keys: string[]) =>
   invoke<boolean>("mod_hand_documents", { session, keys });
+
+/** Hand the text of one of them to `session`'s frame, which asked for it (`document.text`). False as above. */
+export const modHandDocumentText = (session: string, key: string) =>
+  invoke<boolean>("mod_hand_document_text", { session, key });
+
+/** Who is at an event, with what PM knows of them, for PM's own list to tick from (PickPeopleWindow.tsx). Null when
+ *  the event has gone. */
+export const modPeopleAt = (event: ModEvent) =>
+  invoke<ModPeopleAt | null>("mod_people_at", { event });
+
+/** People of the address book by what is typed, for the same list. */
+export const modFindPeople = (words: string) => invoke<ModPerson[]>("mod_find_people", { words });
+
+/** Hand `session`'s frame, which asked for it, what was ticked of each of them, and the guests of `event` in
+ *  `others` by name (`people.picked`). False when the frame wasn't told, as `modHandEvents`. */
+export const modHandPeople = (
+  session: string,
+  people: { key: string; facts: string[] }[],
+  event: ModEvent | null,
+  others: string[],
+) => invoke<boolean>("mod_hand_people", { session, people, event, others });
 
 /** Save the picture a mod drew where the person says (`ui.savePicture`). False when they closed the window. */
 export const modSavePicture = (name: string, png: string) =>

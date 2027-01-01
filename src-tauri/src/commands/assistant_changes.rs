@@ -275,7 +275,8 @@ pub async fn assistant_try(window: tauri::Window, task: Option<String>) -> Resul
                 from_what_is_there(conn, now)?,
             ),
         };
-        let mut proposed = changes::propose(conn, origin, &said, drafts, switches.small, now)?;
+        let mut proposed =
+            changes::propose(conn, origin, &said, drafts, switches.small, now, None)?;
         let after = std::mem::take(&mut proposed.after);
         Ok((proposed, after))
     })
@@ -409,9 +410,16 @@ mod tests {
         let count = |conn: &Connection| {
             let drafts = from_what_is_there(conn, &now).unwrap();
             let given = drafts.len();
-            let told =
-                changes::propose(conn, Origin::of(From::Report), "", drafts, Small::Ask, &now)
-                    .unwrap();
+            let told = changes::propose(
+                conn,
+                Origin::of(From::Report),
+                "",
+                drafts,
+                Small::Ask,
+                &now,
+                None,
+            )
+            .unwrap();
             assert_eq!(told.dropped, 0);
             assert_eq!(told.entries.len(), given);
             given
