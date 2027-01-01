@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
 use crate::mail::store::{self, FolderRow, Lists, Mail, MailRow, Page, Provider, Tag, Wanted};
-use crate::mail::{self, filed, Live};
+use crate::mail::{self, filed, read_marks, Live};
 use crate::AppState;
 
 use super::mail_filing::not_too_many;
@@ -53,6 +53,8 @@ pub struct MailAccount {
     pub needs_reconnect: bool,
     /// Mail in it can be moved to a folder from PM.
     pub can_file: bool,
+    /// It can be told that a mail was read in PM, or marked unread.
+    pub can_mark: bool,
     /// The person lets PM send from it.
     pub can_send: bool,
     /// They let PM make rules that run at its provider.
@@ -91,6 +93,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             needs_reconnect: a.refused || !mail::may_sign_in(&a),
             live: state.mail.live(&a.source_id, epoch),
             can_file: filed::can_file(&a),
+            can_mark: filed::can_mark(&a),
             can_send: a.sign_in.sends,
             can_rule: a.sign_in.rules,
             assistant: a.sign_in.assistant,
@@ -215,6 +218,7 @@ pub async fn open_mail(window: tauri::Window, app: AppHandle, id: i64) -> Result
             .ok_or_else(|| Error::Other("This mail isn't in PM any more.".into()))?;
         (mail, store::talk(&conn, id)?)
     };
+    read_marks::pressed(&app, &[id]);
     let mut no_text = None;
     if let (None, Some(at)) = (&mail.text, at) {
         match mail::fetch_text(&app, &at, &mail.row.received_at).await {
@@ -236,7 +240,8 @@ pub async fn open_mail(window: tauri::Window, app: AppHandle, id: i64) -> Result
     })
 }
 
-/// Say that mails were read in PM, or weren't. The mailbox isn't told.
+/// Say that the person read mails, or marked them unread. Here at once, and then in their mailbox, where PM may
+/// tell it ([`read_marks`]).
 #[tauri::command(async)]
 pub fn mark_mail_opened(
     window: tauri::Window,
@@ -247,12 +252,16 @@ pub fn mark_mail_opened(
     require_own_mail(&window, &app)?;
     not_too_many(ids.len())?;
     let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    let all = conn.unchecked_transaction()?;
-    for id in ids {
-        store::put_opened(&all, id, opened)?;
+    {
+        let conn = state.conn()?;
+        let all = conn.unchecked_transaction()?;
+        for id in &ids {
+            store::put_opened(&all, *id, opened)?;
+        }
+        all.commit()?;
     }
-    Ok(all.commit()?)
+    read_marks::pressed(&app, &ids);
+    Ok(())
 }
 
 /// Look for new mail now, in the background, in every mailbox. Answers at once.

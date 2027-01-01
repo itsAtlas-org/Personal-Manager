@@ -385,10 +385,10 @@ database, a backup or a log, and a reply's body never reaches an error message o
 that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
 Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
 (INVARIANTS.md I-40).
-**Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
-and leaves a mail you read in PM unread at Apple and Google. A Gmail mailbox PM can't
-change at all until you turn on filing for it. A mailbox changes only when you press it in the Mail tab: PM
-can move a mail to another folder of the same account (and marks it read there if you read it in PM), undo that,
+**Mail.** PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
+A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only
+by what you do in the Mail tab: a mail you open is marked read there, or unread when you press that, and PM
+can move a mail to another folder of the same account, undo that,
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
 computer by counting where mail like it went before, and nothing moves until you press. It keeps who
 wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open

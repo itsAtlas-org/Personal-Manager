@@ -521,7 +521,9 @@ V.Accounts = (L, S) => {
                   ? "Mail: read, file and send"
                   : a.mail.can_file
                     ? "Mail: read and file"
-                    : "Mail: read only"
+                    : a.mail.can_mark
+                      ? "Mail: read only"
+                      : "Mail: read only, and what you read here stays unread there"
                 : "No mail",
             ],
             [
