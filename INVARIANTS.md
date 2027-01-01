@@ -2398,6 +2398,15 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
   Where the person ticked Gmail for searching live, the same question may be put to Gmail at Google too (I-52). That tick
   is the yes for that account there; the chat's own yes is wanted as well.
+- **The daily plan is told who has waited longest, and nothing else of the mail** (#1709, `assistant/mail_today.rs`;
+  Atlas, 2027-01-01). PM works out on this computer and with no model how many conversations are new, how many wait
+  on the person and on others, and the three that have waited longest for them, from the accounts with a yes and no other.
+  It shows these itself, under the plan. To the model that writes the plan go only those three, as who wrote, since
+  when and the subject, between the fences like everything else (I-17): no word of a mail, and no number. "Show mail with it" in
+  Settings, Assistant, leaves both out; it is on, since without an account's yes there is nothing to show. The plan may
+  name such a mail and link to it, and is kept like the rest of the plan. The commands are the vault owner's. The
+  small briefing window may ask for these lines and say "Not waiting" too, and no other mail command answers it
+  (`commands/mail_today.rs`).
 - **A model reads a conversation in one place, when the person asks for a mail** (#1498,
   `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
   Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
@@ -2410,7 +2419,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   was used, and marks each date, time, number, link and address in the text that nobody gave, and each sentence on
   something private (a phone, a password) that the person didn't speak of. It sends nothing. Tests keep the mail
   and a model out of every other file together.
-- **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
+- **It is one person's.** Every mail command is the main window's (but for the two above) and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
   reader is dropped from it. Files are named; none is fetched before the person asks.
@@ -2444,11 +2453,11 @@ instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
-`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/mail_today.rs`, `assistant/for_chat.rs`, `commands/mail_today.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
 (`authorized_read`, `authorized_read_file`, `authorized_filing`, `authorized_send_mail`), `backup/strip.rs`.
 Anything that comes to change a mailbox in another way (sending later) or lets a
-model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
+model read mail for anything else changes this entry on purpose, in the same pull request.
 
 ---
 

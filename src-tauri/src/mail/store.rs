@@ -21,6 +21,7 @@ mod stacks;
 mod tags;
 mod threads;
 mod tidy;
+mod today;
 mod waiting;
 
 use std::collections::{HashMap, HashSet};
@@ -45,6 +46,7 @@ pub use stacks::talk;
 pub use tags::*;
 pub use threads::*;
 pub use tidy::*;
+pub use today::*;
 pub use waiting::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.

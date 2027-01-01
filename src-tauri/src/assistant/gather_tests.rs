@@ -212,8 +212,8 @@ fn fill(conn: &Connection, mark: &str) {
     );
 }
 
-/// The sections that have lines in a [`fill`]ed vault: all but mail, which PM doesn't read yet, and the
-/// flags, which only a check writes.
+/// The sections that have lines in a [`fill`]ed vault: all but mail, which needs a linked account
+/// (`mail_today_tests.rs` has one), and the flags, which only a check writes.
 fn with_lines() -> impl Iterator<Item = Kind> {
     Kind::ALL
         .into_iter()

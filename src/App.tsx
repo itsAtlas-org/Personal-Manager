@@ -74,7 +74,7 @@ import { WhatsNew } from "./components/WhatsNew";
 import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
-import type { Target } from "./lib/targets";
+import type { MailListName, Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
 import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
@@ -1072,8 +1072,8 @@ export default function App() {
 
   /** The mail a line in the Focus box asks for, until the Mail tab has it. */
   const [mailAsk, setMailAsk] = useState<string | null>(null);
-  /** The mail a link leads to, until the Mail tab has opened it. */
-  const [mailShown, setMailShown] = useState<number | null>(null);
+  /** The mail or the list a link leads to, until the Mail tab has opened it. */
+  const [mailShown, setMailShown] = useState<number | MailListName | null>(null);
 
   /** What a line in the Focus box asks of the calendar, after the person's yes there, or its undo. */
   function toCalendar(ask: CalendarAsk) {
@@ -1954,8 +1954,8 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
-              onOpenMail={(id) => {
-                setMailShown(id);
+              onOpenMail={(what) => {
+                setMailShown(what);
                 setView("mail");
               }}
               onLeaveSettings={() => {

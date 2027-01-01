@@ -63,6 +63,7 @@ import type { RuleForm } from "../../lib/mailRules";
 import { movePart, moveWords } from "../../lib/mailTidy";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import { IS_MAC } from "../../lib/setupGuide";
+import type { MailListName } from "../../lib/targets";
 import type {
   MailAccount,
   MailDraft,
@@ -154,8 +155,8 @@ export function MailView({
   ask?: string | null;
   /** The Mail tab has taken it. */
   onAsked?: () => void;
-  /** A mail to open, from a link somewhere else in PM. */
-  show?: number | null;
+  /** A mail or a list to open, from a link somewhere else in PM. */
+  show?: number | MailListName | null;
   onShown?: () => void;
   onLinkAccount: (provider: MailAccount["provider"]) => void;
 }) {
@@ -375,12 +376,13 @@ export function MailView({
     writing.show(null);
     void open(id);
   }
-  const ledTo = useRef<number | null>(null);
+  const ledTo = useRef<number | MailListName | null>(null);
   useEffect(() => {
     if (show === null) ledTo.current = null;
     if (show === null || !linked || ledTo.current === show) return;
     ledTo.current = show;
-    leadTo(show);
+    if (typeof show === "number") leadTo(show);
+    else pick(show === "new" ? INBOXES : { kind: "waiting", list: show });
     onShown?.();
   });
   useEffect(() => {

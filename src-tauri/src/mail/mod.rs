@@ -1057,10 +1057,12 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 25] = [
+        const MAY: [&str; 28] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
+            "assistant/mail_today.rs",
+            "assistant/mail_today_tests.rs",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_bookings.rs",
@@ -1077,6 +1079,7 @@ mod tests {
             "commands/mail_rules.rs",
             "commands/mail_server.rs",
             "commands/mail_tidy.rs",
+            "commands/mail_today.rs",
             "commands/mail_writing.rs",
             "commands/mail_writing_tests.rs",
             "commands/icloud.rs",

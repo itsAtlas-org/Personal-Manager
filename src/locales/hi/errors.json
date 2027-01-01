@@ -1559,6 +1559,7 @@
   "Tick what PM may search first.": "पहले उस पर टिक करें जिसमें PM खोज सकता है।",
   "Timed out waiting for {provider} sign-in. Please try again.": "{provider} साइन इन का इंतज़ार करते समय निकल गया। फिर से कोशिश करें।",
   "To install an unsigned mod, type its id exactly as shown.": "बिना साइन वाला मॉड इंस्टॉल करने के लिए उसकी ID ठीक वैसे ही लिखें जैसी दिख रही है।",
+  "Today's mail can't be read from this window.": "आज की मेल इस विंडो से नहीं पढ़ी जा सकती।",
   "Together they'd carry more than {LABELS_PER_PERSON_MAX} labels.": "मिलाकर उनके {LABELS_PER_PERSON_MAX} से ज़्यादा लेबल हो जाएँगे।",
   "Together they'd have more than {DETAILS_MAX} details.": "मिलाकर उनके {DETAILS_MAX} से ज़्यादा विवरण हो जाएँगे।",
   "Too large for this machine's memory — better run in the cloud.": "इस मशीन की मेमोरी के लिए बहुत बड़ा है। इसे क्लाउड में चलाना बेहतर है।",

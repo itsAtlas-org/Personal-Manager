@@ -121,7 +121,10 @@ const opened = (r: MailRow, over: Partial<OpenedMail["mail"]> = {}): OpenedMail 
 const onLinkAccount = vi.fn();
 const onAsked = vi.fn();
 const onShown = vi.fn();
-async function show(ask: string | null = null, mailId: number | null = null) {
+async function show(
+  ask: string | null = null,
+  mailId: number | "new" | "you" | "others" | null = null,
+) {
   const view = render(
     <ThemeProvider>
       <MailView
@@ -1215,6 +1218,19 @@ describe("the assistant's help", () => {
     expect(ipc.openMail).toHaveBeenCalledTimes(1);
     expect(ipc.openMail).toHaveBeenCalledWith(2);
     expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the list a link leads to, once", async () => {
+    await show(null, "others");
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "waiting", list: "others" } }),
+    );
+    expect(onShown).toHaveBeenCalledTimes(1);
+    cleanup();
+    await show(null, "new");
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "inboxes" } }),
+    );
   });
 
   it("begins a mail to whom the line means, or asks which of them", async () => {

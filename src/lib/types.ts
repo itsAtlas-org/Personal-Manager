@@ -2691,6 +2691,16 @@ export interface MailLists {
   coming: boolean;
 }
 
+/** The mail under today's plan, of the accounts the assistant may read. */
+export interface MailToday {
+  /** Conversations with an unread mail that came in the last day. */
+  new: number;
+  you: number;
+  others: number;
+  /** Three at most, the one that has waited longest first. */
+  longest: { id: number; from: MailParty; subject: string; since: string }[];
+}
+
 /** Where a page of the list ended. */
 export interface MailAfter {
   received_at: string;
@@ -7067,6 +7077,8 @@ export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;
   limit_usd: number | null;
+  /** Mail shows under it, and it may name the mails that have waited longest. */
+  mail: boolean;
   spent_usd: number;
   unpriced: number;
   /** What a run now is likely to take; null when no model is set up. */

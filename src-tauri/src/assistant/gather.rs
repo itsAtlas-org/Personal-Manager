@@ -7,8 +7,8 @@
 //! read as the last check left them, and no lock outlives the call.
 //!
 //! **What stays out:** archived projects with all that is in them, quiet calendars, what the user
-//! declined, the raw turns of a chat, paused mods, and mail (#1450), which is
-//! looked up for a question only (#1499).
+//! declined, the raw turns of a chat and paused mods. Of mail there is only who has waited longest for an
+//! answer (`super::mail_today`, #1709); the rest is looked up for a question (#1499).
 //!
 //! This file cuts text for a model (`openrouter::`), so the contacts fence counts it as a model path. It
 //! may name one function of People and nothing else of it (`who_matters` in `people/for_assistant.rs`, I-40).
@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
+use super::mail_today;
 use super::mod_data;
 use super::work_log;
 use crate::app_language::{self, AppLanguage};
@@ -166,10 +167,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         pinboard(conn)?,
         reading.mods(conn, mod_data::LINES_MOST)?,
         preferences(conn)?,
-        Gathered {
-            note: Some("Mail is looked up for a question only, and isn't in this picture"),
-            ..Gathered::new(Kind::Mail, Vec::new())
-        },
+        mail_today::section(conn, reading.now, reading.zone)?,
     ];
     if let Some((_, work)) = work {
         let after = sections.iter().position(|s| s.kind == Kind::Documents);
