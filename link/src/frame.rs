@@ -59,6 +59,8 @@ pub(crate) mod kind {
     /// A message of the connection test, before there is a direct path. The number stays taken.
     #[cfg(feature = "trial")]
     pub const TRIAL: u8 = 4;
+    /// Says nothing. The other device's computer confirms that it came, and that is a sign of life.
+    pub const KNOCK: u8 = 5;
     /// A message of the caller, on a channel's own stream.
     pub const CONTENT: u8 = 16;
 }

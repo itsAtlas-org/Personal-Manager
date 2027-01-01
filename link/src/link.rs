@@ -57,6 +57,10 @@ const DIAL_WAIT: Duration = Duration::from_secs(20);
 /// Two devices that have met and found no direct path start over after this long, with fresh addresses.
 const DIRECT_WAIT: Duration = Duration::from_secs(60);
 /// How long a goodbye may take.
+/// After a change of network: when to knock, because answers to earlier messages may still be arriving, and
+/// how long the other device then has to be heard. An answer takes a third of a second around the world.
+const KNOCK_AFTER: Duration = Duration::from_millis(300);
+const KNOCK_WAIT: Duration = Duration::from_millis(1500);
 const GOODBYE_WAIT: Duration = Duration::from_millis(500);
 const PAUSE_MIN: Duration = Duration::from_millis(500);
 const PAUSE_MAX: Duration = Duration::from_secs(15);
@@ -350,7 +354,8 @@ impl Link {
         self.command(Command::Resume).await
     }
 
-    /// Tells the link that the device changed networks. Android has to say so; elsewhere it is noticed.
+    /// Tells the link that the device changed networks. Android has to say so; elsewhere it is noticed. An
+    /// open link that hears nothing within two seconds of this is given up and looked for again.
     pub async fn network_changed(&self) -> Result<(), LinkError> {
         self.command(Command::NetworkChanged).await
     }
@@ -414,6 +419,13 @@ fn transport(keep_alive: Duration) -> QuicTransportConfig {
         .max_concurrent_bidi_streams(1u32.into())
         .max_concurrent_uni_streams(4u32.into())
         .build()
+}
+
+async fn until(when: Option<Instant>) {
+    match when {
+        Some(when) => tokio::time::sleep_until(when.into()).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// This device's addresses, once the first look at the network is over.
@@ -688,6 +700,8 @@ impl Worker {
         let hint = tokio::time::sleep(Duration::from_secs(8));
         tokio::pin!(hint);
         let (ended_tx, mut ended) = mpsc::channel::<()>(1);
+        // After a change of network, when to look next, and how much had been heard at the knock.
+        let mut knock: Option<(Instant, Option<u64>)> = None;
         loop {
             // A connection that is over has no paths either, and the other side may have said why.
             if conn.close_reason().is_some() {
@@ -803,8 +817,30 @@ impl Worker {
                         return End::Pause;
                     }
                     Some(Command::Resume) => {}
-                    Some(Command::NetworkChanged) => endpoint.network_change().await,
+                    Some(Command::NetworkChanged) => {
+                        endpoint.network_change().await;
+                        // The old path often dies with the old network, without a word. A new connection
+                        // takes half a second, waiting for the old one to time out up to fifteen.
+                        if open {
+                            knock = Some((Instant::now() + KNOCK_AFTER, None));
+                        }
+                    }
                 },
+                () = until(knock.map(|(when, _)| when)) => {
+                    let heard = conn.stats().udp_rx.datagrams;
+                    match knock.take() {
+                        Some((_, Some(before))) if heard == before => {
+                            return End::Why(Why::DirectPathLost);
+                        }
+                        Some((_, None)) => {
+                            if frame::write(&mut send, kind::KNOCK, &[]).await.is_err() {
+                                return End::Why(closed(conn));
+                            }
+                            knock = Some((Instant::now() + KNOCK_WAIT, Some(heard)));
+                        }
+                        _ => {}
+                    }
+                }
                 () = &mut hint, if !open && !hint.is_elapsed() => {
                     status.why = Some(Why::NoDirectPath);
                     self.say(status).await;

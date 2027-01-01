@@ -225,6 +225,24 @@ async fn a_device_that_vanished_is_replaced_at_once_when_it_calls_again() {
     tokio::join!(phase(&mut he, Phase::Open), phase(&mut ge, Phase::Open));
 }
 
+/// The other half, a path that did die, needs two networks: see net/try.sh of the trial.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_network_that_the_path_survives_costs_nothing() {
+    let relay = relay().await;
+    let ((host, mut he, _), (_guest, mut ge, _)) =
+        pair(&relay, Policy::DirectOnly, Policy::DirectOnly).await;
+    tokio::join!(phase(&mut he, Phase::Open), phase(&mut ge, Phase::Open));
+    let mut seen = host.watch();
+    seen.mark_unchanged();
+    host.network_changed().await.unwrap();
+    let news = tokio::time::timeout(Duration::from_secs(3), seen.changed()).await;
+    assert!(news.is_err(), "{:?}", host.status());
+    host.send(Channel::Live, Bytes::from_static(b"still here"))
+        .await
+        .unwrap();
+    assert_eq!(&message(&mut ge).await[..], b"still here");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_stricter_wish_decides() {
     let relay = relay().await;
