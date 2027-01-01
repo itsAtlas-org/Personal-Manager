@@ -1437,6 +1437,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "jni 0.21.1",
+ "ndk-context",
  "pm-link",
  "serde_json",
  "tokio",

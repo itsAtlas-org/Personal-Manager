@@ -36,8 +36,8 @@ jobs:
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$n/x86_64-linux-android31-clang" CARGO_TARGET_DIR="$PWD/out"
           (cd link && cargo test --locked --target x86_64-linux-android --features trial --test link --no-run --message-format json) |
             jq -r 'select(.executable != null) | .executable' | tail -1 > tests.path
-          (cd tests/link-on-phone && cargo build --locked && cargo build --locked --target x86_64-linux-android)
+          (cd tests/link-on-phone && cargo build --locked && cargo build --locked --lib --target x86_64-linux-android)
           test -s tests.path
       - name: On the phone
         timeout-minutes: 30
-        run: bash tests/link-on-phone/run.sh "$(cat tests.path)" out/x86_64-linux-android/debug/link-on-phone out/debug/link-on-phone
+        run: bash tests/link-on-phone/run.sh "$(cat tests.path)" out/x86_64-linux-android/debug/liblink_on_phone.so out/debug/link-on-phone
