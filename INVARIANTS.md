@@ -736,7 +736,7 @@ considered against all six:
 |---|---|
 | Rebuild sweep | `ingest::rebuild` |
 | Key-migration re-encrypt | `ingest::convert_markdown` |
-| Photo-originals re-encrypt | `ingest::convert_photo_originals` |
+| Photo originals and pictures re-encrypt | `ingest::convert_bytes` |
 | Plaintext export ("never locked in") | `ingest::export_plaintext` |
 | Copy for a backup or an export | `vault::copy::files::durable` |
 | Teardown | `vault::migrate::delete_vault_artifacts` |
@@ -752,6 +752,12 @@ because a deletion decision may only ever be made on a *provable* absence.
 
 **Co-signers.** A PR that adds a file kind or a subdirectory to the vault walks this list and
 states, per row, whether it applies. A new walker is added to the table.
+
+The folders that hold bytes rather than Markdown are named once, in `ingest::BYTE_SUBDIRS`: `photos/`
+and `pictures/` (the pictures in PM's own documents, `pictures.rs`). Re-encrypt and export go through
+that list; the rebuild sweep indexes neither folder; the backup's copy and the teardown take the whole
+notes folder. `pictures.rs` walks its own folder once a week to remove what no text has named for 30
+days, and it removes nothing when any file or folder couldn't be read.
 
 ---
 
@@ -911,7 +917,10 @@ that renders ingested or model-authored content renders it through `<Markdown>` 
 reproducing a `urlTransform` of its own. The one exception is a Google event's description, which
 renders through `RichDescription` over `descriptionHtml.ts` (C19): it parses nothing as HTML, builds
 React elements from an allow-list, and gives an `href` only to an address `linkTarget` takes
-(absolute http, https or mailto, unchanged by `safeUrl`). `markdown.test.ts` pins the rule and the
+(absolute http, https or mailto, unchanged by `safeUrl`). An image has no source, whatever it says, with
+one exception: in a document that is being read (`<Markdown picture>`), an address that is exactly
+`pictures/` and a name PM gives a picture is handed to PM's own component, which asks the vault for that
+file. It never becomes a `src`, and no other surface draws it. `markdown.test.ts` pins the rule and the
 `/path` counter-case; `markdown.render.test.tsx` pins the resulting `href` and `src` at the DOM, so a
 regression is a red test rather than a review miss.
 

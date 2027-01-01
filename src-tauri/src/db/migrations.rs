@@ -2965,6 +2965,19 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
+    // v104: the pictures in PM's own documents (`pictures.rs`, I-15), which are files in the vault under these
+    // names: when each came, and since when no document has it. One new table, no backfill: a file without
+    // a row is given one. An older PM must not open the store: it would leave the folder behind when the
+    // vault's key changes.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE pictures (
+        name          TEXT PRIMARY KEY,
+        added_at      TEXT NOT NULL,
+        unused_since  TEXT
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3142,6 +3155,7 @@ mod tests {
              DROP TABLE mail_messages;
              DROP TABLE chunk_words;
              DROP TABLE document_texts;
+             DROP TABLE pictures;
              DROP TABLE mail_folders;
              DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
@@ -3424,7 +3438,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 103,
+            version, 104,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3478,7 +3492,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, the pictures in documents v104)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

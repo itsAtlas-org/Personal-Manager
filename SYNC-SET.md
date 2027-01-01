@@ -106,6 +106,7 @@ Two rules that fall out of the classes:
 | `shared_drive_access` | derived | Per-account shared-drive ownership bookkeeping; re-enumerated on sync. |
 | `shared_with_me_access` | derived | Same, for the account-independent "Shared with me" corpus. |
 | `photos` | derived | OCR text and visual descriptions re-derive from the originals in the vault — but only by re-running the model, so re-derivation is **billable** and slow. Carrying them is a cost decision, not a correctness one. |
+| `pictures` | device | The pictures in PM's own documents (`pictures.rs`, v104), by the name of their file in `vault/pictures/`: since when this computer has each, and since when no text has named it, which is what the weekly tidying goes by. Which pictures there are is the folder's to say, and which are used the texts'. |
 | `spreadsheets` | derived | Satellite of the structured-data summary; re-derives from the source workbook. |
 | `record_runs` | device | PM's own record (`own_record`, INVARIANTS.md I-50, v96): each run of PM on this computer, its version and how it ended. `install` is a random name for the installation, because a shared store holds the record of every computer that opens it. In no backup and no export (`backup::strip`). |
 | `record_events` | device | What failed or was slow in a run. `words` is what an error said, which can name a file, a project or an account; everything else is a name out of PM's code. Kept 90 days. In no backup and no export. |
@@ -157,6 +158,7 @@ tables have not:
 |---|---|---|
 | `vault/*.md` (and `.md.pmenc`) | truth | The portable body + front-matter. This is what "the vault travels" has always meant. |
 | `vault/photos/` originals | truth | The original bytes behind photo documents. |
+| `vault/pictures/` | truth | The pictures in PM's own documents, each named after its own bytes, so the same picture is the same file on every device. A document points at one with `pictures/<name>`, so a body that travels needs the files it names. |
 | `entities.pmrules` (vault root, encrypted) | truth | The portable mirror for entities + aliases. Re-encrypted on rekey. |
 | `.pmindex` manifest (vault root, encrypted) | truth | The portable mirror for index-only pointers; `index_only::rebuild_from_manifest` restores the DB rows from it. Index-only sources are **already** portable — this corrects the older assumption that they had no export. |
 | OS keychain | device | API key, DB key, OAuth tokens, an Apple ID's app-specific password (`icloud_app_password::<apple id>`, one item for all its iCloud services), feed URLs. Never travels, by design. |

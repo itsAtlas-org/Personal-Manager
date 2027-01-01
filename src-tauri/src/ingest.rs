@@ -85,9 +85,17 @@ const SPREADSHEET_EXTS: &[&str] = &["xlsx", "csv"];
 /// around them. **Byte** files, not Markdown — and because encryption suffixes them (`h.png.pmenc`),
 /// [`is_vault_markdown`] says yes to every one of them. That is precisely why [`MARKDOWN_SUBDIRS`]
 /// is an allow-list rather than a blind recursion: a walk that descended everywhere would hand a
-/// JPEG to the document pipeline. The photo half of a key migration ([`convert_photo_originals`])
+/// JPEG to the document pipeline. The photo half of a key migration ([`convert_bytes`])
 /// and of the plaintext export stay separate, explicit steps for the same reason.
 const PHOTOS_SUBDIR: &str = "photos";
+
+/// The pictures in PM's own documents (`crate::pictures`). Byte files like the photo originals, under names
+/// the texts give.
+pub(crate) const PICTURES_SUBDIR: &str = "pictures";
+
+/// Every folder of byte files, and the walks over them: the key migration, the plaintext export and the check
+/// that a vault is whole. Nothing here is ever indexed.
+const BYTE_SUBDIRS: &[&str] = &[PHOTOS_SUBDIR, PICTURES_SUBDIR];
 
 /// Where every chat transcript lives (#281). Chats outnumber documents in an active store and read
 /// as noise beside them, so they get one folder of their own — flat, with no project in the path.
@@ -1808,7 +1816,7 @@ fn photo_copy_base_name(file_hash: &str, ext: Option<&str>) -> String {
 ///
 /// Tries both on-disk forms, because a photo keeps the name it was saved under: a vault whose
 /// encryption policy later flipped has its originals re-encoded **in place** by
-/// [`convert_photo_originals`], so the `.pmenc` suffix reflects the policy at save time, not now.
+/// [`convert_bytes`], so the `.pmenc` suffix reflects the policy at save time, not now.
 fn find_saved_photo_copy(vault: &Path, file_hash: &str, ext: Option<&str>) -> Option<String> {
     let base = photo_copy_base_name(file_hash, ext);
     let encrypted = format!("{base}{}", crate::vault::ENCRYPTED_SUFFIX);
@@ -3212,7 +3220,8 @@ pub(crate) fn leaf_embed_texts(chunks: &[splitter::Chunk]) -> Vec<String> {
     chunks
         .iter()
         .filter(|c| c.kind == ChunkKind::Leaf)
-        .map(|c| c.embed_content.clone())
+        // A picture counts as what it shows: the name of its file says nothing.
+        .map(|c| crate::pictures::as_words(&c.embed_content).into_owned())
         .collect()
 }
 
@@ -4640,41 +4649,46 @@ pub(crate) fn walk_vault_markdown(vault: &Path) -> Result<(Vec<VaultFile>, usize
     Ok((files, unreadable))
 }
 
-/// Every "keep a copy" original under [`PHOTOS_SUBDIR`], plus how many entries the walk could not
-/// read — same counter, same meaning and same conservatism as [`walk_vault_markdown`]'s.
+/// Every byte file of the vault ([`BYTE_SUBDIRS`]: the "keep a copy" photo originals, and the pictures in
+/// PM's own documents), plus how many entries the walk could not read: same counter, same meaning and same
+/// conservatism as [`walk_vault_markdown`]'s.
 ///
 /// Deliberately NOT folded into [`walk_vault_markdown`]: [`is_vault_markdown`] accepts any `.pmenc`,
 /// so a photos-inclusive document walk would hand every saved photo to the rebuild sweep as a
 /// document. The two walks answer different questions over the same vault and must stay separate.
-///
-/// The `keep` predicate is an allow-list, not a catch-all: only the encrypted originals and the
-/// plaintext photo extensions. Anything else under `photos/` is left alone.
 pub(crate) fn walk_vault_photos(vault: &Path) -> Result<(Vec<VaultFile>, usize)> {
     let mut files = Vec::new();
+    let mut unreadable = 0;
+    for sub in BYTE_SUBDIRS {
+        let (found, unseen) = walk_vault_bytes(vault, sub)?;
+        files.extend(found);
+        unreadable += unseen;
+    }
+    Ok((files, unreadable))
+}
+
+/// [`walk_vault_photos`] of one of the folders.
+///
+/// The `keep` predicate is an allow-list, not a catch-all: only the encrypted files and the plaintext
+/// extensions PM writes there. Anything else is left alone.
+pub(crate) fn walk_vault_bytes(vault: &Path, sub: &str) -> Result<(Vec<VaultFile>, usize)> {
+    let mut files = Vec::new();
     let mut unreadable = 0usize;
-    let dir = vault.join(PHOTOS_SUBDIR);
+    let dir = vault.join(sub);
     match probe(&dir) {
         Ok(Some(meta)) if meta.is_dir() => {}
-        // No photos folder is not incompleteness — a vault where nobody kept a copy simply has none.
+        // No such folder is not incompleteness: a vault where nobody kept a copy simply has none.
         Ok(_) => return Ok((files, unreadable)),
         // But a `photos/` we could not stat is NOT "nobody kept a copy": the check that the vault is
         // whole would then pass without having read a single saved original.
         Err(_) => return Ok((files, 1)),
     }
-    if collect_dir(
-        &dir,
-        Some(PHOTOS_SUBDIR),
-        &mut files,
-        &mut unreadable,
-        |p| {
-            matches!(extension(p).as_deref(), Some("pmenc"))
-                || extension(p)
-                    .as_deref()
-                    .is_some_and(|e| PHOTO_EXTS.contains(&e))
-        },
-    )
-    .is_err()
-    {
+    let keep = |p: &Path| {
+        extension(p)
+            .as_deref()
+            .is_some_and(|e| matches!(e, "pmenc" | "gif") || PHOTO_EXTS.contains(&e))
+    };
+    if collect_dir(&dir, Some(sub), &mut files, &mut unreadable, keep).is_err() {
         unreadable += 1;
     }
     Ok((files, unreadable))
@@ -4861,11 +4875,12 @@ pub(crate) fn convert_markdown(
 }
 
 /// Re-encode a vault's files from `read_with` to `write_with` — **all** of them: the Markdown
-/// documents *and* the opt-in saved photo originals under `photos/`. Returns the total changed.
+/// documents, the opt-in saved photo originals under `photos/` *and* the documents' own pictures under
+/// `pictures/`. Returns the total changed.
 ///
 /// This is the single entry point for the file half of a key or policy migration, and it exists to
-/// make one specific bug unrepresentable. The vault is a flat folder of Markdown **plus** the one
-/// [`PHOTOS_SUBDIR`] subfolder, and every walk in this module is deliberately non-recursive — so
+/// make one specific bug unrepresentable. The vault is a flat folder of Markdown **plus** the
+/// [`BYTE_SUBDIRS`], and every walk in this module is deliberately non-recursive — so
 /// "convert the vault" implemented as [`convert_markdown`] alone type-checks, passes its own tests,
 /// and silently strands every saved original under the previous key. It did exactly that until
 /// v3.19.2. Call this; don't hand-roll the pair at the call site.
@@ -4878,12 +4893,25 @@ pub(crate) fn convert_vault_files(
     // Nothing is said to be converted before the caller's next journal write.
     let _folders = crate::vault::FolderSync::once_at_the_end();
     let documents = convert_markdown(conn, dir, read_with, write_with)?;
-    let originals = convert_photo_originals(dir, read_with, write_with)?;
-    Ok(documents + originals)
+    let mut others = 0;
+    for sub in BYTE_SUBDIRS {
+        others += convert_bytes(dir, sub, read_with, write_with)?;
+    }
+    Ok(documents + others)
 }
 
-/// Re-encode every opt-in saved photo original under `vault/photos/` from `read_with` to
-/// `write_with` — the byte analogue of [`convert_markdown`], and the other half of a key migration.
+/// [`convert_bytes`] for the photo originals alone.
+#[cfg(test)]
+pub(crate) fn convert_photo_originals(
+    dir: &Path,
+    read_with: &MarkdownCipher,
+    write_with: &MarkdownCipher,
+) -> Result<usize> {
+    convert_bytes(dir, PHOTOS_SUBDIR, read_with, write_with)
+}
+
+/// Re-encode every file in one of the vault's [`BYTE_SUBDIRS`], the saved photo originals say, from
+/// `read_with` to `write_with` — the byte analogue of [`convert_markdown`], and the other half of a key migration.
 /// Prefer [`convert_vault_files`], which pairs the two halves so neither can be forgotten.
 /// Returns how many files changed.
 ///
@@ -4896,7 +4924,8 @@ pub(crate) fn convert_vault_files(
 /// *and* under the target key ⇒ skip), so an interrupted migration is safe to re-run.
 ///
 /// Unlike Markdown, the file is **not renamed** when the encryption policy flips: a photo's on-disk
-/// name is recorded in `photos.vault_path` *and* in its document's front-matter, so renaming would
+/// name is recorded in `photos.vault_path` *and* in its document's front-matter, and a picture is found
+/// under either name, so renaming would
 /// mean rewriting both from inside the migration's riskiest phase — to buy nothing functional, since
 /// [`MarkdownCipher::read_bytes`] dispatches on the magic bytes and `aad_stem` already ignores the
 /// suffix (the AAD is identical either way). The cost is cosmetic and worth naming: after a vault is
@@ -4908,15 +4937,16 @@ pub(crate) fn convert_vault_files(
 /// **Fails closed on anything it cannot read** — see [`rekey_refusal`]. This half had three separate
 /// holes, all the same one: a `photos/` that would not stat read as "nobody kept a copy", an entry
 /// that would not read was filtered away, and a file that would not stat was skipped as "not a file".
-pub(crate) fn convert_photo_originals(
+fn convert_bytes(
     dir: &Path,
+    sub: &str,
     read_with: &MarkdownCipher,
     write_with: &MarkdownCipher,
 ) -> Result<usize> {
-    let photos = dir.join(PHOTOS_SUBDIR);
+    let photos = dir.join(sub);
     let unlistable = |e: &dyn std::fmt::Display| {
         rekey_refusal(format!(
-            "the saved photo originals at {} could not be listed: {e}",
+            "the saved {sub} at {} could not be listed: {e}",
             photos.display()
         ))
     };
@@ -5037,45 +5067,47 @@ pub(crate) fn export_plaintext(
         std::fs::write(out, content)?;
         written += 1;
     }
-    // The saved photo originals live one level down and are encrypted with the same subkey, so the
-    // escape hatch only tells the truth if they come out too — under their real `.png`/`.jpg` name,
+    // The saved photo originals and the documents' own pictures live one level down and are encrypted with
+    // the same subkey, so the escape hatch only tells the truth if they come out too — under their real `.png`/`.jpg` name,
     // which is what makes the exported folder openable by anything other than PM.
-    let photos = vault.join(PHOTOS_SUBDIR);
-    let has_photos = match probe(&photos) {
-        Ok(Some(meta)) => meta.is_dir(),
-        // No `photos/` at all — nobody kept a copy, so there is nothing to free.
-        Ok(None) => false,
-        // But a `photos/` we could not stat would have read as "no photos" and produced an export
-        // silently missing every saved original — the files the user was told they could delete the
-        // source of. `entry?` below already propagates for the same reason.
-        Err(e) => {
-            return Err(export_refusal(format!(
-                "the saved photo originals at {} could not be read: {e}",
-                photos.display()
-            )))
-        }
-    };
-    if has_photos {
-        let out_dir = dest.join(PHOTOS_SUBDIR);
-        std::fs::create_dir_all(&out_dir)?;
-        for entry in std::fs::read_dir(&photos)? {
-            go_on()?;
-            let path = entry?.path();
-            match probe(&path) {
-                Ok(Some(meta)) if meta.is_file() => {}
-                // Not a file, or gone since the listing — nothing to export either way.
-                Ok(_) => continue,
-                Err(e) => {
-                    return Err(export_refusal(format!(
-                        "{} could not be read: {e}",
-                        path.display()
-                    )))
-                }
+    for sub in BYTE_SUBDIRS {
+        let photos = vault.join(sub);
+        let has_photos = match probe(&photos) {
+            Ok(Some(meta)) => meta.is_dir(),
+            // No `photos/` at all — nobody kept a copy, so there is nothing to free.
+            Ok(None) => false,
+            // But a `photos/` we could not stat would have read as "no photos" and produced an export
+            // silently missing every saved original — the files the user was told they could delete the
+            // source of. `entry?` below already propagates for the same reason.
+            Err(e) => {
+                return Err(export_refusal(format!(
+                    "the saved {sub} at {} could not be read: {e}",
+                    photos.display()
+                )))
             }
-            let bytes = cipher.read_bytes(&path)?;
-            let out_name = MarkdownCipher::logical_name(&file_name(&path));
-            std::fs::write(out_dir.join(out_name), bytes)?;
-            written += 1;
+        };
+        if has_photos {
+            let out_dir = dest.join(sub);
+            std::fs::create_dir_all(&out_dir)?;
+            for entry in std::fs::read_dir(&photos)? {
+                go_on()?;
+                let path = entry?.path();
+                match probe(&path) {
+                    Ok(Some(meta)) if meta.is_file() => {}
+                    // Not a file, or gone since the listing — nothing to export either way.
+                    Ok(_) => continue,
+                    Err(e) => {
+                        return Err(export_refusal(format!(
+                            "{} could not be read: {e}",
+                            path.display()
+                        )))
+                    }
+                }
+                let bytes = cipher.read_bytes(&path)?;
+                let out_name = MarkdownCipher::logical_name(&file_name(&path));
+                std::fs::write(out_dir.join(out_name), bytes)?;
+                written += 1;
+            }
         }
     }
     Ok(written)

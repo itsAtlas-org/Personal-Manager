@@ -1672,6 +1672,10 @@ export interface ImageData {
   mime: string;
 }
 
+/** What became of a picture that was to be added to a document. */
+export type PictureAdded =
+  { status: "kept"; name: string } | { status: "unknown_kind" } | { status: "too_large" };
+
 /** The AI's proposed organisation for a document, shown under To review in Documents. */
 export interface MetadataProposal {
   project: string;

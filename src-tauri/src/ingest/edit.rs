@@ -894,6 +894,7 @@ fn write_save(
         cipher.write_to(&plan.found.path, &new_file)?;
         crate::document_shapes::keep(&tx, id, &plan.content_hash)?;
         replace_chunks(&tx, id, chunks, embeddings, false, None)?;
+        crate::pictures::used(&tx, text)?;
         // `pm_refreshed_at` is when PM last had something new to write down about the document. When it
         // was created and added are not a save's to say.
         let title = plan.renamed.then_some(plan.title.as_str());
@@ -985,7 +986,10 @@ fn title_for(typed: &str, text: &str) -> String {
     }
     let first = text
         .lines()
-        .map(|line| one_line(without_tags(line).trim_start_matches(['#', ' '])))
+        .map(|line| {
+            let line = crate::pictures::as_words(line);
+            one_line(without_tags(&line).trim_start_matches(['#', ' ']))
+        })
         .find(|line| !line.is_empty());
     match first {
         Some(line) => crate::commands::derive_title(&line),
@@ -1186,6 +1190,7 @@ fn write_new(
             },
         )?;
         insert_chunks(&tx, doc_id, chunks, embeddings, false, None)?;
+        crate::pictures::used(&tx, text)?;
         if let Some(original) = &new.copied {
             crate::duplicates::keep_both(&tx, original.id, doc_id)?;
         }
