@@ -1782,7 +1782,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive": {
     title: "Google Drive",
     body: say(
-      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes what PM indexed from it. Tokens stay in your keychain.",
     ),
   },
   "settings-drive-firstsync": {

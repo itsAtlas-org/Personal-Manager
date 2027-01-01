@@ -548,7 +548,13 @@ indexed but answers nothing.
    watcher, a walk, a Drive sync or the open's Drive sweeps.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
-   different facts and must stay distinguishable.
+   different facts and must stay distinguishable. Disconnecting is a third fact: a Google Drive account
+   the person takes out takes with it every row PM has from nowhere else (`drive::forget_account` names
+   them, `commands::connectors::remove_drive_account` deletes them in the same transaction as the
+   account's row), and the manifest's entries after the commit. Shared-drive files stay while another
+   account reaches the drive, a file with a second place stays with that one, and a file imported in full
+   is the person's own. It holds the index (`IndexHolder::Disconnect`) and is refused while Drive syncs, so
+   no pass can put a file back. OneDrive accounts and watched folders still only mark theirs unreachable.
 3. **A partial-enumeration signal.** A walk that was truncated or hit an error reports the picture
    as incomplete, and an incomplete picture withholds any sweep that would reap rows, and local
    path continuity, which reads absence the same way. The one move it still makes reads no absence: a
