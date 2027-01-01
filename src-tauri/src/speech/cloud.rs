@@ -86,7 +86,7 @@ pub struct Bill {
 /// Puts a [`Bill`] in the log.
 pub type Book = Arc<dyn Fn(Bill) + Send + Sync>;
 
-fn bill(provider: CloudProvider, model: &str, usage: Usage, took: Duration) -> Bill {
+pub(super) fn bill(provider: CloudProvider, model: &str, usage: Usage, took: Duration) -> Bill {
     Bill {
         model: model.to_owned(),
         usage,
@@ -201,7 +201,7 @@ impl Way {
 }
 
 /// Only what surely cost nothing is asked again (I-41), and only what a moment may cure.
-fn may_ask_again(e: &Error) -> bool {
+pub(super) fn may_ask_again(e: &Error) -> bool {
     e.provider_failure().is_some_and(|f| {
         f.billing != Billing::MaybeBilled
             && matches!(
@@ -437,6 +437,10 @@ impl Listener for Pieces {
 
     fn speaking(&self) -> bool {
         self.pauses.quiet_for() < 1.0
+    }
+
+    fn waits(&self) -> bool {
+        true
     }
 
     fn trouble(&mut self) -> Option<Trouble> {

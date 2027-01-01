@@ -155,6 +155,14 @@ describe("speechProblems", () => {
     expect(speechProblems({ models, speakers: speakers({ licence: null }) })).not.toEqual([]);
     expect(speechProblems({ models, speakers: speechModel() }).join()).toMatch(/twice/);
   });
+
+  it("holds the ones that read aloud to the same", () => {
+    const models = [speechModel()];
+    const voices = (over) => [speechModel({ id: "reads", ...over })];
+    expect(speechProblems({ models, voices: voices() })).toEqual([]);
+    expect(speechProblems({ models, voices: voices({ revision: "main" }) })).toHaveLength(1);
+    expect(speechProblems({ models, voices: [speechModel()] }).join()).toMatch(/twice/);
+  });
 });
 
 describe("rustSchemaVersion", () => {

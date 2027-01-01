@@ -18,7 +18,7 @@ import {
   tryVoice,
   voiceStatus,
 } from "../../lib/ipc";
-import type { VoiceBy, VoiceModel, VoiceStatus } from "../../lib/types";
+import type { VoiceBy, VoiceModel, VoiceStatus, VoiceWeights } from "../../lib/types";
 import {
   Callout,
   ConfirmDialog,
@@ -29,6 +29,7 @@ import {
   Select,
   SettingRow,
 } from "../ui";
+import { VoiceAloud } from "./VoiceAloud";
 import { VoiceCloudModels } from "./VoiceCloudModels";
 import { VoiceHere } from "./VoiceHere";
 import { VoiceKey, useVoiceKey } from "./VoiceKey";
@@ -64,35 +65,40 @@ const COMPANIES: Record<Company, { name: string; asks: string }> = {
   openrouter: {
     name: "OpenRouter",
     asks: say(
-      "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenRouter and a company behind it, and are charged to your key. You can change this at any time.",
+      "From now on, what you say into PM’s text boxes, what you say to the assistant in a talk, and meetings you record leave this computer: they go to OpenRouter and a company behind it, and are charged to your key. You can change this at any time.",
     ),
   },
   openai: {
     name: "OpenAI",
     asks: say(
-      "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to OpenAI while you speak, and are charged to your key, at most about $1 for an hour. You can change this at any time.",
+      "From now on, what you say into PM’s text boxes, what you say to the assistant in a talk, and meetings you record leave this computer: they go to OpenAI while you speak, and are charged to your key, at most about $1 for an hour. You can change this at any time.",
     ),
   },
   elevenlabs: {
     name: "ElevenLabs",
     asks: say(
-      "From now on, what you say into PM’s text boxes and meetings you record leave this computer: they go to ElevenLabs while you speak, and are charged to your key, about $0.22 for an hour. ElevenLabs may train its models on them, unless you turn that off under Data use in your account there. You can change this at any time.",
+      "From now on, what you say into PM’s text boxes, what you say to the assistant in a talk, and meetings you record leave this computer: they go to ElevenLabs while you speak, and are charged to your key, about $0.22 for an hour. ElevenLabs may train its models on them, unless you turn that off under Data use in your account there. You can change this at any time.",
     ),
   },
 };
 
-/** Settings → Voice (#1268): who turns speech into words, with what belongs to each choice right beneath it.
+/** Settings → Voice (#1268): who turns speech into words, with what belongs to each choice right beneath it, and
+ *  who reads the assistant's answers aloud (VoiceAloud).
  *  The jobs are the backend's and go on when this page is left; this asks how far they are. */
 export function VoiceSettings() {
   const [status, setStatus] = useState<VoiceStatus | null>(useLastRead("voice", null));
   useKeepRead("voice", status);
   const [error, setError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<VoiceModel | null>(null);
+  /** The same of PM's own voice, which is shown where that is chosen. */
+  const [aloudError, setAloudError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<VoiceWeights | null>(null);
   /** The company that was pressed, until the user has said yes to it. */
   const [asked, setAsking] = useState<Company | null>(null);
   const [key, loadKey] = useVoiceKey();
   /** ElevenLabs was pressed and its key is missing, or the keychain hasn't answered yet. */
   const [keyWanted, setKeyWanted] = useState(false);
+  /** The same of who reads aloud, further down. */
+  const [keyWantedAloud, setKeyWantedAloud] = useState(false);
   /** Whoever was pressed last, for what takes a while and ends after the user has moved on. */
   const pressed = useRef<VoiceBy>(null);
   /** Its key was removed on this visit. The form stays, because the focus is in it and it says so. */
@@ -100,13 +106,18 @@ export function VoiceSettings() {
   /** Until PM has the choice: OpenRouter's list may take a while. */
   const [choosing, setChoosing] = useState<VoiceBy | null>(null);
 
-  const run = useCallback((what: () => Promise<VoiceStatus>, then?: () => void) => {
-    setError(null);
-    what()
-      .then(setStatus)
-      .catch((e) => setError(String(e)))
-      .finally(then);
-  }, []);
+  const run = useCallback(
+    (what: () => Promise<VoiceStatus>, then?: () => void, failed = setError) => {
+      failed(null);
+      what()
+        .then(setStatus)
+        .catch((e) => failed(String(e)))
+        .finally(then);
+    },
+    [],
+  );
+  const runAloud = (what: () => Promise<VoiceStatus>, then?: () => void) =>
+    run(what, then, setAloudError);
   const choose = (by: VoiceBy) => {
     setChoosing(by);
     run(
@@ -150,9 +161,11 @@ export function VoiceSettings() {
     status.by === "here" && status.language !== "auto" && !isGoodAt(chosen)
       ? models.find(isGoodAt)
       : undefined;
+  const isVoice = (id: string | null) => status.voices.some((v) => v.id === id);
   // The model that tells voices apart is Meetings' matter.
-  const others = (id: string | null | undefined) => id === status.speakers.id;
-  const trouble = error ?? (others(status.troubleWith) ? null : status.trouble);
+  const elsewhere = isVoice(status.troubleWith) || status.troubleWith === status.speakers.id;
+  const trouble = error ?? (elsewhere ? null : status.trouble);
+  const aloudTrouble = aloudError ?? (isVoice(status.troubleWith) ? status.trouble : null);
   const hasKey = key?.key === "present";
   // Where the keychain answers late, the key was there all along.
   const asking = asked ?? (keyWanted && hasKey && status.by !== "elevenlabs" ? "elevenlabs" : null);
@@ -176,6 +189,22 @@ export function VoiceSettings() {
           name: COMPANIES[status.by].name,
         });
   };
+  /** The key is one for both, listening and reading aloud, so its form is on the page once. */
+  const keyHere =
+    status.by === "elevenlabs" || keyWanted || keyRemoved || (key !== null && key.key !== "absent");
+  const keyForm = (wanted: boolean, onSaved: () => void) => (
+    <VoiceKey
+      state={key}
+      wanted={wanted}
+      onChanged={loadKey}
+      onSaved={onSaved}
+      onRemoved={(now) => {
+        setKeyWanted(false);
+        setKeyRemoved(true);
+        setStatus(now);
+      }}
+    />
+  );
   /** What belongs to a choice, right beneath it. */
   const panels: Partial<Record<VoiceBy, ReactNode>> = {
     here: hereOpen && (
@@ -195,26 +224,14 @@ export function VoiceSettings() {
         onChoose={(id) => run(() => setVoiceCloudModel(id))}
       />
     ),
-    elevenlabs: (status.by === "elevenlabs" ||
-      keyWanted ||
-      keyRemoved ||
-      (key && key.key !== "absent")) && (
-      <VoiceKey
-        state={key}
-        wanted={keyWanted}
-        onChanged={loadKey}
-        onSaved={() => {
-          setKeyWanted(false);
-          const still = (pressed.current ?? "elevenlabs") === "elevenlabs";
-          if (still && status.by !== "elevenlabs") setAsking("elevenlabs");
-        }}
-        onRemoved={(now) => {
-          setKeyWanted(false);
-          setKeyRemoved(true);
-          setStatus(now);
-        }}
-      />
-    ),
+    elevenlabs:
+      keyHere &&
+      keyForm(keyWanted, () => {
+        setKeyWanted(false);
+        // Nobody pressed it here when the key was for reading aloud.
+        const still = pressed.current ? pressed.current === "elevenlabs" : !keyWantedAloud;
+        if (still && status.by !== "elevenlabs") setAsking("elevenlabs");
+      }),
   };
 
   return (
@@ -318,7 +335,7 @@ export function VoiceSettings() {
           </p>
           <p>
             {say(
-              "PM opens the microphone only when you press it in a text box or record a meeting, and shows “Listening” or “Recording” for as long as it is open. It never saves the sound of what you say into a text box. A meeting’s is deleted once it is written down, unless you keep it.",
+              "PM opens the microphone only when you press it in a text box, record a meeting or press Talk, and shows “Listening” or “Recording” for as long as it is open. In a talk it opens again after each answer, until you pause or end the talk. PM never saves the sound of what you say into a text box or in a talk. A meeting’s is deleted once it is written down, unless you keep it.",
             )}
           </p>
           <p>
@@ -328,6 +345,29 @@ export function VoiceSettings() {
           </p>
         </SectionInfo>
       </div>
+
+      <VoiceAloud
+        status={status}
+        run={runAloud}
+        trouble={aloudTrouble}
+        hasKey={hasKey}
+        // One question at a time.
+        waiting={asking !== null}
+        keyForm={
+          keyHere ? (
+            <p className="px-2 text-xs text-ink3">
+              {say("Save a key for ElevenLabs above to use its voices.")}
+            </p>
+          ) : (
+            // Saved here, it asks by itself whether the answers may go there.
+            keyForm(keyWantedAloud, () => setKeyWantedAloud(false))
+          )
+        }
+        onKeyWanted={setKeyWantedAloud}
+        onDownload={(id) => runAloud(() => installVoice(id))}
+        onStop={() => runAloud(stopVoice)}
+        onRemove={setRemoving}
+      />
 
       <VoiceTidy on={status.tidy} onChange={(on) => run(() => setVoiceTidy(on))} />
 
@@ -353,7 +393,7 @@ export function VoiceSettings() {
         onConfirm={() => {
           const { id } = removing!;
           setRemoving(null);
-          run(() => removeVoice(id));
+          (isVoice(id) ? runAloud : run)(() => removeVoice(id));
         }}
         onClose={() => setRemoving(null)}
       >

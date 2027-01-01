@@ -51,7 +51,8 @@ export function wideningWords(w: string): string {
       return say("Keep a saved key called “{rest}”", { rest: modText(rest) });
     case "contribution":
       if (rest === "focus.panel") return say("Have a panel of its own on Focus");
-      if (rest === "voice.input") return say("Put a microphone on PM's text boxes");
+      if (rest === "voice.input")
+        return say("Put a microphone on PM's text boxes, and let you talk with the assistant");
       if (rest === "voice.meetings") return say("Add a Meetings tab that records");
       return say("Add something of its own to PM: {rest}", { rest: modText(rest) });
     default:

@@ -10,6 +10,9 @@
     "Changing any file of a model means a new `id`: that is the name of its folder on people's computers.",
     "`from` is for a file that comes from another repository than the model's: its repository and revision.",
     "",
+    "`voices` are the ones that read aloud, in the order PM tries them for a language. Their sentences were written down",
+    "again by the first model above, in each of PM's four languages, before they came here. `kind` is how sidecar/pm_voice.py",
+    "opens one, `languages` what its publisher lists, and `sounds` whose voices are in it, by the numbers it knows them by.",
     "",
     "`speakers` is the one that tells a meeting's voices apart (sidecar/pm_speakers.py), for whoever wants that too. It",
     "was measured on 15 hours of public recordings of meetings before it came here."
@@ -331,5 +334,220 @@
         "sha256": "c9ca962306f145b4ddd7f74399cbbae6c37f4435364a6489a97b4ba1056791e3"
       }
     ]
-  }
+  },
+  "voices": [
+    {
+      "id": "supertonic-3",
+      "name": "Supertonic 3",
+      "maker": "Supertone",
+      "kind": "supertonic",
+      "about": "Ten voices for English, German, Hindi and 28 more languages, but not Chinese. Quick, also on an ordinary computer.",
+      "repo": "csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "revision": "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4",
+      "page": "https://huggingface.co/Supertone/supertonic-3",
+      "licence": {
+        "id": "OpenRAIL-M",
+        "name": "OpenRAIL-M",
+        "url": "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE",
+        "open": false,
+        "summary": "Free to use, also at work, with rules about what for. Among others: nothing against the law, no pretending to be somebody else, no medical advice, and whoever passes the sound on says that a machine made it.",
+        "reviewed": "2027-01-01: the publisher's page (Supertone/supertonic-3, revision 3cadd1ee) says \"license: openrail\" and has the text of the BigScience Open RAIL-M License of August 18, 2022, with its use restrictions in Attachment A. The converted copy's own LICENSE file is only the MIT licence of the code around it."
+      },
+      "memory_mb": 200,
+      "threads": 2,
+      "languages": [
+        "en",
+        "de",
+        "hi",
+        "ar",
+        "bg",
+        "cs",
+        "da",
+        "el",
+        "es",
+        "et",
+        "fi",
+        "fr",
+        "hr",
+        "hu",
+        "id",
+        "it",
+        "ja",
+        "ko",
+        "lt",
+        "lv",
+        "nl",
+        "pl",
+        "pt",
+        "ro",
+        "ru",
+        "sk",
+        "sl",
+        "sv",
+        "tr",
+        "uk",
+        "vi"
+      ],
+      "sounds": [
+        {
+          "id": 0,
+          "woman": true
+        },
+        {
+          "id": 1,
+          "woman": true
+        },
+        {
+          "id": 2,
+          "woman": true
+        },
+        {
+          "id": 3,
+          "woman": true
+        },
+        {
+          "id": 4,
+          "woman": true
+        },
+        {
+          "id": 5,
+          "woman": false
+        },
+        {
+          "id": 6,
+          "woman": false
+        },
+        {
+          "id": 7,
+          "woman": false
+        },
+        {
+          "id": 8,
+          "woman": false
+        },
+        {
+          "id": 9,
+          "woman": false
+        }
+      ],
+      "files": [
+        {
+          "path": "duration_predictor.int8.onnx",
+          "bytes": 3700147,
+          "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"
+        },
+        {
+          "path": "text_encoder.int8.onnx",
+          "bytes": 36416150,
+          "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"
+        },
+        {
+          "path": "vector_estimator.int8.onnx",
+          "bytes": 78400833,
+          "sha256": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd"
+        },
+        {
+          "path": "vocoder.int8.onnx",
+          "bytes": 25991073,
+          "sha256": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152"
+        },
+        {
+          "path": "voice.bin",
+          "bytes": 517168,
+          "sha256": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8"
+        },
+        {
+          "path": "unicode_indexer.bin",
+          "bytes": 262144,
+          "sha256": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"
+        },
+        {
+          "path": "tts.json",
+          "bytes": 8253,
+          "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"
+        }
+      ]
+    },
+    {
+      "id": "kokoro-1.1-zh",
+      "name": "Kokoro 1.1",
+      "maker": "hexgrad",
+      "kind": "kokoro",
+      "about": "Four voices for Chinese, with English words in it. Needs a faster computer than the other one.",
+      "repo": "csukuangfj/kokoro-multi-lang-v1_1",
+      "revision": "ab6064781289267ddf04cba00aeb701911449da0",
+      "page": "https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh",
+      "licence": {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "open": true,
+        "summary": "A permissive open-source licence. Use, change and share the model freely, also at work, and keep its notices when you pass it on.",
+        "reviewed": "2027-01-01: the publisher's page (hexgrad/Kokoro-82M-v1.1-zh, revision 01e7505b) is tagged apache-2.0 and says \"This Apache licensed model\"; its Chinese recordings were \"freely and permissively granted\" by LongMaoData."
+      },
+      "memory_mb": 450,
+      "threads": 2,
+      "languages": ["zh", "en"],
+      "sounds": [
+        {
+          "id": 30,
+          "woman": true
+        },
+        {
+          "id": 40,
+          "woman": true
+        },
+        {
+          "id": 58,
+          "woman": false
+        },
+        {
+          "id": 95,
+          "woman": false
+        }
+      ],
+      "files": [
+        {
+          "path": "model.onnx",
+          "bytes": 325561476,
+          "sha256": "99db0bc8fd0c5033d249fe922db16768b71b4a6b26cfd93d206fbf66c76efb5f"
+        },
+        {
+          "path": "voices.bin",
+          "bytes": 53790720,
+          "sha256": "e64a5a581d8c2a350d848f51c3121657cd83aa07ed6109172177345874a7244c"
+        },
+        {
+          "path": "tokens.txt",
+          "bytes": 1111,
+          "sha256": "931ab2df2400cd65d580a22402024c2347ced8ae9ea300e545144b1aacc48e14"
+        },
+        {
+          "path": "lexicon-zh.txt",
+          "bytes": 2122145,
+          "sha256": "b8a5355d282c26b2e6b739c79dcf9a899f92abd7af3361f4039684b384da9486"
+        },
+        {
+          "path": "lexicon-us-en.txt",
+          "bytes": 5956885,
+          "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"
+        },
+        {
+          "path": "date-zh.fst",
+          "bytes": 59154,
+          "sha256": "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718"
+        },
+        {
+          "path": "number-zh.fst",
+          "bytes": 64482,
+          "sha256": "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd"
+        },
+        {
+          "path": "phone-zh.fst",
+          "bytes": 88630,
+          "sha256": "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7"
+        }
+      ]
+    }
+  ]
 }

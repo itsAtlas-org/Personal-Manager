@@ -43,11 +43,14 @@ export function FocusAnswer({
   compact,
   texting,
   fill = false,
+  spoken = false,
 }: {
   talk: TalkState;
   compact: boolean;
   texting: boolean;
   fill?: boolean;
+  /** PM reads it to them, so a screen reader needn't. */
+  spoken?: boolean;
 }) {
   const { exchanges, running, lookups, words } = talk;
   const [earlier, setEarlier] = useState(false);
@@ -79,16 +82,18 @@ export function FocusAnswer({
   return (
     // One listener for every link in it, each a real link, so Enter works too.
     <div
+      // A talk reads the answers as they are written, and asks nothing of what stands here.
+      data-mute=""
       className={`pm-focus-answer text-sm text-ink2 ${texting ? "mb-2" : "mt-3"} ${fill ? "flex min-h-0 flex-col" : ""}`}
       onClick={onTargetClick}
     >
       {texting ? (
-        <Messages talk={talk} written={written} compact={compact} fill={fill} />
+        <Messages talk={talk} written={written} compact={compact} fill={fill} spoken={spoken} />
       ) : (
         (running !== null || shown) && (
           <section
             aria-label={say("The assistant's answer")}
-            aria-live="polite"
+            aria-live={spoken ? "off" : "polite"}
             aria-busy={running !== null}
             // A scroller the keyboard can reach.
             tabIndex={compact ? 0 : undefined}
@@ -265,11 +270,13 @@ function Messages({
   written,
   compact,
   fill,
+  spoken,
 }: {
   talk: TalkState;
   written: string;
   compact: boolean;
   fill: boolean;
+  spoken: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // The newest stays in view, but not while somebody is reading further up.
@@ -284,6 +291,7 @@ function Messages({
       ref={box}
       role="log"
       aria-label={say("Messages with the assistant")}
+      aria-live={spoken ? "off" : undefined}
       aria-busy={running !== null}
       // A scroller the keyboard can reach.
       tabIndex={0}

@@ -534,6 +534,15 @@ release remain the open post-v1 work.
   `commands/voice.rs` sends it), and that takes their place. Rust says who would read them (`Event::Tidying`) and
   asks only after the page has answered that it shows that (`tidy_dictation`, a mod's page with `voice.stop` and
   `tidy`). It does it with the words it heard itself, so a mod's page can't have a text of its own rewritten that way.
+  **Talking with the assistant:** the Focus box, spoken. `src/lib/talk/controller.ts` takes the turns: it listens,
+  places what was said in the box as a typed line, reads out what comes of it there (`screen.ts` reads the page
+  by its `data-say` marks: a question, a change to say yes to, a list to pick from), and listens again. So a talk can do
+  what the box can and nothing else, and a new card in the box gets those marks. `Dictation::begin_turn` ends a turn at a
+  pause. PM's voice is `speech/aloud.rs`, one answer at a time for the app, a sentence after the other into
+  `loudspeaker.rs`; what makes the sound is a `Voice`: `reader.rs` (the worker above, with a voice from
+  `speech_models.json`) or `online_voice.rs` (OpenRouter or ElevenLabs, through the same gateway as listening).
+  Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
+  (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,

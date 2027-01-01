@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Speaking into a text box: the microphone on one side, the words on the other.
+//! Speaking into a text box, or with the assistant: the microphone on one side, the words on the other.
 //!
 //! One at a time for the whole app, because there is one user. It has a thread of its own from the moment
 //! the microphone opens until the last words are out. The microphone is open first and the engine is read
@@ -10,6 +10,9 @@
 //! **The microphone is closed the moment the user stops**, before the last words are worked out. It is also
 //! closed when a minute goes by without a word, and when the window it was for is gone. The sound is never
 //! written down.
+//!
+//! Somebody who talks with the assistant ([`Dictation::begin_turn`]) presses nothing when they are done: a
+//! pause ends what they say ([`Turn`]), and only then does the page send it.
 //!
 //! When the user wants that, a model then makes a clean text of the words ([`Tidy`]). They are in the box
 //! by then, as they were spoken, and stay so when nothing comes of it. The model is asked only once the page
@@ -27,6 +30,7 @@ use serde::Serialize;
 use tokio::sync::oneshot;
 
 use super::microphone::{Deaf, Microphone, Sound, ALLOW};
+use super::pauses::Pauses;
 use super::{Heard, Trouble, SAMPLE_RATE};
 use crate::lang;
 
@@ -115,6 +119,11 @@ pub trait Listener: Send {
         false
     }
 
+    /// Whether its words come only at the end, so that a pause has to be told from the sound alone.
+    fn waits(&self) -> bool {
+        false
+    }
+
     /// Why it can't go on, when it had words to tell as well.
     fn trouble(&mut self) -> Option<Trouble> {
         None
@@ -137,6 +146,10 @@ impl Listener for Box<dyn Listener> {
 
     fn speaking(&self) -> bool {
         (**self).speaking()
+    }
+
+    fn waits(&self) -> bool {
+        (**self).waits()
     }
 
     fn trouble(&mut self) -> Option<Trouble> {
@@ -172,12 +185,30 @@ const DROP: u8 = 4;
 struct Running {
     last: u64,
     now: Option<(u64, Arc<AtomicU8>)>,
+    /// That one is a turn in a talk.
+    in_talk: bool,
+    /// The window of the last talk that began. One in another window is over with that.
+    talk: Option<String>,
+    /// A turn that ended because nobody sees its window any more.
+    unseen: Option<u64>,
     /// The sound whose words never came, and whose it was. In memory only, until the user has the words or
     /// doesn't want them, speaks again, or PM locks.
     unsent: Option<(u64, Vec<i16>)>,
     /// The one whose page went away while its last words were being worked out.
     left: Option<u64>,
 }
+
+impl Running {
+    /// Whether the microphone is open: nobody has said yet that they are done.
+    fn hears(&self) -> bool {
+        let asked = self.now.as_ref().map(|(_, asked)| asked);
+        asked.is_some_and(|asked| asked.load(Ordering::SeqCst) == GO_ON)
+    }
+}
+
+/// Why a talk doesn't go on.
+pub const TAKEN: &str = "PM is listening somewhere else now.";
+pub const UNSEEN: &str = "PM's window is out of sight, so the talk waits.";
 
 /// Managed state, one for the app.
 #[derive(Clone, Default)]
@@ -198,9 +229,39 @@ impl Dictation {
     ) -> u64 {
         let mut running = self.0.lock().unwrap();
         running.unsent = None;
-        self.go(&mut running, tidy, tell, move |tell, asked| {
-            run(open, listen, tell, asked)
+        running.in_talk = false;
+        self.go(&mut running, tidy, None, tell, move |tell, asked| {
+            listen_to(open, listen, None, tell, asked)
         })
+    }
+
+    /// The same for one turn in a talk, which ends by itself once something was said and a pause of `pause`
+    /// seconds came after it. The words are never tidied up: nobody waits for a text. `begins` with the first
+    /// turn of a talk in `window`. Any other is the next turn of somebody who may speak into a text box by now,
+    /// or have begun to talk in another window, and then that goes first.
+    pub fn begin_turn<L: Listener + 'static>(
+        &self,
+        window: &str,
+        begins: bool,
+        open: impl FnOnce() -> Result<Microphone, Deaf> + Send + 'static,
+        listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
+        pause: f64,
+        tell: impl Fn(Event) -> bool + Send + 'static,
+    ) -> Result<u64, Trouble> {
+        let mut running = self.0.lock().unwrap();
+        let elsewhere = !begins && running.talk.as_deref() != Some(window);
+        if !running.in_talk && running.hears() || elsewhere {
+            return Err(Trouble::Other(TAKEN.into()));
+        }
+        running.unsent = None;
+        running.in_talk = true;
+        running.talk = Some(window.to_owned());
+        // The page would begin the next turn, and take the microphone back.
+        Ok(
+            self.go(&mut running, None, Some(TAKEN), tell, move |tell, asked| {
+                listen_to(open, listen, Some(Turn::new(pause)), tell, asked)
+            }),
+        )
     }
 
     /// Try once more to get the words of what the one with this number couldn't send. `None` when that
@@ -214,7 +275,8 @@ impl Dictation {
     ) -> Option<u64> {
         let mut running = self.0.lock().unwrap();
         let (_, sound) = running.unsent.take_if(|(whose, _)| *whose == id)?;
-        Some(self.go(&mut running, tidy, tell, move |tell, asked| {
+        running.in_talk = false;
+        Some(self.go(&mut running, tidy, None, tell, move |tell, asked| {
             let listener = match ready(&beside(listen), asked) {
                 Ok(Some(listener)) => listener,
                 Ok(None) => return Ok(()),
@@ -229,11 +291,13 @@ impl Dictation {
         }))
     }
 
-    /// Do `work` on a thread of its own, in place of whatever is going on, and then tidy up.
+    /// Do `work` on a thread of its own, in place of whatever is going on, and then tidy up. `taken` is why it
+    /// ended, when that was for another one.
     fn go(
         &self,
         running: &mut Running,
         tidy: Option<Tidy>,
+        taken: Option<&str>,
         tell: impl Fn(Event) -> bool + Send + 'static,
         work: impl FnOnce(&dyn Fn(Event) -> bool, &AtomicU8) -> Result<(), End> + Send + 'static,
     ) -> u64 {
@@ -245,6 +309,7 @@ impl Dictation {
         let id = running.last;
         running.now = Some((id, asked.clone()));
         let this = self.clone();
+        let taken = taken.map(str::to_owned);
         std::thread::spawn(move || {
             let said = RefCell::new(Vec::new());
             let noting = |event: Event| {
@@ -269,6 +334,11 @@ impl Dictation {
                         running.unsent = Some((id, unsent));
                         again = Some(id);
                     }
+                } else if running.now.is_some() {
+                    why = why.or(taken);
+                }
+                if running.unseen.take_if(|unseen| *unseen == id).is_some() {
+                    why = Some(UNSEEN.to_owned());
                 }
             }
             if !tell(Event::Over { why, again }) {
@@ -329,6 +399,26 @@ impl Dictation {
         self.0.lock().unwrap().unsent = None;
     }
 
+    /// Whether the microphone is open for anything but a talk in `window`: a text box, or a talk in another
+    /// one. It would hear PM speak.
+    pub fn hears_for_another(&self, window: &str) -> bool {
+        let running = self.0.lock().unwrap();
+        running.hears() && !(running.in_talk && running.talk.as_deref() == Some(window))
+    }
+
+    /// Close the microphone if it is open for a talk in `window`, which nobody sees any more.
+    pub fn drop_talk_in(&self, window: &str) {
+        let id = {
+            let mut running = self.0.lock().unwrap();
+            let theirs = running.in_talk && running.talk.as_deref() == Some(window);
+            running.unseen = running.now.as_ref().filter(|_| theirs).map(|(id, _)| *id);
+            running.unseen
+        };
+        if let Some(id) = id {
+            self.drop_it(id);
+        }
+    }
+
     pub fn is_on(&self) -> bool {
         self.0.lock().unwrap().now.is_some()
     }
@@ -386,10 +476,79 @@ fn told(
     }
 }
 
-/// Listen until the user stops. `Err` is why it ended otherwise.
-fn run<L: Listener + 'static>(
+/// Finds the end of what somebody says in a talk.
+struct Turn {
+    /// How long a pause is the end, in seconds.
+    pause: f64,
+    sound: Pauses,
+    /// The last words so far, and how many samples came since there were new ones.
+    words: String,
+    since: usize,
+}
+
+/// Words without a mark at their end may be half a sentence: so much longer PM waits for the rest.
+const UNFINISHED: f64 = 1.6;
+/// In a loud room no pause is quiet. So many seconds more without a new word are one too: words come up to a
+/// second after they were said.
+const LOUD: f64 = 1.2;
+
+impl Turn {
+    fn new(pause: f64) -> Self {
+        Self {
+            pause,
+            sound: Pauses::default(),
+            words: String::new(),
+            since: 0,
+        }
+    }
+
+    fn hear(&mut self, sound: &[i16]) {
+        self.sound.take(sound);
+        self.since += sound.len();
+    }
+
+    fn told(&mut self, event: &Event) {
+        if let Event::Words { done, text } = event {
+            let last = Some(text).filter(|t| !t.trim().is_empty());
+            if let Some(last) = last.or(done.last()).filter(|t| !t.trim().is_empty()) {
+                last.trim().clone_into(&mut self.words);
+                self.since = 0;
+            }
+        }
+    }
+
+    /// `waits` when the listener gives its words only at the end: then it goes by the sound alone.
+    fn is_over(&self, waits: bool) -> bool {
+        if waits {
+            let quiet = self.sound.they_are_quiet_for();
+            return quiet.is_some_and(|quiet| quiet >= self.pause);
+        }
+        if self.words.is_empty() {
+            return false;
+        }
+        let closed = self
+            .words
+            .ends_with(['.', '!', '?', '…', '。', '！', '？', '।']);
+        let pause = if closed {
+            self.pause
+        } else {
+            self.pause * UNFINISHED
+        };
+        let since = self.since as f64 / SAMPLE_RATE as f64;
+        self.sound.quiet_for() >= pause || since >= pause + LOUD
+    }
+
+    /// Whether there was nothing but noises, which aren't worth being sent to anybody.
+    fn is_noise(&self, waits: bool) -> bool {
+        waits && self.sound.they_are_quiet_for().is_none()
+    }
+}
+
+/// Listen until the user stops, or in a talk until they are done. `Err` is why it ended otherwise.
+fn listen_to<L: Listener + 'static>(
     open: impl FnOnce() -> Result<Microphone, Deaf>,
     listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
+    turn: Option<Turn>,
     tell: &dyn Fn(Event) -> bool,
     asked: &AtomicU8,
 ) -> Result<(), End> {
@@ -404,6 +563,13 @@ fn run<L: Listener + 'static>(
     let mut nothing = Some(0);
     let mut before = String::new();
     let mut why = None;
+    let turn = RefCell::new(turn);
+    let tell = &|event: Event| {
+        if let Some(turn) = turn.borrow_mut().as_mut() {
+            turn.told(&event);
+        }
+        tell(event)
+    };
 
     while asked.load(Ordering::SeqCst) == GO_ON {
         match take_in(&mic.sound, &mut waiting) {
@@ -445,6 +611,9 @@ fn run<L: Listener + 'static>(
         if waiting.len() >= LEAST {
             let piece: Vec<i16> = waiting.drain(..waiting.len().min(MOST)).collect();
             let heard = listener.hear(&piece);
+            if let Some(turn) = turn.borrow_mut().as_mut() {
+                turn.hear(&piece);
+            }
             if listener.speaking() {
                 quiet = 0;
             }
@@ -453,9 +622,18 @@ fn run<L: Listener + 'static>(
                 Some(false) => {}
                 None => return Ok(()),
             }
+            let turn = turn.borrow();
+            if waiting.len() < LEAST && turn.as_ref().is_some_and(|t| t.is_over(listener.waits())) {
+                break;
+            }
         }
         if quiet >= QUIET {
-            why = Some("PM stopped listening: nothing was said for a minute.");
+            let why_ = "PM stopped listening: nothing was said for a minute.";
+            let turn = turn.borrow();
+            if turn.as_ref().is_some_and(|t| t.is_noise(listener.waits())) {
+                return Err(why_.into());
+            }
+            why = Some(why_);
             break;
         }
     }
@@ -678,6 +856,154 @@ mod tests {
 
     fn next(told: &Receiver<Event>) -> Event {
         told.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    /// In a talk, somebody who speaks for three tenths of a second and is quiet then.
+    #[test]
+    fn a_turn_ends_when_somebody_has_spoken_and_is_quiet() {
+        let d = Dictation::default();
+        let (mic, sound) = Microphone::scripted();
+        let (tell, told) = telling();
+        d.begin_turn("main", true, move || Ok(sound), echo, 0.5, tell)
+            .unwrap();
+        assert_eq!(next(&told), Event::Open);
+        // However long they think first.
+        mic.send(Sound::Piece(vec![3; 20 * LEAST])).unwrap();
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+        for so_far in ["word", "word word", "word word word"] {
+            say(&mic, 1);
+            assert_eq!(next(&told), said(so_far));
+        }
+        // That was no whole sentence, so it waits a little longer than for one.
+        hush(&mic, 6);
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+        hush(&mic, 3);
+        let last = Event::Words {
+            done: vec!["word word word.".into()],
+            text: String::new(),
+        };
+        assert_eq!(next(&told), last);
+        assert!(matches!(next(&told), Event::Over { why: None, .. }));
+        assert!(mic.send(Sound::Piece(vec![0])).is_err(), "it is closed");
+    }
+
+    #[test]
+    fn a_turn_says_that_another_one_took_the_microphone() {
+        let d = Dictation::default();
+        let (_mic, sound) = Microphone::scripted();
+        let (tell, told) = telling();
+        d.begin_turn("main", true, move || Ok(sound), echo, 0.5, tell)
+            .unwrap();
+        assert_eq!(next(&told), Event::Open);
+        let (_other_mic, sound) = Microphone::scripted();
+        let (tell, others) = telling();
+        let other = d.begin(move || Ok(sound), echo, None, tell);
+        assert!(
+            matches!(next(&told), Event::Over { why: Some(why), .. } if why.contains("somewhere else"))
+        );
+        // Nor does the next turn take it back, while that one hears.
+        let (_mic, sound) = Microphone::scripted();
+        let (tell, _told) = telling();
+        assert!(d
+            .begin_turn("main", true, move || Ok(sound), echo, 0.5, tell)
+            .is_err());
+        // Whoever ends it on purpose needs no reason.
+        assert_eq!(next(&others), Event::Open);
+        d.drop_it(other);
+        assert!(matches!(next(&others), Event::Over { why: None, .. }));
+        for _ in 0..2 {
+            let (_mic, sound) = Microphone::scripted();
+            let (tell, told) = telling();
+            d.begin_turn("main", true, move || Ok(sound), echo, 0.5, tell)
+                .unwrap();
+            assert_eq!(next(&told), Event::Open);
+        }
+    }
+
+    #[test]
+    fn a_turn_knows_a_whole_sentence_and_a_loud_room() {
+        let words = |text: &str| Event::Words {
+            done: vec![],
+            text: text.into(),
+        };
+        let tone = |tenths: usize| -> Vec<i16> {
+            let wave = |i| (3_000.0 * (i as f64 * 0.2).sin()) as i16;
+            (0..tenths * LEAST).map(wave).collect()
+        };
+        let quiet = |tenths: usize| vec![0; tenths * LEAST];
+
+        let mut turn = Turn::new(1.0);
+        turn.hear(&quiet(5));
+        turn.hear(&tone(10));
+        assert!(
+            !turn.is_over(false) && !turn.is_over(true),
+            "still speaking"
+        );
+        turn.hear(&quiet(11));
+        // No words yet, which one that waits has only at the end.
+        assert!(!turn.is_over(false) && turn.is_over(true));
+        turn.told(&words("Good morning"));
+        assert!(!turn.is_over(false));
+        turn.told(&words("Good morning."));
+        assert!(turn.is_over(false));
+        turn.told(&words("  "));
+        assert!(turn.is_over(false), "a new passage has begun without words");
+
+        // Music, and somebody who spoke over it.
+        let mut turn = Turn::new(1.0);
+        turn.hear(&tone(10));
+        turn.told(&words("Good morning."));
+        turn.hear(&tone(20));
+        assert!(!turn.is_over(false));
+        turn.hear(&tone(3));
+        assert!(turn.is_over(false));
+
+        // A key that is pressed while they think is no turn, for a listener that can't tell.
+        let mut turn = Turn::new(1.0);
+        turn.hear(&quiet(5));
+        turn.hear(&tone(1));
+        turn.hear(&quiet(30));
+        assert!(!turn.is_over(true) && turn.is_noise(true) && !turn.is_noise(false));
+        turn.hear(&tone(5));
+        // The words of its first part came, and they still speak.
+        turn.told(&words("Good morning."));
+        turn.hear(&tone(40));
+        assert!(!turn.is_over(true) && !turn.is_noise(true));
+        turn.hear(&quiet(11));
+        assert!(turn.is_over(true));
+    }
+
+    #[test]
+    fn a_talk_in_another_window_takes_its_place() {
+        let d = Dictation::default();
+        let begin = |window: &str, begins: bool| {
+            let (mic, sound) = Microphone::scripted();
+            let (tell, told) = telling();
+            let id = d.begin_turn(window, begins, move || Ok(sound), echo, 0.5, tell);
+            id.map(|id| (id, mic, told))
+        };
+        let (_, _mic, told) = begin("main", true).unwrap();
+        assert!(!d.hears_for_another("main") && d.hears_for_another("small"));
+        assert_eq!(next(&told), Event::Open);
+        let (id, _other_mic, _small) = begin("small", true).unwrap();
+        assert!(matches!(next(&told), Event::Over { why: Some(why), .. } if why == TAKEN));
+        // Nor does the next turn of the first take it back, whether or not the other hears just then.
+        assert!(begin("main", false).is_err());
+        d.stop(id);
+        assert!(!d.hears_for_another("main"));
+        assert!(begin("main", false).is_err());
+        let (_, _mic, small) = begin("small", false).unwrap();
+        // Nobody sees that window any more.
+        d.drop_talk_in("main");
+        assert!(d.hears_for_another("main"));
+        d.drop_talk_in("small");
+        assert!(!d.hears_for_another("main"));
+        let end = std::iter::from_fn(|| small.recv_timeout(Duration::from_secs(5)).ok()).last();
+        assert!(matches!(end, Some(Event::Over { why: Some(why), .. }) if why == UNSEEN));
+    }
+
+    fn hush(mic: &Sender<Sound>, tenths: usize) {
+        mic.send(Sound::Piece(vec![0; tenths * LEAST])).unwrap();
     }
 
     fn say(mic: &Sender<Sound>, tenths: usize) {

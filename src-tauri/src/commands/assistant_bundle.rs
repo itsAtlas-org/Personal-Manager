@@ -16,6 +16,7 @@ use crate::assistant::Switches;
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::location::opt_in::{Kind, ASSISTANT, ASSISTANT_WITHOUT_CONTACTS};
+use crate::mods::voice::VOICE_CHANGED;
 use crate::AppState;
 
 use super::assistant_changes::require_changes_window;
@@ -93,13 +94,15 @@ pub async fn assistant_state(window: tauri::Window) -> Result<Switches> {
 
 #[tauri::command]
 pub async fn set_assistant_on(window: tauri::Window, enabled: bool) -> Result<Switches> {
-    let app: AppHandle = window.app_handle().clone();
+    let app = window.app_handle().clone();
     let now = on_the_store(window, move |conn, device| {
         switch(conn, device, ASSISTANT, enabled)
     })
     .await?;
     // Its plan takes the briefing's place or gives it back, and the Focus box says what it can do.
     let _ = app.emit(crate::briefing::BRIEFING_UPDATED_EVENT, ());
+    // Talking with it comes and goes with it (`voice::talk_on`).
+    let _ = app.emit(VOICE_CHANGED, ());
     Ok(now)
 }
 

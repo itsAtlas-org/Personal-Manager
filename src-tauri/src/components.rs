@@ -399,7 +399,7 @@ fn speech_row(size_bytes: u64, tab: bool) -> Option<Component> {
     (size_bytes > 0).then(|| Component {
         id: "voice",
         label: "Speech engine and models".into(),
-        detail: "Turn what you say into words, and tell the voices of a meeting apart, on this computer.".into(),
+        detail: "Turn what you say into words, tell the voices of a meeting apart, and give PM its own voice, on this computer.".into(),
         size_bytes,
         approximate: false,
         child: false,

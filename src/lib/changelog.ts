@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.451.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Talk with the assistant: press Talk on Focus, speak, and it answers aloud and listens again. With a voice on your computer, or one of OpenRouter or ElevenLabs.",
+    ],
+  },
+  {
     version: "3.450.0-alpha",
     date: "2027-01-01",
     highlights: [

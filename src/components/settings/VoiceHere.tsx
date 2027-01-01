@@ -5,19 +5,11 @@
 // computer keeps up with the chosen one.
 
 import { formatBytes, formatDateOnly } from "../../lib/format";
-import type { VoiceJob, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
+import type { VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
 import { useDepth } from "../../theme";
-import { say, sayWith } from "../../kit/lib/words";
-import { IngestProgress } from "../IngestProgress";
+import { say } from "../../kit/lib/words";
 import { Button, Explain } from "../ui";
-import { Link, ModelChoice } from "./VoiceParts";
-
-const PHASES: Record<VoiceJob["phase"], string> = {
-  engine: say("Setting up the speech engine"),
-  model: say("Downloading the model"),
-  loading: say("Loading the model"),
-  listening: say("Listening to the recording"),
-};
+import { JobProgress, WeightsRow } from "./VoiceParts";
 
 /** What a try came to, in a sentence. */
 const VERDICTS: Record<VoiceTrial["verdict"], string> = {
@@ -76,15 +68,26 @@ export function VoiceHere({
           </p>
         )}
         {models.map((m) => (
-          <ModelRow
+          <WeightsRow
             key={m.id}
-            model={m}
+            weights={m}
             // The engine can be missing with the model here: Download then fetches only that.
             ready={m.whole && (m.id !== chosen.id || status.ready)}
-            chosen={m.id === chosen.id}
-            job={job?.model === m.id && job.kind !== "try" ? job : null}
-            busy={job !== null}
-            onChoose={() => onChoose(m.id)}
+            job={job}
+            choice={{
+              group: "voice-model",
+              chosen: m.id === chosen.id,
+              onChoose: () => onChoose(m.id),
+            }}
+            what={say(
+              "A speech model by {maker}. {about} It uses about {formatBytes} of memory while it listens, and gives it back a few minutes after you stop.",
+              {
+                maker: m.maker,
+                about: m.about,
+                formatBytes: formatBytes(m.memoryMb * 1024 * 1024),
+              },
+            )}
+            about={m.about}
             onDownload={() => onDownload(m.id)}
             onStop={onStop}
             onRemove={() => onRemove(m)}
@@ -95,129 +98,6 @@ export function VoiceHere({
         <Try status={status} onTry={onTry} onStop={onStop} />
       </div>
     </>
-  );
-}
-
-function ModelRow({
-  model: m,
-  ready,
-  chosen,
-  job,
-  busy,
-  onChoose,
-  onDownload,
-  onStop,
-  onRemove,
-}: {
-  model: VoiceModel;
-  ready: boolean;
-  chosen: boolean;
-  job: VoiceJob | null;
-  busy: boolean;
-  onChoose: () => void;
-  onDownload: () => void;
-  onStop: () => void;
-  onRemove: () => void;
-}) {
-  const { showMeta } = useDepth();
-  const begun = m.here > 0 && !m.whole;
-  const number = { span: (c: React.ReactNode) => <span className="font-num">{c}</span> };
-  return (
-    <ModelChoice
-      group="voice-model"
-      id={m.id}
-      name={m.name}
-      chosen={chosen}
-      onChoose={onChoose}
-      // One that isn't here yet can't be used: Download is what it needs first.
-      disabled={!chosen && (!ready || busy)}
-      explain={
-        <Explain title={say("What is {name}?", { name: m.name })}>
-          <p>
-            {say(
-              "A speech model by {maker}. {about} It uses about {formatBytes} of memory while it listens, and gives it back a few minutes after you stop.",
-              {
-                maker: m.maker,
-                about: m.about,
-                formatBytes: formatBytes(m.memoryMb * 1024 * 1024),
-              },
-            )}
-          </p>
-          <p>
-            <Link href={m.licence.url}>{m.licence.name}</Link>: {m.licence.summary}
-          </p>
-          <p>
-            <Link href={m.page}>{say("{maker}’s own page about it", { maker: m.maker })}</Link>
-          </p>
-        </Explain>
-      }
-      facts={
-        <>
-          {ready
-            ? sayWith("On this computer, <span>{bytes}</span>", {
-                ...number,
-                bytes: formatBytes(m.bytes),
-              })
-            : begun
-              ? sayWith("<span>{here} of {bytes}</span> has come", {
-                  ...number,
-                  here: formatBytes(m.here),
-                  bytes: formatBytes(m.bytes),
-                })
-              : sayWith("By {maker}, <span>{bytes}</span> to download", {
-                  ...number,
-                  maker: m.maker,
-                  bytes: formatBytes(m.bytes),
-                })}
-          {showMeta && (
-            <>
-              {" · "}
-              <Link href={m.licence.url}>{m.licence.name}</Link>
-              {!m.licence.open ? ` ${say("· its own terms")}` : ""}
-            </>
-          )}
-        </>
-      }
-      about={m.about}
-      buttons={
-        job?.kind === "install" ? (
-          <Button variant="secondary" size="sm" disabled={job.stopping} onClick={onStop}>
-            {job.stopping ? say("Stopping…") : say("Stop")}
-          </Button>
-        ) : (
-          <>
-            {!ready && (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                aria-label={
-                  begun
-                    ? say("Go on downloading {name}", { name: m.name })
-                    : say("Download {name}", { name: m.name })
-                }
-                onClick={onDownload}
-              >
-                {begun ? say("Go on") : say("Download")}
-              </Button>
-            )}
-            {m.here > 0 && (
-              <Button
-                variant="tertiary"
-                size="sm"
-                disabled={busy}
-                aria-label={say("Remove {name}", { name: m.name })}
-                onClick={onRemove}
-              >
-                {job?.kind === "remove" ? say("Removing…") : say("Remove")}
-              </Button>
-            )}
-          </>
-        )
-      }
-    >
-      {job?.kind === "install" && <JobProgress job={job} />}
-    </ModelChoice>
   );
 }
 
@@ -286,21 +166,6 @@ function Try({
         </p>
       )}
     </>
-  );
-}
-
-function JobProgress({ job }: { job: VoiceJob }) {
-  return (
-    <IngestProgress
-      // A phase that can't say how far it is shimmers, as each new one begins.
-      key={job.phase}
-      mode="percent"
-      processed={job.of > 0 ? Math.floor((100 * job.here) / job.of) : 0}
-      total={job.of > 0 ? 100 : null}
-      label={PHASES[job.phase]}
-      showLabel
-      className="mt-2"
-    />
   );
 }
 

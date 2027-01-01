@@ -433,9 +433,67 @@ export interface VoiceCloudModel {
   ends: string | null;
 }
 
+/** A voice PM can download, to speak with on this computer (Rust `speech::VoiceView`). */
+export interface VoicePack extends VoiceWeights {
+  about: string;
+  memoryMb: number;
+  /** The languages it speaks, in two letters. */
+  languages: string[];
+  /** The people it can sound like. */
+  sounds: { id: number; woman: boolean }[];
+}
+
+/** A company's voice, as the user chose it (Rust `speech::choice::CloudVoice`). */
+export interface VoiceOnlineChoice {
+  model: string;
+  voice: string;
+  name: string;
+  /** What a thousand letters cost, when the company says so. */
+  usdPerThousand: number | null;
+  /** The speeds it takes, from and to. */
+  speeds: [number, number] | null;
+}
+
+/** A company's model that reads aloud, and its voices (Rust `openrouter::AloudModel`). */
+export interface VoiceOnlineModel {
+  id: string;
+  name: string;
+  maker: string | null;
+  voices: { id: string; name: string; languages: string[] }[];
+  languages: string[];
+  speeds: [number, number] | null;
+  usdPerThousand: number | null;
+  /** The day OpenRouter takes it away, `YYYY-MM-DD`. */
+  ends: string | null;
+}
+
+/** How PM talks with the user (Rust `speech::choice::AloudView`). */
+export interface VoiceAloud {
+  /** Who reads aloud. Never OpenAI. */
+  by: VoiceBy;
+  /** Which of its sounds each voice on this computer has, by the voice's id. */
+  sounds: Record<string, number>;
+  openrouter: VoiceOnlineChoice | null;
+  elevenlabs: VoiceOnlineChoice | null;
+  speed: number;
+  /** How long a pause is the end of what the user says. */
+  patience: "quick" | "normal" | "patient";
+  /** PM may listen while it speaks. */
+  headphones: boolean;
+}
+
+/** What to change of it (Rust `speech::choice::AloudChange`). */
+export interface VoiceAloudChange extends Partial<Omit<VoiceAloud, "sounds">> {
+  /** A voice on this computer, and the sound it gets. */
+  sound?: [string, number];
+}
+
 /** Settings → Voice as it stands (Rust `speech::Status`). */
 export interface VoiceStatus {
   models: VoiceModel[];
+  /** What PM can speak with on this computer. */
+  voices: VoicePack[];
+  aloud: VoiceAloud;
   /** The chosen one's id. */
   model: string;
   /** The one that tells a meeting's voices apart. */
@@ -494,6 +552,21 @@ export type DictationEvent =
   /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
    *  when Rust still has sound whose words never came. */
   | { kind: "over"; why: string | null; again: number | null };
+
+/** Speaking that PM has got ready for (Rust `commands::voice::Speaks`). */
+export interface SpeakingBegun {
+  /** The number to give it sentences by. */
+  id: number;
+  /** The company that is sent the words, or null when they stay on this computer. */
+  company: string | null;
+}
+
+/** What the person hears of PM (Rust `speech::aloud::Event`). */
+export type SpeakingEvent =
+  /** The sentence with this number, counted from 0, begins to be heard. */
+  | { kind: "saying"; n: number }
+  /** The last one. `why` when it couldn't go on. */
+  | { kind: "over"; why: string | null };
 
 /** Some words of a meeting, and who said them as far as PM can tell while it records: "You", "Others", or
  *  null when nobody asks or nothing tells. */

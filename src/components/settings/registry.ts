@@ -468,7 +468,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "voice",
         label: say("Voice"),
         Icon: VoiceIcon,
-        hint: say("Turning speech into words"),
+        hint: say("What you say, and how PM speaks"),
         keywords: sayToFind("speech dictation dictate microphone talk speak transcribe"),
         sections: [
           {
@@ -477,6 +477,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: say("This computer, OpenRouter, OpenAI or ElevenLabs"),
             keywords: sayToFind(
               "cloud private local openrouter openai elevenlabs scribe key language speech model download nemotron nvidia x-asr chinese german hindi offline remove test speed slow",
+            ),
+          },
+          {
+            id: "sec-voice-aloud",
+            label: say("PM’s voice"),
+            hint: say("The assistant answers aloud, here or through a company"),
+            keywords: sayToFind(
+              "talk live conversation speak read aloud answer hear sound voice woman man speed fast slow headphones interrupt supertonic kokoro openrouter elevenlabs text to speech tts",
             ),
           },
           {

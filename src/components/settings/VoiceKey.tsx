@@ -25,7 +25,7 @@ export function useVoiceKey(): [VoiceKeyState | null, () => Promise<void>] {
   return [state, load];
 }
 
-/** ElevenLabs' key and its daily limit (#1268). It turns speech into words and answers no chat, so it isn't
+/** ElevenLabs' key and its daily limit (#1268). It is for speech and answers no chat, so it isn't
  *  under AI & Models with the others. */
 export function VoiceKey({
   state,
@@ -99,7 +99,7 @@ export function VoiceKey({
         <Field
           label={say("ElevenLabs API key")}
           description={say(
-            "Make one at elevenlabs.io that may use Speech to Text. PM asks ElevenLabs whether it works, which costs nothing.",
+            "Make one at elevenlabs.io that may use Speech to Text, and Text to Speech and Voices for reading aloud. PM asks ElevenLabs whether it works, which costs nothing.",
           )}
           error={error}
         >

@@ -1790,9 +1790,7 @@ pub fn on_store_closed(app: &AppHandle) {
     // The MCP socket goes with the store: its connections end and the listener comes down.
     super::mcp::supervisor::on_store_closed(app);
     // Whoever is speaking has no page to speak to any more, and the mod that let them went too.
-    if let Some(dictation) = app.try_state::<crate::speech::dictation::Dictation>() {
-        dictation.drop_any();
-    }
+    crate::speech::hang_up(app);
     if let Some(runtime) = app.try_state::<ModRuntime>() {
         {
             let _ledger = runtime.ledger_lock();

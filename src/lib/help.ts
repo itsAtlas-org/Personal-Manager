@@ -1590,13 +1590,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-by": {
     title: say("Who writes down what you say"),
     body: say(
-      "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI and ElevenLabs while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+      "This computer does it unless you choose a company. Then what you say into PM's text boxes and to the assistant in a talk, and meetings you record, leave this computer and are charged to your key: OpenRouter gives the words when you stop, OpenAI and ElevenLabs while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
     ),
   },
   "settings-voice-key": {
     title: say("ElevenLabs API key"),
     body: say(
-      "ElevenLabs turns speech into words and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
+      "ElevenLabs turns speech into words and reads aloud, and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
     ),
   },
   "settings-voice-tidy": {
@@ -1609,6 +1609,18 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Speech model on this computer"),
     body: say(
       "The program and the model that turn speech into words on this computer. Nemotron knows 28 languages; X-ASR knows Chinese and English, is the better one for Chinese, and asks less of your computer. Nothing is downloaded until you press Download, and you can remove it all again. Kept on this computer only: another computer asks again.",
+    ),
+  },
+  "settings-voice-aloud": {
+    title: say("PM’s voice"),
+    body: say(
+      "Who reads the assistant's answers aloud when you talk with it. On this computer a voice you download speaks, and nothing leaves. OpenRouter and ElevenLabs sound more like a person: then each sentence PM says to you goes to them, which can hold anything PM knows, and is charged to your key. Hear it plays two sentences in the voice you chose. Here you also set how fast it speaks, how long it waits when you pause, and whether you can interrupt it by speaking, which needs headphones. Kept on this computer only.",
+    ),
+  },
+  "settings-voice-aloud-here": {
+    title: say("Voices on this computer"),
+    body: say(
+      "PM speaks with the voice that knows the language it is in. Supertonic knows 31 languages, English, German and Hindi among them; Kokoro is for Chinese. Each is downloaded once, when you press Download, and you can remove it again. A voice that isn't downloaded means that you read the answers instead.",
     ),
   },
   "settings-voice-try": {
@@ -2128,6 +2140,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Say what you mean"),
     body: say(
       "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Say email Ann that Thursday works and the Mail tab opens with it written, for you to read and send. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+    ),
+  },
+  "focus-talk": {
+    title: say("Talk"),
+    body: say(
+      "Speak with the assistant and hear it answer. Press Talk and say what you would type: PM notices when you have finished, answers aloud, and listens again. In a loud room, press Done when you have finished. Before it changes anything it says what, and you say yes or no, or press the button. Stop makes it quiet, Pause closes the microphone, and “Goodbye” or End talk finishes. The microphone is open only while this bar says so, and closes when you leave the page or hide the window. Needs the Voice mod and the assistant. Whose voice it is, and where your words go, is in Settings under Voice.",
     ),
   },
   "focus-box-input": {
