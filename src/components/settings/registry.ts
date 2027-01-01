@@ -466,9 +466,11 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-search-files",
             label: say("Your files"),
-            hint: say("Search language and re-ranking"),
+            hint: say(
+              "Search language, scanned PDFs, Google Sheets, and what PM keeps of your files",
+            ),
             keywords: sayToFind(
-              "search language english multilingual embeddings rerank reindex index files",
+              "search language english multilingual embeddings rerank reindex index files scan scanned pdf ocr google sheets rows keep words text copy connected privacy",
             ),
           },
           {

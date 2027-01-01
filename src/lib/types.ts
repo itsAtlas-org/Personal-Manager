@@ -320,6 +320,34 @@ export interface DirectProvidersState {
   roles: { chat: RoleProviderView; background: RoleProviderView };
 }
 
+/** What PM keeps of a connected file beside its search index and summary (Rust `kept_text::Keep`). */
+export type KeepOfFiles = "nothing" | "words" | "text";
+
+/** How PM reads files, and what it keeps of the connected ones (Rust `kept_text::Choices`). */
+export interface FileReadingChoices {
+  scans: boolean;
+  sheet_rows: boolean;
+  keep: KeepOfFiles;
+}
+
+/** How far reading the connected files again has come (Rust `file_reading::Progress`). */
+export interface ReadingAgain {
+  running: boolean;
+  done: number;
+  total: number;
+}
+
+/** Settings > Search's choices for files (Rust `FileChoices`). `found` is for how many of 100 questions
+ *  the right passage was found, as `[scans][sheet_rows][nothing, words, text]`, 0 for off and 1 for on. */
+export interface FileChoices {
+  choices: FileReadingChoices;
+  unset: FileReadingChoices;
+  found: number[][][];
+  can_read_scans: boolean;
+  connected_files: number;
+  reading_again: ReadingAgain;
+}
+
 /** Web search from chat (Rust `WebSearchState`). The composer offers its Web toggle when `key` is
  *  "present" and `enabled` is true. The key itself is never sent here. */
 export interface WebSearchState {

@@ -70,7 +70,7 @@ pub static SPEECH: Engine = Engine {
 fn documents_timeout(method: &str) -> Duration {
     match method {
         // First use of any of these can download a model; keep the grace long.
-        "embed" | "rerank" | "analyze_image" => Duration::from_secs(30 * 60),
+        "embed" | "rerank" | "analyze_image" | "read_page" => Duration::from_secs(30 * 60),
         // CPU-bound conversion / parse of a possibly-large or pathological input.
         "convert" | "analyze_spreadsheet" => Duration::from_secs(10 * 60),
         // Pure tokeniser pass — fast once the tokeniser is loaded.

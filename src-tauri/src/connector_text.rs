@@ -3,11 +3,13 @@
 
 //! The text behind a match in a connected file, for one answer (#1451).
 //!
-//! PM keeps no copy of a Drive, OneDrive or watched-folder document: its chunks have their vectors, and
-//! for text one summary of the whole document. A search finds the right chunk, and then the reranker and
+//! Unless the person chose to keep it (`kept_text`), PM has no copy of the text of a Drive, OneDrive or
+//! watched-folder document: its chunks have their vectors, and for text one summary of the whole document.
+//! A search finds the right chunk, and then the reranker and
 //! the model are shown the summary, where the detail asked about usually isn't. So for an answer PM reads
 //! the best few of those documents again at their source and puts the passages themselves in the
-//! summary's place. What is read is used for that answer and dropped: nothing here writes.
+//! summary's place. What is read is used for that answer and dropped: nothing here writes. Where PM keeps
+//! the text, every match gets its passage from it, and nothing is fetched.
 //!
 //! Every way this can fail (offline, signed out, removed, too large, too slow) leaves the summary, which
 //! is what the answer had before.
@@ -19,6 +21,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tauri::AppHandle;
 
 use crate::error::{Error, Result};
+use crate::file_reading::page_of;
 use crate::fts_segment::fts_tokens;
 use crate::index_only::{pointer_content_hash, SourceState};
 use crate::ingest;
@@ -40,6 +43,10 @@ const TIME_LIMIT: Duration = Duration::from_secs(6);
 const MOST_PASSAGES: i64 = 150;
 const MOST_BYTES: i64 = 10 * 1024 * 1024;
 
+/// How many scanned pages one answer reads, all its documents together. Each takes a second or more, one
+/// after the other, so more wouldn't be done within [`TIME_LIMIT`].
+const PAGES_READ: usize = 3;
+
 /// How many passages of a document are added for the question's own words. The keyword search has only
 /// the summary to go on, so a name or a number deep in the text is found nowhere else.
 const BY_WORDS: usize = 3;
@@ -57,13 +64,15 @@ pub(crate) fn read_into(
     k: usize,
 ) -> Result<Vec<Vec<RetrievedChunk>>> {
     let typed = searches.first().map_or("", |s| s.text.as_str());
+    let pools = with_kept(&*state.conn()?, pools)?;
     let docs = worth_reading(&*state.conn()?, typed, &pools, k)?;
     if docs.is_empty() {
         return Ok(pools);
     }
+    let mut pages = pages_found(&docs, &pools);
     let texts = tauri::async_runtime::block_on(read_all(&docs, |id| {
-        let app = app.clone();
-        async move { crate::commands::live_text_of(&app, id).await }
+        let (app, pages) = (app.clone(), pages.remove(&id).unwrap_or_default());
+        async move { crate::commands::live_text_of(&app, id, pages).await }
     }));
     searches
         .iter()
@@ -72,8 +81,56 @@ pub(crate) fn read_into(
         .collect()
 }
 
+/// Each match in a document whose text PM keeps gets its own passage.
+fn with_kept(
+    conn: &Connection,
+    mut pools: Vec<Vec<RetrievedChunk>>,
+) -> Result<Vec<Vec<RetrievedChunk>>> {
+    let mut passages: HashMap<i64, HashMap<i64, Passage>> = HashMap::new();
+    for chunk in pools.iter_mut().flatten().filter(|c| c.summary_only) {
+        let doc = chunk.document_id;
+        if let std::collections::hash_map::Entry::Vacant(unread) = passages.entry(doc) {
+            let stored = match crate::kept_text::text_of(conn, doc)? {
+                Some(text) => stored_passages(conn, doc, &text)?.unwrap_or_default(),
+                None => Vec::new(),
+            };
+            unread.insert(
+                stored
+                    .into_iter()
+                    .filter_map(|p| Some((p.chunk?, p)))
+                    .collect(),
+            );
+        }
+        if let Some(own) = passages[&doc].get(&chunk.chunk_id) {
+            chunk.content.clone_from(&own.text);
+            chunk.summary_only = false;
+        }
+    }
+    Ok(pools)
+}
+
+/// The scanned pages to read of each of `docs`: those the best matches are on, [`PAGES_READ`] in all.
+fn pages_found(docs: &[i64], pools: &[Vec<RetrievedChunk>]) -> HashMap<i64, Vec<usize>> {
+    let longest = pools.iter().map(Vec::len).max().unwrap_or(0);
+    let in_turns =
+        (0..longest).flat_map(|place| pools.iter().filter_map(move |pool| pool.get(place)));
+    let mut pages: HashMap<i64, Vec<usize>> = HashMap::new();
+    let mut left = PAGES_READ;
+    for chunk in in_turns.filter(|c| docs.contains(&c.document_id)) {
+        let Some(page) = chunk.heading.as_deref().and_then(page_of) else {
+            continue;
+        };
+        let of_doc = pages.entry(chunk.document_id).or_default();
+        if left > 0 && !of_doc.contains(&page) {
+            of_doc.push(page);
+            left -= 1;
+        }
+    }
+    pages
+}
+
 /// Read each document at the same time, and keep what came back in time.
-async fn read_all<F>(docs: &[i64], read: impl Fn(i64) -> F) -> HashMap<i64, String>
+async fn read_all<F>(docs: &[i64], mut read: impl FnMut(i64) -> F) -> HashMap<i64, String>
 where
     F: std::future::Future<Output = Result<String>> + Send + 'static,
 {
@@ -543,6 +600,64 @@ mod tests {
         assert!(read.iter().all(|c| !c.summary_only && c.document_id == doc));
         let ids: HashSet<i64> = read.iter().map(|c| c.chunk_id).collect();
         assert_eq!(ids.len(), read.len(), "no passage twice");
+    }
+
+    #[test]
+    fn a_file_whose_text_is_kept_is_answered_from_it_and_not_fetched() {
+        let (_dir, conn) = store();
+        crate::kept_text::Choices {
+            keep: crate::kept_text::Keep::Text,
+            ..Default::default()
+        }
+        .write(&conn)
+        .unwrap();
+        let doc = connected(
+            &conn,
+            SOURCE,
+            &handbook(),
+            |n| if n == 4 { 0 } else { n + 5 },
+        );
+        let query = "How much is the key deposit?";
+        let found = || vec![search(&conn, query, 0, 6)];
+        let as_found = found();
+        assert!(with_kept(&conn, found()).unwrap()[0]
+            .iter()
+            .all(|c| c.summary_only));
+
+        crate::kept_text::note(&conn, doc, &handbook(), None).unwrap();
+        let pools = with_kept(&conn, found()).unwrap();
+        assert!(pools[0][0].content.contains("The key deposit is 45 euros"));
+        assert!(pools[0].iter().all(|c| !c.summary_only));
+        let order = |pool: &[RetrievedChunk]| pool.iter().map(|c| c.chunk_id).collect::<Vec<_>>();
+        assert_eq!(order(&pools[0]), order(&as_found[0]), "nothing joins");
+        assert!(worth_reading(&conn, query, &pools, 6).unwrap().is_empty());
+
+        // A text that isn't the one the passages were cut from says nothing about where they are.
+        crate::kept_text::note(&conn, doc, "Something else entirely.", None).unwrap();
+        assert!(with_kept(&conn, found()).unwrap()[0]
+            .iter()
+            .all(|c| c.summary_only));
+    }
+
+    #[test]
+    fn of_scans_only_the_pages_that_were_found_are_read_and_few() {
+        let (_dir, conn) = store();
+        let scan: String = (1..=6)
+            .map(|n| format!("## Page {n}\n\n{}\n\n", "Words on a page. ".repeat(20)))
+            .collect();
+        let doc = connected(&conn, SOURCE, &scan, |_| 0);
+        let written = connected(
+            &conn,
+            "gdrive:someone@example.com:FILE2",
+            &handbook(),
+            |_| 0,
+        );
+        let pools = vec![search(&conn, "words", 0, 20)];
+        let pages = pages_found(&[doc, written], &pools);
+        let of_scan = &pages[&doc];
+        assert_eq!(of_scan.len(), PAGES_READ);
+        assert!(of_scan.iter().all(|page| *page < 6));
+        assert!(!pages.contains_key(&written));
     }
 
     #[test]

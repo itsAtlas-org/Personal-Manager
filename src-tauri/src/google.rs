@@ -711,13 +711,8 @@ pub async fn authorized_get_with_keys(
 }
 
 /// As [`authorized_get`], but returns the raw response BYTES — for Drive file downloads/exports,
-/// whose bodies are not JSON. Caps the body at `max_bytes` so a huge file can't balloon memory.
-pub async fn authorized_get_bytes(token_key: &str, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
-    authorized_get_bytes_with_keys(token_key, url, max_bytes, None).await
-}
-
-/// As [`authorized_get_bytes`], plus the `X-Goog-Drive-Resource-Keys` header (see
-/// [`authorized_get_with_keys`]) for downloading/exporting a link-shared item's body.
+/// whose bodies are not JSON. Caps the body at `max_bytes` so a huge file can't balloon memory. With the
+/// `X-Goog-Drive-Resource-Keys` header (see [`authorized_get_with_keys`]) for a link-shared item's body.
 pub async fn authorized_get_bytes_with_keys(
     token_key: &str,
     url: &str,

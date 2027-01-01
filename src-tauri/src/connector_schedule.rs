@@ -21,7 +21,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use tauri::{AppHandle, Manager};
 
 use crate::connector_sync::StartedBy;
-use crate::{cloud_sync, commands, localfolder, settings, AppState};
+use crate::{cloud_sync, commands, file_reading, localfolder, settings, AppState};
 
 /// One rhythm for the files and the calendars. While PM is on screen, a Google or iCloud calendar is also
 /// asked every few moments whether it changed (`calendarPoll.ts`).
@@ -79,14 +79,19 @@ where
 
 /// Drive, then OneDrive, then the folders on this computer: they share one store and one engine, so side by
 /// side they would only wait for each other. What fails is said in Connectors, by the account it is about.
-async fn read_files(app: AppHandle, shared_with_me: bool) -> bool {
+pub(crate) async fn read_files(app: AppHandle, shared_with_me: bool) -> bool {
     let state = app.state::<AppState>();
     if state.index_free_soon().await.is_err() {
         return false;
     }
+    if let Err(e) = file_reading::look_for_scans(&state) {
+        eprintln!("file-reading: the scans weren't looked for ({e})");
+    }
     let _ = cloud_sync::drive_sync_core(&app, None, shared_with_me, StartedBy::Pm).await;
     let _ = cloud_sync::onedrive_sync_core(&app, None, StartedBy::Pm).await;
     let _ = localfolder::local_sync_core(&app, None, StartedBy::Pm).await;
+    // By itself, so that the next look isn't held up by it: the first time it is every connected file.
+    tauri::async_runtime::spawn(async move { file_reading::read_again(&app).await });
     true
 }
 

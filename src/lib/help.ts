@@ -1039,7 +1039,7 @@ export const HELP: Record<string, HelpEntry> = {
   "documents-source-badge": {
     title: say("Indexed-only, or a source problem"),
     body: say(
-      "A connected file: PM keeps a summary and search index, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
+      "A connected file: PM keeps a summary, a search index and as much of its text as you chose in Settings, under Search, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
     ),
   },
   "document-old-version": {
@@ -1386,6 +1386,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("OpenRouter API key"),
     body: say(
       "Powers chat. Stored only in your operating system's keychain. Get one at openrouter.ai/keys. Keys for other providers are under Your own keys.",
+    ),
+  },
+  "settings-file-choices": {
+    title: say("Reading and keeping files"),
+    body: say(
+      "Which files PM reads in full, and how much of a connected file's text it keeps on this computer. The more it reads and keeps, the more often it finds the right passage; the numbers are estimates from made-up files. Files added to PM itself are always kept whole.",
     ),
   },
   "settings-web-search": {
@@ -1776,7 +1782,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive": {
     title: "Google Drive",
     body: say(
-      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps that, a short summary, and as much of the text as you choose in Settings, under Search. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
     ),
   },
   "settings-drive-firstsync": {
@@ -1800,7 +1806,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-onedrive": {
     title: "OneDrive",
     body: say(
-      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps that, a short summary, and as much of the text as you choose in Settings, under Search. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
     ),
   },
   "settings-onedrive-firstsync": {

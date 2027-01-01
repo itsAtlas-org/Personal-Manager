@@ -13,12 +13,14 @@ use crate::assistant::source::Reading;
 use crate::blocking::spawn_blocking_result;
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
+use crate::file_reading::{page_of, text_of_blocking, How, Scans};
 use crate::google;
 use crate::ingest::{self, Document};
+use crate::kept_text::Choices;
 use crate::vault::hold::HeldFor;
 use crate::{
-    cloud_files, cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, secrets,
-    AppState,
+    cloud_files, cloud_sync, db, drive, index_only, kept_text, localfolder, microsoft, onedrive,
+    secrets, AppState,
 };
 
 use super::archivist::refuse_if_rebuilding;
@@ -702,8 +704,9 @@ type Fetched = Option<(String, crate::locations::Location, Option<String>)>;
 async fn fetch_index_only_text(
     app: &AppHandle,
     doc_id: i64,
+    how: &How,
 ) -> Result<(String, crate::locations::Location)> {
-    let (body, location, _) = fetch_index_only(app, doc_id, None)
+    let (body, location, _) = fetch_index_only(app, doc_id, None, how)
         .await?
         .ok_or_else(|| Error::Other("This file has no extractable text to show.".into()))?;
     Ok((body, location))
@@ -711,7 +714,12 @@ async fn fetch_index_only_text(
 
 /// [`fetch_index_only_text`], unless the source still has the version `seen`: then one small request
 /// answers it, and no text is fetched.
-async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> Result<Fetched> {
+async fn fetch_index_only(
+    app: &AppHandle,
+    doc_id: i64,
+    seen: Option<&str>,
+    how: &How,
+) -> Result<Fetched> {
     // The LIVE location, not the identity anchor (#710). A document reachable at two places opens
     // from whichever one is still there — which is the point of the model: the anchor is an identity,
     // and a file deleted from the account that happened to index it first must not take the copy in
@@ -800,18 +808,20 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
             // Opened or asked about, so it may be downloaded, whatever its folder says of the others. Before
             // the conversion, which one slow download would hold up for every other file.
             cloud_files::bring(&path).await?;
-            let app2 = app.clone();
+            let (app2, how) = (app.clone(), how.clone());
             let (markdown, _title) = spawn_blocking_result("local convert", move || {
-                app2.state::<AppState>().sidecar.convert(&path)
+                text_of_blocking(&app2.state::<AppState>().sidecar, &path, &how)
             })
             .await?;
             markdown
         }
-        AtSource::Drive(token_key, file) => drive::fetch_body(state.inner(), &token_key, &file)
-            .await?
-            .ok_or_else(no_text)?,
+        AtSource::Drive(token_key, file) => {
+            drive::fetch_body(state.inner(), &token_key, &file, how)
+                .await?
+                .ok_or_else(no_text)?
+        }
         AtSource::OneDrive(token_key, item) => {
-            onedrive::fetch_body(state.inner(), &token_key, &item)
+            onedrive::fetch_body(state.inner(), &token_key, &item, how)
                 .await?
                 .ok_or_else(no_text)?
         }
@@ -826,13 +836,13 @@ async fn fetch_index_only(app: &AppHandle, doc_id: i64, seen: Option<&str>) -> R
 }
 
 /// A document for the assistant, which comes back to it ([`super::read_at_source`]): its text, unless the
-/// source still has the version `seen`.
+/// source still has the version `seen`. Bare text ([`How::plain`]): its entries are followed line by line.
 pub(super) async fn read_if_changed(
     app: &AppHandle,
     doc_id: i64,
     seen: Option<&str>,
 ) -> Result<Reading> {
-    let fetched = fetch_index_only(app, doc_id, seen).await?;
+    let fetched = fetch_index_only(app, doc_id, seen, &How::plain()).await?;
     Ok(
         fetched.map_or(Reading::Same, |(text, _, version)| Reading::Text {
             text,
@@ -872,10 +882,32 @@ pub(super) async fn refuse_if_left_in_cloud(app: &AppHandle, doc_id: i64) -> Res
     Ok(())
 }
 
-/// [`fetch_index_only_text`] without the place: what the reader and an answer
-/// ([`crate::connector_text`]) need.
-pub(crate) async fn live_text_of(app: &AppHandle, doc_id: i64) -> Result<String> {
-    Ok(fetch_index_only_text(app, doc_id).await?.0)
+/// The text of a document for an answer ([`crate::connector_text`]): the one PM keeps, or else its source's.
+/// Somebody waits for it, so of a scan only `pages` are read.
+pub(crate) async fn live_text_of(
+    app: &AppHandle,
+    doc_id: i64,
+    pages: Vec<usize>,
+) -> Result<String> {
+    let (kept, mut how) = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        (
+            kept_text::text_of(&conn, doc_id)?,
+            How::for_index(Choices::read(&conn)?),
+        )
+    };
+    if let Some(text) = kept {
+        return Ok(text);
+    }
+    if how.scans == Scans::All {
+        how.scans = if pages.is_empty() {
+            Scans::No
+        } else {
+            Scans::Pages(pages)
+        };
+    }
+    Ok(fetch_index_only_text(app, doc_id, &how).await?.0)
 }
 
 /// The reader's live fetch of an index-only body plus whether the stored chunk offsets still index it
@@ -887,13 +919,35 @@ pub struct IndexOnlyFetch {
     pub aligned: bool,
 }
 
-/// Fetch an index-only document's full body live from its source, for the reader. The body is never
-/// stored — only the short summary lives offline. Also reports whether the stored chunk offsets still
+/// Fetch an index-only document's full body live from its source, for the reader. Where PM keeps the text,
+/// that one stands in while the source can't be read, and for a scan always, which takes a second or more
+/// a page to read. Also reports whether the stored chunk offsets still
 /// index this exact body, so the chunk overlay can decide between drawing and offering a Re-index.
 #[tauri::command]
 pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexOnlyFetch> {
-    let body = live_text_of(&app, doc_id).await?;
     let state = app.state::<AppState>();
+    let (kept, scanned, how) = {
+        let conn = state.conn()?;
+        let scanned = conn
+            .prepare_cached("SELECT heading FROM chunks WHERE document_id = ?1 AND kind = 'leaf'")?
+            .query_map(params![doc_id], |r| r.get::<_, Option<String>>(0))?
+            .flatten()
+            .flatten()
+            .any(|heading| page_of(&heading).is_some());
+        (
+            kept_text::text_of(&conn, doc_id)?,
+            scanned,
+            How::for_index(Choices::read(&conn)?),
+        )
+    };
+    let body = match kept {
+        Some(text) if scanned => text,
+        kept => match (fetch_index_only_text(&app, doc_id, &how).await, kept) {
+            (Ok((live, _)), _) => live,
+            (Err(_), Some(text)) => text,
+            (Err(e), None) => return Err(e),
+        },
+    };
     // Aligned ⇒ the offsets index this exact string, so the overlay is safe to draw; else the map is
     // stale (offer Re-index).
     let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
@@ -908,7 +962,8 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
 pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Result<String> {
     // Before the item is looked up: another vault has a document by the same number.
     let epoch = app.state::<AppState>().store_epoch();
-    let (body, location) = fetch_index_only_text(app, doc_id).await?;
+    let how = How::for_index(Choices::read(&*app.state::<AppState>().conn()?)?);
+    let (body, location) = fetch_index_only_text(app, doc_id, &how).await?;
     let app2 = app.clone();
     let embedded = body.clone();
     spawn_blocking_result("reindex", move || -> Result<()> {
@@ -940,6 +995,13 @@ pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Res
     })
     .await?;
     Ok(body)
+}
+
+/// [`reindex_index_only_core`] for `file_reading::read_again`, which goes over every connected file by itself.
+pub(crate) async fn read_connected_again(app: &AppHandle, doc_id: i64) -> Result<()> {
+    refuse_if_left_in_cloud(app, doc_id).await?;
+    reindex_index_only_core(app, doc_id).await?;
+    Ok(())
 }
 
 /// Re-index one index-only item on demand (the reader's "Re-index this item"): re-fetch its current
@@ -1022,8 +1084,7 @@ pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document>
             "Only Google Sheets can be imported fully right now.".into(),
         ));
     }
-    // Pull the FULL grid as an `.xlsx` workbook to a temp file — the ONE place the whole grid is
-    // fetched. Then hand off to the blocking ingest transform, cleaning the temp file up after.
+    // Pull the FULL grid as an `.xlsx` workbook to a temp file, then hand off to the blocking ingest transform, cleaning the temp file up after.
     let path = drive::export_sheet_xlsx(&token_key, &file).await?;
     let app2 = app.clone();
     spawn_blocking_result("import", move || {

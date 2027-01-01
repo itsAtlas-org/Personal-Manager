@@ -96,6 +96,9 @@ mod event_kept;
 // Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
 // UID, and the guess from its title (#1333).
 mod event_projects;
+// How a file becomes the text PM indexes (scans, sheets, Google Docs), and reading the connected files
+// again when the person chooses otherwise.
+mod file_reading;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -134,6 +137,8 @@ mod ingest;
 // The walk down a person's list as pure policy (when another row may be tried, I-41), and the
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
+// What PM keeps of a connected file: nothing but its summary, its words, or its whole text.
+mod kept_text;
 mod ladder;
 mod lang;
 // A role's list as a plan to run: the planner, the plan type the person's own paths use and the
@@ -789,6 +794,8 @@ pub struct AppState {
     pub instance_id: String,
     /// Cooperative single-writer lock state for the engaged shared vault, if any.
     pub lock_session: Mutex<lock_session::LockSession>,
+    /// Reading the connected files again after the person chose otherwise (`file_reading`).
+    pub(crate) reading_again: file_reading::Slot,
     /// Snapshot of the currently-running Drive sync (so the UI can resume showing progress after the
     /// user navigates away and back). Empty/`running:false` when no sync is in flight. Listed in
     /// [`AppState::connector_slots`].
@@ -1208,6 +1215,7 @@ impl AppState {
             app_unlocked: AtomicBool::new(false),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
+            reading_again: Default::default(),
             drive_sync: Mutex::new(CloudSyncState::default()),
             drive_sync_cancel: AtomicBool::new(false),
             onedrive_sync: Mutex::new(CloudSyncState::default()),
@@ -2733,6 +2741,8 @@ pub fn run() {
             commands::drop_dictation,
             commands::leave_dictation,
             commands::tidy_dictation,
+            commands::file_choices,
+            commands::set_file_choices,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,
