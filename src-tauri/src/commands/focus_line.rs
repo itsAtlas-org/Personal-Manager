@@ -199,8 +199,15 @@ pub async fn focus_pick_task(window: Window, key: String) -> Result<Proposed> {
         let origin = Origin::of(From::Pick);
         let drafts = vec![task_of(line)];
         // The words are the entry's, not the person's, so this asks whatever they chose for small things.
-        let mut proposed =
-            changes::propose(conn, origin, "The line of the day", drafts, Small::Ask, now)?;
+        let mut proposed = changes::propose(
+            conn,
+            origin,
+            "The line of the day",
+            drafts,
+            Small::Ask,
+            now,
+            None,
+        )?;
         let after = std::mem::take(&mut proposed.after);
         Ok((proposed, after))
     })

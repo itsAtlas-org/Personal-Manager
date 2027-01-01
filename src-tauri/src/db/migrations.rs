@@ -2965,6 +2965,42 @@ const MIGRATIONS: &[&str] = &[
         size     INTEGER NOT NULL               -- of the person's file
     ) WITHOUT ROWID;
     "#,
+    // v104: what became of each filing suggestion (`filing_answers.rs`), with what the suggestion itself has to
+    // carry for that until it is answered; the model behind a correction; and behind the assistant's own
+    // suggestions, which a person may rewrite before the yes (`assistant::changes`). One new table, three
+    // indexes, and columns that are NULL, or 0, for everything from before: nobody can say it now.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE filing_answers (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id        INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        place              TEXT NOT NULL,            -- the account, drive or watched folder, or the kind of document
+        folder             TEXT,                     -- documents.source_parent_folder_id at that time
+        model              TEXT NOT NULL,
+        pipeline_version   INTEGER NOT NULL,         -- that made the suggestion, not that took the answer
+        known_project      INTEGER NOT NULL,         -- these three: filing_answers::Signs
+        folder_filed       INTEGER NOT NULL,
+        folder_same        INTEGER NOT NULL,
+        sure               INTEGER NOT NULL,         -- Signs::sure at that time
+        project_changed    INTEGER NOT NULL,         -- all three 0 = taken as it was
+        tags_changed       INTEGER NOT NULL,
+        importance_changed INTEGER NOT NULL,
+        press              INTEGER NOT NULL,         -- the same for all files approved at once
+        press_files        INTEGER NOT NULL,
+        answered_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX idx_filing_answers_document ON filing_answers(document_id);
+    CREATE INDEX idx_filing_answers_place ON filing_answers(place, folder, answered_at);
+    CREATE INDEX idx_filing_answers_press ON filing_answers(press);
+    ALTER TABLE document_proposals ADD COLUMN pipeline_version INTEGER;
+    ALTER TABLE document_proposals ADD COLUMN known_project INTEGER;
+    ALTER TABLE document_proposals ADD COLUMN folder_filed INTEGER;
+    ALTER TABLE document_proposals ADD COLUMN folder_same INTEGER;
+    ALTER TABLE corrections ADD COLUMN model TEXT;
+    ALTER TABLE assistant_batches ADD COLUMN model TEXT;
+    ALTER TABLE assistant_changes ADD COLUMN revised INTEGER NOT NULL DEFAULT 0;  -- rewritten before the yes
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -3075,6 +3111,12 @@ mod tests {
              DROP TABLE document_edits;
              DROP TABLE document_versions;
              DROP TABLE health_files;
+             DROP TABLE filing_answers;
+             ALTER TABLE corrections DROP COLUMN model;
+             ALTER TABLE document_proposals DROP COLUMN pipeline_version;
+             ALTER TABLE document_proposals DROP COLUMN known_project;
+             ALTER TABLE document_proposals DROP COLUMN folder_filed;
+             ALTER TABLE document_proposals DROP COLUMN folder_same;
              DROP TABLE sync_marks;
              DROP TABLE sync_ids;
              DROP TABLE file_copies;
@@ -3424,7 +3466,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 103,
+            version, 104,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3478,7 +3520,7 @@ mod tests {
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
              which mails are one conversation is v91, the person's tags on mail are v92, \
-             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103)"
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95, PM's own record v96, what is asked of the assistant v97, health v98, the copies of cloud files v99, what another device has to be told of v100, what is kept of connected files v101, edits that wait and versions v102, the health export files PM keeps v103, what became of filing suggestions v104)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -7106,6 +7148,32 @@ mod tests {
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 1);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    /// What is there reads "not known": nobody can say now which model made an older suggestion.
+    #[test]
+    fn the_filing_answers_step_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE filing_answers"))
+            .expect("the step is there")
+            .to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 3);
+        assert_eq!(
+            sql.matches("ALTER TABLE").count(),
+            sql.matches("ADD COLUMN").count()
+        );
     }
 
     #[test]
