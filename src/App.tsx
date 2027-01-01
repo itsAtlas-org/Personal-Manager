@@ -161,6 +161,7 @@ import {
   vaultStatus,
 } from "./lib/ipc";
 import type {
+  AiProviderStatus,
   CalendarEvent,
   EventAt,
   Conversation,
@@ -216,6 +217,14 @@ export default function App() {
   useRegionLocale();
   const [loading, setLoading] = useState(true);
   const [aiReady, setAiReady] = useState(false);
+  // What the first set-up finds, and where it was left.
+  const [firstStatus, setFirstStatus] = useState<AiProviderStatus | null>(null);
+  const takeStatus = (status: AiProviderStatus) => {
+    const ready = deriveAiReady(status);
+    setFirstStatus(status);
+    setAiReady(ready);
+    return ready;
+  };
   // The optional biometric app-lock (soft UI gate). Locked at launch when the user has
   // turned it on; lifted once the OS verifies them (see LockScreen). The store is already
   // decrypted regardless — this only withholds the window.
@@ -593,8 +602,7 @@ export default function App() {
         // Store is open past every gate — read AI readiness: a cloud key, a configured local
         // endpoint, or a prior "set up AI later" (#295). Existing keyed users pass on the key.
         hydratePrefs();
-        const ready = deriveAiReady(await aiProviderStatus());
-        setAiReady(ready);
+        const ready = takeStatus(await aiProviderStatus());
         // Defer the primed conversation's getMessages off the first-paint path (the landing view is
         // Focus, so those messages aren't shown yet); loaded lazily on first chat open (F-09).
         if (ready) await refreshConversations(true, true);
@@ -637,8 +645,7 @@ export default function App() {
       const status = await aiProviderStatus();
       // The locked boot skipped this — a passphrase vault reaches its stored prefs only here.
       hydratePrefs();
-      const ready = deriveAiReady(status);
-      setAiReady(ready);
+      const ready = takeStatus(status);
       // Unlocked after a take-over: this window was ready before, so the launch's own resume is spent.
       if (ready) void resumeRebuild().catch(() => {});
       // Passphrase-vault cold start also lands on Focus, so defer messages identically (F-09).
@@ -671,8 +678,7 @@ export default function App() {
       const status = await aiProviderStatus();
       // A curtained boot returned before the gates, so this instance may not have hydrated yet.
       hydratePrefs();
-      const ready = deriveAiReady(status);
-      setAiReady(ready);
+      const ready = takeStatus(status);
       // A Rebuild the hand-off cut off goes on now, not at the next launch. A no-op without one.
       if (ready) void resumeRebuild().catch(() => {});
       if (ready) await refreshConversations(true);
@@ -1328,7 +1334,9 @@ export default function App() {
   // pattern as the backup-restore switch; the just-joined flag lets onboarding and the
   // Connectors tab explain what's theirs alone. Skipping falls through to onboarding
   // for this launch; the offer returns next launch.
-  if (!aiReady && !joinSkipped && vault?.mode === "device" && sharedOffers.length > 0) {
+  // Not once setup has written this vault: it is in use then.
+  const begun = firstStatus?.setup_left?.vault_written === true;
+  if (!aiReady && !begun && !joinSkipped && vault?.mode === "device" && sharedOffers.length > 0) {
     return (
       <VaultJoin
         vaults={sharedOffers}
@@ -1351,6 +1359,7 @@ export default function App() {
           <HelpContext.Provider value={{ enabled: helpMode, setEnabled: updateHelpMode }}>
             {" "}
             <SetupFlow
+              from={firstStatus}
               onDone={() => {
                 setAiReady(true);
                 void refreshConversations(true);

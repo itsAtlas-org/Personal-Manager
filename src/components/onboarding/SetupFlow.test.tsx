@@ -30,6 +30,8 @@ const { world } = vi.hoisted(() => ({
     projects: [] as Record<string, unknown>[],
     /** The ordered list of each job. */
     lists: {} as Record<string, unknown>,
+    /** Where the first set-up was left. */
+    left: null as SetupLeft | null,
     /** A command that fails the next time it is called. */
     failOnce: null as string | null,
   },
@@ -69,6 +71,9 @@ vi.mock("@tauri-apps/api/core", () => ({
       add_local_folder: () => "key-1",
       list_project_overviews: () => world.projects,
       route_status: () => world.lists,
+      set_setup_left: () => {
+        world.left = args.left as SetupLeft | null;
+      },
     };
     if (world.failOnce === cmd) {
       world.failOnce = null;
@@ -105,6 +110,7 @@ vi.mock("../settings/SettingsPage", () => ({
 }));
 
 import { useRegisterPending } from "../../lib/settingsPending";
+import type { SetupLeft } from "../../lib/types";
 import { orRow, routeView } from "../../lib/routeFixture";
 import { ThemeProvider } from "../../theme";
 import { SetupFlow } from "./SetupFlow";
@@ -116,6 +122,7 @@ beforeEach(() => {
   world.hasBattery = true;
   world.openRouterKey = null;
   world.failOnce = null;
+  world.left = null;
   world.projects = [];
   world.icloud = { system: "macos", path: null };
   world.status.has_cloud_key = false;
@@ -127,8 +134,10 @@ afterEach(cleanup);
 const WRITES =
   /^(set_|connect_|link_|turn_on_|add_|remove_|save_|delete_|reset_|clear_|sync_|promote_|route_(?!status)|adopt_|mark_)/;
 // The theme keeps itself in the settings table under its own key, which is the look being chosen.
+// Where a first set-up is isn't an answer.
 const writes = () =>
   world.calls
+    .filter((c) => c.cmd !== "set_setup_left")
     .filter((c) => WRITES.test(c.cmd) && !(c.cmd === "set_pref" && c.args.key === "appearance"))
     .map((c) => c.cmd);
 
@@ -702,5 +711,116 @@ describe("the projects PM found", () => {
     press("Skip for now");
     await settle();
     expect(heading()).toBe("Where should PM's AI run?");
+  });
+});
+
+describe("a first set-up that was left on the way", () => {
+  /** PM is closed and opened again, over what the vault holds. */
+  const reopen = async () => {
+    cleanup();
+    world.calls = [];
+    const onDone = vi.fn();
+    render(
+      <ThemeProvider>
+        <SetupFlow
+          onDone={onDone}
+          from={{
+            ...world.status,
+            background_has_cloud_key: world.status.has_cloud_key,
+            setup_left: world.left,
+          }}
+        />
+      </ThemeProvider>,
+    );
+    await settle();
+    return onDone;
+  };
+  const until = async (title: string) => {
+    for (let i = 0; i < 40 && heading() !== title; i++) await next();
+    expect(heading()).toBe(title);
+  };
+
+  it("goes on at the same page with the folders chosen, and forgets it at the end", async () => {
+    await open(false, "Detailed");
+    await until("What should PM look after?");
+    press("Choose a folder");
+    await screen.findByText("/home/sam/Notes");
+    await until("Where should PM's AI run?");
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-made-up" } });
+    await next();
+    expect(heading()).toBe("Which model does what?");
+    expect(JSON.stringify(world.left)).not.toContain("sk-or-made-up");
+    world.status.has_cloud_key = true;
+
+    const onDone = await reopen();
+    expect(heading()).toBe("Which model does what?");
+    await until("How should PM keep your files?");
+    await next();
+    expect(writes()).toEqual(["add_local_folder", "sync_local_folder", "set_onboarding_done"]);
+    expect(world.left?.vault_written).toBe(true);
+    press("Skip the rest");
+    await settle();
+    press("Open PM");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(world.left).toBeNull();
+  });
+
+  it("never asks the search language again, or changes it, once PM reads", async () => {
+    world.left = {
+      level: "detailed",
+      step: "day",
+      places: { cloud: false, local: false, later: true },
+      placed: "",
+      local_ai_here: false,
+      folders: [],
+      vault_written: true,
+    };
+    const language = vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
+    const onDone = await reopen();
+    expect(heading()).toBe("How should PM show your day?");
+    press("Skip the rest");
+    await settle();
+    press("Open PM");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(writes()).toEqual(["set_onboarding_done"]);
+    language.mockRestore();
+  });
+
+  it("asks where the AI runs again when a key was typed and not saved", async () => {
+    await open();
+    await until("What should PM look after?");
+    press("Skip for now");
+    await settle();
+    tick("In the cloud");
+    fireEvent.change(screen.getByLabelText("OpenRouter"), { target: { value: "sk-or-made-up" } });
+    await next();
+    await next();
+    expect(heading()).toBe("This is your PM");
+    await reopen();
+    expect(heading()).toBe("Where should PM's AI run?");
+    press("Back");
+    await settle();
+    expect(heading()).toBe("What should PM look after?");
+  });
+
+  it("isn't kept when setup is run again from Settings", async () => {
+    await open(true, "Detailed");
+    await next();
+    expect(world.calls.some((c) => c.cmd === "set_setup_left")).toBe(false);
+  });
+
+  it("stays when the end can't be written", async () => {
+    await open();
+    await until("What should PM look after?");
+    press("Skip for now");
+    await settle();
+    tick("Pick later");
+    await next();
+    await next();
+    world.failOnce = "set_onboarding_done";
+    press("Open PM");
+    await screen.findByText(/disk full/);
+    expect(world.left?.step).toBe("done");
   });
 });

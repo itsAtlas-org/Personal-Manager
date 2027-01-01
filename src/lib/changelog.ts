@@ -24,6 +24,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.436.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Setup goes on where you left it if PM was closed halfway."],
+  },
+  {
     version: "3.435.0-alpha",
     date: "2027-01-01",
     highlights: ["Health: a tab for your steps, sleep, workouts and body figures."],

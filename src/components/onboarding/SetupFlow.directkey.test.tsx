@@ -129,6 +129,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   setTimeZone: rec("setTimeZone"),
   setOpenRouterKey: rec("setOpenRouterKey"),
   setOnboardingDone: rec("setOnboardingDone"),
+  setSetupLeft: () => Promise.resolve(),
   setIndexingSpeed: rec("setIndexingSpeed"),
   setVaultEmbedder: rec("setVaultEmbedder"),
   setFilesEncrypted: rec("setFilesEncrypted"),

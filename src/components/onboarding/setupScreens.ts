@@ -13,6 +13,7 @@ import {
   type SettingsFeatures,
   type SettingsTab,
 } from "../settings/registry";
+import type { SetupLeft } from "../../lib/types";
 import { say } from "../../kit/lib/words";
 
 export type Level = "quick" | "detailed" | "everything";
@@ -357,7 +358,20 @@ export function stepFor(tab: SettingsTab, features: SettingsFeatures): string | 
 export const screenWith = (section: string): Screen | undefined =>
   SCREENS.find((s) => s.parts.some((p) => [...p.sections, ...(p.more ?? [])].includes(section)));
 
-/** Where a setup that was left on the way was, on this computer. */
+/** Where a first set-up that was left goes on. What is kept with it isn't everything that was answered: a key
+ *  still being typed is gone, and so is what the vault's page said before it was written. So never past one of
+ *  those pages. What PM has found is only read, so it goes on after that. */
+export function goOnAt(left: SetupLeft, aiChosen: boolean): string {
+  const order = CHAPTERS.flatMap((c) => c.steps.map((s) => (isScreen(s) ? s.id : s)));
+  const no = (s: string) => order.indexOf(s);
+  let step = left.step === "projects" ? "think" : left.step;
+  if (no(step) < 0) return "look";
+  if (!left.vault_written && no(step) > no("vault")) step = "vault";
+  if (!aiChosen && no(step) > no("think")) step = "think";
+  return step;
+}
+
+/** Where a setup run again was left, on this computer. */
 export interface Place {
   level: Level;
   step: string;

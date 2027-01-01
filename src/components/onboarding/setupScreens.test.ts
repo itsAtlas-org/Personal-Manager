@@ -6,7 +6,15 @@
 import { describe, expect, it } from "vitest";
 
 import { MCP_SECTION_ID, SETTINGS_TABS, type SettingsTab } from "../settings/registry";
-import { chaptersOf, NOT_ASKED, SCREENS, screenWith, stepFor, type Level } from "./setupScreens";
+import {
+  chaptersOf,
+  goOnAt,
+  NOT_ASKED,
+  SCREENS,
+  screenWith,
+  stepFor,
+  type Level,
+} from "./setupScreens";
 
 const all = { localAi: true, apps: true, voice: true };
 const none = { localAi: false, apps: false, voice: false };
@@ -85,5 +93,39 @@ describe("the screens of setup", () => {
       "voice",
       "done",
     ]);
+  });
+});
+
+describe("a first set-up that was left", () => {
+  const at = (step: string, vault_written: boolean, aiChosen = true) =>
+    goOnAt(
+      {
+        level: "everything",
+        step,
+        places: { cloud: false, local: false, later: true },
+        placed: "",
+        local_ai_here: false,
+        folders: [],
+        vault_written,
+      },
+      aiChosen,
+    );
+
+  it("goes on at its page", () => {
+    expect(at("add", false, false)).toBe("add");
+    expect(at("models", false)).toBe("models");
+    expect(at("day", true)).toBe("day");
+    expect(at("done", true)).toBe("done");
+  });
+
+  it("goes no further than an answer that wasn't kept", () => {
+    expect(at("done", false)).toBe("vault");
+    expect(at("day", false, false)).toBe("think");
+    expect(at("day", true, false)).toBe("think");
+  });
+
+  it("finds a page also when it isn't there any more", () => {
+    expect(at("projects", false, false)).toBe("think");
+    expect(at("a page of another version", true)).toBe("look");
   });
 });
