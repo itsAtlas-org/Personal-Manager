@@ -1153,52 +1153,90 @@ pub fn dev_google_grant_report(state: State<'_, AppState>) -> Result<Vec<GrantRe
 /// row dropped over a token that wouldn't clear stranded a live sign-in no disconnect, and not even
 /// "Remove PM data", could reach (#893). Nothing is revoked at Google: this forgets the client on this
 /// device, as before.
+///
+/// What PM indexed of Google Drive goes with the accounts, as when one is disconnected
+/// ([`super::connectors::disconnect_drive`]), so this too is refused while Drive is being read and runs
+/// off the main thread.
 #[tauri::command]
-pub fn clear_google_client(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+pub async fn clear_google_client(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     require_vault_owner(&app)?;
-    let conn = state.conn()?;
-    for acc in calendar::list_sources(&conn, Some("google"))? {
+    let _claim = super::connectors::claim_disconnect(&state).await?;
+    let epoch = state.store_epoch();
+    let worker = app.clone();
+    spawn_blocking_result("google clear", move || {
+        let state = worker.state::<AppState>();
+        let hold = state.hold_same_vault(crate::vault::hold::HeldFor::AMoment, epoch)?;
+        let conn = state.conn()?;
+        state.manifest_io()?;
+        let mut leftovers = Vec::new();
+        let cleared = forget_every_google_account(&conn, &mut leftovers);
+        drop(conn);
+        // Also after a failure half-way: the accounts before it are out.
+        if !leftovers.is_empty() {
+            let forget = |id| crate::duplicates::forget_document(&worker, id);
+            super::archivist::tidy_after_delete(&forget, &hold, leftovers);
+        }
+        state.sync_index_only();
+        cleared
+    })
+    .await
+}
+
+/// The store's and the keychain's half of [`clear_google_client`]. What the deleted documents leave
+/// outside the store goes to `leftovers`.
+fn forget_every_google_account(
+    conn: &rusqlite::Connection,
+    leftovers: &mut Vec<super::archivist::Leftover>,
+) -> Result<()> {
+    for acc in calendar::list_sources(conn, Some("google"))? {
         if let Some(email) = &acc.email {
             secrets::clear_google_token_for(&google_calendar_token_key(email))?;
             // Also drop any per-account (Advanced-Protection) client secret, else it's orphaned in
             // the keychain with no UI path to remove it and a later reconnect reuses the stale creds.
             secrets::clear_google_client_for_account(email)?;
         }
-        calendar::remove_source(&conn, &acc.id)?;
+        calendar::remove_source(conn, &acc.id)?;
     }
     // Any not-yet-migrated legacy token.
     secrets::clear_google_token_for(google::CALENDAR_TOKEN_KEY).ok();
     // Contacts: each linked account's sign-in goes before its row, as above. Never a person or a
     // link: the people stay in PM, linked and shown "Not syncing", and linking again matches by
     // Google's id.
-    for email in contacts_accounts::linked_emails(&conn)? {
+    for email in contacts_accounts::linked_emails(conn)? {
         secrets::clear_google_token_for(&contacts_accounts::token_key(&email))?;
         secrets::clear_google_client_for_account(&email)?;
-        contacts_accounts::remove_source(&conn, &email)?;
+        contacts_accounts::remove_source(conn, &email)?;
     }
-    contacts_accounts::clear_all(&conn)?;
+    contacts_accounts::clear_all(conn)?;
     // The mail: each mailbox's sign-in before its row, and PM's copy of it goes with the row.
-    super::mail_google::forget_all(&conn)?;
-    calendar_editing::clear_all(&conn)?;
-    calendar::clear_account_settings(&conn)?;
-    drive::forget_all_accounts(&conn)?;
+    super::mail_google::forget_all(conn)?;
+    calendar_editing::clear_all(conn)?;
+    calendar::clear_account_settings(conn)?;
+    for email in drive::account_emails(conn)? {
+        // Every Drive account is going: nothing is left to keep a sign-in alive for.
+        leftovers.extend(super::connectors::remove_drive_account(
+            conn,
+            &email,
+            drive::Credentials::Forget,
+        )?);
+    }
     // A backup-only account has no Drive row, so the loop above never saw its sign-in. Clear it before
     // the destination below forgets which account it was.
-    if let Some(backup) = crate::backup::schedule::gdrive_account(&conn)? {
+    if let Some(backup) = crate::backup::schedule::gdrive_account(conn)? {
         secrets::clear_google_token_for(&drive::account_token_key(&backup))?;
         secrets::clear_google_client_for_account(&backup)?;
     }
     // F-38: the Google-Drive BACKUP destination rides on this same client, so tearing the client down
     // must also disable it — otherwise the schedule keeps `gdrive_enabled` pointed at a now-tokenless
     // account and every scheduled backup fails on it (eprintln-only, invisible on a GUI build).
-    crate::backup::schedule::clear_gdrive_destination(&conn)?;
+    crate::backup::schedule::clear_gdrive_destination(conn)?;
     secrets::clear_google_client()?;
     // Drop events for the now-removed Google calendars; selected ICS/Outlook events are kept.
-    let active: Vec<String> = calendar::selected_calendars(&conn)?
+    let active: Vec<String> = calendar::selected_calendars(conn)?
         .into_iter()
         .map(|c| c.id)
         .collect();
-    calendar::prune_unselected(&conn, &active)
+    calendar::prune_unselected(conn, &active)
 }
 
 // --- shared sync over every provider ---
@@ -3326,13 +3364,13 @@ mod tests {
         };
         assert!(body_of("pub async fn disconnect_google_calendar_account(")
             .contains("calendar::forget_account_settings(&conn, &email)?;"));
-        assert!(body_of("pub fn clear_google_client(")
-            .contains("calendar::clear_account_settings(&conn)?;"));
+        assert!(body_of("fn forget_every_google_account(")
+            .contains("calendar::clear_account_settings(conn)?;"));
         // Clearing the credentials also clears Contacts' rows, tokens and settings (the contacts
         // line), and never reaches a person or a link: "Your people stay in PM."
-        let clear = body_of("pub fn clear_google_client(");
-        assert!(clear.contains("contacts_accounts::clear_all(&conn)?;"));
-        assert!(clear.contains("contacts_accounts::remove_source(&conn, &email)?;"));
+        let clear = body_of("fn forget_every_google_account(");
+        assert!(clear.contains("contacts_accounts::clear_all(conn)?;"));
+        assert!(clear.contains("contacts_accounts::remove_source(conn, &email)?;"));
         assert!(clear
             .contains("secrets::clear_google_token_for(&contacts_accounts::token_key(&email))?;"));
         assert!(!clear.contains("people::"));

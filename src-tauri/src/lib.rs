@@ -1019,6 +1019,8 @@ pub(crate) enum IndexHolder {
     VaultCheck,
     /// "Remove and fetch again" for the connected files.
     ConnectorReset,
+    /// A Google Drive account that is disconnected, and everything PM indexed of it with it.
+    Disconnect,
     /// The shared vault going over to another account that asked for it (`lock_session`).
     HandOff,
 }
@@ -1027,7 +1029,11 @@ impl IndexHolder {
     /// Whether it lets go of the index in a moment, so that waiting for it is better than giving up.
     pub(crate) fn is_passing(self) -> bool {
         match self {
-            Self::Saving | Self::VaultCheck | Self::ConnectorReset | Self::HandOff => true,
+            Self::Saving
+            | Self::VaultCheck
+            | Self::ConnectorReset
+            | Self::Disconnect
+            | Self::HandOff => true,
             Self::Rebuild | Self::VaultChange | Self::VaultChangeFailed => false,
         }
     }
@@ -1047,6 +1053,9 @@ impl IndexHolder {
             Self::VaultCheck => "PM is checking your vault's files. Try again in a moment.",
             Self::ConnectorReset => {
                 "PM is removing your connected files so it can fetch them again. Try again in a moment."
+            }
+            Self::Disconnect => {
+                "PM is removing what it indexed of a disconnected account. Try again in a moment."
             }
             Self::HandOff => {
                 "PM is handing this shared vault over to the other account that asked for it."
