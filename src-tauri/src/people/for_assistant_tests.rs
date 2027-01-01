@@ -153,6 +153,7 @@ fn those_it_is_time_to_be_in_touch_with_matter_a_few_at_most() {
         guests: &["mia@example.com".into()],
         titles: &[],
         projects: &[],
+        tasks: &[],
         since: None,
         last_mail: &|who| {
             assert_eq!(who, ["mia@example.com"]);
@@ -177,6 +178,7 @@ fn those_it_is_time_to_be_in_touch_with_matter_a_few_at_most() {
         list: Some(Order::LongestAgo),
         project: None,
         projects: &[],
+        tasks: &[],
         last_mail: &|_| Ok(Default::default()),
     };
     let listed = asked_about(&conn, &asked).unwrap();
