@@ -25,6 +25,9 @@ function reason(why: KeptState["why"], home: Home | undefined): string {
       company: providerOf(home),
     });
   }
+  if (why === "disconnected") {
+    return say("its {company} account isn’t connected any more.", { company: providerOf(home) });
+  }
   return say("{place} didn’t take the edit.", { place: placeOf(home) });
 }
 

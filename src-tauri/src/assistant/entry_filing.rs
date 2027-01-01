@@ -114,19 +114,20 @@ pub fn open_projects(conn: &Connection) -> Result<Vec<String>> {
 }
 
 /// The new entries nobody has decided about, the one found first first. A new document in a watched folder is
-/// sorted as a document, and the work log by its names.
+/// sorted as a document, and a work log by its names.
 pub fn unsorted(conn: &Connection, now: DateTime<Utc>, most: usize) -> Result<Vec<Found>> {
-    let log = work_log::file(conn)?;
+    let logs = serde_json::json!(work_log::files(conn)?).to_string();
     let mut stmt = conn.prepare(
         "SELECT e.id FROM watched_entries e \
            JOIN watched_documents d ON d.id = e.document_id JOIN watches w ON w.id = d.watch_id \
            LEFT JOIN entry_filings f ON f.entry_id = e.id \
           WHERE w.sorting IN ('ask', 'itself') AND e.found_at IS NOT NULL AND f.entry_id IS NULL \
-            AND e.key <> ?1 AND d.key IS NOT ?2 \
+            AND e.key <> ?1 \
+            AND (d.key IS NULL OR d.key NOT IN (SELECT value FROM json_each(?2))) \
           ORDER BY e.found_at, e.document_id, e.place LIMIT ?3",
     )?;
     let ids: Vec<i64> = stmt
-        .query_map(params![watch::WHOLE, log, most as i64], |r| r.get(0))?
+        .query_map(params![watch::WHOLE, logs, most as i64], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?;
     let mut found = Vec::new();
     for id in ids {
@@ -478,7 +479,8 @@ fn project_of(conn: &Connection, name: &str) -> Result<Option<Option<String>>> {
 
 fn open_names(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Name>> {
     let mut open: Vec<Name> = Vec::new();
-    for line in work_log::named(conn, now)?.map_or(Vec::new(), |log| log.lines) {
+    let logs = work_log::named(conn, now)?;
+    for line in logs.into_iter().flat_map(|log| log.lines) {
         let known = open.iter_mut().find(|n| fold(&n.name) == fold(&line.name));
         if let Some(known) = known {
             if known.lines.len() < NAME_LINES_MOST {
@@ -508,26 +510,34 @@ pub fn name_is(conn: &Connection, name: &str, project: Option<&str>) -> Result<(
     Ok(())
 }
 
-/// The person stopped the work log: which project its names are goes with it.
-pub fn forget_names(conn: &Connection) -> Result<()> {
-    conn.execute("DELETE FROM work_names", [])?;
+/// The person stopped a work log: which project its names are goes with it, but for those that are `still` in
+/// another one.
+pub fn forget_names_but(conn: &Connection, still: &[&str]) -> Result<()> {
+    let still: HashSet<String> = still.iter().map(|name| fold(name)).collect();
+    let known: Vec<String> = conn
+        .prepare("SELECT name FROM work_names")?
+        .query_map([], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    for name in known.iter().filter(|name| !still.contains(*name)) {
+        conn.execute("DELETE FROM work_names WHERE name = ?1", [name])?;
+    }
     Ok(())
 }
 
 // --- a project's page ---
 
-/// What was filed in a project, and what the work log says about it.
+/// What was filed in a project, and what each work log says about it.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct InProject {
     pub entries: Vec<Filing>,
-    pub work: Option<work_log::NamedLog>,
+    pub work: Vec<work_log::NamedLog>,
     /// Where an entry can be moved.
     pub projects: Vec<String>,
 }
 
 pub fn in_project(conn: &Connection, project: &str, now: DateTime<Utc>) -> Result<InProject> {
     let mut work = work_log::named(conn, now)?;
-    if let Some(log) = &mut work {
+    for log in &mut work {
         let mut here = Vec::new();
         for line in std::mem::take(&mut log.lines) {
             if project_of(conn, &line.name)?.flatten().as_deref() == Some(project) {
@@ -536,9 +546,10 @@ pub fn in_project(conn: &Connection, project: &str, now: DateTime<Utc>) -> Resul
         }
         log.lines = here;
     }
+    work.retain(|log| !log.lines.is_empty());
     Ok(InProject {
         entries: filings(conn, now, FILED, Some(project))?,
-        work: work.filter(|log| !log.lines.is_empty()),
+        work,
         projects: open_projects(conn)?,
     })
 }

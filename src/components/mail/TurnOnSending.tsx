@@ -27,7 +27,8 @@ export function TurnOnSending({ account }: { account: MailAccount }) {
   const turnOn = async () => {
     if (account.provider === "gmail")
       await linkGoogleMail({ reconnect: account.owner, sending: true });
-    else if (account.provider === "outlook") await linkOutlookMail(account.owner, true);
+    else if (account.provider === "outlook")
+      await linkOutlookMail({ reconnect: account.owner, sending: true });
     else await letMailSend(account.source_id, true);
   };
   return (

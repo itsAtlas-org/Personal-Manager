@@ -90,6 +90,7 @@ import {
   toNewEvent,
   type EditorFields,
 } from "../../../lib/calendarEdit/eventDraft";
+import { replacementDescription } from "../../../lib/calendarEdit/descriptionHtml";
 import { repeatStartOf } from "../../../lib/calendarEdit/recurrenceDraft";
 import {
   ambiguousText,
@@ -127,6 +128,8 @@ import { DateField } from "../../DateField";
 import { TimeField } from "../../TimeField";
 import { CalendarPicker } from "./CalendarPicker";
 import { KeptChips, PersonChip } from "../parts/PeopleOnEvent";
+import { useMailLink } from "../parts/useMailLink";
+import { DescriptionEditor } from "./DescriptionEditor";
 import { ExpectedChips } from "./ExpectedChips";
 import { MeetField } from "./MeetField";
 import { MentionInput } from "./MentionInput";
@@ -228,6 +231,9 @@ interface Prompt {
 const NO_GUESTS_HERE = say("PM can't add guests to iCloud events yet.");
 
 type AllDay = Extract<TimeDraft, { kind: "all_day" }>;
+
+/** Something typed that closing the box would lose: its title, or its description. */
+const hasWords = (d: EditorFields) => d.summary.trim() !== "" || d.description.trim() !== "";
 
 /** Room kept between the box and the window's edge. */
 const MARGIN = 8;
@@ -346,6 +352,12 @@ export function QuickCreatePopover({
   // PM may have made an event this box sent, though no token is held for it any more.
   const unprovenRef = useRef<Unproven | null>(null);
   const [unproven, setUnprovenState] = useState<Unproven | null>(null);
+  // The description: a button until it's asked for, so the box stays small for the many without one.
+  const descriptionId = useId();
+  const [describing, setDescribing] = useState<"no" | "asked" | "there">(
+    startDraft.description !== "" ? "there" : "no",
+  );
+  const mail = useMailLink(seed.summary);
   // The latest props, for what's said or handed back after they moved on.
   const overviewRef = useRef(overview);
   const hiddenRef = useRef(hidden);
@@ -524,7 +536,7 @@ export function QuickCreatePopover({
       const h = savingRef.current ? null : heldRef.current;
       const d = draftRef.current;
       const left: LeftDraft | null =
-        closed.current || handedOver.current || savingRef.current || h || u || !d.summary.trim()
+        closed.current || handedOver.current || savingRef.current || h || u || !hasWords(d)
           ? null
           : leftDraft();
       queueMicrotask(() => {
@@ -570,10 +582,10 @@ export function QuickCreatePopover({
     closeBack(false);
   }
 
-  /** A click outside, or Escape: the box goes only while there's no title to lose, and never
+  /** A click outside, or Escape: the box goes only while nothing typed to lose, and never
    *  while saving. Escape hands focus back; a click has already put it where it was aimed. */
   function dismiss(by: "click" | "escape") {
-    if (savingRef.current || promptRef.current || draftRef.current.summary.trim() !== "") return;
+    if (savingRef.current || promptRef.current || hasWords(draftRef.current)) return;
     if (by === "escape") {
       closeBack(false);
     } else {
@@ -665,6 +677,9 @@ export function QuickCreatePopover({
       !dropped ? null : serviceOf(id).icloud ? NO_GUESTS_HERE : organiserLeftText(organiser ?? ""),
     );
     setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
+    // iCloud keeps no formatting: its words, from here on, as the full editor does.
+    if (serviceOf(id).icloud && next.description !== "")
+      next = { ...next, description: replacementDescription(next.description) };
     if (next !== was) setDraft(next);
   }
 
@@ -1130,6 +1145,39 @@ export function QuickCreatePopover({
             </p>
           )}
         </fieldset>
+
+        {!isTask &&
+          (describing === "no" ? (
+            <Button
+              variant="tertiary"
+              size="xs"
+              className="w-fit"
+              disabled={locked}
+              onClick={() => setDescribing("asked")}
+            >
+              {say("Add description")}
+            </Button>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <span id={descriptionId} className="text-xs text-ink3">
+                {say("Description")}
+              </span>
+              <DescriptionEditor
+                value={draft.description}
+                onChange={(description) => setDraft({ ...draftRef.current, description })}
+                disabled={locked}
+                labelledBy={descriptionId}
+                plain={service.icloud}
+                autoFocus={describing === "asked"}
+                onMail={mail.open}
+              />
+              {mail.failure && (
+                <p role="status" className="text-xs text-st-due">
+                  {mail.failure}
+                </p>
+              )}
+            </div>
+          ))}
 
         {/* The event's own lines about its times: a task has none to be wrong. */}
         {!isTask &&

@@ -131,6 +131,7 @@ function mod(extra: Partial<ModInfo> = {}): ModInfo {
     navTab: "Acme Tool",
     calendarOverlay: null,
     focusPanel: null,
+    assistantThings: null,
     voiceInput: false,
     voiceMeetings: false,
     showsPlaces: false,
@@ -478,7 +479,7 @@ describe("the Mods notice in front of a mod's frame (#1213)", () => {
     expect(modFrameOpen).not.toHaveBeenCalled();
   });
 
-  it("mounts a mod's frame only in ModTab, and there only inside the notice's gate", () => {
+  it("mounts a mod's frame only in ModTab and in a panel on Focus, and there only inside the notice's gate", () => {
     const sources = Object.entries(
       import.meta.glob<string>(["../../**/*.ts", "../../**/*.tsx"], {
         query: "?raw",
@@ -486,12 +487,18 @@ describe("the Mods notice in front of a mod's frame (#1213)", () => {
         eager: true,
       }),
     ).filter(([path]) => !/\.test\.tsx?$/.test(path) && !path.endsWith("/ModFrame.tsx"));
-    // Nothing but ModTab imports the frame component or draws it, so nothing else can mount it.
+    // Nothing but these two imports the frame component or draws it, so nothing else can mount it.
     const using = sources
       .filter(([, text]) => /["'][^"']*\/ModFrame["']|<ModFrame\b/.test(text))
-      .map(([path]) => path);
-    expect(using).toHaveLength(1);
-    expect(using[0]).toMatch(/\/ModTab\.tsx$/);
+      .map(([path]) => path.replace(/^.*\//, ""));
+    expect(using.sort()).toEqual(["FocusModPanel.tsx", "ModTab.tsx"]);
+    // In the panel: one <ModFrame>, straight inside the gate, and only while the mod may run.
+    const onFocus = sources.find(([path]) => /\/FocusModPanel\.tsx$/.test(path))?.[1] ?? "";
+    expect(onFocus.match(/<ModFrame\b/g)).toHaveLength(1);
+    expect(onFocus.match(/<ModsDisclaimerGate\b/g)).toHaveLength(1);
+    expect(onFocus).toMatch(
+      /&& runs \? \(\s*<ModsDisclaimerGate [^>]*>\s*<div [^>]*>\s*<ModFrame\b[^>]*(?:=>[^>]*)*\/>\s*<\/div>\s*<\/ModsDisclaimerGate>/,
+    );
     const tab = sources.find(([path]) => /\/ModTab\.tsx$/.test(path))?.[1] ?? "";
     // In ModTab: one <ModFrame>, inside RunningMod, which isn't exported...
     expect(tab.match(/<ModFrame\b/g)).toHaveLength(1);

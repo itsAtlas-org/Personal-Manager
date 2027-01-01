@@ -22,10 +22,20 @@ const listPreferences = vi.fn();
 const parsePreferenceStatement = vi.fn();
 const addPreference = vi.fn();
 const updatePreference = vi.fn();
+const waiting = vi.fn(async (): Promise<unknown[]> => []);
+const decide = vi.fn<(ids: number[], yes: boolean) => Promise<{ result: "done"; id: number }[]>>(
+  async (ids) => ids.map((id) => ({ result: "done", id })),
+);
+const changed = new Set<() => void>();
 
 vi.mock("../lib/ipc", () => ({
   addPreference: (...args: unknown[]) => addPreference(...args),
-  confirmPreference: () => Promise.resolve(),
+  assistantWaiting: () => waiting(),
+  decideAssistantChanges: (ids: number[], yes: boolean) => decide(ids, yes),
+  onAssistantChanged: async (heard: () => void) => {
+    changed.add(heard);
+    return () => changed.delete(heard);
+  },
   deletePreference: () => Promise.resolve(),
   listPreferences: () => listPreferences(),
   parsePreferenceStatement: (text: string) => parsePreferenceStatement(text),
@@ -248,19 +258,13 @@ describe("a preference with an end date", () => {
     );
   });
 
-  it("offers no Keep on an ended suggestion, and always says its year", async () => {
+  it("always says the year of one that has ended", async () => {
     const year = new Date().getFullYear();
-    listPreferences.mockResolvedValue([
-      record({ source: "chat", user_confirmed: false, ends_on: `${year}-01-12`, ended: true }),
-    ]);
-    depth.value = "power";
+    listPreferences.mockResolvedValue([record({ ends_on: `${year}-01-12`, ended: true })]);
     render(<TeachPreferences projects={[]} />);
     fireEvent.click(await screen.findByRole("button", { name: /Ended \(1\)/ }));
-
-    expect(screen.queryByRole("button", { name: "✓ Keep" })).toBeNull();
     expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
     expect(screen.getByText(`until 12-01-${year}`)).toBeTruthy();
-    expect(screen.getByTitle(/used in prompts until it ends/)).toBeTruthy();
   });
 
   it("shows the date a sentence was read as, to check before saving", async () => {
@@ -283,15 +287,54 @@ describe("a preference with an end date", () => {
     expect(addPreference).not.toHaveBeenCalled();
   });
 
-  it("says until when, on a suggestion from chat before it is kept", async () => {
-    listPreferences.mockResolvedValue([
-      record({ source: "chat", user_confirmed: false, ends_on: "2099-01-12" }),
-    ]);
+  it("asks above the list about what PM picked up, and lists it after the yes", async () => {
+    const entry = {
+      id: 3,
+      batch: 3,
+      origin: { from: "chat", conversation: 5, message: null },
+      said: "",
+      small: false,
+      state: "proposed",
+      change: {
+        kind: "add_memory",
+        value: "strong tea",
+        project: null,
+        condition: null,
+        ends_on: "2099-01-12",
+      },
+      about: "strong tea",
+      project: null,
+      fields: [{ name: "ends_on", from: null, to: "2099-01-12" }],
+      becomes: { value: "strong tea", ends_on: "2099-01-12" },
+      reason: "",
+      by_model: true,
+      based_on: [],
+      since: [],
+      at: "2027-01-01T10:00:00.000Z",
+      undone_at: null,
+      carrier: null,
+    };
+    const task = { ...entry, id: 4, about: "Buy bread", change: { kind: "delete_task", id: 1 } };
+    waiting.mockResolvedValueOnce([entry, task]);
+    // One that is still without a yes from before isn't shown as if it were used.
+    const before = record({ value: "long walks", source: "chat", user_confirmed: false });
+    listPreferences.mockResolvedValueOnce([before]);
     render(<TeachPreferences projects={[]} />);
 
-    expect(await screen.findByText("until 12-01-2099")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "✓ Keep" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Ended/ })).toBeNull();
+    const asked = await screen.findByRole("list", { name: "What PM would like to remember" });
+    expect(asked.textContent).toMatch(
+      /Save in PM\?Remember strong teaUntil: 12-01-2099From a chat/,
+    );
+    expect(asked.textContent).not.toContain("Buy bread");
+    expect(screen.queryByText("long walks")).toBeNull();
+    expect(screen.getByText(/^Nothing yet/)).toBeTruthy();
+
+    listPreferences.mockResolvedValue([record({ value: "strong tea", source: "chat" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith([3], true));
+    for (const heard of changed) heard();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
   it("stands ended ones in a folded group at the end", async () => {

@@ -14,10 +14,18 @@ import {
   MILESTONE_CALENDAR_ID,
   TASK_CALENDAR_ID,
 } from "./calendar-layout";
+import { layBirthdays, useBirthdays } from "./birthdays";
 import { modOverlayEvents, useCalendarOverlays } from "./calendarOverlays";
 import { readHidden } from "./calendarPrefs";
 import { milestoneOverlayEvents, taskOverlayEvents } from "./runway";
-import type { AgendaEvent, CalendarEvent, CalendarOverlay, Milestone, Task } from "./types";
+import type {
+  AgendaEvent,
+  Birthdays,
+  CalendarEvent,
+  CalendarOverlay,
+  Milestone,
+  Task,
+} from "./types";
 import { useTodayTasks } from "./useTodayTasks";
 
 /** How far ahead the list goes: the days the agenda's events are read for (`AGENDA_DAYS` in
@@ -30,6 +38,9 @@ export interface UpcomingOverlays {
   tasks: Task[];
   milestones: Milestone[];
   mods: CalendarOverlay[];
+  /** Laid over the events themselves, as it also leaves some of those out (`upcomingOf`). */
+  birthdays?: Birthdays;
+  hidden?: ReadonlySet<string>;
   /** This computer's day, turning over at midnight. */
   today: Date;
 }
@@ -38,6 +49,7 @@ export interface UpcomingOverlays {
 export function useUpcomingOverlays(opensMods: boolean): UpcomingOverlays {
   const { data, today } = useTodayTasks();
   const mods = useCalendarOverlays();
+  const birthdays = useBirthdays();
   const [hidden, setHidden] = useState(readHidden);
   useEffect(() => {
     const read = () => setHidden(readHidden());
@@ -58,9 +70,11 @@ export function useUpcomingOverlays(opensMods: boolean): UpcomingOverlays {
       tasks,
       milestones,
       mods,
+      birthdays,
+      hidden,
       today,
     };
-  }, [data, mods, hidden, today, opensMods]);
+  }, [data, mods, birthdays, hidden, today, opensMods]);
 }
 
 /** How many of the list's rows are today's and tomorrow's: what Focus shows at Day. */
@@ -99,4 +113,30 @@ export function upcomingRows(
     out.push(e);
   }
   return [...out, ...rest.slice(next)];
+}
+
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
+
+/** `events` with the birthdays of the days from `from` up to and without `to` laid over them: those a
+ *  calendar has twice or on another day than the person left out, PM's own beside them. */
+export function withBirthdays<T extends CalendarEvent>(
+  events: readonly T[],
+  overlays: UpcomingOverlays,
+  from: Date,
+  to: Date,
+): { events: T[]; drawn: CalendarEvent[] } {
+  const { birthdays, hidden = NOTHING_HIDDEN } = overlays;
+  return birthdays
+    ? layBirthdays([...events], birthdays, hidden, from, to)
+    : { events: [...events], drawn: [] };
+}
+
+/** The whole list: `upcomingRows` with the birthdays in it. */
+export function upcomingOf(
+  events: readonly AgendaEvent[],
+  overlays: UpcomingOverlays,
+): (AgendaEvent | CalendarEvent)[] {
+  const { today } = overlays;
+  const laid = withBirthdays(events, overlays, today, addDays(today, UPCOMING_DAYS + 1));
+  return upcomingRows(laid.events, [...laid.drawn, ...overlays.events], today);
 }

@@ -50,6 +50,7 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     }),
     getSettings: async () => null,
     dueEventReminders: async () => [],
+    whatAddsUp: async () => [],
     calendarOverview: () => calendar.read(),
   };
 });

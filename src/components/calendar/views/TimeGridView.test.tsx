@@ -257,6 +257,23 @@ describe("TimeGridView", () => {
     expect(within(plain).getByText("Plain").style.color).toBe("");
   });
 
+  it("fills a labelled event with its label's colour, before its own (#1493)", () => {
+    grid([
+      ev({
+        id: "l",
+        summary: "Labelled",
+        start: "2026-10-12T09:00:00",
+        end: "2026-10-12T10:00:00",
+        color_id: "1",
+        event_label_id: "l1",
+        label: { name: "Planting", color: "#112233" },
+      }),
+    ]);
+    const card = screen.getByRole("button", { name: /Labelled/ });
+    expect(card.style.background).toBe("rgb(17, 34, 51)");
+    expect(within(card).getByText("Labelled").style.color).toBe("rgb(255, 255, 255)");
+  });
+
   // The event being made (#884, C10c): dashed, in its calendar's colour, and never greyed as past
   // (one opacity utility only: `cn` doesn't resolve two).
   it("draws the new event's ghost dashed in its calendar's colour, timed or all day", () => {

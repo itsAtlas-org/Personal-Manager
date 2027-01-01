@@ -1,0 +1,17 @@
+{
+  "name": {
+    "message": "Save to PM"
+  },
+  "description": {
+    "message": "Hands the page you are looking at to PM on this computer."
+  },
+  "save": {
+    "message": "Save to PM"
+  },
+  "save_link": {
+    "message": "Save this link to PM"
+  },
+  "not_a_page": {
+    "message": "Only pages on the web can be saved"
+  }
+}

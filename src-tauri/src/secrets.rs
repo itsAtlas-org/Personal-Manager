@@ -61,6 +61,8 @@ const ANTHROPIC_KEY: &str = "anthropic_api_key";
 const BRAVE_SEARCH_KEY: &str = "brave_search_api_key";
 /// The person's own ElevenLabs key (#1268), for turning speech into words. No model provider's either.
 const ELEVENLABS_KEY: &str = "elevenlabs_api_key";
+/// The key of the file that holds the user's voice (`crate::voice_profile`), a new one each time PM learns it.
+const VOICE_PROFILE_KEY: &str = "voice_profile_key";
 /// Optional bearer token for a user-configured local OpenAI-compatible endpoint (#297). Most
 /// loopback servers need none; a remote (LAN / Tailscale) one may. Kept in the keychain like every
 /// other credential — never handed to the webview, never in settings.
@@ -839,6 +841,20 @@ pub fn clear_elevenlabs_key() -> Result<()> {
     cache().delete_known(ELEVENLABS_KEY, BUNDLED)
 }
 
+/// What opens the user's voice. Without it that is gone for good.
+pub fn get_voice_profile_key() -> Result<Option<Secret>> {
+    Ok(present(get(VOICE_PROFILE_KEY)?))
+}
+
+pub fn set_voice_profile_key(value: &str) -> Result<()> {
+    set(VOICE_PROFILE_KEY, value)
+}
+
+/// An error, never a quiet `Ok`, when PM can't tell that it is gone.
+pub fn clear_voice_profile_key() -> Result<()> {
+    cache().delete_known(VOICE_PROFILE_KEY, BUNDLED)
+}
+
 /// The bearer token for a user-configured local endpoint, if one was set. A blank stored value reads
 /// as absent (matching the OpenRouter keys), so a saved-then-cleared token doesn't send `Bearer `.
 pub fn get_local_llm_endpoint_token() -> Result<Option<Secret>> {
@@ -1091,6 +1107,23 @@ pub fn clear_icloud_secret_for(key: &str) -> Result<()> {
     delete(key)
 }
 
+// --- the person's other devices ----------------------------------------------------------------
+/// The key that proves to one linked device that this is the one it was linked with
+/// (`<prefix><link id>`, `linked::keep`). One for each link, and never the vault's own.
+pub const LINK_KEY_PREFIX: &str = "link_key::";
+
+pub fn get_link_key(link: &str) -> Result<Option<Secret>> {
+    Ok(get(&format!("{LINK_KEY_PREFIX}{link}"))?.map(Secret::from))
+}
+
+pub fn set_link_key(link: &str, value: &str) -> Result<()> {
+    set(&format!("{LINK_KEY_PREFIX}{link}"), value)
+}
+
+pub fn delete_link_key(link: &str) -> Result<()> {
+    delete(&format!("{LINK_KEY_PREFIX}{link}"))
+}
+
 /// Read the blob with a named mail server's password by its keychain key.
 pub fn get_mail_server_secret_for(key: &str) -> Result<Option<Secret>> {
     Ok(get(key)?.map(Secret::from))
@@ -1341,6 +1374,7 @@ const FIXED_KEYS: &[&str] = &[
     ANTHROPIC_KEY,
     BRAVE_SEARCH_KEY,
     ELEVENLABS_KEY,
+    VOICE_PROFILE_KEY,
     LOCAL_LLM_ENDPOINT_TOKEN,
     DB_KEY,
     BACKUP_PASSPHRASE,

@@ -2,6 +2,11 @@
 
 Meetings' own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.1
+
+- The help says more exactly what PM keeps of the voices in a meeting: nothing. It can know yours for your own notes,
+  when you teach it (Settings, Voice).
+
 ## 1.2.0
 
 - The help says how the document shows who spoke, and how to give the speakers their names.
