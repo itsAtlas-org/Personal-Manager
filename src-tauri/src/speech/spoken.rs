@@ -1114,7 +1114,7 @@ fn english(n: u64) -> String {
     };
     match n {
         0..=19 => ONES_EN[n as usize].into(),
-        20..=99 if n % 10 == 0 => TENS_EN[n as usize / 10].into(),
+        20..=99 if n.is_multiple_of(10) => TENS_EN[n as usize / 10].into(),
         20..=99 => format!("{}-{}", TENS_EN[n as usize / 10], ONES_EN[n as usize % 10]),
         100..=999 => over(100, "hundred"),
         1_000..=999_999 => over(1_000, "thousand"),
@@ -1170,7 +1170,7 @@ fn german(n: u64) -> String {
     };
     match n {
         0..=19 => ONES_DE[n as usize].into(),
-        20..=99 if n % 10 == 0 => TENS_DE[n as usize / 10].into(),
+        20..=99 if n.is_multiple_of(10) => TENS_DE[n as usize / 10].into(),
         20..=99 => format!("{}und{}", front(n % 10), TENS_DE[n as usize / 10]),
         // In words of their own, though it is written as one: a voice stumbles over the whole.
         100..=999 => format!("{}hundert {}", front(n / 100), rest(n % 100))
