@@ -982,6 +982,32 @@ pub fn account_for_source(conn: &Connection, source_id: &str) -> Result<Option<S
     Ok(owner.and_then(|a| a.strip_prefix("gdrive:").map(str::to_string)))
 }
 
+/// Every connected account that reaches `source_id`, as `connector_sources` names it: one for a file in
+/// My Drive, any number for what is shared, none once the last was disconnected.
+pub fn accounts_reaching(conn: &Connection, source_id: &str) -> Result<Vec<String>> {
+    let (sql, id) = if let Some(drive_id) = shared_drive_of(source_id) {
+        (
+            "SELECT account_id FROM shared_drive_access WHERE drive_id = ?1",
+            drive_id,
+        )
+    } else if let Some(root_id) = swm_root_of(source_id) {
+        (
+            "SELECT account_id FROM shared_with_me_access WHERE root_id = ?1",
+            root_id,
+        )
+    } else if let Some(email) = account_of(source_id) {
+        (
+            "SELECT id FROM connector_sources WHERE id = ?1",
+            account_id(&email),
+        )
+    } else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![id], |r| r.get(0))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 /// The address of every connected Drive account, as its row has it.
 pub fn account_emails(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(

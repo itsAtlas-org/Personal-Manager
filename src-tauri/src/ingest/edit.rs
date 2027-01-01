@@ -584,7 +584,7 @@ pub fn document_edit_text(state: &AppState, id: i64) -> Result<DocumentEdit> {
     match read_document(state, &conn, id) {
         Ok((row, mut policy, found)) => {
             if policy.mode == EditMode::InPlace
-                && crate::connected_edit::linked::is_linked(&conn, id)?
+                && crate::connected_edit::linked::goes_on(&conn, id)?
             {
                 policy.reason = reaches_the_original(row.source_id.as_deref());
             }

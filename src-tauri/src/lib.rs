@@ -3351,6 +3351,8 @@ pub fn run() {
             commands::leave_as_file,
             commands::follow_original,
             commands::end_document_link,
+            commands::documents_parted_by,
+            commands::delete_parted_documents,
             commands::join_document_text,
             commands::file_copies,
             commands::set_file_copies,

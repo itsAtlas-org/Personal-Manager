@@ -5,14 +5,18 @@
 // The shared Google credentials block: its setup guide names every API a connector needs (the People
 // API for Contacts included), and clearing the credentials tells the user their people stay in PM.
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const clearGoogleClient = vi.fn();
+const documentsPartedBy = vi.fn<(account: string) => Promise<object[]>>(async () => []);
+const deletePartedDocuments = vi.fn(async (ids: number[]) => ids.length);
 
 vi.mock("../lib/ipc", () => ({
   clearGoogleClient: () => clearGoogleClient(),
   setGoogleClient: vi.fn(),
+  documentsPartedBy: (account: string) => documentsPartedBy(account),
+  deletePartedDocuments: (ids: number[]) => deletePartedDocuments(ids),
 }));
 
 // The <Button>s reach for `useTheme`, and the real ThemeProvider pulls in IPC.
@@ -66,5 +70,16 @@ describe("GoogleCredentialBlock", () => {
     expect(dialog.textContent).toContain("(Calendar, Drive, Contacts, Gmail)");
     // Nothing is cleared until the user says so.
     expect(clearGoogleClient).not.toHaveBeenCalled();
+  });
+
+  it("asks what becomes of documents in step with a file of any account", async () => {
+    documentsPartedBy.mockResolvedValueOnce([{ id: 4, title: "Garden plan", unsent: false }]);
+    render(<GoogleCredentialBlock configured onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear credentials" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Delete them/ }));
+    expect(documentsPartedBy).toHaveBeenCalledWith("gdrive:");
+    fireEvent.click(screen.getByRole("button", { name: "Clear and delete" }));
+    await waitFor(() => expect(deletePartedDocuments).toHaveBeenCalledWith([4]));
+    expect(clearGoogleClient).toHaveBeenCalledTimes(1);
   });
 });

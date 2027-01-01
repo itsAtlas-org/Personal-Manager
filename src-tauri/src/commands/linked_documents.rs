@@ -17,22 +17,24 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State as Managed};
 
+use super::archivist;
 use super::connected_edit::{find_allowed, refused, require_the_main_window, Found, Sidecar};
 use super::kept_edits::{self, after, At, Delivered, DOCUMENT_EDIT};
 use crate::blocking::spawn_blocking_result;
 use crate::connected_edit::{
     self, drive_io,
     kept::{self, KeptEdit, State, Why},
-    linked::{self, crossing::OnlyHere, Album, Holds, Link, Vault},
+    linked::{self, crossing::OnlyHere, Album, Holds, Link, Parted, Vault},
     send::{Edit, Place},
     Because, Change, Elsewhere, Home, Kind, No, Opened,
 };
 use crate::error::{Error, Result};
-use crate::file_copies::source::Source;
+use crate::file_copies::source::{reached_by, Source};
 use crate::ingest::edit::{DocumentEdit, DocumentWrite, EditMode, EditPolicy, RefusedBecause};
-use crate::{ingest, pictures, AppState};
+use crate::vault::hold::HeldFor;
+use crate::{index_only, ingest, pictures, AppState};
 
 /// How many documents the sender looks after in a minute.
 const AT_ONCE: usize = 5;
@@ -95,34 +97,58 @@ fn at_hand(app: &AppHandle, doc_id: i64) -> Result<Option<AtHand>> {
         [doc_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let found = match connected_edit::target_of(&conn, &link.source_id, "")? {
-        // The account isn't connected any more.
-        None => Err(Why::SignedOut),
-        Some(target) if !connected_edit::allowed(&conn, &target)? => Err(Why::NotAllowed),
-        Some(target) => Ok(Found {
-            title,
-            policy: EditPolicy {
-                mode: EditMode::InPlace,
-                reason: "",
-                elsewhere: None,
-            },
-            elsewhere: Elsewhere {
-                kind: link.kind,
-                home: target.home,
-                allowed: true,
-                turns: false,
-            },
-            target,
-            source_id: link.source_id.clone(),
-            epoch: state.store_epoch(),
-            linked: true,
-        }),
+    let found = match way_to(&state, &conn, &link, title)? {
+        None => Err(Why::Disconnected),
+        Some(found) if !found.elsewhere.allowed => Err(Why::NotAllowed),
+        Some(found) => Ok(found),
     };
     Ok(Some(AtHand {
         link,
         found,
         content_hash,
     }))
+}
+
+/// The original, and the sign-in that reaches it. `None` when its account isn't connected any more.
+fn way_to(
+    state: &AppState,
+    conn: &rusqlite::Connection,
+    link: &Link,
+    title: String,
+) -> Result<Option<Found>> {
+    if reached_by(conn, &link.source_id)?.is_empty() {
+        return Ok(None);
+    }
+    let Some(target) = connected_edit::target_of(conn, &link.source_id, "")? else {
+        return Ok(None);
+    };
+    Ok(Some(Found {
+        title,
+        policy: EditPolicy {
+            mode: EditMode::InPlace,
+            reason: "",
+            elsewhere: None,
+        },
+        elsewhere: Elsewhere {
+            kind: link.kind,
+            home: target.home,
+            allowed: connected_edit::allowed(conn, &target)?,
+            turns: false,
+        },
+        target,
+        source_id: link.source_id.clone(),
+        epoch: state.store_epoch(),
+        linked: true,
+    }))
+}
+
+/// The same for a document by its number, for the question whether PM may change files there.
+pub(super) fn original_of(state: &AppState, doc_id: i64) -> Result<Option<Found>> {
+    let conn = state.conn()?;
+    match linked::of(&conn, doc_id)? {
+        Some(link) => way_to(state, &conn, &link, String::new()),
+        None => Ok(None),
+    }
 }
 
 async fn text_of(app: &AppHandle, doc_id: i64) -> Result<(String, String)> {
@@ -278,7 +304,7 @@ async fn look_there(app: &AppHandle, doc_id: i64, found: &Found) -> Result<bool>
     };
     let way = Source::of_place(&*state.conn()?, &link.source_id)?;
     let Some((source, id)) = way else {
-        stands(app, doc_id, &link, Some(Why::SignedOut))?;
+        stands(app, doc_id, &link, Some(Why::Disconnected))?;
         return Ok(true);
     };
     let engine = Sidecar(app.clone());
@@ -650,6 +676,8 @@ pub struct LinkedTo {
     /// When PM last looked there.
     pub looked_at: Option<String>,
     pub why: Option<Why>,
+    /// Only the person's yes is missing for PM to change it: a new sign-in begins without one.
+    pub asks: bool,
     pub only_here: OnlyHere,
 }
 
@@ -658,11 +686,18 @@ pub(super) fn standing(state: &AppState, doc_id: i64) -> Result<Option<LinkedTo>
     let Some(link) = linked::of(&*state.conn()?, doc_id)? else {
         return Ok(None);
     };
+    // Asked now and not only when PM looked last: the person may just have come from Settings.
+    let (why, asks) = match original_of(state, doc_id)? {
+        None => (Some(Why::Disconnected), false),
+        Some(found) if !found.elsewhere.allowed => (Some(Why::NotAllowed), true),
+        Some(_) => (link.why.filter(|why| *why != Why::Disconnected), false),
+    };
     let text = ingest::edit::document_edit_text(state, doc_id)?.body;
     Ok(Some(LinkedTo {
         kind: link.kind,
         looked_at: link.looked_at.map(crate::file_copies::stamp),
-        why: link.why,
+        why,
+        asks,
         only_here: link.only_here(&text.unwrap_or_default()),
     }))
 }
@@ -692,6 +727,54 @@ pub async fn end_document_link(app: AppHandle, window: tauri::Window, doc_id: i6
     }
     after(&app, doc_id, false);
     Ok(())
+}
+
+/// The documents that would lose their originals when an account is disconnected, for the question what
+/// becomes of them. `account` as `connector_sources` names it, or only its beginning (`gdrive:`) for every
+/// account of a provider.
+#[tauri::command]
+pub fn documents_parted_by(state: Managed<'_, AppState>, account: String) -> Result<Vec<Parted>> {
+    let every = account.ends_with(':');
+    linked::parted_by(&*state.conn()?, |leaving| {
+        leaving == account || (every && leaving.starts_with(&account))
+    })
+}
+
+/// The answer "delete them too", once the account is out: those of the documents the person was shown that
+/// have no way to their original now. How many went. Never a file in the cloud.
+#[tauri::command]
+pub async fn delete_parted_documents(
+    app: AppHandle,
+    window: tauri::Window,
+    document_ids: Vec<i64>,
+) -> Result<usize> {
+    require_the_main_window(&window)?;
+    let state = app.state::<AppState>();
+    let _turn = state.edits_at_hand.turn.lock().await;
+    let worker = app.clone();
+    spawn_blocking_result("parted documents delete", move || {
+        let forget = |id| crate::duplicates::forget_document(&worker, id);
+        delete_parted(&worker.state::<AppState>(), &document_ids, &forget)
+    })
+    .await
+}
+
+/// [`delete_parted_documents`], with nothing else going on.
+pub(crate) fn delete_parted(state: &AppState, ids: &[i64], forget: &dyn Fn(i64)) -> Result<usize> {
+    let hold = state.hold_vault(HeldFor::AMoment)?;
+    let conn = state.conn()?;
+    state.manifest_io()?;
+    let tx = conn.unchecked_transaction()?;
+    let chains = index_only::RekeyChains::read(&tx)?;
+    let mut leftovers = Vec::new();
+    for id in linked::parted_now(&tx, ids)? {
+        leftovers.extend(archivist::delete_rows(&tx, id, &chains)?);
+    }
+    tx.commit()?;
+    drop(conn);
+    let deleted = leftovers.len();
+    archivist::tidy_after_delete(forget, &hold, leftovers);
+    Ok(deleted)
 }
 
 /// What an editor goes on from when a linked document was changed there meanwhile.

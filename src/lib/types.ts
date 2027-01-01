@@ -1549,7 +1549,7 @@ export type EditSide = "here" | "there";
 export interface KeptState {
   /** PM sends it when it can; the person has to choose; the source doesn't take it. */
   state: "waiting" | "asks" | "stuck";
-  why: "gone" | "not_allowed" | "signed_out" | "refused" | "in_use" | null;
+  why: "gone" | "not_allowed" | "signed_out" | "disconnected" | "refused" | "in_use" | null;
 }
 
 /** A place that was changed on both sides. An empty text: it wasn't there, or was deleted. */
@@ -1594,8 +1594,18 @@ export interface LinkedTo {
   looked_at: string | null;
   /** Why PM can't reach it, if it can't. */
   why: KeptState["why"];
+  /** Only the person's yes is missing for PM to change it. */
+  asks: boolean;
   /** What is in PM's document and can't be in the other. */
   only_here: { pictures: number; lines: number };
+}
+
+/** A document of PM's own that would have no way to its original any more once an account is disconnected. */
+export interface PartedDocument {
+  id: number;
+  title: string;
+  /** Something in it isn't in the file yet. */
+  unsent: boolean;
 }
 
 /** How many of each thing a file has that a document of PM's can't hold (`sidecar/pm_edit_holds.py`). */

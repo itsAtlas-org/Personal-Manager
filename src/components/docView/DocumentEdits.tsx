@@ -23,6 +23,7 @@ import type {
 } from "../../lib/types";
 import type { VersionView } from "../../lib/docView";
 import { keptWords, placeOf } from "../../lib/docEditor/keptEdit";
+import { followAgain } from "../../lib/docEditor/shown";
 import { OriginalNote } from "./OriginalNote";
 import { announceWritten } from "../../lib/documentWrites";
 import { formatWhen } from "../../lib/format";
@@ -110,7 +111,12 @@ export function DocumentEdits({ doc, held }: { doc: Document; held: Held }) {
   return (
     <div className="shrink-0 space-y-2 border-b border-rule px-4 py-2" data-help="document-edits">
       {linked && held.of && (
-        <OriginalNote of={linked} home={held.of.home} onEnd={() => setAsking("end")} />
+        <OriginalNote
+          of={linked}
+          home={held.of.home}
+          onFollow={() => followAgain(doc, held.of!.home)}
+          onEnd={() => setAsking("end")}
+        />
       )}
       {edit && (
         <Callout tone={edit.state === "waiting" ? "info" : "warning"} body="ink" live={false}>

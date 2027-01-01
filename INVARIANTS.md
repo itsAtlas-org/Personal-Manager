@@ -2764,8 +2764,12 @@ A Google Doc or a Word file in Google Drive or OneDrive can become a document of
 `commands::linked_documents`). The file stays where it is. The two are in step: an edit of one goes into the other.
 
 - **It is a document like any other.** Its text and pictures are in the vault, a Rebuild makes it again from its file
-  there, and a backup has it. Nothing that happens to the file, the account or the internet takes anything from it: a
-  file that is deleted there, an account that is disconnected or a link that is ended leaves it as it is.
+  there, and a backup has it. Nothing that happens to the file or the internet takes anything from it: a file that is
+  deleted there or a link that is ended leaves it as it is.
+- **A disconnected account takes it along only when the person says so.** Every dialog that disconnects asks
+  (`PartedDocuments.tsx`), names the documents and keeps them unless told otherwise. They go after the account is out, and
+  only those that were shown and that no connected account reaches by then. One that is kept waits with its link: a new
+  sign-in begins without the yes to change files there, and the document's page asks for it.
 - **What crosses is an edit, never a whole text.** `document_links` keeps the original's page and PM's text from when
   the two were last in step. An edit is the difference to that, on either side, and it changes the same paragraphs on
   the other and nothing else. So what one side can't hold (a comment there, a picture added here) is never a
@@ -2785,7 +2789,7 @@ A Google Doc or a Word file in Google Drive or OneDrive can become a document of
 **Why.** People come to PM with documents that others go on working in. Having a document here must not cut them off
 there, and nothing there may be able to take it away.
 
-**Co-signers.** `connected_edit/linked/`, `commands/linked_documents.rs`, `ingest/edit/turned.rs`, `docEditor/{bring,
+**Co-signers.** `connected_edit/linked/`, `commands/linked_documents.rs`, `PartedDocuments.tsx`, `ingest/edit/turned.rs`, `docEditor/{bring,
 session,shown,turning}.ts`, `scripts/check-document-write-fence.mjs`. What PM's Markdown learns to hold has to be
 taught to `linked/crossing.rs` and `linked/markdown.rs` too, both ways.
 

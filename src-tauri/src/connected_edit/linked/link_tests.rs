@@ -473,3 +473,63 @@ fn a_file_becomes_a_document_by_itself_only_when_that_was_chosen() {
     stays_a_file(&conn, ID).unwrap();
     assert!(!turns(Kind::GoogleDoc));
 }
+
+#[test]
+fn a_disconnect_asks_about_the_documents_only_that_account_reaches() {
+    let (_dir, conn) = store();
+    let (robin, sam) = ("gdrive:robin@example.org", "gdrive:sam@example.org");
+    for email in ["robin@example.org", "sam@example.org"] {
+        crate::drive::upsert_account(&conn, email, email).unwrap();
+    }
+    crate::onedrive::upsert_account(&conn, "robin@example.org", "Robin").unwrap();
+    for (drive, account) in [("D1", robin), ("D1", sam), ("D2", robin)] {
+        conn.execute(
+            "INSERT INTO shared_drive_access(drive_id, account_id, is_owner) VALUES (?1, ?2, 0)",
+            [drive, account],
+        )
+        .unwrap();
+    }
+    let add = |source_id: &str, sent: bool| {
+        let opened = Original::new(&["We meet at nine."]).opened();
+        let link = begun(source_id, &opened, Album::default(), Utc::now()).unwrap();
+        put(&conn, &link).unwrap();
+        let hash = format!("{source_id} {}", link.content_hash);
+        let link = Link {
+            content_hash: if sent {
+                hash.clone()
+            } else {
+                link.content_hash
+            },
+            ..link
+        };
+        put(&conn, &link).unwrap();
+        document(&conn, source_id, &hash)
+    };
+    let mine = add(ID, true);
+    let both = add("gdrive:sd:D1:F2", true);
+    let shared = add("gdrive:sd:D2:F3", false);
+    let hers = add("gdrive:sam@example.org:F4", true);
+    let one = add("onedrive:robin@example.org:F5", true);
+    let gone = add("gdrive:alex@example.org:F6", true);
+    // A file that isn't a document of PM's, and a document whose link was ended, aren't asked about.
+    document(&conn, "gdrive:robin@example.org:F7", "h7");
+
+    let parted = |leaving: &[&str]| -> Vec<(i64, bool)> {
+        let all = parted_by(&conn, |account| leaving.contains(&account)).unwrap();
+        all.iter().map(|doc| (doc.id, doc.unsent)).collect()
+    };
+    assert_eq!(parted(&[robin]), [(mine, false), (shared, true)]);
+    assert_eq!(parted(&[sam]), [(hers, false)]);
+    assert_eq!(parted(&["onedrive:robin@example.org"]), [(one, false)]);
+    let every = [(mine, false), (both, false), (shared, true), (hers, false)];
+    assert_eq!(parted(&[robin, sam]), every);
+
+    let all = [mine, both, shared, hers, one, gone];
+    assert_eq!(parted_now(&conn, &all).unwrap(), [gone]);
+    assert!(goes_on(&conn, mine).unwrap() && !goes_on(&conn, gone).unwrap());
+    conn.execute("DELETE FROM connector_sources WHERE id = ?1", [robin])
+        .unwrap();
+    let now = parted_now(&conn, &all).unwrap();
+    assert_eq!(now, [mine, shared, gone]);
+    assert_eq!(parted_now(&conn, &[shared, hers]).unwrap(), [shared]);
+}
