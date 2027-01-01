@@ -1,5 +1,6 @@
 {
   " or ": " oder ",
+  "A WhatsApp chat, from its export.": "Ein WhatsApp-Chat, aus seinem Export.",
   "All mail": "Alle E-Mails",
   "Calendar — PM (Alpha)": "Kalender – PM (Alpha)",
   "Choose a contacts file": "Wähle eine Kontaktdatei",
@@ -7,6 +8,7 @@
   "Choose a folder for the plaintext export": "Wähle einen Ordner für den unverschlüsselten Export",
   "Choose a folder for your Pinboard": "Ordner für deine Pinnwand wählen",
   "Choose a folder for your backups": "Wähle einen Ordner für deine Backups",
+  "Choose the chats you exported from WhatsApp": "Wähle die Chats, die du aus WhatsApp exportiert hast",
   "Choose the zip files from Snapchat": "ZIP-Dateien von Snapchat wählen",
   "Could you let {own} make changes to your Google calendar “{name}”?": "Könntest du {own} erlauben, deinen Google-Kalender „{name}“ zu ändern?",
   "Edit access to your calendar “{name}”": "Bearbeitungszugriff auf deinen Kalender „{name}“",
@@ -16,6 +18,7 @@
   "Locate the proton-drive program": "Das Programm proton-drive suchen",
   "Make changes and see event details": "Termine ändern und Termindetails ansehen",
   "Me": "Ich",
+  "Messages may be missing here: one export ended on {ended}, and the next begins on {begins}.": "Hier können Nachrichten fehlen: Ein Export endete am {ended}, der nächste beginnt am {begins}.",
   "Messages that were saved in this Snapchat chat, from Snapchat's data export.": "Nachrichten, die in diesem Snapchat-Chat gespeichert wurden, aus dem Datenexport von Snapchat.",
   "Nothing PM has words for": "Nichts, was PM beschreiben kann",
   "Nothing is due today and your calendar is clear. Take a break, or get ahead on something from your task list.": "Heute ist nichts fällig, und dein Kalender ist frei. Mach eine Pause oder arbeite etwas aus deiner Aufgabenliste vor.",
@@ -39,6 +42,8 @@
   "Today's briefing": "Das heutige Briefing",
   "Waiting for {provider}…": "Warten auf {provider} …",
   "What was said": "Was gesagt wurde",
+  "WhatsApp group {name}": "WhatsApp-Gruppe {name}",
+  "WhatsApp with {name}": "WhatsApp mit {name}",
   "You": "Du",
   "[Picture or video]": "[Bild oder Video]",
   "[Something shared]": "[Etwas Geteiltes]",
@@ -69,5 +74,6 @@
   "with files": "mit Dateien",
   "with something more that Outlook looks at": "mit etwas Weiterem, worauf Outlook achtet",
   "with {words} in it": "mit {words} im Text",
-  "with {words} in the subject": "mit {words} im Betreff"
+  "with {words} in the subject": "mit {words} im Betreff",
+  "{title}, {from} to {to}. Messages: {n}.": "{title}, {from} bis {to}. Nachrichten: {n}."
 }

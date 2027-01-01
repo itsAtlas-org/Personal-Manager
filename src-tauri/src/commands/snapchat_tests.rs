@@ -4,58 +4,9 @@
 //! Chats becoming documents, with a stand-in for the editor's code, which needs PM's engine. Invented
 //! people and words only.
 
-use rusqlite::params;
-
+use super::super::chat_documents::desk::{state, Desk};
 use super::*;
 use crate::snapchat::Friend;
-
-const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-
-/// Keeps the texts, and a bare row for each document, which is all that is asked of the store.
-struct Desk<'a> {
-    state: &'a AppState,
-    texts: Vec<(String, String)>,
-    /// What is put at the end of a document that is there. `None` when it can't take any more.
-    more: Option<Vec<String>>,
-    fails_at: Option<usize>,
-}
-
-impl<'a> Desk<'a> {
-    fn new(state: &'a AppState) -> Self {
-        Self {
-            state,
-            texts: Vec::new(),
-            more: Some(Vec::new()),
-            fails_at: None,
-        }
-    }
-}
-
-impl Writer for Desk<'_> {
-    fn create(&mut self, title: &str, text: &str) -> Result<String> {
-        let n = self.texts.len();
-        if self.fails_at == Some(n) {
-            return Err(Error::Other("the engine stopped".into()));
-        }
-        let id = format!("doc:{}", uuid::Uuid::new_v4());
-        self.state.conn()?.execute(
-            "INSERT INTO documents(title, vault_path, content_hash, source_id) VALUES (?1, ?2, ?2, ?2)",
-            params![title, id],
-        )?;
-        self.texts.push((title.into(), text.into()));
-        Ok(id)
-    }
-
-    fn append(&mut self, _id: i64, more: &str) -> Result<bool> {
-        Ok(match &mut self.more {
-            Some(all) => {
-                all.push(more.into());
-                true
-            }
-            None => false,
-        })
-    }
-}
 
 fn export(days: &[&str]) -> Export {
     let messages: Vec<_> = days
@@ -75,12 +26,6 @@ fn export(days: &[&str]) -> Export {
         name: "Zoë Example".into(),
     });
     export
-}
-
-fn state() -> (tempfile::TempDir, AppState) {
-    let dir = tempfile::tempdir().unwrap();
-    let state = AppState::for_tests(dir.path(), KEY);
-    (dir, state)
 }
 
 fn fresh(state: &AppState, export: &Export) -> usize {
