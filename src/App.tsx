@@ -1591,7 +1591,10 @@ export default function App() {
                 ) : view === "meetings" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <MeetingsView
-                      backgroundModel={footerRow(settings, "background").id}
+                      // The one it goes to now, as the sidebar says it.
+                      backgroundModel={
+                        localAi?.background_local_model ?? footerRow(settings, "background").id
+                      }
                       onOpenVoice={() => openSettings("voice")}
                     />
                   </main>

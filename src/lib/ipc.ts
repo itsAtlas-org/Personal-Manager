@@ -85,6 +85,7 @@ import type {
   MailServerFound,
   Meeting,
   MeetingPill,
+  RecordedMeeting,
   OpenedMail,
   OwnRecord,
 } from "./types";
@@ -3410,6 +3411,8 @@ export const leaveDictation = (id: number) => invoke<boolean>("leave_dictation",
 /** Whether there is a Meetings tab: the Meetings mod runs. `onVoiceInputChanged` says when to ask again. */
 export const meetingsOn = () => invoke<boolean>("meetings_on");
 export const meetingStatus = () => invoke<Meeting>("meeting_status");
+/** The meetings that are documents now, the last one first. */
+export const recordedMeetings = () => invoke<RecordedMeeting[]>("recorded_meetings");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));

@@ -2732,6 +2732,7 @@ pub fn run() {
             commands::voice_input_on,
             commands::meetings_on,
             commands::meeting_status,
+            commands::recorded_meetings,
             commands::meeting_pill,
             commands::set_meeting_pill,
             commands::destroy_meeting_pill,

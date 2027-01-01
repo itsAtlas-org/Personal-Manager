@@ -9,7 +9,15 @@
 // via context — mirroring the app's other root contexts (Help/Theme/Capability) rather than threading
 // a callback through every intermediate component.
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Document } from "./types";
 import { useDocumentWrites } from "./documentWrites";
 import { getDocument, vaultStatus } from "./ipc";
@@ -29,6 +37,10 @@ interface ReaderState {
   /** Navigate to a project, as the reader's own project name does; the document rows' right-click
    *  menu offers it too. Absent when App gave none. */
   onOpenProject?: (project: string) => void;
+  /** Go to the Pinboard, for a note's own document. */
+  onOpenPinboard?: () => void;
+  /** The vault's index needs a rebuild, which the reader says over its chunks. */
+  stale: boolean;
   /** Set when a citation pointed at a document that no longer exists — the answer's citations are a
    *  JSON snapshot taken at answer time, so they outlive the file. Null when nothing is amiss. */
   missing: string | null;
@@ -110,6 +122,8 @@ export function ReaderProvider({
         openReaderById,
         closeReader,
         onOpenProject,
+        onOpenPinboard,
+        stale,
         missing,
         dismissMissing,
       }}
@@ -160,3 +174,32 @@ export function useReader(): ReaderState {
   if (!ctx) throw new Error("useReader must be used within <ReaderProvider>");
   return ctx;
 }
+
+/** A document read in a place on the page, beside the list it was chosen from, and not at the window's side.
+ *  Whoever shows it keeps `doc` up to date. It draws the whole document, so a page that changes several times
+ *  a second gives it an `onClose` that stays the same. */
+export const DocumentPane = memo(function DocumentPane({
+  doc,
+  onClose,
+}: {
+  doc: Document;
+  onClose: () => void;
+}) {
+  const { stale, onOpenProject, onOpenPinboard, openReaderById } = useReader();
+  const [written, setWritten] = useState(0);
+  useDocumentWrites((saved) => {
+    if (saved.id === doc.id) setWritten((n) => n + 1);
+  });
+  return (
+    <DocumentReader
+      doc={doc}
+      stale={stale}
+      written={written}
+      inPlace
+      onClose={onClose}
+      onOpenProject={onOpenProject}
+      onOpenPinboard={onOpenPinboard}
+      onOpenDocument={openReaderById}
+    />
+  );
+});

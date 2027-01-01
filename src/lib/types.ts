@@ -489,6 +489,13 @@ export interface Meeting {
   sound: boolean;
 }
 
+/** A meeting that is a document now (Rust `commands::meetings::Recorded`). */
+export interface RecordedMeeting {
+  /** When its recording began. */
+  began: string;
+  document: Document;
+}
+
 /** The pill that floats above the other windows while PM records (Rust `Pill`). */
 export interface MeetingPill {
   on: boolean;

@@ -78,6 +78,12 @@ function open(d: Document) {
 }
 
 describe("DeleteDocumentDialog", () => {
+  it("promises no other file of a meeting, which PM made itself", () => {
+    open(doc({ source_type: "vault", source_id: "mod:atlas.meetings:20260730-090000" }));
+    expect(screen.getByText(/no other file of it to go back to/)).toBeTruthy();
+    expect(screen.queryByText(/imported from/)).toBeNull();
+  });
+
   it("a vault document says PM's copy goes and the imported file does not", () => {
     open(doc());
     expect(screen.getByText(/Delete this file\?/)).toBeTruthy();

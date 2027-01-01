@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.441.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Meetings: your meetings are listed on the left and their notes open on the right, as in Documents. The switches stay as you set them.",
+    ],
+  },
+  {
     version: "3.440.0-alpha",
     date: "2027-01-01",
     highlights: [
