@@ -524,12 +524,22 @@ impl Task {
                 // A close at once would overtake it.
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
+            // Closing takes a few seconds. What ended is off the page before that.
+            let over = match end {
+                End::Told { .. } => true,
+                End::Theirs => {
+                    self.ended_there();
+                    return link.close().await;
+                }
+                End::Left => {
+                    finish(&self.app, self.epoch, &self.link);
+                    true
+                }
+                End::Broke => false,
+            };
             link.close().await;
-            match end {
-                End::Told { .. } => return,
-                End::Theirs => return self.ended_there(),
-                End::Left => return finish(&self.app, self.epoch, &self.link),
-                End::Broke => {}
+            if over {
+                return;
             }
             // A code is good for one connection. Its page says what happened.
             if self.kept.is_none() {

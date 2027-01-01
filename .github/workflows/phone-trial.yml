@@ -104,6 +104,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs home
+      - name: PM's assistant without a real key
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs ask
       - name: The link with a computer
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

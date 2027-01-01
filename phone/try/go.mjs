@@ -425,8 +425,8 @@ const PARTS = {
     // PM looks at what is there when it comes to the front, and writes the events down.
     await page("window.pm.press('Settings')");
     await wait(1500);
-    const there = await page("JSON.stringify(window.pm.S.phone.home)");
-    check("PM knows that it is there", /"today":true,"quick":true/.test(there), there);
+    const there = await page("window.pm.S.phone.home");
+    check("PM knows that it is there", there.today && there.quick, JSON.stringify(there));
     const from = Date.now() + 36e5;
     const list = [
       ["A walk", from, "#2A7F5B"],
@@ -460,6 +460,43 @@ const PARTS = {
     await wait(1500);
     check("a button begins a task", (await S("sheet"))?.[0] === "Task");
     await press("back");
+  },
+
+  /** PM's assistant as far as it goes without a real key: its settings in the engine, and what it says then. */
+  async ask() {
+    const A = (what) => page(`JSON.stringify(window.pm.S.as.${what} ?? null)`);
+    await press("Assistant", 1500);
+    await tap(`document.querySelector('[data-tg="as.on"]')`);
+    check("the assistant is switched on", (await A("sw.on")) === "true", await A("sw"));
+    picture("assistant");
+    await press("Ai");
+    const give = async (id, key) => {
+      await press(`AiKey:${id}`);
+      await page(`window.pm.S.form.ai = ${JSON.stringify(key)}`);
+      await press(`!aikey:${id}`, 9000);
+    };
+    await give("anthropic", "a made-up key");
+    check("a wrong key isn't kept", (await A("ai")) === "null", await A("said"));
+    await press("back");
+    await give("openrouter", "a made-up key");
+    check("a company is chosen", (await A("ai.id")) === '"openrouter"', await A("ai"));
+    const list = await page(
+      `window.__TAURI__.core.invoke("route_status").then((x) => x.assistant_own + " " + x.assistant.entries.map((y) => y.key))`,
+    );
+    check("and no other gets the question", /^true openrouter:[^,]+$/.test(list), list);
+    await press("Talk");
+    await page(`window.pm.S.as.txt = "What is first today?"`);
+    await press("!assend", 12000);
+    check(
+      "it says why there is no answer, and the line is still there",
+      (await A("txt")).includes("first today") && (await A("note")).length > 12,
+      `${await A("note")} ${await A("txt")}`,
+    );
+    picture("talk");
+    await press("Changed", 1500);
+    check("what it changed can be read", (await A("log.entries")) === "[]", await A("log"));
+    await press("!aidrop:openrouter", 1500);
+    check("the key can go again", (await A("ai")) === "null", await A("keys"));
   },
 
   /** What the link with a computer needs of Android: the camera, and a way to stay while PM is out of sight. */
@@ -576,8 +613,11 @@ const PARTS = {
       sh("input keyevent HOME");
       await wait(5000);
       does("While PM is out of sight");
-      const task = (words) => async () =>
-        (await call("list_tasks", { project: null })).includes(words);
+      // Asked of the engine: the page rests while nobody looks at it.
+      const task = (words) => () =>
+        page(
+          `window.__TAURI__.core.invoke("list_tasks", { project: null }).then((x) => JSON.stringify(x).includes(${JSON.stringify(words)}))`,
+        );
       took("with PM out of sight too", await until(task("While PM is out of sight")));
       await phone("link", { on: false });
       sh(START);
@@ -609,7 +649,11 @@ const PARTS = {
       );
       check("and what was written here stays", await shows(shut.text)());
       took("the computer knows it", await until(async () => existsSync(at("gone"))));
-      await press("Link");
+      await press("Link", 0);
+      const over = async () =>
+        await page("!window.pm.S.link.links.length && !!window.pm.S.link.ended");
+      took("and the page says who ended it", await until(over, 5));
+      await wait(500);
       picture("removed");
     } catch (e) {
       check(
