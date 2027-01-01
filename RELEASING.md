@@ -144,15 +144,22 @@ which live in **two places**, both part of this PR:
   **Set `release: true` on this digest entry** (the per-PR entries below it stay
   unmarked) so What's New badges the release boundary — the `--tag` release gate
   refuses to tag if the newest entry lacks it.
-- **`.github/RELEASE_NOTES.md`** — update the version and the "What's new" digest.
-  This file **is** the GitHub Release page (the publish job passes it as
-  `--notes-file`), so it must carry the install and self-update instructions a
-  downloader needs, written for non-technical readers. **The routine rollup touches
-  only the version header and the "What's new" digest** — the `## Install` lines and
-  the bottom `## 🐧 Linux` guide (per-format table + AppImage/rpm/deb commands) are
-  durable boilerplate: leave them intact unless the install or update mechanics change.
-  Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install
-  can't self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
+- **`.github/RELEASE_NOTES.md`** — this file **is** the GitHub Release page (the publish job
+  passes it as `--notes-file`), read by people who have never seen PM. Keep it short:
+  - **The version**: replace the old one everywhere in the file. It stands in the first line and
+    in each download link; `scripts/release-notes.test.mjs` fails on a link that names another one.
+  - **What's new**: at most six lines of one or two short sentences, for what most people will
+    notice. The rest goes in `changelog.ts`, which PM shows under What's New.
+  - **Good to know**: only what somebody has to do, or would be surprised by.
+  - **How to update isn't on the page.** PM's update banner says it, for each system
+    (`src/components/UpdateBanner.tsx`), and links here. Change it there.
+  - **Everything else stays as it is** unless installing or updating changes. Details belong in
+    `README.md` (Installing on macOS, Installing on Linux, Third-party software), which the page
+    links to. Never tell people to switch off a protection of their system, and keep "Is it the
+    real PM?".
+
+  Three Linux formats ship — AppImage (self-updating), rpm, deb — and a package install can't
+  self-update (it's shown a "reinstall to update" note; see `update_delivery.rs`).
 
 Open the PR. **Stop here — do not merge.**
 

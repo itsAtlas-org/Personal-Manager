@@ -24,6 +24,27 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.461.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "New mod: Remember. It helps you remember people, birthdays, what is in a test and what you want to say in a talk, with a short quiz on Focus.",
+    ],
+  },
+  {
+    version: "3.460.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The download page is shorter, with a link for each system, and the update banner says how the update goes in.",
+    ],
+  },
+  {
+    version: "3.459.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Health's charts show your average as a dotted line, and when you went to bed and got up by week, month and year.",
+    ],
+  },
+  {
     version: "3.458.0-alpha",
     date: "2027-01-01",
     highlights: ["Right-click a link to see where it really goes before you open it."],
