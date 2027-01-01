@@ -212,7 +212,7 @@ for Atlas's own.
 
 ### The API version and its window
 
-This PM serves mod API 1.20.
+This PM serves mod API 1.21.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -262,6 +262,9 @@ This PM serves mod API 1.20.
   [below](#the-text-of-one-document)), for PM's own mods. And, for any mod, a line on Focus that stands there for a while
   (`from` and `until` on `focus.panel.set`, [below](#putting-lines-on-focus)), and a panel that opens your page in its
   place (the shape `page`, and `ui.where`, [below](#your-page-inside-the-panel)). An older PM refuses a call with them.
+- **1.21** added `storage.changed`, for any mod that has `storage`: another device of the person's, linked with this
+  PM, changed something your mod keeps. Read it again. It carries nothing, and today PM sends it only to the
+  Pinboard, the one mod whose board is kept the same on both.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked

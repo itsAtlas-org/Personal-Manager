@@ -251,7 +251,13 @@ describe("one day", () => {
       Array.from(document.querySelectorAll("[data-change]")).map((c) => c.textContent),
     ).toEqual(["Steps went up7,982 on average, 6,000 before"]);
     expect(document.querySelectorAll("[data-span]")).toHaveLength(14);
-    expect(card("When you slept").getByText("00:00 to 07:00")).toBeTruthy();
+    // On average of these 14 nights, as the two dotted lines say beside the chart.
+    expect(
+      card("When you slept").getByText("To bed, on average").nextElementSibling?.textContent,
+    ).toBe("00:03");
+    expect(
+      screen.getByRole("region", { name: "When you slept" }).querySelectorAll("[data-average]"),
+    ).toHaveLength(2);
     act(
       () =>
         void fireEvent.pointerEnter(
@@ -288,7 +294,14 @@ describe("one day", () => {
       ["Time asleep", "5 h 40 min", "6 h 25 min to 6 h 55 min"],
       ["Resting heart rate", "66 bpm", "56 bpm to 60 bpm"],
     ]);
-    expect(cells("When you slept").pop()?.slice(1)).toEqual(["01:00", "07:00"]);
+    expect(
+      cells("When you slept")
+        .slice(-2)
+        .map((row) => row.slice(1)),
+    ).toEqual([
+      ["01:00", "07:00"],
+      ["00:03", "07:00"],
+    ]);
     expect(document.querySelectorAll("[data-bar], [data-span], [data-spark]")).toHaveLength(0);
   });
 

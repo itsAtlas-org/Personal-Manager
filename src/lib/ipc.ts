@@ -266,6 +266,8 @@ import type {
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
+  LinkDifference,
+  LinkedDevices,
   PowerSave,
   PowerSaving,
   PowerScope,
@@ -2457,6 +2459,11 @@ export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
 /** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
 export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
 
+/** Which of these hosts are written to be taken for another site, each with that site. Compared on this
+ *  computer, with no lookup online. */
+export const mailLookalikes = (hosts: readonly string[]) =>
+  invoke<Record<string, string>>("mail_lookalikes", { hosts });
+
 /** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
  *  can't be had. */
 export const mailWebPicture = (id: number, number: number) =>
@@ -4244,6 +4251,31 @@ export const setLocalPowerPolicy = (p: {
     roles: p.roles ?? null,
     consent: p.consent ?? null,
   });
+
+/** The person's other devices, a code that waits for one, and how they connect (Settings › Devices). */
+export const linkedDevices = () => invoke<LinkedDevices>("linked_devices");
+/** Make a code for a phone to scan. It comes with {@link linkedDevices}. */
+export const linkedInvite = () => invoke<void>("linked_invite");
+/** Take the code back. */
+export const linkedCancel = () => invoke<void>("linked_cancel");
+/** Both devices show the same six digits. */
+export const linkedAgree = (link: string) => invoke<void>("linked_agree", { link });
+/** End a link. What came over it stays. */
+export const linkedRemove = (link: string) => invoke<void>("linked_remove", { link });
+/** What is left out stays as it is. An empty name is the computer's own again. */
+export const linkedSettings = (p: { name?: string; relay?: boolean; takesHealth?: boolean }) =>
+  invoke<void>("linked_settings", {
+    name: p.name ?? null,
+    relay: p.relay ?? null,
+    takesHealth: p.takesHealth ?? null,
+  });
+/** The person read that a device ended the link. */
+export const linkedEndedRead = () => invoke<void>("linked_ended_read");
+/** What two devices changed before they met, and which version stayed. */
+export const linkedDifferences = () => invoke<LinkDifference[]>("linked_differences");
+/** Something about a link changed: read it again. */
+export const onLinkedChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("linked-changed", () => handler());
 
 /** Power saving: what is chosen and what is on (Settings › Power). */
 export const powerSaving = () => invoke<PowerSaving>("power_saving");
