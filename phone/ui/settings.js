@@ -50,6 +50,7 @@ import { call, phone, why } from "./engine.js";
 import { row, draftFor } from "./mail.js";
 import { newNote, noteWords } from "./notes.js";
 import { safe } from "./lock.js";
+import { healthWords } from "./health.js";
 import {
   S,
   ACC,
@@ -161,6 +162,7 @@ V.Settings = (L, S) =>
             `Right: ${SWIPE[S.sw.r][0].toLowerCase()}. Left: ${SWIPE[S.sw.l][0].toLowerCase()}`,
             "Swipes",
           ) +
+          setRow(L, "heart", "Health", healthWords(), "Health") +
           setRow(L, "laptop", "Laptop", "Not linked", "Laptop") +
           setRow(L, "refresh", "Show the setup again", "", "!setupagain") +
           p(

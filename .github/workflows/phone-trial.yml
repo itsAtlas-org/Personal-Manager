@@ -76,6 +76,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs safety
+      - name: Health Connect
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs health
       - name: The ways to an account
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

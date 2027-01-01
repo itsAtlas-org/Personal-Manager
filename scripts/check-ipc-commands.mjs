@@ -50,6 +50,9 @@ export const NO_WRAPPER_EXPECTED = new Set([
   "dev_series_report",
   // Only on a phone, and asked by the phone's own page: phone/try/engine.test.mjs checks its requests.
   "phone",
+  "phone_health",
+  "phone_health_forget",
+  "phone_health_read",
   "phone_keep",
   "phone_kept",
   "phone_mail",

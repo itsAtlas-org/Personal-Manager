@@ -737,6 +737,42 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.inputValue("#q"), "drawings");
   });
 
+  it("reads Health Connect once it is allowed, and forgets it again", async (t) => {
+    const p = await open(t);
+    await p.press("Health");
+    assert.match(await p.innerText("#base"), /PM’s assistant and other AI don’t see it/);
+    await p.press("!healthon");
+    await p.waitForFunction(() => /Steps today/.test(document.querySelector("#base").innerText));
+    const text = await p.innerText("#base");
+    assert.match(text, /6 h 50 min/);
+    assert.match(text, /23:30 to 06:45/);
+    assert.match(text, /Running\s+Yesterday, 45 min, 7.2 km/);
+    assert.match(text, /Round the lake/);
+    await p.press("HealthOff");
+    await p.press("!healthoff");
+    assert.match(await p.innerText("#base"), /Choose what PM may read/);
+    assert.equal(await p.evaluate(() => window.pm.S.on.health), 0);
+
+    // Nothing allowed: no data, and the way to Health Connect's own page.
+    await p.evaluate(() => (window.android.healthask = () => ({ health: [] })));
+    await p.press("!healthon");
+    await p.waitForFunction(() =>
+      /may read nothing yet/.test(document.querySelector("#over").innerText),
+    );
+    assert.equal(await p.evaluate(() => window.pm.S.on.health), 0);
+
+    // An older phone.
+    await p.evaluate(() => {
+      const { status } = window.android;
+      window.android.status = () => ({ ...status(), health: null });
+    });
+    await p.press("back");
+    await p.press("Health");
+    await p.waitForFunction(() =>
+      /from Android 14 on/.test(document.querySelector("#base").innerText),
+    );
+  });
+
   // Every screen and sheet, in every look, on small and wide screens: nothing breaks, nothing sticks out.
   const sizes = {
     pixel: PIXEL,
@@ -802,6 +838,8 @@ describe("the page", { concurrency: 4 }, () => {
             "Write",
             "NewEvent",
           ];
+          // With something on the Health screen.
+          press("!healthon");
           const out = [];
           const wait = () => new Promise((r) => setTimeout(r));
           for (const look of all) {

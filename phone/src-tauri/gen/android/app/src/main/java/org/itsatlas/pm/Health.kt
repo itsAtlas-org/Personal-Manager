@@ -51,6 +51,9 @@ import org.json.JSONObject
  * Everything here waits for Android's answer: never on the main thread.
  */
 object Health {
+  /** Health Connect's own page of what PM may read. */
+  const val SETTINGS = HealthConnectManager.ACTION_MANAGE_HEALTH_PERMISSIONS
+
   /** What PM has record by record. */
   @get:RequiresApi(34)
   private val KINDS

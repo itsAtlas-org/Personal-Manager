@@ -87,7 +87,9 @@ fn minutes_before(alarm: &[String]) -> Option<i64> {
 
 fn there(conn: &Connection) -> Result<bool> {
     Ok(conn
-        .prepare_cached("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event_alarms'")?
+        .prepare_cached(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event_alarms'",
+        )?
         .query_row([], |_| Ok(()))
         .optional()?
         .is_some())

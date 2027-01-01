@@ -503,9 +503,7 @@ impl sync::Store for AppStore<'_> {
         let state = self.app.state::<AppState>();
         state.mail.copied(&self.account.source_id, now);
         #[cfg(mobile)]
-        crate::phone::copying::goes_on(self.app, |app| {
-            app.state::<AppState>().mail.copying_now()
-        });
+        crate::phone::copying::goes_on(self.app, |app| app.state::<AppState>().mail.copying_now());
     }
 
     fn is_asked(&self) -> bool {

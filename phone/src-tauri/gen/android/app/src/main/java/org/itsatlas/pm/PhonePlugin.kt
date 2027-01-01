@@ -48,6 +48,7 @@ import app.tauri.plugin.Plugin
 import java.io.File
 import kotlin.concurrent.thread
 import org.json.JSONArray
+import org.json.JSONObject
 
 @InvokeArg
 class SpeakArgs {
@@ -168,7 +169,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         .put("face", has(PackageManager.FEATURE_FACE))
         .put("enrolled", can(OWN))
         .put("code", Code.kind(activity))
-        .put("health", Health.allowed(activity))
+        .put("health", Health.allowed(activity) ?: JSONObject.NULL)
         .put("speech", SpeechRecognizer.isOnDeviceRecognitionAvailable(activity))
         .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
     )
@@ -213,7 +214,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
   @PermissionCallback
   fun healthAsked(invoke: Invoke) =
-    invoke.resolve(JSObject().put("health", Health.allowed(activity)))
+    invoke.resolve(JSObject().put("health", Health.allowed(activity) ?: JSONObject.NULL))
 
   /** The engine alone: a page of what Health Connect holds. */
   @Command
@@ -258,8 +259,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun settings(invoke: Invoke) {
     activity.startActivity(
-      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+      if (invoke.getArgs().optBoolean("health"))
+        Intent(Health.SETTINGS).putExtra(Intent.EXTRA_PACKAGE_NAME, activity.packageName)
+      else
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+          .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
     )
     invoke.resolve()
   }

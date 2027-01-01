@@ -3532,6 +3532,12 @@ fn start(context: tauri::Context) {
             #[cfg(mobile)]
             phone::kept::phone_kept,
             #[cfg(mobile)]
+            phone::health::phone_health,
+            #[cfg(mobile)]
+            phone::health::phone_health_read,
+            #[cfg(mobile)]
+            phone::health::phone_health_forget,
+            #[cfg(mobile)]
             commands::phone_mail,
             #[cfg(mobile)]
             commands::bin_mail,

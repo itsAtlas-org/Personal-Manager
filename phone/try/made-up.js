@@ -251,8 +251,46 @@
       }));
 
   let client = !start.empty;
+  let health = null;
+  const madeHealth = () => {
+    const today = Math.floor(Date.now() / 6e4 / 1440 - new Date().getTimezoneOffset() / 1440);
+    const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+    const at = (n, h) => n * 86400 + h * 3600;
+    const one = (n, h, hours, what) => ({
+      day: iso(n),
+      start: at(n, h),
+      end: at(n, h + hours),
+      offset: 0,
+      from: ["health_connect"],
+      ...what,
+    });
+    return {
+      held: { kind: "health_connect", read_at: at(today, 0), sleeps: 412, workouts: 96, days: 731 },
+      days: Array.from({ length: 30 }, (_, i) => ({
+        day: iso(today - 29 + i),
+        figures: {
+          steps: 3200 + ((i * 2741) % 9000),
+          distance: 2400 + ((i * 1871) % 6000),
+          ...(i % 7 ? {} : { weight: 71.4 }),
+          resting_heart_rate: 56 + (i % 4),
+        },
+      })),
+      sessions: [
+        one(today, -0.5, 7.25, { kind: "sleep", asleep: 410, deep: 72, rem: 95, nap: false }),
+        one(today - 1, 14, 0.5, { kind: "sleep", nap: true }),
+        one(today - 1, 17.5, 0.75, { kind: "workout", activity: "running", distance: 7200 }),
+        one(today - 3, 8, 1.2, { kind: "workout", activity: "biking", title: "Round the lake" }),
+      ],
+    };
+  };
   const engine = {
     phone_kept: () => [...kept],
+    phone_health_read: () => {
+      health = madeHealth();
+      return true;
+    },
+    phone_health: () => health ?? { held: null, days: [], sessions: [] },
+    phone_health_forget: () => void (health = null),
     phone_keep: ({ key, value }) => void (value === null ? kept.delete(key) : kept.set(key, value)),
     phone_mail: ({ id }) => (id === "1f" ? 2 : null),
     follow_time_zone: () => ({ outcome: "unchanged" }),
@@ -577,8 +615,14 @@
     }
     return { ok: false, wait: ++tries < 5 ? 0 : 30 };
   };
+  /** What the phone's Health Connect lets PM read: nothing until it is asked. */
+  let allows = [];
   const android = (window.android = {
+    healthask: () => ({
+      health: (allows = ["steps", "distance", "sleep", "workout", "weight", "resting", "history"]),
+    }),
     status: () => ({
+      health: allows,
       watched: [],
       states: {},
       notify: true,

@@ -19,6 +19,8 @@ It lives on the branch `phone-app`.
 - `CopyService` shows how far the first copy of the mail is, and so keeps PM going while nobody looks at it.
   Swiping PM away ends the copy, which goes on when PM is opened again.
 - `Reminders` rings before events with Android's own alarm, at the times the event or its calendar says.
+- `Health` reads Health Connect (Android 14 on, no library), by days and since the last time. It only reads,
+  and only while PM is open. `phone/health.rs` in the engine puts it into PM's own health tables.
 - `Code` keeps PM's own password or pattern: a slow hash, locked with the key in the phone's hardware.
 - `Keys` and `Native` keep the store's key and the accounts' secrets encrypted, with a key in the phone's
   secure hardware.

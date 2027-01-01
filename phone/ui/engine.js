@@ -12,7 +12,7 @@ export const call = (name, args = {}) => tauri.core.invoke(name, args);
 export const on = (name, then) => tauri.event.listen(name, (e) => then(e.payload));
 
 /** Asks that put something of Android's over PM: until they are answered, or for a moment when nothing is. */
-const OVER = { prove: 1, forgot: 1, notify: 1 };
+const OVER = { prove: 1, forgot: 1, notify: 1, healthask: 1 };
 const ELSEWHERE = { enrol: 1, unlimited: 1, settings: 1, open: 1, share: 1, show: 1 };
 let sent = 0;
 /** Whether PM itself sent the person away just now. */

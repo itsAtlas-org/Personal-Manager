@@ -513,6 +513,47 @@ const PARTS = {
     check("and PM is still set up", (await S("scr")) !== "Hello", await S("scr"));
   },
 
+  /** Android's question for health data, and every way PM asks Health Connect. This phone has none of its own. */
+  async health() {
+    await press("Health", 1500);
+    const asked = await phone("status");
+    check("the phone has Health Connect", asked.includes('"health":[]'), asked);
+    await tap(button("Choose what PM may read"));
+    await wait(4000);
+    check("Health Connect asks", !front().includes(`${APP}/`) || /health/i.test(front()), front());
+    picture("health-asks");
+    sh("input keyevent BACK");
+    await wait(2000);
+    check("no is taken as no", (await S("on.health")) !== "1", await S("on.health"));
+    await press("back", 800);
+    for (const what of [
+      "STEPS",
+      "DISTANCE",
+      "SLEEP",
+      "EXERCISE",
+      "WEIGHT",
+      "RESTING_HEART_RATE",
+      "HEALTH_DATA_HISTORY",
+    ])
+      sh(`pm grant ${APP} android.permission.health.READ_${what}`);
+    const allowed = await phone("status");
+    check("all of it can be allowed", allowed.includes('"history"'), allowed);
+    const first = await call("phone_health_read");
+    check("Health Connect is read", first === "false", first);
+    const again = await call("phone_health_read");
+    check("and asked for what changed", again === "false", again);
+    const has = await call("phone_health", { from: "2026-01-01", to: "2030-01-01" });
+    check("PM remembers that it looked", /"read_at":\d/.test(has), has);
+    await press("!healthon", 3000);
+    picture("health");
+    await press("Settings");
+    sh(`am start -W -a android.intent.action.VIEW_PERMISSION_USAGE -n ${APP}/.MainActivity`);
+    await wait(1500);
+    check("Android's question leads to PM's words", (await S("scr")) === "Health", await S("scr"));
+    const gone = await call("phone_health_forget");
+    check("and it can go again", !gone.startsWith("REFUSED"), gone);
+  },
+
   /** The ways to an account, as far as they go without one. */
   async accounts() {
     await page(

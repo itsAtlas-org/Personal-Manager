@@ -25,6 +25,7 @@ import { deaf, leaveNote, listen, newNote } from "./notes.js";
 import { loadLeft, signOpen } from "./settings.js";
 import { askCode, guarded, heardOfCode, patterns } from "./lock.js";
 import { wave } from "./wave.js";
+import { heardOfHealth, openHealth } from "./health.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -361,7 +362,8 @@ function go(name, arg = "") {
   }
   if (name === "Day" && !arg) name = S.view;
   if (name === "Code") askCode(arg);
-  if (["Notifs", "Settings", "Security", "Accounts"].includes(name)) app.status();
+  if (["Notifs", "Settings", "Security", "Accounts", "Health"].includes(name)) app.status();
+  if (name === "Health") openHealth();
   if (HOURS.includes(name) && !S.hint) {
     S.hint = 1;
     setTimeout(() => {
@@ -487,6 +489,7 @@ async function comes(x) {
     S.share = "";
     return press("Share");
   }
+  if (x.kind === "health") return press("Health");
   if (x.kind === "event") {
     const id = `${x.id}`;
     if (id.startsWith("note.")) return draw(leave("Note", id.slice(5)));
@@ -540,6 +543,7 @@ Object.assign(app, {
   async status() {
     S.phone = await phone("status").catch(() => S.phone);
     heardOfCode();
+    heardOfHealth();
     soon();
   },
 });
