@@ -238,7 +238,7 @@ function FromFile() {
         <h3 className="font-semibold text-ink">{say("From a file")}</h3>
         <p>
           {say(
-            "An export of Google Photos or Timeline, a flight log of OpenFlights or myFlightradar24, or Travel's own file. They are read on this computer, and nothing is sent anywhere.",
+            "An export of Google Photos, Timeline or Snapchat, a flight log of OpenFlights or myFlightradar24, or Travel's own file. They are read on this computer, and nothing is sent anywhere.",
           )}
         </p>
         <Collapsible title={say("How to get these files")} defaultOpen={false}>
@@ -252,6 +252,12 @@ function FromFile() {
             <li>
               {sayWith(
                 "<b>Timeline:</b> on an Android phone, open Settings, Location, Location services, Timeline, and choose Export Timeline data. On an iPhone it is in the Google Maps app, in the settings for personal content. Copy that file to this computer.",
+                strong,
+              )}
+            </li>
+            <li>
+              {sayWith(
+                "<b>Snapchat:</b> at accounts.snapchat.com, open My Data, switch on Export JSON Files, and choose the locations and the memories. Travel reads only when and where, never a chat or a picture.",
                 strong,
               )}
             </li>
@@ -292,7 +298,7 @@ function Exactness({ exact, onChange }: { exact: boolean; onChange: (exact: bool
   return (
     <fieldset className="space-y-2">
       <legend className="mb-1 text-xs font-medium text-ink2">
-        {say("What to remember from Google")}
+        {say("What to remember of each day")}
       </legend>
       {options.map(([value, label, about]) => (
         <Choice
