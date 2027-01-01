@@ -2,7 +2,7 @@
   "id": "atlas.pinboard",
   "name": "Pinboard",
   "description": "Notes, task lists, timelines and folders on one free board, with your dated entries on the Calendar.",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "apiVersion": {
     "min": "1.9",
     "target": "1.9"

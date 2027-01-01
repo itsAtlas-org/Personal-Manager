@@ -313,8 +313,8 @@ export function AiModelsSettings({
             )
           : sayCount(
               n,
-              "{n} preference imported. Review and keep them in Teach.",
-              "{n} preferences imported. Review and keep them in Teach.",
+              "{n} preference found. PM asks you about it in Teach.",
+              "{n} preferences found. PM asks you about each in Teach.",
             ),
       );
       // None found is either nothing new or a model that missed them, and PM can't tell which.
@@ -649,7 +649,7 @@ export function AiModelsSettings({
               <p>{say("Copy the prompt, run it in that AI, then paste its reply in the box.")}</p>
               <p>
                 {say(
-                  "PM turns the reply into preference records, using your background model. You review them in Teach, and nothing takes effect until you keep it.",
+                  "PM turns the reply into preference records, using your background model. PM asks you about each in Teach, and none is used before your yes.",
                 )}
               </p>
             </Explain>
@@ -659,7 +659,7 @@ export function AiModelsSettings({
         </SectionLabel>
         <p className="mt-1 text-xs text-ink3">
           {say(
-            "Paste another AI's reply to our prompt. Your background model reads it, and nothing takes effect until you keep it in Teach.",
+            "Paste another AI's reply to our prompt. Your background model reads it, and PM asks you about each point in Teach.",
           )}
         </p>
         <div className="mt-2">

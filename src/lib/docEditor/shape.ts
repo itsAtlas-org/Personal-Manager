@@ -8,6 +8,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import { LINK, linkedWords } from "./parse";
+import { spelled } from "./picture";
 import { docSchema as S, markName } from "./schema";
 
 /** One character and the formatting on it. A run of space is one plain space, as it is drawn. */
@@ -35,7 +36,7 @@ export const rawOf = (n: PMNode | undefined): Mark | undefined =>
  *  link that run over a line end are drawn when they are written on one line, and `[words][]` is another
  *  way to write `[words]`. */
 function pieces(node: PMNode): readonly PMNode[] {
-  const kids = node.children;
+  const kids = spelled(node).children;
   const other = (k: PMNode) => {
     const kind = rawOf(k)?.attrs.kind as string | undefined;
     return kind === "ref" || (kind === "html" && !!k.text?.startsWith("`"));

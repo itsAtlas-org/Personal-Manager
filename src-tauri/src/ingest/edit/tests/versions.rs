@@ -40,7 +40,7 @@ impl World {
         }
     }
 
-    fn search(&self, query: &str) -> Vec<retrieval::RetrievedChunk> {
+    pub(super) fn search_for(&self, query: &str) -> Vec<retrieval::RetrievedChunk> {
         let engine = Engine::new();
         let conn = self.conn();
         retrieval::retrieve_fused(
@@ -368,14 +368,18 @@ fn an_old_version_ranks_below_the_newer_one_and_says_what_it_is() {
         chunks.iter().map(|c| c.document_id).collect::<Vec<_>>()
     };
     let answer = |query: &str| {
-        retrieval::rerank_and_select(Some(&ByWords), query, world.search(query), 6).unwrap()
+        retrieval::rerank_and_select(Some(&ByWords), query, world.search_for(query), 6).unwrap()
     };
     let rent = "rent of the flat in pounds a month";
     assert_eq!(docs(&answer(rent).0), [old, new], "before the mark");
 
     world.replace(old, new);
     assert_eq!(docs(&answer(rent).0), [new, old]);
-    assert_eq!(docs(&world.search(rent)), [new, old], "without a reranker");
+    assert_eq!(
+        docs(&world.search_for(rent)),
+        [new, old],
+        "without a reranker"
+    );
 
     // What only the old one says is still found, and first, and as good a match as it was.
     let (chunks, top) = answer("where do bicycles go, in the cellar?");

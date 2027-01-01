@@ -29,6 +29,7 @@ const SETTINGS: CopySettings = {
   space_mb: 5120,
   gone: "a_month",
   both_changed: "join",
+  turn: false,
   earlier: "a_month",
 };
 const copies = (

@@ -131,6 +131,7 @@ const EVERYTHING: Settings = Settings {
     gone: Gone::AMonth,
     both_changed: BothChanged::Join,
     earlier: Earlier::AMonth,
+    turn: false,
 };
 
 #[test]

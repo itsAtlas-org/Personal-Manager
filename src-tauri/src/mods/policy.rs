@@ -16,7 +16,7 @@ use super::package::{self, ApiRange, Manifest, Publisher};
 use super::store;
 
 /// The mod API this PM serves, `(major, minor)` (spec §1.5, "API versioning"). Separate from PM's
-/// own version; its public name is 1.19. An additive change bumps the minor, a breaking one the major.
+/// own version; its public name is 1.23. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
 /// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
@@ -34,8 +34,13 @@ use super::store;
 /// 1.16 what a mod has already, so that PM's list doesn't offer it again (`have` on `ui.pickBookings`),
 /// 1.17 a file of the mod's own data, saved where the person says (`ui.saveFile`),
 /// 1.18 how the person walked, slept and trained (`health.read` and `health.changed`), 1.19 a question that only a
-/// model on this computer may answer (`only` on `ai.complete`).
-pub const MOD_API_VERSION: (u16, u16) = (1, 19);
+/// model on this computer may answer (`only` on `ai.complete`), 1.20 what the person ticks about people
+/// (`ui.pickPeople` and `people.picked`), the text of one document they choose (`ui.pickDocumentText` and
+/// `document.text`) and a line on Focus that is there for a while only (`from` and `until` on `focus.panel.set`),
+/// 1.21 word that what the mod keeps was changed from another device (`storage.changed`), 1.22 the
+/// trips that one mod of Atlas's leaves for another (`trips.set` and `trips.read`), 1.23 the things of a
+/// mod that PM's assistant may suggest to move or to pause (`assistant.things.set` and `assistant.asked`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 23);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
 pub const SHOW_PLACE_API: (u16, u16) = (1, 4);
@@ -519,7 +524,7 @@ pub fn may_pass_on_people(old: &str, answered: &BTreeSet<&str>, new: &Manifest) 
             .as_array()
             .is_some_and(|p| p.iter().any(|p| p["id"] == about))
     };
-    package::ABOUT_PEOPLE.iter().any(|(about, _)| {
+    package::ABOUT_PEOPLE.iter().any(|(about, ..)| {
         let beside = package::not_beside_people(
             about,
             new.permissions.iter().map(|p| p.id.as_str()),
@@ -600,7 +605,7 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.19 serves 1.0 to 1.19, and refuses 1.20.
+        // Today's PM: 1.22 serves 1.0 to 1.22, and refuses 1.23.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
@@ -623,7 +628,11 @@ mod tests {
         assert_eq!(today((1, 17), (1, 17)), ApiFit::Fits);
         assert_eq!(today((1, 18), (1, 18)), ApiFit::Fits);
         assert_eq!(today((1, 19), (1, 19)), ApiFit::Fits);
-        assert_eq!(today((1, 20), (1, 20)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 20), (1, 20)), ApiFit::Fits);
+        assert_eq!(today((1, 21), (1, 21)), ApiFit::Fits);
+        assert_eq!(today((1, 22), (1, 22)), ApiFit::Fits);
+        assert_eq!(today((1, 23), (1, 23)), ApiFit::Fits);
+        assert_eq!(today((1, 24), (1, 24)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 
@@ -770,6 +779,7 @@ mod tests {
                 nav_tab: Some("Map".into()),
                 calendar_overlay: None,
                 focus_panel: None,
+                assistant_things: None,
                 voice_input: false,
                 voice_meetings: false,
                 help: vec![HelpEntry {
@@ -854,6 +864,11 @@ mod tests {
         assert_eq!(
             widening(OLD, &panel, &none),
             vec![Widening::Contribution("focus.panel".into())]
+        );
+        let things = manifest(|m| m.contributions.assistant_things = Some("Cards".into()));
+        assert_eq!(
+            widening(OLD, &things, &none),
+            vec![Widening::Contribution("assistant.things".into())]
         );
         let voice = manifest(|m| m.contributions.voice_input = true);
         assert_eq!(
@@ -1267,6 +1282,10 @@ mod tests {
             (
                 Box::new(|m| m.contributions.focus_panel = Some("Lines".into())),
                 "contribution focus.panel",
+            ),
+            (
+                Box::new(|m| m.contributions.assistant_things = Some("Cards".into())),
+                "contribution assistant.things",
             ),
         ] {
             let e = reload("atlas.map", &manifest(change)).unwrap_err();

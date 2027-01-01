@@ -9,7 +9,7 @@
 //! whether it asks for what is new or what waits. Each mail goes along with who wrote it, when, its subject and
 //! the start of what its sender wrote, without what it quotes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -140,6 +140,12 @@ pub fn holds(conn: &Connection) -> Result<Holds> {
 /// Whether there is an account that may be read.
 pub fn may_be_read(conn: &Connection) -> Result<bool> {
     Ok(!store::readable(conn)?.addresses.is_empty())
+}
+
+/// When there was last a mail with each of these addresses (#1689), out of the accounts that may be read: the
+/// moment, and nothing else of any mail.
+pub fn last_with(conn: &Connection, who: &[&str]) -> Result<HashMap<String, String>> {
+    store::last_with(conn, who, Some(&store::readable(conn)?))
 }
 
 /// What to look for in the Gmail accounts that are searched at Google: the same as here, in so far as Google
