@@ -10,13 +10,13 @@ import { fitted, type Spot } from "../map/flat";
 import { outlineOf } from "../map/outlines";
 import { drawMap, type Drawing } from "../map/paint";
 import { isFar, type Region } from "../places/regions";
-import { looseEnds, route } from "../trips/mapped";
-import type { Trip } from "../trips/types";
+import { marks, route } from "../trips/mapped";
+import type { LineEnds, Trip } from "../trips/types";
 import { cornersOf, flats, useMapLook, useShown, useSize } from "./canvas";
 
 const NOTHING: Drawing = {
   ...{ seen: new Set<string>(), strength: 0.45, home: null, chosen: null },
-  ...{ ways: [], ends: [], hot: [], dots: [], names: false },
+  ...{ ways: [], ports: [], ends: [], hot: [], dots: [], names: false },
 };
 
 function StillMap({
@@ -58,26 +58,30 @@ function StillMap({
 /** Where a trip went, with the way there. */
 export function TripMap({
   trip,
+  lines,
   names = false,
   className,
 }: {
   trip: Trip;
+  lines: LineEnds;
   names?: boolean;
   className?: string;
 }) {
   const { drawing, fit } = useMemo(() => {
-    const { towns, ways, countries } = route(trip);
+    const { towns, ways, ports, countries } = route(trip, lines);
     const outlines = countries.flatMap((country) => outlineOf(country) ?? []);
     return {
       drawing: {
         ...{ ...NOTHING, seen: new Set(countries), ways, names },
-        ends: looseEnds(ways, towns),
-        dots: towns.map(({ at, town }) => ({ at, name: town })),
+        ...marks(
+          { ways, ports },
+          towns.map(({ at, town }) => ({ at, name: town })),
+        ),
       },
       // The places themselves. Where Travel knows none of them, the countries.
       fit: towns.length > 0 ? flats(towns) : outlines.flatMap(cornersOf),
     };
-  }, [trip, names]);
+  }, [trip, lines, names]);
   // Close enough to know the country, and far enough to see where in it that was.
   return (
     <StillMap drawing={drawing} fit={fit} room={36} most={names ? 26 : 14} className={className} />

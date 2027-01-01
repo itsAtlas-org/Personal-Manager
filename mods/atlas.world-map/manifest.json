@@ -2,7 +2,7 @@
   "id": "atlas.world-map",
   "name": "World Map",
   "description": "A street map of the world, or a plainer one in PM's own colours, with the people you know and the places you've been or saved on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "apiVersion": { "min": "1.12", "target": "1.12" },
   "publisher": {
     "tier": "first",

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.437.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel and World Map: flight lines end at the airports, which are named from close by, or on the towns' dots if you prefer.",
+    ],
+  },
+  {
     version: "3.436.0-alpha",
     date: "2027-01-01",
     highlights: ["Setup goes on where you left it if PM was closed halfway."],

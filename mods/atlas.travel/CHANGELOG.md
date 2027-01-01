@@ -2,6 +2,13 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.14.0
+
+- Flights end at their airports on the maps again. From afar the town's dot is large enough to cover them, and closer by
+  each airport has its own dot and its name.
+- If you like the lines on the towns' dots better, choose it under Where the lines of flights end, beside the map. World
+  Map follows that too.
+
 ## 1.13.0
 
 - Trips are found by where you spent your nights. Travel asks first where you lived, and you can have several homes,

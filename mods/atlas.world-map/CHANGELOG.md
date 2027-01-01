@@ -2,6 +2,11 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.9.0
+
+- From close by, every airport where a plane route ends has its name. Before, one beside a town that was named already
+  never had one.
+
 ## 1.8.0
 
 - The map starts as the street map. PM's colours is the plainer choice beside it, and World Map remembers which

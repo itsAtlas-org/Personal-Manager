@@ -32,10 +32,10 @@ const again = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 it("reads back what it wrote", () => {
   expect(readTrips(again(writeTrips([full])))).toEqual({ kind: "ok", value: [full] });
   expect(readTrips(null)).toEqual({ kind: "none" });
-  expect(readSettings(again(writeSettings({ home: "GB", rates: null })))).toEqual({
-    kind: "ok",
-    value: { home: "GB", rates: null },
-  });
+  for (const lines of ["airports", "towns"] as const) {
+    const value = { home: "GB", rates: null, lines };
+    expect(readSettings(again(writeSettings(value)))).toEqual({ kind: "ok", value });
+  }
   expect(readSettings(null)).toEqual({ kind: "none" });
 });
 
@@ -70,7 +70,7 @@ it("opens what was kept before 1.10.0 as it was", () => {
   });
   expect(readSettings({ v: 1, home: null })).toEqual({
     kind: "ok",
-    value: { home: null, rates: null },
+    value: { home: null, rates: null, lines: "airports" },
   });
 });
 

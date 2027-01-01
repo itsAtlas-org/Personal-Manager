@@ -12,7 +12,7 @@ import type { Seen } from "../exports/seen";
 import { byContinent, continentName } from "../places/continents";
 import { countries, countryName } from "../places/world";
 import type { Been } from "../trips/been";
-import type { TravelStore } from "../trips/types";
+import type { LineEnds, TravelStore } from "../trips/types";
 import { Field } from "./Field";
 import { HomesDialog } from "./HomesStep";
 import type { Chosen } from "./WorldMap";
@@ -29,6 +29,7 @@ export function MapPanel({
   seen,
   homes,
   home,
+  lines,
   chosen,
   store,
   onChoose,
@@ -43,6 +44,7 @@ export function MapPanel({
   seen: Seen;
   homes: readonly Home[] | null;
   home: string | null;
+  lines: LineEnds;
   chosen: Chosen | null;
   store: TravelStore;
   onChoose: (chosen: Chosen) => void;
@@ -151,6 +153,20 @@ export function MapPanel({
                   {name}
                 </option>
               ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={say("Where the lines of flights end")}>
+          {(field) => (
+            <Select
+              {...field}
+              compact
+              className="max-w-full"
+              value={lines}
+              onChange={(e) => store.setLines(e.target.value as LineEnds)}
+            >
+              <option value="airports">{say("At the airports")}</option>
+              <option value="towns">{say("On the towns' dots")}</option>
             </Select>
           )}
         </Field>

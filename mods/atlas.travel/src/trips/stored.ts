@@ -23,6 +23,7 @@ import type {
   Journey,
   JourneyDraft,
   Known,
+  LineEnds,
   Means,
   Paper,
   Place,
@@ -300,7 +301,9 @@ export interface Settings {
   /** Null for every country counts, and undefined while the person hasn't said. */
   home: string | null | undefined;
   rates: Rates | null;
+  lines: LineEnds;
 }
+export const NO_SETTINGS: Settings = { home: undefined, rates: null, lines: "airports" };
 
 /** More currencies than there are. */
 const RATES_MOST = 300;
@@ -326,11 +329,13 @@ export function readSettings(raw: unknown): Read<Settings> {
   if ((!unsaid && home !== null && !isCountry(home)) || rates === undefined) {
     return { kind: "unreadable" };
   }
-  return { kind: "ok", value: { home: home as string | null | undefined, rates } };
+  const lines = raw.lines === "towns" ? "towns" : "airports";
+  return { kind: "ok", value: { home: home as string | null | undefined, rates, lines } };
 }
 
-export const writeSettings = ({ home, rates }: Settings): unknown => ({
+export const writeSettings = ({ home, rates, lines }: Settings): unknown => ({
   v: 2,
   ...(home === undefined ? {} : { home }),
   rates,
+  ...(lines === "towns" ? { lines } : {}),
 });

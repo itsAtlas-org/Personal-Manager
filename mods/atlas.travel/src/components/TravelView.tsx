@@ -48,7 +48,8 @@ const TABS = (Object.keys(NAMES) as Tab[]).map((value) => ({ value, label: NAMES
 type Open = Opened | { form: "new" } | { form: "import" };
 
 export function TravelView({ store }: { store: TravelStore }) {
-  const { ready, trips, seen, homes, wishes, home, rates, picked, locked } = useTravel(store);
+  const { ready, trips, seen, homes, wishes, home, rates, lines, picked, locked } =
+    useTravel(store);
   const today = todayIso(useNowTick());
   const [open, setOpen] = useState<Open | null>(null);
   const [deleting, setDeleting] = useState<Trip | null>(null);
@@ -345,7 +346,7 @@ export function TravelView({ store }: { store: TravelStore }) {
       )}
       {usable && !empty && tab === "map" ? (
         <MapTab
-          {...{ trips, seen, homes, wishes, home, today, store, chosen }}
+          {...{ trips, seen, homes, wishes, home, today, lines, store, chosen }}
           onChoose={setChosen}
           onTrip={toTrip}
         />

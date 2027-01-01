@@ -172,6 +172,27 @@ describe("the store", () => {
     store.setHome(null);
     expect(store.get().home).toBeNull();
   });
+
+  it("remembers where lines end, and World Map gets them so", async () => {
+    const pm = await open({
+      trips: {
+        v: 1,
+        items: [
+          trip({
+            from: "2026-01-03",
+            to: "2026-01-10",
+            stays: [],
+            journeys: [flight({ day: "2026-01-03" })],
+          }),
+        ],
+      },
+    });
+    store.setLines("towns");
+    await settled(pm);
+    expect(pm.storage.get("settings")?.value).toMatchObject({ lines: "towns" });
+    const [last] = pm.of("map.layer.set").slice(-1);
+    expect((last.args as MapLayer).places.map(({ name }) => name)).toEqual(["London", "Lisbon"]);
+  });
 });
 
 describe("what is left for World Map", () => {

@@ -29,6 +29,8 @@ export interface Dot {
   name: string;
   /** One that is still a wish is hollow. */
   hollow?: boolean;
+  /** How far from it, on the flat map, the airports are where its lines end. */
+  ports?: readonly number[];
 }
 export interface Flown {
   from: Position;
@@ -48,7 +50,9 @@ export interface Drawing {
   /** The regions of one country over it, and which of them are filled in. */
   regions?: { shapes: readonly Shape[]; seen: ReadonlySet<string> };
   ways: readonly Flown[];
-  /** Where ways end that isn't one of the dots: a smaller dot without a name. */
+  /** The airports where ways end, and how far away the dot of each one's town is, or null when it isn't shown. */
+  ports: readonly { at: Position; name: string; away: number | null }[];
+  /** Where ways end that is neither of them: a smaller dot without a name. */
   ends: readonly Position[];
   hot: readonly { at: Position; times: number }[];
   /** The ones that matter most first. */
@@ -152,6 +156,15 @@ const NAMES_MOST = 60;
 export const dotSize = (scale: number): number =>
   Math.min(5.5, 2.6 + Math.log2(Math.max(1, scale / 900)) * 0.6);
 
+/** A town's dot grows over its airport, up to this radius. From closer by, the airport stands beside it. */
+const COVERS = 8.5;
+const isCovered = (away: number, scale: number): boolean => away * scale + 1.5 <= COVERS;
+/** As large as a dot is from this far. */
+export const dotOver = ({ ports = [] }: Pick<Dot, "ports">, scale: number): number =>
+  ports
+    .filter((away) => isCovered(away, scale))
+    .reduce((most, away) => Math.max(most, away * scale + 1.5), dotSize(scale));
+
 export function drawMap(
   pen: CanvasRenderingContext2D,
   view: View,
@@ -254,31 +267,46 @@ export function drawMap(
     pen.arc(at[0], at[1], 0.6 * across, 0, 2 * Math.PI);
     pen.fill();
   }
-  const seenHere: { at: Spot; name: string }[] = [];
+  const seenHere: { at: Spot; name: string; across: number }[] = [];
+  const portsHere: typeof seenHere = [];
+  for (const port of drawing.ports) {
+    if (port.away !== null && isCovered(port.away, scale)) continue;
+    const at = onScreen(view, size, flat(port.at));
+    pen.beginPath();
+    pen.arc(at[0], at[1], 0.75 * across, 0, 2 * Math.PI);
+    pen.fillStyle = look.way;
+    pen.fill();
+    pen.strokeStyle = look.halo;
+    pen.lineWidth = 1.2;
+    pen.stroke();
+    portsHere.push({ at, name: port.name, across });
+  }
   // The one that matters most is drawn last, on top.
   for (const dot of [...drawing.dots].reverse()) {
     const at = onScreen(view, size, flat(dot.at));
     const isNear = at[0] > -9 && at[0] < width + 9 && at[1] > -9 && at[1] < height + 9;
     if (!isNear) continue;
+    const wide = dotOver(dot, scale);
     pen.beginPath();
-    pen.arc(at[0], at[1], across, 0, 2 * Math.PI);
+    pen.arc(at[0], at[1], wide, 0, 2 * Math.PI);
     pen.fillStyle = dot.hollow ? look.halo : look.dot;
     pen.fill();
     pen.strokeStyle = dot.hollow ? look.dot : look.halo;
     pen.lineWidth = dot.hollow ? 1.8 : 1.2;
     pen.stroke();
-    seenHere.push({ at, name: dot.name });
+    seenHere.push({ at, name: dot.name, across: wide });
   }
   if (!drawing.names) return;
-  if (scale < NAMES_FROM * width && seenHere.length > FEW) return;
-  writeNames(pen, seenHere.reverse().slice(0, NAMES_MOST), across, size, look);
+  // The towns first. An airport has its name where there is room for it then.
+  const all = [...seenHere.reverse(), ...portsHere];
+  if (scale < NAMES_FROM * width && all.length > FEW) return;
+  writeNames(pen, all.slice(0, NAMES_MOST), size, look);
 }
 
 /** The names beside their dots, where they cover no other name, the ones that matter most first. */
 function writeNames(
   pen: CanvasRenderingContext2D,
-  dots: readonly { at: Spot; name: string }[],
-  across: number,
+  dots: readonly { at: Spot; name: string; across: number }[],
   { width }: Size,
   look: Look,
 ) {
@@ -287,7 +315,7 @@ function writeNames(
   pen.textBaseline = "middle";
   pen.lineWidth = 3.5;
   const taken: [number, number, number, number][] = [];
-  for (const { at, name } of dots) {
+  for (const { at, name, across } of dots) {
     const wide = pen.measureText(name).width;
     const beside = across + 5;
     const sides = [at[0] + beside, at[0] - beside - wide];

@@ -51,6 +51,7 @@ import {
   DAY_MOST,
   DIARY_MOST,
   diaryLength,
+  NO_SETTINGS,
   PAPERS_MOST,
   PARTS_MOST,
   readBudget,
@@ -134,6 +135,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     home: env.likelyHome(),
     homeGuessed: true,
     rates: null,
+    lines: "airports",
     seen: NOWHERE,
     homes: null,
     wishes: [],
@@ -187,7 +189,7 @@ export function createTravelStore(env: StoreEnv): TravelStore {
       leaving = false;
       if (state.locked) return;
       try {
-        await setMapLayer(mapLayer(state.trips, state.seen, env.today()));
+        await setMapLayer(mapLayer(state.trips, state.seen, env.today(), state.lines));
       } catch (error) {
         if (error instanceof PmError && error.code === PERMISSION_OFF) return;
         set({ notice: `${NOT_ON_MAP} ${reasonOf(error)}` });
@@ -224,13 +226,14 @@ export function createTravelStore(env: StoreEnv): TravelStore {
     key: "settings",
     empty: null,
     read: readSettings,
-    write: (value) => writeSettings(value ?? { home: undefined, rates: null }),
+    write: (value) => writeSettings(value ?? NO_SETTINGS),
     show: (value, problem) =>
       set({
         ...(value?.home === undefined
           ? guessed(state.seen)
           : { home: value.home, homeGuessed: false }),
         rates: value?.rates ?? null,
+        lines: value?.lines ?? "airports",
         ...unsaved(problem),
       }),
     queue,
@@ -729,8 +732,12 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         () => NOWHERE,
       );
     },
-    setHome: (home) => settings.change((have) => ({ rates: have?.rates ?? null, home })),
-    setRates: (rates) => settings.change((have) => ({ home: have?.home, rates })),
+    setHome: (home) => settings.change((have) => ({ ...(have ?? NO_SETTINGS), home })),
+    setRates: (rates) => settings.change((have) => ({ ...(have ?? NO_SETTINGS), rates })),
+    setLines(lines) {
+      settings.change((have) => ({ ...(have ?? NO_SETTINGS), lines }));
+      sendMap();
+    },
     dismissNotice: () => set({ notice: null }),
     async idle() {
       let last: unknown;
