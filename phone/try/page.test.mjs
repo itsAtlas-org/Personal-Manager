@@ -688,7 +688,14 @@ describe("the page", { concurrency: 4 }, () => {
   it("takes a pattern that a finger draws", async (t) => {
     const p = await open(t);
     const draw = async (dots) => {
-      const b = await p.locator("[data-pad]").boundingBox();
+      // The pad comes up on a sheet: a finger that starts before it stands still draws beside the dots.
+      const pad = p.locator("[data-pad]");
+      let b, before;
+      do {
+        before = b;
+        await p.waitForTimeout(80);
+        b = await pad.boundingBox();
+      } while (b.y !== before?.y);
       const at = (n) => [
         b.x + (b.width * (((n - 1) % 3) * 2 + 1)) / 6,
         b.y + (b.height * (Math.floor((n - 1) / 3) * 2 + 1)) / 6,
