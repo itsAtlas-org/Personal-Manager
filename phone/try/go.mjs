@@ -482,6 +482,19 @@ const PARTS = {
     check("and is gone", (await phone("status")).includes('"code":""'));
     await press("Security", 1500);
     picture("security");
+    // With the phone's own lock switched on, PM asks by itself when it comes up.
+    await tap(`document.querySelector('[data-tg="lock"]')`);
+    await wait(900);
+    await anew();
+    await wait(1500);
+    picture("asks-by-itself");
+    sh("input text 1234");
+    sh("input keyevent 66");
+    await wait(3000);
+    check("PM asks by itself, and the PIN opens it", (await S("scr")) !== "Unlock", await S("scr"));
+    await press("Security", 800);
+    await tap(`document.querySelector('[data-tg="lock"]')`);
+    await wait(900);
     sh("locksettings clear --old 1234");
   },
 

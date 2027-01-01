@@ -23,7 +23,7 @@ import {
 } from "./calendar.js";
 import { deaf, leaveNote, listen, newNote } from "./notes.js";
 import { loadLeft, signOpen } from "./settings.js";
-import { askCode, guarded, heardOfCode, patterns } from "./lock.js";
+import { askCode, byPhone, guarded, heardOfCode, patterns, typeCode } from "./lock.js";
 import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
 import "./focus.js";
@@ -451,16 +451,47 @@ function lock() {
   hush();
   return toLock();
 }
+/** The question Android has on the screen now, 0 for none, and how many there were. */
+let proving = 0;
+let asks = 0;
+/** PM has asked by itself since it came to the front. */
+let greeted = false;
+/** Somebody has unlocked PM since it started. */
+let proved = false;
 async function unlock() {
+  const mine = (proving = ++asks);
   try {
     await phone("prove");
   } catch {
+    // Another question may have taken this one's place.
+    if (proving !== mine) return "";
+    proving = 0;
+    if (S.locked && S.scr === "Unlock") typeCode();
     return "";
   }
+  proving = 0;
   return opened();
+}
+/**
+ * Ask by itself who is there, once each time that PM comes to the front. Whoever puts the question away sees
+ * the locked screen, where a note can be spoken and the button asks again.
+ */
+async function greet() {
+  const may = () => S.locked && S.scr === "Unlock" && !document.hidden && !proving && byPhone();
+  if (greeted || !may()) return;
+  greeted = true;
+  const at = Date.now();
+  let how = await unlock();
+  // Android takes no question while PM is still coming up. Nobody puts one away that quickly.
+  if (!how && Date.now() - at < 400) {
+    await new Promise((r) => setTimeout(r, 600));
+    if (may()) how = await unlock();
+  }
+  if (how) draw(how);
 }
 /** Whoever it is may see PM. */
 function opened() {
+  proved = true;
   S.code = null;
   if (!S.locked) return "";
   Object.assign(S, S.locked);
@@ -602,12 +633,16 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     gone = Date.now();
     ours = sentAway();
+    // Android takes its question away with PM. The next time PM comes up it asks anew.
+    proving = 0;
+    greeted = false;
     return;
   }
   // Somebody who signs in, or picks a file, was sent away by PM itself. Android's own questions and other
   // apps that PM opened get a minute, else "at once" would ask again right after the phone's PIN.
   const free = Math.max(S.again, ours ? 1 : 0) * 60000;
   if (locks() && Date.now() - gone >= free && !S.signing && !S.picking) draw(lock());
+  greet();
   minute();
   app.status();
   if (Date.now() - looked > 5000) look2();
@@ -648,6 +683,7 @@ async function begin() {
     S.scr = S.ready ? "Focus" : "Hello";
     if (locks()) lock();
     draw();
+    greet();
   }).catch((e) => {
     ok = false;
     console.error(e);
@@ -656,7 +692,8 @@ async function begin() {
   });
   await app.status();
   if (S.locked && !locks()) draw(opened());
-  else if (!S.locked && locks()) draw(lock());
+  else if (!S.locked && !proved && locks()) draw(lock());
+  greet();
   await phone("hear", {}, comes).catch((e) => console.warn(why(e)));
   if (!ok) return;
   loadLeft();

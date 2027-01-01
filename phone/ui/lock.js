@@ -22,6 +22,8 @@ const own = () => !!S.phone.enrolled && body();
 
 /** Whether PM asks for anything. */
 export const guarded = () => !!(kind() || (S.on.lock && S.phone.lock !== false));
+/** Whether Android asks: a finger, a face or the phone's own screen lock. */
+export const byPhone = () => S.on.lock && (!kind() || S.phone.enrolled !== false);
 /** What it asks for, in a few words. */
 export const safe = () => {
   const how = [
@@ -72,7 +74,17 @@ V.Security = (L, S) => {
                   : "The one you set up on this phone",
                 null,
                 sw(L, S.on.lock, has, "lock"),
-              )
+              ) +
+              // Android shows an app no reason when it leaves the face out, so PM can only say where to look.
+              (S.on.lock && S.phone.finger && S.phone.face
+                ? setRow(
+                    L,
+                    "phone",
+                    "It never looks for your face?",
+                    "Open Android’s settings, then Device unlock, Face, and switch on “Verify it’s you in apps”",
+                    "!faces",
+                  )
+                : "")
             : (has ? setRow(L, "finger", has, "Set one up in Android first", "!enrol") : "") +
               (S.phone.lock && !code
                 ? setRow(
@@ -130,8 +142,10 @@ const fresh = () => ({ step: "old", old: "", first: "", txt: "", say: "", until:
 /** Start anew, for setting a code (`to` is its kind, or "off") or for opening PM (no `to`). */
 export function askCode(to = "") {
   S.code = { ...fresh(), to, step: !to || kind() ? "old" : "new" };
-  if (now() === "password") DO.focus("code");
+  if (now() === "password" && (to || !byPhone())) typeCode();
 }
+/** Put the keyboard there for the password, when PM has one. */
+export const typeCode = () => S.code && now() === "password" && DO.focus("code");
 /** What is entered now. */
 const now = () => (S.code.step === "old" ? kind() : S.code.to);
 const wait = () => Math.ceil((S.code.until - Date.now()) / 1000);
@@ -197,7 +211,7 @@ V.Code = (L, S, to) => {
 V.Unlock = (L, S) => {
   const t = L.t,
     code = kind(),
-    touch = S.on.lock && (!code || S.phone.enrolled !== false);
+    touch = byPhone();
   const mark = d(
     `width: ${code ? 64 : 92}px; height: ${code ? 64 : 92}px; border-radius: ${L.r14 === "0" ? 0 : code ? 20 : 28}px; background: ${L.primC[0]}; color: ${L.primC[1]}; display: flex; align-items: center; justify-content: center; font-family: ${t.head}; font-size: ${code ? 26 : 36}px; font-weight: 700`,
     "PM",
@@ -219,11 +233,7 @@ V.Unlock = (L, S) => {
               "!unlock",
               `width: ${big}px; height: ${big}px; margin-bottom: 8px; border-radius: 99px; background: ${t.hot}; color: ${t.hot_ink}; display: flex; align-items: center; justify-content: center`,
               ic(own() || !S.phone.lock ? "finger" : "lock", code ? 36 : 58, 1.7),
-              own() === "Face"
-                ? "Unlock with your face"
-                : own()
-                  ? "Unlock with your fingerprint"
-                  : "Unlock",
+              own() ? `Unlock with your ${own().toLowerCase()}` : "Unlock",
             )
           : "") +
           (code ? btn(L, "!forgot", `Forgot the ${code}?`, { k: "quiet", h: 44 }) : "") +
@@ -259,6 +269,9 @@ Object.assign(DO, {
   again(n) {
     S.again = +n;
     remember();
+  },
+  async faces() {
+    await phone("settings", { safety: true }).catch((e) => app.say(why(e), { icon: "x" }));
   },
   async enrol() {
     await phone("enrol").catch((e) => app.say(why(e), { icon: "x" }));

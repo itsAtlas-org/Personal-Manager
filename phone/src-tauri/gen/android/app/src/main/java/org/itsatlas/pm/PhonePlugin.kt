@@ -258,9 +258,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun settings(invoke: Invoke) {
+    val args = invoke.getArgs()
     activity.startActivity(
-      if (invoke.getArgs().optBoolean("health"))
+      if (args.optBoolean("health"))
         Intent(Health.SETTINGS).putExtra(Intent.EXTRA_PACKAGE_NAME, activity.packageName)
+      else if (args.optBoolean("safety")) Intent(Settings.ACTION_SECURITY_SETTINGS)
       else
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
           .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
@@ -481,15 +483,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  /** The question on the screen. Two at once would close each other. */
+  private var asking: CancellationSignal? = null
+
   private fun ask(invoke: Invoke, title: String, ways: Int, other: String?, then: () -> Unit) {
     if (!can(ways)) {
       invoke.reject("This phone has no screen lock.")
       return
     }
     activity.runOnUiThread {
+      asking?.cancel()
+      val stop = CancellationSignal().also { asking = it }
       BiometricPrompt.Builder(activity)
         .setTitle(title)
         .setAllowedAuthenticators(ways)
+        // A face that Android knows opens PM, without a press on "Confirm" after it.
+        .setConfirmationRequired(false)
         .apply {
           if (other != null) {
             setNegativeButton(other, activity.mainExecutor) { _, _ -> invoke.reject(other) }
@@ -497,7 +506,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
         .build()
         .authenticate(
-          CancellationSignal(),
+          stop,
           activity.mainExecutor,
           object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) =

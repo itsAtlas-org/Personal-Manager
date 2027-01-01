@@ -654,6 +654,13 @@
     forgot() {
       code = ["", ""];
     },
+    /** A finger or a face. `putaway` is how often the person puts the question away first. */
+    prove: async () => {
+      if (!start.putaway) return;
+      start.putaway--;
+      await later(450);
+      throw "Cancelled";
+    },
     ...start.android,
   });
 

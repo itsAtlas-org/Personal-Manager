@@ -587,8 +587,69 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.back()), false);
   });
 
+  /** PM leaves the screen, or comes back to it. */
+  const away = (p, hidden) =>
+    p.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  /** Android's question waits until the test answers it. */
+  const asking = (p) =>
+    p.evaluate(() => {
+      window.android.prove = () =>
+        new Promise((yes, no) => {
+          window.known = () => yes();
+          window.notnow = () => no("Cancelled");
+        });
+    });
+  const proofs = async (p) => (await p.asked("phone")).filter((x) => x.ask === "prove").length;
+
+  it("asks by itself who is there, once each time it comes up", async (t) => {
+    const p = await open(t, { ui: { on: { lock: 1 } } });
+    // The made-up phone knows the face at once.
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    assert.equal(await proofs(p), 1);
+    await asking(p);
+    await away(p, true);
+    await p.evaluate(() => (window.pm.S.again = 0));
+    await p.waitForTimeout(1600);
+    await away(p, true);
+    await away(p, false);
+    await p.waitForFunction(() => window.known);
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    assert.equal(await proofs(p), 2);
+    await p.waitForTimeout(500);
+    // Put away: the locked screen stays, and nothing asks again until the button or the next time.
+    await p.evaluate(() => window.notnow());
+    await p.waitForTimeout(900);
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    assert.equal(await proofs(p), 2);
+    await p.tap('[aria-label="Unlock with your fingerprint or face"]');
+    await p.waitForTimeout(60);
+    assert.equal(await proofs(p), 3);
+    // Left with the question open: a new one comes with PM.
+    await away(p, true);
+    await away(p, false);
+    await p.waitForTimeout(60);
+    assert.equal(await proofs(p), 4);
+    await p.evaluate(() => window.known());
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+  });
+
+  it("doesn’t ask by itself after “Lock now”", async (t) => {
+    const p = await open(t, { ui: { on: { lock: 1 } } });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await asking(p);
+    await p.press("!lock");
+    await p.waitForTimeout(300);
+    assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
+    assert.equal(await proofs(p), 1);
+  });
+
   it("stays locked for everything but a spoken note", async (t) => {
-    const p = await open(t, { ui: { on: { lock: 1 } }, made: { android: {} } });
+    // Android's question comes by itself and is put away.
+    const p = await open(t, { ui: { on: { lock: 1 } }, made: { putaway: 1 } });
+    await p.waitForTimeout(600);
     assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
     for (const what of ["Main", "Read:1", "Settings", "Menu", "Notes"]) await p.press(what);
     assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
@@ -604,7 +665,7 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.scr), "Unlock");
     assert.equal(await p.S(() => window.pm.S.notes.length), 1);
     // The mail its notification named opens once it is unlocked.
-    await p.tap('[aria-label="Unlock with your fingerprint"]');
+    await p.tap('[aria-label="Unlock with your fingerprint or face"]');
     await p.waitForFunction(() => window.pm.S.scr === "Read");
     assert.equal(await p.S(() => window.pm.S.arg), "2");
   });
