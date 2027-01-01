@@ -11,7 +11,7 @@ import type { CSSProperties } from "react";
 import type { CalendarEvent } from "../../../lib/types";
 import { drawnTitle } from "../../../lib/ownEvents";
 import { DRAFT_EVENT_CLASS } from "../../../lib/calendar-layout";
-import { eventColour, eventFill, inkOn } from "../../../theme/eventPalette";
+import { eventFill, inkOn, ownColour } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
 import { say } from "../../../kit/lib/words";
 
@@ -47,7 +47,7 @@ export function DragGhost({
   continuesBefore,
   continuesAfter,
 }: Props) {
-  const own = eventColour(ghost.event.color_id);
+  const own = ownColour(ghost.event);
   const create = ghost.kind === "create";
   const style: CSSProperties = {
     ...box,

@@ -44,6 +44,7 @@ mod calendar_editing;
 mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
+mod calendar_labels;
 mod calendar_recur;
 mod calendar_repeats;
 mod calendar_write;

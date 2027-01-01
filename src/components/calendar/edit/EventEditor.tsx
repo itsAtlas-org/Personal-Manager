@@ -176,6 +176,7 @@ import {
 } from "../../../lib/calendarEdit/rsvp";
 import { sayFor } from "../../../lib/calendarEdit/serviceWords";
 import { deviceTimeZoneOrNull, useDepth } from "../../../theme";
+import { ownColour } from "../../../theme/eventPalette";
 import { Button, Callout, ConfirmDialog, Dialog, Skeleton } from "../../ui";
 import { CustomRecurrenceDialog } from "./CustomRecurrenceDialog";
 import { EventColorPicker } from "./EventColorPicker";
@@ -1585,6 +1586,11 @@ export function EventEditor({
                   value={draft.colour}
                   calendarColour={colorOf(row.calendar_id)}
                   labelled={!!loaded.event.label_id}
+                  label={
+                    row.label && loaded.event.label_id === row.event_label_id
+                      ? ownColour(row)
+                      : null
+                  }
                   disabled={!may("colour")}
                   onChange={(colour) =>
                     draftRef.current && setDraft({ ...draftRef.current, colour })
