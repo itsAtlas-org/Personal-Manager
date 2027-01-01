@@ -117,6 +117,7 @@ mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
 mod hardware;
+mod health;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
@@ -837,6 +838,8 @@ pub struct AppState {
     /// What the mail sync remembers between passes (which one is running, what an account waits for).
     /// In memory only, bound to the store epoch it was learned in.
     pub mail: mail::Runtime,
+    /// Which Google Health accounts are being read, and what stopped the last look at one.
+    pub health: health::reading::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -1219,6 +1222,7 @@ impl AppState {
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
+            health: health::reading::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -3075,6 +3079,10 @@ pub fn run() {
             commands::mail_ready_to_file,
             commands::link_google_mail,
             commands::unlink_google_mail,
+            commands::link_google_health,
+            commands::unlink_google_health,
+            commands::google_health_accounts,
+            commands::sync_google_health,
             commands::link_outlook_mail,
             commands::unlink_outlook_mail,
             commands::find_mail_server,

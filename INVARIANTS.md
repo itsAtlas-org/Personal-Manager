@@ -2552,6 +2552,28 @@ of PM's own and no mod gets the record; the first that does changes this entry i
 
 ---
 
+### I-51 · Health data is only read, holds no place, and nobody but the person sees it — **Enforced**
+
+PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:
+
+- **One way in.** Every source hands `store::take` a `Batch`: Google Health, an export file, the phone's Health
+  Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
+  changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
+  tables.
+- **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
+  symptom or a note, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
+  of them read-only (`google::health_scopes`), and a test names them.
+- **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
+  `dailyRollUp`, a question that needs a body. It signs in under a key of its own
+  (`google_oauth_token_health::<address>`), never as a part of "Link everything at once", and the page says what
+  PM reads and where it stays right above the button that opens Google's page, as Google's rules for health data
+  ask.
+- **Figures of two sources are never added up.** A day's figure is one source's and a run that two have is shown
+  once (`health/together.rs`). The rows stay apart, so taking one source out leaves what the others said.
+- **No figure reaches an error or a log.** What stopped a pass is a `Trouble`, whose words are fixed.
+- **No model gets it.** Nothing in `assistant/`, `llm_gateway/`, `mods/` or `mcp` reads `crate::health`; a test in
+  `health/mod.rs` reads those folders. Letting one in is a decision of its own, for each reader.
+
 ## 6. Build tooling and dependencies
 
 ### I-18 · `scripts/` is zero-dependency, and each exception is a recorded decision — **Enforced**

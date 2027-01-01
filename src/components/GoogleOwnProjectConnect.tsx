@@ -6,12 +6,13 @@ import {
   connectDrive,
   connectGoogleCalendarAccount,
   googleSavedProjects,
+  linkGoogleHealth,
   linkGoogleMail,
 } from "../lib/ipc";
 import { Button, Callout, Input } from "./ui";
 import { say, sayWith } from "../kit/lib/words";
 
-type Service = "drive" | "calendar" | "mail";
+type Service = "drive" | "calendar" | "mail" | "health";
 /** With a pasted project, or through the one saved for `projectOf`. */
 type Connect = (clientId?: string, clientSecret?: string, projectOf?: string) => Promise<unknown>;
 
@@ -21,6 +22,8 @@ const CONNECT: Record<Service, Connect> = {
   calendar: (...of) => connectGoogleCalendarAccount(...of),
   mail: (clientId, clientSecret, projectOf) =>
     linkGoogleMail({ clientId, clientSecret, projectOf }),
+  health: (clientId, clientSecret, projectOf) =>
+    linkGoogleHealth({ clientId, clientSecret, projectOf }),
 };
 
 /**

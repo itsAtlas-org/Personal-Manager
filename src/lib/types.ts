@@ -1901,10 +1901,44 @@ export type ProjectProposalEvent =
   | { type: "proposed"; project: string; proposal: ProjectProposal }
   | { type: "finished"; proposed: number };
 
+// --- health ---
+
+/** Where health data came from (Rust `health::store::SourceKind`). */
+export type HealthSource = "google" | "health_connect" | "whoop" | "strava" | "google_export";
+
+/** How much PM has of one source (Rust `health::store::Held`). */
+export interface HealthHeld {
+  kind: HealthSource;
+  /** Unix seconds, when PM last took something from it. */
+  read_at: number | null;
+  sleeps: number;
+  workouts: number;
+  /** Days with a figure. */
+  days: number;
+  /** The first and last day there is anything of, YYYY-MM-DD. */
+  first: string | null;
+  last: string | null;
+}
+
+/** A Google account whose Google Health PM reads (Rust `commands::health::HealthAccount`). */
+export interface HealthAccount {
+  email: string;
+  /** What the person ticked on Google's page. */
+  parts: { activity: boolean; sleep: boolean; body: boolean };
+  needs_reconnect: boolean;
+  reading: boolean;
+  /** How far back PM is, YYYY-MM-DD, until `whole`. */
+  back_to: string | null;
+  whole: boolean;
+  error: string | null;
+  last_synced_at: string | null;
+  held: HealthHeld | null;
+}
+
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "health";
 
 /** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
  *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
