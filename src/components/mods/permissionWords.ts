@@ -91,6 +91,7 @@ const WORDS: Record<string, string> = {
     "Read the names and labels in your address book, and who is related to whom",
   ),
   "pictures.save": say("Save pictures it draws, where you say"),
+  "files.save": say("Save what it keeps to a file, where you say"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -128,6 +129,9 @@ const NOTES: Record<string, string> = {
   ),
   "pictures.save": say(
     "Your system asks you each time where the picture goes, and nothing is saved if you close its window. The mod learns only whether it was saved.",
+  ),
+  "files.save": say(
+    "Your system asks you each time where the file goes, and nothing is saved if you close its window. The mod learns only whether it was saved. The file isn't encrypted, so keep it somewhere safe.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

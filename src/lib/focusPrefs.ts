@@ -78,7 +78,30 @@ export function writeFocusReplies(replies: FocusReplies): void {
   announce();
 }
 
-const followReplies = (changed: () => void) => {
+// --- the briefing, short or whole ----------------------------------------------------------------
+// "Show more" under it stays as it was left (Atlas, 31-12-2026), on this device.
+
+const BRIEFING_OPEN_KEY = "pm.focus.briefing.open";
+
+export function readBriefingOpen(): boolean {
+  try {
+    return localStorage.getItem(BRIEFING_OPEN_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function writeBriefingOpen(open: boolean): void {
+  try {
+    if (open) localStorage.setItem(BRIEFING_OPEN_KEY, "on");
+    else localStorage.removeItem(BRIEFING_OPEN_KEY);
+  } catch {
+    /* best-effort */
+  }
+  announce();
+}
+
+const follow = (changed: () => void) => {
   window.addEventListener(CHANGED_EVENT, changed);
   window.addEventListener("storage", changed);
   return () => {
@@ -87,8 +110,9 @@ const followReplies = (changed: () => void) => {
   };
 };
 
-export const useFocusReplies = (): FocusReplies =>
-  useSyncExternalStore(followReplies, readFocusReplies);
+export const useFocusReplies = (): FocusReplies => useSyncExternalStore(follow, readFocusReplies);
+
+export const useBriefingOpen = (): boolean => useSyncExternalStore(follow, readBriefingOpen);
 
 // --- the split layout's column balance ------------------------------------------------------------
 // How the split layout divides its width between the left column (briefing / focus box / Upcoming)
@@ -267,6 +291,10 @@ export function writeFocusUpcomingDays(days: number): void {
 export type CoreFocusPanel =
   "lead" | "briefing" | "today" | "meetings" | "actions" | "upcoming" | "projects";
 
+/** The Focus box stands in the briefing's window, so it can be switched off but has no place of its own
+ *  (Atlas, 31-12-2026). The two move together, and either can be shown without the other. */
+export const placeOf = (id: FocusPanel): FocusPanel => (id === "actions" ? "briefing" : id);
+
 /** Any panel: one of PM's, or a mod's (#1309), known here as its tab is, `mod:<mod id>`. What is stored
  *  about a mod's panel outlives a pause; `forgetFocusPanel` drops it with the mod. */
 export type FocusPanel = CoreFocusPanel | ModView;
@@ -275,9 +303,9 @@ export type FocusPanel = CoreFocusPanel | ModView;
 export const FOCUS_PANELS: { id: CoreFocusPanel; label: string }[] = [
   { id: "lead", label: say("What needs you first") },
   { id: "briefing", label: say("Today's briefing") },
+  { id: "actions", label: say("Focus box") },
   { id: "today", label: say("Today's tasks") },
   { id: "meetings", label: say("Who did you meet?") },
-  { id: "actions", label: say("Focus box") },
   { id: "upcoming", label: say("Upcoming") },
   { id: "projects", label: say("Projects") },
 ];
@@ -365,12 +393,12 @@ export const FOCUS_ARRANGEMENTS: Readonly<
   Record<FocusPage, Readonly<Record<FocusColumn, readonly CoreFocusPanel[]>>>
 > = {
   day: {
-    left: ["lead", "briefing", "today", "meetings", "actions"],
+    left: ["lead", "briefing", "today", "meetings"],
     right: ["upcoming", "projects"],
   },
   table: {
     left: ["lead", "projects"],
-    right: ["upcoming", "briefing", "today", "meetings", "actions"],
+    right: ["upcoming", "briefing", "today", "meetings"],
   },
 };
 
@@ -384,7 +412,8 @@ export function readFocusArrangement(page: FocusPage): FocusArrangement | null {
       const list = (raw as Record<string, unknown>)[side];
       if (!Array.isArray(list)) return [];
       return list.filter((x): x is FocusPanel => {
-        if (!isPanelId(x) || seen.has(x)) return false;
+        // Stored with a place of its own before it stood with the briefing.
+        if (!isPanelId(x) || placeOf(x) !== x || seen.has(x)) return false;
         seen.add(x);
         return true;
       });
@@ -415,7 +444,7 @@ export function writeFocusArrangement(page: FocusPage, next: FocusArrangement | 
   announce();
 }
 
-/** `a` with a place for each mod's panel that has none yet: last on the side the Focus box is on in
+/** `a` with a place for each mod's panel that has none yet: last on the side the briefing is on in
  *  PM's own arrangement, which leaves the projects their column. */
 export function withModPanels(
   page: FocusPage,
@@ -513,6 +542,7 @@ export function focusViewPrefsAreDefault(): boolean {
     readFocusLayout() === "split" &&
     readFocusSplit() === FOCUS_SPLIT_DEFAULT &&
     readFocusReplies() === "one" &&
+    !readBriefingOpen() &&
     readFocusUpcomingMode() === "list" &&
     readFocusUpcomingRange() === "day" &&
     readFocusUpcomingDays() === FOCUS_UPCOMING_DEFAULT_DAYS &&
@@ -528,6 +558,7 @@ export function resetFocusViewPrefs(): void {
   writeFocusLayout("split");
   writeFocusSplit(FOCUS_SPLIT_DEFAULT);
   writeFocusReplies("one");
+  writeBriefingOpen(false);
   writeFocusUpcomingMode("list");
   writeFocusUpcomingRange("day");
   writeFocusUpcomingDays(FOCUS_UPCOMING_DEFAULT_DAYS);

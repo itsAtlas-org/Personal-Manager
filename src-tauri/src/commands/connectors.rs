@@ -21,7 +21,7 @@ use crate::{
     AppState,
 };
 
-use super::archivist::refuse_if_rebuilding;
+use super::archivist::{refuse_if_rebuilding, Leftover};
 use super::shared::own_client;
 use super::shared::{
     forget_write_grants, google_grant_token_keys, google_grant_users, only_new,
@@ -166,10 +166,11 @@ pub(super) async fn do_connect_drive(
     sign_in.settle_locked(&state, written).await
 }
 
-/// Disconnect one Drive account: forget its token and registry row, and soft-flag its indexed items
-/// `unreachable` (kept findable — never a hard delete). The grant at Google and any per-account
-/// client are released only when no other PM feature still uses the account ([`release_plan`]); the
-/// result names the features that kept them.
+/// Disconnect one Drive account: forget its token and registry row, and delete everything PM indexed
+/// through it (the files at Google are never touched). What PM also has from somewhere else stays, and
+/// so does a file that was imported in full ([`drive::forget_account`]). The grant at Google and any
+/// per-account client are released only when no other PM feature still uses the account
+/// ([`release_plan`]); the result names the features that kept them.
 #[tauri::command]
 pub async fn disconnect_drive(
     app: AppHandle,
@@ -177,6 +178,8 @@ pub async fn disconnect_drive(
     email: String,
 ) -> Result<GoogleDisconnect> {
     require_vault_owner(&app)?;
+    // Before anything is revoked: a disconnect that can't delete what it has to isn't begun.
+    let _claim = claim_disconnect(&state).await?;
     // Google revokes the whole grant, not one feature's share of it. Revoking while Calendar signs in
     // as this account would cut Calendar off, and while backup does, it would sever a grant the user
     // has not asked to give up — a re-granted `drive.file` is a NEW grant, which cannot write the
@@ -196,30 +199,79 @@ pub async fn disconnect_drive(
             let _ = google::revoke(blob.expose()).await;
         }
     }
-    let contacts_write = {
-        // Under the key's refresh lock (taken before the DB guard, never held across an await with
-        // it), so a refresh already in flight can't save its token back after the delete.
-        let _refresh = crate::oauth_loopback::refresh_lock(&drive::account_token_key(&email)).await;
+    // Held to the end (taken before the DB guard), so a refresh already in flight can't save its token
+    // back after the delete.
+    let _refresh = crate::oauth_loopback::refresh_lock(&drive::account_token_key(&email)).await;
+    let (creds, revoked) = (drive_credentials(&plan), plan.revoke);
+    // Off the async runtime, as the connector reset is: a big Drive is thousands of row deletes.
+    let worker = app.clone();
+    let contacts_write = spawn_blocking_result("drive disconnect", move || -> Result<bool> {
+        let state = worker.state::<AppState>();
+        let hold = state.hold_vault(HeldFor::AMoment)?;
         let conn = state.conn()?;
         state.check_same_vault(epoch)?;
-        drive::forget_account(&conn, &email, drive_credentials(&plan))?;
-        if plan.revoke {
-            // The revoke ended the whole grant, a calendar or contacts write scope included.
-            forget_write_grants(&conn, &email)?;
-        }
-        // A kept grant still carries the permission to change contacts if sending was ever on.
-        !plan.revoke
-            && crate::contacts_accounts::write_granted(
+        state.manifest_io()?;
+        let leftovers = remove_drive_account(&conn, &email, creds)?;
+        // The account is out, so what is left is tidied whatever fails from here.
+        let contacts_write = (|| {
+            if revoked {
+                // The revoke ended the whole grant, a calendar or contacts write scope included.
+                forget_write_grants(&conn, &email)?;
+                return Ok(false);
+            }
+            // A kept grant still carries the permission to change contacts if sending was ever on.
+            crate::contacts_accounts::write_granted(
                 &conn,
                 &crate::contacts_accounts::key_of(&email),
-            )?
-    };
-    state.sync_index_only();
+            )
+        })();
+        drop(conn);
+        let forget = |id| crate::duplicates::forget_document(&worker, id);
+        super::archivist::tidy_after_delete(&forget, &hold, leftovers);
+        state.sync_index_only();
+        contacts_write
+    })
+    .await?;
     Ok(GoogleDisconnect {
         kept_for: plan.kept_for,
         calendar_write: false,
         contacts_write,
     })
+}
+
+/// The index, for taking a Drive account out of it. No sync starts while this is held, and one that
+/// runs already is waited for by the person: it would go on adding files of the account behind it.
+pub(super) async fn claim_disconnect(state: &AppState) -> Result<crate::IndexClaim<'_>> {
+    let claim = state
+        .claim_index_soon(crate::IndexHolder::Disconnect, Some(crate::INDEX_WAIT))
+        .await
+        .map_err(|holder| Error::Other(holder.busy_message().into()))?;
+    if sync_snapshot(&state.drive_sync, "drive")?.running {
+        return Err(Error::Other(
+            "PM is reading Google Drive right now. Wait for the sync to finish, or stop it, then try \
+             again."
+                .into(),
+        ));
+    }
+    Ok(claim)
+}
+
+/// Take one Drive account and what only it gave PM out of the store, all or nothing. What is returned
+/// is still to be tidied outside the store, once the guard is let go of
+/// ([`super::archivist::tidy_after_delete`]).
+pub(super) fn remove_drive_account(
+    conn: &rusqlite::Connection,
+    email: &str,
+    creds: drive::Credentials,
+) -> Result<Vec<Leftover>> {
+    let tx = conn.unchecked_transaction()?;
+    let chains = index_only::RekeyChains::read(&tx)?;
+    let mut leftovers = Vec::new();
+    for id in drive::forget_account(&tx, email, creds)? {
+        leftovers.extend(super::archivist::delete_rows(&tx, id, &chains)?);
+    }
+    tx.commit()?;
+    Ok(leftovers)
 }
 
 /// What a Drive disconnect does with the keychain, from its [`release_plan`]: backup signs in through
@@ -1338,6 +1390,62 @@ mod tests {
             .collect::<std::result::Result<_, _>>()
             .unwrap();
         assert_eq!(settings, vec!["drive_moved_refetchless".to_string()]);
+    }
+
+    /// The documents of a disconnected account go with everything that was made of them, and with the
+    /// account's row or not at all.
+    #[test]
+    fn a_drive_that_is_disconnected_leaves_nothing_in_the_index() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        drive::upsert_account(&conn, "a@example.org", "A").unwrap();
+        drive::upsert_account(&conn, "b@example.org", "B").unwrap();
+        conn.execute_batch(
+            "INSERT INTO documents(id, vault_path, title, content_hash, project, source_type, source_id, \
+                                   stored_summary) \
+             VALUES (1, 'idx://gdrive:a@example.org:f1', 'A', 'h1', 'Garden', 'index_only', \
+                     'gdrive:a@example.org:f1', 'What it says'), \
+                    (2, 'idx://gdrive:b@example.org:f2', 'B', 'h2', 'Garden', 'index_only', \
+                     'gdrive:b@example.org:f2', NULL), \
+                    (3, 'notes.md', 'C', 'h3', 'Garden', 'vault', NULL, NULL); \
+             INSERT INTO chunks(document_id, ordinal, content, char_count, kind) \
+             VALUES (1, 0, 'x', 1, 'leaf'), (2, 0, 'y', 1, 'leaf'), (3, 0, 'z', 1, 'leaf');",
+        )
+        .unwrap();
+        let left = remove_drive_account(&conn, "a@example.org", drive::Credentials::Keep).unwrap();
+        assert_eq!(left.iter().map(|l| l.document_id).collect::<Vec<_>>(), [1]);
+        let ids = |sql: &str| -> Vec<i64> {
+            conn.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(ids("SELECT id FROM documents ORDER BY id"), [2, 3]);
+        assert_eq!(ids("SELECT document_id FROM chunks ORDER BY 1"), [2, 3]);
+        assert_eq!(drive::account_emails(&conn).unwrap(), ["b@example.org"]);
+    }
+
+    /// A sync that runs would go on adding files of the account, so a disconnect waits for it to be
+    /// over, and is turned away before it has revoked or deleted anything. None starts meanwhile.
+    #[tokio::test]
+    async fn a_drive_is_not_disconnected_under_a_running_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        state.drive_sync.lock().unwrap().running = true;
+        let said = claim_disconnect(&state).await.map(drop).unwrap_err();
+        assert!(said.to_string().contains("reading Google Drive right now"));
+        assert!(state.index_holder().is_none(), "the index is let go of");
+        state.drive_sync.lock().unwrap().running = false;
+        let claim = claim_disconnect(&state).await.unwrap();
+        assert_eq!(state.index_holder(), Some(crate::IndexHolder::Disconnect));
+        drop(claim);
+        // Before the revoke, in both commands (they need the app, so by their text).
+        let source = include_str!("connectors.rs");
+        let body = &source[source.find("pub async fn disconnect_drive(").unwrap()..];
+        assert!(body.find("claim_disconnect(").unwrap() < body.find("google::revoke(").unwrap());
     }
 
     fn creds_for(users: &[GoogleUse]) -> drive::Credentials {

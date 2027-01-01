@@ -48,7 +48,7 @@ export function AutomaticBackupsSection({
   const warning = noDestinationWarning(destinations);
 
   return (
-    <div className="mt-6 border-t border-border pt-4">
+    <div>
       <SectionLabel>{say("Automatic backups")}</SectionLabel>
       {scheduleError ? (
         <div className="mt-2 flex items-center gap-2">
@@ -63,18 +63,6 @@ export function AutomaticBackupsSection({
         <div className="mt-2 flex max-w-md flex-col gap-3">
           <div className="flex flex-col gap-2">
             <label className="flex items-center gap-2 text-xs text-ink3">
-              <input
-                type="checkbox"
-                checked={schedule.proton_enabled}
-                onChange={(e) => void doToggleDestination("proton", e.currentTarget.checked)}
-                disabled={savingSchedule || busy}
-              />
-              <span>{say("Back up to Proton Drive")}</span>
-              {!protonConnected && (
-                <span className="text-ink4">{say("(connect above to use)")}</span>
-              )}
-            </label>
-            <label className="flex items-center gap-2 text-xs text-ink3">
               {/* Without the grant the box can't be ticked, but one that arrives ticked can be
                   cleared: a restored or copied vault brings the tick and not the access, and the
                   backend refuses every destination change while a ticked Drive has no grant. */}
@@ -87,6 +75,18 @@ export function AutomaticBackupsSection({
               <span>{say("Back up to Google Drive")}</span>
               {!gdriveGranted && (
                 <span className="text-ink4">{say("(grant access above to use)")}</span>
+              )}
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink3">
+              <input
+                type="checkbox"
+                checked={schedule.proton_enabled}
+                onChange={(e) => void doToggleDestination("proton", e.currentTarget.checked)}
+                disabled={savingSchedule || busy}
+              />
+              <span>{say("Back up to Proton Drive")}</span>
+              {!protonConnected && (
+                <span className="text-ink4">{say("(connect above to use)")}</span>
               )}
             </label>
             <label className="flex items-center gap-2 text-xs text-ink3">

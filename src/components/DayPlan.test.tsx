@@ -46,6 +46,7 @@ import { Briefing } from "./Briefing";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   now.briefing = null;
   now.busy = false;
   requestRefresh.mockClear();
@@ -117,7 +118,7 @@ describe("the day's plan in the briefing", () => {
     expect(screen.getByText("Finding 3")).toBeTruthy();
     expect(screen.queryByText("Finding 4")).toBeNull();
     expect(screen.queryByText("Is the trip still on?")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Read it all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(screen.getByText("Finding 4")).toBeTruthy();
     expect(screen.getByText("Is the trip still on?").closest("a")).toBeNull();
     cleanup();
@@ -139,7 +140,7 @@ describe("the day's plan in the briefing", () => {
 
   it("says when it looked again and found nothing new", () => {
     show(plan({ checked_at: "2026-12-29T10:00:00Z" }));
-    expect(screen.getByText(/nothing has changed since/)).toBeTruthy();
+    expect(screen.getByText(/^Checked /).title).toMatch(/nothing has changed since/);
   });
 
   it("shows the ordinary briefing without a plan, and why there is none", () => {
@@ -200,7 +201,7 @@ describe("what the plan would change", () => {
     waiting.mockResolvedValue([entry(1, "Send the budget"), entry(2, "Call the bank", "focus")]);
     show(plan());
     const more = await screen.findByRole("button", {
-      name: "Read it all, with 1 suggested change",
+      name: "Show more, with 1 suggested change",
     });
     expect(screen.queryByText("Suggested changes")).toBeNull();
     fireEvent.click(more);

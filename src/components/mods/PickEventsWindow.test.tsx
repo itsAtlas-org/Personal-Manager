@@ -55,6 +55,8 @@ function Probe() {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // A date in the current year is written without the year.
+  vi.setSystemTime(new Date("2026-06-15T12:00:00"));
   calendarOverview.mockReset().mockResolvedValue({
     accounts: [
       { id: "s1", label: "Home" },

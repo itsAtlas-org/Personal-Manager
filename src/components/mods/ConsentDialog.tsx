@@ -229,7 +229,7 @@ function SignedConsentDialog({
         {screen.description && <p className="break-words">{modText(screen.description)}</p>}
 
         {kind === "update" && screen.widening.length > 0 && (
-          <Callout tone="warning" size="md" live={false}>
+          <Callout size="md" live={false}>
             <p className="font-medium">
               {say("This update asks for more than you allowed before:")}
             </p>

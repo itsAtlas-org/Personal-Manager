@@ -8,7 +8,7 @@
 //   1. a "Remove PM data" button unlocks the checkboxes (they start locked),
 //   2. the user picks what to remove,
 //   3. an "Are you sure?" step itemises exactly what's selected and each consequence,
-//   4. an optional Windows Hello / Touch ID check (when the OS can verify),
+//   4. an optional check by the OS (Windows Hello, the password window on Linux) (when the OS can verify),
 //   5. a type-to-confirm ("Delete PM Data"),
 //   6. then, and only then, the removal runs.
 //
@@ -46,7 +46,7 @@ import { Button, Callout, Dialog, Explain, Input } from "./ui";
 import { say, sayCommas, sayCountWith, sayWith } from "../kit/lib/words";
 
 interface Props {
-  /** Whether the OS can run a Windows Hello / Touch ID check (from app-lock status). When true, the
+  /** Whether the OS can check who it is (from app-lock status). When true, the
    *  wipe requires a successful verification before the final type-to-confirm gate. */
   biometricAvailable: boolean;
 }
@@ -405,7 +405,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
   }, [stage, report, uninstallHint, actionRequired]);
 
   return (
-    <div className="mt-6 border-t border-border pt-4" data-help="settings-remove-data">
+    <div data-help="settings-remove-data">
       <div className="flex items-center gap-1">
         <h2 className="pm-h3 font-head text-base font-semibold text-st-due">
           {say("Remove PM data")}
@@ -575,18 +575,18 @@ export function RemovePmData({ biometricAvailable }: Props) {
           ))}
         </ul>
         {vaultForcedByKeychain && (
-          <p className="mt-3 text-xs text-st-due">
+          <Callout as="p" live={false} className="mt-3">
             {say(
               "Removing your saved keys removes the vault & database along with them — the database's only key is in the keychain, so it can't be kept.",
             )}
-          </p>
+          </Callout>
         )}
         {sel.vaultAndDb && (
-          <p className="mt-3 text-xs font-medium text-st-due">
+          <Callout as="p" live={false} className="mt-3">
             {say(
               "Your vault and database can't be recovered once removed. If you haven't already backed them up, do that first.",
             )}
-          </p>
+          </Callout>
         )}
         {(sel.vaultAndDb || sel.keychain) && (
           <p className="mt-3 text-xs text-ink4">

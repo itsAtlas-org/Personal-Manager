@@ -92,11 +92,26 @@ pub struct RetrievedChunk {
 /// one answer: no row of `documents` ever has it, because a web page is never filed or indexed.
 pub const SOURCE_TYPE_WEB: &str = "web";
 
+/// The `source_type` of a file of the person's own that was found at its service for one answer and that
+/// PM has not indexed (`crate::google_live`). As with a web result, no row of `documents` has it.
+pub const SOURCE_TYPE_ONLINE: &str = "online";
+
 impl RetrievedChunk {
     /// Whether this is a web search result, and so has no row in `documents` or `chunks`: its ids are
     /// stand-ins, unique within one answer and never to be stored or looked up.
     pub fn is_web(&self) -> bool {
         self.source_type.as_deref() == Some(SOURCE_TYPE_WEB)
+    }
+
+    /// Whether this is a file found at its service ([`SOURCE_TYPE_ONLINE`]). Its ids are stand-ins too,
+    /// its `source_path` is its page there, and its `vault_path` says which service.
+    pub fn is_online(&self) -> bool {
+        self.source_type.as_deref() == Some(SOURCE_TYPE_ONLINE)
+    }
+
+    /// Whether its ids name rows of `documents` and `chunks`.
+    pub fn has_row(&self) -> bool {
+        !self.is_web() && !self.is_online()
     }
 }
 
@@ -136,6 +151,13 @@ pub enum Citation {
         title: String,
         url: Option<String>,
         fetched_at: Option<String>,
+    },
+    /// A file of the person's own, found at its service for this answer and not in PM: its title, its
+    /// page there and the service's name. What the model read of it is not kept.
+    Online {
+        title: String,
+        url: Option<String>,
+        place: String,
     },
 }
 
@@ -225,6 +247,11 @@ impl TryFrom<StoredCitation> for Citation {
                 url: None,
                 fetched_at: s.fetched_at,
             }),
+            "online" => Ok(Citation::Online {
+                title: s.title,
+                url: s.url,
+                place: s.vault_path,
+            }),
             _ => Err("a source of a kind this PM doesn't know"),
         }
     }
@@ -280,6 +307,14 @@ impl From<Citation> for StoredCitation {
                 title,
                 url,
                 fetched_at,
+                ..Self::default()
+            },
+            Citation::Online { title, url, place } => Self {
+                kind: kind("online"),
+                document_id: Some(NO_DOCUMENT),
+                title,
+                url,
+                vault_path: place,
                 ..Self::default()
             },
         }
@@ -1493,6 +1528,12 @@ pub fn citations_from(chunks: &[RetrievedChunk]) -> Vec<Citation> {
                     url: c.source_path.clone(),
                     fetched_at: c.chunk_at.clone(),
                 }
+            } else if c.is_online() {
+                Citation::Online {
+                    title: c.title.clone(),
+                    url: c.source_path.clone(),
+                    place: c.vault_path.clone(),
+                }
             } else if c.source_type.as_deref() == Some(crate::ingest::SOURCE_TYPE_CHAT) {
                 Citation::Chat {
                     document_id: c.document_id,
@@ -1896,7 +1937,9 @@ pub fn grounding_sources(chunks: &[RetrievedChunk]) -> String {
     let mut s = String::from("Sources:\n");
     for (i, doc) in grouped.iter().enumerate() {
         let head = doc[0];
-        let loc = head.source_path.as_deref().unwrap_or(&head.vault_path);
+        // Where a file online is, is said by its service's name: its address is made of ids.
+        let path = head.source_path.as_deref().filter(|_| !head.is_online());
+        let loc = path.unwrap_or(&head.vault_path);
         // Whose page it is, and not where on the site: an address can be long and say anything, and the
         // person has the whole of it under the answer.
         let host = head.is_web().then(|| web_host(loc));
@@ -2247,6 +2290,41 @@ mod tests {
 
         // And this PM reads its own back, stand-ins and all.
         assert_eq!(serde_json::from_str::<Vec<Citation>>(&json).unwrap(), now);
+    }
+
+    /// A file found at its service is one of the sources: by its place in the prompt, where its address
+    /// would be nothing but ids, and by its link under the answer, which is kept with it.
+    #[test]
+    fn a_file_online_is_a_source_with_its_place_and_its_link() {
+        let url = "https://docs.google.com/document/d/F1/edit";
+        let mut chunk = rc_full(-1, "Lease", None, "The deposit is 900 euros.");
+        chunk.source_type = Some(SOURCE_TYPE_ONLINE.into());
+        chunk.source_path = Some(url.into());
+        chunk.vault_path = "Google Drive".into();
+        assert!(chunk.is_online() && !chunk.is_web() && !chunk.has_row());
+
+        let prompt = grounding_sources(std::slice::from_ref(&chunk));
+        assert!(prompt.contains("[1] Lease (Google Drive)\n"), "{prompt}");
+        assert!(!prompt.contains(url));
+        // It is the person's own file, and no web page.
+        assert_eq!(
+            instruction_for(std::slice::from_ref(&chunk), FileMatch::Good),
+            grounding_instruction()
+        );
+
+        let sources = citations_from(&[chunk]);
+        let online = Citation::Online {
+            title: "Lease".into(),
+            url: Some(url.into()),
+            place: "Google Drive".into(),
+        };
+        assert_eq!(sources, [online]);
+        let stored = serde_json::to_string(&without_web_results(&sources)).unwrap();
+        assert!(!stored.contains("900 euros"));
+        assert_eq!(
+            serde_json::from_str::<Vec<Citation>>(&stored).unwrap(),
+            sources
+        );
     }
 
     /// A minimal chunk for the pure-`diversify` tests — only `chunk_id`, `document_id`, and

@@ -425,6 +425,18 @@ describe("Disconnect a backup destination", () => {
 });
 
 // Settings has no Save button: the schedule saves as it changes, and "Keep last" once it's typed.
+describe("Where backups go", () => {
+  it("has a card for each place, Google Drive first", async () => {
+    await mountPanel();
+    const cards = [...document.querySelectorAll(".backup-place")];
+    expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual([
+      "Google Drive",
+      "Proton Drive",
+      expect.stringMatching(/folder/i),
+    ]);
+  });
+});
+
 describe("A folder or a USB drive", () => {
   const USB = "/media/usb/backups";
   const HEADING = "A folder or a USB drive";
@@ -724,7 +736,7 @@ describe("the automatic schedule saves as it changes", () => {
     backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
     await mountPanel();
     expect(
-      await screen.findByText("Weekly → Proton Drive, Google Drive (no access on this computer)"),
+      await screen.findByText("Weekly → Google Drive (no access on this computer), Proton Drive"),
     ).toBeTruthy();
     expect(screen.getByText("to Proton Drive").nextSibling?.textContent).toMatch(/^04-03/);
     expect(screen.getByText("to Google Drive").nextSibling?.textContent).toBe("None yet");
@@ -744,7 +756,7 @@ describe("the automatic schedule saves as it changes", () => {
     protonCliStatus.mockReturnValue(new Promise(() => {}));
     backupGdriveStatus.mockReturnValue(new Promise(() => {}));
     await mountPanel();
-    expect(screen.getByText("Weekly → Proton Drive, Google Drive")).toBeTruthy();
+    expect(screen.getByText("Weekly → Google Drive, Proton Drive")).toBeTruthy();
     expect(screen.queryByText(/scheduled backups/)).toBeNull();
   });
 

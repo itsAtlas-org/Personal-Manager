@@ -19,17 +19,20 @@
 //! country}`. This file doesn't read the mail and couldn't (I-47): `commands/mail_bookings.rs` hands over the
 //! ticked ones, and of the mail they were in, who sent it or what else it says there is nothing in them.
 //!
+//! The mod may say what it has already (`have`, API 1.16), so that PM's list puts those last. That is the mod's own
+//! data and goes to PM's page alone; which of them were found, the person sees and the mod isn't told.
+//!
 //! PM's page names the ticked ones by their rows, and they are read again here, under the guard the grant is
 //! checked under: nothing a page or a frame said about one is passed on.
 
 use std::collections::HashSet;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::calendar_calls::{TEXT_MAX_CHARS, UID_MAX_CHARS};
 use super::events::{emit_with, Emitted, BOOKINGS_PICKED};
-use super::handlers::no_args;
+use super::handlers::parse_object;
 use super::{Host, ModError, PageAction, Reply};
 use crate::calendar_bookings::{bookings, Booking, Kind, Moment};
 use crate::mods::runtime::Audience;
@@ -40,12 +43,69 @@ pub const BOOKINGS_MAX: usize = 300;
 /// How many go in one message: as many of the longest as stay under `MAX_EVENT_BYTES`.
 const PER_MESSAGE: usize = 15;
 
-/// `ui.pickBookings()`: PM's own list of the flights, trains and stays it finds.
+/// The most a mod may say it has: a life of travelling. And how many words name one place, and how long one may be.
+const HAVE_MAX: usize = 5_000;
+const WORDS_MAX: usize = 12;
+const WORD_MAX_CHARS: usize = 100;
+
+/// A journey or a stay that the mod has already.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Had {
+    kind: Kind,
+    /// The first and the last day, `YYYY-MM-DD`.
+    from: String,
+    to: String,
+    #[serde(default)]
+    time: Option<String>,
+    #[serde(default)]
+    number: Option<String>,
+    /// What the places are called. A stay has its own in `end`.
+    #[serde(default)]
+    start: Vec<String>,
+    #[serde(default)]
+    end: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PickArgs {
+    #[serde(default)]
+    have: Vec<Had>,
+}
+
+/// `ui.pickBookings({have?})`: PM's own list of the flights, trains and stays it finds.
 pub(super) fn pick(args: &Value) -> Result<Reply, ModError> {
-    no_args(args)?;
+    let said: PickArgs = parse_object(args)?;
+    if said.have.len() > HAVE_MAX {
+        return Err(ModError::bad_args(format!(
+            "At most {HAVE_MAX} that you have already."
+        )));
+    }
+    for one in &said.have {
+        if one.start.len() > WORDS_MAX || one.end.len() > WORDS_MAX {
+            return Err(ModError::bad_args(format!(
+                "At most {WORDS_MAX} words for a place."
+            )));
+        }
+        let texts = [&one.from, &one.to]
+            .into_iter()
+            .chain(&one.time)
+            .chain(&one.number)
+            .chain(&one.start)
+            .chain(&one.end);
+        if texts
+            .into_iter()
+            .any(|t| t.chars().nth(WORD_MAX_CHARS).is_some())
+        {
+            return Err(ModError::bad_args(format!(
+                "A word is at most {WORD_MAX_CHARS} characters."
+            )));
+        }
+    }
     Ok(Reply::Page {
         action: PageAction::UiPickBookings,
-        args: json!({}),
+        args: json!(said),
     })
 }
 

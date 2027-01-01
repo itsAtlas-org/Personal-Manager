@@ -122,7 +122,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on, and never deletes any. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook mail it can't move yet, nor mail on a server that can't do it in one step. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -146,7 +146,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-tags": {
     title: say("Tags"),
     body: say(
-      "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
+      "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Undo takes the last change back, and so does Ctrl+Z (⌘Z on a Mac). Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
     ),
   },
   "mail-rules": {
@@ -164,7 +164,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-select": {
     title: say("Several mails at once"),
     body: say(
-      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
+      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read is in PM only. Esc selects none.",
     ),
   },
   "mail-stack": {
@@ -179,10 +179,16 @@ export const HELP: Record<string, HelpEntry> = {
       "Move to puts the mail in the folder PM expects, in your mailbox too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. In Gmail a folder is a label: the mail gets it and leaves the inbox, or the label you have open, and stays in All mail. The box with an arrow archives: the mail only leaves the inbox. Move to inbox brings a mail back and takes off the label you have open, or the only one it has. A mail you read in PM is marked read when you file it. Undo puts it back, and so does Ctrl+Z (⌘Z on a Mac), one press after the other.",
     ),
   },
+  "mail-delete": {
+    title: say("Deleting a mail"),
+    body: say(
+      "Puts the mail in the bin of its own account, in your mailbox too, and opens the next one. Your provider keeps it there for a while, 30 days at Gmail, and then deletes it for good. PM never empties a bin. Undo takes the mail out again with its folder and labels, and so does Ctrl+Z (⌘Z on a Mac). Later you find it under Bin, and take it out in your provider's own app. PM doesn't delete spam or drafts, and for Gmail you turn on filing first.",
+    ),
+  },
   "mail-file-gmail": {
     title: say("Turn on filing for Gmail"),
     body: say(
-      "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail with this.",
+      "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Gmail's bin. PM can't send mail with this, or delete any for good.",
     ),
   },
   "mail-sort": {
@@ -242,7 +248,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-everything": {
     title: say("Turn on everything for mail"),
     body: say(
-      "Asks Google or Microsoft once for all PM can do with this mailbox: filing (Gmail), sending, and rules that run there. Without it PM only reads the mail, and asks again for each as you turn it on. Nothing is sent until you press Send, and rules are only the ones you make. PM can't delete mail either way.",
+      "Asks Google or Microsoft once for all PM can do with this mailbox: filing (Gmail), sending, and rules that run there. Without it PM only reads the mail, and asks again for each as you turn it on. Nothing is sent until you press Send, and rules are only the ones you make. PM can't delete mail for good either way.",
     ),
   },
   "mail-send-on": {
@@ -350,7 +356,7 @@ export const HELP: Record<string, HelpEntry> = {
   "people-import": {
     title: say("Importing people"),
     body: say(
-      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out.",
+      "Import from a vCard (.vcf) file, or link Google, Apple or Outlook Contacts in Settings. For a file, PM shows what it found before saving anything. People you already have keep their details, gaps are filled, and matches in Trash come back. You can label everyone imported and review possible duplicates. Files over 128 MB are refused. If PM is sending to Google or Apple, you can also add the new people there; likely matches are left out. From a Snapchat export you tick which friends become contacts and which saved chats become documents.",
     ),
   },
   "people-export": {
@@ -398,7 +404,19 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-gmail": {
     title: "Gmail",
     body: say(
-      "Reads a Google account's mail into the Mail tab. PM only reads it until you turn on filing, sending or rules, or everything at once: then it moves a mail to a label when you press it in the Mail tab, and sends what you press Send on. It never deletes anything. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+      "Reads a Google account's mail into the Mail tab. PM only reads it until you turn on filing, sending or rules, or everything at once: then it moves a mail to a label when you press it in the Mail tab, and sends what you press Send on. Delete puts a mail in Gmail's bin, and PM never deletes any for good. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+    ),
+  },
+  "settings-google-health": {
+    title: "Google Health",
+    body: say(
+      "Reads a Google account's steps, distance, active minutes, energy, workouts, sleep, weight and resting heart rate, all the years there are. That covers a Fitbit, a Pixel Watch and what was in Google Fit, and what other watches and apps put into Health Connect on your phone, once the Google Health app there reads it. PM never reads routes, heart traces, cycles or symptoms, and changes nothing. It is kept encrypted on this computer and in your backups. Google's Health API must be on in your Cloud project. Reconnect means Google signed PM out; what is here is kept. Remove takes all PM read from this account away; nothing changes at Google.",
+    ),
+  },
+  "settings-health-files": {
+    title: say("Health files"),
+    body: say(
+      "Reads the health data you exported yourself from Strava, Whoop, Google Fit or Fitbit: workouts, sleep, steps and the day's figures. PM reads the files on this computer, says what is in them, and keeps it when you press Add to PM, encrypted and in your backups. It sends nothing anywhere and leaves out routes, notes and journals. Choose a newer export later to add what is new; nothing counts twice. Remove takes away what PM has from one service's files; the files stay where they are.",
     ),
   },
   "settings-outlook-mail": {
@@ -410,7 +428,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-server-mail": {
     title: say("Other email"),
     body: say(
-      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM moves a mail there when you press a folder, if the server can do that in one step, and sends what you press Send on, once you turn on sending: that goes by another server, which gets the password too. It never deletes mail there. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
+      "Reads a mailbox at any other provider into the Mail tab: Yahoo, Fastmail, a work or school, or your own domain. Type the address and PM looks for its mail server; type the server yourself if it finds none. Then the user name and password. Many providers want an app password, which you make in their settings. PM keeps the password in this computer's keychain and gives it only to that server, over an encrypted connection. PM moves a mail there when you press a folder, if the server can do that in one step, and sends what you press Send on, once you turn on sending: that goes by another server, which gets the password too. Delete puts a mail in that mailbox's bin, and PM never deletes any for good. Proton, Tuta and HEY can't be linked. Remove takes PM's copy and the password away; your mailbox stays as it is.",
     ),
   },
   "settings-apple-contacts": {
@@ -428,7 +446,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-apple-mail": {
     title: say("Apple (iCloud) Mail"),
     body: say(
-      "Reads this account's iCloud Mail into the Mail tab. PM moves a mail to a folder, or makes one, only when you press it in the Mail tab, and never deletes or sends anything. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
+      "Reads this account's iCloud Mail into the Mail tab. PM moves a mail to a folder, or makes one, only when you press it in the Mail tab, and sends only what you press Send on. Delete puts a mail in your iCloud bin, and PM never deletes any for good. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
     ),
   },
   "settings-apple-link": {
@@ -756,7 +774,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-panels": {
     title: say("Panels"),
     body: say(
-      "Choose what the Focus tab shows: what needs you first, today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, up beside the top one too, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
+      "Choose what the Focus tab shows: what needs you first, today's briefing, the Focus box in its window, today's tasks, Who did you meet?, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, up beside the top one too, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
     ),
   },
   "settings-briefing-sidebar": {
@@ -849,7 +867,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-a11y-keys": {
     title: say("Single-key shortcuts"),
     body: say(
-      "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
+      "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if you press keys by accident, or control your computer by talking: such a program can type a spoken word as letters, and PM would take a t or a c as a shortcut. PM's own voice input never sets them off. Set per device, including the pop-out Calendar.",
     ),
   },
 
@@ -1603,7 +1621,7 @@ export const HELP: Record<string, HelpEntry> = {
   "map-data": {
     title: say("Map data"),
     body: say(
-      "What PM may fetch and keep of the map. 'Stream the map' is off until you turn it on, on this computer only; OpenFreeMap and Cloudflare can then see your internet address and the parts you view (their error log may keep them). Fetched parts are encrypted and kept 30 days; 'Clear' deletes them. Downloaded areas work offline but aren't encrypted, so take a whole town, not the streets round a home. 'Show people and your places at town level only while streaming' is on by default, so OpenFreeMap can't tell where people, or you, live. Postcode lists come from GeoNames, which sees your internet address and countries; addresses are looked up on this computer. Closing PM drops waiting downloads. Mods can't start downloads or turn streaming on.",
+      "What PM may fetch and keep of the map. 'Stream the map' is off until you turn it on, on this computer only; OpenFreeMap and Cloudflare can then see your internet address and the parts you view (their error log may keep them). Fetched parts are encrypted and kept 30 days; 'Clear' deletes them. Downloaded areas work offline but aren't encrypted, so take a whole town, not the streets round a home. 'Show people and your places at town level only while streaming' is on by default, so OpenFreeMap can't tell where people, or you, live. Every area goes to one folder: PM's own, or one you choose. Postcodes and towns come from GeoNames for the whole world at once, so it learns nothing of whom you know; addresses are looked up on this computer. Closing PM drops waiting downloads. Mods can't start downloads or turn streaming on.",
     ),
   },
   "settings-storage-mods": {
@@ -1627,7 +1645,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-region": {
     title: say("Region format"),
     body: say(
-      "How PM and its mods write times, numbers, money, and the names of months and weekdays: the same as this computer, the British way (15:30) or the American way (3:30 PM). When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year.",
+      "How PM and its mods write times, numbers and money: the same as this computer, or the British, American, German, French, Swiss, Indian or Chinese way. When the computer doesn't say which it uses, PM writes the British way. Dates in numbers are always day, month, year, and the names of months and weekdays are in PM's language.",
     ),
   },
   "settings-timezone": {
@@ -1669,13 +1687,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-help-mode": {
     title: say("Help mode"),
     body: say(
-      "While this is on, hover any highlighted section to see an explanation like this one.",
+      "While this is on, the areas PM can explain are coloured: hover one to see an explanation like this one. The ? at the top right of the window turns it on and off too.",
     ),
   },
   "settings-app-lock": {
     title: say("App lock"),
     body: say(
-      "Asks for Windows Hello before PM opens; Windows only for now, and off until you turn it on. It takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
+      "Checks that it's you before PM opens: with Windows Hello, or on Linux in your desktop's own password window, which takes your fingerprint or face too if your system does. Not on a Mac yet. Off until you turn it on, and it takes effect next time you open PM. It only locks the window: your data is encrypted anyway. If your device can't verify, you can still get in.",
     ),
   },
   "settings-connected-apps": {
@@ -1706,6 +1724,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Google sign-in (one-time setup)"),
     body: say(
       "Your own Google Cloud 'Desktop app' OAuth client, pasted once and shared by every Google service. PM ships no Google secret; yours stays in your keychain. It connects nothing by itself. Advanced Protection accounts need 'Advanced Protection account? Use its own project'. Disconnecting one service never cuts off another.",
+    ),
+  },
+  "connectors-google-live": {
+    title: say("Search Google live"),
+    body: say(
+      "Lets an answer search your Google Drive, Gmail and Google Calendar at Google while you wait, beside what PM has synced: files you never chose, older mail, and the newest changes. You tick which. The naming words of your question and its days go to Google; what comes back is used for that answer and not kept. It only reads. It needs a client of its own in Google Cloud, with “Use this client for an AI-powered agent” ticked. Check tells you whether Google answers, and what is missing if not.",
     ),
   },
   "connectors-microsoft-client": {
@@ -1764,7 +1788,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-drive": {
     title: "Google Drive",
     body: say(
-      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
+      "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads up to four files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Disconnecting one deletes what PM indexed from it. Tokens stay in your keychain.",
     ),
   },
   "settings-drive-firstsync": {
@@ -1848,7 +1872,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-record": {
     title: say("What PM records"),
     body: say(
-      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy, for example to report a fault. What errors said can name your files, projects and accounts, so it is left out unless you tick it. It is kept for 90 days, then only as daily counts, and isn't in backups.",
+      "PM notes what failed, what took over a second, when its window stood still and whether it closed properly, on this computer only. If you say yes to it, it also notes which tabs you use, what you have PM do, and when, but not your words or names. It never sends any of it. 'Make a report' puts the last days together as text you can read, then save or copy. The report to send has nothing private in it, so anyone can send it to get a fault fixed. The one for yourself can also have what you did in PM and what errors said, which can name your files, projects and accounts. It is kept for 90 days, then only as daily counts, and isn't in backups.",
     ),
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
@@ -2050,7 +2074,7 @@ export const HELP: Record<string, HelpEntry> = {
   "focus-briefing": {
     title: say("Today's briefing"),
     body: say(
-      "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead.",
+      "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead, with a bar while it is made. Show more stays as you left it.",
     ),
   },
   "focus-today": {

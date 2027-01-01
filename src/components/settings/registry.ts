@@ -53,6 +53,7 @@ export const CONNECTOR_ANCHORS = {
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
   googleMail: "sec-connectors-gmail",
+  googleHealth: "sec-connectors-google-health",
   microsoft: "sec-connectors-microsoft",
   outlookContacts: "sec-connectors-outlook-contacts",
   microsoftMail: "sec-connectors-outlook-mail",
@@ -65,6 +66,8 @@ export const CONNECTOR_ANCHORS = {
   people: "sec-connectors-people",
   files: "sec-connectors-files",
   mail: "sec-connectors-mail",
+  healthFiles: "sec-connectors-health-files",
+  health: "sec-connectors-health",
   signIns: "sec-connectors-sign-ins",
   /** The iCloud mailboxes, only there when the page is sorted by kind. */
   appleMail: "sec-connectors-apple-mail",
@@ -306,7 +309,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: say("Region format"),
             hint: say("How times, numbers and money are written"),
             keywords: sayToFind(
-              "region format locale clock 12 24 hour am pm british american uk us numbers money currency month weekday names",
+              "region format locale clock 12 24 hour am pm british american german european french swiss indian chinese lakh uk us numbers money currency month weekday names",
             ),
           },
           {
@@ -531,9 +534,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.google,
             label: "Google",
-            hint: say("Calendar, Contacts, Drive and Gmail"),
+            hint: say("Calendar, Contacts, Drive, Gmail and Health"),
             keywords: sayToFind(
-              "google gmail mail email inbox calendar drive sheets docs contacts account sign in link sync",
+              "google gmail mail email inbox calendar drive sheets docs contacts health fit fitbit steps sleep account sign in link sync",
             ),
             by: "company",
           },
@@ -561,6 +564,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: say("Yahoo, Fastmail, work, school or your own domain"),
             keywords: sayToFind(
               "mail email inbox imap server password yahoo aol fastmail gmx web.de zoho work school university domain account link sync",
+            ),
+            by: "company",
+          },
+          {
+            id: CONNECTOR_ANCHORS.healthFiles,
+            label: say("Health files"),
+            hint: say("From Strava, Whoop, Fitbit and Google Fit"),
+            keywords: sayToFind(
+              "health strava whoop fitbit google fit takeout export import file zip csv steps sleep workouts",
             ),
             by: "company",
           },
@@ -611,6 +623,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             hint: say("Gmail, Outlook, iCloud Mail and others"),
             keywords: sayToFind(
               "mail email inbox google gmail microsoft outlook hotmail live apple icloud imap server yahoo aol fastmail gmx zoho work school university account sign in link sync",
+            ),
+            by: "kind",
+          },
+          {
+            id: CONNECTOR_ANCHORS.health,
+            label: say("Health"),
+            hint: say("Google Health, Fitbit, Strava and Whoop"),
+            keywords: sayToFind(
+              "health google fit fitbit strava whoop steps sleep workouts running weight heart rate watch account sign in link sync",
             ),
             by: "kind",
           },
@@ -668,9 +689,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-data-applock",
             label: say("App lock"),
-            hint: say("Lock PM when you step away"),
+            hint: say("Checks that it’s you before PM opens"),
             keywords: sayToFind(
-              "app lock password passphrase pin unlock security privacy fingerprint",
+              "app lock password passphrase pin unlock security privacy fingerprint face howdy polkit",
             ),
           },
           {

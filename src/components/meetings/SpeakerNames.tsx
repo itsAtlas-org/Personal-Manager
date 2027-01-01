@@ -325,7 +325,7 @@ function Names({ docId, turns, speakers, busy, onSave, onClose }: NamesProps) {
         );
       })}
       {twice.length > 0 && (
-        <Callout tone="warning" live>
+        <Callout live={false} role="status">
           {say(
             "{names} is there twice. Saving makes them one speaker, and PM can't tell them apart again later.",
             { names: sayList(twice) },

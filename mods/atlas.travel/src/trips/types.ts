@@ -27,7 +27,8 @@ export type Means = "flight" | "train" | "coach" | "ferry" | "car";
 /** What a person fills in about one journey. */
 export interface JourneyDraft {
   by: Means;
-  day: Day;
+  /** "" when nobody knows any more, which is so only in a trip without exact days. */
+  day: Day | "";
   /** The local time it leaves, as `HH:MM`, or "" when nobody said. */
   time: string;
   from: End;
@@ -42,10 +43,10 @@ export interface Journey extends JourneyDraft {
   id: string;
 }
 
-/** Some days in one place. */
+/** Some days in one place. Both are "" when nobody knows them any more. */
 export interface StayDraft extends Place {
-  from: Day;
-  to: Day;
+  from: Day | "";
+  to: Day | "";
   /** The hotel, or whose sofa it is. */
   where: string;
   reference: string;
@@ -55,12 +56,46 @@ export interface Stay extends StayDraft {
   id: string;
 }
 
+/** How well a trip's days are known. */
+export type Known = "day" | "month" | "year" | "none";
+
 export interface TripDraft {
   /** "" for a trip that is called by its places. */
   name: string;
-  from: Day;
-  to: Day;
+  /** Its first and last day. Of a trip that only a month or a year is known of, the first and the last of that;
+   *  and "" when nothing is. */
+  from: Day | "";
+  to: Day | "";
+  known: Known;
+  /** One of `kinds.ts`, the person's own word for another, or "". */
+  kind: string;
+  /** How many went, or null when nobody said. */
+  people: number | null;
+  /** It can have several lines. */
   note: string;
+  details: readonly Detail[];
+}
+
+/** Something else worth keeping, by the person's own name for it: the ship, or the kilometres skied. */
+export interface Detail {
+  name: string;
+  value: string;
+}
+
+export type CostFor = "accommodation" | "transport" | "fees" | "food" | "other";
+
+/** One thing that was paid for. */
+export interface CostDraft {
+  category: CostFor;
+  /** In the currency's smallest unit, so that sums are exact. */
+  amount: number;
+  /** Three letters, as it was paid. */
+  currency: string;
+  what: string;
+}
+
+export interface Cost extends CostDraft {
+  id: string;
 }
 
 /** A document of the person's that goes with a trip. */
@@ -76,6 +111,17 @@ export interface Trip extends TripDraft {
   stays: readonly Stay[];
   journeys: readonly Journey[];
   papers: readonly Paper[];
+  costs: readonly Cost[];
+}
+
+/** A trip with everything it holds, as a file has it. Its id is null when the file gives it none. */
+export type TripInFile = Omit<Trip, "id"> & { id: string | null };
+
+/** The currency everything is shown in, and what one of each other one is worth in it. */
+export interface Rates {
+  into: string;
+  /** Only what the person gave. */
+  worth: Readonly<Record<string, number>>;
 }
 
 /** A trip somebody's photos say they made. */
@@ -97,6 +143,8 @@ export interface TravelState {
   home: string | null;
   /** They haven't said, so `home` is what Travel makes of it. */
   homeGuessed: boolean;
+  /** What the person wants costs shown in, or null for each in its own currency. */
+  rates: Rates | null;
   /** Where they were day by day, from what they brought in. */
   seen: Seen;
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
@@ -113,14 +161,17 @@ export interface TravelStore {
   subscribe(listener: () => void): () => void;
   /** Read what is kept and put the dates on the Calendar. */
   start(): Promise<void>;
-  /** A new trip, with the place it goes to. */
-  addTrip(draft: TripDraft, place: Place): void;
+  /** A new trip, with the place it goes to and the journeys that were given with it. */
+  addTrip(draft: TripDraft, place: Place, journeys: readonly JourneyDraft[]): void;
   changeTrip(id: string, draft: TripDraft): void;
   removeTrip(id: string): void;
   /** A new journey, for one trip, or (null) for the trip it belongs to by its day and its places. */
   addJourney(trip: string | null, draft: JourneyDraft): void;
   changeJourney(trip: string, id: string, draft: JourneyDraft): void;
   removeJourney(trip: string, id: string): void;
+  addCost(trip: string, draft: CostDraft): void;
+  changeCost(trip: string, id: string, draft: CostDraft): void;
+  removeCost(trip: string, id: string): void;
   addStay(trip: string, draft: StayDraft): void;
   changeStay(trip: string, id: string, draft: StayDraft): void;
   removeStay(trip: string, id: string): void;
@@ -128,6 +179,10 @@ export interface TravelStore {
   addSeen(seen: Seen): void;
   /** The trips and the flights that the person ticked. */
   addFound(trips: readonly FoundTrip[], flights: readonly JourneyDraft[]): void;
+  /** The trips the person ticked out of a file of Travel's own. */
+  addFromFile(trips: readonly TripInFile[]): void;
+  /** Have the person say where a file with all the trips goes. It can take more than one file. */
+  saveToFile(): Promise<void>;
   /** Open PM's list of the flights, trains and stays in the person's calendars. */
   askForTickets(): void;
   /** Some of what they ticked there, and whether it was the last. */
@@ -147,6 +202,7 @@ export interface TravelStore {
   /** Delete all the days. The trips stay. */
   forgetSeen(): void;
   setHome(country: string | null): void;
+  setRates(rates: Rates | null): void;
   dismissNotice(): void;
   /** Resolves when nothing is on its way to PM any more. */
   idle(): Promise<void>;

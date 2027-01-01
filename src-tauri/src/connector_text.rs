@@ -144,11 +144,11 @@ fn can_be_read(conn: &Connection, doc: i64) -> Result<bool> {
 }
 
 /// One piece of a document's text, as the splitter cut it.
-struct Passage {
+pub(crate) struct Passage {
     /// The stored chunk it is the text of, when the text is still the one that was indexed.
-    chunk: Option<i64>,
-    heading: Option<String>,
-    text: String,
+    pub(crate) chunk: Option<i64>,
+    pub(crate) heading: Option<String>,
+    pub(crate) text: String,
 }
 
 /// [`read_into`] once the texts are there. A chunk the search found gets its own text; passages that
@@ -316,7 +316,7 @@ fn leaf_ids(conn: &Connection, doc: i64) -> Result<Vec<(i64, i64)>> {
 
 /// The passages that hold most of the question's words, at most [`BY_WORDS`], best first. A word counts
 /// for more the fewer passages have it, so the words of every sentence decide nothing.
-fn by_words(query: &str, passages: &[Passage]) -> Vec<usize> {
+pub(crate) fn by_words(query: &str, passages: &[Passage]) -> Vec<usize> {
     let words = |text: &str| -> HashSet<String> {
         fts_tokens(text).iter().map(|w| w.to_lowercase()).collect()
     };

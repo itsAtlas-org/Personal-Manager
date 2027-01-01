@@ -1584,12 +1584,13 @@ fn fit_looked_up(
     })
 }
 
-/// The chunks a reaction to this answer can be about: the person's own. A web page's ids are stand-ins,
-/// and recorded they would name nothing, or one day somebody else's chunk.
+/// The chunks a reaction to this answer can be about: those in PM. The ids of a web page, and of a file
+/// found at its service, are stand-ins, and recorded they would name nothing, or one day somebody else's
+/// chunk.
 fn file_chunk_ids(retrieved: &[RetrievedChunk]) -> Vec<i64> {
     retrieved
         .iter()
-        .filter(|c| !c.is_web())
+        .filter(|c| c.has_row())
         .map(|c| c.chunk_id)
         .collect()
 }
@@ -1757,7 +1758,7 @@ pub(super) async fn send(
     // same number.
     // Which computer this is, for the yes that is kept per computer. Unknown reads as no.
     let device = crate::location::commands::this_device(&app).ok();
-    let (turn, web_on, web_auto, last_search, epoch, power_hint) = {
+    let (mut turn, web_on, web_auto, last_search, epoch, power_hint) = {
         // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
         // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
         let _hold = state.hold_vault_async().await?;
@@ -1884,6 +1885,13 @@ pub(super) async fn send(
         .await
         .without_chats(&turn.told_of_mail)
     };
+    // The person's mail and calendar at Google, where they turned that on and this chat may see them.
+    let at_google = Box::pin(async {
+        let wanted = turn.looked_up.as_ref().map(|found| &found.at_google)?;
+        Some(crate::google_live::look_in_own(|| state.conn(), wanted).await)
+    });
+    let grounding = ground_turn(&turn, search, &state.web_unanswered, chat, files);
+    let (grounding, at_google) = tokio::join!(grounding, at_google);
     let Grounding {
         mut retrieved,
         top_score,
@@ -1891,7 +1899,14 @@ pub(super) async fn send(
         web_note,
         web,
         own_search,
-    } = ground_turn(&turn, search, &state.web_unanswered, chat, files).await;
+    } = grounding;
+    if let Some((found, own)) = turn.looked_up.as_mut().zip(at_google) {
+        let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
+        if found.add_from_google(&conn, &own).is_err() {
+            eprintln!("chat: what Google found couldn't be added; answering without it");
+        }
+    }
     if let Some(note) = web_note {
         // Focus says that the answer is from the web, so without a page there is none. The line waits in the
         // chat as after any reply that failed, and so does a search that was paid for.
@@ -1931,7 +1946,11 @@ pub(super) async fn send(
     if !parts.is_empty() {
         let mails = turn.looked_up.as_ref().map(for_chat::Found::mails);
         let mails = mails.unwrap_or_default();
-        if !mails.is_empty() {
+        if turn
+            .looked_up
+            .as_ref()
+            .is_some_and(for_chat::Found::tells_of_mail)
+        {
             // Before a word of the answer is kept.
             let conn = state.conn()?;
             state.check_same_vault(epoch)?;
@@ -2785,6 +2804,19 @@ impl FilesFound {
     }
 }
 
+/// What `join` adds goes among the passages of the last search, the one that says most. Without it they
+/// all stay as they are.
+fn join_last<P: Default>(
+    pools: &mut Vec<P>,
+    join: Option<impl FnOnce(P) -> Result<P>>,
+) -> Result<()> {
+    if let Some(join) = join {
+        let pool = pools.pop().unwrap_or_default();
+        pools.push(join(pool)?);
+    }
+    Ok(())
+}
+
 /// Retrieve grounding chunks for a chat query — best-effort. Returns an empty
 /// list (so chat falls back to ungrounded answering) if there are no documents
 /// or the document engine isn't ready yet, and says which; never errors out the chat. Runs the
@@ -2814,14 +2846,26 @@ pub(crate) async fn retrieve_grounding(
             let conn = state.conn()?;
             conn.query_row("SELECT EXISTS(SELECT 1 FROM documents)", [], |r| r.get(0))?
         };
-        if !has_docs {
+        // The person's Google Drive itself is asked too, where they turned that on: for an answer, and not
+        // for one that keeps to a project or to what wears a tag.
+        let may_ask = connected == Connected::Read && project.is_none() && pinned_tags.is_empty();
+        let ready = matches!(state.sidecar.status(), SidecarStatus::Ready);
+        let looking = match may_ask && ready {
+            // The search that says most: with the question before it, where the message goes on from one.
+            true => match retrieval::searches_for(&query, before.as_ref(), None).pop() {
+                Some(search) => crate::google_live::begin(&*state.conn()?, &search.text)?,
+                None => None,
+            },
+            false => None,
+        };
+        if !has_docs && looking.is_none() {
             return Ok(FilesFound {
                 searched: true,
                 ..FilesFound::default()
             });
         }
         // Don't trigger a slow first-run install mid-chat — only embed if ready.
-        if !matches!(state.sidecar.status(), SidecarStatus::Ready) {
+        if !ready {
             return Ok(FilesFound::default());
         }
 
@@ -2878,12 +2922,16 @@ pub(crate) async fn retrieve_grounding(
                 .collect::<Result<Vec<_>>>()?
         };
         // A connected file has only a summary here; the best of them are read for this answer.
-        let pools = match connected {
+        let mut pools = match connected {
             Connected::Read => {
                 crate::connector_text::read_into(&app, &state, &gateway, &searches, pools, k)?
             }
             Connected::NotRead => pools,
         };
+        let join = looking.zip(searches.last()).map(|(looking, search)| {
+            |pool| looking.join(|| state.conn(), &gateway, &search.text, pool, k)
+        });
+        join_last(&mut pools, join)?;
         let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
         // Keep the TOP rerank score (over the whole pool) alongside the selected chunks — the
         // confidence-gate signal.
@@ -3042,6 +3090,19 @@ mod tests {
             token: None,
             waited_for: false,
         }
+    }
+
+    #[test]
+    fn a_live_search_joins_the_last_search_and_without_one_every_passage_stays() {
+        let add = |mut pool: Vec<u8>| {
+            pool.push(9);
+            Ok(pool)
+        };
+        let mut pools = vec![vec![1], vec![2, 3]];
+        join_last(&mut pools, Some(add).filter(|_| false)).unwrap();
+        assert_eq!(pools, [vec![1], vec![2, 3]]);
+        join_last(&mut pools, Some(add)).unwrap();
+        assert_eq!(pools, [vec![1], vec![2, 3, 9]]);
     }
 
     /// What the card is told failed: a typed cloud failure carries its own class, billing, provider
