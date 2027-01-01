@@ -17,7 +17,7 @@ use crate::mail::text::Party;
 
 /// Which accounts may be read.
 pub struct Readable {
-    sources: Vec<String>,
+    pub(super) sources: Vec<String>,
     pub addresses: Vec<String>,
     /// How many there are that may not.
     pub kept: usize,
@@ -35,6 +35,20 @@ pub fn readable(conn: &Connection) -> Result<Readable> {
         kept: all - sources.len(),
         sources,
         addresses,
+    })
+}
+
+/// Every account, for a phone's Focus, where no assistant and no model is asked.
+#[cfg(any(mobile, test))]
+pub fn every(conn: &Connection) -> Result<Readable> {
+    let (sources, addresses) = super::accounts(conn)?
+        .into_iter()
+        .map(|a| (a.source_id, a.sign_in.address))
+        .unzip();
+    Ok(Readable {
+        sources,
+        addresses,
+        kept: 0,
     })
 }
 

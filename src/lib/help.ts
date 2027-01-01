@@ -80,7 +80,7 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-plan": {
     title: say("Daily plan"),
     body: say(
-      "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. The amount is the most the plans may cost in a month.",
+      "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The same request picks the line on top of Focus. With Show mail with it on, the plan is also told who has waited longest for an answer from you, with the subject and the day, and no word of the mail. The amount is the most the plans may cost in a month.",
     ),
   },
   "chats-may-see": {
@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-mail": {
     title: say("Mail"),
     body: say(
-      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail account you turn that on first, and in Outlook it can do neither yet. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
+      "Your Gmail, Outlook, iCloud and other mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here is read on your phone too, and PM moves a mail when you press a folder; for a Gmail or Outlook account you turn that on first. Mail on a server that can't move it in one step stays in its folder. It sends only what you write and press Send on. Delete puts a mail in that account's bin, which PM never empties. Link an account in Settings, Connectors, under Google, Microsoft, Apple or Other email. Right-click the tab to pin or hide it.",
     ),
   },
   "mail-refresh": {
@@ -176,7 +176,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-select": {
     title: say("Several mails at once"),
     body: say(
-      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but for Outlook and for Gmail without filing turned on. Esc selects none.",
+      "Press the circle at the start of a row to select it. Hold Shift for everything from the last one to it, or press a mail with Ctrl (⌘ on a Mac) held. The line over the list then archives them, deletes them, moves them to a folder, tags them or marks them read, all with one press, and Undo takes the whole press back. Mail of several accounts can be archived together, each into its own; to move it to a folder, select mail of one account. Marking read or unread changes it in your mailbox too, but not in a Gmail or Outlook account until you turn on filing for it. Esc selects none.",
     ),
   },
   "mail-stack": {
@@ -201,6 +201,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Turn on filing for Gmail"),
     body: say(
       "PM only moves mail in a Gmail account once you turn this on. Turn on everything asks for sending and rules on the same page. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Gmail's bin. PM can't send mail with this, or delete any for good.",
+    ),
+  },
+  "mail-file-outlook": {
+    title: say("Turn on filing for Outlook"),
+    body: say(
+      "PM only moves mail in an Outlook account once you turn this on. Turn on everything asks for sending and rules on the same page. Microsoft then asks, in your browser, to let PM read and write your mail. For a work or school account an admin may have to allow that first. After that PM names the folder it expects for each mail and moves it there when you press, and never by itself. Delete works then too, and puts a mail in Outlook's own bin. PM can't send mail with this, or delete any for good.",
     ),
   },
   "mail-sort": {
@@ -236,7 +242,7 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-assistant": {
     title: say("The assistant and your mail"),
     body: say(
-      "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. Nothing is read by itself. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
+      "PM asks this once for each account. If you allow it, the assistant reads what fits when you ask it to write a mail, or ask in Focus something your mail may answer. What it reads goes to the model you chose for it, which may be a service on the internet. By itself it only tells the daily plan who has waited longest for your answer, with the subject; switch that off in Settings, Assistant, under Daily plan. Chats can only see the same accounts, and ask you first. Change it in Settings, Connectors, beside the account.",
     ),
   },
   "mail-attach": {
@@ -440,7 +446,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-outlook-mail": {
     title: say("Outlook Mail"),
     body: say(
-      "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves and deletes nothing there, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
+      "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM moves mail there only once you turn on filing and when you press a folder, sends only what you press Send on, and makes rules only when you do. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
     ),
   },
   "settings-server-mail": {
@@ -2140,6 +2146,12 @@ export const HELP: Record<string, HelpEntry> = {
     title: say("Today's briefing"),
     body: say(
       "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. Click a line to open what it is about; an event is shown in Upcoming, if it is there. Tick a task where it stands. With the assistant on, its plan for the day shows here instead, and ✕ beside a point under Worth knowing dismisses it for a month. Show more stays as you left it.",
+    ),
+  },
+  "mail-today": {
+    title: say("Mail with today's plan"),
+    body: say(
+      "How many conversations have new mail since yesterday, how many wait on you and on others, and up to three that have waited longest for you. A number opens that list in Mail, a line opens the mail. ✕ takes one off until a newer mail comes in it. PM works this out on this computer, with no AI, and only for accounts you let the assistant read. Switch it off in Settings, Assistant, under Daily plan.",
     ),
   },
   "focus-today": {

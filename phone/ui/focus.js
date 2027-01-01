@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Focus: the next thing, for when there's no time to look. Below it, today's tasks and who is waiting.
-import { esc, d, sp, p, ELL, ic, act, av, btn, scr, seg } from "./look.js";
+import { esc, d, sp, p, ELL, ic, act, btn, ib, scr, seg } from "./look.js";
 import { view } from "./view.js";
 import { V, M, DO, tabbed, MG, FADE, END, head, h1, h2, tools, field } from "./parts.js";
-import { TODAY, NOW, wd, label, hm, isoDay } from "./days.js";
+import { TODAY, NOW, wd, label, hm, isoDay, stamp } from "./days.js";
 import { call, why } from "./engine.js";
 import { marginLine } from "./mail.js";
 import { until } from "./calendar.js";
 import { pressing, projectRow } from "./projects.js";
-import { S, app, eventsOn, mailsIn, loadTasks } from "./store.js";
+import { S, app, eventsOn, loadLists, loadTasks } from "./store.js";
 
 /** A task with its box. Its words open the whole of it. */
 export const taskRow = (L, x) =>
@@ -150,7 +150,12 @@ V.Focus = (L, S) => {
             )
           : ""),
     );
-  const wait = mailsIn("you").slice(0, 4),
+  const mail = S.mail ?? { longest: [] },
+    counts = [
+      [mail.new, "new", "!box:all"],
+      [mail.you, "waiting on you", "!box:you"],
+      [mail.others, "waiting on others", "!box:others"],
+    ].filter(([n]) => n),
     tasks = [...S.tasks].sort((a, b) =>
       (a.day ?? "9") < (b.day ?? "9") ? -1 : (a.day ?? "9") > (b.day ?? "9") ? 1 : 0,
     ),
@@ -193,21 +198,41 @@ V.Focus = (L, S) => {
         ? sec("Projects due soon", "Projects", `All${ic("right", 15, 2.2)}`) +
           soon.map((x) => projectRow(L, x)).join("")
         : "") +
-      (wait.length
-        ? sec("Waiting on you", "!box:you", `Open${ic("right", 15, 2.2)}`) +
-          wait
+      (counts.length
+        ? sec("Mail") +
+          d(
+            "display: flex; flex-wrap: wrap; column-gap: 18px; margin-top: -6px",
+            counts
+              .map(([n, words, go]) =>
+                act(
+                  L,
+                  go,
+                  `min-height: 44px; font-size: 15px; font-weight: 600; color: ${t.accent_text}`,
+                  `${n} ${words}`,
+                ),
+              )
+              .join(""),
+          ) +
+          // What has waited longest comes first: the newest is at the top of the Mail tab anyway.
+          mail.longest
             .map((m) =>
-              act(
-                L,
-                "Read:" + m.id,
-                "width: 100%; min-height: 46px; display: flex; align-items: center; gap: 11px",
-                av(L, esc(m.ini), m.c, 34) +
-                  d(
-                    "flex: 1; min-width: 0; line-height: 1.3",
-                    d(`font-weight: 600; ${ELL}`, esc(m.n)) +
-                      d(`font-size: 14px; color: ${t.ink3}; ${ELL}`, esc(m.s)),
-                  ) +
-                  sp(`flex: none; font-size: 12px; color: ${t.ink3}`, m.t),
+              d(
+                "display: flex; align-items: center; gap: 4px",
+                act(
+                  L,
+                  "Read:" + m.id,
+                  "flex: 1; min-width: 0; min-height: 50px; text-align: left; line-height: 1.3",
+                  d(`font-weight: 600; ${ELL}`, esc(m.from.name || m.from.address)) +
+                    d(
+                      `font-size: 14px; color: ${t.ink3}; ${ELL}`,
+                      `${esc(m.subject || "(No subject)")}, since ${stamp(m.since)}`,
+                    ),
+                ) +
+                  ib(L, "!settled:" + m.id, "x", `Not waiting: ${esc(m.subject || "no subject")}`, {
+                    z: 18,
+                    s: "width: 44px; height: 48px",
+                  }),
+                `data-key="w${m.id}"`,
               ),
             )
             .join("")
@@ -306,7 +331,25 @@ export async function addTask(title, day = "Today", why_ = "") {
   app.draw();
   return t;
 }
+/** Nobody waits for an answer to this mail, until a newer one comes. Or somebody does after all. */
+async function settle(id, waiting) {
+  try {
+    await call("put_mail_waiting", { id, waiting });
+  } catch (e) {
+    app.say(why(e), { icon: "x" });
+  }
+  await loadLists().catch((e) => console.warn(why(e)));
+  app.draw();
+}
 Object.assign(DO, {
+  settled(id) {
+    S.mail.longest = S.mail.longest.filter((m) => m.id !== +id);
+    settle(+id, false);
+    app.say("Off the list until a newer mail comes", {
+      act: "Undo",
+      then: () => settle(+id, true),
+    });
+  },
   // What was typed goes along (`startTask`).
   fulltask() {
     return app.press("TaskEdit:more");

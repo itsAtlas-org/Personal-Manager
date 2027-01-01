@@ -3240,6 +3240,8 @@ fn start(context: tauri::Context) {
             commands::mark_mail_opened,
             commands::mail_lists,
             commands::put_mail_waiting,
+            commands::mail_today,
+            commands::settle_mail_today,
             commands::make_mail_tag,
             commands::put_mail_tag,
             commands::rename_mail_tag,
@@ -3692,6 +3694,8 @@ fn start(context: tauri::Context) {
             phone::health::phone_health_forget,
             #[cfg(mobile)]
             commands::phone_mail,
+            #[cfg(mobile)]
+            commands::phone_mail_today,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

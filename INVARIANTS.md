@@ -2269,8 +2269,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   or PM is closed. `mail/read_marks.rs` has it told, by `filing::tell_marks` and with no other word than read or
   unread. But for a rule (below), nothing marks a mail by itself: no sync, model, mod or connected app. And a mail that PM reads by itself, for its copy, an
   answer or the bookings, stays unread. `filed::can_mark` says in one place which mailboxes are told: iCloud and a
-  server the person named, a Gmail account only once they turned filing on, and an Outlook account not, since
-  `Mail.Read` writes nothing. What can't be told stays in PM, and PM says so.
+  server the person named, and a Gmail or Outlook account only once they turned filing on. What can't be told
+  stays in PM, and PM says so.
 - **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
   out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
@@ -2282,23 +2282,32 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
-  `Mail.Read`, which writes nothing, for `Mail.Send` once the person turned sending on, and for
-  `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
-  other verb or permission outside `send.rs` and `rules.rs`.
+  `Mail.Read`, which writes nothing, for `Mail.ReadWrite` in its place once the person turned filing on, for
+  `Mail.Send` once they turned sending on, and for `MailboxSettings.ReadWrite` once they had a rule run in
+  Outlook. A test reads the folder and fails on any other verb or permission outside `change.rs`, `send.rs` and
+  `rules.rs`.
+- **Filing in Outlook has four words** (`microsoft::FilingStep`, #1709): ask which folder a mail lies in, move it,
+  mark it read or unread, and make a folder. Microsoft has no permission for moving alone: `Mail.ReadWrite` would
+  also let PM change what a mail says or delete it, so the limit is PM's own. `microsoft::authorized_filing` takes
+  these four and builds the addresses itself, `mail/outlook/change.rs` alone calls it, and it refuses the hidden
+  folder behind the bin, from where a mail is soon gone for good. PM asks where a mail lies before it moves it: one
+  the person has put somewhere else meanwhile stays there.
 - **On a phone, a line to the inbox stays open where the person wants new mail at once** (`phone/watch.rs`, phones
   only). It goes with their switch, one for each account, and signs in to Gmail's or iCloud's own mail server and to
   nothing of ours. It opens the inbox with `EXAMINE` and reads the sender and the subject of a mail that has just
   come with `BODY.PEEK`, for Android's notification, so it stays unread. It has none of PM's store and writes
   nothing. Gmail's mail server takes no smaller permission than all of Gmail (`GMAIL_WHOLE_SCOPE`), so the phone
-  asks Google for that one too, which a desktop never does. What PM does with it is no more than on a desktop.
+  asks Google for that one too, which a desktop never does. What PM does with it is no more than on a desktop. On
+  a phone PM has no assistant, so Focus there counts and names the waiting mail of every account, as the Mail tab's own
+  lists do (`store::every`): no model is asked and nothing of it leaves the phone.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read or unread, and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule,
   `mail/tidy.rs` for a pile the person said yes to and `mail/read_marks.rs` for what they read, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
-  place which accounts can be filed in: a Gmail account only once the person turned that on, one on a server the
-  person named only where that server says it can move a mail in one step (`MOVE`, asked with every pass), and an
-  Outlook account not yet. On such a server a new folder goes where the others are, and is put on the list other
-  mail programs show (`ShowFolder`).
+  place which accounts can be filed in: a Gmail or Outlook account only once the person turned that on, and one on
+  a server the person named only where that server says it can move a mail in one step (`MOVE`, asked with every
+  pass). On such a server a new folder goes where the others are, and is put on the list other mail programs show
+  (`ShowFolder`).
 - **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
   their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
   mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
@@ -2397,6 +2406,15 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
   Where the person ticked Gmail for searching live, the same question may be put to Gmail at Google too (I-52). That tick
   is the yes for that account there; the chat's own yes is wanted as well.
+- **The daily plan is told who has waited longest, and nothing else of the mail** (#1709, `assistant/mail_today.rs`;
+  Atlas, 2027-01-01). PM works out on this computer and with no model how many conversations are new, how many wait
+  on the person and on others, and the three that have waited longest for them, from the accounts with a yes and no other.
+  It shows these itself, under the plan. To the model that writes the plan go only those three, as who wrote, since
+  when and the subject, between the fences like everything else (I-17): no word of a mail, and no number. "Show mail with it" in
+  Settings, Assistant, leaves both out; it is on, since without an account's yes there is nothing to show. The plan may
+  name such a mail and link to it, and is kept like the rest of the plan. The commands are the vault owner's. The
+  small briefing window may ask for these lines and say "Not waiting" too, and no other mail command answers it
+  (`commands/mail_today.rs`).
 - **A model reads a conversation in one place, when the person asks for a mail** (#1498,
   `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
   Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
@@ -2409,7 +2427,7 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   was used, and marks each date, time, number, link and address in the text that nobody gave, and each sentence on
   something private (a phone, a password) that the person didn't speak of. It sends nothing. Tests keep the mail
   and a model out of every other file together.
-- **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
+- **It is one person's.** Every mail command is the main window's (but for the two above) and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
   reader is dropped from it. Files are named; none is fetched before the person asks.
@@ -2443,11 +2461,11 @@ instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_lookalikes.rs`, `lookalike.rs`, `commands/mail_bookings.rs`, `mods/api/booking_calls.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
-`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/mail_today.rs`, `assistant/for_chat.rs`, `commands/mail_today.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
-(`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
-model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
+(`authorized_read`, `authorized_read_file`, `authorized_filing`, `authorized_send_mail`), `backup/strip.rs`.
+Anything that comes to change a mailbox in another way (sending later) or lets a
+model read mail for anything else changes this entry on purpose, in the same pull request.
 
 ---
 

@@ -616,6 +616,15 @@
     series_choices: () => ({ scopes: [] }),
     list_mail: ({ wanted }) => listed(wanted),
     mail_lists: () => ({ you: waiting.size, others: 0, newsletters: 3, tags: [], coming: false }),
+    phone_mail_today: () => {
+      const longest = [...waiting]
+        .map((id) => mails.get(id).row)
+        .sort((a, b) => (a.received_at < b.received_at ? -1 : 1))
+        .slice(0, 3)
+        .map((r) => ({ id: r.id, from: r.from, subject: r.subject, since: r.received_at }));
+      const fresh = [...mails.values()].filter((m) => m.row.unread).length;
+      return { new: fresh, you: waiting.size, others: 0, longest };
+    },
     mail_drafts: () => [...drafts.values()],
     expected_mail_folders: ({ ids }) =>
       Object.fromEntries(

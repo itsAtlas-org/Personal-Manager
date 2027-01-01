@@ -1415,6 +1415,35 @@ describe("the page", { concurrency: 4 }, () => {
     await p.waitForTimeout(100);
     assert.equal(await p.S(() => window.pm.S.sheet?.[0]), undefined);
   });
+  it("says on Focus how much mail waits, and since when", async (t) => {
+    const p = await open(t);
+    await p.press("Focus");
+    const words = () => p.locator("#base").innerText();
+    assert.match(await words(), /7 new\s+2 waiting on you/);
+    const rows = p.locator("#base [data-key^=w]");
+    assert.equal(await rows.count(), 2);
+    assert.match(await rows.first().innerText(), /since/);
+    // The one that has waited longest is first.
+    assert.equal(await rows.first().getAttribute("data-key"), "w4");
+    await rows.first().locator('[aria-label^="Not waiting"]').tap();
+    await p.waitForFunction(() =>
+      /1 waiting on you/.test(document.querySelector("#base").innerText),
+    );
+    assert.equal(await rows.count(), 1);
+    await p.tap("text=Undo");
+    await p.waitForFunction(() =>
+      /2 waiting on you/.test(document.querySelector("#base").innerText),
+    );
+    assert.deepEqual(
+      (await p.asked("put_mail_waiting")).map((x) => [x.id, x.waiting]),
+      [
+        [4, false],
+        [4, true],
+      ],
+    );
+    await p.tap("text=2 waiting on you");
+    await p.waitForFunction(() => window.pm.S.scr === "Main" && window.pm.S.box === "you");
+  });
   it("finds things everywhere", async (t) => {
     const p = await open(t, {
       notes: [{ id: "a1", k: "text", txt: "Paint for the drawings", c: "sage" }],

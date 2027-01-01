@@ -86,6 +86,7 @@ import type {
   MailRuleWhen,
   MailRuleWords,
   MailTag,
+  MailToday,
   MailWritten,
   MailSendOutcome,
   MailToFile,
@@ -2401,14 +2402,15 @@ export const onHealthChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("health-changed", () => handler());
 
 /** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
- *  knows, so signing in as another is refused. `sending` asks Microsoft to let PM send from it too, and
- *  `rules` to let it make rules there. Answers with the address. */
-export const linkOutlookMail = (
-  reconnect: string | null,
-  sending = false,
-  rules = false,
-  adding?: boolean,
-) => invoke<string>("link_outlook_mail", { reconnect, sending, rules, adding });
+ *  knows, so signing in as another is refused. `filing` asks Microsoft to let PM move its mail too, `sending`
+ *  to send from it, and `rules` to make rules there. Answers with the address. */
+export const linkOutlookMail = (o: {
+  reconnect?: string;
+  filing?: boolean;
+  sending?: boolean;
+  rules?: boolean;
+  adding?: boolean;
+}) => invoke<string>("link_outlook_mail", o);
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
@@ -2484,6 +2486,13 @@ export const mailLists = () => invoke<MailLists>("mail_lists");
 /** Say that nobody waits in this mail's conversation, until a newer mail comes in it, or take that back. */
 export const putMailWaiting = (id: number, waiting: boolean) =>
   invoke<void>("put_mail_waiting", { id, waiting });
+
+/** The mail under today's plan; null where it is switched off or the assistant may read no account. */
+export const mailToday = () => invoke<MailToday | null>("mail_today");
+
+/** {@link putMailWaiting} for a mail named there, which the small briefing window may say too. */
+export const settleMailToday = (id: number, waiting: boolean) =>
+  invoke<void>("settle_mail_today", { id, waiting });
 
 /** Make a tag, or find the one of that name. Tags are PM's own: no mailbox hears of them. */
 export const makeMailTag = (name: string) => invoke<MailTag>("make_mail_tag", { name });
@@ -4704,9 +4713,9 @@ export const assistantBundle = (
 
 /** The day's plan, its settings, and what one is likely to cost. */
 export const assistantPlan = () => invoke<DayPlanState>("assistant_plan");
-/** Set the hour a day begins at and the monthly limit in dollars (null: none). */
-export const setAssistantPlan = (hour: number, limitUsd: number | null) =>
-  invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd });
+/** Set the hour a day begins at, the monthly limit in dollars (null: none), and whether mail is in it. */
+export const setAssistantPlan = (hour: number, limitUsd: number | null, mail: boolean) =>
+  invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd, mail });
 /** Have the assistant plan the day now. Rejects with why it couldn't, and then the last plan stays. */
 export const planTheDay = () => invoke<DayPlanState>("plan_the_day");
 /** Put a point of the plan away (or, with Undo, back): it stays away for a month, in the next plans too. */

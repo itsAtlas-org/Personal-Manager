@@ -304,6 +304,17 @@ pub fn phone_mail(
     store::numbered(&conn, &account, &id)
 }
 
+/// What a phone's Focus says of the mail: how much is new, how much waits, and what has waited longest. No
+/// model, no network.
+#[cfg(mobile)]
+#[tauri::command(async)]
+pub fn phone_mail_today(window: tauri::Window, app: AppHandle) -> Result<store::Today> {
+    require_own_mail(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    store::today(&conn, &store::every(&conn)?, chrono::Utc::now())
+}
+
 #[cfg(test)]
 mod tests {
     /// A mailbox is one person's: every command opens with the one guard, before it touches the store,
@@ -325,7 +336,7 @@ mod tests {
             );
             found += 1;
         }
-        assert_eq!(found, 14);
+        assert_eq!(found, 15);
         let guard = shipped.split("fn require_own_mail").nth(1).unwrap();
         let guard = guard.split("\n}\n").next().unwrap();
         assert!(

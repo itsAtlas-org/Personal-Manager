@@ -686,7 +686,11 @@ export function takeOut(m) {
 }
 
 export async function loadLists() {
-  [S.lists, S.drafts] = await Promise.all([call("mail_lists"), call("mail_drafts")]);
+  [S.lists, S.drafts, S.mail] = await Promise.all([
+    call("mail_lists"),
+    call("mail_drafts"),
+    call("phone_mail_today"),
+  ]);
 }
 export async function loadTasks() {
   const all = await call("list_tasks", { project: null });

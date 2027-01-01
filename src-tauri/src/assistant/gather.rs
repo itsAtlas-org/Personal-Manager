@@ -7,8 +7,8 @@
 //! read as the last check left them, and no lock outlives the call.
 //!
 //! **What stays out:** archived projects with all that is in them, quiet calendars, what the user
-//! declined, the raw turns of a chat, paused mods, and mail (#1450), which is
-//! looked up for a question only (#1499).
+//! declined, the raw turns of a chat and paused mods. Of mail there is only who has waited longest for an
+//! answer (`super::mail_today`, #1709); the rest is looked up for a question (#1499).
 //!
 //! This file cuts text for a model (`openrouter::`), so the contacts fence counts it as a model path. It
 //! may name one function of People and nothing else of it (`who_matters` in `people/for_assistant.rs`, I-40).
@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
+use super::mail_today;
 use super::mod_data;
 use super::sources::{self, Place};
 use super::work_log;
@@ -185,17 +186,14 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
             Kind::Pinboard => Some(pinboard(conn)?),
             Kind::Mods => Some(reading.mods(conn, mod_data::LINES_MOST)?),
             Kind::Preferences => Some(preferences(conn)?),
+            Kind::Mail => Some(mail_today::section(conn, reading.now, reading.zone)?),
             // The assistant's own, which the plan's two calls add themselves.
             Kind::Notes | Kind::PutAway => None,
             // Not in this picture. Whoever puts one on the list for the plan reads it here.
-            Kind::Plan | Kind::Passages | Kind::Watched | Kind::Mail | Kind::Health => None,
+            Kind::Plan | Kind::Passages | Kind::Watched | Kind::Health => None,
             Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => None,
         });
     }
-    sections.push(Gathered {
-        note: Some("Mail is looked up for a question only, and isn't in this picture"),
-        ..Gathered::new(Kind::Mail, Vec::new())
-    });
     cite::number(&mut sections);
     Ok(Gathering {
         opening: reading.opening(),

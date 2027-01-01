@@ -178,7 +178,7 @@ This is the whole list. Nothing else leaves the machine from PM itself.
 | **iCloud Mail** | `imap.mail.me.com` | Changes only what you press or a rule you made says: a mail moved to a folder or marked read, a folder made |
 | **Outlook contacts** | Microsoft Graph, `graph.microsoft.com` | Reads, and asks for no permission to change them ([more](#outlook-contacts)) |
 | **Gmail** | `gmail.googleapis.com` | Reads. Once you turn on filing, it also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made, and, once you allow it, the filters you have PM make there ([more](#gmail)) |
-| **Outlook Mail** | Microsoft Graph, `graph.microsoft.com` | Reads, but for the mail you send and, once you allow it, the rules you have PM make there ([more](#outlook-mail)) |
+| **Outlook Mail** | Microsoft Graph, `graph.microsoft.com` | Reads, but for the mail you send and, once you allow it, the mail you file and the rules you have PM make there ([more](#outlook-mail)) |
 | **Other mail** | The one mail server you name or accept. To find it, PM asks the domain of the address you type whether a mail server is there, with no password | Reads, and moves a mail when you say so ([more](#mail-at-other-providers)) |
 | **Mail you send** | The services above, `smtp.mail.me.com` for iCloud, or the server for sending you turned on | Only once sending is on, and only when you press Send ([more](#sending-mail)) |
 | **Google Health** | `health.googleapis.com` | Reads what you tick ([more](#google-health)) |
@@ -508,11 +508,13 @@ web searches, mods and connected apps never get them, and PM's log keeps that yo
 
 Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
 mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
-signed in). When you press **Turn on sending** it asks for `Mail.Send` too (see Sending mail below), and
-when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
+signed in). When you press **Turn on filing** it asks for `Mail.ReadWrite` in place of `Mail.Read`. Microsoft has no
+smaller one for moving mail: that one would also let an app change what your mails say or delete them, which PM has
+no code for, but somebody who stole the sign-in could do it. When you press **Turn on sending** it asks for
+`Mail.Send` too (see Sending mail below), and when you make a rule that runs in Outlook itself for `MailboxSettings.ReadWrite`. Microsoft has none for rules
 alone: that one also opens settings such as your automatic replies, which PM has no code for. A stolen sign-in
 could change those, or make a rule that forwards your mail. Apart from a
-mail you send and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+mail you send, the mail you file and the rules you make, PM gives Microsoft Graph nothing but reads, and it refuses to follow a link to any other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
 `microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
 is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
@@ -545,11 +547,16 @@ there.
 ### What the assistant and chats read of your mail
 
 The assistant reads the mail of an account only after you allowed it
-for that account, and only when you ask for something. An account you keep from it is kept from chats too, and a chat
+for that account, and only when you ask for something, but for the daily plan (below). An account you keep from it is kept from chats too, and a chat
 needs a yes of its own besides ("Let this chat see your mail?"). PM works out on your computer which mails fit the
 question, and those go to the model that answers: who wrote, when, the subject and the start of the text. The answer
 names each with a link. No words of a mail go into a web search. What a chat answers is kept in that chat, as
 everything it says is; another chat finds it only if that one may see your mail as well. A project's own chat gets no mail.
+
+Under the assistant's daily plan PM shows how many conversations are new and how many wait, and up to three that have
+waited longest for you, from the accounts you allowed. Your computer works that out. The model that writes the plan is told of
+those three who wrote, since when and the subject, and no word of the mail. To leave mail out of both, switch off "Show mail
+with it" in Settings → Assistant.
 
 ### Help with writing a mail
 
@@ -672,7 +679,7 @@ Microsoft's own list at account.live.com. The contacts are guarded as Google's a
 ### Mail
 
 PM reads a mailbox you link into its encrypted store. Looking for mail changes nothing: PM opens folders read-only.
-A Gmail mailbox PM can't change at all until you turn on filing for it, nor an Outlook one yet. A mailbox changes only
+A Gmail or Outlook mailbox PM can't change at all until you turn on filing for it. A mailbox changes only
 by what you do in the Mail tab: a mail you open is marked read there, or unread when you press that, and PM
 can move a mail to another folder of the same account, undo that,
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
