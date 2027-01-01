@@ -296,8 +296,9 @@ describe("locationStatusText (Settings' line)", () => {
       ["timeout", "Your system’s location service didn’t answer"],
       [
         "no_fix",
-        "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+        "Your system couldn’t tell where this computer is. It may not know the Wi-Fi networks around you",
       ],
+      ["too_coarse", "Your system only found the rough area, too wide to tell a time zone by"],
     ];
     for (const [fault, words] of faults) {
       expect(LOCATION_FAULT_TEXT[fault]).toBe(words);
@@ -308,7 +309,7 @@ describe("locationStatusText (Settings' line)", () => {
   });
 
   it("offers Check again after a failure a second try can change", () => {
-    for (const status of ["off", "denied", "timeout", "no_fix"] as const) {
+    for (const status of ["off", "denied", "timeout", "no_fix", "too_coarse"] as const) {
       expect(canCheckLocationAgain(status), status).toBe(true);
     }
     // No reader on this system or build, a read that worked, no opt-in, nothing asked yet: no button.

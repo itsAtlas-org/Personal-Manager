@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Filing: the one place where PM changes a mailbox (INVARIANTS.md I-47). A mail goes to another folder
-//! of its account, a folder is made, and a press is taken back. Each of them is a press of the person's
-//! (`commands/mail_filing.rs`), a pile of a large inbox they said yes to ([`tidy`](super::tidy)), or a rule
-//! they made and said yes to ([`rules`](super::rules)), which can move a mail and mark it read and no more. No
-//! model, mod or connected app calls this.
+//! of its account, or to its bin ([`bin`]), a folder is made, and a press is taken back. Each of them is a
+//! press of the person's (`commands/mail_filing.rs`). A move to a folder can also be of a pile of a large
+//! inbox they said yes to ([`tidy`](super::tidy)), or by a rule they made and said yes to
+//! ([`rules`](super::rules)), which can move a mail and mark it read and no more. No model, mod or connected
+//! app calls this.
 //!
 //! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
 //! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
@@ -22,7 +23,7 @@ use tauri::{AppHandle, Manager};
 
 use super::filed::{self, Group, Item, Wanted};
 use super::gmail;
-use super::gmail::change::{self, Change, NOT_ALLOWED, NO_LABEL};
+use super::gmail::change::{self, Bin, Change, NOT_ALLOWED, NO_LABEL};
 use super::imap::{parse, Client, Line, MailError, Wire, MOVE_AT_ONCE};
 use super::store::Provider;
 use super::sync::Store;
@@ -136,10 +137,14 @@ pub(super) async fn relabel_group<S: Store, A: Change>(
                 .cloned()
                 .collect();
             let mut labels = change::Labels::default();
-            if !group.to.path.is_empty() {
+            if group.to.path == change::BIN {
+                labels.bin = Some(Bin::Into);
+            } else if !group.to.path.is_empty() {
                 labels.on.push(&group.to.path);
             }
-            if leaves {
+            if group.from.path == change::BIN {
+                labels.bin = Some(Bin::OutOf);
+            } else if leaves {
                 labels.off.push(&group.from.path);
             }
             match mark {
@@ -164,13 +169,15 @@ async fn relabel<S: Store, A: Change>(
     press: i64,
     done: &mut Filed,
 ) -> Step<()> {
-    if items.len() > 1 {
+    // Out of the bin each is asked for by itself: PM kept no labels of a mail that lay there, and only that
+    // answer names them.
+    if items.len() > 1 && labels.bin != Some(Bin::OutOf) {
         let ids: Vec<&str> = items
             .iter()
             .filter_map(|i| i.remote_id.as_deref())
             .collect();
         match client.relabel_many(&ids, labels).await {
-            Ok(()) => return note_moved(store, group, items, press, done),
+            Ok(()) => return note_moved(store, group, items, press, done, &[]),
             // One of them may be gone, which mustn't keep the others here.
             Err(MailError::Gone | MailError::Odd(_) | NO_LABEL) => {}
             Err(e) => return Err(e),
@@ -179,7 +186,9 @@ async fn relabel<S: Store, A: Change>(
     for item in items {
         let Some(id) = &item.remote_id else { continue };
         match client.relabel(id, labels).await {
-            Ok(()) => note_moved(store, group, std::slice::from_ref(item), press, done)?,
+            Ok(now) => {
+                note_moved(store, group, std::slice::from_ref(item), press, done, &now)?;
+            }
             Err(MailError::Gone) => {
                 done.missing += 1;
                 store.with(|c| filed::forget(c, &[item]))?;
@@ -196,10 +205,11 @@ fn note_moved<S: Store>(
     items: &[Item],
     press: i64,
     done: &mut Filed,
+    now: &[String],
 ) -> Step<()> {
     done.press = Some(press);
     done.moved.extend(items.iter().filter_map(|i| i.mail));
-    store.with(|c| filed::relabelled(c, press, group, items))
+    store.with(|c| filed::relabelled(c, press, group, items, now))
 }
 
 /// Make a label, and give back its row.
@@ -301,6 +311,20 @@ pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
     let mut done = move_all(app, &mut kept, &groups, By::Person, now()).await;
     let known: usize = groups.iter().map(|g| g.items.len()).sum();
     done.missing += wanted.len().saturating_sub(known);
+    Ok(done)
+}
+
+/// Move mails to the bin of their account, where the provider keeps them for a while. [`undo`] takes it back.
+pub async fn bin(app: &AppHandle, mails: &[i64]) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let groups = {
+        let conn = state.conn()?;
+        filed::to_bin(&conn, mails)?
+    };
+    let mut done = move_all(app, &mut kept, &groups, By::Person, now()).await;
+    let known: usize = groups.iter().map(|g| g.items.len()).sum();
+    done.missing += mails.len().saturating_sub(known);
     Ok(done)
 }
 
@@ -448,13 +472,13 @@ pub(super) async fn unlabel_unread<S: Store, A: Change>(
     items: &[Item],
 ) -> Step<()> {
     let labels = change::Labels {
-        on: Vec::new(),
         off: vec!["UNREAD"],
+        ..change::Labels::default()
     };
     for item in items {
         let Some(id) = &item.remote_id else { continue };
         match client.relabel(id, &labels).await {
-            Ok(()) | Err(MailError::Gone) => {
+            Ok(_) | Err(MailError::Gone) => {
                 store.with(|c| filed::now_read(c, std::slice::from_ref(item)))?;
             }
             Err(e) => return Err(e),

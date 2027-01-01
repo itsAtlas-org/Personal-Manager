@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../lib/kept";
 import {
   addIcsFeed,
   calendarOverview,
@@ -51,8 +52,10 @@ export function IcsFeedSubscription({
   every?: boolean;
 } = {}) {
   const scoped = provider != null;
-  const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
-  const [overview, setOverview] = useState<CalendarOverview | null>(null);
+  const [feeds, setFeeds] = useState<IcsFeedInfo[]>(useLastRead("feeds", []));
+  useKeepRead("feeds", feeds);
+  const [overview, setOverview] = useState<CalendarOverview | null>(useLastRead("calendars", null));
+  useKeepRead("calendars", overview);
   const [feedLabel, setFeedLabel] = useState("");
   const [feedUrl, setFeedUrl] = useState("");
   const [showGuide, setShowGuide] = useState(false);
@@ -78,7 +81,10 @@ export function IcsFeedSubscription({
 
   // Which of these show what a linked iCloud calendar already shows. A hint: a failed read says
   // nothing. Read again as calendars sync, since turning iCloud on is done further up the page.
-  const [duplicates, setDuplicates] = useState<FeedDuplicate[]>([]);
+  const [duplicates, setDuplicates] = useState<FeedDuplicate[]>(
+    useLastRead("feeds.duplicates", []),
+  );
+  useKeepRead("feeds.duplicates", duplicates);
   const findDuplicates = useCallback(() => {
     listDuplicateFeeds()
       .then((found) => setDuplicates(Array.isArray(found) ? found : []))

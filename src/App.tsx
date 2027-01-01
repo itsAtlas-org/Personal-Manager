@@ -23,7 +23,7 @@ import { ChatAccessCard } from "./components/ChatAccessCard";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
 import { raiseLimitSection } from "./lib/notWorking";
-import { PowerConsentStrip } from "./components/PowerConsentStrip";
+import { PowerConsentStrip, PowerMoveCard } from "./components/PowerConsentStrip";
 import { SignInStrip } from "./components/SignInStrip";
 import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { ConversationTitle } from "./components/ConversationTitle";
@@ -161,6 +161,7 @@ import {
   vaultStatus,
 } from "./lib/ipc";
 import type {
+  AiProviderStatus,
   CalendarEvent,
   EventAt,
   Conversation,
@@ -216,6 +217,14 @@ export default function App() {
   useRegionLocale();
   const [loading, setLoading] = useState(true);
   const [aiReady, setAiReady] = useState(false);
+  // What the first set-up finds, and where it was left.
+  const [firstStatus, setFirstStatus] = useState<AiProviderStatus | null>(null);
+  const takeStatus = (status: AiProviderStatus) => {
+    const ready = deriveAiReady(status);
+    setFirstStatus(status);
+    setAiReady(ready);
+    return ready;
+  };
   // The optional biometric app-lock (soft UI gate). Locked at launch when the user has
   // turned it on; lifted once the OS verifies them (see LockScreen). The store is already
   // decrypted regardless — this only withholds the window.
@@ -593,8 +602,7 @@ export default function App() {
         // Store is open past every gate — read AI readiness: a cloud key, a configured local
         // endpoint, or a prior "set up AI later" (#295). Existing keyed users pass on the key.
         hydratePrefs();
-        const ready = deriveAiReady(await aiProviderStatus());
-        setAiReady(ready);
+        const ready = takeStatus(await aiProviderStatus());
         // Defer the primed conversation's getMessages off the first-paint path (the landing view is
         // Focus, so those messages aren't shown yet); loaded lazily on first chat open (F-09).
         if (ready) await refreshConversations(true, true);
@@ -637,8 +645,7 @@ export default function App() {
       const status = await aiProviderStatus();
       // The locked boot skipped this — a passphrase vault reaches its stored prefs only here.
       hydratePrefs();
-      const ready = deriveAiReady(status);
-      setAiReady(ready);
+      const ready = takeStatus(status);
       // Unlocked after a take-over: this window was ready before, so the launch's own resume is spent.
       if (ready) void resumeRebuild().catch(() => {});
       // Passphrase-vault cold start also lands on Focus, so defer messages identically (F-09).
@@ -671,8 +678,7 @@ export default function App() {
       const status = await aiProviderStatus();
       // A curtained boot returned before the gates, so this instance may not have hydrated yet.
       hydratePrefs();
-      const ready = deriveAiReady(status);
-      setAiReady(ready);
+      const ready = takeStatus(status);
       // A Rebuild the hand-off cut off goes on now, not at the next launch. A no-op without one.
       if (ready) void resumeRebuild().catch(() => {});
       if (ready) await refreshConversations(true);
@@ -909,12 +915,12 @@ export default function App() {
   // Drive, OneDrive, the watched folders and the calendars are read by a schedule in the backend
   // (`connector_schedule.rs`): a timer here stops when the window is closed to the tray.
 
-  // Between full syncs, changes made in Google show within about half a minute (#884, F3): while the
-  // window is on screen, a cheap check asks Google which calendars changed and fetches only those
+  // Between full syncs, changes made in Google show within about half a minute (#884, F3), or ten
+  // seconds with the Calendar tab open: while the window is on screen, a cheap check asks Google which calendars changed and fetches only those
   // (the backend spaces checks out and skips while a sync runs). Hidden or in the tray it pauses;
   // coming back into view or into focus checks at once. The views re-read on `calendar://synced`.
   // (A hook of its own now: the pop-out Calendar runs the same check.)
-  useCalendarChangeCheck(aiReady, onTeardown);
+  useCalendarChangeCheck(aiReady, view === "calendar", onTeardown);
   // A mod's list the person keeps in Google Calendar (#1405): this window asks PM to send what changed.
   useModCalendarSyncRuns(aiReady, onTeardown);
 
@@ -1328,7 +1334,9 @@ export default function App() {
   // pattern as the backup-restore switch; the just-joined flag lets onboarding and the
   // Connectors tab explain what's theirs alone. Skipping falls through to onboarding
   // for this launch; the offer returns next launch.
-  if (!aiReady && !joinSkipped && vault?.mode === "device" && sharedOffers.length > 0) {
+  // Not once setup has written this vault: it is in use then.
+  const begun = firstStatus?.setup_left?.vault_written === true;
+  if (!aiReady && !begun && !joinSkipped && vault?.mode === "device" && sharedOffers.length > 0) {
     return (
       <VaultJoin
         vaults={sharedOffers}
@@ -1351,6 +1359,7 @@ export default function App() {
           <HelpContext.Provider value={{ enabled: helpMode, setEnabled: updateHelpMode }}>
             {" "}
             <SetupFlow
+              from={firstStatus}
               onDone={() => {
                 setAiReady(true);
                 void refreshConversations(true);
@@ -1379,7 +1388,7 @@ export default function App() {
               : undefined
           }
         >
-          <div className={`pm-app flex h-full flex-col text-ink ${helpMode ? "help-mode" : ""}`}>
+          <div className="pm-app flex h-full flex-col text-ink">
             <UpdateBanner update={update} />
             {metaWarning && (
               <div
@@ -1417,6 +1426,7 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
+            <PowerMoveCard status={localAi} />
             {/* Whether PM may record what the person does in it, asked once. Settings has it as a switch. */}
             <RecordAsk hidden={showSettings || runningSetup} />
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows

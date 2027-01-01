@@ -28,7 +28,7 @@
 //!     request that has one with a 401. reqwest sends none, and a scan keeps it so.
 //!
 //! This is not zero data retention. Anthropic can keep what is sent for up to 30 days (Claude Fable
-//! always), and up to two years if it flags a request; it does not train on it without permission.
+//! and Opus 5.6 always), and up to two years if it flags a request; it does not train on it without permission.
 //! The Settings card says so wherever the route is chosen.
 
 use std::collections::HashSet;
@@ -1166,16 +1166,17 @@ fn probe_body(m: &DirectModel) -> Value {
     )
 }
 
-/// Whether a model is one Anthropic only runs on a workspace with 30-day retention. The row says so
-/// in its note; the test chat never uses such a model unless it is the only one left, because a
-/// zero-retention workspace answers it with the retention 400, which must never read as a bad key.
+/// Whether a model is one Anthropic only runs on a workspace with 30-day retention: every Claude Fable,
+/// and Claude Opus 5.6. The row says so in its note, the only thing a note is for here; the test chat
+/// never uses such a model unless nothing else is left, because a zero-retention workspace answers it
+/// with the retention 400, which must never read as a bad key.
 fn needs_retention(m: &DirectModel) -> bool {
-    m.wire.starts_with("claude-fable")
+    m.note.is_some()
 }
 
 /// The models to try for the test chat, cheapest first: the catalogue rows the key lists, or every
-/// row when the listing was refused (or named none PM knows). FABLE IS NEVER PROBED unless it is the
-/// only row left: a Haiku pass says nothing about Fable anyway, and the Fable case is answered when
+/// row when the listing was refused (or named none PM knows). THESE ARE NEVER PROBED unless they are the
+/// only rows left: a Haiku pass says nothing about them anyway, and their case is answered when
 /// it matters, at chat time, by the mapped sentence.
 fn probe_order(listed: &[String]) -> Vec<&'static DirectModel> {
     let mut rows: Vec<&DirectModel> = direct_models::models(CloudProvider::Anthropic)

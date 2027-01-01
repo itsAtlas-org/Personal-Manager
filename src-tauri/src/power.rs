@@ -17,7 +17,10 @@
 //! * **Two guards, both needed.** A level guard (to cloud at the threshold or below; back to local
 //!   on battery only at threshold + [`RETURN_GAP`]) stops a charge hovering on the line from
 //!   flapping, and a time guard ([`SETTLE`]) stops unplugging to carry the laptop to another room
-//!   from moving anything.
+//!   from moving anything. Someone who chose [`ANY_CHARGE`] ("as soon as it is unplugged") has no
+//!   level to guard and picks the wait themselves ([`WAIT_KEY`], five seconds unless they say).
+//! * **An answer lasts until the plug is back.** "Switch now" and "Stay here" ([`Hold`]) settle at
+//!   once and end with the first reading of mains.
 //! * **AC clears the level band.** Plugging in returns PM to local after the settle time whatever
 //!   the charge reads. A laptop held at a charge limit can sit below the threshold for its whole
 //!   life on mains, and the band must not strand it on paid cloud.
@@ -40,10 +43,12 @@ use crate::llm_gateway::{CloudProvider, Role, RoleProviders};
 /// Settings key: the charge level, in whole percent, at or below which PM moves to the cloud.
 /// `"0"` means never. Absent means [`DEFAULT_THRESHOLD`] — on, and made safe by the consent ask.
 pub const THRESHOLD_KEY: &str = "local_llm_power_threshold";
-/// Settings key: which roles the policy may move — `"chat"` | `"background"` | `"both"`.
+/// Settings key: which roles the policy may move — `"chat"` | `"background"` | `"both"`, and the
+/// assistant after a plus: `"both+assistant"`, `"assistant"`.
 pub const SCOPE_KEY: &str = "local_llm_power_roles";
 /// Settings key: the roles the user has agreed may go to the cloud on battery — `"chat"` |
-/// `"background"` | `"both"`. Absent means not asked yet, and withdrawing deletes the row.
+/// `"background"` | `"both"`, and the assistant as in [`SCOPE_KEY`]. Absent means not asked yet, and
+/// withdrawing deletes the row.
 pub const CONSENT_KEY: &str = "local_llm_power_cloud_consent";
 /// Settings key: the same consent for the providers a person reaches with their own key, a JSON
 /// object keyed by provider, `{"openai":"chat"|"background"|"both"}`. OpenRouter's consent stays in
@@ -57,6 +62,21 @@ pub const DEFAULT_THRESHOLD: u8 = 60;
 /// The highest stored threshold, so [`return_at`] stays at or below 95 and every offered value
 /// round-trips through [`threshold_from`] unchanged.
 pub const MAX_THRESHOLD: u8 = 80;
+/// The stored level that means "as soon as it is unplugged", whatever the charge. Said to be 100
+/// because that is what "at 100% or below" is; an older PM reads it as its own highest level.
+pub const ANY_CHARGE: u8 = 100;
+/// Settings key: how many whole seconds PM waits after the plug is pulled, with [`ANY_CHARGE`] only.
+/// `"0"` is at once. Absent means [`DEFAULT_WAIT`].
+pub const WAIT_KEY: &str = "local_llm_power_wait";
+/// Long enough to put a plug back that was pulled by mistake.
+pub const DEFAULT_WAIT: u8 = 5;
+/// The longest wait: past this the settle of a charge level says the same thing.
+pub const MAX_WAIT: u8 = 60;
+/// How long the way back takes with [`ANY_CHARGE`]: a plug that is only touched moves nothing.
+pub const QUICK_RETURN: Duration = Duration::from_secs(5);
+/// How often PM looks at the plug with [`ANY_CHARGE`]. Only the plug: see
+/// [`crate::power_source::plugged`].
+pub const QUICK_LOOK: Duration = Duration::from_secs(2);
 /// How far the charge has to climb back, on battery, before PM returns to local.
 pub const RETURN_GAP: u8 = 15;
 /// How long a change has to persist before PM acts on it.
@@ -105,48 +125,89 @@ pub enum PowerState {
     BatteryLow,
 }
 
-/// Which roles the policy may move.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PowerScope {
-    Chat,
-    Background,
-    #[default]
-    Both,
+/// Which roles the policy may move: any of the three, never none (that is the level "never").
+///
+/// The assistant is named on its own. It reads all of PM, so "background work" never quietly means
+/// it, also while it follows Background's models: see [`crate::list_plan::Inputs::asked`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerScope {
+    chat: bool,
+    background: bool,
+    assistant: bool,
+}
+
+impl Default for PowerScope {
+    fn default() -> Self {
+        Self::BOTH
+    }
 }
 
 impl PowerScope {
-    /// Reading: absent or unknown is `Both`, the value the section shows pre-selected.
+    pub const CHAT: Self = Self::of(true, false, false);
+    pub const BACKGROUND: Self = Self::of(false, true, false);
+    pub const ASSISTANT: Self = Self::of(false, false, true);
+    /// Chat and background work: what an unset row means, as it did before the assistant could move.
+    pub const BOTH: Self = Self::of(true, true, false);
+    #[cfg(test)]
+    pub const ALL: Self = Self::of(true, true, true);
+
+    const fn of(chat: bool, background: bool, assistant: bool) -> Self {
+        Self {
+            chat,
+            background,
+            assistant,
+        }
+    }
+
+    /// Reading: absent or unknown is [`Self::BOTH`], the value the section shows pre-selected.
     pub fn from_setting(s: Option<&str>) -> Self {
         s.and_then(Self::parse_strict).unwrap_or_default()
     }
 
-    /// Writing: strict — an unknown value is refused, never silently stored as `Both`.
+    /// Writing: strict — an unknown value is refused, never silently stored as something else.
     pub fn parse_strict(s: &str) -> Option<Self> {
         match s.trim() {
-            "chat" => Some(Self::Chat),
-            "background" => Some(Self::Background),
-            "both" => Some(Self::Both),
+            "chat" => Some(Self::CHAT),
+            "background" => Some(Self::BACKGROUND),
+            "both" => Some(Self::BOTH),
+            "assistant" => Some(Self::ASSISTANT),
+            "chat+assistant" => Some(Self::of(true, false, true)),
+            "background+assistant" => Some(Self::of(false, true, true)),
+            "both+assistant" => Some(Self::of(true, true, true)),
             _ => None,
         }
     }
 
-    pub fn as_setting(self) -> &'static str {
-        match self {
-            Self::Chat => "chat",
-            Self::Background => "background",
-            Self::Both => "both",
-        }
+    /// `None` when it names nobody.
+    fn word(self) -> Option<&'static str> {
+        Some(match (self.chat, self.background, self.assistant) {
+            (true, false, false) => "chat",
+            (false, true, false) => "background",
+            (true, true, false) => "both",
+            (false, false, true) => "assistant",
+            (true, false, true) => "chat+assistant",
+            (false, true, true) => "background+assistant",
+            (true, true, true) => "both+assistant",
+            (false, false, false) => return None,
+        })
     }
 
-    /// Never the assistant: the question names Chat and background work, so no answer to it moves
-    /// an assistant with a list of its own. One that follows Background is asked about as Background.
+    pub fn as_setting(self) -> &'static str {
+        self.word().unwrap_or("both")
+    }
+
     pub fn covers(self, role: Role) -> bool {
-        match self {
-            Self::Both => role != Role::Assistant,
-            Self::Chat => role == Role::Chat,
-            Self::Background => role == Role::Background,
+        match role {
+            Role::Chat => self.chat,
+            Role::Background => self.background,
+            Role::Assistant => self.assistant,
         }
+    }
+}
+
+impl serde::Serialize for PowerScope {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_setting())
     }
 }
 
@@ -162,17 +223,21 @@ impl PowerScope {
 pub struct Consent {
     pub chat: bool,
     pub background: bool,
+    pub assistant: bool,
 }
 
 impl Consent {
     pub const NONE: Self = Self {
         chat: false,
         background: false,
+        assistant: false,
     };
+    /// Chat and background work, the yes of before the assistant could move.
     #[cfg(test)]
-    pub const ALL: Self = Self {
+    pub const BOTH: Self = Self {
         chat: true,
         background: true,
+        assistant: false,
     };
 
     /// Reading: absent or anything unrecognised is no consent at all. Only a yes that was written
@@ -188,26 +253,23 @@ impl Consent {
         match role {
             Role::Chat => self.chat,
             Role::Background => self.background,
-            Role::Assistant => false,
+            Role::Assistant => self.assistant,
         }
     }
 
     /// This consent plus the roles `scope` names. Never removes a role.
     pub fn with(self, scope: PowerScope) -> Self {
         Self {
-            chat: self.chat || scope.covers(Role::Chat),
-            background: self.background || scope.covers(Role::Background),
+            chat: self.chat || scope.chat,
+            background: self.background || scope.background,
+            assistant: self.assistant || scope.assistant,
         }
     }
 
     /// As stored and as sent to the webview; `None` is no consent.
     pub fn as_scope(self) -> Option<PowerScope> {
-        match (self.chat, self.background) {
-            (true, true) => Some(PowerScope::Both),
-            (true, false) => Some(PowerScope::Chat),
-            (false, true) => Some(PowerScope::Background),
-            (false, false) => None,
-        }
+        let scope = PowerScope::of(self.chat, self.background, self.assistant);
+        scope.word().map(|_| scope)
     }
 }
 
@@ -313,17 +375,44 @@ impl PowerSettings {
         Consent {
             chat: yes(Role::Chat),
             background: yes(Role::Background),
+            assistant: yes(Role::Assistant),
         }
     }
 }
 
-/// A stored threshold. Absent or unparseable is [`DEFAULT_THRESHOLD`]; anything above
-/// [`MAX_THRESHOLD`] is clamped to it; `"0"` is "never".
+/// A stored threshold. Absent or unparseable is [`DEFAULT_THRESHOLD`]; [`ANY_CHARGE`] is itself;
+/// anything else above [`MAX_THRESHOLD`] is clamped to it; `"0"` is "never".
 pub fn threshold_from(stored: Option<&str>) -> u8 {
     stored
         .and_then(|s| s.trim().parse::<u64>().ok())
-        .map(|t| t.min(u64::from(MAX_THRESHOLD)) as u8)
+        .map(|t| clamp_threshold(t.min(255) as u8))
         .unwrap_or(DEFAULT_THRESHOLD)
+}
+
+/// A level as it may be stored.
+pub fn clamp_threshold(t: u8) -> u8 {
+    if t == ANY_CHARGE {
+        t
+    } else {
+        t.min(MAX_THRESHOLD)
+    }
+}
+
+/// A stored wait, in seconds.
+pub fn wait_from(stored: Option<&str>) -> u8 {
+    stored
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|t| t.min(u64::from(MAX_WAIT)) as u8)
+        .unwrap_or(DEFAULT_WAIT)
+}
+
+/// The stored level and wait, for the latch. `None` when the store can't be read.
+pub fn stored_level(conn: &rusqlite::Connection) -> Option<(u8, u8)> {
+    let read = |key: &str| crate::db::get_setting(conn, key).ok();
+    Some((
+        threshold_from(read(THRESHOLD_KEY)?.as_deref()),
+        wait_from(read(WAIT_KEY)?.as_deref()),
+    ))
 }
 
 /// The charge at which PM returns to local while still on battery.
@@ -335,6 +424,8 @@ pub fn return_at(thr: u8) -> u8 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PowerSettings {
     pub threshold: u8,
+    /// Seconds between the plug and the move, with [`ANY_CHARGE`] only.
+    pub wait: u8,
     pub scope: PowerScope,
     /// OpenRouter's consent (the original row).
     pub consent: Consent,
@@ -350,7 +441,8 @@ impl PowerSettings {
     /// An unreadable policy is NO policy: any read error is this, never the default 60.
     pub const OFF: Self = Self {
         threshold: 0,
-        scope: PowerScope::Both,
+        wait: DEFAULT_WAIT,
+        scope: PowerScope::BOTH,
         consent: Consent::NONE,
         direct_consent: DirectConsent::NONE,
         providers: RoleProviders::OPENROUTER,
@@ -360,6 +452,7 @@ impl PowerSettings {
         let read = || -> crate::error::Result<Self> {
             Ok(Self {
                 threshold: threshold_from(crate::db::get_setting(conn, THRESHOLD_KEY)?.as_deref()),
+                wait: wait_from(crate::db::get_setting(conn, WAIT_KEY)?.as_deref()),
                 scope: PowerScope::from_setting(
                     crate::db::get_setting(conn, SCOPE_KEY)?.as_deref(),
                 ),
@@ -382,6 +475,10 @@ pub fn settle_target(current: PowerState, r: &PowerReading, thr: u8) -> PowerSta
     // Ac AND Unknown: Unknown never spends money.
     if r.source != PowerSource::Battery {
         return PowerState::Mains;
+    }
+    // Unplugged is all this level asks, so the charge isn't looked at.
+    if thr == ANY_CHARGE {
+        return PowerState::BatteryLow;
     }
     // Cloud only on positive evidence: a battery that won't say its charge is never "low".
     let Some(p) = r.percent else {
@@ -411,6 +508,28 @@ pub struct PowerSnapshot {
     pub state: PowerState,
     /// The threshold the latch was computed on. `None` until a store has been read once.
     pub threshold: Option<u8>,
+    /// How long until PM moves to the cloud, while it is counting down after the plug was pulled.
+    pub moves_in: Option<Duration>,
+    pub hold: Option<Hold>,
+}
+
+/// What somebody said while on battery, until the plug is back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hold {
+    /// "Stay here": nothing moves.
+    Here,
+    /// "Switch now": moved, whatever the charge.
+    Cloud,
+}
+
+/// What the watcher does next: see [`PowerTracker::next_look`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Read everything after this long.
+    Full(Duration),
+    /// Look at the plug every so often, and read everything when it changed.
+    Plug(Duration),
 }
 
 /// The latch. Fed by the watcher, read by routing and the status.
@@ -422,6 +541,9 @@ pub struct PowerTracker {
     /// A candidate state and when it was first seen; it latches once it has held for [`SETTLE`].
     pending: Option<(PowerState, Instant)>,
     threshold: Option<u8>,
+    /// Seconds between the plug and the move, with [`ANY_CHARGE`]. `None` is [`DEFAULT_WAIT`].
+    wait: Option<u8>,
+    hold: Option<Hold>,
     last: PowerReading,
     last_sample_at: Option<Instant>,
     /// The wall clock at the last sample, for [`Self::observe_wall`].
@@ -454,6 +576,10 @@ impl PowerTracker {
         } else {
             reading
         };
+        // The plug is back: what was said about this time on battery is over.
+        if reading.source == PowerSource::Ac {
+            self.hold = None;
+        }
         if let Some(t) = threshold {
             changed |= self.apply_threshold(t, now);
         }
@@ -467,25 +593,97 @@ impl PowerTracker {
             // load weights for a minute before the policy engages.
             self.baselined = true;
             self.pending = None;
-            changed |= self.set_state(settle_target(PowerState::Mains, &reading, thr), now);
+            changed |= self.set_state(self.target(PowerState::Mains, &reading, thr), now);
             return changed;
         }
-        let target = settle_target(self.state, &reading, thr);
+        let target = self.target(self.state, &reading, thr);
         if target == self.state {
             self.pending = None;
             return changed;
         }
-        match self.pending {
-            Some((p, since)) if p == target => {
-                if now.saturating_duration_since(since) >= SETTLE {
-                    self.pending = None;
-                    changed |= self.set_state(target, now);
-                }
-            }
+        let since = match self.pending {
+            Some((p, since)) if p == target => since,
             // A new or different candidate restarts the clock.
-            _ => self.pending = Some((target, now)),
+            _ => now,
+        };
+        if now.saturating_duration_since(since) >= self.settle(target) {
+            self.pending = None;
+            changed |= self.set_state(target, now);
+        } else {
+            self.pending = Some((target, since));
         }
         changed
+    }
+
+    /// [`settle_target`], with what somebody said about this time on battery on top. An answer never
+    /// outvotes a level of "never", nor a plug that is in.
+    fn target(&self, current: PowerState, r: &PowerReading, thr: u8) -> PowerState {
+        let target = settle_target(current, r, thr);
+        match self.hold {
+            _ if target == PowerState::Mains || thr == 0 => target,
+            Some(Hold::Here) => PowerState::Battery,
+            Some(Hold::Cloud) => PowerState::BatteryLow,
+            None => target,
+        }
+    }
+
+    /// How long a candidate has to last. A charge level keeps its minute; "as soon as it is
+    /// unplugged" waits only as long as the person chose.
+    fn settle(&self, target: PowerState) -> Duration {
+        match (self.threshold, target) {
+            (Some(ANY_CHARGE), PowerState::BatteryLow) => {
+                Duration::from_secs(u64::from(self.wait.unwrap_or(DEFAULT_WAIT)))
+            }
+            (Some(ANY_CHARGE), PowerState::Mains) => QUICK_RETURN,
+            _ => SETTLE,
+        }
+    }
+
+    /// How long PM waits after the plug, as stored. Takes effect on what is counting down now.
+    pub fn apply_wait(&mut self, wait: u8) {
+        self.wait = Some(wait);
+    }
+
+    /// "Switch now" or "Stay here", for as long as this computer stays on battery. Nothing on mains,
+    /// and nothing while the level is "never". Returns whether the settled state changed.
+    pub fn say(&mut self, hold: Hold, now: Instant) -> bool {
+        if self.last.source != PowerSource::Battery || self.threshold.unwrap_or(0) == 0 {
+            return false;
+        }
+        self.hold = Some(hold);
+        self.pending = None;
+        self.set_state(
+            match hold {
+                Hold::Here => PowerState::Battery,
+                Hold::Cloud => PowerState::BatteryLow,
+            },
+            now,
+        )
+    }
+
+    /// The time left before PM moves to the cloud, while it counts down after the plug was pulled.
+    /// `None` for a charge level: its minute is only there to ride out a wobble.
+    pub fn moves_in(&self, now: Instant) -> Option<Duration> {
+        let (target, since) = self.pending?;
+        (target == PowerState::BatteryLow && self.threshold == Some(ANY_CHARGE)).then(|| {
+            self.settle(target)
+                .saturating_sub(now.saturating_duration_since(since))
+        })
+    }
+
+    /// How soon the watcher should look again, and whether a look at the plug alone is enough.
+    /// Only "as soon as it is unplugged" on a computer with a battery is watched closely.
+    pub fn next_look(&self, now: Instant) -> Look {
+        if let (Some((target, since)), Some(ANY_CHARGE)) = (self.pending, self.threshold) {
+            let left = self
+                .settle(target)
+                .saturating_sub(now.saturating_duration_since(since));
+            return Look::Full(left.clamp(Duration::from_millis(50), QUICK_LOOK));
+        }
+        if self.threshold == Some(ANY_CHARGE) && self.last.has_battery {
+            return Look::Plug(QUICK_LOOK);
+        }
+        Look::Full(POLL)
     }
 
     /// A threshold PM has just learned (the first store read) or the user has just set. Never moves
@@ -500,7 +698,7 @@ impl PowerTracker {
             return false;
         }
         // The plain entry rule, with no band memory: what this charge means under the new number.
-        let entry = settle_target(PowerState::Battery, &self.last, t);
+        let entry = self.target(PowerState::Battery, &self.last, t);
         if first {
             self.pending = None;
             let target = if self.state == PowerState::Mains {
@@ -582,6 +780,8 @@ impl PowerTracker {
                 self.state
             },
             threshold: self.threshold,
+            moves_in: self.moves_in(now),
+            hold: self.hold,
         }
     }
 
@@ -1136,12 +1336,17 @@ mod tests {
     fn consent_is_per_role_and_only_ever_grows() {
         assert_eq!(Consent::from_setting(None), Consent::NONE);
         assert_eq!(Consent::from_setting(Some("junk")), Consent::NONE);
-        assert_eq!(Consent::from_setting(Some("both")), Consent::ALL);
+        assert_eq!(Consent::from_setting(Some("both")), Consent::BOTH);
         let bg = Consent::from_setting(Some("background"));
         assert!(bg.covers(Role::Background) && !bg.covers(Role::Chat));
-        assert_eq!(bg.as_scope(), Some(PowerScope::Background));
-        assert_eq!(bg.with(PowerScope::Chat), Consent::ALL);
-        assert_eq!(Consent::ALL.with(PowerScope::Chat), Consent::ALL);
+        assert!(!Consent::BOTH.covers(Role::Assistant), "an older yes");
+        assert_eq!(
+            Consent::BOTH.with(PowerScope::ASSISTANT).as_scope(),
+            Some(PowerScope::ALL)
+        );
+        assert_eq!(bg.as_scope(), Some(PowerScope::BACKGROUND));
+        assert_eq!(bg.with(PowerScope::CHAT), Consent::BOTH);
+        assert_eq!(Consent::BOTH.with(PowerScope::CHAT), Consent::BOTH);
         assert_eq!(Consent::NONE.as_scope(), None);
         // The wire shape the TypeScript mirror reads: a scope string, or null.
         assert_eq!(serde_json::to_value(bg).unwrap(), "background");
@@ -1177,6 +1382,10 @@ mod tests {
             (BatteryLow, bat(75), 60, Battery),
             (Mains, bat(10), 0, Battery),
             (Mains, bat_none(), 60, Battery),
+            (Mains, bat(100), ANY_CHARGE, BatteryLow),
+            (BatteryLow, bat_none(), ANY_CHARGE, BatteryLow),
+            (BatteryLow, ac(100), ANY_CHARGE, Mains),
+            (Mains, unk(), ANY_CHARGE, Mains),
         ] {
             assert_eq!(
                 settle_target(current, &reading, thr),
@@ -1193,6 +1402,12 @@ mod tests {
         assert_eq!(threshold_from(Some(" 40 ")), 40);
         assert_eq!(threshold_from(Some("61")), 61);
         assert_eq!(threshold_from(Some("200")), 80);
+        assert_eq!(threshold_from(Some("99")), 80);
+        assert_eq!(threshold_from(Some("100")), ANY_CHARGE);
+        assert_eq!(wait_from(None), 5);
+        assert_eq!(wait_from(Some("0")), 0);
+        assert_eq!(wait_from(Some("900")), 60);
+        assert_eq!(wait_from(Some("x")), 5);
         assert_eq!(threshold_from(Some("x")), 60);
         assert_eq!(threshold_from(Some("-5")), 60);
         assert_eq!(return_at(60), 75);
@@ -1201,20 +1416,114 @@ mod tests {
 
     #[test]
     fn scope_reads_leniently_and_writes_strictly() {
-        assert_eq!(PowerScope::from_setting(None), PowerScope::Both);
-        assert_eq!(PowerScope::from_setting(Some("junk")), PowerScope::Both);
-        for s in [PowerScope::Chat, PowerScope::Background, PowerScope::Both] {
+        assert_eq!(PowerScope::from_setting(None), PowerScope::BOTH);
+        assert_eq!(PowerScope::from_setting(Some("junk")), PowerScope::BOTH);
+        for s in every_scope() {
             assert_eq!(PowerScope::from_setting(Some(s.as_setting())), s);
             assert_eq!(PowerScope::parse_strict(s.as_setting()), Some(s));
         }
         assert_eq!(PowerScope::parse_strict("junk"), None);
 
-        assert!(PowerScope::Both.covers(Role::Chat));
-        assert!(PowerScope::Both.covers(Role::Background));
-        assert!(PowerScope::Chat.covers(Role::Chat));
-        assert!(!PowerScope::Chat.covers(Role::Background));
-        assert!(!PowerScope::Background.covers(Role::Chat));
-        assert!(PowerScope::Background.covers(Role::Background));
+        assert!(PowerScope::BOTH.covers(Role::Chat));
+        assert!(PowerScope::BOTH.covers(Role::Background));
+        assert!(PowerScope::CHAT.covers(Role::Chat));
+        assert!(!PowerScope::CHAT.covers(Role::Background));
+        assert!(!PowerScope::BACKGROUND.covers(Role::Chat));
+        assert!(PowerScope::BACKGROUND.covers(Role::Background));
+        assert!(!PowerScope::BOTH.covers(Role::Assistant));
+        assert!(PowerScope::ASSISTANT.covers(Role::Assistant));
+        assert_eq!(PowerScope::ALL.as_setting(), "both+assistant");
+    }
+
+    fn every_scope() -> Vec<PowerScope> {
+        (1..8u8)
+            .map(|n| PowerScope::of(n & 1 != 0, n & 2 != 0, n & 4 != 0))
+            .collect()
+    }
+
+    /// "As soon as it is unplugged": five seconds unless the person chose otherwise, counted out for
+    /// the strip, and a plug that goes back in time moves nothing.
+    #[test]
+    fn unplugged_moves_after_the_chosen_wait_whatever_the_charge() {
+        let any = Some(ANY_CHARGE);
+        let mut rig = Rig::new();
+        rig.feed_thr(ac(100), any, 0.0);
+        assert_eq!(rig.t.next_look(rig.at(0.0)), Look::Plug(QUICK_LOOK));
+        rig.feed_thr(bat(100), any, 2.0);
+        assert_eq!(rig.state(2.0), PowerState::Mains);
+        assert_eq!(rig.t.moves_in(rig.at(3.0)), Some(Duration::from_secs(4)));
+        assert_eq!(
+            rig.t.next_look(rig.at(6.5)),
+            Look::Full(Duration::from_millis(500))
+        );
+        rig.feed_thr(ac(100), any, 4.0);
+        assert_eq!(
+            rig.t.moves_in(rig.at(4.0)),
+            None,
+            "a mistake, put back in time"
+        );
+
+        rig.feed_thr(bat(100), any, 10.0);
+        rig.feed_thr(bat(100), any, 14.9);
+        assert_eq!(rig.state(14.9), PowerState::Mains);
+        rig.feed_thr(bat(99), any, 15.0);
+        assert_eq!(rig.state(15.0), PowerState::BatteryLow);
+        assert_eq!(rig.t.moves_in(rig.at(15.0)), None);
+        // Back in: five seconds as well, not a minute.
+        rig.feed_thr(ac(99), any, 20.0);
+        rig.feed_thr(ac(99), any, 25.0);
+        assert_eq!(rig.state(25.0), PowerState::Mains);
+
+        // At once.
+        rig.t.apply_wait(0);
+        rig.feed_thr(bat(99), any, 30.0);
+        assert_eq!(rig.state(30.0), PowerState::BatteryLow);
+    }
+
+    #[test]
+    fn a_charge_level_keeps_its_minute_and_is_never_counted_out() {
+        let mut rig = Rig::new();
+        rig.t.apply_wait(0);
+        rig.feed(ac(50), 0.0);
+        rig.feed(bat(50), 30.0);
+        assert_eq!(rig.state(30.0), PowerState::Mains);
+        assert_eq!(rig.t.moves_in(rig.at(30.0)), None);
+        assert_eq!(rig.t.next_look(rig.at(30.0)), Look::Full(POLL));
+        rig.feed(bat(50), 60.0);
+        rig.feed(bat(50), 90.0);
+        assert_eq!(rig.state(90.0), PowerState::BatteryLow);
+    }
+
+    #[test]
+    fn an_answer_holds_until_the_plug_is_back_and_never_against_never() {
+        let any = Some(ANY_CHARGE);
+        let mut rig = Rig::new();
+        rig.feed_thr(ac(80), any, 0.0);
+        assert!(!rig.t.say(Hold::Cloud, rig.at(0.0)), "nothing on mains");
+        // Stay here, said during the count.
+        rig.feed_thr(bat(80), any, 2.0);
+        assert!(rig.t.say(Hold::Here, rig.at(3.0)));
+        rig.feed_thr(bat(80), any, 10.0);
+        rig.feed_thr(bat(70), any, 60.0);
+        assert_eq!(rig.state(60.0), PowerState::Battery);
+        // Switch now after all.
+        assert!(rig.t.say(Hold::Cloud, rig.at(61.0)));
+        assert_eq!(rig.state(61.0), PowerState::BatteryLow);
+        // The plug ends it, and the next time counts again.
+        rig.feed_thr(ac(70), any, 62.0);
+        rig.feed_thr(ac(70), any, 67.0);
+        rig.feed_thr(bat(70), any, 70.0);
+        assert!(rig.t.moves_in(rig.at(70.0)).is_some());
+
+        // Switch now works above a charge level too, and "never" ends it.
+        let mut rig = Rig::new();
+        rig.feed(bat(90), 0.0);
+        assert!(rig.t.say(Hold::Cloud, rig.at(1.0)));
+        rig.feed(bat(90), 30.0);
+        assert_eq!(rig.state(30.0), PowerState::BatteryLow);
+        rig.apply(0, 31.0);
+        assert_eq!(rig.state(31.0), PowerState::Battery);
+        assert!(!rig.t.say(Hold::Cloud, rig.at(32.0)));
     }
 
     /// The wire spelling the TypeScript mirror (`types.ts`) is written against.
@@ -1229,7 +1538,7 @@ mod tests {
         assert_eq!(state(PowerState::Mains), "mains");
         assert_eq!(state(PowerState::Battery), "battery");
         assert_eq!(state(PowerState::BatteryLow), "battery_low");
-        for scope in [PowerScope::Chat, PowerScope::Background, PowerScope::Both] {
+        for scope in every_scope() {
             // The stored spelling and the wire spelling are one spelling.
             assert_eq!(
                 json(serde_json::to_value(scope).unwrap()),
@@ -1254,7 +1563,7 @@ mod tests {
             PowerSettings::read(&conn),
             PowerSettings {
                 threshold: 60,
-                scope: PowerScope::Both,
+                scope: PowerScope::BOTH,
                 consent: Consent::NONE,
                 ..PowerSettings::OFF
             }
@@ -1266,10 +1575,11 @@ mod tests {
             PowerSettings::read(&conn),
             PowerSettings {
                 threshold: 40,
-                scope: PowerScope::Chat,
+                scope: PowerScope::CHAT,
                 consent: Consent {
                     chat: false,
-                    background: true
+                    background: true,
+                    assistant: false,
                 },
                 ..PowerSettings::OFF
             }
@@ -1294,22 +1604,23 @@ mod tests {
             DirectConsent::from_setting(Some(r#"{"openai":"chat"}"#)).get(oa),
             Consent {
                 chat: true,
-                background: false
+                background: false,
+                assistant: false,
             }
         );
         assert_eq!(
             DirectConsent::from_setting(Some(r#"{"openai":"both"}"#)).get(oa),
-            Consent::ALL
+            Consent::BOTH
         );
         // Gemini and Anthropic keep their own consent too.
         assert_eq!(
             DirectConsent::from_setting(Some(r#"{"gemini":"both"}"#)).get(CloudProvider::Gemini),
-            Consent::ALL
+            Consent::BOTH
         );
         assert_eq!(
             DirectConsent::from_setting(Some(r#"{"anthropic":"both"}"#))
                 .get(CloudProvider::Anthropic),
-            Consent::ALL
+            Consent::BOTH
         );
         for junk in [
             r#"{"openrouter":"both"}"#,
@@ -1343,33 +1654,33 @@ mod tests {
     fn direct_consent_round_trips_and_an_empty_one_deletes_the_row() {
         let oa = CloudProvider::OpenAi;
         assert_eq!(DirectConsent::NONE.as_setting(), None);
-        let c = DirectConsent::NONE.with(oa, PowerScope::Background);
+        let c = DirectConsent::NONE.with(oa, PowerScope::BACKGROUND);
         assert_eq!(
             c.as_setting().as_deref(),
             Some(r#"{"openai":"background"}"#)
         );
         assert_eq!(DirectConsent::from_setting(c.as_setting().as_deref()), c);
         // It only grows, and it never invents a yes for a provider it doesn't list.
-        let both = c.with(oa, PowerScope::Chat);
-        assert_eq!(both.get(oa), Consent::ALL);
+        let both = c.with(oa, PowerScope::CHAT);
+        assert_eq!(both.get(oa), Consent::BOTH);
         assert_eq!(
-            DirectConsent::NONE.with(CloudProvider::OpenRouter, PowerScope::Both),
+            DirectConsent::NONE.with(CloudProvider::OpenRouter, PowerScope::BOTH),
             DirectConsent::NONE
         );
         // Anthropic's yes is its own entry and round-trips by its word.
-        let a = DirectConsent::NONE.with(CloudProvider::Anthropic, PowerScope::Both);
+        let a = DirectConsent::NONE.with(CloudProvider::Anthropic, PowerScope::BOTH);
         assert_eq!(a.as_setting().as_deref(), Some(r#"{"anthropic":"both"}"#));
         assert_eq!(DirectConsent::from_setting(a.as_setting().as_deref()), a);
         assert_eq!(a.without(CloudProvider::Anthropic).as_setting(), None);
         // Gemini's yes is its own entry, and "none" clears both.
-        let two = c.with(CloudProvider::Gemini, PowerScope::Chat);
+        let two = c.with(CloudProvider::Gemini, PowerScope::CHAT);
         assert_eq!(
             two.as_setting().as_deref(),
             Some(r#"{"gemini":"chat","openai":"background"}"#)
         );
         assert_eq!(
             two.without(oa).get(CloudProvider::Gemini),
-            Consent::NONE.with(PowerScope::Chat)
+            Consent::NONE.with(PowerScope::CHAT)
         );
         assert_eq!(
             two.without(oa).without(CloudProvider::Gemini).as_setting(),
@@ -1384,7 +1695,7 @@ mod tests {
         crate::db::set_setting(&conn, "direct_openai_enabled", "true").unwrap();
         crate::db::set_setting(&conn, "background_cloud_provider", "openai").unwrap();
         let s = PowerSettings::read(&conn);
-        assert_eq!(s.direct_consent.get(CloudProvider::OpenAi), Consent::ALL);
+        assert_eq!(s.direct_consent.get(CloudProvider::OpenAi), Consent::BOTH);
         assert_eq!(s.providers.background, CloudProvider::OpenAi);
         assert_eq!(s.providers.chat, CloudProvider::OpenRouter);
     }

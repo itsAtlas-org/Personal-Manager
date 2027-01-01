@@ -50,6 +50,7 @@ export const LANES = {
   "linux-bundle": [
     ...PACKAGING,
     "src-tauri/tauri.linux.conf.json",
+    "src-tauri/linux/",
     "scripts/bundle-rpm.mjs",
     "scripts/smoke-bundled-python.sh",
     ".github/workflows/linux-bundle-dryrun.yml",

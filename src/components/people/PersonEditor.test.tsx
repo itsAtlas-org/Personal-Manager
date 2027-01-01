@@ -464,7 +464,16 @@ describe("rows", () => {
       within(menu)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Instagram", "LinkedIn", "Facebook", "WhatsApp", "Spotify", "Discord", "Other"]);
+    ).toEqual([
+      "Instagram",
+      "LinkedIn",
+      "Facebook",
+      "WhatsApp",
+      "Snapchat",
+      "Spotify",
+      "Discord",
+      "Other",
+    ]);
     fireEvent.click(within(menu).getByRole("button", { name: "Instagram" }));
     expect((screen.getByLabelText("Social 1, Instagram label") as HTMLSelectElement).value).toBe(
       "Instagram",

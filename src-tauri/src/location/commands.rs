@@ -6,7 +6,7 @@
 //!
 //! **Threading** (spec 4.3). The opt-in is read on a blocking thread under the store's guard, which
 //! is dropped before anything else happens; the read itself runs on another blocking thread with no
-//! guard held, so however long it takes (about 80 seconds at the very worst, see
+//! guard held, so however long it takes (about 90 seconds at the very worst, see
 //! `os_location::read`) it never holds the database. The single-flight lock
 //! (`cadence::Runtime`) lets one read run at a time across every window; a second caller gets what
 //! is remembered at once and never waits.

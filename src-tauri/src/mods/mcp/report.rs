@@ -4,8 +4,8 @@
 //! The tool that hands a connected app PM's own report (`own_record`, INVARIANTS.md I-50 and I-39), so that an
 //! app which works on PM's code can see what went wrong in it (Atlas, 31-12-2026).
 //!
-//! **Two ticks, both off at first.** With [`REPORT`] an app gets the report as it is without a tick in PM's own
-//! dialog: names out of PM's code, times and counts, and what the person did if they have that recorded. What can
+//! **Two ticks, both off at first.** With [`REPORT`] an app gets the report a person makes for themselves, without its
+//! words: names out of PM's code, times and counts, and what the person did if they have that recorded. What can
 //! name their things takes [`WORDS`] as well: the text of errors, and the assistant's log. An app without that
 //! tick isn't told that there is more.
 //!

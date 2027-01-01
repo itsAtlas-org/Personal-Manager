@@ -59,8 +59,8 @@ export interface WindowProblem {
   error: PmError;
 }
 
-/** How the map is drawn: in PM's own colours, or as a fuller street map. */
-export type Look = "plain" | "streets";
+/** How the map is drawn: as a fuller street map, or in PM's own colours. */
+export type Look = "streets" | "pm";
 
 /** What the person chose to show. This is what is stored under "settings", and nothing about anyone. */
 export interface Shown {
@@ -88,7 +88,7 @@ const isPrivate = (shown: Private): boolean => shown.showPeople || showsTravels(
 
 /** All that is private is off the first time, and stays so until the person turns it on. */
 export const FIRST_SHOWN: Shown = {
-  look: "plain",
+  look: "streets",
   ...{ showAreas: true, showPeople: false, showRoutes: false, showSpots: false },
   ...{ showSaved: false, hidden: [] },
 };
@@ -97,7 +97,8 @@ function readShown(raw: unknown): Shown {
   const { look, showAreas, showPeople, showRoutes, showSpots, showSaved, hidden } = (raw ??
     {}) as Record<string, unknown>;
   return {
-    look: look === "streets" ? "streets" : "plain",
+    // Before 1.8 "plain" was written for everyone who changed anything, so it isn't taken for a choice.
+    look: look === "pm" ? "pm" : "streets",
     showAreas: showAreas !== false,
     showPeople: showPeople === true,
     showRoutes: showRoutes === true,
@@ -672,7 +673,7 @@ export class MapStore {
     return this.open("data", () => openMapData(bounds && { bounds: clipBounds(bounds) }));
   }
 
-  /** Open PM's "Map data" window on a country's postcode list. */
+  /** Open PM's "Map data" window at the postcodes, from somebody in that country. */
   openCountry(country: string): Promise<void> {
     return this.open("data", () => openMapData({ country }));
   }

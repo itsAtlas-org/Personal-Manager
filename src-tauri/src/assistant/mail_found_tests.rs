@@ -141,6 +141,7 @@ impl Mailbox {
             &Wanted {
                 question: &question,
                 asked,
+                at_google: false,
                 people: &people,
                 now: Utc.with_ymd_and_hms(2026, 12, 29, 12, 0, 0).unwrap(),
                 today,
@@ -324,6 +325,111 @@ mod in_a_chat {
         Area::Notes,
         Area::Learned,
     ];
+
+    use crate::google_live::{self, gmail::Mail, Own, Part};
+
+    fn at_google(conn: &Connection) {
+        google_live::link(conn, Part::Gmail, "sam@example.org").unwrap();
+        google_live::turn(conn, true).unwrap();
+    }
+
+    fn letter(id: &str, subject: &str, text: &str) -> Mail {
+        Mail {
+            id: id.into(),
+            account: "sam@example.org".into(),
+            from: (ANN.0.into(), ANN.1.into()),
+            to: vec![(String::new(), "sam@example.org".into())],
+            sent: false,
+            unread: false,
+            subject: subject.into(),
+            at: "2021-05-03T09:00:00Z".into(),
+            text: text.into(),
+            url: Some(format!("https://mail.google.com/mail/#all/{id}")),
+        }
+    }
+
+    /// Gmail is searched at Google only for what may see mail, and only once that is on.
+    #[test]
+    fn what_to_look_for_in_gmail_takes_the_same_yes() {
+        let m = Mailbox::filled();
+        let typed = "what did the email from Ann say about the invoice?";
+        let sought = |areas: &[Area], scope| found(&m, areas, scope, typed).at_google.mail;
+        assert_eq!(
+            sought(&[Area::Mail], None),
+            None,
+            "no account is linked for it"
+        );
+        at_google(&m.conn);
+        let mail = sought(&[Area::Mail], None).unwrap();
+        assert_eq!(mail.words, ["invoice", "Ann"]);
+        assert!(mail.some_will_do && mail.days.is_none());
+        assert_eq!(sought(&ALL_BUT_MAIL, None), None);
+        assert_eq!(sought(&[Area::Mail], Some("Boat")), None);
+        google_live::turn(&m.conn, false).unwrap();
+        assert_eq!(sought(&[Area::Mail], None), None);
+
+        google_live::turn(&m.conn, true).unwrap();
+        let of = |typed| found(&m, &[Area::Mail], None, typed).at_google.mail;
+        // Who waits for whom is PM's to work out, and one word is too little where no mail is asked for.
+        assert_eq!(of("which emails am I waiting on?"), None);
+        assert_eq!(of("Lisbon?"), None);
+        let beside = of("how much was the boat invoice?").unwrap();
+        assert!(!beside.some_will_do && beside.words.len() == 2);
+        assert!(of("any unread mail?").unwrap().unread);
+    }
+
+    #[test]
+    fn a_mail_only_gmail_has_is_told_of_with_its_page_there() {
+        let m = Mailbox::filled();
+        at_google(&m.conn);
+        let typed = "what did the email from Ann say about the invoice?";
+        let mut found = found(&m, &[Area::Mail], None, typed);
+        let here: Vec<i64> = found.mails().iter().filter_map(|m| m.id).collect();
+        let held = here[0];
+        m.conn
+            .execute(
+                "UPDATE mail_messages SET remote_id = 'known' WHERE id = ?1",
+                [held],
+            )
+            .unwrap();
+        let own = Own {
+            threads: vec![
+                vec![
+                    letter(
+                        "old",
+                        "The first boat",
+                        "The invoice was 12.\n\n> An older quote",
+                    ),
+                    letter("off", "Lunch", "Nothing on that here"),
+                ],
+                vec![letter(
+                    "known",
+                    "Boat trip",
+                    "The invoice for the boat is 40.",
+                )],
+            ],
+            ..Own::default()
+        };
+        found.add_from_google(&m.conn, &own).unwrap();
+        let text = found.text(None);
+        assert!(
+            text.contains("The invoice was 12. (in Gmail, not in PM)"),
+            "{text}"
+        );
+        assert!(!text.contains("An older quote") && !text.contains("Lunch"));
+        assert_eq!(text.matches("Boat trip").count(), 1, "PM has that one");
+        assert!(found.tells_of_mail());
+        let links = found.mails();
+        assert_eq!(links.len(), here.len() + 1);
+        let there = links.iter().find(|l| l.id.is_none()).unwrap();
+        assert_eq!(
+            (there.label.as_str(), there.url.as_deref()),
+            (
+                "The first boat",
+                Some("https://mail.google.com/mail/#all/old")
+            )
+        );
+    }
 
     #[test]
     fn mail_goes_along_only_with_a_yes_and_with_a_link_to_each() {

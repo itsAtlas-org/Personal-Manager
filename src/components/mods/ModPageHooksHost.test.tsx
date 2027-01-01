@@ -24,7 +24,6 @@ const getMapData = vi.fn();
 const sizeMapArea = vi.fn();
 const onOpenPerson = vi.fn();
 vi.mock("../../lib/ipc", () => ({
-  peopleCountries: async () => [],
   listTasks: () => listTasks(),
   getMapData: () => getMapData(),
   sizeMapArea: (bounds: unknown) => sizeMapArea(bounds),
@@ -106,7 +105,9 @@ describe("ModPageHooksHost", () => {
         lists: [],
         listsComing: [],
         listsMissed: [],
-        listCountries: ["FR", "GB", "NL"],
+        listsToGet: ["towns", "world", "GB", "NL", "CA"],
+        folder: "/home/pm/map/areas",
+        folderIsOwn: true,
       });
       sizeMapArea.mockResolvedValue([
         { maxZoom: 14, squares: 666, bytes: 40_000_000, parts: 1, tooLarge: false },
@@ -128,9 +129,8 @@ describe("ModPageHooksHost", () => {
 
     it("opens on the country whose list was asked for", async () => {
       expect(await ask(SOURCE, undefined, "NL")).toBe(true);
-      const [first] = screen.getAllByRole<HTMLInputElement>("checkbox");
-      expect(first.getAttribute("aria-label")).toBe("Postcode list: Netherlands");
-      expect(first.checked).toBe(true);
+      const heading = screen.getByRole("heading", { name: "Postcodes and towns" });
+      expect(document.activeElement).toBe(heading.closest("section"));
     });
 
     it("is one, however often it is asked for", async () => {

@@ -670,7 +670,7 @@ describe("the list", () => {
     expect(stops()).toEqual([expect.stringContaining("The Bakery")]);
   });
 
-  it("names who couldn't be placed, by the country whose list would help, and opens PM on it", async () => {
+  it("names who couldn't be placed, asks once for the postcodes whatever the country, and opens PM on them", async () => {
     const abroad: Place[] = [
       ...FAKE_PLACES,
       place({ person: "x1", id: "x1", name: "Nils Quay", position: null, needs: "NO" }),
@@ -679,16 +679,14 @@ describe("the list", () => {
     ];
     const { page, pm } = await withPeople({ places: abroad });
     const text = shownList().textContent;
-    expect(text).toContain("United Kingdom: 2 addresses need its postcode list.");
-    expect(text).toContain("Norway: 1 address needs its postcode list.");
+    expect(text).toContain("PM needs the world's postcodes to place 3 addresses.");
     expect(text).toContain("PM couldn't place 1 address.");
-    await page.press("Get the list for United Kingdom");
+    await page.press("Get the postcodes");
     expect(pm.of("ui.openMapData")).toEqual([{ country: "GB" }]);
     // Who they are is there to open, and leads to each of them in PM.
     const folds = within(shownList()).getAllByRole("button", { name: /^Who they are/ });
     expect(folds.map(({ textContent }) => textContent?.replace(/^\W+/, ""))).toEqual([
-      "Who they are, United Kingdom",
-      "Who they are, Norway",
+      "Who they are, without the postcodes",
       "Who they are",
     ]);
     await page.doing(() => fireEvent.click(folds[0]));
@@ -696,9 +694,9 @@ describe("the list", () => {
     expect(pm.of("ui.openPerson")).toEqual([{ person: "x2" }]);
   });
 
-  it("gives the keyboard to the map when a country's list has come and its button goes", async () => {
+  it("gives the keyboard to the map when the postcodes have come and its button goes", async () => {
     const { page, map } = await withPeople();
-    const get = screen.getByRole("button", { name: "Get the list for United Kingdom" });
+    const get = screen.getByRole("button", { name: "Get the postcodes" });
     get.focus();
     await page.doing(() => map.changePlace("home-2", { position: WORK.position, needs: null }));
     expect(get.isConnected).toBe(false);
@@ -850,7 +848,7 @@ describe("somebody PM is asked to show", () => {
     screen.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
   const SAM = /^Sam Sailor/;
   /** What the group is called that Sam's row stands in, and what is said about it. */
-  const LIST = "Get the list for United Kingdom";
+  const LIST = "Get the postcodes";
   const PLACED = {
     position: { ...WORK.position!, lon: -31, precision: "town" as const },
     needs: null,
@@ -956,15 +954,15 @@ describe("somebody PM is asked to show", () => {
     expect(document.activeElement).toBe(sam);
     expect(sam.getAttribute("aria-current")).toBe("true");
     const said = document.getElementById(sam.getAttribute("aria-describedby") ?? "");
-    expect(said?.textContent).toBe("United Kingdom: 4 addresses need its postcode list.");
+    expect(said?.textContent).toBe("PM needs the world's postcodes to place 4 addresses.");
     // First in their group, right under the button; the map stays where it was.
     const fold = sam.closest("ul") as HTMLElement;
     expect(within(fold).getAllByRole("button")[0]).toBe(sam);
     expect(within(fold).getAllByRole("button")).toHaveLength(4);
-    expect(shownList().textContent).toContain("A postcode list is a small list, not the map.");
+    expect(shownList().textContent).toContain("They're lists, not the map.");
     expect(went(page)).toEqual([]);
     // Asked for again, it opens again, whatever was folded away since.
-    await page.press("Who they are, United Kingdom");
+    await page.press("Who they are, without the postcodes");
     await page.doing(() => map.showPlace(SAILOR));
     expect(document.activeElement).toBe(row(SAM));
   });

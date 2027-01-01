@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { mailHref, readTarget } from "./targets";
+import { mailHref, onlineHref, readTarget } from "./targets";
 import { navigateTarget } from "./nav";
 
 const UID = "0123456789abcdef0123456789abcdef";
@@ -25,6 +25,21 @@ describe("readTarget", () => {
     expect(readTarget("#pm-open/work/9/0123456789")).toEqual({ kind: "document", id: 9 });
     expect(readTarget("#pm-open/chat/2")).toEqual({ kind: "chat", id: 2 });
     expect(readTarget(mailHref(12))).toEqual({ kind: "mail", id: 12 });
+    for (const url of [
+      "https://mail.google.com/mail/#all/18c",
+      "https://www.google.com/calendar/event?eid=abc",
+    ]) {
+      expect(readTarget(onlineHref(url))).toEqual({ kind: "online", url });
+    }
+    for (const url of [
+      "https://example.org/mail",
+      "https://www.google.com/url?q=https://example.org",
+      "http://mail.google.com/mail",
+      "https://someone@mail.google.com/mail",
+      "javascript:alert(1)",
+    ]) {
+      expect(readTarget(onlineHref(url))).toBeNull();
+    }
     expect(readTarget(`#pm-open/person/${UID}`)).toEqual({ kind: "person", uid: UID });
   });
 

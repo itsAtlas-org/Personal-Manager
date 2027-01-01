@@ -114,13 +114,18 @@ export function writeHidden(hidden: Set<string>): void {
   }
 }
 
-/** `hidden` with `id` flipped: hidden becomes shown and the other way round. A new set, never the one
+/** `hidden` once `ids` are shown, or hidden. A new set, never the one
  *  passed in, so a state setter sees a change. The sidebar's list and the pop-out's header popover
  *  both toggle through this, so the two windows can't disagree about what a tick does. */
-export function toggleHiddenId(hidden: Set<string>, id: string): Set<string> {
+export function withShown(
+  hidden: ReadonlySet<string>,
+  ids: readonly string[],
+  shown: boolean,
+): Set<string> {
   const next = new Set(hidden);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
+  for (const id of ids)
+    if (shown) next.delete(id);
+    else next.add(id);
   return next;
 }
 

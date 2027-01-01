@@ -37,6 +37,8 @@ pub enum Kind {
     Watched,
     /// What a first look noted of each project, for the plan that follows it (#1444).
     Notes,
+    /// What they put away from the last plans, for the plan that follows.
+    PutAway,
     Flags,
     Calendar,
     Tasks,
@@ -86,6 +88,7 @@ impl Kind {
             Kind::Passages => "Found in their files and past chats",
             Kind::Watched => "In documents the user watches",
             Kind::Notes => "Your notes on each project",
+            Kind::PutAway => "Points of your last plans that the user put away",
             Kind::Flags => "Needs attention",
             Kind::Calendar => "Calendar",
             Kind::Tasks => "Tasks",
@@ -114,7 +117,7 @@ impl Kind {
             Kind::People | Kind::Mail => 12,
             Kind::Projects | Kind::Plan | Kind::Watched => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
-            Kind::Pinboard => 4,
+            Kind::Pinboard | Kind::PutAway => 4,
             Kind::Mods | Kind::Preferences => 3,
             Kind::Guide => 40,
             Kind::Public => 22,

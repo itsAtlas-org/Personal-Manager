@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import { clearVoiceKey, saveVoiceKey, voiceKey } from "../../lib/ipc";
 import type { VoiceKeyState, VoiceStatus } from "../../lib/types";
 import { Button, Callout, Field, Input } from "../ui";
@@ -11,7 +12,8 @@ import { say } from "../../kit/lib/words";
 
 /** What Rust says of the key, and a way to ask again. Null until it has answered. */
 export function useVoiceKey(): [VoiceKeyState | null, () => Promise<void>] {
-  const [state, setState] = useState<VoiceKeyState | null>(null);
+  const [state, setState] = useState<VoiceKeyState | null>(useLastRead("voice.key", null));
+  useKeepRead("voice.key", state);
   const load = useCallback(
     () =>
       voiceKey()

@@ -687,6 +687,21 @@ html.pm-rz-sw * {
     linear-gradient(90deg, var(--rule) 1px, transparent 1px);
   background-size: var(--pin-cell) var(--pin-cell);
 }
+/* What the board scrolls in, the main one and a folder's. The board is stretched over all of it, so no
+ * gap is left at the right or the bottom however the squares divide. The scrollbar down the right always
+ * has its 12px, thumb or none, and they are the margin there: a board can't change its own width by
+ * starting to scroll (lib/pinboard/measure.ts). */
+.pm-pin-scroll {
+  display: grid;
+  overflow-x: auto;
+  overflow-y: scroll;
+  padding: 12px 0 12px 12px;
+}
+/* A dot is drawn in the middle of its square, and cards snap to the corners: half a square back, and
+ * the dots are where the corners are. */
+:root:is([data-system="daybook"], [data-system="sky"], [data-system="plain"]) .pm-pin-board {
+  background-position: calc(var(--pin-cell) / -2) calc(var(--pin-cell) / -2);
+}
 .pm-pin-card {
   background: var(--panel);
   border-color: var(--border);
@@ -701,7 +716,7 @@ html.pm-rz-sw * {
   color: var(--ink);
 }
 /* A tint's wash takes contrast from the quietest words, so a tinted card's header writes them one
- * step stronger (headerContrast.test.ts). */
+ * step stronger (boardSheet.test.ts). */
 .pm-pin-card[data-tint] .pm-pin-head .text-ink4:not(:hover),
 .pm-pin-card[data-tint] .pm-pin-head input::placeholder {
   color: var(--ink2);
@@ -992,28 +1007,28 @@ html.pm-rz-sw * {
   --pin-st-quick: oklch(0.793 0.134 161.4);
   --pin-st-due: oklch(0.746 0.155 17.6);
   --pin-st-look: oklch(0.852 0.129 75.7);
-  --pin-st-track: oklch(0.705 0.02 265.9);
+  --pin-st-track: oklch(0.76 0.02 265.9);
   --pin-st-part: oklch(0.786 0.115 246.7);
   --pin-st-blocked: oklch(0.786 0.134 1);
-  --pin-panel: oklch(0.138 0 0);
-  --pin-surface: oklch(0.222 0 0);
-  --pin-border: oklch(0.3 0 0);
-  --pin-border2: oklch(0.36 0 0);
-  --pin-rule: oklch(0.258 0 0);
-  --pin-ink: oklch(0.94 0 0);
-  --pin-ink2: oklch(0.86 0 0);
-  --pin-ink3: oklch(0.66 0 0);
-  --pin-ink4: oklch(0.655 0 0);
-  --pin-faint: oklch(0.44 0 0);
+  --pin-panel: oklch(0.37 0 0);
+  --pin-surface: oklch(0.43 0 0);
+  --pin-border: oklch(0.5 0 0);
+  --pin-border2: oklch(0.56 0 0);
+  --pin-rule: oklch(0.46 0 0);
+  --pin-ink: oklch(0.97 0 0);
+  --pin-ink2: oklch(0.92 0 0);
+  --pin-ink3: oklch(0.83 0 0);
+  --pin-ink4: oklch(0.82 0 0);
+  --pin-faint: oklch(0.66 0 0);
   --pin-accent: oklch(0.965 0 0);
   --pin-accent-ink: oklch(0.203 0.014 285.1);
 }
 :root[data-mode="dark"][data-contrast="high"] {
-  --pin-border: oklch(0.56 0 0);
-  --pin-border2: oklch(0.56 0 0);
-  --pin-ink3: oklch(0.78 0 0);
-  --pin-ink4: oklch(0.72 0 0);
-  --pin-faint: oklch(0.69 0 0);
+  --pin-border: oklch(0.7 0 0);
+  --pin-border2: oklch(0.7 0 0);
+  --pin-ink3: oklch(0.88 0 0);
+  --pin-ink4: oklch(0.86 0 0);
+  --pin-faint: oklch(0.78 0 0);
 }
 :root[data-mode="dark"][data-pin-cvd] {
   --pin-st-quick: oklch(0.751 0.136 166.5);
@@ -1055,6 +1070,11 @@ html.pm-rz-sw * {
 }
 :root[data-pin-cards="standard"][data-system] .pm-pin-card[data-kind][data-kind][data-tint] {
   background: color-mix(in oklab, var(--pin-tint) 14%, var(--panel));
+}
+/* On a dark card the same share of a colour hardly shows. */
+:root[data-mode="dark"][data-pin-cards="standard"][data-system]
+  .pm-pin-card[data-kind][data-kind][data-tint] {
+  background: color-mix(in oklab, var(--pin-tint) 24%, var(--panel));
 }
 /* The colour dots in a card's menu, as the cards wear them. */
 :root[data-pin-cards="standard"] .pm-menu [role="group"] {

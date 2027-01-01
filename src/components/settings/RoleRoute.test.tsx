@@ -647,7 +647,7 @@ describe("Add a model", () => {
     expect(within(dialog).getByText("Turn on OpenAI in Your own keys first")).toBeTruthy();
     // N4: the section says the way out, not only the state.
     expect(
-      within(dialog).getByText("Local AI is off. Turn it on just below the lists first."),
+      within(dialog).getByText("Local AI is off. Turn it on under This computer first."),
     ).toBeTruthy();
   });
 
@@ -673,7 +673,7 @@ describe("Add a model", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("No key saved")).toBeTruthy();
     expect(within(dialog).getByText("Paused where you are")).toBeTruthy();
-    expect(within(dialog).getByText("Pick a local model in Local AI first")).toBeTruthy();
+    expect(within(dialog).getByText("Pick a local model under the lists first")).toBeTruthy();
   });
 
   it("shows a model already in the list disabled, and never Mythos", () => {
