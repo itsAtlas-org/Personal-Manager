@@ -30,6 +30,7 @@ import {
   UnreadIcon,
   WordsIcon,
 } from "../ui/ActionIcons";
+import { openLinkMenu } from "./linkMenu";
 import { AccountDot } from "./MailBoxes";
 import { MailFiles } from "./MailFiles";
 import { MailPage } from "./MailPage";
@@ -334,7 +335,10 @@ export function MailReader({
           <summary className="cursor-pointer text-xs font-semibold text-ink3">
             {say("Links in this mail ({n})", { n: mail.links.length })}
           </summary>
-          <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-xs">
+          <ul
+            className="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-xs"
+            onContextMenu={openLinkMenu}
+          >
             {mail.links.map((l, i) => (
               <li key={i}>
                 {l.words && <span className="block break-words text-ink2">{l.words}</span>}
