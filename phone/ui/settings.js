@@ -194,6 +194,7 @@ const SAY = {
   Add: "New mail, event, task or note",
   Speak: "Speak a note right away",
   Focus: "What comes next",
+  Projects: "How each one stands, its milestones and tasks",
   Contacts: "Call them, write to them",
   Health: "Sleep, steps and the body, day by day",
 };

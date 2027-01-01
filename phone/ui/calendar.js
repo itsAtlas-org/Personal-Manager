@@ -480,7 +480,8 @@ function near(slot) {
 // only the days, month under month, to get to a date fast
 M.Dates = (L, S, what) => {
   const t = L.t,
-    sel = what === "event" ? evNow(S).day : S.day;
+    sel = what === "event" ? evNow(S).day : what === "pick" ? S.picked.n : S.day;
+  const go = { event: "!evday:", pick: "!pickedday:" }[what] ?? "!jump:";
   let h = "";
   for (let a = firstOf(FIRST, 1); a <= LAST; a = firstOf(a, 1)) {
     const z = firstOf(a, 1) - 1;
@@ -495,7 +496,7 @@ M.Dates = (L, S, what) => {
               td = n === TODAY;
             return act(
               L,
-              (what === "event" ? "!evday:" : "!jump:") + n,
+              go + n,
               `${i ? "" : `grid-column-start: ${a - mondayOf(a) + 1}; `}height: 44px; display: flex; align-items: center; justify-content: center`,
               sp(
                 `width: 38px; height: 38px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 16px; font-family: ${t.num}; font-weight: ${s || td ? 700 : 500}; border-radius: ${L.r14 === "0" ? 0 : "12px"}; ${td ? `background: ${L.primC[0]}; color: ${L.primC[1]}` : ""}${s ? `; box-shadow: ${td ? `0 0 0 2px ${t.bg}, ` : ""}0 0 0 ${td ? 4 : 2}px ${t.accent}` : ""}`,
@@ -514,7 +515,7 @@ M.Dates = (L, S, what) => {
       `flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-size: 12px; line-height: 18px; color: ${t.ink3}; border-bottom: 1px solid ${t.border}; padding-bottom: 4px`,
       [..."MTWTFSS"].map((x) => sp("", x)).join(""),
     ) + scr("position: relative; padding-bottom: 8px", h, `data-dates="${sel}"`),
-    what === "event" ? { tall: 1 } : { drop: 1 },
+    what ? { tall: 1 } : { drop: 1 },
   ];
 };
 const zoneName = (z) => z.split("/").at(-1).replace(/_/g, " ");

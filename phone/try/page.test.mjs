@@ -308,6 +308,25 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.scr), "Read");
   });
 
+  it("says which sites in a mail look like another, and asks before it opens one", async (t) => {
+    const p = await open(t, { made: { like: { "sail.example": "sailing.test" } } });
+    await p.press("Main");
+    await p.press("Read:3");
+    await p.waitForSelector("[data-slot=paper] > *");
+    // The sender's site is the link's too, and is told of once.
+    assert.equal(
+      await p.locator('[aria-label="Look twice"]').innerText(),
+      "Look twice\n\nThis mail came from sail.example. That looks like sailing.test, but isn’t.",
+    );
+    assert.deepEqual(await p.asked("mail_lookalikes"), [{ hosts: ["sail.example"] }]);
+    await p.tap("text=Follow it");
+    assert.match(await said(p), /sail\.example looks like sailing\.test, but isn’t/);
+    // Nothing was found in another one.
+    await p.press("Read:1");
+    await p.waitForSelector("[data-slot=paper] > *");
+    assert.equal(await p.locator('[aria-label="Look twice"]').count(), 0);
+  });
+
   it("adds a person and a file, and keeps a draft that is left with Back", async (t) => {
     const p = await open(t);
     await p.press("Write");
@@ -1115,7 +1134,7 @@ describe("the page", { concurrency: 4 }, () => {
     await p.tap("text=Save");
     await p.waitForSelector("#toast >> text=Added to your tasks");
     assert.equal((await p.asked("add_task"))[0].title, "Order the brass cleats");
-    await p.locator("#base label", { hasText: "Order the brass" }).first().tap();
+    await p.tap('#base [aria-label="Order the brass cleats"]');
     await p.waitForSelector("#toast >> text=Done");
     await p.tap("text=Undo");
     await p.waitForTimeout(100);
@@ -1123,6 +1142,134 @@ describe("the page", { concurrency: 4 }, () => {
       (await p.asked("change_task_status")).map((x) => x.status),
       ["done", "todo"],
     );
+  });
+
+  it("opens the whole of a task: its project, its milestone and its dates", async (t) => {
+    const p = await open(t);
+    await p.press("Focus");
+    await p.tap("text=Buy brass cleats");
+    await p.tap("text=No project");
+    await p.tap('#over >> text="Harbour room"');
+    assert.equal(await p.S(() => window.pm.S.sheet), null);
+    // Of its milestones only those that are still to come, and the date comes along.
+    await p.press("TaskStone");
+    assert.doesNotMatch(await p.locator("#over").innerText(), /Measure it/);
+    await p.tap('#over >> text="Paint the walls"');
+    assert.match(await p.locator("#base").innerText(), /Due with its milestone/);
+    await p.fill("#tetxt", "Buy six brass cleats");
+    await p.tap("text=Save");
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    const [first] = await p.asked("update_task");
+    assert.deepEqual(
+      [first.id, first.title, first.project, first.milestoneId, first.deadlineFrom, first.deadline],
+      [3, "Buy six brass cleats", "Harbour room", 2, "milestone", null],
+    );
+    // A day picked by hand takes the milestone's place, and another project takes the milestone away.
+    await p.tap("text=Buy six brass cleats");
+    await p.tap("text=Due with its milestone");
+    await p.tap('#over [data-go^="!pickedday"] >> nth=40');
+    assert.equal(await p.S(() => window.pm.S.te.from), "date");
+    await p.press("!teproject:Porto");
+    assert.equal(await p.S(() => window.pm.S.te.stone), null);
+    await p.tap('[aria-label="Set aside"]');
+    await p.tap("text=Save");
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    assert.equal((await p.asked("update_task")).at(-1).parked, true);
+    assert.equal(await p.locator("text=Buy six brass cleats").count(), 0);
+    await p.tap("text=1 set aside");
+    assert.equal(await p.locator("text=Buy six brass cleats").count(), 1);
+  });
+
+  it("adds a task from a few words on, and brings a deleted one back", async (t) => {
+    const p = await open(t);
+    await p.press("Task");
+    await p.fill("#ttxt", "Call the harbour office");
+    await p.tap("#over >> text=Tomorrow");
+    await p.tap("#over >> text=More");
+    assert.equal(await p.inputValue("#tetxt"), "Call the harbour office");
+    await p.tap("text=Save");
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    const [made] = await p.asked("add_task");
+    const day = await p.S(() => new Date(Date.now() + 864e5).toLocaleDateString("sv"));
+    assert.deepEqual([made.doStart, made.doEnd, made.deadline], [day, day, null]);
+    assert.equal(await p.S(() => window.pm.S.task.t), "");
+    await p.tap("text=Send the contract back");
+    await p.tap("text=Delete it");
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    assert.equal(await p.locator("text=Send the contract back").count(), 0);
+    await p.tap("text=Undo");
+    await p.waitForSelector("text=Send the contract back");
+    assert.equal((await p.asked("add_task")).at(-1).project, "Harbour room");
+  });
+
+  it("shows the projects as the desktop does, and keeps up their milestones", async (t) => {
+    const p = await open(t);
+    await p.press("Projects");
+    const list = () =>
+      p.S(() => [...document.querySelectorAll("#base [data-key^=p]")].map((x) => x.dataset.key));
+    assert.deepEqual(await list(), ["pHarbour%20room", "pNew%20sails%3A%202027", "pPorto"]);
+    await p.tap("text=Archive (1)");
+    assert.equal((await list()).length, 4);
+    await p.tap("text=New sails: 2027");
+    assert.match(await p.locator("#base").innerText(), /Blocked, Waits for Harbour room/);
+    await p.press("back");
+    await p.tap("text=Harbour room");
+    await p.waitForSelector("text=Walk through the room");
+    await p.tap("text=Low");
+    await p.waitForFunction(() => window.asked.some((x) => x[0] === "set_project_metadata"));
+    assert.equal((await p.asked("set_project_metadata"))[0].importance, "low");
+    // Ticked, and taken back.
+    await p.tap('[aria-label="Sign the contract"]');
+    await p.tap("text=Undo");
+    await p.waitForFunction(
+      () => window.asked.filter((x) => x[0] === "set_milestone_state").length === 2,
+    );
+    assert.deepEqual(
+      (await p.asked("set_milestone_state")).map((x) => x.met),
+      [true, false],
+    );
+    // A new one, without a name: PM's word for it is what is stored.
+    await p.press("Stone:new");
+    await p.press("!pickday:ms");
+    await p.tap('#over [data-go^="!pickedday"] >> nth=45');
+    await p.tap("text=Save");
+    await p.waitForFunction(() => window.pm.S.scr === "Project");
+    const [made] = await p.asked("add_milestone");
+    assert.deepEqual([made.project, made.label], ["Harbour room", "deadline"]);
+    assert.match(made.dueDate, /^\d{4}-\d\d-\d\d$/);
+    // Gone, and back again.
+    await p.tap("text=Paint the walls");
+    await p.tap("text=Nearly");
+    await p.tap("text=Save");
+    await p.waitForFunction(() => window.asked.some((x) => x[0] === "set_milestone_status"));
+    await p.waitForFunction(() => window.pm.S.scr === "Project");
+    await p.tap("text=Paint the walls");
+    await p.tap("text=Delete it");
+    await p.waitForFunction(() => window.pm.S.scr === "Project");
+    assert.equal(await p.locator("text=Paint the walls").count(), 0);
+    await p.tap("text=Undo");
+    await p.waitForSelector("text=Paint the walls");
+    assert.equal((await p.asked("set_milestone_status")).at(-1).status, "almost_done");
+  });
+
+  it("adds a project, and puts one in the archive", async (t) => {
+    const p = await open(t);
+    await p.press("NewProject");
+    await p.fill("#pname", "Regatta: spring");
+    await p.tap("#over >> text=Add");
+    await p.waitForFunction(() => window.pm.S.scr === "Project");
+    assert.match(await p.locator("#base h1").first().innerText(), /Regatta: spring/);
+    // A name that is there already opens that one.
+    await p.press("NewProject");
+    await p.fill("#pname", "porto");
+    await p.tap("#over >> text=Add");
+    await p.waitForFunction(() => window.pm.S.arg === "Porto");
+    assert.equal((await p.asked("set_project_metadata")).length, 1);
+    await p.press("ProjectMore:Porto");
+    await p.tap("text=Put it in the archive");
+    await p.waitForSelector("text=Archived");
+    await p.tap("text=Undo");
+    await p.waitForSelector("text=On track");
   });
 
   it("finds things everywhere", async (t) => {
@@ -1339,6 +1486,10 @@ describe("the page", { concurrency: 4 }, () => {
             Person: "1",
             PersonEdit: "1",
             Which: "ring",
+            Project: "Harbour%20room",
+            ProjectMore: "Harbour%20room",
+            Stone: "1",
+            TaskEdit: "1",
           };
           const skip = [
             "Speak",

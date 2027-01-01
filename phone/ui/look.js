@@ -8,6 +8,8 @@ import { view } from "./view.js";
 import { T, HIGH, SCHEMES } from "./tokens.js";
 export { SCHEMES };
 const h2r = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+/** What a project's status is drawn in. */
+const STATUS_INKS = ["st_due", "st_quick", "st_blocked", "st_look", "st_track"];
 export const mix = (a, b, t) => {
   const A = h2r(a),
     B = h2r(b);
@@ -99,6 +101,7 @@ const P = {
   video:
     '<rect x="2.8" y="6" width="12.5" height="12" rx="2.5"/><path d="m15.3 11 5.9-3.5v9L15.3 13"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/>',
+  warn: '<path d="M12 4 21 19.500H3zM12 10v4.500M12 17v.2"/>',
   people:
     '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0M16 5.4a3.5 3.5 0 0 1 0 6.2M17.6 14.2a6.2 6.2 0 0 1 3.6 5.3"/>',
   laptop: '<rect x="5" y="5" width="14" height="10" rx="1.8"/><path d="M2.5 19h19"/>',
@@ -117,6 +120,7 @@ const P = {
     '<path d="M5 9.5a7.5 7.5 0 0 1 14 1M4.5 14c.4-1.4.3-2.300.3-2.300M8 19.500c1.500-2.600 1.300-5.300 1.300-7.500a2.800 2.800 0 0 1 5.600 0c0 3-.1 5.600-1.300 8.500M12 12c0 3.400-.2 6-1.500 8.800M18.800 13.500c0 2.300-.2 4.200-.8 6M6 17.500c.500-1.300.6-2.800.6-5.500"/>',
   paint:
     '<path d="M12 3.200a8.800 8.800 0 1 0 0 17.600c1.500 0 2-.9 1.700-1.900-.5-1.700.4-2.800 2-2.800h2.200c1.800 0 2.900-1.300 2.900-3.200C20.800 7.500 16.900 3.200 12 3.200z"/><circle cx="8" cy="10" r="1.100" fill="currentColor"/><circle cx="12" cy="7.500" r="1.100" fill="currentColor"/><circle cx="16" cy="10" r="1.100" fill="currentColor"/>',
+  flag: '<path d="M6 21V4m0 1h11.500l-2.500 4 2.500 4H6"/>',
   tag: '<path d="M3.500 4.500v7l9 9 8-8-9-9h-7z"/><circle cx="8" cy="9" r="1.300"/>',
   clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.300l3.500 2"/>',
   news: '<rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M7 9h6M7 12h6M7 15h10M16 9h1"/>',
@@ -221,7 +225,7 @@ function make(b, mode, t, paper = false) {
     t.panel,
     ...(b === "sky" && !paper ? [t.sky0, t.sky1, t.sky2] : []),
   ].filter(hex);
-  for (const k of ["ink2", "ink3", "accent_text", "st_due", "st_quick"])
+  for (const k of ["ink2", "ink3", "accent_text", ...STATUS_INKS])
     if (hex(t[k]) && hex(t.ink)) t[k] = firm(t[k], t.ink, gr);
   if (hex(t.pp_bg) && hex(t.pp_ink))
     for (const k of ["pp_ink2", "pp_ink3"])

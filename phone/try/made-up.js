@@ -241,12 +241,20 @@
   const tasks = start.empty
     ? []
     : [
-        ["Send the contract back", 0],
-        ["Book the train to Porto", 3],
-        ["Buy brass cleats", null],
-      ].map(([title, day], i) => ({
+        ["Send the contract back", 0, "Harbour room"],
+        ["Book the train to Porto", 3, "Porto"],
+        ["Buy brass cleats", null, null],
+      ].map(([title, day, project], i) => ({
         id: i + 1,
         title,
+        why: null,
+        project_name: project,
+        milestone_id: null,
+        event_uid: null,
+        deadline_kind: "soft",
+        deadline_from: "date",
+        lane: "foreground",
+        stack_id: null,
         status: "todo",
         parked: false,
         project_archived: false,
@@ -255,6 +263,53 @@
         do_start: null,
         do_end: null,
       }));
+
+  // --- projects -------------------------------------------------------------------------------------
+  let stoneNo = 0;
+  const stone = (project_name, label, day, state, status = null, linked = false) => ({
+    id: ++stoneNo,
+    project_name,
+    label,
+    due_date: day === null ? null : date(day),
+    event_uid: linked ? "uid-1" : null,
+    calendar_linked: linked,
+    event_missing: false,
+    state,
+    status,
+  });
+  const projects = start.empty
+    ? []
+    : [
+        {
+          name: "Harbour room",
+          status: "due_soon",
+          importance: "high",
+          milestones: [
+            stone("Harbour room", "Sign the contract", 2, null, "in_progress"),
+            stone("Harbour room", "Paint the walls", 20, null),
+            stone("Harbour room", "Measure it", -9, "met", "done"),
+          ],
+        },
+        {
+          name: "Porto",
+          status: "on_track",
+          milestones: [stone("Porto", "deadline", 41, null, null, true)],
+        },
+        { name: "New sails: 2027", status: "blocked", blocked_by: "Harbour room", milestones: [] },
+        { name: "Boat shed", status: "take_a_look", milestones: [], archived: true },
+      ].map((x) => ({
+        size: null,
+        importance: null,
+        auto_importance: "medium",
+        blocked_by: null,
+        calendar_event: null,
+        standing_still: null,
+        last_activity: null,
+        archived: false,
+        ...x,
+      }));
+  const projectNamed = (name) => projects.find((x) => x.name === name);
+  const stoneAt = (id) => projects.flatMap((x) => x.milestones).find((m) => m.id === id);
 
   // --- contacts -------------------------------------------------------------------------------------
   const book = new Map();
@@ -601,6 +656,8 @@
             web_pictures: "ask",
           }
         : null,
+    mail_lookalikes: ({ hosts }) =>
+      Object.fromEntries(hosts.filter((h) => start.like?.[h]).map((h) => [h, start.like[h]])),
     mark_mail_opened: ({ ids, opened }) =>
       ids.forEach((id) => (mails.get(id).row.unread = !opened)),
     file_mail: ({ mails: list }) => {
@@ -774,20 +831,82 @@
     },
     mail_people: ({ words }) =>
       people.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(words.toLowerCase())),
+    list_project_overviews: () =>
+      structuredClone(
+        projects.map((x) => ({
+          ...x,
+          governing_milestone:
+            x.milestones
+              .filter((m) => m.state !== "met" && m.due_date)
+              .sort((a, b) => (a.due_date < b.due_date ? -1 : 1))[0] ?? null,
+        })),
+      ),
+    project_meetings: ({ project }) => ({
+      upcoming:
+        project === "Harbour room"
+          ? [
+              {
+                summary: "Walk through the room",
+                start: `${date(4)}T10:30:00`,
+                all_day: false,
+                repeats: false,
+              },
+            ]
+          : [],
+      suggested: [],
+    }),
+    set_project_metadata: ({ name, size, blockedBy, importance }) => {
+      const x = projectNamed(name);
+      if (x) return void Object.assign(x, { size, blocked_by: blockedBy, importance });
+      const more = { name, status: "on_track", size, blocked_by: blockedBy, importance };
+      projects.push({ ...projects[1], ...more, milestones: [] });
+    },
+    set_project_archived: ({ name, archived }) => void (projectNamed(name).archived = archived),
+    add_milestone: ({ project, label, dueDate, eventUid }) => {
+      const m = stone(project, label, null, null, null, !!eventUid);
+      m.due_date = dueDate;
+      projectNamed(project).milestones.push(m);
+      return m.id;
+    },
+    update_milestone: ({ id, label, dueDate }) => {
+      Object.assign(stoneAt(id), { label }, dueDate && { due_date: dueDate.on });
+    },
+    set_milestone_state: ({ id, met }) =>
+      void Object.assign(stoneAt(id), {
+        state: met ? "met" : "unmet",
+        status: met ? "done" : "not_started",
+      }),
+    set_milestone_status: ({ id, status }) =>
+      void Object.assign(stoneAt(id), { status, state: status === "done" ? "met" : "unmet" }),
+    delete_milestone: ({ id }) => {
+      for (const x of projects) x.milestones = x.milestones.filter((m) => m.id !== id);
+    },
     list_tasks: () => tasks,
-    add_task: ({ title, why, doStart, doEnd, deadline }) => {
+    add_task: ({ title, ...f }) => {
       if (!title) throw "invalid args `title` for command `add_task`";
-      const more = {
-        title,
-        why,
-        do_start: doStart,
-        do_end: doEnd,
-        deadline,
-        effective_deadline: deadline,
-      };
-      const t = { ...tasks[0], ...more, id: tasks.length + 1, status: "todo" };
+      const t = { ...tasks[0], id: Math.max(...tasks.map((t) => t.id)) + 1, status: "todo" };
       tasks.push(t);
+      engine.update_task({ id: t.id, title, ...f });
       return t.id;
+    },
+    update_task: ({ id, title, ...f }) => {
+      const stoned = f.deadlineFrom === "milestone" && stoneAt(f.milestoneId)?.due_date;
+      Object.assign(
+        tasks.find((t) => t.id === id),
+        {
+          title,
+          why: f.why,
+          project_name: f.project,
+          milestone_id: f.milestoneId,
+          do_start: f.doStart,
+          do_end: f.doEnd,
+          deadline: f.deadline,
+          deadline_kind: f.deadlineKind,
+          deadline_from: f.deadlineFrom,
+          effective_deadline: stoned || f.deadline,
+          parked: f.parked,
+        },
+      );
     },
     change_task_status: ({ id, status }) => void (tasks.find((t) => t.id === id).status = status),
     delete_task: ({ id }) =>
