@@ -220,7 +220,7 @@ fn blocker_label(anchor: &str) -> String {
 
 /// Recursively sum the sizes of the regular files under `path` (symlinks skipped). Best-effort: an
 /// unreadable entry contributes 0 rather than failing the whole scan.
-fn dir_size(path: &Path) -> u64 {
+pub(crate) fn dir_size(path: &Path) -> u64 {
     let mut total = 0;
     let Ok(rd) = std::fs::read_dir(path) else {
         return 0;
@@ -411,6 +411,25 @@ fn speech_row(size_bytes: u64, tab: bool) -> Option<Component> {
     })
 }
 
+/// The model that describes photos, once it is here. It is downloaded in Settings, Search.
+fn describer_row(size_bytes: u64) -> Option<Component> {
+    (size_bytes > 0).then(|| Component {
+        id: "describer",
+        label: "Model that describes photos".into(),
+        detail: "Says in a few words what a photo shows, on this computer.".into(),
+        size_bytes,
+        approximate: false,
+        child: false,
+        status: Status::Removable,
+        blockers: Vec::new(),
+        manage: Some(Manage {
+            label: "Manage under Search".into(),
+            tab: "search",
+        }),
+        note: None,
+    })
+}
+
 fn build_report(venv: &Path, embedder: &ModelEntry, ocr_ready: bool) -> StorageReport {
     let site = site_packages_dir(venv);
     // Optional photo-OCR stack. The top-level component bundles rapidocr + pi-heif (the two pins
@@ -596,6 +615,7 @@ fn do_remove(app: &AppHandle, id: &str, venv: &Path) -> Result<()> {
     let sidecar = &state.sidecar;
     match id {
         "ocr" => sidecar.uninstall_optional_ocr()?,
+        "describer" => sidecar.remove_describer()?,
         "voice" => app
             .state::<crate::speech::Speech>()
             .remove_all()
@@ -677,6 +697,9 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         let speech = speech_row(size, voice);
         report.total_bytes += speech.as_ref().map_or(0, |row| row.size_bytes);
         report.components.extend(speech);
+        let describer = describer_row(app.state::<AppState>().sidecar.describer_size());
+        report.total_bytes += describer.as_ref().map_or(0, |row| row.size_bytes);
+        report.components.extend(describer);
         report.copies_bytes = copies_bytes;
         report.total_bytes += copies_bytes;
         report

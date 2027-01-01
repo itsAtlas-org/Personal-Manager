@@ -985,6 +985,17 @@ pub(super) async fn refuse_if_left_in_cloud(app: &AppHandle, doc_id: i64) -> Res
     Ok(())
 }
 
+/// How PM reads a connected document it already has, at its source.
+fn how_to_read(conn: &rusqlite::Connection, doc_id: i64) -> Result<How> {
+    let read_by: Option<String> = conn.query_row(
+        "SELECT read_by FROM documents WHERE id = ?1",
+        params![doc_id],
+        |r| r.get(0),
+    )?;
+    let choices = Choices::read(conn)?;
+    Ok(How::for_index(choices).keeping_the_photo(read_by.as_deref(), choices))
+}
+
 /// The text of a document for an answer ([`crate::connector_text`]): the one PM keeps, or else its source's,
 /// or that of PM's copy of the file when the source can't give it. Somebody waits for it, so of a scan only
 /// `pages` are read.
@@ -998,7 +1009,7 @@ pub(crate) async fn live_text_of(
         let conn = state.conn()?;
         (
             kept_text::text_of(&conn, doc_id)?,
-            How::for_index(Choices::read(&conn)?),
+            how_to_read(&conn, doc_id)?,
         )
     };
     if let Some(text) = kept {
@@ -1066,7 +1077,7 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
         (
             kept_text::text_of(&conn, doc_id)?,
             scanned,
-            How::for_index(Choices::read(&conn)?),
+            how_to_read(&conn, doc_id)?,
             conn.query_row(
                 "SELECT COALESCE(pm_refreshed_at, ''), source_state = 'source_missing' \
                    FROM documents WHERE id = ?1",
@@ -1106,7 +1117,7 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
 pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Result<String> {
     // Before the item is looked up: another vault has a document by the same number.
     let epoch = app.state::<AppState>().store_epoch();
-    let how = How::for_index(Choices::read(&*app.state::<AppState>().conn()?)?);
+    let how = how_to_read(&*app.state::<AppState>().conn()?, doc_id)?;
     let (read, location) = fetch_index_only_text(app, doc_id, &how).await?;
     let body = read.text.clone();
     let app2 = app.clone();

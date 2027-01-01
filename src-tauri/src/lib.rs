@@ -3320,6 +3320,7 @@ pub fn run() {
             commands::promote_index_only,
             photos::optional_ocr_status,
             photos::install_optional_ocr,
+            photos::install_photo_describer,
             components::list_storage_components,
             components::remove_storage_component,
             commands::open_source,

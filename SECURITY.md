@@ -53,7 +53,8 @@ no nearer than a town, until it shows them no more or you say otherwise), the li
 `download.geonames.org`, which sees your internet address and that you asked for the whole world's, never a country; PM looks
 addresses up in them on your computer and sends none), the model that reads Hindi in
 pictures, once, when photo text recognition is installed and a photo needs it (from Hugging Face, `huggingface.co`; the
-photo stays on your computer), the speech model you press Download for in
+photo stays on your computer), the model that says what a photo shows, if you press Download for it in Settings → Search
+(from there too, and the photos stay on your computer as well), the speech model you press Download for in
 Settings → Voice, and the one that tells voices apart in Meetings (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
 you), and the voice PM answers you with in a talk (from there too; the sound of what you say, and the reading aloud, stay on your computer unless you choose a company there, PM opens the microphone only when
 you press its button or shortcut, and in a talk again after each answer until you pause or end it, shows it while it is open, and doesn't save the sound; for a meeting you

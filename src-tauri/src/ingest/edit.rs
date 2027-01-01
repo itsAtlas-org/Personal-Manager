@@ -234,7 +234,7 @@ fn vault_policy(source_id: Option<&str>, ext: Option<&str>) -> EditPolicy {
 /// its closing fence, and every filing edit adds one more at the end of the file. Trimming both here is
 /// what makes [`text_hash`] mean "the text", so filing a document while it is open in the editor doesn't
 /// make the save after it look stale. Spaces are left alone: four of them open a code block.
-fn canonical_text(text: &str) -> String {
+pub(super) fn canonical_text(text: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\r', "\n")
         .trim_start_matches(['\u{feff}', '\n'])
@@ -264,7 +264,7 @@ fn as_the_file_reads(canonical: &str) -> String {
 /// The header is edited, not rebuilt as a filing write rebuilds it (INVARIANTS.md I-03), because a save
 /// has nothing to say about any other line: whatever is in there, a line PM doesn't know included, is
 /// there afterwards.
-fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
+pub(super) fn with_new_text(raw: &str, set: &[(&str, &str)], canonical: &str) -> Option<String> {
     let rest = raw.strip_prefix("---\n")?;
     let mut lines: Vec<String> = rest[..rest.find("\n---")?]
         .split('\n')
@@ -373,9 +373,19 @@ pub enum DocumentWrite {
 
 /// The two ways a write stops short, kept apart until the end so `?` works for both.
 #[derive(Debug)]
-enum Stop {
+pub(super) enum Stop {
     Refused(RefusedBecause, &'static str),
     Failed(Error),
+}
+
+impl Stop {
+    /// For whoever has nobody to ask again.
+    pub(super) fn into_error(self) -> Error {
+        match self {
+            Stop::Refused(_, message) => Error::Other(message.into()),
+            Stop::Failed(e) => e,
+        }
+    }
 }
 
 impl From<RefusedBecause> for Stop {
@@ -390,7 +400,7 @@ impl<E: Into<Error>> From<E> for Stop {
     }
 }
 
-type Step<T> = std::result::Result<T, Stop>;
+pub(super) type Step<T> = std::result::Result<T, Stop>;
 
 fn answer(done: Step<DocumentWrite>) -> Result<DocumentWrite> {
     match done {
@@ -475,7 +485,7 @@ struct VaultText {
 /// Whether a row's `vault_path` is a plain path under the vault folder: names only, so no `..`, no `.`,
 /// no root and no drive. A store comes from a backup, a shared folder or another computer, and joining
 /// what it says to the vault must not lead to somebody's other files.
-fn stays_in_the_vault(vault_path: &str) -> bool {
+pub(super) fn stays_in_the_vault(vault_path: &str) -> bool {
     use std::path::Component;
     let mut parts = Path::new(vault_path).components().peekable();
     parts.peek().is_some() && parts.all(|part| matches!(part, Component::Normal(_)))
@@ -600,7 +610,7 @@ pub fn document_edit_policy(state: &AppState, id: i64) -> Result<EditPolicy> {
 /// too, and a save under the key it is leaving could never be read again. The Documents list holds it for
 /// a moment each time it loads (its look for deleted files), which is no reason to refuse a save, so this
 /// waits a little. Never call it with the DB guard held: the other holders take the flag first.
-fn claim_index(state: &AppState) -> Step<IndexClaim<'_>> {
+pub(super) fn claim_index(state: &AppState) -> Step<IndexClaim<'_>> {
     state
         .wait_to_claim_index(IndexHolder::Saving)
         .map_err(|holder| match holder {
@@ -622,7 +632,7 @@ fn check_vault_is_ours(state: &AppState) -> Step<()> {
 /// The last look before anything is written, under the guard the write is made with: this is still the
 /// store the text was read from, still PM's to write, and still indexed by the model the vectors came
 /// from.
-fn check_still_the_same_vault(
+pub(super) fn check_still_the_same_vault(
     state: &AppState,
     conn: &Connection,
     engine: &impl IndexEngine,
@@ -663,7 +673,7 @@ fn engine(state: &AppState) -> Step<ModelGateway<'_>> {
 }
 
 /// Chunk and embed a canonical body. No guard is held.
-fn chunk_and_embed(
+pub(super) fn chunk_and_embed(
     engine: &impl IndexEngine,
     canonical: &str,
     title: &str,

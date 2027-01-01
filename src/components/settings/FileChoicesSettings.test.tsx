@@ -12,6 +12,8 @@ const ipc = vi.hoisted(() => ({
   fileChoices: vi.fn(),
   setFileChoices: vi.fn(),
   installOptionalOcr: vi.fn(),
+  installPhotoDescriber: vi.fn(),
+  onDescriberInstall: vi.fn(),
   onOcrInstall: vi.fn(),
   onReadingAgain: vi.fn(),
 }));
@@ -20,7 +22,13 @@ vi.mock("../../lib/ipc", () => ipc);
 import type { FileChoices, FileReadingChoices, ReadingAgain } from "../../lib/types";
 import { FileChoicesSettings } from "./FileChoicesSettings";
 
-const UNSET: FileReadingChoices = { scans: true, photos: true, sheet_rows: true, keep: "words" };
+const UNSET: FileReadingChoices = {
+  scans: true,
+  photos: true,
+  describe: "off",
+  sheet_rows: true,
+  keep: "words",
+};
 // Each number is its place, so a mixed-up one shows.
 const FOUND = [
   [
@@ -50,6 +58,7 @@ beforeEach(() => {
     unset: UNSET,
     found: FOUND,
     can_read_scans: true,
+    can_describe: false,
     connected_files: 3,
     reading_again: { running: false, done: 0, total: 0 },
   };
@@ -60,7 +69,11 @@ beforeEach(() => {
   ipc.installOptionalOcr.mockImplementation(
     async () => void (state = { ...state, can_read_scans: true }),
   );
+  ipc.installPhotoDescriber.mockImplementation(
+    async () => void (state = { ...state, can_describe: true }),
+  );
   ipc.onOcrInstall.mockResolvedValue(() => {});
+  ipc.onDescriberInstall.mockResolvedValue(() => {});
   ipc.onReadingAgain.mockImplementation(async (handler: typeof sayAgain) => {
     sayAgain = handler;
     return () => {};
@@ -132,12 +145,30 @@ describe("Settings > Search > Your files: reading and keeping", () => {
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
   });
 
+  it("describes no photo at first, then new ones, and the older ones when asked", async () => {
+    await open();
+    expect(words()).not.toContain("a model that describes photos");
+    await press("switch", "Describe what photos show");
+    expect(ipc.setFileChoices).toHaveBeenLastCalledWith({ ...UNSET, describe: "new" });
+    // Nothing to ask the older ones with yet.
+    expect(screen.queryByRole("button", { name: "Describe older photos too" })).toBeNull();
+    await press("button", "Download");
+    expect(ipc.installPhotoDescriber).toHaveBeenCalledOnce();
+    expect(words()).toContain("The ones it already has stay as they are.");
+    await press("button", "Describe older photos too");
+    expect(ipc.setFileChoices).toHaveBeenLastCalledWith({ ...UNSET, describe: "all" });
+    expect(words()).toContain("goes through the older ones in the background");
+    expect(screen.queryByRole("button", { name: "Describe older photos too" })).toBeNull();
+    await press("switch", "Describe what photos show");
+    expect(ipc.setFileChoices).toHaveBeenLastCalledWith(UNSET);
+  });
+
   it("says how far reading the files again is, while it runs", async () => {
     await open();
-    expect(words()).not.toContain("Reading your connected files again");
+    expect(words()).not.toContain("Reading files and photos again");
     act(() => sayAgain({ running: true, done: 1, total: 3 }));
-    expect(words()).toContain("Reading your connected files again: 1 of 3");
+    expect(words()).toContain("Reading files and photos again: 1 of 3");
     act(() => sayAgain({ running: false, done: 0, total: 0 }));
-    expect(words()).not.toContain("Reading your connected files again");
+    expect(words()).not.toContain("Reading files and photos again");
   });
 });

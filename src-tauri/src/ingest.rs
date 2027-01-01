@@ -21,11 +21,11 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{at, io_at, Error, Result};
-use crate::file_reading::How;
+use crate::file_reading::{self, How};
 use crate::kept_text::Choices;
 use crate::model_gateway::{IndexEngine, ModelGateway};
 use crate::photos::{self, PhotoRecord, PhotoSourceType};
-use crate::readers::{self, Reader};
+use crate::readers::{self, Describing, Reader};
 use crate::registry::{self, ModelEntry};
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
@@ -37,6 +37,7 @@ use crate::AppState;
 pub mod edit;
 #[cfg(test)]
 mod key_change_tests;
+pub(crate) mod photo_description;
 
 /// Extensions MarkItDown handles well. Anything else is skipped (still findable
 /// on disk, just not ingested). Lower-case, no dot. Spreadsheet types (`xlsx`/`csv`) are
@@ -802,14 +803,25 @@ fn ingest_photo(
         (!t.is_empty()).then(|| t.to_string())
     };
 
+    // Where that was switched on. A photo it fails on is added all the same.
+    let description = (file_reading::pictures(state)?.describe != Describing::Off)
+        .then(|| state.sidecar.describe_image(path))
+        .and_then(|said| {
+            said.inspect_err(|e| eprintln!("ingest: a photo wasn't described ({e})"))
+                .ok()
+        });
+
     let title = photos::photo_title(source_type, &capture_date);
-    let body = photos::photo_markdown(
+    let mut body = photos::photo_markdown(
         source_type,
         &capture_date,
         analysis.lat,
         analysis.lon,
         ocr_text.as_deref().unwrap_or(""),
     );
+    if let Some(said) = &description {
+        body = photos::with_description(&body, said);
+    }
 
     // Opt-in: PREDICT where the copy will go. No IO here — the copy itself happens after the index
     // commits, below. The name is deterministic from the hash, the extension and the cipher's policy,
@@ -831,6 +843,7 @@ fn ingest_photo(
         capture_date: capture_date.clone(),
         file_hash: file_hash.clone(),
         ocr_text,
+        description: photos::description_from_body(&body),
         saved_to_vault,
         vault_path: image_vault_path,
         width: analysis.width,
@@ -844,11 +857,10 @@ fn ingest_photo(
     // rest. last_activity is seeded from ingest time.
     let vault_name = cipher.on_disk_name(&vault_filename(&title, &file_hash));
     // Without the text recognition the photo says only what it says about itself.
-    let read_by = readers::line(if analysis.ocr_ran {
-        &[Reader::Photo, Reader::Ocr]
-    } else {
-        &[Reader::Photo]
-    });
+    let mut by = vec![Reader::Photo];
+    by.extend(analysis.ocr_ran.then_some(Reader::Ocr));
+    by.extend(description.is_some().then_some(Reader::Describe));
+    let read_by = readers::line(&by);
     let front = Frontmatter {
         title: &title,
         source_path: &path.to_string_lossy(),
@@ -2680,8 +2692,8 @@ pub(crate) fn index_document(
 
 /// Write a document's satellite rows — the photo's capture/OCR/copy truth, or a spreadsheet's sheet/row
 /// counts + truncation record — in the SAME transaction as the document itself, so a row and its
-/// satellite are never inconsistent. `photos.visual_description` and `spreadsheets.structured_data_summary`
-/// are left to their NULL defaults (reserved for later enrichment; no writer this stage).
+/// satellite are never inconsistent. `photos.visual_description`
+/// of a photo is what its body says ([`photos::description_from_body`]); a spreadsheet's summary is left NULL.
 ///
 /// Extracted so the rebuild's in-place [`upsert_document`] writes them identically to a fresh
 /// [`index_document`] — the satellite shape must not drift between the two paths.
@@ -2695,8 +2707,8 @@ fn insert_satellites(
         tx.execute(
             "INSERT INTO photos \
              (document_id, source_path, source_type, capture_date, file_hash, ocr_text, \
-              saved_to_vault, vault_path, width, height, lat, lon) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+              saved_to_vault, vault_path, width, height, lat, lon, visual_description) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 doc_id,
                 p.source_path,
@@ -2710,6 +2722,7 @@ fn insert_satellites(
                 p.height,
                 p.lat,
                 p.lon,
+                p.description,
             ],
         )?;
     }
@@ -3568,6 +3581,7 @@ fn photo_from_fields(
         capture_date: fields.get("created_at").cloned().unwrap_or_default(),
         file_hash: content_hash.to_string(),
         ocr_text: photos::ocr_text_from_body(body),
+        description: photos::description_from_body(body),
         saved_to_vault: fields
             .get("photo_saved_to_vault")
             .map(|v| v.trim() == "true")
@@ -7155,6 +7169,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: "deadbeefcafe".into(),
             ocr_text: Some("Total due £42.00".into()),
+            description: None,
             saved_to_vault: true,
             vault_path: Some(photo_copy_rel_path(&cipher, "deadbeefcafe", Some("png"))),
             width: Some(1170),
@@ -7477,6 +7492,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: hash.into(),
             ocr_text: Some("Total due".into()),
+            description: None,
             saved_to_vault: saved.is_some(),
             vault_path: saved.map(String::from),
             width: Some(100),
@@ -7536,6 +7552,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: "imghash".into(),
             ocr_text: None,
+            description: None,
             saved_to_vault: false, // what the stale block says
             vault_path: None,
             width: None,
@@ -7584,6 +7601,7 @@ mod tests {
             capture_date: "2026-03-12".into(),
             file_hash: "imghash".into(),
             ocr_text: None,
+            description: None,
             saved_to_vault: false,
             vault_path: None,
             width: None,
