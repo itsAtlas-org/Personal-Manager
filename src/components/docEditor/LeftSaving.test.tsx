@@ -18,6 +18,9 @@ const ipc = vi.hoisted(() => ({
   answerQuit: vi.fn<(goOn: boolean) => Promise<void>>(async () => {}),
   onQuitHeld: vi.fn<(heard: () => void) => Promise<() => void>>(async () => () => {}),
 }));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,

@@ -454,12 +454,65 @@ export interface VoiceOnlineChoice {
   speeds: [number, number] | null;
 }
 
+/** One of a company's voices. What kind it is stands in the company's own words, where it says so (Rust
+ *  `openrouter::AloudVoice`). */
+export interface VoiceOnline {
+  id: string;
+  name: string;
+  /** The ones it is at home in, in two letters. */
+  languages: string[];
+  gender: string | null;
+  age: string | null;
+  accent: string | null;
+  style: string | null;
+  goodFor: string | null;
+  about: string | null;
+  /** Where the company keeps a recording of it, which costs nothing to hear. */
+  recording: string | null;
+  /** Who shares it, for one of ElevenLabs' library that isn't among the account's own. */
+  owner: string | null;
+}
+
+/** What kind of voice is looked for in ElevenLabs' library (Rust `elevenlabs_speech::Wanted`). */
+export interface VoiceWanted {
+  search?: string;
+  language?: string;
+  gender?: string;
+  age?: string;
+  accent?: string;
+  style?: string;
+  goodFor?: string;
+  page?: number;
+}
+
+/** A voice that is heard before it is chosen (Rust `commands::voice::Trying`): the company's recording of it,
+ *  or the voice itself. */
+export type VoiceTrying = { recording: string } | { voice: VoiceAloudChange };
+
+/** How a sentence is said, by a voice that can (Rust `speech::tone::Tone`). */
+export type Tone =
+  | "warm"
+  | "cheerful"
+  | "excited"
+  | "calm"
+  | "gentle"
+  | "encouraging"
+  | "serious"
+  | "concerned"
+  | "apologetic"
+  | "curious"
+  | "playful";
+
+/** One more piece of an answer that is being written: words of it, or how those behind it are said (Rust
+ *  `speech::tone::Piece`). */
+export type AnswerPiece = { kind: "words"; text: string } | { kind: "tone"; tone: Tone };
+
 /** A company's model that reads aloud, and its voices (Rust `openrouter::AloudModel`). */
 export interface VoiceOnlineModel {
   id: string;
   name: string;
   maker: string | null;
-  voices: { id: string; name: string; languages: string[] }[];
+  voices: VoiceOnline[];
   languages: string[];
   speeds: [number, number] | null;
   usdPerThousand: number | null;
@@ -638,8 +691,8 @@ export interface LanguageOptions {
 }
 
 /** State of the optional biometric app-lock (a soft UI gate; the store is encrypted at
- *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, or
- *  polkit on Linux) — the Settings toggle is disabled when it's false. */
+ *  rest regardless). `available` is whether the OS can verify (Windows Hello enrolled, a Mac with a
+ *  password, or polkit on Linux) — the Settings toggle is disabled when it's false. */
 export interface AppLockStatus {
   enabled: boolean;
   available: boolean;
@@ -647,8 +700,17 @@ export interface AppLockStatus {
   why_not: "needs_setup" | "no_service" | "always_yes" | "always_no" | null;
   /** Turning it on is refused until the person has verified once in this session (`unlockApp`). */
   prove_first: boolean;
-  /** The launch gate: enabled and not yet verified this session. Computed backend-side. */
+  /** Enabled, and not verified since the start or since PM locked itself. Computed backend-side. */
   locked: boolean;
+  rules: AppLockRules;
+}
+
+/** When PM locks itself while it runs (`autolock::Rules`). */
+export interface AppLockRules {
+  /** Minutes without input, or 0 for never. */
+  after_minutes: number;
+  /** When the computer sleeps, locks or turns its screen off. */
+  with_computer: boolean;
 }
 
 /** What a Linux system takes besides the password to open PM (`applock::Methods`). */
@@ -1674,6 +1736,10 @@ export interface ImageData {
   base64: string;
   mime: string;
 }
+
+/** What became of a picture that was to be added to a document. */
+export type PictureAdded =
+  { status: "kept"; name: string } | { status: "unknown_kind" } | { status: "too_large" };
 
 /** The AI's proposed organisation for a document, shown under To review in Documents. */
 export interface MetadataProposal {
@@ -2708,6 +2774,28 @@ export interface MailToday {
 export interface MailAfter {
   received_at: string;
   id: number;
+}
+
+/** A conversation with somebody, on their page (#1506). Mirrors `WithMail` in src-tauri/src/mail/store/with.rs. */
+export interface MailWith {
+  /** The newest mail in it that is from them or to them. */
+  id: number;
+  received_at: string;
+  /** Its sender's words: shown as text, never as markup. */
+  subject: string;
+  from_them: boolean;
+  /** How many of its mails are from them or to them. */
+  mails: number;
+}
+
+/** Mirrors `MailWithPerson` in src-tauri/src/commands/mail_people.rs. */
+export interface MailWithPerson {
+  /** There is a mailbox to read. */
+  linked: boolean;
+  /** Mail shows on people's pages. One switch for all of them, off at first. */
+  shown: boolean;
+  entries: MailWith[];
+  next: MailAfter | null;
 }
 
 /** A mail in a list. All of its words are its sender's: shown as text, never as markup. */
@@ -4828,6 +4916,14 @@ export interface EventMilestone {
 /** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
 export type EventProjectReach = "every" | "only_this";
 
+/** Someone a task is for, or about (#1506): beside the task, never in `Task`, which a mod's frame gets.
+ *  Mirrors `TaskPerson` in src-tauri/src/people/on_tasks.rs. */
+export interface TaskPerson {
+  id: number;
+  uid: string;
+  name: string;
+}
+
 /** Someone the user put on an event, in PM alone. Mirrors `EventPerson` in src-tauri/src/people/on_events.rs. */
 export interface EventPerson {
   id: number;
@@ -6758,7 +6854,9 @@ export type PeopleFilter =
   | "Unlabelled"
   | { Label: number }
   /** Anyone who is any of these to you. */
-  | { Relations: string[] };
+  | { Relations: string[] }
+  /** Everyone linked to the project, by its own name. */
+  | { Project: string };
 
 /** How the list is ordered. */
 export type PeopleSort = "First" | "Last" | "RecentlyMet";
@@ -6929,8 +7027,39 @@ export interface SnapchatPick {
   onto: number | null;
 }
 
-/** What became of one chat (`commands::snapchat::ChatDone`). */
-export type SnapchatChatDone = "added" | "continued" | "nothing_new";
+/** What became of one chat of an export (`commands::chat_documents::ChatDone`). */
+export type ImportedChat = "added" | "continued" | "nothing_new";
+
+/** Which number of a WhatsApp chat's dates is which (`whatsapp::Order`). */
+export type WhatsappOrder = "day" | "month" | "year";
+
+/** One chat exported from WhatsApp (`commands::whatsapp::WhatsappChat`). */
+export interface WhatsappChat {
+  name: string;
+  group: boolean;
+  messages: number;
+  /** Of them, the ones with a picture or another file, which stays out. */
+  with_files: number;
+  /** How its dates can be read: one way, or two when nothing in the file settles it. `fresh` are the messages
+   *  that aren't in PM yet, `first` and `last` days, `YYYY-MM-DD`. */
+  readings: {
+    order: WhatsappOrder;
+    first: string;
+    last: string;
+    fresh: number;
+    standing: "new" | "goes_on" | "after_a_gap";
+  }[];
+  /** Who in it may be a contact. `n` is their place in the chat, `shown` what it calls them. */
+  people: { n: number; shown: string; who: { id: number; name: string } }[];
+}
+
+/** What the chosen WhatsApp files hold (`commands::whatsapp::WhatsappPreview`). */
+export interface WhatsappPreview {
+  preview_id: string;
+  chats: WhatsappChat[];
+  /** Files with no chat in them. */
+  others: number;
+}
 
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {
@@ -7147,6 +7276,8 @@ export interface AssistantPart {
 export type WorkLogPart = "waiting" | "working" | "other" | "quiet" | "finished" | "notes";
 
 export interface WorkLog {
+  /** Names the log, for reading it again and for stopping it. */
+  file: string;
   /** Null when the document has left PM. */
   document: { id: number; title: string } | null;
   /** The app that did the work, as the document says. */
@@ -7250,16 +7381,17 @@ export interface EntryDecision {
   project: string | null;
 }
 
-/** What was filed in a project, and what the work log says about it. */
+/** What was filed in a project, and what each work log says about it. */
 export interface EntriesInProject {
   entries: EntryFiling[];
+  /** One for each app that says something about it. */
   work: {
     app: string | null;
     document: number;
     updated: string | null;
     /** `text` is what stands after the name. */
     lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
-  } | null;
+  }[];
   projects: string[];
 }
 

@@ -60,7 +60,7 @@ export function DocumentEditorHost() {
       open
       onClose={() => (close.current ?? closeEditor)()}
       labelledBy={titleId}
-      widthClassName="max-w-5xl"
+      widthClassName="max-w-[66rem]"
       heightClassName={small ? undefined : "h-full"}
       overflowClassName="overflow-hidden"
       className="flex flex-col"

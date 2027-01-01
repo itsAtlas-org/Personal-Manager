@@ -97,6 +97,7 @@ things are in a folder on your computer, and the code is open.
 | **Keys and sign-ins** | In your system's keychain. A key you type for a mod is the one exception: it is in the encrypted database |
 | **Your documents** | Markdown files you can open with any program. PM encrypts them too if you turn on **Encrypt your files too** or share the vault with a passphrase; otherwise your system's disk encryption protects them, so turn that on |
 | **Backups** | One file locked with your passphrase, to Proton Drive, Google Drive, a folder or a USB drive. Nobody can open it without the passphrase, us included |
+| **App lock** | Off until you turn it on. PM then asks for Windows Hello, Touch ID or your system's own check, and locks itself after a while and when your computer sleeps or locks. It guards the window; it is no second password on the data |
 | **Leaving PM** | Export everything as plain Markdown at any time |
 
 **What leaves your computer.** By itself, PM looks for updates and fetches the signed list of mods
@@ -208,7 +209,7 @@ What doesn't travel (by design — re-add on the new machine):
   already-indexed content **remains searchable and citable** (embeddings and
   summaries live in the database); only opening the full original file needs the
   files present.
-- **App lock** re-arms only where the OS can verify (not on macOS yet, and on Linux once
+- **App lock** re-arms only where the OS can verify (on Linux once
   the system knows PM's question — you're never locked out by a restored setting).
 - The Python runtime and on-device models re-download on first use.
 

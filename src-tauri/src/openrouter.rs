@@ -673,13 +673,27 @@ pub struct AloudModel {
     pub ends: Option<String>,
 }
 
-/// Somebody to listen to.
+/// Somebody to listen to. What kind of voice it is stands in the company's own words, where it says so.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AloudVoice {
     pub id: String,
     pub name: String,
     /// The ones it is at home in, in two letters, as far as anybody says.
     pub languages: Vec<String>,
+    pub gender: Option<String>,
+    pub age: Option<String>,
+    pub accent: Option<String>,
+    /// How it sounds, such as "calm".
+    pub style: Option<String>,
+    /// What it was made for, such as "conversational".
+    pub good_for: Option<String>,
+    /// A sentence or two about it.
+    pub about: Option<String>,
+    /// Where the company keeps a recording of it, which costs nothing to hear (`speech/recording.rs`).
+    pub recording: Option<String>,
+    /// Who shares it, for one of ElevenLabs' library that isn't among the account's own.
+    pub owner: Option<String>,
 }
 
 /// The models that read aloud, name their voices, and have an endpoint with zero data retention. Like
@@ -773,6 +787,7 @@ fn aloud_model(raw: &serde_json::Value) -> Option<AloudModel> {
                 languages: home.then(|| id[..2].to_owned()).into_iter().collect(),
                 name,
                 id,
+                ..AloudVoice::default()
             }
         })
         .collect();

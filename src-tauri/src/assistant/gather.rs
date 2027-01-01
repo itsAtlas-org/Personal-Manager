@@ -160,12 +160,12 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
     let events = reading.events(conn)?;
     let mut documents = reading.documents(conn)?;
     let work = work_log::section(conn, reading.now)?;
-    if let Some((id, _)) = &work {
-        // Its lines have a section of their own.
-        let log = Target::Document { id: *id };
+    if let Some((ids, _)) = &work {
+        // Their lines have a section of their own.
+        let is_log = |t: &Target| matches!(t, Target::Document { id } if ids.contains(id));
         documents
             .items
-            .retain(|i| i.about.as_ref().is_none_or(|a| a.target != log));
+            .retain(|i| i.about.as_ref().is_none_or(|a| !is_log(&a.target)));
     }
     let mut kinds: Vec<Kind> = sources::EVERY.into();
     kinds.retain(|kind| sources::is_for(*kind, Place::Plan));

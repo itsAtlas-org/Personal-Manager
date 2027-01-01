@@ -90,7 +90,7 @@ release remain the open post-v1 work.
     and in the small always-on-top window, `PopoverRoot.tsx`: the briefing, `panel/`'s tasks and upcoming, and the
     assistant, whichever were asked for; the words for them are in `src/lib/panelParts.ts` and
     `open_anywhere/panel.rs`, held together by a Rust test), `ProjectView`
-    (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
+    (per-project files + scoped chat, with its milestones, linked meetings, tasks and people), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` (All files, Folders, Projects and `ReviewQueue`, the files that
     wait for a yes) + `DocumentReader`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
@@ -178,9 +178,10 @@ release remain the open post-v1 work.
     reply that is cut off or can't be read never replaces it. While it runs, every window is told how far it is
     (`briefing://planning`, `Telling`). A model's words there are plain text, never
     Markdown.
-    `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
-    the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's
-    own, and each line is a source of its own (`W1`).
+    `assistant/work_log.rs` is a trial from the Developer tab: Google documents in which other AI apps keep
+    the user's work there, a day at a time, one for each app. PM remembers their lines by their words. Nothing in
+    it is one app's own, and each line is a source of its own (`W1`). `src/components/dev/workLogPrompt.ts` is what the
+    person pastes into an app to have it written.
     `assistant/watch.rs` holds the documents and folders the user asked PM to watch (#1513): `entries.rs` splits a
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
@@ -231,7 +232,11 @@ release remain the open post-v1 work.
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. `snapchat.rs` + `commands/snapchat.rs` read Snapchat's data export: friends become
     people through the vCard import's own commit (`people/from_snapchat.rs`), saved chats documents, each only
-    once ticked. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
+    once ticked. `whatsapp.rs` + `commands/whatsapp.rs` do the same for chats exported from WhatsApp, from
+    Documents (`people/from_chat.rs` says who in one may be a contact). What such imports share is
+    `held_export.rs` (the chosen file, in memory while its window is open), `chat_documents.rs` +
+    `commands/chat_documents.rs` (a chat as a document that a later export goes on in) and, in the page,
+    `src/components/imports/`. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs` and `people/relations_for_mods.rs`, each of which one file of the
     mod API reads for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
     assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
@@ -286,7 +291,8 @@ release remain the open post-v1 work.
     (`commands/mail_google.rs`), a Microsoft one's (`commands/mail_outlook.rs`) or a named server's
     (`commands/mail_server.rs`). `bookings.rs` reads the flights, trains and stays that a mail's page says for
     machines, and `looking.rs` looks for them on the person's press; what they tick goes to the mod that asked
-    (`commands/mail_bookings.rs`). Nothing else of it may reach a model, a
+    (`commands/mail_bookings.rs`). `store/with.rs` finds the mail with somebody by their addresses, for their page
+    in People, off until switched on; nothing of it is kept (`commands/mail_people.rs`). Nothing else of it may reach a model, a
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
     run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
@@ -317,6 +323,9 @@ release remain the open post-v1 work.
     `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
     same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
     `commands/event_people.rs` is the commands, and no model path reads either);
+    `task_people.rs` (who a task is for, or about: the user's own links, by id, beside the task and never in
+    `tasks::Task`, so neither the mods' API nor a connected app's `tasks` tool can carry one (I-40);
+    `people/on_tasks.rs` joins the names on for the user's own screens, `commands/task_people.rs` is the commands);
     `people/expected.rs` (who a new meeting would have, for the guest field and Google Meet: worked out from
     the year's calendars and People, no model; it only offers, and invites nobody);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
@@ -347,7 +356,9 @@ release remain the open post-v1 work.
     stays in Rust), `reply_shape.rs` (the JSON a background reply must be, sent only to a recent
     Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
     person wrote), `cost.rs`, `applock.rs` (on Linux through polkit, `applock/linux.rs`, whose
-    questions are in `src-tauri/linux/org.itsatlas.pm.policy`) / `lock_session.rs`, `components.rs` (the Storage
+    questions are in `src-tauri/linux/org.itsatlas.pm.policy`, and on a Mac `applock/macos.rs`),
+    `autolock.rs` (PM locking itself while it runs: one `lock()` for the time without input, the
+    computer's own lock and "Lock PM"; the page stays mounted, hidden under `AppLockCover`) / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` /
     `pill.rs` (the briefing panel, the pop-out Calendar and the pill of a meeting's recording: a window
@@ -404,7 +415,7 @@ release remain the open post-v1 work.
     and `files.save` a file of its own data (`api/file_calls.rs`).
     `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share`, `map.layers`, `bookings.pick`, `documents.pick`, `documents.words`, `people.pick`, `pictures.save`, `files.save` and `voice.words` are
     first party's alone, and what may stand beside `people.places`, `people.relations`, `people.pick` and `health.read` (permissions and contributions) is
     an allow-list for each; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -419,7 +430,8 @@ release remain the open post-v1 work.
     `api/place_calls.rs` over `people/for_mods.rs`, one of the two reads of the address book a mod has (I-40): it
     marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
     than a town until it says it shows nobody (`people.done`). `api/layer_calls.rs` passes where the person was and
-    flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way. An address becomes a
+    flew from Travel (`map.share`) to World Map (`map.layers`), which is marked by it in the same way, and `api/trip_calls.rs` the days and towns of their trips from Travel
+    (`trips.share`) to Health (`trips.read`). An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
     lists of `lists.rs` (GeoNames, the whole world by one press; the file of all countries is split into a small one for each). "Show on map" on a record in People is
     `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
@@ -546,6 +558,9 @@ release remain the open post-v1 work.
   pause. PM's voice is `speech/aloud.rs`, one answer at a time for the app, a sentence after the other into
   `loudspeaker.rs`; what makes the sound is a `Voice`: `reader.rs` (the worker above, with a voice from
   `speech_models.json`) or `online_voice.rs` (OpenRouter or ElevenLabs, through the same gateway as listening).
+  Some voices say a sentence in a tone (`speech/tone.rs`: ElevenLabs' v4). Only when such a one reads the answer is the
+  model asked for tones (`assistant/focus.rs`). `Tones` takes them out of what it writes, as it comes, so they go
+  beside the words and never in them: no screen shows them, nothing keeps them, and no other voice reads them out.
   Numbers, days and times become words first (`spoken.rs`). Who reads aloud is chosen apart from who listens
   (`choice.rs`, `components/settings/VoiceAloud.tsx`). `cargo test … by_hand -- --ignored` has the ones that make a sound.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file

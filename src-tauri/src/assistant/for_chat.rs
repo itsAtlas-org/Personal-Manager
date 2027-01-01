@@ -38,13 +38,14 @@ use super::cite::{self, Target};
 use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
 use super::sources::{self, Look, Place};
-use super::{health_found, mail_found, mod_data};
+use super::{health_found, mail_found, mod_data, trip_days};
 use crate::briefing;
 use crate::calendar::{self, AgendaEvent, Attendee, CalendarEvent};
 use crate::clock;
 use crate::error::Result;
 use crate::event_projects::{Answer, Links};
 use crate::google_live::{self, Part as Live};
+use crate::mods::api::trip_calls;
 use crate::projects::{self, ProjectOverview};
 use crate::tasks::{self, Task};
 
@@ -1318,7 +1319,16 @@ impl Picker<'_> {
     }
 
     fn health(&mut self) -> Result<Gathered> {
-        let found = health_found::look(self.conn, self.question.span, self.reading.date)?;
+        // A trip is known from a mod, like all that its own section has.
+        let trips = match self.may(Area::Notes) {
+            true => trip_days::meant(
+                &self.question,
+                trip_calls::known(self.conn)?,
+                self.reading.date,
+            ),
+            false => Vec::new(),
+        };
+        let found = health_found::look(self.conn, self.question.span, &trips, self.reading.date)?;
         self.looked.push(Kind::Health);
         Ok(Gathered {
             unread: found.others,
