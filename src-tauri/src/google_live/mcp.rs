@@ -7,9 +7,11 @@
 //! Google's servers also have tools that write, share and delete. [`Tool`] names the ones PM may call,
 //! and they only read; there is no other way in.
 
+use std::future::Future;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio::time::{timeout_at, Instant};
 
 use crate::error::{Error, Result};
 use crate::google;
@@ -25,16 +27,35 @@ pub(super) enum Tool {
     SearchFiles,
     /// A file's text.
     ReadFile,
+    /// Conversations in Gmail by Google's search words, each with its last mails.
+    SearchThreads,
+    /// A conversation's mails with their text.
+    ReadThread,
+    /// Events of the account's own calendar by what they are about.
+    SearchEvents,
+    /// Its events between two moments.
+    ListEvents,
 }
 
 impl Tool {
     #[cfg(test)]
-    pub(super) const ALL: [Tool; 2] = [Tool::SearchFiles, Tool::ReadFile];
+    pub(super) const ALL: [Tool; 6] = [
+        Tool::SearchFiles,
+        Tool::ReadFile,
+        Tool::SearchThreads,
+        Tool::ReadThread,
+        Tool::SearchEvents,
+        Tool::ListEvents,
+    ];
 
     pub(super) fn name(self) -> &'static str {
         match self {
             Tool::SearchFiles => "search_files",
             Tool::ReadFile => "read_file_content",
+            Tool::SearchThreads => "search_threads",
+            Tool::ReadThread => "get_thread",
+            Tool::SearchEvents => "search_events",
+            Tool::ListEvents => "list_events",
         }
     }
 
@@ -42,6 +63,10 @@ impl Tool {
     pub(super) fn url(self) -> &'static str {
         match self {
             Tool::SearchFiles | Tool::ReadFile => "https://drivemcp.googleapis.com/mcp/v1self",
+            Tool::SearchThreads | Tool::ReadThread => "https://gmailmcp.googleapis.com/mcp/v1self",
+            Tool::SearchEvents | Tool::ListEvents => {
+                "https://calendarmcp.googleapis.com/mcp/v1self"
+            }
         }
     }
 }
@@ -62,6 +87,65 @@ pub(super) async fn call(
     let (status, reply) =
         google::authorized_post_text(token_key, tool.url(), &body, MOST_BYTES, wait).await?;
     answer(status, &reply)
+}
+
+/// Puts one question to Google's servers as an account. [`call`] does; a test has its own.
+pub(super) trait Asking {
+    fn ask(
+        &self,
+        account: String,
+        tool: Tool,
+        about: Value,
+    ) -> impl Future<Output = Result<Value>> + Send;
+}
+
+impl<A, F> Asking for A
+where
+    A: Fn(String, Tool, Value) -> F,
+    F: Future<Output = Result<Value>> + Send,
+{
+    fn ask(
+        &self,
+        account: String,
+        tool: Tool,
+        about: Value,
+    ) -> impl Future<Output = Result<Value>> + Send {
+        self(account, tool, about)
+    }
+}
+
+/// What became of each account's first question.
+pub(super) type Outcomes = Vec<(String, Result<()>)>;
+
+/// Put all of `wanted` at once: (the account, the tool, what it is asked). The answers come in that order,
+/// `None` for one that was refused or hadn't come by `until`.
+pub(super) async fn ask_each(
+    wanted: &[(String, Tool, Value)],
+    until: Instant,
+    ask: &impl Asking,
+) -> (Vec<Option<Value>>, Outcomes) {
+    let asked = wanted.iter().map(|(account, tool, about)| {
+        timeout_at(until, ask.ask(account.clone(), *tool, about.clone()))
+    });
+    let answers = futures_util::future::join_all(asked).await;
+    let mut outcomes: Outcomes = Vec::new();
+    let mut given = Vec::new();
+    for ((account, _, _), answer) in wanted.iter().zip(answers) {
+        // Too slow says nothing about the account.
+        let Ok(answer) = answer else {
+            given.push(None);
+            continue;
+        };
+        let (answer, outcome) = match answer {
+            Ok(answer) => (Some(answer), Ok(())),
+            Err(e) => (None, Err(e)),
+        };
+        if !outcomes.iter().any(|(a, _)| a == account) {
+            outcomes.push((account.clone(), outcome));
+        }
+        given.push(answer);
+    }
+    (given, outcomes)
 }
 
 /// What the tool gave, out of the server's reply. A refusal keeps Google's reasons for PM's own checks

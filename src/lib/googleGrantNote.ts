@@ -27,7 +27,7 @@ const USE_NAME: Record<GoogleUse, string> = {
   backup: say("backups"),
   contacts: "Google Contacts",
   mail: "Gmail",
-  live: say("searching Google Drive live"),
+  live: say("searching it live"),
 };
 
 /** "a", "a and b", "a, b and c". */

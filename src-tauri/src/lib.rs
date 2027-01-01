@@ -3078,6 +3078,7 @@ pub fn run() {
             commands::set_google_live,
             commands::link_google_live,
             commands::check_google_live,
+            commands::leave_out_google_live,
             commands::unlink_google_live,
             commands::link_google_mail,
             commands::unlink_google_mail,

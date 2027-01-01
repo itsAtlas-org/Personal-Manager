@@ -5,15 +5,12 @@
 //! and the files that come back, the best of them read.
 
 use std::collections::HashSet;
-use std::future::Future;
-use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::time::{timeout_at, Instant};
+use tokio::time::Instant;
 
-use super::mcp::Tool;
+use super::mcp::{ask_each, Asking, Outcomes, Tool};
 use crate::assistant::question::Question;
-use crate::error::Result;
 use crate::lang;
 
 /// How many files an account's search brings, and how many of all of them are read. Each read is a
@@ -28,6 +25,10 @@ const WORDS_TOGETHER: usize = 4;
 
 /// The most of a file's text PM looks through, about 80 pages.
 const MOST_CHARS: usize = 200_000;
+
+fn page_of(url: &str) -> Option<String> {
+    super::page_at(url, &["drive.google.com", "docs.google.com"])
+}
 
 /// A file Google found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +47,11 @@ pub(super) struct FileFound {
 /// whole words, and [`Question::words`] has them without their endings. Nothing but these leaves PM.
 pub(super) fn words_of(question: &str) -> Vec<String> {
     let today = chrono::Utc::now().date_naive();
-    let named = Question::read(question, today).words;
+    as_typed(question, &Question::read(question, today).words)
+}
+
+/// Those words of `question` that are among `named`, which are folded and without their endings.
+pub(crate) fn as_typed(question: &str, named: &[String]) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     for word in lang::words(question) {
         let folded = lang::fold(word);
@@ -94,17 +99,6 @@ fn searches(words: &[String]) -> Vec<String> {
     }
 }
 
-/// Where a file's page is, if the address is one of Google's own: it is opened by a press.
-fn page_of(url: &str) -> Option<String> {
-    let page = reqwest::Url::parse(url).ok()?;
-    let googles = matches!(
-        page.host_str(),
-        Some("drive.google.com" | "docs.google.com")
-    );
-    (page.scheme() == "https" && googles && page.username().is_empty() && page.port().is_none())
-        .then(|| page.to_string())
-}
-
 /// The files of one page of results, without those that have no text to show.
 fn files_in(results: &Value) -> Vec<FileFound> {
     let text = |file: &Value, key: &str| {
@@ -130,62 +124,46 @@ fn files_in(results: &Value) -> Vec<FileFound> {
         .collect()
 }
 
-/// Look for `words` in each of `accounts`. `ask` puts one question to Google's server. What came back
-/// until `until` is what there is; the second value is what became of each account's first search.
-pub(super) async fn look<F>(
+/// Look for `words` in each of `accounts`. What came back until `until` is what there is; the second value
+/// is what became of each account's first search.
+pub(super) async fn look(
     accounts: &[String],
     words: &[String],
     until: Instant,
-    ask: impl Fn(String, Tool, Value) -> F,
-) -> (Vec<FileFound>, Vec<(String, Result<()>)>)
-where
-    F: Future<Output = Result<Value>>,
-{
-    let wanted: Vec<(&String, String)> = accounts
+    ask: &impl Asking,
+) -> (Vec<FileFound>, Outcomes) {
+    let wanted: Vec<_> = accounts
         .iter()
-        .flat_map(|a| searches(words).into_iter().map(move |s| (a, s)))
+        .flat_map(|account| {
+            searches(words).into_iter().map(move |query| {
+                let about = json!({
+                    "query": query,
+                    "pageSize": FILES_FOUND,
+                    "snippetVerbosity": "MEDIUM",
+                });
+                (account.clone(), Tool::SearchFiles, about)
+            })
+        })
         .collect();
-    let asked = wanted.iter().map(|(account, query)| {
-        let about = json!({
-            "query": query,
-            "pageSize": FILES_FOUND,
-            "snippetVerbosity": "MEDIUM",
-        });
-        timeout_at(until, ask((*account).clone(), Tool::SearchFiles, about))
-    });
-    let answers = futures_util::future::join_all(asked).await;
-
-    let mut pages: Vec<(String, Vec<FileFound>)> = Vec::new();
-    let mut states: Vec<(String, Result<()>)> = Vec::new();
-    for ((account, _), answer) in wanted.iter().zip(answers) {
-        // Too slow says nothing about the account.
-        let Ok(answer) = answer else { continue };
-        let (files, state) = match answer {
-            Ok(results) => (files_in(&results), Ok(())),
-            Err(e) => (Vec::new(), Err(e)),
-        };
-        if !states.iter().any(|(a, _)| a == *account) {
-            states.push(((*account).clone(), state));
-        }
-        pages.push(((*account).clone(), files));
-    }
+    let (answers, outcomes) = ask_each(&wanted, until, ask).await;
+    let pages = wanted
+        .into_iter()
+        .zip(answers)
+        .filter_map(|((account, _, _), page)| Some((account, files_in(&page?))))
+        .collect();
 
     let mut found = best_first(pages);
     let best = found.len().min(FILES_READ);
-    let read = &mut found[..best];
-    let reading = read.iter().map(|(account, file)| {
-        timeout_at(
-            until,
-            ask(
-                account.clone(),
-                Tool::ReadFile,
-                json!({ "fileId": file.id }),
-            ),
-        )
-    });
-    let texts = futures_util::future::join_all(reading).await;
-    for ((_, file), text) in read.iter_mut().zip(texts) {
-        let Ok(Ok(answer)) = text else { continue };
+    let wanted: Vec<_> = found[..best]
+        .iter()
+        .map(|(account, file)| {
+            let about = json!({ "fileId": file.id });
+            (account.clone(), Tool::ReadFile, about)
+        })
+        .collect();
+    let (texts, _) = ask_each(&wanted, until, ask).await;
+    for ((_, file), answer) in found.iter_mut().zip(texts) {
+        let Some(answer) = answer else { continue };
         let text = answer.get("fileContent").and_then(Value::as_str);
         if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
             file.text = text.chars().take(MOST_CHARS).collect();
@@ -197,7 +175,7 @@ where
         .map(|(_, file)| file)
         .filter(|f| !f.text.is_empty())
         .collect();
-    (found, states)
+    (found, outcomes)
 }
 
 /// The files of all pages, each once: every page's first, then every page's second, and so on. The pages
@@ -223,14 +201,12 @@ fn best_first(pages: Vec<(String, Vec<FileFound>)>) -> Vec<(String, FileFound)> 
     found
 }
 
-/// How long the whole look may hold up an answer.
-pub(super) const TIME_LIMIT: Duration = Duration::from_secs(6);
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::error::Error;
     use std::sync::Mutex;
+    use std::time::Duration;
 
     fn words(question: &str) -> Vec<String> {
         words_of(question)
@@ -299,7 +275,7 @@ mod tests {
             &["mia@example.org".into()],
             &["key".into(), "deposit".into()],
             soon(),
-            |account, tool, about| {
+            &|account: String, tool: Tool, about: Value| {
                 calls.lock().unwrap().push((account, tool, about.clone()));
                 async move {
                     Ok(match tool {
@@ -312,7 +288,7 @@ mod tests {
                             json!({ "fileContent": "All of A" })
                         }
                         // Google has no text of it.
-                        Tool::ReadFile => json!({ "textFormattingNotSupported": true }),
+                        _ => json!({ "textFormattingNotSupported": true }),
                     })
                 }
             },
@@ -343,7 +319,7 @@ mod tests {
             &accounts,
             &["deposit".into()],
             soon(),
-            |account, tool, _| async move {
+            &|account: String, tool: Tool, _: Value| async move {
                 match (account.as_str(), tool) {
                     ("a@example.org", _) => Err(Error::Reauth("out".into())),
                     ("b@example.org", Tool::SearchFiles) => {

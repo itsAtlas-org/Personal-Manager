@@ -1060,7 +1060,8 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "calendar") => GOOGLE_TOKEN_CALENDAR_PREFIX,
         ("google", "contacts") => GOOGLE_TOKEN_CONTACTS_PREFIX,
         ("google", "mail") => GOOGLE_TOKEN_MAIL_PREFIX,
-        ("google", "live") => GOOGLE_TOKEN_LIVE_PREFIX,
+        // One sign-in for all that may be searched live.
+        ("google", "live" | "live_mail" | "live_calendar") => GOOGLE_TOKEN_LIVE_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
         ("microsoft", "contacts") => MICROSOFT_TOKEN_CONTACTS_PREFIX,

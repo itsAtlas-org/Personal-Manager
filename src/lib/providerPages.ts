@@ -19,9 +19,9 @@ export const GOOGLE_PAGES = {
   /** The six above in one go. */
   allApis:
     "https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com,people.googleapis.com,gmail.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com",
-  /** What searching Google Drive live takes: the Drive API, and Google's MCP server for it. */
-  driveLiveApis:
-    "https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com,drivemcp.googleapis.com",
+  /** What searching Google live takes: each service, and Google's MCP server for it. */
+  liveApis:
+    "https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com,drivemcp.googleapis.com,gmail.googleapis.com,gmailmcp.googleapis.com,calendar-json.googleapis.com,calendarmcp.googleapis.com",
 } as const;
 
 export const MICROSOFT_REGISTER_URL =

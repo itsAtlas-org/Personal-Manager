@@ -27,6 +27,7 @@ use crate::assistant::{access, cite, daily, for_chat, lookup, watch_lines, Switc
 use crate::blocking::spawn_blocking_result;
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
+use crate::google_live;
 use crate::llm_gateway::{self, ChatDelta, LlmOutcome, Plan, Provider, Role};
 use crate::own_record::asked::{self, Step};
 use crate::preferences::{self, PrefContext};
@@ -263,6 +264,20 @@ async fn look(app: &AppHandle, typed: &str, mail: bool) -> Result<Looked> {
         spawn_blocking_result("the Focus box", move || {
             read(&app, &device, &typed, &pinned, mail, now)
         })
+    };
+    let epoch = state.store_epoch();
+    let look = async {
+        let mut read = look.await?;
+        // Words that go to a search are made without what lies at Google, as without mail.
+        if mail {
+            let own = google_live::look_in_own(|| state.conn(), &read.found.at_google).await;
+            let conn = state.conn()?;
+            state.check_same_vault(epoch)?;
+            if read.found.add_from_google(&conn, &own).is_err() {
+                eprintln!("focus: what Google found couldn't be added; answering without it");
+            }
+        }
+        Ok::<_, Error>(read)
     };
     let (files, read) = tokio::join!(files, look);
     let read = read?;

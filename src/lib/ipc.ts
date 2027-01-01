@@ -219,6 +219,7 @@ import type {
   FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
+  GoogleLivePart,
   GoogleLiveStatus,
   LinkedContacts,
   IcsFeedInfo,
@@ -2218,21 +2219,28 @@ export const linkGoogleMail = (o: {
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
-/** The Google accounts whose Drive answers may search at Google itself, and whether they do. No network. */
+/** The Google accounts answers may search at Google itself, and whether they do. No network. */
 export const googleLiveStatus = () => invoke<GoogleLiveStatus>("google_live_status");
 
 export const setGoogleLive = (on: boolean) => invoke<void>("set_google_live", { on });
 
-/** Link one, after its sign-in in the browser. The Client ID and secret are wanted until they are saved.
- *  `reconnect` names an account that is linked already. Answers with the address. */
+/** Link one, after its sign-in in the browser. `parts` is all that may be searched from then on. The Client
+ *  ID and secret are wanted until they are saved. `reconnect` names an account that is linked already.
+ *  Answers with the address. */
 export const linkGoogleLive = (o: {
+  parts: GoogleLivePart[];
   clientId?: string;
   clientSecret?: string;
   reconnect?: string;
 }) => invoke<string>("link_google_live", o);
 
-/** Search the account once: fails with what Google says is missing. */
-export const checkGoogleLive = (email: string) => invoke<void>("check_google_live", { email });
+/** Search one part of the account once: fails with what Google says is missing. */
+export const checkGoogleLive = (email: string, part: GoogleLivePart) =>
+  invoke<void>("check_google_live", { email, part });
+
+/** Stop searching one part of an account, but for the last. */
+export const leaveOutGoogleLive = (email: string, part: GoogleLivePart) =>
+  invoke<void>("leave_out_google_live", { email, part });
 
 export const unlinkGoogleLive = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_live", { email });

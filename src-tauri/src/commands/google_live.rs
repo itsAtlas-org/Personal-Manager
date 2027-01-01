@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Google accounts that answers may search at Google itself ([`crate::google_live`]): link one, turn the
-//! searching on and off, see whether it works, and take it out again.
+//! Google accounts that answers may search at Google itself ([`crate::google_live`]): link one, say what of
+//! it may be searched, turn the searching on and off, see whether it works, and take it out again.
 //!
 //! **Its own client.** Google's MCP servers want a client that is marked as an AI agent's, so the person
 //! makes one for this and pastes it once. All accounts here sign in with it. Made in another Cloud project
@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::contacts_accounts::{fetch_signed_in_address, key_of};
 use crate::error::{Error, Result};
-use crate::google_live::{self as live, LiveAccount};
+use crate::google_live::{self as live, LiveAccount, Part};
 use crate::{google, oauth_loopback, secrets, AppState};
 
 use super::shared::{
@@ -23,8 +23,6 @@ use super::shared::{
     wrong_account, GoogleDisconnect, GoogleUse, NewSignIn,
 };
 use super::vaults::require_vault_owner;
-
-const LABEL: &str = "Google Drive";
 
 fn allowed(window: &tauri::Window, app: &AppHandle) -> Result<()> {
     if !super::shared::main_window_ok(window.label()) {
@@ -64,31 +62,49 @@ pub async fn set_google_live(window: tauri::Window, app: AppHandle, on: bool) ->
     live::turn(&conn, on)
 }
 
-/// Link an account, and turn the searching on with the first. `client_id` and `client_secret` are the
-/// client, until one is saved. `reconnect` is the account to sign in again; without it, one that is linked
-/// already is refused. Answers with the address.
+/// Link an account, and turn the searching on with the first. `parts` is what may be searched: all that is
+/// ticked, since a new sign-in takes the place of the last. `client_id` and `client_secret` are the client,
+/// until one is saved. `reconnect` is the account to sign in again; without it, one that is linked already is
+/// refused. Answers with the address.
 #[tauri::command]
 pub async fn link_google_live(
     window: tauri::Window,
     app: AppHandle,
+    parts: Vec<Part>,
     client_id: Option<String>,
     client_secret: Option<String>,
     reconnect: Option<String>,
 ) -> Result<String> {
     allowed(&window, &app)?;
+    if parts.is_empty() {
+        return Err(Error::Other("Tick what PM may search first.".into()));
+    }
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
     let client = own_client(client_id, client_secret)?;
     let known = reconnect.map(|e| key_of(&e)).filter(|e| !e.is_empty());
 
-    let token = google::run_consent_live(&app, client.clone(), known.as_deref(), LABEL).await?;
+    let titles: Vec<&str> = parts.iter().map(|p| p.title()).collect();
+    let titles = titles.join(", ");
+    let token =
+        google::run_consent_live(&app, client.clone(), &parts, known.as_deref(), &titles).await?;
     let granted = token.scope.as_deref().unwrap_or_default();
-    if !google::scope_set_has(granted, google::DRIVE_SCOPE) {
-        return Err(Error::Other(
-            "Google didn't give PM permission to read your Google Drive, so nothing changed. Try again \
-             and leave the box ticked."
-                .into(),
-        ));
+    let has = |part: &Part| {
+        part.scopes()
+            .iter()
+            .all(|s| google::scope_set_has(granted, s))
+    };
+    let missing: Vec<&str> = parts
+        .iter()
+        .filter(|p| !has(p))
+        .map(|p| p.title())
+        .collect();
+    if !missing.is_empty() {
+        return Err(Error::Other(format!(
+            "Google didn't give PM permission to read this: {}. So nothing changed. Try again and leave \
+             every box ticked.",
+            missing.join(", ")
+        )));
     }
     let email = key_of(&fetch_signed_in_address(&token).await?);
     if let Some(meant) = known.as_deref().filter(|meant| *meant != email) {
@@ -118,7 +134,12 @@ pub async fn link_google_live(
         let conn = state.conn()?;
         store_unchanged(&state, epoch, "Google")?;
         google::require_sign_in(&token_key)?;
-        live::link(&conn, &email)?;
+        for part in Part::ALL {
+            match parts.contains(&part) {
+                true => live::link(&conn, part, &email)?,
+                false => live::unlink(&conn, part, &email)?,
+            }
+        }
         match accounts.is_empty() {
             true => live::turn(&conn, true),
             false => Ok(()),
@@ -129,19 +150,51 @@ pub async fn link_google_live(
     Ok(email)
 }
 
-/// Search the account once, so that a service that is still to be turned on at Google is named here and
-/// not missed in an answer.
+/// Search one part of the account once, so that a service that is still to be turned on at Google is named
+/// here and not missed in an answer.
 #[tauri::command]
-pub async fn check_google_live(window: tauri::Window, app: AppHandle, email: String) -> Result<()> {
+pub async fn check_google_live(
+    window: tauri::Window,
+    app: AppHandle,
+    email: String,
+    part: Part,
+) -> Result<()> {
     allowed(&window, &app)?;
     let state = app.state::<AppState>();
     let epoch = state.store_epoch();
     let email = key_of(&email);
-    let outcome = live::check(&email).await;
+    let outcome = live::check(part, &email).await;
     let conn = state.conn()?;
     store_unchanged(&state, epoch, "Google")?;
-    live::note(&conn, &email, &outcome)?;
+    live::note(&conn, part, &email, &outcome)?;
     outcome
+}
+
+/// Stop searching one part of an account. What Google lets PM read stays until the next sign-in or the
+/// disconnect; PM asks for it no more. The last part goes by a disconnect.
+#[tauri::command]
+pub async fn leave_out_google_live(
+    window: tauri::Window,
+    app: AppHandle,
+    email: String,
+    part: Part,
+) -> Result<()> {
+    allowed(&window, &app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    let email = key_of(&email);
+    let others = live::accounts(&conn)?
+        .into_iter()
+        .filter(|a| a.email == email)
+        .flat_map(|a| a.parts)
+        .any(|p| p.part != part);
+    if !others {
+        return Err(Error::Other(
+            "This is the last one PM searches in this account. Disconnect the account instead."
+                .into(),
+        ));
+    }
+    live::unlink(&conn, part, &email)
 }
 
 /// Take an account out: its sign-in, and with the last one the client and the switch.
@@ -179,7 +232,9 @@ pub async fn unlink_google_live(
     if shares && plan.forget_account_client {
         secrets::clear_google_client_for_account(&email)?;
     }
-    live::unlink(&conn, &email)?;
+    for part in Part::ALL {
+        live::unlink(&conn, part, &email)?;
+    }
     if live::accounts(&conn)?.is_empty() {
         live::turn(&conn, false)?;
         secrets::clear_google_live_client()?;

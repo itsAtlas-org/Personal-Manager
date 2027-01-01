@@ -1069,7 +1069,8 @@ export type ChatEvent =
 /** What PM looked in for one answer: the parts by title, and each mail that fitted (#1499). */
 export interface LookedIn {
   parts: string[];
-  mails: { id: number; label: string }[];
+  /** One in PM has its `id`, one that is only in Gmail the address of its page there. */
+  mails: { id: number | null; url: string | null; label: string }[];
 }
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
@@ -1915,10 +1916,13 @@ export type ProjectProposalEvent =
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
 export type GoogleUse = "calendar" | "drive" | "backup" | "contacts" | "mail" | "live";
 
-/** A Google account whose Drive answers may search at Google (Rust `google_live::LiveAccount`). */
+/** What of a Google account answers may search at Google (Rust `google_live::Part`). */
+export type GoogleLivePart = "drive" | "gmail" | "calendar";
+
+/** An account they may, with the parts that are ticked. */
 export interface GoogleLiveAccount {
   email: string;
-  state: "ok" | "unreachable" | "error";
+  parts: { part: GoogleLivePart; state: "ok" | "unreachable" | "error" }[];
 }
 
 export interface GoogleLiveStatus {
