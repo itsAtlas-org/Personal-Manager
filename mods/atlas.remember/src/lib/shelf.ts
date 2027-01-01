@@ -17,6 +17,8 @@ export type Queue = <R>(job: () => Promise<R>) => Promise<R | null>;
 export interface Shelf<T> {
   /** Read the key, and `show` what it holds. Never rejects. */
   open(): Promise<void>;
+  /** The key is new: nothing is in it, and it needs no reading. */
+  begin(): void;
   /** Make a change, show it, and store it. Never rejects, and does nothing when the key isn't open. */
   change(change: Change<T>): void;
 }
@@ -91,6 +93,9 @@ export function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<
         // PM refused, so what is there isn't known: the key stays closed.
       }
       show(open ? stored : null, null);
+    },
+    begin() {
+      open = true;
     },
     change(change) {
       if (!open) return;

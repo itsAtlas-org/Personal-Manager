@@ -1047,7 +1047,7 @@ No code in `src/` hands text to an HTML parser (`DOMParser`, `createContextualFr
 `setHTML`, `parseHTMLUnsafe`) or writes markup into the page (`innerHTML`, `outerHTML`,
 `insertAdjacentHTML`, `document.write`, `srcdoc`, `dangerouslySetInnerHTML`, `execCommand`'s
 `insertHTML`); `createElement` and `execCommand` take only literal names. Google's formatted event
-descriptions (#884, C19) are read by a character tokenizer (`src/lib/calendarEdit/descriptionTokens.ts`)
+descriptions (#884, C19) are read by a character tokenizer (`src/kit/lib/htmlTokens.ts`, which mods use too)
 and the codec over it (`descriptionHtml.ts`), and are drawn as React elements or DOM nodes made one
 by one. The `no-restricted-syntax` rule in `eslint.config.js` (`HTML_SINKS`) fails the lint on any
 of them in shipped code, the calendar editor's hook included; only `*.test.{ts,tsx}` files are

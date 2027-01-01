@@ -10,10 +10,11 @@
 import { dateToIso, isoToDate, todayIso } from "../../../../src/kit/lib/dateField";
 import * as change from "./change";
 import type { Change } from "./change";
+import { nameOf } from "./cards";
 import { nextTime } from "./dates";
 import { clip, tidyLine } from "./line";
 import { dueAt, isAsked, morningIn, startOf } from "./timing";
-import type { Ask, Day, Deck, Item, When } from "./types";
+import { waysOf, type Ask, type Asks, type Day, type Deck, type Item, type When } from "./types";
 
 export interface Thing {
   id: string;
@@ -47,7 +48,8 @@ const dayOf = (at: number): Day => dateToIso(new Date(at));
 const titled = (text: string): string => clip(tidyLine(text, TITLE_MOST + 1), TITLE_MOST);
 
 const asksOf = (items: readonly Item[]): Ask[] =>
-  items.filter((item) => !item.stopped).flatMap((item) => Object.values(item.asks));
+  items.filter((item) => !item.stopped).flatMap(({ asks }) => asksIn(asks));
+const asksIn = (asks: Asks): Ask[] => waysOf(asks).map(([, ask]) => ask);
 
 /** The day the first of these comes up, also when that has passed: it is due since then. */
 function firstDay(asks: readonly Ask[], deck: Deck, now: number): Day | null {
@@ -66,9 +68,9 @@ function setThing(deck: Deck, now: number): Thing {
 function itemThing(item: Item, deck: Deck, now: number): Thing | null {
   if (item.kind === "person") return null;
   const paused = item.stopped;
-  if (item.kind === "point") {
-    const next = firstDay(Object.values(item.asks), deck, now);
-    return { id: item.id, title: titled(item.front), ...upNext(next), paused };
+  if (item.kind !== "date") {
+    const next = firstDay(asksIn(item.asks), deck, now);
+    return { id: item.id, title: titled(nameOf(item)), ...upNext(next), paused };
   }
   const on = nextTime(item.on, item.yearly, todayIso(new Date(now)));
   if (on === null) return null;
@@ -106,7 +108,7 @@ function moveAll(items: readonly Item[], deck: Deck, day: Day, now: number): Ite
   const onAll = (edit: (ask: Ask, due: Day) => Ask): Item[] =>
     items.map((item) => {
       if (item.stopped) return item;
-      const asks = Object.entries(item.asks).map(([kind, ask]) => [
+      const asks = waysOf(item.asks).map(([kind, ask]) => [
         kind,
         edit(ask, dayOf(dueAt(ask, deck, now))),
       ]);
@@ -155,7 +157,7 @@ const onItem = (order: Order, now: number): Change => {
       ...deck,
       items: deck.items.map((item) => {
         if (item.id !== id) return item;
-        if (item.kind === "point" && next !== undefined) {
+        if (item.kind !== "person" && item.kind !== "date" && next !== undefined) {
           const [as] = moveAll([{ ...item, stopped: false }], deck, next, now);
           return { ...as, stopped: item.stopped };
         }
