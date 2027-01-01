@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::loudspeaker::Loudspeaker;
+use super::tone::Tone;
 use super::Trouble;
 
 /// How often each thread looks at what there is to do.
@@ -28,21 +29,48 @@ const AHEAD: Duration = Duration::from_secs(12);
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
-    /// The sentence with this number, counted from 0, begins to be heard.
+    /// The sentence with this number, counted from 0, begins to be heard, and with it those that are read in
+    /// one go with it.
     Saying { n: usize },
     /// All was heard, or it was stopped, or with why when it couldn't go on. Nothing comes after this.
     Over { why: Option<String> },
 }
 
-/// Turns a sentence into sound.
+/// One to be said, and how, for a voice that can.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sentence {
+    pub text: String,
+    pub tone: Option<Tone>,
+}
+
+impl From<&str> for Sentence {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            tone: None,
+        }
+    }
+}
+
+/// Turns sentences into sound.
 pub trait Voice: Send {
-    /// Put the sound of `text` into `out`, a piece at a time. **Blocking.**
-    fn say(&mut self, text: &str, out: &mut Out) -> Result<(), Trouble>;
+    /// How many letters it reads in one go where more than one sentence waits. What is read in one go sounds
+    /// like one person talking, and not like one line after the other.
+    fn in_one_go(&self) -> usize {
+        0
+    }
+
+    /// Put the sound of `sentences`, which is at least one, into `out`, a piece at a time. **Blocking.**
+    fn say(&mut self, sentences: &[Sentence], out: &mut Out) -> Result<(), Trouble>;
 }
 
 impl Voice for Box<dyn Voice> {
-    fn say(&mut self, text: &str, out: &mut Out) -> Result<(), Trouble> {
-        (**self).say(text, out)
+    fn in_one_go(&self) -> usize {
+        (**self).in_one_go()
+    }
+
+    fn say(&mut self, sentences: &[Sentence], out: &mut Out) -> Result<(), Trouble> {
+        (**self).say(sentences, out)
     }
 }
 
@@ -123,7 +151,7 @@ struct Now {
     window: String,
     hush: Arc<AtomicBool>,
     /// Gone once no more sentences come.
-    sentences: Option<Sender<String>>,
+    sentences: Option<Sender<Sentence>>,
 }
 
 impl Now {
@@ -184,7 +212,7 @@ impl Aloud {
     }
 
     /// One more sentence. False when that is over, or was told that no more come.
-    pub fn say(&self, id: u64, sentence: String) -> bool {
+    pub fn say(&self, id: u64, sentence: Sentence) -> bool {
         let running = self.0.lock().unwrap();
         let now = running.now.as_ref().filter(|now| now.id == id);
         now.and_then(|now| now.sentences.as_ref())
@@ -234,7 +262,7 @@ fn now(running: &mut Running, id: Option<u64>) -> Option<&mut Now> {
 fn run<V: Voice + 'static>(
     open: impl FnOnce() -> Result<Loudspeaker, Trouble>,
     voice: impl FnOnce() -> Result<V, Trouble> + Send + 'static,
-    sentences: Receiver<String>,
+    sentences: Receiver<Sentence>,
     hush: &Arc<AtomicBool>,
     tell: &dyn Fn(Event) -> bool,
 ) -> Result<(), Trouble> {
@@ -297,17 +325,33 @@ fn run<V: Voice + 'static>(
 
 fn make<V: Voice>(
     voice: impl FnOnce() -> Result<V, Trouble>,
-    sentences: &Receiver<String>,
+    sentences: &Receiver<Sentence>,
     mut out: Out,
 ) -> Result<(), Trouble> {
     let mut voice = voice()?;
-    for (n, text) in sentences.iter().enumerate() {
-        out.n = n;
+    let letters = |one: &Sentence| one.text.chars().count();
+    let mut next = None;
+    while let Some(first) = next.take().or_else(|| sentences.recv().ok()) {
         out.not_too_far_ahead();
         if !out.wanted() {
             break;
         }
-        voice.say(&text, &mut out)?;
+        // The first one never waits for another. While it is heard, more come.
+        let mut room = voice.in_one_go().saturating_sub(letters(&first));
+        let mut go = vec![first];
+        while room > 0 {
+            let Ok(more) = sentences.try_recv() else {
+                break;
+            };
+            if letters(&more) > room {
+                next = Some(more);
+                break;
+            }
+            room -= letters(&more);
+            go.push(more);
+        }
+        voice.say(&go, &mut out)?;
+        out.n += go.len();
     }
     Ok(())
 }
@@ -323,11 +367,18 @@ mod tests {
     struct Made1 {
         told: Arc<Mutex<Vec<String>>>,
         said: f32,
+        in_one_go: usize,
     }
 
     impl Voice for Made1 {
-        fn say(&mut self, text: &str, out: &mut Out) -> Result<(), Trouble> {
-            self.told.lock().unwrap().push(text.to_owned());
+        fn in_one_go(&self) -> usize {
+            self.in_one_go
+        }
+
+        fn say(&mut self, sentences: &[Sentence], out: &mut Out) -> Result<(), Trouble> {
+            let text: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+            let text = text.join(" ");
+            self.told.lock().unwrap().push(text.clone());
             if text == "fail" {
                 return Err(Trouble::Other("No voice.".into()));
             }
@@ -350,6 +401,10 @@ mod tests {
     }
 
     fn begin() -> Trial {
+        begin_with(0)
+    }
+
+    fn begin_with(in_one_go: usize) -> Trial {
         let aloud = Aloud::default();
         let (queue, speaker) = Loudspeaker::scripted(RATE);
         let (give, told) = mpsc::channel();
@@ -359,6 +414,7 @@ mod tests {
             Ok(Made1 {
                 told: theirs,
                 said: 0.0,
+                in_one_go,
             })
         };
         let id = aloud.begin(
@@ -448,6 +504,28 @@ mod tests {
         assert_eq!(t.texts.lock().unwrap().len(), made);
     }
 
+    /// The first is never kept waiting, and the page still knows which one it hears.
+    #[test]
+    fn sentences_that_wait_are_read_in_one_go() {
+        let t = begin_with(8);
+        // Longer than is made ahead, so that the next ones wait.
+        t.say(&"a".repeat(130));
+        t.hear(50);
+        for text in ["bb", "ccc", "dddd", "0123456789", "e"] {
+            t.say(text);
+        }
+        t.aloud.end(t.id);
+        t.hear(12_950 + 600 + 400 + 1_000 + 100);
+        assert_eq!(
+            t.texts.lock().unwrap()[1..],
+            ["bb ccc", "dddd", "0123456789", "e"]
+        );
+        for n in [0, 1, 3, 4, 5] {
+            assert_eq!(t.next(), Event::Saying { n });
+        }
+        assert_eq!(t.next(), Event::Over { why: None });
+    }
+
     #[test]
     fn what_went_wrong_is_told_after_what_was_made() {
         let t = begin();
@@ -479,6 +557,7 @@ mod tests {
                 Ok(Made1 {
                     told: Arc::default(),
                     said: 0.0,
+                    in_one_go: 0,
                 })
             },
             |_| true,

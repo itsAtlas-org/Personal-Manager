@@ -66,7 +66,7 @@ import {
   type RowSlice,
 } from "../../../lib/streamWindow";
 import { useDepth } from "../../../theme";
-import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
+import { eventFill, eventHover, inkOn, ownColour } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
 import { declinedName, isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { DragGhost, type GhostView } from "../parts/DragGhost";
@@ -651,9 +651,7 @@ export function MonthView({
                                     key={ev.id}
                                     // The event's own colour when it has one; the shape stays its
                                     // calendar's.
-                                    color={
-                                      eventColour(ev.color_id)?.hex ?? colorOf(drawnSource(ev))
-                                    }
+                                    color={ownColour(ev)?.hex ?? colorOf(drawnSource(ev))}
                                     shapeIndex={shapeOf?.(ev.calendar_id)}
                                     ghost={note !== null}
                                     className="h-2 w-2"
@@ -692,7 +690,7 @@ export function MonthView({
                                 key={ev.id}
                                 summary={drawnTitle(ev)}
                                 color={colorOf(drawnSource(ev))}
-                                own={eventColour(ev.color_id)}
+                                own={ownColour(ev)}
                                 timeLabel={ev.all_day ? "" : formatClockIso(ev.start)}
                                 showTime={showMeta}
                                 isPast={isEventPast(ev, nowDate)}
@@ -738,7 +736,7 @@ export function MonthView({
                   >
                     {week.bands.map((b) => {
                       const color = colorOf(drawnSource(b.ev));
-                      const own = eventColour(b.ev.color_id);
+                      const own = ownColour(b.ev);
                       const leftPct = (b.startIdx / 7) * 100;
                       const widthPct = ((b.endIdx - b.startIdx + 1) / 7) * 100;
                       const draft = draftNote(b.ev);

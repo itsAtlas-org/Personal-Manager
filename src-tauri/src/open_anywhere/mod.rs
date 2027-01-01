@@ -3,25 +3,28 @@
 
 //! Open PM from anywhere (#1310): a key you choose, or a command, that brings PM up where you want it.
 //!
-//! There are two ways in, and both end in [`request`]:
+//! There are three ways in, and all end in [`request`]:
 //!
 //! - **A command**, `pm --open <word>`, on every system. A second launch hands its arguments to the running
 //!   PM through the single-instance plugin; a first launch keeps the request until the page is ready.
 //! - **A key.** On Linux the DESKTOP keeps it, through the global shortcuts portal ([`portal`]), because a
 //!   Wayland app never sees a key pressed in another app's window. On Windows and macOS PM registers it
 //!   itself (`keys`).
+//! - **A page from the browser** (#1691): an address of PM's own, which the extension opens ([`handed`]).
 //!
 //! A request never gets past a lock. While the vault is closed or the app lock is up, PM comes forward on
 //! its lock screen and the request waits, for a few minutes at most ([`WAITS`]); the page collects it once
 //! it is past every gate (`take_pending_open`).
 //!
-//! The words of `--open` are untrusted, as any program can start PM with them: only the known ones are
-//! read ([`Target::from_word`]), they only choose what to SHOW, and anything else opens PM as it was left.
+//! The words of `--open` and the address are untrusted, as any program can start PM with them: only the
+//! known ones are read ([`Target::from_word`]), they only choose what to SHOW, and anything else opens PM as
+//! it was left.
 
 #[cfg(any(windows, target_os = "macos", test))]
 pub mod accelerator;
 #[cfg(target_os = "linux")]
 pub mod copilot;
+pub mod handed;
 #[cfg(any(windows, target_os = "macos"))]
 mod keys;
 #[cfg(target_os = "linux")]
@@ -40,6 +43,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition};
 
 use crate::error::{Error, Result};
 use crate::{popout, settings, tray, AppState};
+use handed::Handed;
 use panel::Panel;
 use store::{Go, Saved};
 
@@ -84,6 +88,8 @@ pub enum Target {
     /// The small always-on-top window, with these pieces in it: `panel:<pieces>`.
     Panel(Panel),
     NewDocument,
+    /// The window for saving a link, with the page in it that the browser handed over. No `--open` word.
+    SaveLink(Box<Handed>),
 }
 
 impl Target {
@@ -116,16 +122,23 @@ impl Target {
             Self::CalendarWindow => "calendar-window".into(),
             Self::Panel(panel) => format!("panel:{panel}").into(),
             Self::NewDocument => "new-document".into(),
+            Self::SaveLink(page) => {
+                let page = serde_json::to_string(page).unwrap_or_default();
+                format!("save-link:{page}").into()
+            }
         }
     }
 }
 
 /// What a command line asks for: `None` without `--open`, and [`Target::Last`] for one with a word that is
-/// missing or unknown. Only the first `--open` counts, and nothing else on the line is looked at.
+/// missing or unknown. Only the first `--open` counts. Beside it, only an address of PM's own is looked at.
 pub fn target_of(args: impl IntoIterator<Item = impl AsRef<str>>) -> Option<Target> {
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let arg = arg.as_ref();
+        if let Some(target) = handed::target_of(arg) {
+            return Some(target);
+        }
         if arg == OPEN_FLAG {
             let word = args.next();
             return Some(
@@ -273,6 +286,15 @@ fn request_with(app: &AppHandle, target: Target, token: Option<String>) {
     state.hold(target.clone(), at);
     let app = app.clone();
     tauri::async_runtime::spawn(async move { answer(&app, target, at, token).await });
+}
+
+/// macOS hands PM its own addresses while it runs, and right after it was started by one.
+#[cfg(target_os = "macos")]
+pub fn opened(app: &AppHandle, addresses: &[tauri::Url]) {
+    let mut all = addresses.iter();
+    if let Some(target) = all.find_map(|a| handed::target_of(a.as_str())) {
+        request(app, target);
+    }
 }
 
 /// A second launch of PM: its `--open` word, or PM as it was left.
@@ -835,6 +857,20 @@ mod tests {
         ] {
             assert_eq!(asked(line), wanted, "{line:?}");
         }
+    }
+
+    #[test]
+    fn a_page_from_the_browser_is_handed_to_the_page_as_it_came() {
+        let asked = asked(&["atlas-pm:save?url=https://example.org/a&title=\"A\""]).unwrap();
+        let word = asked.word();
+        let page = word.strip_prefix("save-link:").unwrap();
+        let page: serde_json::Value = serde_json::from_str(page).unwrap();
+        assert_eq!(
+            page,
+            serde_json::json!({"url": "https://example.org/a", "title": "\"A\"", "text": ""})
+        );
+        // It can't be what a key opens: that would be the same page each time.
+        assert_eq!(Target::from_word(&word), None);
     }
 
     #[test]

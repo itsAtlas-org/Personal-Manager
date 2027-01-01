@@ -22,9 +22,9 @@ const ipc = vi.hoisted(() => ({
   setVoiceBy: vi.fn(),
   setVoiceAloud: vi.fn(),
   voiceOnlineVoices: vi.fn(),
-  startSpeaking: vi.fn(),
-  speakSentence: vi.fn(),
-  endSpeaking: vi.fn(),
+  voiceLibrary: vi.fn(),
+  addLibraryVoice: vi.fn(),
+  hearVoice: vi.fn(),
   hushSpeaking: vi.fn(),
   talkOn: vi.fn(),
   voiceInputOn: vi.fn(),
@@ -41,6 +41,7 @@ import type {
   SpeakingEvent,
   VoiceAloud,
   VoiceModel,
+  VoiceOnline,
   VoiceOnlineModel,
   VoicePack,
   VoiceStatus,
@@ -94,6 +95,9 @@ const nothing: VoiceStatus = {
   voices: [chinese, many],
   aloud,
   speakers: { ...model, id: "s-1" },
+  ownVoice: { ...model, id: "o-1", name: "CAM++" },
+  knowsVoice: false,
+  onlyMe: false,
   language: "auto",
   by: "here",
   cloudModel: null,
@@ -106,14 +110,26 @@ const nothing: VoiceStatus = {
 };
 const whole = (v: VoicePack) => ({ ...v, here: v.bytes, whole: true });
 const here: VoiceStatus = { ...nothing, voices: [chinese, whole(many)] };
+const voice = (id: string, name: string, over: Partial<VoiceOnline> = {}): VoiceOnline => ({
+  id,
+  name,
+  languages: ["en"],
+  gender: null,
+  age: null,
+  accent: null,
+  style: null,
+  goodFor: null,
+  about: null,
+  recording: null,
+  owner: null,
+  ...over,
+});
+const hans = voice("hans", "Hans", { languages: ["de"] });
 const online = (over: Partial<VoiceOnlineModel>): VoiceOnlineModel => ({
   id: "flash",
   name: "Flash",
   maker: "Google",
-  voices: [
-    { id: "hans", name: "Hans", languages: ["de"] },
-    { id: "ann", name: "Ann", languages: ["en"] },
-  ],
+  voices: [hans, voice("ann", "Ann")],
   languages: ["de", "en"],
   speeds: [0.7, 1.2],
   usdPerThousand: 0.01,
@@ -155,6 +171,16 @@ const choose = (name: string, value: string) =>
   );
 const answer = (name: string) =>
   click(within(screen.getByRole("dialog")).getByRole("button", { name }));
+/** The names of the voices in ElevenLabs' library. */
+const shared = () =>
+  within(part().getByRole("group", { name: "Voices" }))
+    .queryAllByRole("button", { name: /^(Use |In use)/ })
+    .map((b) => b.getAttribute("aria-label") ?? "In use");
+/** The names of the voices to choose from. */
+const voices = () =>
+  within(part().getByRole("radiogroup", { name: "Voices" }))
+    .queryAllByRole<HTMLInputElement>("radio")
+    .map((radio) => radio.labels![0]!.textContent);
 const open = async (status: VoiceStatus) => {
   ipc.voiceStatus.mockResolvedValue(status);
   render(<VoiceSettings />);
@@ -168,8 +194,6 @@ beforeEach(() => {
   ipc.talkOn.mockResolvedValue(true);
   ipc.voiceInputOn.mockResolvedValue(true);
   ipc.hushSpeaking.mockResolvedValue(undefined);
-  ipc.speakSentence.mockResolvedValue(true);
-  ipc.endSpeaking.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -206,7 +230,7 @@ describe("PM's voice on this computer", () => {
 
   it("says where a talk begins, or what is missing for one", async () => {
     await open(here);
-    expect(words()).toContain("Press Talk beside the box on Focus");
+    expect(words()).toContain("Press the live talk icon beside the box on Focus");
     cleanup();
     ipc.talkOn.mockResolvedValue(false);
     await open(here);
@@ -278,9 +302,7 @@ describe("a company reads the answers", () => {
     ipc.voiceOnlineVoices.mockResolvedValue([online({ usdPerThousand: null })]);
     await open(byOpenRouter);
     cleanup();
-    ipc.voiceOnlineVoices.mockResolvedValue([
-      online({ usdPerThousand: 0.04, voices: [{ id: "hans", name: "Hans", languages: ["de"] }] }),
-    ]);
+    ipc.voiceOnlineVoices.mockResolvedValue([online({ usdPerThousand: 0.04, voices: [hans] })]);
     await open(byOpenRouter);
     expect(ipc.setVoiceAloud).not.toHaveBeenCalled();
   });
@@ -299,11 +321,11 @@ describe("a company reads the answers", () => {
     await open(byOpenRouter);
     expect(words()).toContain("about $0.54 for an hour of speech");
     expect(words().match(/Not made for your language/g)).toHaveLength(1);
-    const voice = part().getByRole<HTMLSelectElement>("combobox", { name: "Voice" });
-    expect([...voice.options].map((o) => o.text)).toEqual(["Ann", "Hans"]);
+    expect(voices()).toEqual(["Ann", "Hans"]);
+    expect(who(/^Ann$/).checked).toBe(true);
 
     ipc.setVoiceAloud.mockResolvedValue(byOpenRouter);
-    await choose("Voice", "hans");
+    await click(who(/^Hans$/));
     expect(ipc.setVoiceAloud).toHaveBeenLastCalledWith({
       openrouter: { ...ann, voice: "hans", name: "Hans" },
     });
@@ -346,13 +368,251 @@ describe("a company reads the answers", () => {
     expect(screen.getByRole("dialog").textContent).toContain("read the answers aloud?");
   });
 
-  it("offers the account's voices at ElevenLabs", async () => {
-    ipc.voiceKey.mockResolvedValue({ key: "present", limit });
-    ipc.voiceOnlineVoices.mockResolvedValue([online({ usdPerThousand: 0.05 })]);
-    await open({ ...here, aloud: { ...aloud, by: "elevenlabs", elevenlabs: ann } });
-    expect(ipc.voiceOnlineVoices).toHaveBeenCalledWith("elevenlabs");
-    expect(words()).toContain("It costs about $2.70 for an hour of speech.");
-    expect(part().getByRole<HTMLSelectElement>("combobox", { name: "Voice" }).value).toBe("ann");
+  describe("ElevenLabs", () => {
+    const recording = "https://storage.googleapis.com/eleven-public-prod/a.mp3";
+    const own = [
+      voice("ann", "Ann", {
+        gender: "female",
+        age: "middle_aged",
+        accent: "british",
+        style: "calm",
+        goodFor: "narrative_story",
+        recording,
+      }),
+      voice("bo", "Bo", { gender: "male", age: "young", accent: "us southern", style: "warm" }),
+      voice("cy", "Cy", { gender: "male", age: "old", accent: "british", style: "warm" }),
+      voice("di", "Di", { gender: "female", age: "young", about: "Reads the news." }),
+      voice("ed", "Ed", { gender: "male" }),
+      voice("fe", "Fe", { gender: "female", languages: ["de"] }),
+    ];
+    const byElevenLabs = { ...here, aloud: { ...aloud, by: "elevenlabs", elevenlabs: ann } };
+    const begin = async () => {
+      ipc.voiceKey.mockResolvedValue({ key: "present", limit });
+      ipc.voiceOnlineVoices.mockResolvedValue([online({ usdPerThousand: 0.05, voices: own })]);
+      await open(byElevenLabs as VoiceStatus);
+    };
+    const search = (value: string) =>
+      act(
+        async () =>
+          void fireEvent.change(part().getByRole("searchbox", { name: "Search the voices" }), {
+            target: { value },
+          }),
+      );
+
+    it("offers the account's voices, by what kind of voice they are", async () => {
+      await begin();
+      expect(ipc.voiceOnlineVoices).toHaveBeenCalledWith("elevenlabs");
+      expect(words()).toContain("In a talk it costs about $2.70 for an hour of speech.");
+      expect(words()).toContain("Woman · Middle-aged · British · Calm · Telling stories");
+      expect(who(/^Ann$/).checked).toBe(true);
+      expect(voices()).toEqual(["Ann", "Bo", "Cy", "Di", "Ed", "Fe"]);
+
+      await choose("Kind of voice", "male");
+      await choose("How it sounds", "warm");
+      expect(voices()).toEqual(["Bo", "Cy"]);
+      // A word PM doesn't know stays as ElevenLabs has it.
+      await choose("Accent", "us southern");
+      expect(voices()).toEqual(["Bo"]);
+      await choose("Age", "old");
+      expect(voices()).toEqual([]);
+      expect(words()).toContain("No voice is like that.");
+      await press("Clear");
+      await search("the NEWS");
+      expect(voices()).toEqual(["Di"]);
+      await search("british warm");
+      expect(voices()).toEqual(["Cy"]);
+
+      ipc.setVoiceAloud.mockResolvedValue(byElevenLabs);
+      await click(who(/^Cy$/));
+      expect(ipc.setVoiceAloud).toHaveBeenLastCalledWith({
+        elevenlabs: { ...ann, voice: "cy", name: "Cy", usdPerThousand: 0.05 },
+      });
+    });
+
+    it("lets each be heard: its recording, or else the voice itself", async () => {
+      let tell: (event: SpeakingEvent) => void = () => {};
+      ipc.hearVoice.mockImplementation(
+        async (_l: string, _t: object, _s: object, on: typeof tell) => {
+          tell = on;
+          return { id: 4, company: null };
+        },
+      );
+      await begin();
+      await press("Hear Ann");
+      expect(ipc.hearVoice.mock.lastCall!.slice(0, 2)).toEqual(["en", { recording }]);
+      await press("Hear Bo");
+      // One at a time.
+      expect(ipc.hushSpeaking).toHaveBeenCalledWith(4);
+      expect(ipc.hearVoice.mock.lastCall![1]).toMatchObject({
+        voice: { elevenlabs: { voice: "bo" } },
+      });
+      await act(async () => tell({ kind: "over", why: "The daily limit is reached." }));
+      expect(words()).toContain("The daily limit is reached.");
+      expect(ipc.setVoiceAloud).not.toHaveBeenCalled();
+    });
+
+    it("stops a preview whose voice is no longer to be seen", async () => {
+      ipc.hearVoice.mockResolvedValue({ id: 5, company: null });
+      await begin();
+      await press("Hear Ann");
+      await choose("Kind of voice", "female");
+      expect(ipc.hushSpeaking).not.toHaveBeenCalled();
+      await choose("Kind of voice", "male");
+      expect(ipc.hushSpeaking).toHaveBeenCalledWith(5);
+    });
+
+    describe("the library", () => {
+      const zoe = voice("zoe", "Zoe", { owner: "o1", recording, gender: "female" });
+      const yan = voice("yan", "Yan", { owner: "o2", accent: "us southern" });
+      const browse = async (...pages: VoiceOnline[][]) => {
+        ipc.voiceLibrary.mockImplementation(async ({ page }: { page: number }) => ({
+          voices: pages[page] ?? [],
+          more: page + 1 < pages.length,
+        }));
+        await press("ElevenLabs’ library");
+        await wait(0);
+      };
+      const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+      beforeEach(() => void vi.useFakeTimers());
+      afterEach(() => void vi.useRealTimers());
+
+      it("is asked for the kind that is wanted, once nobody types any more", async () => {
+        await begin();
+        await browse([zoe]);
+        expect(ipc.voiceLibrary).toHaveBeenLastCalledWith({ language: "en", page: 0 });
+        expect(shared()).toEqual(["Use Zoe"]);
+        ipc.voiceLibrary.mockClear();
+        await choose("Kind of voice", "female");
+        await search("zo");
+        await search("zoe");
+        await wait(400);
+        expect(ipc.voiceLibrary).toHaveBeenCalledExactlyOnceWith({
+          language: "en",
+          gender: "female",
+          search: "zoe",
+          page: 0,
+        });
+      });
+
+      it("comes a page after the other, and leaves none out", async () => {
+        await begin();
+        await browse([zoe], [zoe, yan], [voice("xi", "Xi", { owner: "o3" })]);
+        await press("Show more voices");
+        // Pressed again before it is here.
+        await press("Loading…");
+        await wait(0);
+        expect(ipc.voiceLibrary).toHaveBeenLastCalledWith({ language: "en", page: 1 });
+        expect(shared()).toEqual(["Use Zoe", "Use Yan"]);
+        // It can't say anything before it is the account's.
+        expect(part().queryByRole("button", { name: "Hear Yan" })).toBeNull();
+
+        ipc.voiceLibrary.mockRejectedValueOnce("ElevenLabs can't be reached.");
+        await press("Show more voices");
+        await wait(0);
+        expect(words()).toContain("ElevenLabs can't be reached.");
+        expect(part().queryByRole("button", { name: "Show more voices" })).toBeNull();
+        await press("Try again");
+        await wait(0);
+        expect(words()).not.toContain("ElevenLabs can't be reached.");
+        expect(shared()).toEqual(["Use Zoe", "Use Yan", "Use Xi"]);
+        expect(part().queryByRole("button", { name: "Show more voices" })).toBeNull();
+      });
+
+      it("shows a filter that is on, also when nothing is like that", async () => {
+        await begin();
+        await browse([yan]);
+        await choose("Accent", "us southern");
+        ipc.voiceLibrary.mockResolvedValue({ voices: [], more: false });
+        await wait(400);
+        const accent = part().getByRole<HTMLSelectElement>("combobox", { name: "Accent" });
+        expect(accent.selectedOptions[0]!.text).toBe("Us southern");
+      });
+
+      it("adds a voice only when its button is pressed, and then knows it", async () => {
+        await begin();
+        await browse([zoe, yan]);
+        // Nothing that the arrow keys would choose.
+        expect(part().queryByRole("radio", { name: "Zoe" })).toBeNull();
+        ipc.addLibraryVoice.mockRejectedValueOnce(
+          "ElevenLabs only gives this voice to accounts that pay.",
+        );
+        await press("Use Zoe");
+        expect(words()).toContain("accounts that pay");
+        expect(ipc.setVoiceAloud).not.toHaveBeenCalled();
+
+        const mine = { ...ann, voice: "mine9", name: "Zoe", usdPerThousand: 0.05 };
+        ipc.addLibraryVoice.mockResolvedValue("mine9");
+        ipc.setVoiceAloud.mockResolvedValue({
+          ...here,
+          aloud: { ...byElevenLabs.aloud, elevenlabs: mine },
+        });
+        await press("Use Zoe");
+        expect(words()).not.toContain("accounts that pay");
+        expect(ipc.addLibraryVoice).toHaveBeenLastCalledWith("o1", "zoe", "Zoe");
+        expect(ipc.setVoiceAloud).toHaveBeenCalledWith({ elevenlabs: mine });
+        expect(shared()).toEqual(["In use", "Use Yan"]);
+        ipc.addLibraryVoice.mockClear();
+        await press("In use");
+        expect(ipc.addLibraryVoice).not.toHaveBeenCalled();
+      });
+
+      it("doesn't take the place of a voice that was chosen while it was being added", async () => {
+        await begin();
+        await browse([zoe, yan]);
+        let come: (id: string) => void = () => {};
+        ipc.addLibraryVoice.mockReturnValue(new Promise((resolve) => (come = resolve)));
+        await press("Use Zoe");
+        expect(words()).toContain("Adding Zoe…");
+        expect(part().getByRole<HTMLButtonElement>("button", { name: "Use Yan" }).disabled).toBe(
+          true,
+        );
+        await press("Your voices");
+        ipc.setVoiceAloud.mockResolvedValue(byElevenLabs);
+        await click(who(/^Cy$/));
+        await act(async () => come("mine9"));
+        expect(ipc.setVoiceAloud).toHaveBeenCalledOnce();
+        expect(ipc.setVoiceAloud.mock.lastCall![0]).toMatchObject({ elevenlabs: { voice: "cy" } });
+      });
+
+      it("is where an account begins that has no voice", async () => {
+        ipc.voiceKey.mockResolvedValue({ key: "present", limit });
+        ipc.voiceOnlineVoices.mockResolvedValue([online({ voices: [] })]);
+        ipc.voiceLibrary.mockResolvedValue({ voices: [zoe], more: false });
+        await open(here);
+        await click(who(/^ElevenLabs/));
+        await answer("Send them there");
+        await wait(0);
+        expect(ipc.setVoiceAloud).not.toHaveBeenCalled();
+        expect(who(/^ElevenLabs/).checked).toBe(true);
+        ipc.addLibraryVoice.mockResolvedValue("mine9");
+        ipc.setVoiceAloud.mockResolvedValue(byElevenLabs);
+        await press("Use Zoe");
+        expect(ipc.setVoiceAloud).toHaveBeenCalledExactlyOnceWith({
+          by: "elevenlabs",
+          elevenlabs: { ...ann, voice: "mine9", name: "Zoe" },
+        });
+      });
+
+      it("sends no answers there once the user has gone back", async () => {
+        ipc.voiceKey.mockResolvedValue({ key: "present", limit });
+        ipc.voiceOnlineVoices.mockResolvedValue([online({ voices: [] })]);
+        ipc.voiceLibrary.mockResolvedValue({ voices: [zoe], more: false });
+        ipc.setVoiceAloud.mockResolvedValue(here);
+        await open(here);
+        await click(who(/^ElevenLabs/));
+        await answer("Send them there");
+        await wait(0);
+        let come: (id: string) => void = () => {};
+        ipc.addLibraryVoice.mockReturnValue(new Promise((resolve) => (come = resolve)));
+        await press("Use Zoe");
+        await click(who(/^This computer/));
+        await act(async () => come("mine9"));
+        expect(ipc.setVoiceAloud.mock.calls.every(([change]) => change.by !== "elevenlabs")).toBe(
+          true,
+        );
+        expect(who(/^This computer/).checked).toBe(true);
+      });
+    });
   });
 });
 
@@ -384,18 +644,21 @@ describe("how it speaks", () => {
 
   it("can be heard, and stopped", async () => {
     let tell: (event: SpeakingEvent) => void = () => {};
-    ipc.startSpeaking.mockImplementation(async (_: string, on: typeof tell) => {
-      tell = on;
-      return { id: 7, company: null };
-    });
+    ipc.hearVoice.mockImplementation(
+      async (_l: string, _t: object, _s: object, on: typeof tell) => {
+        tell = on;
+        return { id: 7, company: null };
+      },
+    );
     await open(here);
     await press("Hear it");
-    expect(ipc.startSpeaking).toHaveBeenCalledWith("en", expect.any(Function));
-    expect(ipc.speakSentence).toHaveBeenCalledWith(
-      7,
-      expect.stringContaining("this is how I sound"),
+    // The voice that is chosen, as it is. Only one that can is told the tone.
+    expect(ipc.hearVoice).toHaveBeenCalledWith(
+      "en",
+      { voice: {} },
+      expect.arrayContaining([["warm", "Hello, this is how I sound."]]),
+      expect.any(Function),
     );
-    expect(ipc.endSpeaking).toHaveBeenCalledWith(7);
     await act(async () => tell({ kind: "over", why: null }));
     expect(part().getByRole("button", { name: "Hear it" })).toBeTruthy();
 
@@ -405,12 +668,14 @@ describe("how it speaks", () => {
   });
 
   it("says why it couldn't be heard", async () => {
-    ipc.startSpeaking.mockRejectedValue(
-      "PM is recording a meeting. Stop that first to speak with PM.",
-    );
+    ipc.hearVoice.mockRejectedValue("PM is recording a meeting. Stop that first to speak with PM.");
     await open(here);
     await press("Hear it");
     expect(words()).toContain("PM is recording a meeting.");
     expect(part().getByRole("button", { name: "Hear it" })).toBeTruthy();
+    // It was about the voice before this one.
+    ipc.setVoiceAloud.mockResolvedValue({ ...here, aloud: { ...aloud, speed: 1.2 } });
+    await choose("How fast it speaks", "1.2");
+    expect(words()).not.toContain("PM is recording a meeting.");
   });
 });

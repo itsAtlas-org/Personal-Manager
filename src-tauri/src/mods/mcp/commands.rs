@@ -33,12 +33,13 @@ use std::path::{Component, Path, PathBuf};
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::json;
-use tauri::Webview;
+use tauri::{Manager, Webview};
 
 use super::clients::{self, ClientView};
 use super::device;
 use super::supervisor;
 use super::Fault;
+use crate::identity::{self, What};
 use crate::mods::api::Host;
 use crate::mods::devmode::Here;
 use crate::mods::tab::commands::blocking;
@@ -336,10 +337,20 @@ pub async fn mcp_state(webview: Webview) -> Result<McpState> {
     blocking(&webview, read_state).await
 }
 
+/// Before another app can read PM (`crate::identity`).
+async fn is_it_you(webview: &Webview) -> Result<()> {
+    identity::confirm(webview.app_handle(), What::ConnectApp)
+        .await
+        .map_err(|e| ModsError::new(Code::NotAllowed, e.to_string()))
+}
+
 /// Switch the server for this device in this vault, then bring the socket in line. The answer is the
 /// state as it is now, so a socket that could not come up is told in the same breath.
 #[tauri::command]
 pub async fn mcp_set_on(webview: Webview, on: bool) -> Result<McpState> {
+    if on {
+        is_it_you(&webview).await?;
+    }
     blocking(&webview, move |app| {
         switch_checked(app, on, offered())?;
         supervisor::after_open(app);
@@ -355,6 +366,7 @@ pub async fn mcp_connect_app(
     name: String,
     scopes: Vec<String>,
 ) -> Result<Connected> {
+    is_it_you(&webview).await?;
     blocking(&webview, move |app| {
         // A dev build's own data folder, for the shim (`snippet`); nothing in a release build.
         let dev_dir = crate::paths::data_dir_override_text();

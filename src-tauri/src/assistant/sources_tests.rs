@@ -68,7 +68,16 @@ fn each_place_reads_what_it_did() {
             [
                 &work[..],
                 &files,
-                &[People, Pinboard, Mods, Preferences, Work, Notes, PutAway],
+                &[
+                    People,
+                    Pinboard,
+                    Mods,
+                    Preferences,
+                    Mail,
+                    Work,
+                    Notes,
+                    PutAway,
+                ],
             ]
             .concat(),
         ),
@@ -188,6 +197,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Tasks]), &["tasks"]),
+    (Of(&[Kind::Tasks, Kind::People]), &["task_people"]),
     (
         Of(&[Kind::Projects]),
         &["projects", "project_activity", "project_activity_daily"],
@@ -225,7 +235,7 @@ const TABLES: &[(Table, &[&str])] = &[
         ],
     ),
     (Of(&[Kind::Pinboard, Kind::Mods]), &["mods", "mod_kv"]),
-    (Of(&[Kind::Mods]), &["mod_overlay"]),
+    (Of(&[Kind::Mods]), &["mod_overlay", "mod_things"]),
     (Of(&[Kind::Mail]), &["mail_folders", "mail_messages"]),
     (
         Of(&[Kind::Health]),
@@ -259,6 +269,10 @@ const TABLES: &[(Table, &[&str])] = &[
             "filing_answers",
             "retrieval_feedback",
         ],
+    ),
+    (
+        Left("which document has which saved link; what the link says is in the document"),
+        &["saved_links"],
     ),
     (
         Left("copies and edits of connected files, on their way to where the file lives"),
@@ -331,6 +345,33 @@ const TABLES: &[(Table, &[&str])] = &[
             "mod_ledger",
             "mod_secrets",
         ],
+    ),
+    (
+        Left("how the person's linked devices tell each other of changes"),
+        &[
+            "sync_aliases",
+            "sync_clashes",
+            "link_me",
+            "link_peers",
+            "link_kinds",
+            "link_asks",
+        ],
+    ),
+    (
+        Left("the files of pictures in documents: names and two dates"),
+        &["pictures"],
+    ),
+    (
+        Left("what two texts of a linked document said when they were last in step (I-63): the document itself is read"),
+        &["document_links"],
+    ),
+    (
+        Left("which lists elsewhere PM follows, and what each row said; the rows are milestones here"),
+        &["tracked_sources", "tracked_rows"],
+    ),
+    (
+        Left("photos that were looked at and have no words: hashes only"),
+        &["looks_without_text"],
     ),
     (
         Left("a mod's own notes on a document, which no other mod sees either"),
