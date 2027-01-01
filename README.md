@@ -137,8 +137,9 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
 - **Optional app lock.** Ask PM to confirm it's you before it opens: with Windows Hello, with
   Touch ID or your password on a Mac, or on Linux in your desktop's own password window, with a
   fingerprint or a face where your system takes one. PM also locks itself when nobody has used
-  it for a while, and when your computer sleeps or locks. A convenience gate for the window, not
-  a second password on your already-encrypted data.
+  it for a while, and when your computer sleeps or locks, and it asks again before an export, a
+  backup you start or a new connected app. A convenience gate for the window, not a second
+  password on your already-encrypted data.
 - **Keeps itself current.** Tagged releases are built and signed in CI; each running app
   downloads updates in the background and offers a one-click restart.
 

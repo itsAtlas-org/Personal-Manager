@@ -2103,25 +2103,7 @@ pub fn launch_uninstaller() -> Result<()> {
 /// side effect — it never flips the app-unlocked flag.
 #[tauri::command]
 pub async fn confirm_wipe_identity(window: tauri::WebviewWindow) -> Result<bool> {
-    let raw_handle = {
-        #[cfg(target_os = "windows")]
-        {
-            window
-                .hwnd()
-                .map_err(|e| Error::Other(format!("no window handle for verification: {e}")))?
-                .0 as isize
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = &window;
-            0isize
-        }
-    };
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::applock::verify(raw_handle, crate::applock::Reason::RemoveData)
-    })
-    .await
-    .map_err(|e| Error::Other(format!("verification task failed: {e}")))?
+    crate::applock::ask(&window, crate::applock::Reason::RemoveData).await
 }
 
 #[cfg(test)]

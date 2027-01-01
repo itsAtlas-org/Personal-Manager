@@ -4339,6 +4339,7 @@
   "PDFs, Office files, photos and screenshots, HTML, CSV, JSON and text. Read and indexed on this computer.": "PDF、Office 文件、照片和截图、HTML、CSV、JSON 和文本。均在本机读取和索引。",
   "PM adds them to {account} at its next send. You can switch it off on their record.": "PM 会在下次发送时将其添加到 {account}。你可以在其记录中关闭。",
   "PM already has a task open for this mod.": "PM 已为此模组打开了一个任务。",
+  "PM also asks that it’s you before an export, a backup that you start or set up, before another app may read it, and before this lock is turned off. Your answer is good for two minutes.": "在导出之前、在你启动或设置备份之前、在允许其他应用读取 PM 之前，以及在关闭此锁之前，PM 也会确认是你本人。你的确认在两分钟内有效。",
   "PM also deletes the {provider} {label} in {provider2} ({acct}) once Sync is on again.": "同步重新开启后，PM 还会删除 {provider2}（{acct}）中的 {provider}“{label}”。",
   "PM also deletes the {provider} {label} in {provider2} ({acct}).": "PM 还会删除 {provider2}（{acct}）中的 {provider}“{label}”。",
   "PM also keeps the text of each file, packed small. Answers come sooner and work offline, because PM doesn't have to fetch the file again.": "PM 还保留每个文件的文本，并压缩存放。回答更快，离线也可用，因为 PM 无需再次获取文件。",

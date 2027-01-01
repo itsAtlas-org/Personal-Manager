@@ -16,6 +16,7 @@ use objc2::{class, msg_send};
 use super::Reason;
 use crate::app_language::say;
 use crate::error::{Error, Result};
+use crate::identity::What;
 
 #[link(name = "LocalAuthentication", kind = "framework")]
 extern "C" {}
@@ -60,6 +61,11 @@ pub fn verify(_window_handle: isize, reason: Reason) -> Result<bool> {
     let what = match reason {
         Reason::Unlock => say("unlock itself"),
         Reason::RemoveData => say("remove its data"),
+        Reason::Allow(What::Export) => say("export your data"),
+        Reason::Allow(What::Backup) => say("change or make your backups"),
+        Reason::Allow(What::ConnectApp) => say("let another app read it"),
+        Reason::Allow(What::LoosenLock) => say("change its app lock"),
+        Reason::Allow(What::OpenVault) => say("change who can open your data"),
     };
     let what = CString::new(what).map_err(|_| nobody("the question can't be written"))?;
     let (answer, answered) = mpsc::channel::<std::result::Result<(), (isize, String)>>();

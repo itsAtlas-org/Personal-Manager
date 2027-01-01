@@ -4339,6 +4339,7 @@
   "PDFs, Office files, photos and screenshots, HTML, CSV, JSON and text. Read and indexed on this computer.": "PDF, Office फ़ाइलें, फ़ोटो और स्क्रीनशॉट, HTML, CSV, JSON और टेक्स्ट। इसी कंप्यूटर पर पढ़े और इंडेक्स किए जाते हैं।",
   "PM adds them to {account} at its next send. You can switch it off on their record.": "PM अगली बार भेजते समय उन्हें {account} में जोड़ता है। आप उनके रिकॉर्ड में इसे बंद कर सकते हैं।",
   "PM already has a task open for this mod.": "PM में इस मॉड के लिए पहले से एक काम खुला है।",
+  "PM also asks that it’s you before an export, a backup that you start or set up, before another app may read it, and before this lock is turned off. Your answer is good for two minutes.": "PM किसी एक्सपोर्ट से पहले, आपके शुरू किए या सेट किए बैकअप से पहले, किसी दूसरे ऐप को इसे पढ़ने देने से पहले और यह लॉक बंद करने से पहले भी पूछता है कि यह आप ही हैं। आपका जवाब दो मिनट तक मान्य रहता है।",
   "PM also deletes the {provider} {label} in {provider2} ({acct}) once Sync is on again.": "“सिंक” फिर चालू होने पर PM {provider2} ({acct}) में {provider} {label} भी मिटाता है।",
   "PM also deletes the {provider} {label} in {provider2} ({acct}).": "PM {provider2} ({acct}) में {provider} {label} भी मिटाता है।",
   "PM also keeps the text of each file, packed small. Answers come sooner and work offline, because PM doesn't have to fetch the file again.": "PM हर फ़ाइल का पाठ भी रखता है, छोटा करके। जवाब जल्दी आते हैं और ऑफ़लाइन भी चलते हैं, क्योंकि PM को फ़ाइल फिर से नहीं लानी पड़ती।",
