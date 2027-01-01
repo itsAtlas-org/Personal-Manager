@@ -184,6 +184,8 @@ mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
 mod map_data;
+/// The id each task, project and Pinboard card has on all of the person's devices, and when it changed.
+mod marks;
 // `PM --mcp`: the pipe a connected app's MCP client talks through. Answered by `main` before `run()`.
 mod mcp_shim;
 pub use mcp_shim::run_mcp_shim;

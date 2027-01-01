@@ -432,6 +432,7 @@ pub fn open(path: &Path, key: &str) -> Result<Connection> {
     let conn = open_keyed(path, key)?;
     migrations::run(&conn)?;
     apply_wipe_on_delete(&conn, get_bool(&conn, WIPE_ON_DELETE_KEY, true)?)?;
+    crate::marks::start(&conn)?;
     Ok(conn)
 }
 
@@ -875,6 +876,7 @@ fn unlock(conn: &Connection, key: &str) -> Result<()> {
 ///   (`calendar::search_events`). SQLite's own `lower` and `LIKE` fold only A to Z, so "élodie"
 ///   never found "Élodie". Anything not text (NULL, or a packed BLOB) folds to NULL, which matches
 ///   nothing.
+/// - `pm_board_changes(old, new)`: which cards of the Pinboard differ between two boards (`marks/board.rs`).
 fn register_functions(conn: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     use rusqlite::types::ValueRef;
@@ -887,6 +889,18 @@ fn register_functions(conn: &Connection) -> Result<()> {
                 ValueRef::Text(t) => Some(String::from_utf8_lossy(t).to_lowercase()),
                 _ => None,
             })
+        },
+    )?;
+    conn.create_scalar_function(
+        "pm_board_changes",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let text = |i| match ctx.get_raw(i) {
+                ValueRef::Text(t) | ValueRef::Blob(t) => Some(t),
+                _ => None,
+            };
+            Ok(crate::marks::board_changes(text(0), text(1)))
         },
     )?;
     Ok(())
@@ -1630,6 +1644,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v10.sqlite");
         let conn = open(&path, KEY).unwrap();
+        crate::marks::stop(&conn);
 
         conn.execute_batch(
             // v43/v44: `corrections` and `messages` both predate the rewind point, so unlike
@@ -1655,6 +1670,8 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE sync_marks; \
+             DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \
@@ -1914,6 +1931,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v11.sqlite");
         let conn = open(&path, KEY).unwrap();
+        crate::marks::stop(&conn);
 
         conn.execute_batch(
             // v43/v44: `corrections` and `messages` both predate the rewind point, so unlike
@@ -1939,6 +1957,8 @@ mod tests {
              DROP TABLE mail_tidying_mails; \
              DROP TABLE mail_tidying; \
              DROP TABLE mail_tidy_left; \
+             DROP TABLE sync_marks; \
+             DROP TABLE sync_ids; \
              DROP TABLE file_copies; \
              DROP TABLE health_records; \
              DROP TABLE health_days; \

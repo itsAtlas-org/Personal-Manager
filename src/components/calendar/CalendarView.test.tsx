@@ -469,11 +469,12 @@ describe("CalendarView: the whole calendar", () => {
     let answer: (n: number) => void = () => {};
     ipc.loadCalendarMonths.mockImplementation(() => new Promise<number>((r) => (answer = r)));
     await mount();
+    // Asked for and said once the calendars are in, a moment after the events on a busy computer.
+    expect(await screen.findByText(/Loading these months from your calendars/)).toBeTruthy();
     expect(ipc.loadCalendarMonths).toHaveBeenCalledTimes(1);
     const [from, to] = ipc.loadCalendarMonths.mock.calls[0] as [string, string];
     expect(from).toBe(monthStartUtc(-1));
     expect(new Date(to).getTime()).toBeGreaterThan(new Date(monthStartUtc(2)).getTime());
-    expect(screen.getByText(/Loading these months from your calendars/)).toBeTruthy();
     await act(async () => answer(3));
     expect(screen.queryByText(/Loading these months/)).toBeNull();
     // A save may have put an event there, so it forgets them, and they load again.
@@ -3011,7 +3012,8 @@ describe("CalendarView: loads follow the cursor once it settles", () => {
     // The live band ended at the start of this month.
     ipc.calendarOverview.mockResolvedValue({ ...overview, mirror_end: monthStartUtc(0) });
     await mountMonth();
-    expect(ipc.loadCalendarMonths).toHaveBeenCalledTimes(1);
+    // The calendars come in a moment after the view on a busy computer.
+    await waitFor(() => expect(ipc.loadCalendarMonths).toHaveBeenCalledTimes(1));
     // Six months on, a keystroke each: the first passes at once and asks for what it needs.
     for (let i = 0; i < 6; i++) press("ArrowDown");
     expect(ipc.loadCalendarMonths).toHaveBeenCalledTimes(2);
