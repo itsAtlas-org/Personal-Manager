@@ -24,18 +24,22 @@ const ELSEWHERE = { enrol: 1, unlimited: 1, settings: 1, open: 1, share: 1, show
 let sent = 0;
 /** Whether PM itself sent the person away just now. */
 export const sentAway = () => Date.now() < sent;
-
-/** Ask Android for something (src-tauri/src/phone/ask.rs). `hear` gets what comes back over time. */
-export async function phone(ask, args = {}, hear) {
-  const over = hear && channel(hear);
-  if (ELSEWHERE[ask]) sent = Date.now() + 3000;
-  if (!OVER[ask]) return tauri.core.invoke("phone", { ask, args, channel: over });
+async function over(what) {
   sent = Infinity;
   try {
-    return await tauri.core.invoke("phone", { ask, args, channel: over });
+    return await what();
   } finally {
     sent = Date.now() + 1500;
   }
+}
+/** Ask the engine for something before which it has Android ask "Is it you?". */
+export const asking = (name, args) => over(() => call(name, args));
+
+/** Ask Android for something (src-tauri/src/phone/ask.rs). `hear` gets what comes back over time. */
+export async function phone(ask, args = {}, hear) {
+  const tell = () => tauri.core.invoke("phone", { ask, args, channel: hear && channel(hear) });
+  if (ELSEWHERE[ask]) sent = Date.now() + 3000;
+  return OVER[ask] ? over(tell) : tell();
 }
 
 /** OpenRouter's refusals come with its own answer in them, as a program reads it. */

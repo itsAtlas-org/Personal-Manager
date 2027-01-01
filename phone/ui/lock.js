@@ -7,6 +7,7 @@ import { act, btn, d, esc, full, ic, p, scr, seg, sw } from "./look.js";
 import { DO, HID, M, V, h2, setRow, top } from "./parts.js";
 import { S, app, remember } from "./store.js";
 import { buzz } from "./hours.js";
+import { knowsVoices, voiceWords } from "./voice.js";
 import { phone, why } from "./engine.js";
 
 const NAME = { password: "Password", pattern: "Pattern" };
@@ -109,17 +110,22 @@ V.Security = (L, S) => {
                 ].map(([n, k]) => [n, "!again:" + k, S.again === k]),
               )
             : "") +
+          (code || (own() && S.on.lock)
+            ? p(
+                `margin-top: 14px; font-size: 14px; color: ${t.ink3}`,
+                !code
+                  ? "The phone’s own PIN works too."
+                  : S.phone.lock
+                    ? "If you forget it, the phone’s own screen lock takes it away."
+                    : "This phone has no screen lock. If you forget it, PM has to be installed again.",
+              )
+            : "") +
+          h2(L, "Spoken notes", "margin: 20px 0 6px") +
           p(
-            `margin-top: 14px; font-size: 14px; color: ${t.ink3}`,
-            (code
-              ? S.phone.lock
-                ? "If you forget it, the phone’s own screen lock takes it away. "
-                : "This phone has no screen lock. If you forget it, PM has to be installed again. "
-              : own() && S.on.lock
-                ? "The phone’s own PIN works too. "
-                : "") +
-              "Speaking a note works without unlocking. PM asks who it was, and otherwise the note waits for you.",
-          ),
+            `font-size: 14px; color: ${t.ink3}`,
+            "Speaking a note works without unlocking. PM asks who it was, and otherwise the note waits for you.",
+          ) +
+          (knowsVoices() ? setRow(L, "mic", "Only my voice", voiceWords(), "Voice") : ""),
       ),
   );
 };

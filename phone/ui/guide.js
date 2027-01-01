@@ -52,6 +52,13 @@ export const GUIDE = {
       "lock fingerprint password pin face",
     ),
     part(
+      "Only my voice",
+      "Voice",
+      "Settings, then Security, then Only my voice",
+      "PM can learn the person's voice from six sentences read aloud. Notes spoken into the locked PM in their voice then no longer have to be confirmed one by one, and while PM is open it asks about what clearly sounds like somebody else. It opens nothing and is no lock. Needs Android 13.",
+      "voice recognise speaker somebody else notes wait",
+    ),
+    part(
       "Look",
       "Look",
       "Settings, then Look",

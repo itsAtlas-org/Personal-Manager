@@ -16,6 +16,13 @@ const ONE_PERSON: f32 = 0.45;
 /// Less alike than this, by how many seconds of speech there are, is somebody else. Measured with a hundred
 /// readers on three microphones (README.md): a person is taken for somebody else about once in a hundred times.
 const SOMEBODY_ELSE: [(f32, f32); 4] = [(2.0, 0.29), (3.0, 0.35), (5.0, 0.42), (10.0, 0.50)];
+/// At least this alike, by how many seconds of speech there are, is surely the same person, as far as a voice can
+/// say so: a stranger reaches it less than once in a thousand times, the person themselves about 99 times in a
+/// hundred where it is quiet.
+const SURELY: [(f32, f32); 4] = [(2.0, 0.46), (3.0, 0.48), (5.0, 0.50), (10.0, 0.52)];
+/// Each stretch of it ([`crate::Ear::stretches`]) is at least this alike, or somebody else may have added a
+/// sentence to what the person said.
+const GOES_ON: f32 = 0.30;
 
 /// Of the bytes in [`Profile::to_bytes`]: what follows are the sentences, as [`NUMBERS`] numbers each.
 const FORM: u8 = 1;
@@ -53,6 +60,17 @@ impl Profile {
     /// recording of them.
     pub fn is_somebody_else(&self, voice: &Print, seconds: f32) -> Option<bool> {
         (seconds >= LEAST).then(|| self.middle.alike(voice) < at(&SOMEBODY_ELSE, seconds))
+    }
+
+    /// Whether `voice`, which spoke for so many seconds, is so much like theirs that nobody has to be asked. That
+    /// says nothing about a few words of somebody else in between: [`Self::goes_on_in`] does.
+    pub fn is_surely(&self, voice: &Print, seconds: f32) -> bool {
+        seconds >= LEAST && self.middle.alike(voice) >= at(&SURELY, seconds)
+    }
+
+    /// Whether they can be who speaks in `stretch`, one of [`crate::Ear::stretches`].
+    pub fn goes_on_in(&self, stretch: &Print) -> bool {
+        self.middle.alike(stretch) >= GOES_ON
     }
 
     /// As it is kept. Whoever has these bytes can imitate the voice, so they are kept encrypted.
@@ -147,6 +165,24 @@ mod tests {
             None,
             "too short to tell"
         );
+    }
+
+    #[test]
+    fn to_be_sure_takes_more_than_not_to_be_somebody_else() {
+        let profile = Profile::of(read()).unwrap();
+        let voice = |like| print(like, 30);
+        assert!(profile.is_surely(&voice(0.9), 5.0));
+        assert!(!profile.is_surely(&voice(0.9), 1.9), "too short to tell");
+        // Neither surely theirs nor clearly somebody else's.
+        assert!(!profile.is_surely(&voice(0.45), 5.0));
+        assert_eq!(profile.is_somebody_else(&voice(0.45), 5.0), Some(false));
+        assert!(profile.goes_on_in(&voice(0.45)) && !profile.goes_on_in(&voice(0.2)));
+        for seconds in [2.0, 3.0, 4.0, 5.0, 8.0, 10.0, 60.0] {
+            assert!(
+                at(&SURELY, seconds) > at(&SOMEBODY_ELSE, seconds),
+                "{seconds}"
+            );
+        }
     }
 
     #[test]

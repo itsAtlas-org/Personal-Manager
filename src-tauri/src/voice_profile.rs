@@ -6,7 +6,8 @@
 //!
 //! - It is one file on this computer, encrypted with a key that is only in the keychain. Each learning makes a
 //!   new key, and forgetting the voice deletes the key first: whatever a disk or a copy of it still holds
-//!   can't be opened then.
+//!   can't be opened then. On a phone that key is locked itself, with one that never leaves the phone's secure
+//!   hardware and is only of use while the phone is unlocked (`phone/hardware.rs`).
 //! - It is in no backup and no export, no log and no error says anything of it, and no page, no mod, no app
 //!   and no company gets it.
 //! - It is read from the disk each time PM listens, and wiped from the memory after that.
@@ -17,6 +18,8 @@ use pm_voiceprint::Profile;
 use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
+#[cfg(mobile)]
+use crate::phone::hardware;
 use crate::secret::Secret;
 use crate::speech::catalogue;
 use crate::vault::{crypto, write_atomic};
@@ -43,6 +46,8 @@ pub fn load(data_dir: &Path) -> Result<Profile> {
         )
     };
     let key = secrets::get_voice_profile_key()?.ok_or_else(unreadable)?;
+    #[cfg(mobile)]
+    let key = hardware::open(&key).ok_or_else(unreadable)?;
     let sealed = std::fs::read(path(data_dir)).map_err(|_| unreadable())?;
     open(&sealed, &key).ok_or_else(unreadable)
 }
@@ -52,7 +57,10 @@ pub fn keep(data_dir: &Path, profile: &Profile) -> Result<()> {
     let mut key = Zeroizing::new([0_u8; 32]);
     getrandom::fill(&mut *key).map_err(|e| Error::Other(format!("rng failure: {e}")))?;
     let sealed = seal(profile, &key)?;
-    secrets::set_voice_profile_key(&Zeroizing::new(hex::encode(*key)))?;
+    let kept = Zeroizing::new(hex::encode(*key));
+    #[cfg(mobile)]
+    let kept = hardware::lock(&kept)?;
+    secrets::set_voice_profile_key(&kept)?;
     write_atomic(&path(data_dir), &sealed).map_err(|e| {
         // The one before can't be opened any more.
         let _ = forget(data_dir);
@@ -63,6 +71,8 @@ pub fn keep(data_dir: &Path, profile: &Profile) -> Result<()> {
 /// Delete what PM knows of the voice. An error when PM can't tell that it is gone.
 pub fn forget(data_dir: &Path) -> Result<()> {
     let key = secrets::clear_voice_profile_key();
+    #[cfg(mobile)]
+    hardware::forget();
     if !wipe::remove_retrying(&path(data_dir)) {
         return Err(Error::Other(
             "PM couldn't delete what it has learned of your voice. Try again in a moment.".into(),

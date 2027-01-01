@@ -38,7 +38,7 @@ import {
   wd,
   year,
 } from "./days.js";
-import { phone, why } from "./engine.js";
+import { call, phone, why } from "./engine.js";
 import { marginLine, keepDraft } from "./mail.js";
 import { newEvent } from "./calendar.js";
 import { addTask, taskRow } from "./focus.js";
@@ -46,16 +46,28 @@ import { lines } from "./cards.js";
 import { listener, sentence } from "./words.js";
 import { guess } from "./read.js";
 import { tellIt } from "./talk.js";
-import { S, app, byPlace, keepNote, dropNote, noteName, remindAll } from "./store.js";
+import { S, app, byPlace, keepNote, dropNote, noteName, proven, remindAll } from "./store.js";
 import { WAVE, heardLevel } from "./wave.js";
 
 const N1 = (id) => S.notes.find((n) => n.id === id);
 const fresh = () => S.notes.filter((n) => n.fresh);
-/** Spoken while PM was locked, by whoever held the phone: no other device hears of it until it is confirmed. */
+/**
+ * Spoken while PM was locked, by whoever held the phone, or in a voice that PM doesn't know: no other device hears
+ * of it until it is confirmed.
+ */
 const confirmed = (n) => {
   delete n.wait;
+  delete n.whose;
   keepNote(n, true, true);
 };
+/** Why it waits. */
+const doubt = (n) =>
+  ({
+    other: "This doesn’t sound like you",
+    mixed: "Somebody else may be heard in this",
+    short: "Too short to tell whose voice it is",
+    unsure: "PM isn’t sure whose voice this is",
+  })[n.whose] ?? "Spoken while PM was locked";
 const inside = (id) => S.notes.filter((n) => n.in === id);
 /** A card that is a look at something else: a project's tasks or dates. Its words aren't written here. */
 const shows = (n) => n.k === "dates" || n.k === "tasks" || n.k === "other";
@@ -376,7 +388,7 @@ V.Note = (L, S) => {
               `margin-bottom: 14px; padding: 12px 14px; ${L.fill}; border-radius: ${L.r14}`,
               p(
                 "font-size: 15px; line-height: 1.4",
-                "Spoken while PM was locked. It stays on this phone alone until you say that it is yours.",
+                `${doubt(n)}. It stays on this phone alone until you say that it is yours.`,
               ) +
                 d(
                   "margin-top: 10px; display: flex; gap: 8px",
@@ -544,10 +556,10 @@ Object.assign(DO, {
   mine() {
     confirmed(N1(S.arg));
   },
-  notmine() {
-    const back = removed([N1(S.arg)]);
+  notmine(id) {
+    const back = removed([N1(id || S.arg)]);
     app.say("Thrown away", { act: "Undo", then: back });
-    return app.back();
+    if (!id) return app.back();
   },
   newnote(f) {
     S.sheet = null;
@@ -705,7 +717,8 @@ const plan = (n) => {
 V.Sort = (L, S) => {
   const t = L.t,
     c = L.fc,
-    ns = fresh();
+    // What waits for a word of theirs is at the top.
+    ns = fresh().sort((a, b) => !!b.wait - !!a.wait);
   const one = (n) => {
     const [k, r] = plan(n);
     const [i, what] = WHERE[k],
@@ -719,9 +732,21 @@ V.Sort = (L, S) => {
         (n.wait
           ? p(
               "margin-top: 5px; display: flex; gap: 7px; font-size: 13px",
-              ic("lock", 16) + "Spoken while PM was locked",
+              ic("lock", 16) + doubt(n),
             )
-          : "") +
+          : n.voice
+            ? d(
+                "margin-top: 5px; display: flex; align-items: center; gap: 7px; font-size: 13px",
+                ic("mic", 16) +
+                  sp("flex: 1", "Spoken while PM was locked, in your voice") +
+                  act(
+                    L,
+                    "!notmine:" + n.id,
+                    "min-height: 44px; margin: -11px -4px -11px 0; padding: 0 8px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px",
+                    "Not me",
+                  ),
+              )
+            : "") +
         d(
           "margin-top: 9px; display: flex; align-items: center; gap: 7px",
           act(
@@ -770,7 +795,7 @@ DO.sort = async (id, k) => {
   S.sheet = null;
   if (!n) return;
   // Whoever keeps it has read it, in the open PM.
-  if (k === "keep" || k === "cal") delete n.wait;
+  if (k === "keep" || k === "cal") for (const x of ["wait", "whose", "voice"]) delete n[x];
   if (k === "keep") {
     n.fresh = 0;
     keepNote(n, true);
@@ -805,7 +830,10 @@ export function enough() {
   app.say("30 notes are waiting. Unlock PM and sort them first", { icon: "lock" });
   return true;
 }
-/** Listen, for `to`: `board` makes a new note, a note's id adds to it, `write` and `event` fill those in. */
+/**
+ * Listen, for `to`: `board` makes a new note, a note's id adds to it, `write` and `event` fill those in. When PM is
+ * to tell whose voice it is, the recording gets a number, `take` (src-tauri/src/phone/voice.rs).
+ */
 export function listen(to, quick) {
   const s = (S.speak = {
     to: to || "board",
@@ -835,7 +863,8 @@ export function listen(to, quick) {
   s.done = new Promise((over) => {
     s.over = over;
   });
-  phone("speak", { language: navigator.language || "en-GB" }, (e) => {
+  const ask = { language: navigator.language || "en-GB", shut: app.locked() };
+  phone("speak", ask, (e) => {
     if (S.speak !== s && !s.ending) return;
     if (e.kind === "level") {
       heardLevel((e.code / 10 + 2) / 10);
@@ -850,11 +879,16 @@ export function listen(to, quick) {
     else if (e.kind === "over") s.over();
     else s.ear.hear(e);
     show();
-  }).catch((e) => {
-    s.wrong = why(e);
-    s.over();
-    show();
-  });
+  }).then(
+    (r) => {
+      s.take = r?.take;
+    },
+    (e) => {
+      s.wrong = why(e);
+      s.over();
+      show();
+    },
+  );
   const tick = () => {
     if (S.speak !== s) return;
     const t = document.getElementById("sp-t"),
@@ -869,7 +903,7 @@ export function deaf() {
   if (!S.speak) return;
   S.speak.over();
   S.speak = null;
-  phone("quiet").catch(() => {});
+  phone("hush").catch(() => {});
 }
 V.Speak = (L, S) => {
   const t = L.t,
@@ -911,58 +945,100 @@ V.Speak = (L, S) => {
 DO.spoken = async (how) => {
   const s = S.speak;
   if (!s || s.ending) return;
-  if (how !== "no") {
+  let said = "";
+  let odd = "";
+  if (how === "no") phone("hush").catch(() => {});
+  else {
     s.ending = 1;
     await phone("quiet").catch(() => {});
-    await Promise.race([s.done, new Promise((r) => setTimeout(r, 1200))]);
+    // With PM's own recording the recogniser hears that it is over, and takes a little longer for the last words.
+    await Promise.race([s.done, new Promise((r) => setTimeout(r, s.take ? 2600 : 1200))]);
+    said = sentence(s.ear.text());
+    odd = said ? await another(s) : "";
   }
-  const said = sentence(s.ear.text());
   S.speak = null;
-  if (how === "no") phone("quiet").catch(() => {});
-  app.put(keepSaid(s, how, said));
+  app.put(keepSaid(s, how, said, odd));
+};
+/**
+ * In the open PM: "other" when that was clearly not the person's voice, "unsure" when PM couldn't tell, else
+ * nothing. Behind the lock every note waits, and nothing is said about the voice in it.
+ */
+async function another(s) {
+  if (!s.take || (s.to === "board" && app.locked())) return "";
+  const other = await call("phone_voice_other", { take: s.take }).catch(() => null);
+  return other === false ? "" : other ? "other" : "unsure";
+}
+const ODD = {
+  other: "That didn’t sound like you",
+  unsure: "PM couldn’t tell whose voice that was",
 };
 /** The pauses of a spoken note, for who makes it a list afterwards: its words alone don't have them. */
 const heard = new Map();
-function keepSaid(s, how, said) {
-  const bare = said.replace(/[.]$/, "");
-  if (s.to === "event" && s.quick) {
-    if (how !== "no" && said) S.ev.txt = bare;
-    const m = app.back();
-    // PM may have locked meanwhile: the sheet waits behind the lock.
-    (S.locked ?? S).sheet = ["Quick", ""];
-    return m;
-  }
+function keepSaid(s, how, said, odd) {
   // Typing needs PM open. Behind the lock it would only leave an empty note.
-  if (how === "no" || (!said && (how !== "type" || app.locked()))) return app.back();
+  if (s.to === "board")
+    return said || (how === "type" && !app.locked()) ? pin(s, how, said, odd) : app.back();
+  const m = app.back();
+  if (!odd) return fill(s, said) || m;
+  S.left = { s, said, odd };
+  // PM may have locked meanwhile: the sheet waits behind the lock.
+  (S.locked ?? S).sheet = ["Left", ""];
+  return m;
+}
+/** Put what was said where it was spoken for. The screen under this one is there again. */
+function fill(s, said) {
+  const bare = said.replace(/[.]$/, "");
+  if (s.to === "event") {
+    if (said) S.ev.txt = bare;
+    if (s.quick) (S.locked ?? S).sheet = ["Quick", ""];
+    else if (said) S.ev.over = null;
+    return "";
+  }
+  if (!said) return "";
   if (s.to === "ask") {
-    const m = app.back();
     S.as.txt = said;
     tellIt(said);
-    return S.scr === "Talk" ? m : app.leave("Talk");
+    return S.scr === "Talk" ? "" : app.leave("Talk");
   }
   if (s.to === "write") {
     const D = S.draft;
     D.text = (D.text ? D.text.trimEnd() + "\n\n" : "") + said;
     keepDraft();
-    return app.back();
+    return "";
   }
-  if (s.to === "event") {
-    S.ev.txt = bare;
-    S.ev.over = null;
-    return app.back();
-  }
-  if (s.to !== "board") {
-    const n = N1(s.to);
-    if (n) {
-      if (n.k === "list") {
-        const l = s.ear.list({ title: !n.h && !n.items.length });
-        if (l.title) n.h = l.title;
-        n.items.push(...l.items.map((x) => [x, 0]));
-      } else n.txt = ((n.txt ?? "").trimEnd() + " " + said).trim();
-      keepNote(n, true);
-    }
-    return app.back();
-  }
+  const n = N1(s.to);
+  if (!n) return "";
+  if (n.k === "list") {
+    const l = s.ear.list({ title: !n.h && !n.items.length });
+    if (l.title) n.h = l.title;
+    n.items.push(...l.items.map((x) => [x, 0]));
+  } else n.txt = ((n.txt ?? "").trimEnd() + " " + said).trim();
+  keepNote(n, true);
+  return "";
+}
+/** What was said, and isn't put anywhere before somebody has said that it is theirs. */
+M.Left = (L, S) =>
+  S.left && [
+    ODD[S.left.odd],
+    p(
+      "margin: 4px 24px 18px; max-height: 40vh; overflow-y: auto; font-size: 17px; overflow-wrap: anywhere",
+      `“${esc(S.left.said)}”`,
+    ) +
+      d(
+        "display: flex; gap: 10px; padding: 0 24px",
+        btn(L, "!wasnt", "Leave it out", { k: "sec", h: 48, s: "flex: 1" }) +
+          btn(L, "!wasme", "That was me", { h: 48, s: "flex: 1" }),
+      ),
+  ];
+const leftNow = (said) => {
+  const { s } = S.left;
+  S.left = S.sheet = null;
+  return fill(s, said);
+};
+DO.wasme = () => leftNow(S.left.said);
+DO.wasnt = () => leftNow("");
+/** A new note. */
+function pin(s, how, said, odd) {
   const l = s.ear.list();
   // "Number one … number two …" is a list, whichever button is pressed.
   const list = how === "list" || (how === "yes" && l.sure);
@@ -971,13 +1047,29 @@ function keepSaid(s, how, said) {
     ...(list
       ? { k: "list", h: l.title, items: l.items.map((x) => [x, 0]) }
       : { txt: said, mic: said ? 1 : 0, c: "sage" }),
-    ...(shut ? { wait: 1 } : {}),
+    ...(shut || odd ? { wait: 1, take: s.take } : {}),
+    ...(odd ? { whose: odd } : {}),
   });
   if (!list) heard.set(n.id, [said, l]);
+  const mine = {
+    icon: "lock",
+    act: "That was me",
+    then() {
+      confirmed(n);
+      app.draw();
+    },
+  };
   if (shut) {
     app.say("Saved. It waits until you unlock PM", { icon: "board" });
     // Who proves now who they are has just spoken. Later it takes a press: somebody else may have been here.
-    setTimeout(() => app.prove(() => confirmed(n)), 350);
+    setTimeout(
+      () =>
+        app.prove(async () => {
+          await proven(n.id);
+          if (N1(n.id)?.wait) app.say("This doesn’t sound like you, so it still waits", mine);
+        }),
+      350,
+    );
     return S.stack.length ? app.back() : app.leave("Notes");
   }
   if (how === "type" || how === "list") {
@@ -987,6 +1079,7 @@ function keepSaid(s, how, said) {
     if (how === "type") focusOn("ntxt");
     return r;
   }
-  app.say(list ? "Kept on the Pinboard as a list" : "Kept on the Pinboard", { icon: "board" });
+  if (odd) app.say(`${ODD[odd]}, so the note waits`, mine);
+  else app.say(list ? "Kept on the Pinboard as a list" : "Kept on the Pinboard", { icon: "board" });
   return app.leave("Notes");
 }

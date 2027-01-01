@@ -15,7 +15,8 @@
 //!
 //! A note that was spoken while PM was locked may be anybody's. It isn't a card yet: it waits in a row of its own
 //! (`WAIT`) until the person says in the open PM that it is theirs, so no other device and nothing that reads
-//! the Pinboard takes a stranger's words for the person's.
+//! the Pinboard takes a stranger's words for the person's. Once PM knows their voice it can tell for some of them
+//! ([`recognised`], `voice.rs`): then unlocking PM is enough.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +28,7 @@ use crate::error::{Error, Result};
 use crate::linked::cards::Board;
 use crate::linked::store::Fields;
 use crate::marks::{BOARD, CARD, HELD_BY};
+use crate::phone::voice::Whose;
 
 /// Another device changed a card.
 #[cfg(mobile)]
@@ -40,6 +42,8 @@ const OLD: &str = "phone.note.";
 const WAIT: &str = "phone.wait.";
 /// What the page says of such a note, in `own`. Without it the note becomes a card.
 const WAITS: &str = "wait";
+/// In `own` of a card that waited until PM knew the voice in it, so that the page can say so.
+const KNOWN: &str = "voice";
 /// How many of them there may be: whoever finds the phone can't fill it.
 const MOST_WAITING: usize = 30;
 /// The longest a card may be. A note is a few words; this is for one that somebody pasted a book into.
@@ -59,6 +63,9 @@ pub struct Card {
     /// When something about it changed last, on whichever device.
     at: Option<String>,
     own: Option<Value>,
+    /// For one that waits: whose voice it is, once PM has judged that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    whose: Option<Whose>,
 }
 
 /// Make the place the board is kept in. A value of a mod needs the mod's row: this one says that it is only
@@ -116,6 +123,9 @@ struct Waiting {
     card: Map<String, Value>,
     own: Value,
     at: String,
+    /// Whose voice it is. Only `voice.rs` says so, never the page. Nothing for a note that wasn't judged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    whose: Option<Whose>,
 }
 
 fn waiting(conn: &Connection, id: &str) -> Result<Option<Waiting>> {
@@ -127,14 +137,16 @@ fn keep_waiting(conn: &Connection, id: &str, note: &Waiting) -> Result<()> {
     crate::db::set_setting(conn, &format!("{WAIT}{id}"), &json!(note).to_string())
 }
 
-fn all_waiting(conn: &Connection) -> Result<Vec<Card>> {
-    let ids: Vec<String> = conn
-        .prepare("SELECT key FROM settings WHERE substr(key, 1, ?1) = ?2 ORDER BY key")?
+fn waiting_ids(conn: &Connection) -> Result<Vec<String>> {
+    conn.prepare("SELECT key FROM settings WHERE substr(key, 1, ?1) = ?2 ORDER BY key")?
         .query_map(params![WAIT.len() as i64, WAIT], |r| r.get::<_, String>(0))?
         .map(|key| Ok(key?[WAIT.len()..].to_owned()))
-        .collect::<Result<_>>()?;
+        .collect()
+}
+
+fn all_waiting(conn: &Connection) -> Result<Vec<Card>> {
     let mut cards = Vec::new();
-    for id in ids {
+    for id in waiting_ids(conn)? {
         let Some(mut note) = waiting(conn, &id)? else {
             continue;
         };
@@ -145,9 +157,48 @@ fn all_waiting(conn: &Connection) -> Result<Vec<Card>> {
             card: Value::Object(note.card),
             at: Some(note.at),
             own: Some(note.own),
+            whose: note.whose,
         });
     }
     Ok(cards)
+}
+
+/// PM has judged whose voice a note is in. One that waits no longer has no use for that.
+pub(super) fn judged(conn: &Connection, id: &str, whose: Whose) -> Result<()> {
+    within(conn, |tx| match waiting(tx, id)? {
+        Some(mut note) => {
+            note.whose = Some(whose);
+            keep_waiting(tx, id, &note)
+        }
+        None => Ok(()),
+    })
+}
+
+/// The person has shown that it's them. What is surely in their voice becomes a card, and so does `spoke`, which
+/// they said right before, unless it is clearly in another one. Gives back which ones.
+pub(super) fn recognised(conn: &Connection, spoke: Option<&str>) -> Result<Vec<String>> {
+    within(conn, |tx| {
+        let mut cards = Vec::new();
+        for id in waiting_ids(tx)? {
+            let Some(note) = waiting(tx, &id)? else {
+                continue;
+            };
+            let known = note.whose == Some(Whose::Mine);
+            if !known && (spoke != Some(id.as_str()) || note.whose == Some(Whose::Other)) {
+                continue;
+            }
+            let mut own = note.own;
+            if let Some(own) = own.as_object_mut() {
+                own.remove(WAITS);
+                if known {
+                    own.insert(KNOWN.into(), json!(1));
+                }
+            }
+            write_in(tx, &id, None, Some(&own))?;
+            cards.push(id);
+        }
+        Ok(cards)
+    })
 }
 
 fn is_waiting(own: &Value) -> bool {
@@ -179,6 +230,7 @@ fn wait(
                 card: Map::new(),
                 own: json!({}),
                 at: String::new(),
+                whose: None,
             }
         }
     };
@@ -219,6 +271,7 @@ fn all(conn: &Connection) -> Result<Vec<Card>> {
             id,
             held_by,
             card,
+            whose: None,
         })
         .collect())
 }
@@ -317,8 +370,10 @@ fn put_back(conn: &Connection, id: &str, was: &Fields) -> Result<()> {
         return Err(no());
     }
     if let Some(Some(note)) = was.get(WAITS) {
-        let note: Waiting = serde_json::from_value(note.clone()).map_err(|_| no())?;
+        let mut note: Waiting = serde_json::from_value(note.clone()).map_err(|_| no())?;
         check(id, &note.card)?;
+        // It was with the page, which has no say in that.
+        note.whose = note.whose.filter(|whose| *whose != Whose::Mine);
         return keep_waiting(conn, id, &note);
     }
     within(conn, |tx| {
@@ -447,7 +502,8 @@ pub fn phone_board(state: tauri::State<'_, crate::AppState>) -> Result<Vec<Card>
     open(&*state.conn()?)
 }
 
-/// Keep what changed on a card (`card`), and what this phone alone knows of it (`own`).
+/// Keep what changed on a card (`card`), and what this phone alone knows of it (`own`). `take` is the recording
+/// its words are from, when PM is to tell whose voice that is.
 #[cfg(mobile)]
 #[tauri::command(async)]
 pub fn phone_card(
@@ -455,13 +511,27 @@ pub fn phone_card(
     id: String,
     card: Option<Map<String, Value>>,
     own: Option<Value>,
+    take: Option<u32>,
 ) -> Result<()> {
-    write(&*state.conn()?, &id, card.as_ref(), own.as_ref())
+    write(&*state.conn()?, &id, card.as_ref(), own.as_ref())?;
+    if let Some(take) = take {
+        super::voice::is_in(take, &id);
+    }
+    Ok(())
 }
 
 #[cfg_attr(not(mobile), allow(dead_code))]
 fn write(
     conn: &Connection,
+    id: &str,
+    card: Option<&Map<String, Value>>,
+    own: Option<&Value>,
+) -> Result<()> {
+    within(conn, |tx| write_in(tx, id, card, own))
+}
+
+fn write_in(
+    tx: &Connection,
     id: &str,
     card: Option<&Map<String, Value>>,
     own: Option<&Value>,
@@ -473,19 +543,17 @@ fn write(
     if let Some(card) = &card {
         check(id, card)?;
     }
-    within(conn, |tx| {
-        if wait(tx, id, &mut card, own)? {
-            return Ok(());
-        }
-        if let Some(card) = &card {
-            make_place(tx)?;
-            change(tx, id, card)?;
-        }
-        match own {
-            Some(own) => keep_own(tx, id, Some(own)),
-            None => Ok(()),
-        }
-    })
+    if wait(tx, id, &mut card, own)? {
+        return Ok(());
+    }
+    if let Some(card) = &card {
+        make_place(tx)?;
+        change(tx, id, card)?;
+    }
+    match own {
+        Some(own) => keep_own(tx, id, Some(own)),
+        None => Ok(()),
+    }
 }
 
 #[cfg(mobile)]

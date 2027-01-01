@@ -60,9 +60,9 @@ it("asks the engine only for what it has", () => {
   const wrong = [];
   let seen = 0;
   for (const text of files("../ui", ".js"))
-    for (const m of text.matchAll(/\bcall\(\s*["'](\w+)["']/g)) {
+    for (const m of text.matchAll(/\b(?:call|asking)\(\s*["'](\w+)["']/g)) {
       seen++;
-      const [, args = "{}"] = parts(inside(text, m.index + 4));
+      const [, args = "{}"] = parts(inside(text, text.indexOf("(", m.index)));
       const takes = engine.get(m[1]);
       if (!takes) {
         wrong.push(`${m[1]}: no such command`);

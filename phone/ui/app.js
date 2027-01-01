@@ -33,6 +33,7 @@ import { openPile, openRules, openTidy, tidyAgain } from "./tidy.js";
 import { openProject, startStone, startTask } from "./projects.js";
 import { startAi } from "./ai.js";
 import { openChanged, startHelp, startTalk } from "./talk.js";
+import { endLesson, loadVoice } from "./voice.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -46,6 +47,7 @@ import {
   lookAtCalendar,
   mailSeen,
   ACC,
+  proven,
   remember,
   remindAll,
   start,
@@ -329,6 +331,7 @@ function say(text, o = {}) {
 /** What is left behind when a screen goes. */
 function depart(next, arg) {
   if (S.scr === "Speak") deaf();
+  if (S.scr === "Lesson") endLesson();
   // Speaking into an empty note must not take it away.
   if (S.scr === "Note" && !(next === "Speak" && arg === S.arg)) leaveNote(S.arg);
 }
@@ -396,6 +399,7 @@ function go(name, arg = "") {
   if (name === "Day" && !arg) name = S.view;
   if (name === "Code") askCode(arg);
   if (["Notifs", "Settings", "Security", "Accounts", "Health"].includes(name)) app.status();
+  if (["Security", "Voice"].includes(name)) loadVoice();
   if (name === "Health") openHealth();
   if (name === "Contacts") openContacts();
   if (name === "Person") openPerson(arg);
@@ -427,6 +431,7 @@ function back() {
     S.sheet = null;
     if (name === "Ask") unasked();
     if (name === "Signing") DO.signstop();
+    if (name === "Left") return DO.wasnt();
     if (S.ev && S.scr !== "NewEvent" && ["EvCal"].includes(name)) S.sheet = ["Quick", ""];
     return "";
   }
@@ -495,6 +500,7 @@ function toLock() {
 function lock() {
   if (S.locked) return "";
   hush();
+  if (S.scr === "Lesson") back();
   if (S.scr === "Speak") {
     // Nobody is cut off while they speak. What lies under it is locked, and that is where it ends.
     const [scr, arg] = S.stack.pop() ?? ["Focus", ""];
@@ -555,6 +561,7 @@ function opened() {
   Object.assign(S, S.locked);
   S.locked = null;
   if (S.scr === "Code") askCode(S.arg);
+  proven().catch((e) => console.warn(why(e)));
   const next = S.after;
   S.after = null;
   if (next) setTimeout(() => comes(next));
@@ -727,6 +734,8 @@ document.addEventListener("visibilitychange", () => {
     gone = Date.now();
     ours = sentAway();
     scans(base);
+    // Android lets nobody listen from behind.
+    if (S.scr === "Lesson") press("back");
     rest(true);
     // Android takes its question away with PM. The next time PM comes up it asks anew.
     proving = 0;

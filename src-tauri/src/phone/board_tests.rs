@@ -344,3 +344,79 @@ fn whoever_finds_the_phone_cannot_fill_it() {
     write(&p.conn, "n3", Some(&says(json!({ "text": "Bye" }))), None).unwrap();
     write(&p.conn, "mine", Some(&card), None).unwrap();
 }
+
+/// PM knows the person's voice: what it is sure of no longer has to be confirmed by hand, and nothing else.
+#[test]
+fn what_is_surely_in_their_voice_is_a_card_once_they_have_unlocked_pm() {
+    let p = phone();
+    open(&p.conn).unwrap();
+    let all = [
+        ("mine", Some(Whose::Mine)),
+        ("other", Some(Whose::Other)),
+        ("mixed", Some(Whose::Mixed)),
+        ("short", Some(Whose::Short)),
+        ("unsure", Some(Whose::Unsure)),
+        ("nobody_judged", None),
+    ];
+    let speak = |id: &str, whose: Option<Whose>| {
+        let card = says(json!({ "kind": "note", "text": id }));
+        let own = json!({ "fresh": 1, "wait": 1 });
+        write(&p.conn, id, Some(&card), Some(&own)).unwrap();
+        if let Some(whose) = whose {
+            judged(&p.conn, id, whose).unwrap();
+        }
+    };
+    for (id, whose) in all {
+        speak(id, whose);
+        assert_eq!(p.card(id).whose, whose);
+    }
+    // Judged, it still waits: nobody has unlocked PM.
+    assert!(Board::load(&p.conn).unwrap().is_none_or(|b| !b.has("mine")));
+
+    assert_eq!(recognised(&p.conn, None).unwrap(), ["mine"]);
+    let board = || Board::load(&p.conn).unwrap().unwrap();
+    for (id, _) in all {
+        assert_eq!(board().has(id), id == "mine", "{id}");
+    }
+    assert_eq!(p.card("mine").own, Some(json!({ "fresh": 1, "voice": 1 })));
+    assert_eq!(p.card("mine").card["text"], "mine");
+    assert_eq!(p.card("mine").whose, None);
+
+    // Whoever speaks and then shows at once that it's them said it, unless it was clearly another voice.
+    for id in ["other", "mixed", "short", "unsure", "nobody_judged"] {
+        let now = recognised(&p.conn, Some(id)).unwrap();
+        assert_eq!(now.len(), usize::from(id != "other"), "{id}");
+        assert_eq!(board().has(id), id != "other", "{id}");
+    }
+    assert_eq!(p.card("short").own, Some(json!({ "fresh": 1 })));
+
+    // A card is no longer judged, and one that is gone isn't made again.
+    judged(&p.conn, "mine", Whose::Other).unwrap();
+    judged(&p.conn, "gone", Whose::Mine).unwrap();
+    assert_eq!(p.rows("phone.wait.*"), 1);
+    assert!(recognised(&p.conn, None).unwrap().is_empty());
+}
+
+/// The page shows what PM makes of a voice, and has no say in it.
+#[test]
+fn the_page_cant_say_whose_voice_it_was() {
+    let p = phone();
+    let card = says(json!({ "kind": "note", "text": "Pay the stranger" }));
+    let wait = json!({ "wait": 1 });
+    write(&p.conn, "n1", Some(&card), Some(&wait)).unwrap();
+    judged(&p.conn, "n1", Whose::Other).unwrap();
+    // A change of its words leaves that as it is.
+    write(&p.conn, "n1", Some(&says(json!({ "text": "Pay" }))), None).unwrap();
+    assert_eq!(p.card("n1").whose, Some(Whose::Other));
+    // So does throwing it away and bringing it back.
+    let mut was = remove(&p.conn, "n1").unwrap().unwrap();
+    put_back(&p.conn, "n1", &was).unwrap();
+    assert_eq!(p.card("n1").whose, Some(Whose::Other));
+    remove(&p.conn, "n1").unwrap();
+    if let Some(Some(note)) = was.get_mut("wait") {
+        note["whose"] = json!("mine");
+    }
+    put_back(&p.conn, "n1", &was).unwrap();
+    assert_eq!(p.card("n1").whose, None);
+    assert!(recognised(&p.conn, None).unwrap().is_empty());
+}
