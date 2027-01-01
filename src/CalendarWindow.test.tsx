@@ -150,8 +150,8 @@ describe("CalendarWindow", () => {
     ipc.appLockStatus.mockResolvedValue(OPEN);
     await mount();
     expect(ipc.checkGoogleCalendars).not.toHaveBeenCalled();
-    // Within a quarter either way of 30 s (calendarPoll): by 40 s it has asked at least once.
-    await act(async () => void vi.advanceTimersByTime(40_000));
+    // Within a quarter either way of 10 s (calendarPoll): by 13 s it has asked at least once.
+    await act(async () => void vi.advanceTimersByTime(13_000));
     expect(ipc.checkGoogleCalendars.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 

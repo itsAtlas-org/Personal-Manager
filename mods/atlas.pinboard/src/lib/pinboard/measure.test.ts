@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { measureSpace } from "./measure";
-import { CELL } from "./grid";
+import { BOARD_EDGE, CELL, SCROLLBAR_PX } from "./grid";
 
 // In the document, as the real scroller is: jsdom 31 gives a detached element no computed style
 // (empty strings), so `measureSpace` would read no padding at all.
@@ -21,17 +21,16 @@ afterEach(() => {
 });
 
 describe("measureSpace", () => {
-  it("takes the padding as rendered, so a larger text size can't make the board overflow", () => {
-    // A 960px scroller at Large text, where p-6 is 27.6px a side: 904.8px inside, so 37 cells. The
-    // old fixed 48px made it 38, which is 967.2px with the padding: 7px too wide, so a scrollbar.
-    const large = measureSpace(scroller(960, 600, "27.6px"));
-    expect(large.cols).toBe(Math.floor((960 - 55.2) / CELL));
-    expect(large.cols * CELL + 55.2).toBeLessThanOrEqual(960);
-    expect(large.rows * CELL + 55.2).toBeLessThanOrEqual(600);
+  it("leaves the scrollbar its room at the right, whether or not one shows", () => {
+    // 1000 less 12 at the left and the bar's 12: 976, so 40 cells. 600 less 12 and 12: 576, so 23.
+    expect(measureSpace(scroller(1000, 600, "12px 0px 12px 12px"))).toEqual({ cols: 40, rows: 23 });
   });
 
-  it("leaves room for a scrollbar on the other axis", () => {
-    const s = measureSpace(scroller(1000, 600, "24px"));
-    expect(s).toEqual({ cols: 39, rows: 23, barCols: 39, barRows: 22 });
+  it("takes the padding as rendered, so the board never asks for more than there is", () => {
+    for (const pad of [12, 13.8, 27.6]) {
+      const { cols, rows } = measureSpace(scroller(960, 600, `${pad}px 0px ${pad}px ${pad}px`));
+      expect(cols * CELL + BOARD_EDGE + pad + SCROLLBAR_PX).toBeLessThanOrEqual(960);
+      expect(rows * CELL + BOARD_EDGE + pad * 2).toBeLessThanOrEqual(600);
+    }
   });
 });

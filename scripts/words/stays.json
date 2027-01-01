@@ -6,6 +6,9 @@
   "mods/atlas.finances/src/statement/suggest.ts": [
     "A ACH AND AT AUTOPAY BACS BILL BY CARD CO COM CONTACTLESS CREDIT CT DD DEBIT DIRECT EFT FA"
   ],
+  "mods/atlas.health/src/frame/boot.tsx": [
+    "Health runs inside PM. Open it from PM's Mods tab; it doesn't open on its own."
+  ],
   "mods/atlas.meetings/src/main.ts": [
     "The meeting recorder is part of PM. This mod switches it on."
   ],
@@ -159,6 +162,7 @@
     "this is it",
     "information; a limit is set beside its key"
   ],
+  "src/components/people/SnapchatDialog.tsx": ["Snapchat"],
   "src/components/settings/DeveloperKit.tsx": ["{e.class}: egress, local, money, read, write"],
   "src/kit/design/profiles.ts": ["\"Atkinson Hyperlegible\", system-ui, sans-serif"],
   "src/kit/host.ts": [
@@ -167,6 +171,7 @@
     "resize takes a number of pixels",
     "resize takes a finite number of pixels"
   ],
+  "src/kit/healthData.ts": ["PM's answer to health.read wasn't in the shape it promises"],
   "src/kit/relationData.ts": ["PM's answer to people.relations wasn't in the shape it promises"],
   "src/kit/taskData.ts": [
     "TaskDataMissingError: a TaskList needs a TaskData from a TaskDataProvider above it (core: "

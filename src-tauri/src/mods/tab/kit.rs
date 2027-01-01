@@ -440,6 +440,7 @@ mod tests {
                 "ui.openContact",
                 "ui.savePicture",
                 "ui.saveFile",
+                "health.read",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
@@ -451,7 +452,8 @@ mod tests {
                 "voice.changed",
                 "bookings.picked",
                 "documents.picked",
-                "people.relationsChanged"
+                "people.relationsChanged",
+                "health.changed"
             ]
         );
         let l = &info.limits;

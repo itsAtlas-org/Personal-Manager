@@ -81,19 +81,19 @@ export function checkTerms({ provider, text, pageKey, page, section }) {
         finding("phrase-vanished", provider, { source: pageKey, phrase: page.covered_models.id }),
       );
     } else {
-      // The alarm that matters most: a model PM lists as not needing 30-day retention (anything but
-      // Fable) appearing in the sentence that says which models do. And each Fable PM lists must be in it.
+      // The alarm that matters most: a model PM lists as not needing 30-day retention (its row has no
+      // note saying so) appearing in the list of those that do. And each one PM does say it of must be in it.
       for (const m of section.models) {
         const named = sentence.includes(normaliseText(m.name));
-        const isFable = /fable/i.test(m.name);
-        if (isFable && !named)
+        const kept = /30 days/.test(m.note ?? "");
+        if (kept && !named)
           findings.push(
             finding("phrase-vanished", provider, {
               source: pageKey,
               phrase: `${page.covered_models.id}-${short(m.wire)}`,
             }),
           );
-        if (!isFable && named)
+        if (!kept && named)
           findings.push(
             finding("covered-model-listed", provider, { model: m.wire, source: pageKey }),
           );

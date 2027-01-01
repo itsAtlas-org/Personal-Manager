@@ -4,7 +4,7 @@
 // Settings → Backup. This surface owns the whole encrypted-backup feature (deliberately NOT in
 // Connectors — a backup is a push-out snapshot, not an index-only source). The tab reads as a
 // guided flow: (1) choose the passphrase that locks every backup, optionally remembering it on the
-// device for unattended runs; (2) save a backup now — to this computer, Proton Drive, Google
+// device for unattended runs; (2) save a backup now — to this computer, Google Drive, Proton
 // Drive, or a backup folder (a USB drive, say); restore from a file or any of them; and (3) schedule
 // automatic backups on one cadence that fans out to every destination you turn on. A status summary up
 // top shows where things stand on every launch.
@@ -56,7 +56,7 @@ import {
   describeForgetConsequences,
   folderReach,
   gdriveReach,
-  localSaveStamp,
+  localBackupName,
   protonReach,
   prunedNote,
   scheduledDestinations,
@@ -369,8 +369,9 @@ export function BackupSettings() {
         // Stamped like the cloud archives, so a folder of local saves is orderable and a second
         // save doesn't silently offer to overwrite the first. Compact UTC (not the DD-MM-YYYY
         // house format) because a colon-free, lexically sortable name is the whole point here.
-        // Nothing parses this string — the user can still rename it in the dialog.
-        defaultPath: `personal-manager-backup-${localSaveStamp()}.pmbackup`,
+        // It ends in the version of PM that makes it. Nothing parses this string — the user can still
+        // rename it in the dialog.
+        defaultPath: await localBackupName("personal-manager-backup"),
         filters: [{ name: say("PM encrypted backup"), extensions: ["pmbackup"] }],
       });
     } catch (e) {
@@ -617,53 +618,63 @@ export function BackupSettings() {
         />
       </div>
 
-      {/* --- Proton Drive (off-machine destination + automatic backups) --- */}
+      {/* --- Where they go: Google Drive first, as whoever linked their Drive has the least left to do --- */}
       <div id="sec-backup-places" data-settings-section>
-        <ProtonDriveSection
-          state={protonDest}
-          busy={busy}
-          running={running}
-          passphraseStored={passphraseStored}
-          keepN={keepN}
-          banner={reconcileBanner("proton")}
-          onDisconnect={() => setConfirmDisconnect("proton")}
-          progress={activeDest === "proton" ? { phase, fraction, startedAt } : null}
-          onBackupNow={() => void doBackupNow("proton")}
-          onClearRestored={() => setRestored(null)}
-        />
-
-        {/* --- Google Drive (off-machine destination via the Drive API — already connected, so this
+        <SectionLabel>{say("Where backups go")}</SectionLabel>
+        <p className="mt-1 max-w-prose text-sm text-ink3">
+          {say(
+            "Set up as many of these as you like. A backup is locked with your backup passphrase before it goes anywhere.",
+          )}
+        </p>
+        <div className="backup-places">
+          <div>
+            {/* --- Google Drive (off-machine destination via the Drive API — already connected, so this
           only grants the one extra write permission and reflects status; no install flow) --- */}
-        <GoogleDriveSection
-          state={gdriveDest}
-          busy={busy}
-          running={running}
-          passphraseStored={passphraseStored}
-          keepN={keepN}
-          banner={reconcileBanner("gdrive")}
-          onDisconnect={() => setConfirmDisconnect("gdrive")}
-          progress={activeDest === "gdrive" ? { phase, fraction, startedAt } : null}
-          onBackupNow={() => void doBackupNow("gdrive")}
-          onClearRestored={() => setRestored(null)}
-        />
+            <GoogleDriveSection
+              state={gdriveDest}
+              busy={busy}
+              running={running}
+              passphraseStored={passphraseStored}
+              keepN={keepN}
+              banner={reconcileBanner("gdrive")}
+              onDisconnect={() => setConfirmDisconnect("gdrive")}
+              progress={activeDest === "gdrive" ? { phase, fraction, startedAt } : null}
+              onBackupNow={() => void doBackupNow("gdrive")}
+              onClearRestored={() => setRestored(null)}
+            />
 
-        {/* --- A folder or a USB drive (chosen in the system's own window; this computer's choice) --- */}
-        <FolderSection
-          state={folderDest}
-          busy={busy}
-          running={running}
-          passphraseStored={passphraseStored}
-          keepN={keepN}
-          banner={reconcileBanner("folder")}
-          onForget={() => setConfirmDisconnect("folder")}
-          progress={activeDest === "folder" ? { phase, fraction, startedAt } : null}
-          onBackupNow={() => void doBackupNow("folder")}
-          onClearRestored={() => setRestored(null)}
-        />
+            <ProtonDriveSection
+              state={protonDest}
+              busy={busy}
+              running={running}
+              passphraseStored={passphraseStored}
+              keepN={keepN}
+              banner={reconcileBanner("proton")}
+              onDisconnect={() => setConfirmDisconnect("proton")}
+              progress={activeDest === "proton" ? { phase, fraction, startedAt } : null}
+              onBackupNow={() => void doBackupNow("proton")}
+              onClearRestored={() => setRestored(null)}
+            />
+
+            {/* --- A folder or a USB drive (chosen in the system's own window; this computer's choice) --- */}
+            <FolderSection
+              state={folderDest}
+              busy={busy}
+              running={running}
+              passphraseStored={passphraseStored}
+              keepN={keepN}
+              banner={reconcileBanner("folder")}
+              onForget={() => setConfirmDisconnect("folder")}
+              progress={activeDest === "folder" ? { phase, fraction, startedAt } : null}
+              onBackupNow={() => void doBackupNow("folder")}
+              onClearRestored={() => setRestored(null)}
+            />
+          </div>
+        </div>
       </div>
 
       {/* --- Automatic backups — one schedule fans out to every destination you turn on --- */}
-      <div id="sec-backup-auto" data-settings-section>
+      <div id="sec-backup-auto" data-settings-section className="mt-6 border-t border-border pt-4">
         <AutomaticBackupsSection
           state={sched}
           busy={busy}
@@ -677,7 +688,11 @@ export function BackupSettings() {
       <BackupModDataSection busy={busy} />
 
       {/* --- Restore a backup: last, being the one that replaces what you have --- */}
-      <div id="sec-backup-restore" data-settings-section>
+      <div
+        id="sec-backup-restore"
+        data-settings-section
+        className="mt-6 border-t border-border pt-4"
+      >
         <RestoreFromFileSection
           running={running}
           setRunning={setRunning}

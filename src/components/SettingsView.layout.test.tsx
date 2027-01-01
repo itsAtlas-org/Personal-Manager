@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) })
 const open = (props: Partial<Parameters<typeof SettingsView>[0]> = {}) =>
   render(
     <ThemeProvider>
-      <SettingsView onClose={() => {}} onRunSetup={() => {}} {...props} />
+      <SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="look" {...props} />
     </ThemeProvider>,
   );
 const list = () => screen.getByRole("navigation", { name: "Look: sections" });
@@ -64,7 +64,7 @@ describe("side by side", () => {
   });
 
   it("opens the section a link leads into", async () => {
-    open({ initialTab: "look", initialSection: "sec-look-motion" });
+    open({ initialSection: "sec-look-motion" });
     await waitFor(() => expect(shows("sec-look-motion")).toBe(true));
     expect(document.getElementById("sec-look-motion")!.classList.contains("pm-locate")).toBe(true);
   });

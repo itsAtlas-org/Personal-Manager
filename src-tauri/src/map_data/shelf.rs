@@ -43,6 +43,8 @@ pub struct Shelf {
     pub switch: watch::Sender<bool>,
     /// Whether it may stream as near as streets for a page that shows people.
     pub streets: watch::Sender<bool>,
+    /// Where areas are kept from now on, or `None` for PM's own folder.
+    folder: Mutex<Option<String>>,
     files: Mutex<Files>,
     pub looks: Looks,
     /// The list couldn't be read whole when PM started, and the file it is in still has to be put aside before
@@ -153,8 +155,12 @@ pub type ErasedThere = HashMap<String, (Erased, Vec<PathBuf>)>;
 impl Shelf {
     pub fn new(dir: PathBuf) -> Self {
         let Choices {
-            streaming,
-            streets,
+            switches:
+                Switches {
+                    streaming,
+                    streets,
+                    folder,
+                },
             areas,
             unread,
         } = choices::read(&dir);
@@ -165,6 +171,7 @@ impl Shelf {
             dir,
             switch: watch::Sender::new(streaming),
             streets: watch::Sender::new(streets),
+            folder: Mutex::new(folder),
             files: Mutex::new(Files {
                 era: 0,
                 areas,
@@ -235,7 +242,17 @@ impl Shelf {
         Switches {
             streaming: *self.switch.borrow(),
             streets: *self.streets.borrow(),
+            folder: self.folder(),
         }
+    }
+
+    pub fn folder(&self) -> Option<String> {
+        let folder = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        folder.clone()
+    }
+
+    pub fn set_folder(&self, chosen: Option<String>) {
+        *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = chosen;
     }
 
     /// Do `work` on an area, unless the person deleted it meanwhile.

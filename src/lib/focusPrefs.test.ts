@@ -134,11 +134,20 @@ describe("where the Focus panels sit", () => {
     );
     // Panels the stored one never heard of go to the end of their usual column, but for the lead.
     expect(readFocusArrangement("day")).toEqual({
-      left: ["lead", "projects", "briefing", "meetings", "actions"],
+      left: ["lead", "projects", "briefing", "meetings"],
       right: ["today", "upcoming"],
     });
     localStorage.setItem("pm.focus.arrangement", "{nonsense");
     expect(readFocusArrangement("day")).toBeNull();
+  });
+
+  it("has no place for the Focus box, which stands with the briefing", () => {
+    const old = { left: ["lead", "actions", "today"], right: ["upcoming", "briefing", "projects"] };
+    localStorage.setItem("pm.focus.arrangement", JSON.stringify(old));
+    expect(readFocusArrangement("day")).toEqual({
+      left: ["lead", "today", "meetings"],
+      right: ["upcoming", "briefing", "projects"],
+    });
   });
 
   it("counts as changed, and Reset Focus puts it back", () => {
@@ -155,8 +164,8 @@ describe("where the Focus panels sit", () => {
   });
 
   it("steps past a panel that isn't on the page", () => {
-    const next = stepFocusPanel(day, "actions", "up", (id) => id !== "meetings", false);
-    expect(next?.left).toEqual(["lead", "briefing", "actions", "today", "meetings"]);
+    const next = stepFocusPanel(day, "meetings", "up", (id) => id !== "today", false);
+    expect(next?.left).toEqual(["lead", "meetings", "briefing", "today"]);
     expect(stepFocusPanel(day, "lead", "up", all, false)).toBeNull();
   });
 
@@ -173,17 +182,17 @@ describe("where the Focus panels sit", () => {
       JSON.stringify({ left: [news, "mod:Nope", "mod:"], right: ["projects", news] }),
     );
     const kept = readFocusArrangement("day")!;
-    expect(kept.left).toEqual(["lead", news, "briefing", "today", "meetings", "actions"]);
+    expect(kept.left).toEqual(["lead", news, "briefing", "today", "meetings"]);
     expect(kept.right).toEqual(["projects", "upcoming"]);
     expect(withModPanels("day", kept, [news])).toBe(kept);
   });
 
   it("runs through both columns when they are stacked", () => {
-    const down = stepFocusPanel(day, "actions", "down", all, true);
+    const down = stepFocusPanel(day, "meetings", "down", all, true);
     expect(down).toEqual({
-      left: ["lead", "briefing", "today", "meetings"],
-      right: ["upcoming", "actions", "projects"],
+      left: ["lead", "briefing", "today"],
+      right: ["upcoming", "meetings", "projects"],
     });
-    expect(stepFocusPanel(day, "actions", "right", all, true)).toBeNull();
+    expect(stepFocusPanel(day, "meetings", "right", all, true)).toBeNull();
   });
 });

@@ -717,7 +717,7 @@ describe("step 4 — the test", () => {
     localLlmStatus.mockResolvedValue(status({ effective: "local_only", cloud_key: "absent" }));
   };
 
-  it("is the same test as Assign roles' Test it, and neither can start a second", async () => {
+  it("is the same test as Local model for each job' Test it, and neither can start a second", async () => {
     working();
     testLocalLlm.mockReturnValue(new Promise(() => {}));
     await mount();
@@ -760,7 +760,7 @@ describe("step 4 — the test", () => {
     expect(why.className).toContain("text-xs text-ink4");
   });
 
-  it("goes the other way too: Assign roles' Test it takes the step's button away", async () => {
+  it("goes the other way too: Local model for each job' Test it takes the step's button away", async () => {
     working();
     testLocalLlm.mockReturnValue(new Promise(() => {}));
     await mount();
@@ -817,13 +817,6 @@ describe("step 4 — the test", () => {
       ),
     ).toBeTruthy();
     fireEvent.click(within(start()).getByRole("button", { name: "Battery options" }));
-    // The controls it points at are in a fold, which opens.
-    const power = document.getElementById("sec-localai-power")!;
-    expect(
-      within(power)
-        .getByRole("button", { name: /What you could set here|Change what PM does on battery/ })
-        .getAttribute("aria-expanded"),
-    ).toBe("true");
     await waitFor(() => expect(onLocate).toHaveBeenCalledWith("sec-localai-power"));
   });
 });

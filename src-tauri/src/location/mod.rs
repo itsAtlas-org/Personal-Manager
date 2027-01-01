@@ -150,7 +150,7 @@ pub(crate) struct Refusal {
 }
 
 /// One read, start to finish, as names: the system's fix ([`os_location::read`]) looked up
-/// ([`zone::zone_for`]) and dropped there. Blocking, for about 80 seconds at the very worst (see
+/// ([`zone::zone_for`]) and dropped there. Blocking, for about 90 seconds at the very worst (see
 /// [`os_location::read`]): call it from a blocking thread and never while holding the database
 /// guard. `cancelled` as for [`os_location::read`].
 pub(crate) fn read_reading(

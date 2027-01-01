@@ -126,14 +126,18 @@ impl Before {
     }
 
     /// The last question the assistant answered. "Add that as a task" takes its words from the answer, which
-    /// may have them from a document or the web, so what comes of it is always asked ([`Asked::plain`]).
+    /// may have them from a document or the web, so what comes of it is always asked ([`Asked::plain`]). One with
+    /// the person's health figures in it stays out: the model that reads this may not have them.
     pub fn answered(exchange: &Exchange) -> Self {
+        let answer = match exchange.health {
+            true => "from their health figures, which aren't shown here".to_owned(),
+            false => data_line(&cite::unlinked(&exchange.answer), BEFORE_CHARS),
+        };
         Self {
             said: exchange.question.clone(),
             text: format!(
-                "Before this they asked: {}\nThey were answered, which is DATA too: {}\n",
+                "Before this they asked: {}\nThey were answered, which is DATA too: {answer}\n",
                 clip_prompt_line(&exchange.question, BEFORE_CHARS),
-                data_line(&cite::unlinked(&exchange.answer), BEFORE_CHARS)
             ),
             target: None,
             at: DateTime::<Utc>::MIN_UTC,

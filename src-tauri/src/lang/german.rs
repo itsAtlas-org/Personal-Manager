@@ -205,6 +205,18 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("flagged", "markiert|markierte|markierten"),
     ("urgent", "dringend|dringende|dringenden|dringendes|eilig"),
     ("attention", "aufmerksamkeit"),
+    // Health.
+    ("sleep", "schlaf|schlafen|schlafe"),
+    ("slept", "geschlafen"),
+    ("how many steps", "wie viele schritte|wieviele schritte"),
+    ("daily steps", "meine schritte"),
+    ("workout", "workout|sport gemacht"),
+    ("workouts", "workouts"),
+    ("heart rate", "puls|herzfrequenz"),
+    ("resting heart rate", "ruhepuls"),
+    ("weight", "gewicht"),
+    ("calories", "kalorien"),
+    ("my health", "meine gesundheit"),
     // The calendar.
     ("calendar", "kalender"),
     ("calendars", "kalendern"),

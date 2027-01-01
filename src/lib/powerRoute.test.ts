@@ -20,7 +20,9 @@ import {
   powerReadout,
   powerSummary,
   powerTag,
-  scopeNote,
+  covered,
+  roleNote,
+  scopeOf,
   whoPhrase,
 } from "./powerRoute";
 import type { LocalLlmStatus, PowerRoleView, PowerView } from "./types";
@@ -172,11 +174,21 @@ describe("whoPhrase / askPhrase", () => {
     expect(whoPhrase(true, false)).toBe("chat");
     expect(whoPhrase(false, true)).toBe("background work");
     expect(whoPhrase(true, true)).toBe("chat and background work");
-    expect(askPhrase(true, false)).toBe("your chats");
-    expect(askPhrase(false, true)).toBe(
+    expect(whoPhrase(true, true, true)).toBe("chat, background work and the assistant");
+    expect(whoPhrase(false, false, true)).toBe("the assistant");
+    expect(askPhrase(["chat"])).toBe("your chats");
+    expect(askPhrase(["background"])).toBe(
       "background work (filing, and the titles, summaries and learning PM writes from your chats)",
     );
-    expect(askPhrase(true, true)).toBe("your chats and background work");
+    expect(askPhrase(["chat", "background"])).toBe("your chats and background work");
+    // The assistant is named for what it reads, whoever it goes with.
+    for (const roles of [
+      ["assistant"],
+      ["chat", "assistant"],
+      ["background", "assistant"],
+      ["chat", "background", "assistant"],
+    ] as const)
+      expect(askPhrase(roles)).toContain("what the assistant reads (all of PM)");
   });
 
   it("puts only the waiting roles into the consent question", () => {
@@ -192,28 +204,32 @@ describe("whoPhrase / askPhrase", () => {
   });
 });
 
-describe("scopeNote", () => {
-  it("says what each choice would really move", () => {
-    expect(scopeNote("both", power())).toBe("With your setup this moves chat and background work.");
-    expect(scopeNote("chat", power())).toBe("With your setup this moves chat.");
+describe("the roles of a scope", () => {
+  it("reads and writes every set of them", () => {
+    for (const roles of [
+      ["chat"],
+      ["background"],
+      ["assistant"],
+      ["chat", "background"],
+      ["chat", "assistant"],
+      ["background", "assistant"],
+      ["chat", "background", "assistant"],
+    ] as const)
+      expect(covered(scopeOf(roles)), roles.join()).toEqual(roles);
+    expect(scopeOf([])).toBeNull();
+    expect(covered(null)).toEqual([]);
+  });
+});
 
+describe("roleNote", () => {
+  it("says why a tick moves nothing, and nothing when it would move", () => {
     const partial = power({ background: movable({ blocked: "local_only" }) });
-    expect(scopeNote("both", partial)).toBe(
-      "With your setup only chat would move: Background work's list is only This computer, with no cloud model after it.",
+    expect(roleNote("chat", partial)).toBeNull();
+    expect(roleNote("background", partial)).toBe(
+      "Nothing to move now: Background work's list is only This computer, with no cloud model after it.",
     );
-    expect(scopeNote("background", partial)).toBe(
-      "With your setup this moves nothing: Background work's list is only This computer, with no cloud model after it.",
-    );
-    expect(scopeNote("background", partial, "Your Local AI server")).toContain(
+    expect(roleNote("background", partial, "Your Local AI server")).toContain(
       "Background work's list is only Your Local AI server, with no cloud model after it.",
-    );
-
-    const none = power({
-      chat: movable({ blocked: "cloud_routing" }),
-      background: movable({ blocked: "no_local_model" }),
-    });
-    expect(scopeNote("both", none)).toBe(
-      "With your setup this moves nothing: Chat already uses the cloud; Background work has no local model.",
     );
   });
 

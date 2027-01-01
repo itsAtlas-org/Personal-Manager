@@ -1,0 +1,163 @@
+{
+  "about": "What a mod that holds health.read may ask for and is told (mod API 1.18). Read by src/components/mods/healthDataContract.test.ts for the kit's reader and by src-tauri/src/mods/api/health_tests.rs for PM's side. Every figure is invented.",
+  "limits": { "days": 800 },
+  "calls": {
+    "health.read": {
+      "permission": "health.read",
+      "args": {
+        "accepted": [
+          { "from": "2026-03-01", "to": "2026-03-02" },
+          { "from": "2024-01-01", "to": "2026-03-11" }
+        ],
+        "refused": [
+          null,
+          {},
+          { "from": "2026-03-01" },
+          { "from": "2026-03-01", "to": "2026-03-01" },
+          { "from": "2026-03-02", "to": "2026-03-01" },
+          { "from": "2024-01-01", "to": "2026-03-12" },
+          { "from": "2026-3-1", "to": "2026-03-02" },
+          { "from": "1 March", "to": "2026-03-02" },
+          { "from": 1772323200, "to": 1772409600 },
+          { "from": "2026-03-01", "to": "2026-03-02", "source": "google" }
+        ]
+      },
+      "replies": {
+        "accepted": [
+          { "first": null, "last": null, "sources": [], "days": [], "sessions": [] },
+          {
+            "first": "2024-05-01",
+            "last": "2026-03-02",
+            "sources": ["google", "strava"],
+            "days": [
+              {
+                "day": "2026-03-01",
+                "figures": {
+                  "steps": 8123,
+                  "distance": 6010.5,
+                  "active_minutes": 42,
+                  "energy": 2210,
+                  "resting_heart_rate": 57,
+                  "heart_rate_variability": 48.5,
+                  "weight": 70.4,
+                  "recovery": 66,
+                  "strain": 9.5
+                }
+              },
+              { "day": "2026-03-02", "figures": { "steps": 4011 } }
+            ],
+            "sessions": [
+              {
+                "day": "2026-03-02",
+                "start": 1772404200,
+                "end": 1772431200,
+                "offset": 60,
+                "from": ["google"],
+                "kind": "sleep",
+                "asleep": 410,
+                "awake": 40,
+                "light": 230,
+                "deep": 80,
+                "rem": 100,
+                "nap": false
+              },
+              {
+                "day": "2026-03-01",
+                "start": 1772355600,
+                "end": 1772359200,
+                "offset": 60,
+                "from": ["google", "strava"],
+                "kind": "workout",
+                "activity": "running",
+                "title": "Lunch run",
+                "moving": 3400,
+                "distance": 10020,
+                "energy": 640,
+                "climbed": 55,
+                "average_heart_rate": 151,
+                "highest_heart_rate": 174,
+                "steps": 9200,
+                "strain": 11.2
+              },
+              {
+                "day": "2026-03-01",
+                "start": 1772344800,
+                "end": 1772346000,
+                "offset": 60,
+                "from": ["strava"],
+                "kind": "workout",
+                "activity": "box_fitness"
+              }
+            ]
+          }
+        ],
+        "refused": [
+          { "why": "nothing", "reply": null },
+          {
+            "why": "no list of days",
+            "reply": { "first": null, "last": null, "sources": [], "sessions": [] }
+          },
+          {
+            "why": "a day written another way",
+            "reply": {
+              "first": "1 May 2024",
+              "last": null,
+              "sources": [],
+              "days": [],
+              "sessions": []
+            }
+          },
+          {
+            "why": "a figure that isn't a number",
+            "reply": {
+              "first": null,
+              "last": null,
+              "sources": [],
+              "days": [{ "day": "2026-03-01", "figures": { "steps": "8123" } }],
+              "sessions": []
+            }
+          },
+          {
+            "why": "a session of no known kind",
+            "reply": {
+              "first": null,
+              "last": null,
+              "sources": [],
+              "days": [],
+              "sessions": [
+                {
+                  "day": "2026-03-01",
+                  "start": 1,
+                  "end": 2,
+                  "offset": 0,
+                  "from": ["strava"],
+                  "kind": "meal"
+                }
+              ]
+            }
+          },
+          {
+            "why": "a workout without what it was",
+            "reply": {
+              "first": null,
+              "last": null,
+              "sources": [],
+              "days": [],
+              "sessions": [
+                {
+                  "day": "2026-03-01",
+                  "start": 1,
+                  "end": 2,
+                  "offset": 0,
+                  "from": ["strava"],
+                  "kind": "workout"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "events": { "health.changed": { "permission": "health.read", "payload": {} } }
+}

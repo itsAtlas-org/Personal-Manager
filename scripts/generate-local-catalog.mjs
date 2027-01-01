@@ -718,7 +718,8 @@ export function sumQuantShards(files, label) {
   return bytes > 0 ? { bytes, sharded: parts.length > 1 } : null;
 }
 
-// A multi-token-prediction draft head — `MTP/mtp-<model>-Q8_0.gguf` in unsloth's Gemma 4 repos — is
+// A draft head — `MTP/mtp-<model>-Q8_0.gguf` in unsloth's Gemma 4 repos, `dflash-…` and `dspark-…` beside
+// newer models — is
 // an OPTIONAL second model for speculative decoding, not a shard of the weights. It carries the same
 // quant token as the model it accelerates, so it matched `matchesQuant` and summed straight in:
 // gemma-4-12b-it Q8_0 shipped as 12.23 GiB against a real 11.80, and gemma-4-26B-A4B-it Q8_0 as
@@ -727,7 +728,8 @@ export function sumQuantShards(files, label) {
 export function isDraftHead(path) {
   const segs = path.split("/");
   return (
-    /^mtp[._-]/i.test(segs[segs.length - 1]) || segs.slice(0, -1).some((s) => /^mtp$/i.test(s))
+    /^(mtp|dflash|dspark)[._-]/i.test(segs[segs.length - 1]) ||
+    segs.slice(0, -1).some((s) => /^(mtp|dflash|dspark)$/i.test(s))
   );
 }
 

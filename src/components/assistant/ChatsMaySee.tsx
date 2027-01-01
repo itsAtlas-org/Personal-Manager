@@ -6,6 +6,7 @@
 // answers are in the chat, by its message box.
 
 import { useEffect, useState } from "react";
+import { useKeepRead, useLastRead } from "../../lib/kept";
 import { CHAT_AREAS, tellChatAccessChanged } from "../../lib/chatAccess";
 import { chatAccess, setChatAccessRule } from "../../lib/ipc";
 import type { ChatAccessRule, ChatArea, ChatAreaState } from "../../lib/types";
@@ -19,7 +20,10 @@ const RULES: { value: ChatAccessRule; label: string }[] = [
 ];
 
 export function ChatsMaySee() {
-  const [states, setStates] = useState<ChatAreaState[] | null>(null);
+  const [states, setStates] = useState<ChatAreaState[] | null>(
+    useLastRead("assistant.chats", null),
+  );
+  useKeepRead("assistant.chats", states);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

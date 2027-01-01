@@ -32,7 +32,8 @@ use super::store;
 /// `ui.openPickedDocument`), 1.14 who knows whom in the address book (`people.relations`, `ui.openContact` and
 /// `people.relationsChanged`), 1.15 a picture the mod drew, saved where the person says (`ui.savePicture`),
 /// 1.16 what a mod has already, so that PM's list doesn't offer it again (`have` on `ui.pickBookings`),
-/// 1.17 a file of the mod's own data, saved where the person says (`ui.saveFile`), 1.19 a question that only a
+/// 1.17 a file of the mod's own data, saved where the person says (`ui.saveFile`),
+/// 1.18 how the person walked, slept and trained (`health.read` and `health.changed`), 1.19 a question that only a
 /// model on this computer may answer (`only` on `ai.complete`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 19);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
@@ -169,7 +170,7 @@ pub enum Refusal {
     SameVersionDifferentFile,
     /// The installed row can't be read back (a hand-edited store).
     UnreadableRecord,
-    /// An update that could pass on what the installed mod wrote down of where people live
+    /// An update that could pass on what the installed mod wrote down of people or of the person's health
     /// ([`may_pass_on_people`]). No approval makes it right: the person uninstalls the mod, and what it
     /// kept with it, and starts again.
     MayPassOnPeople,
@@ -232,9 +233,9 @@ impl fmt::Display for Refusal {
                 f.write_str("PM's record of the installed mod can't be read: uninstall it first")
             }
             Self::MayPassOnPeople => f.write_str(
-                "the installed mod may have kept what your address book says about people, and this \
-                 version could pass that on: uninstall the installed one first, which deletes what \
-                 it kept",
+                "the installed mod may have kept what PM told it about people or your health, and \
+                 this version could pass that on: uninstall the installed one first, which deletes \
+                 what it kept",
             ),
             Self::NeedsApproval(_) => f.write_str("this update asks for more and waits for you"),
             Self::Changed => f.write_str("the installed mods changed while it was installing"),
@@ -503,8 +504,8 @@ pub fn widening(old: &str, new: &Manifest, granted: &BTreeSet<String>) -> Vec<Wi
 }
 
 /// Whether `new`, an update, could pass on what the installed mod wrote down of the people in the address
-/// book: where they live, or who knows whom. A mod's storage outlives its versions, so one that no longer
-/// asks for `people.places` or `people.relations` can still read what an earlier one kept, and the manifest check, which sees one version at a time, has nothing
+/// book, where they live or who knows whom, or of the person's own health. A mod's storage outlives its versions, so one that no longer
+/// asks for `people.places`, `people.relations` or `health.read` can still read what an earlier one kept, and the manifest check, which sees one version at a time, has nothing
 /// against it asking for the internet. So a mod that has had such a permission is held to its short list
 /// ([`package::not_beside_people`]) for as long as it stays installed.
 ///

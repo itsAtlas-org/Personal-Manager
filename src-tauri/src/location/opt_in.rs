@@ -12,9 +12,9 @@
 //! the other. [`Kind`] names a record; the module-level [`is_on`], [`switch`] and [`SETTING`] are
 //! the location check's own, unchanged, and [`all_off`] empties every record at a restore.
 //! "Let PM decide when to search" (`web_search_auto`, [`WEB_SEARCH_AUTO`]) is a third such record:
-//! with it, words can go to Brave for a message Web wasn't pressed for. The assistant has four more
+//! with it, words can go to Brave for a message Web wasn't pressed for. The assistant has six more
 //! ([`ASSISTANT`], [`ASSISTANT_WITHOUT_CONTACTS`], #1441; [`ASSISTANT_SMALL_AT_ONCE`],
-//! [`ASSISTANT_SMALL_ASK`], #1445).
+//! [`ASSISTANT_SMALL_ASK`], #1445; [`ASSISTANT_HEALTH`], [`ASSISTANT_HEALTH_TO`]).
 //! (`place_lookup`, the online address search's record, was a third until #1306 took the search
 //! out. `SYNC-SET.md`: its key is never reused.)
 //!
@@ -101,8 +101,21 @@ pub(crate) const ASSISTANT_SMALL_ASK: Kind = Kind {
     credential_domain: "pm-assistant-small-ask-v1",
 };
 
+/// The assistant may see health figures ([`crate::assistant::health_yes`]): a yes of its own, off until given.
+pub(crate) const ASSISTANT_HEALTH: Kind = Kind {
+    setting: "assistant_health",
+    credential_domain: "pm-assistant-health-v1",
+};
+
+/// The companies whose models may be sent them. An entry is this computer **and** one company, so a yes for one is
+/// none for another: ask it with `"<device>:<company>"` in the device's place.
+pub(crate) const ASSISTANT_HEALTH_TO: Kind = Kind {
+    setting: "assistant_health_to",
+    credential_domain: "pm-assistant-health-to-v1",
+};
+
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 7] = [
+const ALL: [Kind; 9] = [
     LOCATION,
     BACKGROUND_CLOUD,
     WEB_SEARCH_AUTO,
@@ -110,6 +123,8 @@ const ALL: [Kind; 7] = [
     ASSISTANT_WITHOUT_CONTACTS,
     ASSISTANT_SMALL_AT_ONCE,
     ASSISTANT_SMALL_ASK,
+    ASSISTANT_HEALTH,
+    ASSISTANT_HEALTH_TO,
 ];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).
