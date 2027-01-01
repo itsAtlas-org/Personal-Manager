@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PM's own turn at the connectors and the calendars: soon after a vault is opened, then every fifteen
+//! PM's own turn at the connectors, the calendars and Google Health: soon after a vault is opened, then every fifteen
 //! minutes for as long as PM runs. Mail and contacts have schedules of their own ([`crate::mail`],
 //! [`crate::contacts_sync`]), and the folder watcher needs none; this one is for the rest.
 //!
@@ -91,6 +91,7 @@ async fn read_files(app: AppHandle, shared_with_me: bool) -> bool {
 }
 
 pub fn spawn_scheduler(app: AppHandle) {
+    let health = app.clone();
     let shared = std::sync::Arc::new(std::sync::Mutex::new(Last::default()));
     tauri::async_runtime::spawn(keep_doing(app.clone(), move |app, epoch| {
         let shared = shared.clone();
@@ -109,6 +110,11 @@ pub fn spawn_scheduler(app: AppHandle) {
     tauri::async_runtime::spawn(keep_doing(app, |app, _| async move {
         // A calendar that can't be reached is said in the calendar's header.
         let _ = commands::sync_calendar(app, None).await;
+        true
+    }));
+    tauri::async_runtime::spawn(keep_doing(health, |app, _| async move {
+        // An account that can't be read says so in Connectors.
+        crate::health::reading::read(&app, None).await;
         true
     }));
 }

@@ -2047,19 +2047,19 @@ one of three ways that don't stand in for each other:
   (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
   next part is another press: nothing goes on by itself, not after a
   failure and not at the next start. A part asks for no square that is already here.
-- **A list**, which is one country's postcodes or the world's towns (`map_data/lists.rs`): the ones that
-  are ticked when "Download selected" is pressed, each named beside its box. GeoNames
-  hears which countries' files, never an address: those are looked up in the lists here (`geo.rs`). An
+- **The world's postcodes and towns** (`map_data/lists.rs`), a press on Download beside them. They are five
+  files, and one press gets the ones that aren't here: the towns, the postcodes of every country, and those
+  of the three countries of which that file has only the first half of each code. There is no choosing a
+  country, so GeoNames hears that somebody wants the world's lists and nothing of where they know people. It
+  never hears an address either: those are looked up in the lists here (`geo.rs`). An
   address has a position only where they point to one place, or to a town far larger than any other of its
   name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
-  in their own country's list, so until that one is here a town may be taken for the only one of its name,
+  among the postcodes, so until those are here a town may be taken for the only one of its name,
   and now and then a village is still taken for a namesake in the same region.
-  The window offers the countries the person's own addresses are in, counted on this computer, and any
-  other one the person adds there.
 
 Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
-a press on Download puts one area in the line, and one on "Download selected" the lists that are ticked. A
-waiting one can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
+a press on Download puts one area in the line, and the one beside the postcodes their files. A
+waiting area can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
 closing PM drops it. An area that waits in it is one part like any other, so the next part of a large one is
 never begun by itself.
 
@@ -2086,7 +2086,7 @@ here, an area or a kept square, is drawn at any zoom.
 
 A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
 path or a header. It can ask for the window, on an area or a country, which fills in the form there or
-ticks that country in the list there, and starts nothing.
+begins the window at the postcodes, and starts nothing.
 PM takes no address from the site's description but one under its own path, follows no redirect, and dials
 no address that isn't on the public internet.
 
@@ -2095,8 +2095,9 @@ area's edges and name say the same. So none of them is in a log line, an error o
 `Bounds` and what holds an area have no `Debug`, and the kept squares are encrypted with a key in the store
 (`map_cache_key`, never in a backup). An area is a plain `.mbtiles` file, which other programs can open. In
 a folder the person chose, whoever can open that folder can read it, and the window says so beside the
-choice. The folder is the system's own window's answer, kept in Rust: PM's page only shows it, and a mod
-never learns it. A mod does learn which areas there are and what they are called, and its permission's words
+choice. It is one folder for every area downloaded from then on, remembered in `map.json`, and PM's own until
+the person chooses another. The folder is the system's own window's answer, kept in Rust: PM's page only shows
+it, and a mod never learns it. A mod does learn which areas there are and what they are called, and its permission's words
 say so.
 
 **What PM deletes.** "Remove PM data" and uninstalling the last mod that draws the map take the kept
@@ -2273,8 +2274,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take
-  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail in the bin or among the
-  spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
+  the inbox's off, and back to the inbox is a move like any other. PM never puts a mail among the spam, nor takes
+  it out, and never renames or deletes a label. If Google refuses a change, filing is off until
   the person turns it on again.
 - **A mail goes out only when the person presses Send on exactly what goes.** Each one is shown first: the
   account it leaves from, everybody who gets it one by one, blind copies too, every file and every word, with a mark on
@@ -2297,7 +2298,13 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   (I-49), each only once the line is encrypted and has shown a certificate for that name. These servers keep no
   copy, so PM puts one in the account's Sent folder (`Keep`, the one thing it ever adds to a mailbox), after it
   looked for the mail there.
-- **PM can't lose a mail.** No command deletes, empties or copies. A move is the server's own one step
+- **To delete is to move to the account's own bin, by the person's press** (Atlas, 2026-12-31; until then no
+  press led there). `commands/mail_filing.rs`'s `bin_mail` is the one way in: `filed::to_bin` finds the account's
+  bin, and `filed::groups`, which files for a press, a rule and a pile, refuses it. At Gmail it is a word of its
+  own (`change::Bin`), so no label can come to mean it. Undo takes it out again with the labels it had. PM never
+  empties a bin: the provider does, in its own time (Gmail after thirty days). The laptop shows the bin. The
+  phone shows none, so what was deleted there is in the provider's own app, or in PM on the laptop.
+- **PM can't lose a mail.** No command deletes for good, empties or copies. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
@@ -2319,7 +2326,8 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
 - **A booking goes to a mod only when the person ticks it, and only what was booked** (`mail/bookings.rs`,
   `mail/looking.rs`, `commands/mail_bookings.rs`). One of PM's own mods can have PM open its list of flights,
   trains and stays (`ui.pickBookings`). PM looks in the mail only when the person presses the button for it in
-  that window, and never by itself. It asks the mailbox for the pages of the mails whose subject sounds like a
+  that window, or has ticked there that it should each time the window opens (kept in the encrypted store, `mailPrefs.ts`;
+  a mod can't tick it and isn't told). It asks the mailbox for the pages of the mails whose subject sounds like a
   booking, with nothing but reading, a few at a time, and stops when the window closes. In a page it reads only
   what the sender wrote there for machines (schema.org), with no model and no guessing from the words. What it
   finds is in memory while PM is unlocked and nowhere else. The mod isn't told that PM looked, or what it
@@ -2526,8 +2534,13 @@ look at it, and can hand a report to whoever fixes PM.
   first, with `words` and the assistant's log under a second tick.
 - **An entry has two halves.** `what`, `place` and `screen` are names out of PM's code: a command, a format text as
   it stands in the source, a file and a line, a tab. `words` is what an error said, which can name a file, a
-  project or an account. A report reads `words` only when it is asked to, and the page's half is checked against
+  project or an account. Only a report for the person themselves reads `words`, and the page's half is checked against
   what a name in code can be made of. A mod that isn't Atlas's is only "mod".
+- **There are two reports** (Atlas, 31-12-2026; `report::With`). *To send* is what the dialog opens on: anyone can
+  send it without a fear of what is in it, so it has no `words`, nothing the person did, nothing of the assistant's
+  log, and no time of day, which would tell when somebody is at their computer. *For myself* has what is ticked, and
+  the times. The first lines of the text and the name of the file say which one it is. Whatever is added to the
+  record goes into the second only, unless it is as harmless as a name in PM's code.
 - **PM's `eprintln!` is the one in `lib.rs`.** It puts the format text and the filled-in line in the two halves, so
   every line PM writes to stderr is in the record without being told to be. That makes the first argument public:
   nothing of the person's is ever put together into a literal, which the compiler sees to.
@@ -2540,7 +2553,8 @@ look at it, and can hand a report to whoever fixes PM.
 - **What a person does needs their yes** (Atlas, 31-12-2026). `RecordAsk` asks once, no earlier than PM's second
   start, and Settings has it as a switch. Until then, `note` drops every `Kind::is_action`. An entry is the name of
   the command a press led to, or a tab and how long it was in use: never a button's words, a typed key or a number
-  that points to something of theirs. A report has a tick of its own for them, and the page shows it with them in.
+  that points to something of theirs. It is for the person, and for people who work on PM or a
+  mod: only a report for themselves has it.
 - **The assistant's log is the one part with the person's own words** (Atlas, 31-12-2026; `own_record/asked.rs`,
   `record_asked` and `record_asked_steps`): a line typed in the Focus box, the model's reply, what PM suggested or
   answered, and the yes, no or change that followed. So it is off until it is turned on in the Developer tab, takes no
@@ -2557,6 +2571,32 @@ error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text 
 of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
 ---
+
+### I-51 · Health data is only read, holds no place, and nobody but the person sees it — **Enforced**
+
+PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`), wherever they came from, and:
+
+- **One way in.** Every source hands `store::take` a `Batch`: Google Health, an export file, the phone's Health
+  Connect. The same batch twice changes nothing, a day's total is replaced and never added to, a record is
+  changed only by a newer one, and a source can say that something was deleted. Nothing else writes the three
+  tables.
+- **A file is read here, and only after a look.** `health/files/` reads the exports of Strava, Whoop, Google Fit and
+  Fitbit on this computer, with no network. It opens the tables it knows by their first lines and nothing else: no
+  recording with a route, no journal. Choosing files keeps nothing until the person has seen what is in them. PM
+  has no live link to Strava or Whoop, because their rules for apps allow none that keeps what it reads.
+- **Nothing private that wasn't asked for.** There is no field for a route, a place, a heart trace, a cycle, a
+  symptom or a note, so a source that brings one loses it on the way in. PM asks Google for three permissions, all
+  of them read-only (`google::health_scopes`), and a test names them.
+- **PM only reads Google Health.** `health/google.rs` talks to one host, `health.googleapis.com`: `GET`s, and
+  `dailyRollUp`, a question that needs a body. It signs in under a key of its own
+  (`google_oauth_token_health::<address>`), never as a part of "Link everything at once", and the page says what
+  PM reads and where it stays right above the button that opens Google's page, as Google's rules for health data
+  ask.
+- **Figures of two sources are never added up.** A day's figure is one source's and a run that two have is shown
+  once (`health/together.rs`). The rows stay apart, so taking one source out leaves what the others said.
+- **No figure reaches an error or a log.** What stopped a pass is a `Trouble`, whose words are fixed.
+- **No model gets it.** Nothing in `assistant/`, `llm_gateway/`, `mods/` or `mcp` reads `crate::health`; a test in
+  `health/mod.rs` reads those folders. Letting one in is a decision of its own, for each reader.
 
 ## 6. Build tooling and dependencies
 

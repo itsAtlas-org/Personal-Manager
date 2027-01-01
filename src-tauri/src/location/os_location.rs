@@ -360,8 +360,8 @@ pub(crate) mod geoclue {
     /// `call`, or a timed-out failure ([`Failure::TimedOut`] through [`failure_of`]) once `limit`
     /// has passed, whichever comes first. The call is dropped at the deadline, so its answer, if
     /// it ever comes, is thrown away. Any error type zbus converts from (a property write's `fdo`
-    /// error) comes back as a `zbus::Error`.
-    pub(super) async fn bounded<T, E>(
+    /// error) comes back as a `zbus::Error`. The app lock's calls use it too (`applock`).
+    pub(crate) async fn bounded<T, E>(
         limit: Duration,
         call: impl Future<Output = Result<T, E>>,
     ) -> zbus::Result<T>

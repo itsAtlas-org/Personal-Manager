@@ -228,6 +228,63 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
     Ok(out)
 }
 
+/// What the server has to be asked to put mails in the bin of their account. What is there already, is spam or
+/// a draft, or isn't in PM any more is left out. No other function leads to a bin: [`groups`] refuses it, so
+/// neither a rule nor a pile gets there.
+pub fn to_bin(conn: &Connection, mails: &[i64]) -> Result<Vec<Group>> {
+    let can_file = that_can_file(conn)?;
+    let mut out = Vec::new();
+    let mut taken = HashSet::new();
+    for mail in mails {
+        let found: Option<(i64, u32, bool, Option<String>)> = conn
+            .query_row(
+                "SELECT folder_id, uid, seen = 0 AND opened_at IS NOT NULL, remote_id \
+                   FROM mail_messages WHERE id = ?1",
+                [mail],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((folder, uid, read_here, remote_id)) = found else {
+            continue;
+        };
+        let Some((source_id, role, mut from)) = place(conn, folder)? else {
+            continue;
+        };
+        if matches!(role, Role::Trash | Role::Junk | Role::Drafts) || !taken.insert(*mail) {
+            continue;
+        }
+        must_be(can_file.contains(&source_id))?;
+        let bin: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM mail_folders WHERE source_id = ?1 AND role = 'trash' ORDER BY id LIMIT 1",
+                [&source_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some((_, _, to)) = bin.map(|id| place(conn, id)).transpose()?.flatten() else {
+            return Err(Error::Other(
+                "PM can't find this account's bin, so it left the mail where it is.".into(),
+            ));
+        };
+        // At Gmail it leaves the inbox and keeps its other labels, as when it is deleted there.
+        if remote_id.is_some() {
+            if let Some(inbox) = taken_from(conn, *mail, None)? {
+                from = inbox;
+            }
+        }
+        let item = Item {
+            mail: Some(*mail),
+            uid,
+            remote_id,
+            had_it: false,
+            mark: read_here.then_some(true),
+            undoes: None,
+        };
+        add(&mut out, &source_id, from, to, item);
+    }
+    Ok(out)
+}
+
 fn wears(conn: &Connection, mail: i64, label: i64) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM mail_labels WHERE message_id = ?1 AND folder_id = ?2)",
@@ -466,9 +523,21 @@ pub fn settle(
 }
 
 /// The same for a Gmail account, once Gmail changed the labels of `items`: each wears the group's other
-/// label now, and not the first one, unless that was there before the press this takes back.
-pub fn relabelled(conn: &Connection, press: i64, group: &Group, items: &[Item]) -> Result<()> {
+/// label now, and not the first one, unless that was there before the press this takes back. Out of the bin it
+/// has the labels Gmail says it has `now`: PM keeps none of a mail that lies there.
+pub fn relabelled(
+    conn: &Connection,
+    press: i64,
+    group: &Group,
+    items: &[Item],
+    now: &[String],
+) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
+    let role = |place: &Place| -> Result<Option<Role>> {
+        Ok(self::place(&tx, place.id)?.map(|(_, role, _)| role))
+    };
+    let into_bin = role(&group.to)? == Some(Role::Trash);
+    let out_of_bin = role(&group.from)? == Some(Role::Trash);
     for item in items {
         match item.undoes {
             Some(filing) => {
@@ -480,11 +549,17 @@ pub fn relabelled(conn: &Connection, press: i64, group: &Group, items: &[Item]) 
         let Some(mail) = item.mail.filter(|m| has_row(&tx, *m)) else {
             continue;
         };
-        if item.leaves(group) {
-            store::take_off(&tx, mail, group.from.id)?;
-        }
-        if !group.to.path.is_empty() {
-            store::wear(&tx, mail, group.to.id)?;
+        if into_bin {
+            store::put_away(&tx, mail, group.to.id)?;
+        } else {
+            if out_of_bin {
+                store::bring_home(&tx, mail, &group.source_id, now)?;
+            } else if item.leaves(group) {
+                store::take_off(&tx, mail, group.from.id)?;
+            }
+            if !group.to.path.is_empty() {
+                store::wear(&tx, mail, group.to.id)?;
+            }
         }
         tx.execute(
             "UPDATE mail_messages SET seen = COALESCE(?2, seen) WHERE id = ?1",
@@ -752,6 +827,7 @@ impl<'c> Expecting<'c> {
                         "SELECT f.id, f.filed_at, f.folder_id, f.subject_key FROM mail_filings f \
                            JOIN mail_folders d ON d.id = f.folder_id \
                           WHERE f.{column} = ?1 AND d.source_id = ?2 AND f.undone = 0 AND f.by_rule = 0 \
+                            AND d.role <> 'trash' \
                           ORDER BY f.filed_at DESC LIMIT ?3"
                     ),
                 ),

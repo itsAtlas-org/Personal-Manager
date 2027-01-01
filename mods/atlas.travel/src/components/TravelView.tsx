@@ -11,9 +11,12 @@ import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { byContinent, continentName, shareOfWorld } from "../places/continents";
 import { countries, countryName } from "../places/world";
 import { been, isIn, years } from "../trips/been";
-import { tripName } from "../trips/trip";
+import { isOver, tripName } from "../trips/trip";
 import type { Seen } from "../exports/seen";
-import type { Day, TravelStore, Trip } from "../trips/types";
+import type { Day, Rates, TravelStore, Trip } from "../trips/types";
+import { AddForm } from "./AddForm";
+import { CostForm, RatesForm } from "./CostForm";
+import { CategoryLines, costText } from "./Costs";
 import { Field } from "./Field";
 import { ImportDialog } from "./ImportDialog";
 import { JourneyForm, StayForm, TripForm } from "./forms";
@@ -30,16 +33,16 @@ const LOCKED = say(
   "Travel couldn't read your trips, so it has left them as they are. Open this tab again, or update Travel, to try again.",
 );
 
-type Open = Opened | { form: "new trip" } | { form: "new journey" } | { form: "import" };
+type Open = Opened | { form: "new" } | { form: "import" };
 
 export function TravelView({ store }: { store: TravelStore }) {
-  const { ready, trips, seen, home, picked, locked } = useTravel(store);
+  const { ready, trips, seen, home, rates, picked, locked } = useTravel(store);
   const today = todayIso(useNowTick());
   const [open, setOpen] = useState<Open | null>(null);
   const [deleting, setDeleting] = useState<Trip | null>(null);
 
   const ahead = trips
-    .filter((t) => t.to >= today)
+    .filter((t) => !isOver(t, today))
     .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
 
   const page = () => {
@@ -53,18 +56,21 @@ export function TravelView({ store }: { store: TravelStore }) {
     }
     const add = (
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => setOpen({ form: "new trip" })}>
+        <Button variant="primary" onClick={() => setOpen({ form: "new" })}>
           {say("Add a trip")}
         </Button>
-        <Button onClick={() => setOpen({ form: "new journey" })}>
-          {say("Add a flight or journey")}
-        </Button>
         <Button data-help="travel-google" onClick={() => setOpen({ form: "import" })}>
-          {say("Bring in past trips")}
+          {say("Bring in trips")}
         </Button>
-        <Button data-help="travel-tickets" onClick={store.askForTickets}>
-          {say("Bring in tickets")}
-        </Button>
+        {trips.length > 0 && (
+          <Button
+            variant="tertiary"
+            data-help="travel-file"
+            onClick={() => void store.saveToFile()}
+          >
+            {say("Save all trips to a file")}
+          </Button>
+        )}
       </div>
     );
     if (trips.length === 0 && seen.size === 0) {
@@ -89,7 +95,14 @@ export function TravelView({ store }: { store: TravelStore }) {
           ) : (
             <ul className="divide-y divide-rule">
               {ahead.map((trip) => (
-                <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={setOpen} />
+                <TripRow
+                  key={trip.id}
+                  trip={trip}
+                  today={today}
+                  rates={rates}
+                  store={store}
+                  onOpen={setOpen}
+                />
               ))}
             </ul>
           )}
@@ -100,7 +113,9 @@ export function TravelView({ store }: { store: TravelStore }) {
           store={store}
           home={home}
           today={today}
+          rates={rates}
           onHome={store.setHome}
+          onRates={() => setOpen({ form: "rates" })}
           onOpen={setOpen}
         />
       </div>
@@ -113,29 +128,56 @@ export function TravelView({ store }: { store: TravelStore }) {
     switch (open.form) {
       case "import":
         return <ImportDialog store={store} onClose={close} />;
-      case "new trip":
+      case "new":
         return (
-          <TripForm
-            trip={null}
+          <AddForm
             onClose={close}
-            onSave={(draft, place) => {
-              if (place) store.addTrip(draft, place);
+            onTrip={(draft, place, journeys) => {
+              store.addTrip(draft, place, journeys);
               close();
             }}
-          />
-        );
-      case "new journey":
-        return (
-          <JourneyForm
-            journey={null}
-            start=""
-            onClose={close}
-            onSave={(draft) => {
+            onJourney={(draft) => {
               store.addJourney(null, draft);
               close();
             }}
           />
         );
+      case "rates":
+        return (
+          <RatesForm
+            trips={trips}
+            rates={rates}
+            onClose={close}
+            onSave={(next) => {
+              store.setRates(next);
+              close();
+            }}
+          />
+        );
+      case "cost": {
+        const { trip, cost } = open;
+        return (
+          <CostForm
+            cost={cost}
+            trip={trip}
+            rates={rates}
+            onClose={close}
+            onSave={(draft) => {
+              if (cost) store.changeCost(trip.id, cost.id, draft);
+              else store.addCost(trip.id, draft);
+              close();
+            }}
+            onDelete={
+              cost
+                ? () => {
+                    store.removeCost(trip.id, cost.id);
+                    close();
+                  }
+                : undefined
+            }
+          />
+        );
+      }
       case "trip":
         return (
           <TripForm
@@ -156,7 +198,8 @@ export function TravelView({ store }: { store: TravelStore }) {
         return (
           <JourneyForm
             journey={journey}
-            start={trip.from}
+            start={trip.known === "day" ? trip.from : ""}
+            dayNeeded={trip.known === "day"}
             onClose={close}
             onSave={(draft) => {
               if (journey) store.changeJourney(trip.id, journey.id, draft);
@@ -240,7 +283,9 @@ function WhereYouHaveBeen({
   store,
   home,
   today,
+  rates,
   onHome,
+  onRates,
   onOpen,
 }: {
   trips: readonly Trip[];
@@ -248,25 +293,33 @@ function WhereYouHaveBeen({
   store: TravelStore;
   home: string | null;
   today: Day;
+  rates: Rates | null;
   onHome: (country: string | null) => void;
+  onRates: () => void;
   onOpen: (opened: Opened) => void;
 }) {
   const offered = years(trips, seen, today);
   /** Null is every year. */
   const [chosen, setChosen] = useState<number | null | undefined>(undefined);
   const [picturing, setPicturing] = useState(false);
+  // Where no trip has a year, there is still everything to see together.
   const newest = offered.length > 0 ? offered[0] : null;
+  const none = newest === null && !trips.some((t) => isIn(t, null, today));
   const year =
     chosen === undefined || (chosen !== null && !offered.includes(chosen)) ? newest : chosen;
   const found = useMemo(
     () => been(trips, seen, year, home, today),
     [trips, seen, year, home, today],
   );
-  if (newest === null) return null;
+  if (none) return null;
 
   const past = trips
-    .filter((t) => t.to < today && isIn(t, year, today))
+    .filter((t) => isOver(t, today) && isIn(t, year, today))
     .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
+  // A trip over New Year is paid for in the year it began.
+  const costs = trips
+    .filter((t) => isIn(t, year, today) && (year === null || t.from.startsWith(`${year}-`)))
+    .flatMap((t) => t.costs);
   const numbers: [string, string][] = [
     [say("Countries"), formatNumber(found.countries.length)],
     [say("Of the world"), say("{n}%", { n: formatNumber(shareOfWorld(found.countries)) })],
@@ -375,6 +428,22 @@ function WhereYouHaveBeen({
           />
         </div>
       )}
+      {costs.length > 0 && (
+        <div data-help="travel-costs" className="mt-4 max-w-md border-t border-rule pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 className="text-xs text-ink3">
+              {year === null
+                ? say("What the trips cost")
+                : say("What the trips that began in {year} cost", { year })}
+            </h3>
+            <Button size="sm" variant="tertiary" onClick={onRates}>
+              {rates === null ? say("Show in one currency") : say("Change the rates")}
+            </Button>
+          </div>
+          <p className="font-num text-2xl font-semibold text-ink">{costText(costs, rates)}</p>
+          <CategoryLines costs={costs} rates={rates} />
+        </div>
+      )}
       {seen.size > 0 && <Kept seen={seen} store={store} />}
       {past.length > 0 && (
         <ul
@@ -382,7 +451,14 @@ function WhereYouHaveBeen({
           className="mt-4 divide-y divide-rule border-t border-rule"
         >
           {past.map((trip) => (
-            <TripRow key={trip.id} trip={trip} today={today} store={store} onOpen={onOpen} />
+            <TripRow
+              key={trip.id}
+              trip={trip}
+              today={today}
+              rates={rates}
+              store={store}
+              onOpen={onOpen}
+            />
           ))}
         </ul>
       )}

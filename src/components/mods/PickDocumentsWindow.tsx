@@ -19,6 +19,8 @@ import { useHold } from "../mapData/useHold";
 import { Button, Callout, Dialog, Input } from "../ui";
 import { DOCUMENTS_MAX, type ModSource } from "./modPageHooks";
 import { modText } from "./modText";
+import { RunHint, TickRow } from "./TickRow";
+import { useTickRun } from "../../kit/lib/useTickRun";
 import { say } from "../../kit/lib/words";
 
 /** From how many on the list can be searched. */
@@ -88,13 +90,18 @@ export function PickDocumentsWindow({
   const held = useHold(all !== null);
   const tooMany = ticked.size > DOCUMENTS_MAX;
 
-  const put = (key: string, on: boolean) =>
-    setTicked((was) => {
-      const now = new Set(was);
-      if (on) now.add(key);
-      else now.delete(key);
-      return now;
-    });
+  const { tick } = useTickRun(
+    groups.flatMap(([, of]) => of.map((d) => d.key)),
+    (keys, on) =>
+      setTicked((was) => {
+        const now = new Set(was);
+        for (const key of keys) {
+          if (on) now.add(key);
+          else now.delete(key);
+        }
+        return now;
+      }),
+  );
 
   async function hand() {
     setHanding(true);
@@ -173,6 +180,7 @@ export function PickDocumentsWindow({
           {say("None of them has those words.")}
         </p>
       )}
+      <RunHint of={shown.length} />
       {groups.map(
         ([title, of]) =>
           of.length > 0 && (
@@ -180,20 +188,13 @@ export function PickDocumentsWindow({
               <h3 className="text-xs font-medium text-ink2">{title}</h3>
               <ul className="mt-1 divide-y divide-border">
                 {of.map((d) => (
-                  <li key={d.key}>
-                    <label className="flex cursor-pointer items-start gap-3 py-2">
-                      <input
-                        type="checkbox"
-                        checked={ticked.has(d.key)}
-                        onChange={(e) => put(d.key, e.target.checked)}
-                        className="mt-1 accent-[var(--accent)]"
-                      />
-                      <span className="min-w-0">
-                        <span className="block break-words text-sm text-ink">{d.title}</span>
-                        <span className="block break-words text-xs text-ink3">{about(d)}</span>
-                      </span>
-                    </label>
-                  </li>
+                  <TickRow
+                    key={d.key}
+                    checked={ticked.has(d.key)}
+                    onTick={(e, on) => tick(e, d.key, on)}
+                    title={d.title}
+                    about={about(d)}
+                  />
                 ))}
               </ul>
             </section>

@@ -4,7 +4,7 @@
 // What the subscriptions put on PM's Calendar. PM draws the dates from the last set it was sent, whether
 // or not this page is open, so the set reaches two years ahead.
 
-import { moneyText } from "./amount";
+import { moneyText } from "../../../../src/kit/lib/money";
 import { tidyLine } from "./line";
 import { addDays, addMonths, chargesBetween } from "./recur";
 import type { Day, Subscription } from "./types";

@@ -79,10 +79,10 @@ export default function CalendarWindow() {
     return () => offs.forEach((off) => off());
   }, [check]);
 
-  // The ~30 s Google change check, for this window itself: the main window's runs only while main is
+  // The Google change check (~10 s here), for this window itself: the main window's runs only while main is
   // on screen, and with it hidden in the tray this window may be the only one. Not behind the lock
   // gate, where there is no store to read and nothing to refresh.
-  useCalendarChangeCheck(gate === "open");
+  useCalendarChangeCheck(gate === "open", true);
 
   // This window keeps its own copy of what a "who did you meet?" card was given and not yet saved
   // (names and a note): it goes whenever the store is closed behind a gate, as in the main window.

@@ -164,7 +164,7 @@ export function VaultCurtain({
           )}
         </p>
         {status.half_changed ? (
-          <Callout as="p" tone="warning" className="mt-4">
+          <Callout as="p" live={false} className="mt-4">
             {say(
               "PM in {where} is part-way through changing this vault. If PM isn't open there, open it: it puts the vault right, and you can continue here after that. If you can't, restart PM here, and it offers to look through the vault itself.",
               { where },

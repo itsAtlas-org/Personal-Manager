@@ -4,7 +4,7 @@
 // Reading the cells of a statement: days in either order, and amounts as banks write them. What could be
 // read two ways is never guessed: the caller asks.
 
-import { AMOUNT_MOST, decimalsOf, isCurrency } from "../money/amount";
+import { AMOUNT_MOST, decimalsOf, isCurrency } from "../../../../src/kit/lib/money";
 import { isDay } from "../money/recur";
 import type { Day } from "../money/types";
 

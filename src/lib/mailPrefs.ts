@@ -129,3 +129,9 @@ export function useMailPrefs() {
     setStacked,
   };
 }
+
+/** Whether PM's list of flights, trains and stays looks in the mail each time it opens (INVARIANTS.md I-47). */
+export const lookInMailAlways = (): boolean => readStored(PREF_KEY).bookingsAlways === true;
+
+export const setLookInMailAlways = (always: boolean): void =>
+  writeStored(PREF_KEY, { bookingsAlways: always });

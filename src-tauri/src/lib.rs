@@ -117,6 +117,7 @@ mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
 mod hardware;
+mod health;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
@@ -837,6 +838,8 @@ pub struct AppState {
     /// What the mail sync remembers between passes (which one is running, what an account waits for).
     /// In memory only, bound to the store epoch it was learned in.
     pub mail: mail::Runtime,
+    /// Which Google Health accounts are being read, and what stopped the last look at one.
+    pub health: health::reading::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -939,6 +942,8 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// How far the day's plan is while it is being made, for a window that opens in the middle of it.
+    pub planning: Mutex<Option<commands::Planning>>,
     /// The question typed in the Focus box that the assistant is answering (#1446).
     pub focus_talk: commands::FocusTalk,
     /// The mail the assistant is writing words for (#1498).
@@ -1228,6 +1233,7 @@ impl AppState {
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             mail: mail::Runtime::default(),
+            health: health::reading::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -1247,6 +1253,7 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            planning: Mutex::default(),
             focus_talk: commands::FocusTalk::default(),
             mail_writing: commands::MailWriting::default(),
             lookups: commands::Lookups::default(),
@@ -2827,6 +2834,8 @@ pub fn run() {
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
+            settings::app_lock_methods,
+            settings::set_up_app_lock,
             commands::unlock_app,
             commands::vault_status,
             commands::vault_change_status,
@@ -3062,6 +3071,7 @@ pub fn run() {
             commands::save_mail_file,
             commands::file_mail,
             commands::undo_mail_filing,
+            commands::bin_mail,
             commands::mail_rules,
             commands::mail_rule_from_words,
             commands::mail_rule_would_catch,
@@ -3084,6 +3094,14 @@ pub fn run() {
             commands::mail_ready_to_file,
             commands::link_google_mail,
             commands::unlink_google_mail,
+            commands::link_google_health,
+            commands::unlink_google_health,
+            commands::google_health_accounts,
+            commands::sync_google_health,
+            commands::preview_health_files,
+            commands::import_health_files,
+            commands::health_files,
+            commands::remove_health_files,
             commands::link_outlook_mail,
             commands::unlink_outlook_mail,
             commands::find_mail_server,
@@ -3263,6 +3281,8 @@ pub fn run() {
             commands::clear_map_data,
             commands::size_map_area,
             commands::choose_map_folder,
+            commands::use_own_map_folder,
+            commands::open_map_folder,
             commands::download_map_area,
             commands::download_next_map_part,
             commands::stop_map_download,
@@ -3270,9 +3290,8 @@ pub fn run() {
             commands::delete_map_area,
             commands::set_map_town_level,
             commands::download_place_lists,
-            commands::stop_place_list,
-            commands::delete_place_list,
-            commands::people_countries,
+            commands::stop_place_lists,
+            commands::delete_place_lists,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,
@@ -3359,6 +3378,7 @@ pub fn run() {
             mods::mod_documents,
             mods::mod_hand_documents,
             mods::mod_save_picture,
+            mods::mod_save_file,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

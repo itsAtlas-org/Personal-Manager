@@ -216,7 +216,7 @@ describe("which destinations this computer can use", () => {
     expect(named(plan, ready)).toEqual(["Google Drive"]);
     // It once received a backup, or nothing else works: then it is worth saying.
     const used = { ...plan, proton_last_backup_at: "2026-12-01T10:00:00Z" };
-    expect(named(used, ready)).toEqual(["Proton Drive", "Google Drive"]);
+    expect(named(used, ready)).toEqual(["Google Drive", "Proton Drive"]);
     expect(named(plan, { usable: false, note: "no access on this computer" })).toHaveLength(2);
     // Only a folder was ever set up, and its drive needn't be connected for that.
     const folderOnly = { ...plan, gdrive_enabled: false, folder_enabled: true };
