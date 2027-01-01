@@ -52,8 +52,9 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   connectPm(host);
   const theme = frameThemeStore(host);
   const store = createQuotesStore();
-  // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
   host.onEvent((event) => {
+    if (event.name === "document.text") store.takeDocument(event.payload);
+    // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
     if (event.name === "lifecycle.suspend") void store.idle().then(() => host.flushed());
   });
   await theme.ready;

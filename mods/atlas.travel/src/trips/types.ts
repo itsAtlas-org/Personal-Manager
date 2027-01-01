@@ -3,6 +3,7 @@
 
 // What the page works with.
 
+import type { HandedDocument } from "../../../../src/kit/lib/documentTables";
 import type { Home } from "../exports/homes";
 import type { Seen } from "../exports/seen";
 import type { Picked } from "../tickets/picked";
@@ -249,6 +250,10 @@ export interface TravelStore {
   askForPapers(trip: string): void;
   /** What they ticked there. */
   takePapers(papers: readonly Paper[]): void;
+  /** Open PM's list for one document whose text goes to `onText`. Fails when PM can't show it. */
+  askForList(onText: (document: HandedDocument) => void): Promise<void>;
+  /** PM's word of the one they picked. */
+  takeList(payload: unknown): void;
   /** Take one off the trip. The document itself stays in PM. */
   removePaper(trip: string, key: string): void;
   /** Show one in PM's own reader. */

@@ -1,9 +1,9 @@
 {
   "id": "atlas.quotes",
   "name": "Daily quote",
-  "description": "One of your own quotes a day at the top of Focus. Add them by hand or paste a list.",
-  "version": "1.0.1",
-  "apiVersion": { "min": "1.5", "target": "1.5" },
+  "description": "One of your own quotes a day at the top of Focus. Add them by hand, paste a list, or take them from a document.",
+  "version": "1.1.0",
+  "apiVersion": { "min": "1.20", "target": "1.20" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -14,7 +14,11 @@
   "licence": "AGPL-3.0-or-later",
   "permissions": [
     { "id": "storage", "why": "Keeps your quotes." },
-    { "id": "ui.tab", "why": "Shows your list in its own tab." }
+    { "id": "ui.tab", "why": "Shows your list in its own tab." },
+    {
+      "id": "documents.words",
+      "why": "Reads the one document you pick in PM's own list, to take quotes from it."
+    }
   ],
   "contributions": {
     "nav.tab": { "label": "Daily quote" },
@@ -23,7 +27,7 @@
       {
         "id": "quotes-add",
         "title": "Add quotes",
-        "body": "Type a quote, or paste many at once, one on each line. Put the author after a dash, or on the next line starting with a long dash.\nA quote can be 200 characters long and the list can hold 500. A line that is too long stays in the box so that you can shorten it."
+        "body": "Type a quote, or paste many at once, one on each line. Put the author after a dash, or on the next line starting with a long dash.\nA quote can be 200 characters long and the list can hold 500. A line that is too long stays in the box so that you can shorten it.\nFrom a document takes them from a table in one of your documents, such as a database you brought in from Notion, or a spreadsheet. Pick the document in PM's list, then say which column has the quote and which the author. You see the first few before anything is added. A document without a table goes into the box as it is, so that you can take out what isn't a quote.\nQuotes that are in the list already aren't added again, so you can take the same document once more later on. PM hands over about 56,000 letters of a document at most, and Daily quote tells you when there was more."
       },
       {
         "id": "quotes-day",

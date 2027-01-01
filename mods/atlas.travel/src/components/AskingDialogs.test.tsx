@@ -179,3 +179,30 @@ it("has ideas that change only what is ticked", async () => {
     ["", "2026-10-04", "2026-10-09"],
   ]);
 });
+
+it("takes the list from a document that is in PM, with its tables as rows", async () => {
+  openList();
+  write("Oslo 2018");
+  pm.answer("ui.pickDocumentText", { shown: true });
+  await ask("From a document…");
+  const hand = (payload: object) => act(() => store.takeList(payload));
+  const text =
+    "# Trips\n\n| Place | When |\n| --- | --- |\n| [Porto](./doc-1.md) | May 2019 |\n| Berg";
+  hand({ key: "k", title: "Trips", text, cut: true });
+  expect(screen.getByLabelText("Your list")).toHaveProperty(
+    "value",
+    "Oslo 2018\n\n# Trips\n\nPlace | When\nPorto | May 2019",
+  );
+  expect(screen.getByText(/longer than PM hands over at once/)).toBeTruthy();
+
+  // Nobody asked for this one.
+  hand({ key: "k", title: "Other", text: "Other", cut: false });
+  expect(screen.getByLabelText("Your list")).not.toHaveProperty(
+    "value",
+    expect.stringContaining("Other"),
+  );
+
+  pm.answer("ui.pickDocumentText", refuse("MOD-5001", "PM can't show its list now."));
+  await ask("From a document…");
+  expect(screen.getByText("PM can't show its list now.")).toBeTruthy();
+});

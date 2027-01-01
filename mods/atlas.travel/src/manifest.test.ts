@@ -110,6 +110,10 @@ beforeAll(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Boarding pass" }));
     fireEvent.click(screen.getByRole("button", { name: "Save all trips to a file" }));
   });
+  act(() => press("Bring in trips"));
+  act(() => press("Bring in a list"));
+  await act(async () => press("From a document…"));
+  act(() => press("Cancel"));
   act(() => press("Ask for ideas"));
   await act(async () => press("Ask the model"));
   act(() => press("Map"));
@@ -131,7 +135,7 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these twelve", () => {
+  it("the calls the source names are the calls a run makes, and these thirteen", () => {
     expect(namedCalls).toEqual([
       ...[
         "ai.complete",
@@ -141,7 +145,8 @@ describe("what the page does is covered by what the manifest asks for", () => {
         "storage.set",
         "theme.get",
       ],
-      ...["trips.set", "ui.openPickedDocument", "ui.pickBookings", "ui.pickDocuments"],
+      ...["trips.set", "ui.openPickedDocument", "ui.pickBookings", "ui.pickDocumentText"],
+      "ui.pickDocuments",
       ...["ui.saveFile", "ui.savePicture"],
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
@@ -149,7 +154,13 @@ describe("what the page does is covered by what the manifest asks for", () => {
 
   it("the events the source names are what was ticked, PM's word before it goes, and a new theme", () => {
     expect(namedEvents).toEqual([
-      ...["bookings.picked", "documents.picked", "lifecycle.suspend", "theme.changed"],
+      ...[
+        "bookings.picked",
+        "document.text",
+        "documents.picked",
+        "lifecycle.suspend",
+        "theme.changed",
+      ],
     ]);
     // PM waits for the last save only when the manifest says that the page answers.
     expect(manifest.answersSuspend).toBe(true);

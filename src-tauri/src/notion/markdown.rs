@@ -400,6 +400,26 @@ impl Writer<'_> {
     }
 }
 
+/// Somebody's words, which mean nothing else in Markdown, on one line.
+pub(crate) fn plain_words(text: &str) -> String {
+    words(&one_line(text), Stands::default())
+}
+
+/// A table of plain words, or several where it is long.
+pub(crate) fn plain_tables(columns: &[String], rows: Vec<Vec<String>>) -> Vec<String> {
+    let stands = Stands {
+        cell: true,
+        ..Stands::default()
+    };
+    let columns: Vec<String> = columns.iter().map(|name| one_line(name)).collect();
+    let rows = rows.into_iter().map(|row| {
+        row.iter()
+            .map(|cell| words(&one_line(cell), stands))
+            .collect()
+    });
+    tables(&columns, rows.collect(), 0)
+}
+
 /// The table without the columns that are empty in every row.
 fn tables(columns: &[String], rows: Vec<Vec<String>>, title: usize) -> Vec<String> {
     let has = |i: usize| {

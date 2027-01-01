@@ -69,6 +69,7 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   host.onEvent((event) => {
     if (event.name === "bookings.picked") store.bringIn(readPicked(event.payload));
     if (event.name === "documents.picked") store.takePapers(readPapers(event.payload));
+    if (event.name === "document.text") store.takeList(event.payload);
     // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
     if (event.name === "lifecycle.suspend") void store.idle().then(() => host.flushed());
   });

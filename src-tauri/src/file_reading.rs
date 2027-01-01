@@ -120,6 +120,9 @@ pub(crate) async fn text_of(
         }
     }
     let (mut text, title) = sidecar.convert(path)?;
+    if how.formatted && ext == "json" {
+        text = crate::json_text::readable(&text).unwrap_or(text);
+    }
     let mut by = vec![Reader::Convert];
     if ext != "pdf" || how.scans == Scans::No || !sidecar.optional_ocr_ready() {
         return Ok((ReadText::of(&text, &by), title));
@@ -156,6 +159,15 @@ pub(crate) async fn text_of(
         }
     }
     Ok((ReadText::of(&text, &by), title))
+}
+
+/// A text file of a connected account, as it came.
+pub(crate) fn text_file(bytes: &[u8], mime: &str, how: &How) -> Option<ReadText> {
+    let text = String::from_utf8_lossy(bytes);
+    let json = (how.formatted && mime == "application/json")
+        .then(|| crate::json_text::readable(&text))
+        .flatten();
+    ReadText::of(json.as_deref().unwrap_or(&text), &[Reader::Plain])
 }
 
 fn is_photo_ext(ext: &str) -> bool {

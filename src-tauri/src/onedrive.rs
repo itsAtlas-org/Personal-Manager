@@ -28,10 +28,10 @@ use serde_json::Value;
 
 use crate::cloud_sync::convert_downloaded_binary;
 use crate::error::{Error, Result};
-use crate::file_reading::How;
+use crate::file_reading::{self, How};
 use crate::index_only::{self, ChangeEvent, ItemState};
 use crate::microsoft;
-use crate::readers::{ReadText, Reader};
+use crate::readers::ReadText;
 use crate::{connector_sync, secrets, AppState};
 
 /// Cap on a single fetched file body (25 MiB) so one huge file can't balloon memory; an over-cap file
@@ -972,10 +972,7 @@ pub async fn fetch_body(
                 item.id
             );
             let bytes = microsoft::authorized_get_bytes(token_key, &url, MAX_FILE_BYTES).await?;
-            Ok(ReadText::of(
-                &String::from_utf8_lossy(&bytes),
-                &[Reader::Plain],
-            ))
+            Ok(file_reading::text_file(&bytes, &item.mime_type, how))
         }
         FetchPlan::DownloadBinary => {
             let url = format!(
@@ -1237,7 +1234,7 @@ mod tests {
             "parentReference": {"id": "01DPARENT", "name": "Reports"}
         }))
         .unwrap();
-        let read = ReadText::of("body", &[Reader::Plain]).unwrap();
+        let read = ReadText::of("body", &[crate::readers::Reader::Plain]).unwrap();
         let ptr = item.pointer("onedrive:a@b.com:01F".into(), read.clone());
         assert_eq!(ptr.source_parent_folder_id.as_deref(), Some("01DPARENT"));
         assert_eq!(ptr.source_parent_folder_name.as_deref(), Some("Reports"));

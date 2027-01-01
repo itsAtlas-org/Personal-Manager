@@ -25,3 +25,5 @@ mod inline;
 mod markdown;
 mod page;
 pub mod run;
+
+pub(crate) use markdown::{plain_tables, plain_words};

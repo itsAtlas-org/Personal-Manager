@@ -44,7 +44,11 @@ let run: MemoryPm;
 beforeAll(async () => {
   document.body.innerHTML = '<div id="root"></div>';
   run = await memoryPm({
-    answers: { "theme.get": { vars: {}, mode: "dark" }, "focus.panel.set": { count: 1 } },
+    answers: {
+      "theme.get": { vars: {}, mode: "dark" },
+      "focus.panel.set": { count: 1 },
+      "ui.pickDocumentText": null,
+    },
   });
   await act(async () => {
     await boot({ doc: document, win: window, connect: async () => run.host });
@@ -57,6 +61,7 @@ beforeAll(async () => {
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "From a document…" }));
     await run.quiet();
   });
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -64,8 +69,14 @@ beforeAll(async () => {
 });
 
 describe("what the page does is covered by what the manifest asks for", () => {
-  it("the calls the source names are the calls a run makes, and these four", () => {
-    expect(named).toEqual(["focus.panel.set", "storage.get", "storage.set", "theme.get"]);
+  it("the calls the source names are the calls a run makes, and these five", () => {
+    expect(named).toEqual([
+      "focus.panel.set",
+      "storage.get",
+      "storage.set",
+      "theme.get",
+      "ui.pickDocumentText",
+    ]);
     expect(run.methods().sort()).toEqual(named);
     expect(manifest.answersSuspend).toBe(CODE.includes('"lifecycle.suspend"'));
   });

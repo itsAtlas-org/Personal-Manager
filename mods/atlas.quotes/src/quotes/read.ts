@@ -61,7 +61,8 @@ const ONLY_BY = /^[\u2013\u2014\u2015]\s*(\S.*)$/u;
 const NAME =
   /^[\p{Lu}\p{Lt}\p{Lo}\d"'\u2018\u201c].*[^.!?\u2026,;:]$|^\p{Lu}.*\p{Lu}\p{Ll}{0,2}\.$/u;
 
-function split(line: string): Pick<Quote, "text" | "author"> {
+/** A line's quote and its author, when one stands after a dash. */
+export function split(line: string): Pick<Quote, "text" | "author"> {
   const found = BY.exec(line);
   if (found && lengthOf(found[2]) <= AUTHOR_MOST && NAME.test(found[2])) {
     return { text: found[1], author: found[2] };
@@ -95,6 +96,10 @@ export function readPasted(raw: string): Pasted {
   }
   return { quotes, left };
 }
+
+/** As a line of the box. */
+export const lineOf = ({ text, author }: Pick<Quote, "text" | "author">): string =>
+  author ? `${text} \u2014 ${author}` : text;
 
 // --- as stored ------------------------------------------------------------------------------------
 

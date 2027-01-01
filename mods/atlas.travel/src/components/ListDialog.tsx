@@ -7,6 +7,7 @@
 import { useRef, useState } from "react";
 import { Button, Callout, Collapsible, Dialog } from "../../../../src/kit";
 import { formatNumber } from "../../../../src/kit/lib/format";
+import { wholeLines, wordsIn } from "../../../../src/kit/lib/documentTables";
 import { useTickRun } from "../../../../src/kit/lib/useTickRun";
 import { say, sayCount } from "../../../../src/kit/lib/words";
 import { linesOf, LIST_MOST, partsOf, textOf, type Line } from "../asking/list";
@@ -25,6 +26,10 @@ import { countText } from "./words";
 
 const FAILED = say("That file couldn't be read. Choose it again.");
 
+const CUT = say(
+  "That document is longer than PM hands over at once, so only its first part is here. Paste the rest.",
+);
+
 interface Found extends ListRead {
   /** So many more are in Travel already. */
   there: number;
@@ -40,13 +45,27 @@ export function ListDialog({ store, onClose }: { store: TravelStore; onClose: ()
 
   const questions = partsOf(linesOf(text)).length;
 
+  const add = (more: string) =>
+    setText((was) => (was.trim() === "" ? more : `${was.trimEnd()}\n\n${more}`));
+
   const open = async (files: readonly File[]) => {
     setError(null);
     try {
-      const more = await textOf(files);
-      setText((was) => (was.trim() === "" ? more : `${was.trimEnd()}\n\n${more}`));
+      add(await textOf(files));
     } catch (failed) {
       setError(new PmError(failed instanceof ExportError ? failed.message : FAILED));
+    }
+  };
+
+  const openDocument = async () => {
+    setError(null);
+    try {
+      await store.askForList(({ text, cut }) => {
+        add(wordsIn(wholeLines(text, cut)));
+        if (cut) setError(new PmError(CUT));
+      });
+    } catch (failed) {
+      setError(failed instanceof PmError ? failed : new PmError(FAILED));
     }
   };
 
@@ -150,7 +169,10 @@ export function ListDialog({ store, onClose }: { store: TravelStore; onClose: ()
                 />
               )}
             </Field>
-            <Button onClick={() => input.current?.click()}>{say("Choose files")}</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => input.current?.click()}>{say("Choose files")}</Button>
+              <Button onClick={() => void openDocument()}>{say("From a document…")}</Button>
+            </div>
             <OnlineChoice online={online} onChange={setOnline} />
             {questions > 1 && (
               <p className="text-xs text-ink3">

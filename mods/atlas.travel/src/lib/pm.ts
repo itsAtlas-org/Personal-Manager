@@ -105,6 +105,12 @@ export async function askForDocuments(wanted: Wanted): Promise<void> {
   await call("ui.pickDocuments", wanted);
 }
 
+/** Ask for one document whose text Travel may read. It comes as `document.text`; nothing comes when they close the
+ *  list. */
+export async function askForDocumentText(): Promise<void> {
+  await call("ui.pickDocumentText", { sure: [], words: [] });
+}
+
 /** Open a document they picked in PM's own reader. PM refuses one that is gone (`NOT_THERE`). */
 export async function openDocument(key: string): Promise<void> {
   await call("ui.openPickedDocument", { key });

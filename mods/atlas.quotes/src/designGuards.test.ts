@@ -33,9 +33,14 @@ describe("the design system's rules", () => {
   });
 
   it("every <label> names its control", () => {
-    const [, view] = SOURCES.find(([path]) => path === "components/QuotesView.tsx") ?? [];
-    expect(filesWith(/<label\s/)).toEqual(["components/QuotesView.tsx"]);
-    expect(view?.match(/<label\s/g)).toHaveLength(view?.match(/<label htmlFor=/g)?.length ?? 0);
+    const files = SOURCES.filter(([, text]) => /<label\s/.test(text));
+    expect(files.map(([path]) => path)).toEqual([
+      "components/FromDocument.tsx",
+      "components/QuotesView.tsx",
+    ]);
+    for (const [, text] of files) {
+      expect(text.match(/<label\s/g)).toHaveLength(text.match(/<label htmlFor=/g)?.length ?? 0);
+    }
   });
 
   // `--border2` is too faint to be the only edge of a control (WCAG 1.4.11).

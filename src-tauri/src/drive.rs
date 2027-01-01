@@ -31,7 +31,7 @@ use serde_json::Value;
 
 use crate::cloud_sync::{convert_downloaded_binary, stage_temp};
 use crate::error::{Error, Result};
-use crate::file_reading::How;
+use crate::file_reading::{self, How};
 use crate::google::{self, Token};
 use crate::index_only::{self, ChangeEvent, ItemState};
 use crate::readers::{ReadText, Reader};
@@ -3196,10 +3196,7 @@ pub async fn fetch_body(
                 keys.as_deref(),
             )
             .await?;
-            Ok(ReadText::of(
-                &String::from_utf8_lossy(&bytes),
-                &[Reader::Plain],
-            ))
+            Ok(file_reading::text_file(&bytes, &file.mime_type, how))
         }
         FetchPlan::DownloadBinary => {
             let url = format!(
@@ -3408,10 +3405,7 @@ pub async fn text_of(
     how: &How,
 ) -> Result<Option<ReadText>> {
     match fetch_plan(mime) {
-        FetchPlan::DownloadText => Ok(ReadText::of(
-            &String::from_utf8_lossy(&bytes),
-            &[Reader::Plain],
-        )),
+        FetchPlan::DownloadText => Ok(file_reading::text_file(&bytes, mime, how)),
         _ => convert_downloaded_binary(state, "pm-drive-", name, mime, Ok(bytes), how).await,
     }
 }

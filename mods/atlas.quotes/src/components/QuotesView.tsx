@@ -6,6 +6,7 @@
 import { useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Button, Input } from "../../../../src/kit";
 import type { Quote } from "../quotes/read";
+import { FromDocument } from "./FromDocument";
 import type { QuotesStore } from "../quotes/store";
 import { say, sayWith } from "../../../../src/kit/lib/words";
 
@@ -13,33 +14,56 @@ const LABEL = "mb-1 block text-xs font-medium text-ink2";
 
 function AddBox({ store }: { store: QuotesStore }) {
   const id = useId();
+  const { paper } = useSyncExternalStore(store.subscribe, store.get);
   const [text, setText] = useState("");
+  /** Beside what is in the box already. */
+  const keep = (more: string) =>
+    setText((was) => [was.trimEnd(), more].filter((part) => part !== "").join("\n"));
   const add = (e: FormEvent) => {
     e.preventDefault();
     setText(store.add(text));
   };
   return (
-    <form data-help="quotes-add" onSubmit={add}>
-      <label htmlFor={id} className={LABEL}>
-        {say("Add quotes")}
-      </label>
-      <textarea
-        id={id}
-        rows={3}
-        value={text}
-        aria-describedby={`${id}-hint`}
-        onChange={(e) => setText(e.target.value)}
-        className="pm-input w-full resize-y rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2 outline-none transition focus:border-accent-text"
-      />
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <p id={`${id}-hint`} className="text-xs text-ink3">
-          {say("One on each line, with the author after a dash.")}
-        </p>
-        <Button type="submit" variant="primary" disabled={text.trim() === ""}>
-          {say("Add")}
-        </Button>
-      </div>
-    </form>
+    <>
+      <form data-help="quotes-add" onSubmit={add}>
+        <label htmlFor={id} className={LABEL}>
+          {say("Add quotes")}
+        </label>
+        <textarea
+          id={id}
+          rows={3}
+          value={text}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => setText(e.target.value)}
+          className="pm-input w-full resize-y rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2 outline-none transition focus:border-accent-text"
+        />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p id={`${id}-hint`} className="text-xs text-ink3">
+            {say("One on each line, with the author after a dash.")}
+          </p>
+          <div className="flex gap-2">
+            <Button onClick={() => store.pickDocument()}>{say("From a document…")}</Button>
+            <Button type="submit" variant="primary" disabled={text.trim() === ""}>
+              {say("Add")}
+            </Button>
+          </div>
+        </div>
+      </form>
+      {paper && (
+        <FromDocument
+          paper={paper}
+          onClose={store.closeDocument}
+          onText={(words) => {
+            store.closeDocument();
+            keep(words);
+          }}
+          onAdd={(read) => {
+            store.closeDocument();
+            keep(store.addRead(read));
+          }}
+        />
+      )}
+    </>
   );
 }
 

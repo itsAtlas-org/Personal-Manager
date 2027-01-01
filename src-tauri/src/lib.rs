@@ -150,6 +150,7 @@ mod ingest;
 // in-memory memory of rows that failed. The gateway's executors drive both.
 mod entry_health;
 // What PM keeps of a connected file: nothing but its summary, its words, or its whole text.
+mod json_text;
 mod kept_text;
 mod ladder;
 mod lang;

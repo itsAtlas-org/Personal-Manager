@@ -2,6 +2,11 @@
 
 Travel's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.18.0
+
+- Bring in a list takes a document from PM too, under From a document: a page or a table you brought in from Notion, a
+  spreadsheet, or notes you wrote in PM.
+
 ## 1.16.0
 
 - Health can show your trips beside your steps, sleep and heart rate, once you turn that on in Health. Travel leaves it

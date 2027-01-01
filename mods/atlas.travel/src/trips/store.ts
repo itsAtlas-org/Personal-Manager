@@ -18,12 +18,14 @@ import {
   YEARS_KEY,
   type Seen,
 } from "../exports/seen";
+import { readHanded, type HandedDocument } from "../../../../src/kit/lib/documentTables";
 import { writeOwn } from "../exports/ownFile";
 import { HOMES_KEY, homesOn, livedIn, readHomes, writeHomes, type Home } from "../exports/homes";
 import { fold } from "../places/airports";
 import {
   askForBookings,
   askForDocuments,
+  askForDocumentText,
   FILE_MOST,
   getStored,
   NOT_THERE,
@@ -154,6 +156,8 @@ export function createTravelStore(env: StoreEnv): TravelStore {
   let coming: readonly Picked[] = [];
   /** The trip that PM's list of documents was opened for. */
   let papersFor: string | null = null;
+  /** Where the text of the document they pick next goes. */
+  let listFor: ((document: HandedDocument) => void) | null = null;
 
   /** Every write, one after the other. */
   let writes: Promise<unknown> = Promise.resolve();
@@ -734,6 +738,16 @@ export function createTravelStore(env: StoreEnv): TravelStore {
         return;
       }
       each(trip.id, (t) => ({ ...t, papers: withPapers(t.papers, papers) }));
+    },
+    askForList(onText) {
+      listFor = onText;
+      return askForDocumentText();
+    },
+    takeList(payload) {
+      const document = readHanded(payload);
+      if (document === null) return;
+      listFor?.(document);
+      listFor = null;
     },
     removePaper: (id, key) =>
       each(id, (trip) => ({ ...trip, papers: trip.papers.filter((p) => p.key !== key) })),

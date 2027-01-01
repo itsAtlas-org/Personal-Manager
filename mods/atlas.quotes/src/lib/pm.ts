@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The page's door to PM: the four calls it makes, each over the bridge (src/kit/host.ts), and its theme
+// The page's door to PM: the calls it makes, each over the bridge (src/kit/host.ts), and its theme
 // (frame/theme.ts). What PM answers is read defensively; what PM refuses comes out as a `PmError` whose
 // text is PM's own sentence, ready to be shown.
 
@@ -77,4 +77,10 @@ export interface FocusLine {
 /** Give PM the whole list for the line of the day, in place of the one before. */
 export async function showOnFocus(items: readonly FocusLine[]): Promise<void> {
   await call("focus.panel.set", { items });
+}
+
+/** Ask the person, in PM's own list, for one of their documents. It comes as `document.text`; nothing comes when
+ *  they close the list. */
+export async function askForDocument(): Promise<void> {
+  await call("ui.pickDocumentText", { sure: [], words: [] });
 }
