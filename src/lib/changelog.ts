@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.466.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Remember's quiz on Focus is only as tall as it needs to be, and you can pick the answer from a few choices.",
+    ],
+  },
+  {
     version: "3.465.0-alpha",
     date: "2027-01-01",
     highlights: ["PM now keeps count of how often its filing suggestions are right."],
