@@ -148,7 +148,7 @@ fn only_accounts_with_a_yes_are_looked_at() {
     assert!(today(&m.conn, now()).unwrap().is_none());
 }
 
-/// A phone has no assistant to ask for.
+/// A phone counts every account, whatever its assistant may read.
 #[test]
 fn a_phone_looks_at_every_account() {
     let m = mailbox();

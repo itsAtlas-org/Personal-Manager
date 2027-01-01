@@ -466,8 +466,292 @@
       ],
     };
   };
+
+  // --- PM's assistant -----------------------------------------------------------------------------------
+  const ai = {
+    sw: { on: !!start.ai, contacts: false, small: start.ai?.small ?? "not_said" },
+    health: { on: false, companies: [] },
+    keys: new Set(start.ai?.key ?? []),
+    row: start.ai?.key ? [start.ai.key[0], start.ai.model ?? "claude-made-up"] : null,
+    limits: {},
+    talk: [...(start.ai?.talk ?? [])],
+    log: [...(start.ai?.log ?? [])],
+    plan: start.ai?.plan ?? null,
+    hour: 7,
+  };
+  const COMPANY = { openai: "OpenAI", gemini: "Google Gemini", anthropic: "Anthropic" };
+  const models = (id) =>
+    ["made-up", "made-up-small"].map((x, i) => ({
+      id: `${id === "anthropic" ? "claude" : id}-${x}`,
+      name: `${COMPANY[id]} ${i ? "Small" : "Large"}`,
+      price_in: i ? 1 : 5,
+      price_out: i ? 4 : 25,
+    }));
+  const limitOf = (id) => ({
+    limit_usd: ai.limits[id] ?? null,
+    spent_today_usd: 0.12,
+    unpriced_today: 0,
+    reached: false,
+  });
+  const routes = () => {
+    const first = (provider, model) => ({
+      key: `${provider}:${model}`,
+      kind: "cloud",
+      provider,
+      model,
+      name: model,
+      effort: null,
+      effort_options: [],
+      status: { kind: "ready" },
+    });
+    const background = { entries: [first("openrouter", "maker/model-one")], derived: true };
+    return {
+      chat: background,
+      background,
+      assistant: ai.list ?? (ai.row ? { entries: [first(...ai.row)] } : background),
+      assistant_own: !!(ai.list ?? ai.row),
+      first,
+    };
+  };
+  const entry = (id, change, about, fields, more = {}) => ({
+    id,
+    batch: 1,
+    origin: { from: "focus", conversation: null, message: null },
+    said: "",
+    small: true,
+    state: "proposed",
+    change,
+    about,
+    project: null,
+    fields,
+    becomes: null,
+    reason: "",
+    based_on: [],
+    since: [],
+    at: new Date().toISOString(),
+    undone_at: null,
+    ...more,
+  });
+  window.entry = entry;
+  let stopped = false;
+  const exchange = (question, answer, more = {}) => {
+    const x = {
+      id: 1 + ai.talk.length,
+      asked_at: new Date().toISOString(),
+      question,
+      answer,
+      model: "claude-made-up",
+      local: false,
+      open: true,
+      about_pm: false,
+      web: null,
+      health: false,
+      ...more,
+    };
+    ai.talk.unshift(x);
+    return x;
+  };
+  const answered = (id, state) => {
+    const x = ai.log.find((y) => y.id === id);
+    x.state = state;
+    if (x.change.kind === "edit_task") {
+      const t = tasks.find((y) => y.id === x.change.id);
+      const day = x.fields.find((f) => f.name === "do_start");
+      if (t && day) t.do_start = t.do_end = state === "undone" ? day.from : day.to;
+    }
+    setTimeout(() => {
+      window.tell("assistant://changed");
+      window.tell("tasks://changed");
+    });
+    return { id, result: "done" };
+  };
+
   const engine = {
     phone_kept: () => [...kept],
+    assistant_state: () => ai.sw,
+    set_assistant_on: ({ enabled }) => Object.assign(ai.sw, { on: enabled }),
+    set_assistant_contacts: ({ enabled }) => Object.assign(ai.sw, { contacts: enabled }),
+    set_assistant_small: ({ atOnce }) =>
+      Object.assign(ai.sw, { small: atOnce ? "at_once" : "ask" }),
+    assistant_health: () => ai.health,
+    set_assistant_health: ({ enabled }) => Object.assign(ai.health, { on: enabled }),
+    set_assistant_health_company({ company, enabled }) {
+      if (enabled && !ai.health.on) throw "Allow health first.";
+      const rest = ai.health.companies.filter((x) => x !== company);
+      return Object.assign(ai.health, { companies: enabled ? [...rest, company] : rest });
+    },
+    direct_providers_state: () => ({
+      providers: Object.keys(COMPANY).map((id) => ({
+        provider: id,
+        name: COMPANY[id],
+        opted_in: ai.keys.has(id),
+        key: ai.keys.has(id) ? "present" : "absent",
+        key_check: null,
+        shares_data: false,
+        tier: id === "gemini" ? "paid" : null,
+        blocked: null,
+        limit: limitOf(id),
+        roles: { background: { uses_this_provider: false, model: models(id)[0].id } },
+        models: models(id),
+      })),
+      roles: {},
+    }),
+    has_openrouter_background_key: () => ai.keys.has("openrouter"),
+    set_openrouter_background_key: () => void ai.keys.add("openrouter"),
+    phone_forget_openrouter: () => void ai.keys.delete("openrouter"),
+    openrouter_limit_state: () => limitOf("openrouter"),
+    set_daily_limit: ({ provider, usd }) => void (ai.limits[provider] = usd),
+    set_direct_opt_in: () => [],
+    /** A key with "free" in it is a free one, and one with "wrong" in it isn't right. */
+    save_direct_key({ provider, key }) {
+      const ok = !key.includes("wrong");
+      if (ok) ai.keys.add(provider);
+      return {
+        outcome: ok ? "ok" : "rejected",
+        saved: ok,
+        listed: [],
+        listed_total: 2,
+        note: null,
+        tier: provider === "gemini" ? (key.includes("free") ? "free" : "paid") : null,
+        refusal: null,
+      };
+    },
+    clear_direct_key: ({ provider }) => {
+      ai.keys.delete(provider);
+      return [];
+    },
+    route_status() {
+      const { first: _, ...all } = routes();
+      return all;
+    },
+    route_assistant_own() {
+      ai.list ??= structuredClone(routes().assistant);
+      return engine.route_status();
+    },
+    promote_entry({ provider, model }) {
+      const row = routes().first(provider, model);
+      ai.list.entries = [row, ...ai.list.entries.filter((x) => x.key !== row.key)];
+      return { route: ai.list, materialised: false, unused_saved: 0 };
+    },
+    route_remove({ index, key }) {
+      if (ai.list.entries[index].key !== key || ai.list.entries.length < 2) throw "Not that one.";
+      ai.list.entries.splice(index, 1);
+      return { route: ai.list, materialised: false, unused_saved: 0 };
+    },
+    list_models: () =>
+      ["one", "two", "three"].map((x, i) => ({
+        id: `maker/model-${x}`,
+        name: `Maker: Model ${x}`,
+        description: "",
+        context_length: 200000,
+        prompt_price: 0.000001 * (i + 1),
+        completion_price: 0.000004 * (i + 1),
+        input_modalities: ["text"],
+      })),
+    focus_talk: () => ({ exchanges: ai.talk, running: ai.running ?? null, lookups: [] }),
+    route_focus_input: ({ text }) => window.route?.(text) ?? { kind: "ask", text },
+    async ask_in_focus({ text, onWords }) {
+      const say = start.ai?.says ?? 'Start with [Call the harbour](#pm-open/task/1 "Open").';
+      ai.running = text;
+      stopped = false;
+      for (const word of say.split(/(?<= )/)) {
+        if (stopped) break;
+        onWords?.onmessage(word);
+        await later(start.ai?.slow ?? 2);
+      }
+      ai.running = null;
+      const x = stopped ? null : exchange(text, say);
+      window.tell("assistant://talk");
+      return x;
+    },
+    ask_about_pm({ text, guide }) {
+      const p = guide.parts.find((x) => x.name === "Security");
+      return exchange(text, `It is under [${p.name}](#pm-open/place/phone/${p.place}).`, {
+        about_pm: true,
+      });
+    },
+    stop_focus_answer: () => void (stopped = true),
+    put_focus_answer_away() {
+      for (const x of ai.talk) x.open = false;
+      return engine.focus_talk();
+    },
+    clear_focus_talk() {
+      ai.talk.length = 0;
+      return engine.focus_talk();
+    },
+    change_from_focus({ text }) {
+      const r = window.change(text);
+      if (r.result === "proposed") ai.log.unshift(...r.proposed.entries);
+      return r;
+    },
+    pick_focus_change({ text, draft }) {
+      const r = window.change(text, draft);
+      if (r.result === "proposed") ai.log.unshift(...r.proposed.entries);
+      return r;
+    },
+    decide_assistant_changes: ({ ids, yes, anyway }) =>
+      ids.map((id) =>
+        window.since && !anyway
+          ? { id, result: "changed", since: [] }
+          : answered(id, yes ? "applied" : "rejected"),
+      ),
+    undo_assistant_changes: ({ ids }) => ids.map((id) => answered(id, "undone")),
+    assistant_waiting: () => ai.log.filter((x) => x.state === "proposed"),
+    assistant_log: () => ({
+      entries: ai.log,
+      standing: ai.log.filter((x) => x.state === "applied").length,
+    }),
+    assistant_plan: () => ({
+      hour: ai.hour,
+      limit_usd: 2,
+      mail: false,
+      spent_usd: 0.3,
+      estimate: { usd: 0.02 },
+      plan: ai.plan,
+      error: null,
+    }),
+    set_assistant_plan({ hour }) {
+      ai.hour = hour;
+      return engine.assistant_plan();
+    },
+    async plan_the_day() {
+      await later(30);
+      const point = (key, text, why, more) => ({
+        key,
+        text,
+        why,
+        finding: null,
+        check: false,
+        about: [],
+        over: false,
+        ...more,
+      });
+      ai.plan = {
+        day: date(0),
+        current: true,
+        made_at: new Date().toISOString(),
+        focus: [
+          point("a", "Call the harbour", `The room is due on ${date(1)}.`, {
+            about: [{ href: "#pm-open/task/1", label: "Call the harbour", over: false }],
+          }),
+        ],
+        findings: [point("b", "Two meetings at the same time", "", { finding: "clash" })],
+        questions: [],
+      };
+      return engine.assistant_plan();
+    },
+    add_preference: () => 1,
+    mail_for_words: () => window.letter ?? { about: null, to: [], pick: [] },
+    let_assistant_read_mail: ({ sourceId, reads }) =>
+      void (boxes.find((b) => b.source_id === sourceId).assistant = reads),
+    help_write_mail: ({ words }) => ({
+      text: `Hello,\n\n${words}\n\nSam`,
+      subject: "About the room",
+      told: [],
+      unsaid: [],
+      missing: "",
+    }),
+    stop_mail_writing: () => null,
     phone_health_read: () => {
       health = madeHealth();
       return true;
@@ -1174,7 +1458,7 @@
         onmessage = () => {};
       },
       async invoke(name, args = {}) {
-        const { channel, ...plain } = args;
+        const { channel, onWords: _, ...plain } = args;
         asked.push([name, structuredClone(plain)]);
         await later(4);
         if (name === "phone")

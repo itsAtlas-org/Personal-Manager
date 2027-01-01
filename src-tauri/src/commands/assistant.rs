@@ -453,6 +453,11 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
         return Ok(fresh);
     };
 
+    // No screen of the phone shows a briefing, so by itself it asks no model for one.
+    if cfg!(mobile) && !force {
+        return briefing::get_briefing(&*state.conn()?);
+    }
+
     let Some(plan) = llm_gateway::resolve_plan(app, Role::Assistant)? else {
         // There are facts now, but nothing can write about them: a stored empty day would go on
         // saying "nothing needs you" over them, so it is cleared.

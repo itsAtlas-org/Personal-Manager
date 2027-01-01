@@ -119,7 +119,7 @@ async fn a_computer_for_the_simulated_phone() {
                     "tasks": side.titles(),
                     "notes": notes(&side),
                     "stones": side.list(
-                        "SELECT project_name || ': ' || label || ', ' || coalesce(state, 'open') FROM milestones",
+                        "SELECT project_name || ': ' || label || ', ' || coalesce(state, 'open') FROM project_milestones",
                     ),
                 });
                 std::fs::write(dir.join("state.new"), state.to_string()).unwrap();

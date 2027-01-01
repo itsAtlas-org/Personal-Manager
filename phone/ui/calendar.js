@@ -1239,9 +1239,9 @@ const times = (day, s, len) => {
   return { start_date: a, start_time: b, end_date: c, end_time: e };
 };
 const seenOf = (e) => ({ start: e.raw.start, end: e.raw.end, all_day: e.raw.all_day });
-async function move(e, day, s) {
-  const len = e.e - e.s,
-    back = pretend(e.id, { day, s, e: s + len, to: day });
+/** Move an event, and ask for which of a row it holds and who hears of it, where that is open. */
+export async function move(e, day, s, len = e.e - e.s) {
+  const back = pretend(e.id, { day, s, e: s + len, to: day });
   const request = {
     event_id: e.id,
     seen: seenOf(e),

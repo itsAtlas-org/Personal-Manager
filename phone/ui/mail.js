@@ -1293,6 +1293,9 @@ V.Write = (L, S) => {
         "padding: 5px 10px 8px; gap: 4px",
         ib(L, "!attach", "clip", "Attach a file", { s: z, c: L.ftc.ink2 }) +
           ib(L, "!times", "cal", "Offer free times", { s: z, c: L.ftc.ink2 }) +
+          (S.as.sw?.on && S.as.ai
+            ? ib(L, "Help", "spark", "Have the assistant write", { s: z, c: L.ftc.ink2 })
+            : "") +
           d("flex: 1") +
           mic(L, "Speak:write", "Speak instead", 46),
       ),

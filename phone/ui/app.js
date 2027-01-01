@@ -31,6 +31,8 @@ import { rest, scans, startLink } from "./link.js";
 import { tellHome } from "./home.js";
 import { openPile, openRules, openTidy, tidyAgain } from "./tidy.js";
 import { openProject, startStone, startTask } from "./projects.js";
+import { startAi } from "./ai.js";
+import { openChanged, startHelp, startTalk } from "./talk.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -301,8 +303,10 @@ function say(text, o = {}) {
   S.toast = o;
   const l = lookNow();
   const t = l.t;
-  toast.style.bottom = S.sheet ? "auto" : TABS.includes(S.scr) && view.wide ? "24px" : "80px";
-  toast.style.top = S.sheet ? "12px" : "";
+  // Under a talk stand its questions, which it must not cover.
+  const high = S.sheet || S.scr === "Talk";
+  toast.style.bottom = high ? "auto" : TABS.includes(S.scr) && view.wide ? "24px" : "80px";
+  toast.style.top = high ? "12px" : "";
   toast.innerHTML = d(
     `min-height: 48px; box-sizing: border-box; padding: 3px 5px 3px 16px; display: flex; align-items: center; gap: 10px; background: ${t.ink}; color: ${t.bg}; border-radius: ${l.rCard}; font-family: ${t.ui}; font-size: 15px; font-weight: 500; line-height: 1.35; box-shadow: 0 10px 26px -6px rgba(20,20,40,0.45)`,
     `${ic(o.icon ?? "check", 20, 2.2)}<span style="flex: 1; padding: 8px 10px 8px 0; overflow-wrap: anywhere">${esc(text)}</span>${
@@ -366,6 +370,8 @@ function go(name, arg = "") {
     if (name === "Notifs") app.status();
     if (name === "Task") DO.focus("ttxt");
     if (name === "NewProject") DO.focus("pname");
+    if (name === "Help") startHelp();
+    if (name === "AiKey") S.form.ai = S.as.said = "";
     S.sheet = [name, arg];
     return "sheet";
   }
@@ -400,6 +406,11 @@ function go(name, arg = "") {
   if (name === "Rules") openRules();
   if (name === "Stone") startStone(arg);
   if (name === "TaskEdit") startTask(arg);
+  if (name === "Changed") openChanged();
+  if (name === "Talk" && arg) {
+    DO.focus("astxt");
+    arg = "";
+  }
   if (name === "HealthOf") S.hpick = null;
   if (HOURS.includes(name) && !S.hint) {
     S.hint = 1;
@@ -788,6 +799,9 @@ async function begin() {
   loadLeft();
   remindAll();
   startLink().catch((e) => console.warn(why(e)));
+  startAi()
+    .then(startTalk)
+    .then(soon, (e) => console.warn(why(e)));
   if (!S.ready) return;
   watchThem().catch((e) => console.warn(why(e)));
   if (S.on["al-mail"] && S.phone.notify === false)
@@ -807,5 +821,6 @@ window.pm = {
   draw,
   V,
   M,
+  DO,
   find: (name, day = 0) => eventsOn(TODAY + day).find((e) => e.n === name)?.id,
 };

@@ -96,7 +96,25 @@ export const S = {
   aside: [],
   pnew: "",
   signing: null,
-  form: { id: "", secret: "", apple: "", pass: "" },
+  form: { id: "", secret: "", apple: "", pass: "", ai: "" },
+  /** PM's assistant: what was asked and answered, what waits for a yes, and its settings (talk.js, ai.js). */
+  as: {
+    sw: null,
+    ai: null,
+    keys: {},
+    talk: { exchanges: [], running: null },
+    busy: "",
+    words: "",
+    note: "",
+    txt: "",
+    pend: null,
+    plan: null,
+    waits: [],
+    log: null,
+  },
+  help: { txt: "", busy: 0, said: "" },
+  /** The mailbox of an account, or nothing when it has no mail. */
+  mailOf: (k) => ACC[k].mail,
   fresh: 1,
 };
 

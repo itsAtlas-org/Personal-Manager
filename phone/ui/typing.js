@@ -8,6 +8,7 @@ import { DO } from "./parts.js";
 import { keepDraft, lookPeople } from "./mail.js";
 import { searchSoon } from "./settings.js";
 import { findPeople } from "./contacts.js";
+import { turnAssistant } from "./ai.js";
 import { tickTask } from "./focus.js";
 import { tickStone } from "./projects.js";
 import { tickPile, turnRule } from "./tidy.js";
@@ -30,6 +31,7 @@ async function turned(key, on) {
     remindAll();
     return;
   }
+  if (key.startsWith("as.")) return turnAssistant(key.slice(3), on);
   if (/^(ev|te)\./.test(key)) {
     S[key.slice(0, 2)][key.slice(3)] = on;
     return app.draw();

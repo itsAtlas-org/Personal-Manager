@@ -60,6 +60,16 @@ where they would go (`mail_tidy_piles`), and moves a pile once its Move was pres
 pile that was moved can become a rule. Rules are kept on each device by itself; one that runs in Gmail or Outlook works
 for all of them. Writing a rule from nothing stays on the computer.
 
+## PM's assistant
+
+`ui/talk.js` is the conversation that the field on Focus opens, and the day's plan; `ui/ai.js` its settings; `ui/guide.js`
+what it is told about PM on a phone. The engine does the rest as on the computer (`src-tauri/src/assistant`): a line is
+placed (`route_focus_input`), answered from PM's own store, or becomes changes that wait for a yes. It never looks on the
+web. "Search the web" opens the browser with the line as it stands, after a press. No model runs on the phone: each
+request goes to the one company whose key the person put in, and no other is left in the assistant's list. A key Google
+may train on isn't kept. Mail, contacts and health are read only once they are switched on here; no such yes and no key
+comes over the link. By itself the phone asks a model for the day's plan alone, and that only after the first press.
+
 ## The home screen and the quick settings
 
 `Home.kt` draws two widgets (what is coming, and four buttons) and the tile "Speak a note"; `res/xml/shortcuts.xml` is what

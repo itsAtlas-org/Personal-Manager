@@ -10,6 +10,7 @@ import { call, why } from "./engine.js";
 import { marginLine } from "./mail.js";
 import { until } from "./calendar.js";
 import { pressing, projectRow } from "./projects.js";
+import { askRow, planRows } from "./talk.js";
 import { S, app, eventsOn, loadLists, loadTasks } from "./store.js";
 
 /** A task with its box. Its words open the whole of it. */
@@ -168,7 +169,9 @@ V.Focus = (L, S) => {
   const one =
     hero +
     pd(
-      (then ? sec("After that", "Day", `Calendar${ic("right", 15, 2.2)}`) + row(then) : "") +
+      askRow(L) +
+        planRows(L, sec) +
+        (then ? sec("After that", "Day", `Calendar${ic("right", 15, 2.2)}`) + row(then) : "") +
         (e && tom && view.h > 700 ? sec("Tomorrow starts with") + row(tom) : ""),
     );
   const two = pd(

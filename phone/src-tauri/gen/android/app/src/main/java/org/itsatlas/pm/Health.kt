@@ -208,6 +208,8 @@ object Health {
         }
       for (day in got) {
         val value = day.get(type) ?: continue
+        // For energy, Health Connect makes up a day of rest where nothing was measured, for thirty years back.
+        if (day.getDataOrigins(type).isEmpty()) continue
         val name = day.startTime.toLocalDate().toString()
         out.put(JSONObject().put("day", name).put("value", plain(value)))
       }

@@ -45,6 +45,7 @@ import { addTask, taskRow } from "./focus.js";
 import { lines } from "./cards.js";
 import { listener, sentence } from "./words.js";
 import { guess } from "./read.js";
+import { tellIt } from "./talk.js";
 import { S, app, byPlace, keepNote, dropNote, noteName, remindAll } from "./store.js";
 import { WAVE, heardLevel } from "./wave.js";
 
@@ -933,6 +934,12 @@ function keepSaid(s, how, said) {
   }
   // Typing needs PM open. Behind the lock it would only leave an empty note.
   if (how === "no" || (!said && (how !== "type" || app.locked()))) return app.back();
+  if (s.to === "ask") {
+    const m = app.back();
+    S.as.txt = said;
+    tellIt(said);
+    return S.scr === "Talk" ? m : app.leave("Talk");
+  }
   if (s.to === "write") {
     const D = S.draft;
     D.text = (D.text ? D.text.trimEnd() + "\n\n" : "") + said;

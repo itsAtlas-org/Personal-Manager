@@ -1,0 +1,160 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the assistant is told about PM on the phone, when somebody asks how something is done here: the engine
+// picks the few parts that fit (src-tauri/src/assistant/about_pm.rs). `place` is a screen of this page.
+
+const part = (name, place, way, text, words = "") => ({ name, text, words, place, way });
+
+export const GUIDE = {
+  tabs: ["Focus", "Calendar", "Mail", "Pinboard", "Projects", "Contacts", "Health"],
+  hidden_tabs: [],
+  settings: [
+    "Look",
+    "Text size",
+    "Bottom bar",
+    "Accounts",
+    "Notifications",
+    "Home screen",
+    "Security",
+    "Swipes in Mail",
+    "Health",
+    "PM’s assistant",
+    "Link with your computer",
+  ],
+  parts: [
+    part(
+      "Accounts",
+      "Accounts",
+      "Settings, then Accounts",
+      "Sign in to Google or iCloud here. Mail, calendar and contacts of each account come to the phone straight from it. An account can be paused, renamed or taken off.",
+      "gmail login add remove sign in again sync",
+    ),
+    part(
+      "Link with your computer",
+      "Link",
+      "Settings, then your computer",
+      "Scan the code that PM on the computer shows under Settings, Devices, and check that six digits are the same on both. Then the Pinboard, tasks, projects, milestones and health figures are the same on both, encrypted on the way. Always connected keeps the link while PM is out of sight.",
+      "laptop desktop pair sync devices qr",
+    ),
+    part(
+      "Notifications",
+      "Notifs",
+      "Settings, then Notifications",
+      "New mail, reminders of events, and how long before an event PM reminds you. Mail can be kept quiet for each account.",
+      "alerts bell remind sound quiet",
+    ),
+    part(
+      "Security",
+      "Security",
+      "Settings, then Security",
+      "PM can ask for your finger, your face or a password of its own. How long after leaving PM it asks again is set there too. A note can be spoken without opening PM.",
+      "lock fingerprint password pin face",
+    ),
+    part(
+      "Look",
+      "Look",
+      "Settings, then Look",
+      "Seven looks, each with its own colours, in light and dark, or as the phone does it.",
+      "theme dark colours design font",
+    ),
+    part(
+      "Bottom bar",
+      "Bar",
+      "Settings, then Bottom bar",
+      "Choose which tabs and buttons stand in the bar at the bottom, and in which order.",
+      "tabs menu move order",
+    ),
+    part(
+      "Home screen",
+      "Home",
+      "Settings, then Home screen",
+      "Puts your next events and quick buttons on Android’s home screen, and a button to speak a note in the quick settings. A long press on PM’s icon has quick buttons as well.",
+      "widget tile quick settings icon shortcut",
+    ),
+    part(
+      "Calendar",
+      "Day",
+      "the Calendar tab",
+      "Day, three days, week, month and a list. Two fingers squeeze the hours. Hold and drag adds an event, hold an event to move it. Typing or speaking “lunch with Priya on Friday at 1” fills in an event.",
+      "event meeting week month zoom add move",
+    ),
+    part(
+      "Mail",
+      "Main",
+      "the Mail tab",
+      "All accounts in one list, or one at a time. Swipe a mail to file or answer it; what a swipe does is set under Settings, Swipes in Mail. Waiting on you and Waiting on others show who waits for an answer.",
+      "email inbox swipe archive answer reply unread",
+    ),
+    part(
+      "Tidy up mail",
+      "Tidy",
+      "the Mail tab, its menu, then Tidy up",
+      "Shows who sends the most, to file all of theirs at once or to stop a newsletter. Rules do it by themselves for new mail.",
+      "newsletter unsubscribe rules clean delete many",
+    ),
+    part(
+      "Pinboard",
+      "Notes",
+      "the Pinboard tab",
+      "Notes and lists, typed or spoken. Speaking turns into words on the phone. Say “number one, number two” for a list. Hold a card to move it. It is the same Pinboard as on the computer once the two are linked.",
+      "note list checklist speak voice dictate keep",
+    ),
+    part(
+      "Tasks",
+      "Focus",
+      "the Focus tab",
+      "Today’s tasks with their boxes. Press a task’s words for its project, its days, its deadline and who waits for it. A task can be set aside.",
+      "todo to-do deadline due",
+    ),
+    part(
+      "Projects",
+      "Projects",
+      "the Projects tab",
+      "How each project stands, with its milestones and tasks.",
+      "milestone status goal",
+    ),
+    part(
+      "Contacts",
+      "Contacts",
+      "the Contacts tab",
+      "People of your accounts, and how to call them or write to them. New contacts go to the account too.",
+      "people phone number address call birthday",
+    ),
+    part(
+      "Health",
+      "Health",
+      "the Health tab",
+      "Sleep, steps, heart and body, read from Health Connect on the phone and sent to your computer over the link.",
+      "fitness watch steps sleep weight health connect google fit",
+    ),
+    part(
+      "PM’s assistant",
+      "Assistant",
+      "Settings, then PM’s assistant",
+      "Answers about what PM holds, changes tasks, milestones and events after your yes, and helps to write a mail. It needs a key from a company whose AI you choose, and never looks on the web by itself. What it changed can be undone.",
+      "ai model key claude gpt gemini undo",
+    ),
+    part(
+      "Plan of the day",
+      "Plan",
+      "Settings, then PM’s assistant, then Plan of the day",
+      "Each morning the assistant says what matters today, what clashes and what has gone quiet. It stands on Focus.",
+      "morning briefing today priorities",
+    ),
+    part(
+      "Battery saver",
+      "Menu",
+      "the menu",
+      "PM looks for new things less often and moves less. New mail still comes.",
+      "power battery energy",
+    ),
+    part(
+      "Search",
+      "Search",
+      "the magnifying glass on each tab",
+      "Looks through mail, events, notes, tasks and people.",
+      "find look for",
+    ),
+  ],
+};

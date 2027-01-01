@@ -95,6 +95,15 @@ pub fn set_openrouter_background_key(key: String) -> Result<()> {
     Ok(())
 }
 
+/// Take the OpenRouter key off the phone, where only the assistant uses one.
+#[cfg(mobile)]
+#[tauri::command]
+pub fn phone_forget_openrouter() -> Result<()> {
+    secrets::clear_openrouter_background_key()?;
+    forget_openrouter_trouble();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

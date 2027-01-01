@@ -1594,6 +1594,247 @@ describe("the page", { concurrency: 4 }, () => {
     assert.match(await p.innerText("#base"), /Priya Nair-Becker/);
   });
 
+  const AI = { key: ["anthropic"] };
+  it("gets its AI from one company, with a key that was checked", async (t) => {
+    const p = await open(t);
+    assert.doesNotMatch(await p.innerText("#base"), /Ask, or say what to do/);
+    await p.press("Assistant");
+    await p.tap('[data-tg="as.on"]');
+    await p.tap("text=Its AI");
+    await p.tap("text=Gemini");
+    assert.match(await p.innerText("#over"), /PM takes only a paid key/);
+    await p.fill("#aikey", "free-key");
+    await p.tap("text=Save the key");
+    await p.waitForSelector("text=This is a free key");
+    // One that Google may train on isn't kept.
+    assert.deepEqual(await p.asked("clear_direct_key"), [{ provider: "gemini" }]);
+    await p.press("back");
+
+    await p.tap("text=Claude");
+    await p.fill("#aikey", "wrong");
+    await p.tap("text=Save the key");
+    await p.waitForSelector("text=Anthropic says this key isn’t right");
+    await p.fill("#aikey", "  good-key ");
+    await p.tap("text=Save the key");
+    await p.waitForFunction(() => window.pm.S.as.ai?.id === "anthropic" && !window.pm.S.sheet);
+    assert.equal((await p.asked("save_direct_key")).at(-1).key, "good-key");
+    // Nobody else gets the question when that company is busy.
+    assert.deepEqual(
+      (await p.asked("route_remove")).map((x) => x.key),
+      ["openrouter:maker/model-one"],
+    );
+    assert.equal(await p.S(() => window.pm.S.form.ai), "");
+    await p.press("!aimodels");
+    await p.tap("text=Anthropic Small");
+    await p.waitForFunction(() => window.pm.S.as.ai.model === "claude-made-up-small");
+    await p.press("AiLimit");
+    await p.tap("text=$2");
+    assert.deepEqual(await p.asked("set_daily_limit"), [{ provider: "anthropic", usd: 2 }]);
+
+    await p.press("Assistant");
+    await p.tap('[data-tg="as.health"]');
+    await p.waitForFunction(() => window.pm.S.as.health.companies.includes("anthropic"));
+    await p.tap('[data-tg="as.mail:sam.hart@gmail.com"]');
+    await p.waitForTimeout(50);
+    assert.deepEqual(await p.asked("let_assistant_read_mail"), [
+      { sourceId: "gmail:sam.hart@gmail.com", reads: true },
+    ]);
+    await p.press("AiKey:anthropic");
+    await p.tap("text=Take its key off this phone");
+    await p.waitForFunction(() => !window.pm.S.as.ai);
+    await p.press("Talk");
+    assert.match(await p.innerText("#base"), /Choose where it gets its AI/);
+  });
+
+  it("answers from what PM holds, and its links lead there", async (t) => {
+    const says =
+      '**First** [Send the contract back](#pm-open/task/1 "Open") by 2030-01-14 [T1].\n\n- <img src=x onerror=alert(1)>\n- [away](https://example.com)';
+    const p = await open(t, { made: { ai: { ...AI, says, slow: 20 } } });
+    await p.tap("text=Ask, or say what to do");
+    await p.waitForFunction(() => document.activeElement.id === "astxt");
+    await p.keyboard.type("What is first today?");
+    await p.keyboard.press("Enter");
+    await p.waitForSelector("[aria-busy]");
+    await p.waitForSelector('[data-go="TaskEdit:1"]');
+    await p.waitForFunction(() => window.pm.S.as.talk.running === null);
+    await p.waitForSelector("text=away");
+    const text = await p.innerText("#base");
+    assert.match(text, /What is first today\?[\s\S]*First Send the contract back by 14 Jan/);
+    assert.match(text, /<img src=x/);
+    assert.equal(await p.locator("#base img, #base a").count(), 0);
+    await p.tap('[data-go="TaskEdit:1"]');
+    assert.equal(await p.S(() => window.pm.S.scr), "TaskEdit");
+    await p.press("back");
+    await p.press("!asfresh");
+    assert.equal((await p.asked("put_focus_answer_away")).length, 1);
+
+    // Stopped on the way, the line is there to be changed.
+    await p.fill("#astxt", "And then?");
+    await p.press("!assend");
+    await p.waitForSelector("[aria-busy]");
+    await p.tap('[aria-label="Stop"]');
+    await p.waitForSelector("text=Stopped.");
+    assert.equal(await p.inputValue("#astxt"), "And then?");
+
+    // A question about PM itself leads to the place.
+    await p.S(() => (window.route = (text) => ({ kind: "about_pm", text, idea: false })));
+    await p.fill("#astxt", "Where is the lock?");
+    await p.press("!assend");
+    await p.tap('[data-go="Security"]');
+    assert.equal(await p.S(() => window.pm.S.scr), "Security");
+  });
+
+  it("looks on the web only when it is told to, with exactly the line", async (t) => {
+    const p = await open(t, { made: { ai: AI } });
+    await p.S(() => {
+      window.android.open = ({ url }) => void (window.opened = url);
+      window.route = (text) => ({ kind: "choose", text, world: text, web: "line" });
+    });
+    await p.press("Talk");
+    await p.fill("#astxt", "Tides in Porto");
+    await p.press("!assend");
+    await p.waitForSelector("text=Where should PM look?");
+    assert.equal(await p.S(() => window.opened), undefined);
+    await p.tap("text=Search the web");
+    await p.waitForFunction(() => window.opened);
+    assert.equal(await p.S(() => window.opened), "https://duckduckgo.com/?q=Tides%20in%20Porto");
+    assert.deepEqual(await p.asked("ask_in_focus"), []);
+  });
+
+  it("changes a task after a yes, and takes it back", async (t) => {
+    const p = await open(t, { made: { ai: AI } });
+    await p.S(() => {
+      const day = (n) => {
+        const x = new Date();
+        x.setDate(x.getDate() + n);
+        return x.toLocaleDateString("sv");
+      };
+      window.route = (text) => ({ kind: "change", text, flag: null });
+      window.change = (_, draft) =>
+        draft
+          ? {
+              result: "proposed",
+              proposed: {
+                entries: [
+                  window.entry(7, { kind: "edit_task", id: 1 }, "Send the contract back", [
+                    { name: "do_start", from: day(0), to: day(1) },
+                  ]),
+                ],
+                dropped: 0,
+                offer: true,
+              },
+            }
+          : {
+              result: "which",
+              options: [
+                { label: "Send the contract back", draft: { a: 1 } },
+                { label: "Buy brass cleats", draft: { a: 2 } },
+              ],
+            };
+      window.since = true;
+    });
+    await p.press("Talk");
+    await p.fill("#astxt", "Move it to tomorrow");
+    await p.press("!assend");
+    await p.tap("text=Send the contract back");
+    await p.waitForSelector("text=Do on: today, now tomorrow");
+    assert.deepEqual((await p.asked("pick_focus_change"))[0].draft, { a: 1 });
+    await p.tap('[data-go="!aschange:yes"]');
+    // Somebody changed it meanwhile.
+    await p.waitForSelector("text=It has changed since");
+    await p.tap("text=Do it anyway");
+    await p.waitForSelector("text=Don’t ask again");
+    assert.deepEqual(
+      (await p.asked("decide_assistant_changes")).map((x) => x.anyway),
+      [false, true],
+    );
+    await p.tap("text=Don’t ask again");
+    await p.waitForFunction(() => window.pm.S.as.sw.small === "at_once");
+    await p.press("Changed");
+    await p.waitForSelector("text=Moved Send the contract back");
+    await p.tap("text=Undo");
+    await p.waitForFunction(() => window.pm.S.as.log.entries[0].state === "undone");
+    assert.deepEqual(await p.asked("undo_assistant_changes"), [{ ids: [7], anyway: false }]);
+  });
+
+  it("moves an event after a yes, and opens a new one to look at", async (t) => {
+    const p = await open(t, { made: { ai: AI } });
+    await p.S(() => {
+      const id = window.pm.find("Drawings with Priya");
+      window.route = (text) => ({ kind: "change", text, flag: null });
+      const at = { day: null, start: "17:00", end: null, zone: null, zone_unread: false };
+      window.change = (text) =>
+        text === "add"
+          ? { result: "new_event", title: "Dentist", at: { ...at, end: "17:30" } }
+          : {
+              result: "move_event",
+              events: [{ id, start: new Date().toISOString(), all_day: false }],
+              at,
+            };
+    });
+    await p.press("Talk");
+    await p.fill("#astxt", "move");
+    await p.press("!assend");
+    await p.waitForSelector("text=Move Drawings with Priya from");
+    assert.deepEqual(await p.asked("reschedule_calendar_event"), []);
+    await p.tap("text=Move it");
+    await p.waitForFunction(() =>
+      window.asked.some(
+        ([n]) => n === "preview_calendar_change" || n === "reschedule_calendar_event",
+      ),
+    );
+    await p.S(() => window.pm.S.sheet && window.pm.press("back"));
+    await p.press("Talk");
+    await p.fill("#astxt", "add");
+    await p.press("!assend");
+    await p.tap("text=Open it");
+    await p.waitForFunction(() => window.pm.S.scr === "NewEvent");
+    assert.equal(await p.inputValue("#evtxt"), "Dentist");
+    assert.match(await p.innerText("#base"), /17:00\n17:30/);
+  });
+
+  it("writes a mail as it is told, and the words before it can come back", async (t) => {
+    const p = await open(t, { made: { ai: AI } });
+    await p.S(() => {
+      window.route = (text) => ({ kind: "mail", text });
+      window.letter = {
+        about: null,
+        to: [],
+        pick: [
+          { name: "Priya Nair", address: "priya@nair.example" },
+          { name: "Priya Shah", address: "shah@example.com" },
+        ],
+      };
+    });
+    await p.press("Talk");
+    await p.fill("#astxt", "Write to Priya that Thursday works");
+    await p.press("!assend");
+    await p.tap("text=Priya Nair, priya@nair.example");
+    await p.waitForSelector("text=Allow it for this account");
+    assert.deepEqual(await p.asked("help_write_mail"), []);
+    await p.tap("text=Allow it for this account");
+    await p.waitForFunction(() => /Thursday works/.test(window.pm.S.draft.text));
+    assert.equal(await p.S(() => window.pm.S.draft.to[0].address), "priya@nair.example");
+    await p.waitForSelector("text=Written. Read it before you send it");
+    await p.tap("#toast >> text=Undo");
+    await p.waitForFunction(() => window.pm.S.draft.text === "");
+    assert.deepEqual(await p.asked("send_mail_draft"), []);
+  });
+
+  it("plans the day, and asks by voice", async (t) => {
+    const p = await open(t, { made: { ai: AI } });
+    await p.press("Plan");
+    await p.tap("text=Plan my day");
+    await p.waitForSelector("text=Call the harbour");
+    assert.match(await p.innerText("#base"), /Your plan[\s\S]*due on tomorrow[\s\S]*Clash/);
+    await p.tap('[aria-label="Ask by speaking"]');
+    await p.waitForFunction(() => window.voice);
+    await p.S(() => window.voice("piece", "what is first today"));
+    await p.press("!spoken:yes");
+    await p.waitForFunction(() => window.pm.S.scr === "Talk" && window.pm.S.as.talk.exchanges[0]);
+    assert.match((await p.asked("ask_in_focus"))[0].text, /what is first today/i);
+  });
+
   // Every screen and sheet, in every look, on small and wide screens: nothing breaks, nothing sticks out.
   const sizes = {
     pixel: PIXEL,
@@ -1628,6 +1869,7 @@ describe("the page", { concurrency: 4 }, () => {
           link: { links: [{ ...one, met_at: "2030-02-03T10:00:00Z" }] },
           camera: "no",
           rules: [RULE],
+          ai: AI,
         };
         const p = await open(t, { ui: { mode }, size, notes, made, calm: true });
         const wrong = await p.evaluate(async (all) => {
@@ -1664,6 +1906,7 @@ describe("the page", { concurrency: 4 }, () => {
             Stone: "1",
             TaskEdit: "1",
             Rule: "1",
+            AiKey: "gemini",
           };
           const skip = [
             "Speak",
@@ -1680,7 +1923,11 @@ describe("the page", { concurrency: 4 }, () => {
             "Share",
             "Write",
             "NewEvent",
+            "Help",
           ];
+          // With a plan, an answer and a change that waits.
+          await window.pm.DO.plan();
+          await window.__TAURI__.core.invoke("ask_in_focus", { text: "What is first today?" });
           // With somebody read, as a person's screen is when it is used.
           press("Person:1");
           while (!S.person) await new Promise((r) => setTimeout(r, 10));

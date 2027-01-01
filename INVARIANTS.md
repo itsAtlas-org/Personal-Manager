@@ -2297,9 +2297,10 @@ A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they n
   nothing of ours. It opens the inbox with `EXAMINE` and reads the sender and the subject of a mail that has just
   come with `BODY.PEEK`, for Android's notification, so it stays unread. It has none of PM's store and writes
   nothing. Gmail's mail server takes no smaller permission than all of Gmail (`GMAIL_WHOLE_SCOPE`), so the phone
-  asks Google for that one too, which a desktop never does. What PM does with it is no more than on a desktop. On
-  a phone PM has no assistant, so Focus there counts and names the waiting mail of every account, as the Mail tab's own
-  lists do (`store::every`): no model is asked and nothing of it leaves the phone.
+  asks Google for that one too, which a desktop never does. What PM does with it is no more than on a desktop.
+  Focus on a phone counts and names the waiting mail of every account, as the Mail tab's own lists do
+  (`store::every`): no model is asked and nothing of it leaves the phone. What PM's assistant there reads of mail needs
+  the same yes for each account as on a desktop.
 - **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read or unread, and make a folder.
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule,

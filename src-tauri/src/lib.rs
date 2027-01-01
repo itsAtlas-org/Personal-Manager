@@ -3696,6 +3696,8 @@ fn start(context: tauri::Context) {
             commands::phone_mail,
             #[cfg(mobile)]
             commands::phone_mail_today,
+            #[cfg(mobile)]
+            commands::phone_forget_openrouter,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

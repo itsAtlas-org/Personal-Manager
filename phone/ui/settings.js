@@ -52,6 +52,7 @@ import { newNote, noteWords } from "./notes.js";
 import { safe } from "./lock.js";
 import { healthWords } from "./health.js";
 import { linkWords } from "./link.js";
+import { aiWords } from "./ai.js";
 import { personRow } from "./contacts.js";
 import {
   S,
@@ -167,6 +168,7 @@ V.Settings = (L, S) =>
             `Right: ${SWIPE[S.sw.r][0].toLowerCase()}. Left: ${SWIPE[S.sw.l][0].toLowerCase()}`,
             "Swipes",
           ) +
+          setRow(L, "spark", "PM’s assistant", aiWords(), "Assistant") +
           setRow(L, "heart", "Health", healthWords(), "Health") +
           setRow(L, "laptop", ...linkWords(), "Link") +
           setRow(L, "refresh", "Show the setup again", "", "!setupagain") +

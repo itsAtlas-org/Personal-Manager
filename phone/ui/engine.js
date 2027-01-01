@@ -11,6 +11,13 @@ export const call = (name, args = {}) => tauri.core.invoke(name, args);
 /** Hear of something from the engine. */
 export const on = (name, then) => tauri.event.listen(name, (e) => then(e.payload));
 
+/** What the engine or Android sends over time while it works goes to `hear`. */
+export function channel(hear) {
+  const it = new tauri.core.Channel();
+  it.onmessage = hear;
+  return it;
+}
+
 /** Asks that put something of Android's over PM: until they are answered, or for a moment when nothing is. */
 const OVER = { prove: 1, forgot: 1, notify: 1, healthask: 1 };
 const ELSEWHERE = { enrol: 1, unlimited: 1, settings: 1, open: 1, share: 1, show: 1 };
@@ -20,16 +27,12 @@ export const sentAway = () => Date.now() < sent;
 
 /** Ask Android for something (src-tauri/src/phone/ask.rs). `hear` gets what comes back over time. */
 export async function phone(ask, args = {}, hear) {
-  let channel;
-  if (hear) {
-    channel = new tauri.core.Channel();
-    channel.onmessage = hear;
-  }
+  const over = hear && channel(hear);
   if (ELSEWHERE[ask]) sent = Date.now() + 3000;
-  if (!OVER[ask]) return tauri.core.invoke("phone", { ask, args, channel });
+  if (!OVER[ask]) return tauri.core.invoke("phone", { ask, args, channel: over });
   sent = Infinity;
   try {
-    return await tauri.core.invoke("phone", { ask, args, channel });
+    return await tauri.core.invoke("phone", { ask, args, channel: over });
   } finally {
     sent = Date.now() + 1500;
   }

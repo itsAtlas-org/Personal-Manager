@@ -34,6 +34,7 @@ import { usualOn } from "../../mods/atlas.health/src/health/usual.ts";
 import { bar, chart, colour, hours, mark, night, ring, small, wash } from "./charts.js";
 import { S, app, remember } from "./store.js";
 import { call, phone, why } from "./engine.js";
+import { aiSees } from "./ai.js";
 
 /** What PM may read, without the permission for older days. Null on a phone without Health Connect, and
  * undefined until Android has answered. */
@@ -547,9 +548,7 @@ function before(L) {
     words(
       "PM can read your steps, sleep, workouts, weight, heart figures and more from Health Connect, where a watch and apps like Google Fit put them.",
     ) +
-    words(
-      "It only reads. What it read is kept in PM’s encrypted store on this phone, and PM’s assistant and other AI don’t see it.",
-    ) +
+    words(`It only reads. What it read is kept in PM’s encrypted store on this phone${aiSees()}`) +
     d(
       "margin-top: 4px; display: flex; flex-direction: column; gap: 8px",
       btn(L, "!healthon", "Choose what PM may read", { h: 52 }) +
@@ -784,7 +783,7 @@ M.HealthMore = (L) => [
     "padding: 2px 24px 0; display: flex; flex-direction: column; gap: 10px",
     p(
       "font-size: 15px",
-      "PM only reads Health Connect. What it read is kept in PM’s encrypted store on this phone, and PM’s assistant and other AI don’t see it.",
+      `PM only reads Health Connect. What it read is kept in PM’s encrypted store on this phone${aiSees()}`,
     ) +
       btn(L, "!healthnow", reading ? "Looking for new data" : "Look for new data now", { h: 50 }) +
       btn(L, "!healthset", "Change what PM may read", { k: "quiet", h: 46 }) +

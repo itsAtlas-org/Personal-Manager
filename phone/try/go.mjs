@@ -480,10 +480,11 @@ const PARTS = {
     await phone("link", { on: true });
     sh("input keyevent HOME");
     await wait(2500);
-    check(
-      "it stays while PM is out of sight",
-      keeps() && heard().includes("String (Linked with your computer)"),
-    );
+    check("it stays while PM is out of sight", keeps());
+    // Android shows the line of such a service after ten seconds.
+    const line = "Linked with your computer)";
+    for (let k = 0; k < 15 && !heard().includes(line); k++) await wait(1000);
+    check("and says so", heard().includes(line));
     check("and the engine is told of another network", true, sh("svc wifi disable"));
     await wait(4000);
     sh("svc wifi enable");

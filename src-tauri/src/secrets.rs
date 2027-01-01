@@ -739,6 +739,13 @@ pub fn set_openrouter_background_key(value: &str) -> Result<()> {
     set(OPENROUTER_BACKGROUND_KEY, value)
 }
 
+/// Forget the OpenRouter key a phone keeps for the assistant: an error, never a quiet `Ok`, when PM can't tell it
+/// is gone (as for OpenAI).
+#[cfg_attr(not(mobile), allow(dead_code))]
+pub fn clear_openrouter_background_key() -> Result<()> {
+    cache().delete_known(OPENROUTER_BACKGROUND_KEY, BUNDLED)
+}
+
 /// The key for background work: the dedicated background key if the user set one,
 /// otherwise the primary key as a fallback (so proposals/learning work before a
 /// second key is configured). Errors only if neither is set.

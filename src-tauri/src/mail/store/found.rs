@@ -38,7 +38,7 @@ pub fn readable(conn: &Connection) -> Result<Readable> {
     })
 }
 
-/// Every account, for a phone's Focus, where no assistant and no model is asked.
+/// Every account, for a phone's Focus, where PM counts by itself and asks no model.
 #[cfg(any(mobile, test))]
 pub fn every(conn: &Connection) -> Result<Readable> {
     let (sources, addresses) = super::accounts(conn)?
