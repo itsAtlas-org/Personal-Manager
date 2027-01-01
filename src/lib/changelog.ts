@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.424.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Setup shows an example beside each choice of the look, what the assistant sees, and a last page with everything you chose.",
+    ],
+  },
+  {
     version: "3.423.0-alpha",
     date: "2027-01-01",
     highlights: ["People: bring in friends and saved chats from a Snapchat export."],

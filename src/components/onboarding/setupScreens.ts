@@ -23,8 +23,8 @@ export const LEVEL_NAMES: Record<Level, string> = {
   everything: say("Everything"),
 };
 
-/** Setup's own questions. `much` comes before the count: it decides what there is to count. */
-export type OwnStep = "much" | "look" | "add" | "projects" | "think" | "vault" | "done";
+/** Setup's own pages. `much` comes before the count: it decides what there is to count. */
+export type OwnStep = "much" | "look" | "add" | "projects" | "think" | "vault" | "sees" | "done";
 
 export interface Screen {
   id: string;
@@ -33,8 +33,8 @@ export interface Screen {
   title: string;
   /** One line under the title. */
   say?: string;
-  /** Its panels under each other, for ones that build on the one before. */
-  column?: boolean;
+  /** Under its title over the whole width, two panels beside each other, rather than in a column beside it. */
+  wide?: boolean;
   parts: readonly {
     tab: SettingsTab;
     sections: readonly string[];
@@ -53,8 +53,8 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "reading",
         from: "detailed",
-        title: say("Is everything easy to read?"),
-        say: say("A change shows at once, on this page too."),
+        title: say("How easy should PM be to read?"),
+        say: say("A change shows at once, here and in the example."),
         parts: [
           { tab: "look", sections: ["sec-look-type"] },
           {
@@ -127,15 +127,12 @@ const CHAPTERS: readonly Chapter[] = [
         id: "files",
         from: "everything",
         title: say("How should PM read your files?"),
-        parts: [
-          { tab: "connectors", sections: [CONNECTOR_ANCHORS.speed] },
-          { tab: "search", sections: ["sec-search-files"] },
-        ],
+        parts: [{ tab: "search", sections: ["sec-search-files"] }],
       },
       {
         id: "data",
         from: "everything",
-        title: say("Where is your data kept?"),
+        title: say("Where should PM keep your data?"),
         parts: [{ tab: "data", sections: ["sec-data-data"] }],
       },
     ],
@@ -146,27 +143,21 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "assistant",
         from: "detailed",
-        title: say("What may your assistant do?"),
-        say: say("You talk to it on Focus."),
-        column: true,
+        title: say("What may PM do for you?"),
+        say: say("This is your assistant. You talk to it on Focus."),
         // The plan comes up under it once the assistant is switched on.
         parts: [{ tab: "assistant", sections: ["sec-assistant-may", "sec-assistant-plan"] }],
       },
       {
         id: "chats",
         from: "detailed",
-        title: say("What may chats see and look up?"),
+        title: say("What may PM look up in a chat?"),
         parts: [
           { tab: "assistant", sections: ["sec-assistant-chats"] },
           { tab: "search", sections: ["sec-search-web"] },
         ],
       },
-      {
-        id: "reads",
-        from: "everything",
-        title: say("What should the assistant read?"),
-        parts: [{ tab: "assistant", sections: ["sec-assistant-watching", "sec-assistant-reads"] }],
-      },
+      "sees",
       {
         id: "voice",
         from: "everything",
@@ -186,7 +177,7 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "day",
         from: "detailed",
-        title: say("Where should your day show?"),
+        title: say("How should PM show your day?"),
         parts: [
           {
             tab: "general",
@@ -197,14 +188,14 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "open",
         from: "detailed",
-        title: say("Open PM from anywhere?"),
+        title: say("How should PM open?"),
         say: say("One keyboard shortcut brings it up over whatever you are doing."),
         parts: [{ tab: "general", sections: ["sec-general-open"] }],
       },
       {
         id: "around",
         from: "everything",
-        title: say("How do you find your way around?"),
+        title: say("How should you get around PM?"),
         parts: [
           { tab: "general", sections: ["sec-general-nav", "sec-general-help"] },
           { tab: "accessibility", sections: ["sec-a11y-keys"] },
@@ -233,11 +224,10 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "backup",
         from: "detailed",
-        title: say("Where should backups go?"),
+        title: say("Where should PM keep backups?"),
         say: say(
           "There’s no way to recover a backup without its passphrase, so keep it somewhere safe.",
         ),
-        column: true,
         parts: [
           {
             tab: "backup",
@@ -249,13 +239,13 @@ const CHAPTERS: readonly Chapter[] = [
       {
         id: "apps",
         from: "everything",
-        title: say("May other apps ask PM?"),
+        title: say("Which apps may ask PM?"),
         parts: [{ tab: "apps", sections: [MCP_SECTION_ID] }],
       },
       {
         id: "developer",
         from: "everything",
-        title: say("Do you make mods?"),
+        title: say("Do you make mods for PM?"),
         parts: [{ tab: "developer", sections: ["sec-dev-mode"] }],
       },
     ],
@@ -279,6 +269,7 @@ export const NOT_ASKED: Record<string, string> = {
   [CONNECTOR_ANCHORS.files]: "add",
   [CONNECTOR_ANCHORS.mail]: "add",
   [CONNECTOR_ANCHORS.signIns]: "add",
+  [CONNECTOR_ANCHORS.speed]: "add",
   // Nobody is asked for it before they look for it.
   [CONNECTOR_ANCHORS.health]: "by itself",
   [CONNECTOR_ANCHORS.healthFiles]: "the same",
@@ -290,6 +281,8 @@ export const NOT_ASKED: Record<string, string> = {
   "sec-general-setup": "this is it",
   "sec-ai-usage": "information; a limit is set beside its key",
   "sec-assistant-waiting": "a list",
+  "sec-assistant-watching": "set elsewhere",
+  "sec-assistant-reads": "sees",
   "sec-assistant-log": "a list",
   "sec-assistant-apps": "a list",
   "sec-assistant-try": "a tool",
@@ -315,6 +308,8 @@ export const NOT_ASKED: Record<string, string> = {
 const isScreen = (s: Chapter["steps"][number]): s is Screen => typeof s !== "string";
 
 export const SCREENS: readonly Screen[] = CHAPTERS.flatMap((c) => c.steps.filter(isScreen));
+/** The steps with an example of PM beside them. */
+export const WITH_EXAMPLE: readonly string[] = ["look", "reading", "feel"];
 export const screenOf = (id: string): Screen | undefined => SCREENS.find((s) => s.id === id);
 
 export interface Plan {
@@ -350,7 +345,9 @@ export function chaptersOf(plan: Plan): { name: string; steps: string[] }[] {
             ? plan.projects
             : s === "vault"
               ? plan.vault
-              : true,
+              : s === "sees"
+                ? plan.level === "everything"
+                : true,
       )
       .map((s) => (isScreen(s) ? s.id : s)),
   })).filter((c) => c.steps.length > 0);

@@ -72,8 +72,9 @@ interface Props {
   labels: readonly PersonLabel[];
   /** Close the dialog (after a cancelled picker, Cancel or Close). */
   onClose: () => void;
-  /** "Review possible duplicates" was pressed after an import: the tab opens its panel. */
-  onReview: () => void;
+  /** "Review possible duplicates" was pressed after an import: the tab opens its panel. Left out where
+   *  there is no such panel (setup), and then not offered. */
+  onReview?: () => void;
   /** The Google accounts PM is sending for. With none, the "Also add to Google" tick isn't drawn and
    *  an import only fills PM (P1). */
   googleAccounts?: readonly string[];
@@ -265,7 +266,7 @@ export function ImportVcardDialog({
   } else if (step.kind === "done") {
     footer = (
       <>
-        {step.result.review > 0 && (
+        {onReview && step.result.review > 0 && (
           <Button
             variant="secondary"
             onClick={() => {
