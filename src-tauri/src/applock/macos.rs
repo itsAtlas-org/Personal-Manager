@@ -67,6 +67,7 @@ pub fn verify(_window_handle: isize, reason: Reason) -> Result<bool> {
         Reason::Allow(What::LoosenLock) => say("change its app lock"),
         Reason::Allow(What::OpenVault) => say("change who can open your data"),
         Reason::Allow(What::CleanUp) => say("clean up your data"),
+        Reason::Allow(What::CloseData) => say("close your data with a password"),
     };
     let what = CString::new(what).map_err(|_| nobody("the question can't be written"))?;
     let (answer, answered) = mpsc::channel::<std::result::Result<(), (isize, String)>>();

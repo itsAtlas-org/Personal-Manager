@@ -362,6 +362,9 @@ pub(crate) fn settle(data_dir: &Path, root: &Path, conn: &Connection) -> Result<
 pub(crate) fn settle_open(state: &AppState, data_dir: &Path) {
     settle_whatever_is_open(state, data_dir);
     super::old::keep_their_keys(data_dir, &crate::secrets::keep_vault_key_for);
+    if let Err(e) = crate::closing::settle_open(state) {
+        eprintln!("app lock: whether PM closes this vault is settled at the next start: {e}");
+    }
 }
 
 /// [`settle`] for whichever vault this PM has just opened, if it has. What can't be done now is done when it

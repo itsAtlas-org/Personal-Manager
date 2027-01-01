@@ -18,12 +18,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_WTSSESSION_CHANGE, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
 };
 
-static TELL: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+use super::Says;
+
+static TELL: OnceLock<Box<dyn Fn(Says) + Send + Sync>> = OnceLock::new();
 
 /// Called on the thread that made the main window.
 pub fn watch(
     app: &tauri::AppHandle,
-    tell: impl Fn() + Send + Sync + 'static,
+    tell: impl Fn(Says) + Send + Sync + 'static,
 ) -> Result<(), String> {
     use tauri::Manager;
     let main = app.get_webview_window("main").ok_or("no main window")?;
@@ -31,7 +33,7 @@ pub fn watch(
     hook(HWND(hwnd.0), Box::new(tell))
 }
 
-fn hook(hwnd: HWND, tell: Box<dyn Fn() + Send + Sync>) -> Result<(), String> {
+fn hook(hwnd: HWND, tell: Box<dyn Fn(Says) + Send + Sync>) -> Result<(), String> {
     let _ = TELL.set(tell);
     // SAFETY: the main window's own handle, on the thread that made it. The function keeps to
     // SUBCLASSPROC's signature and lives as long as PM does. Number 2, beside the log-out's (`unsaved.rs`).
@@ -61,20 +63,21 @@ unsafe extern "system" fn hear(
 ) -> LRESULT {
     // What the message means is a small number in all of them.
     let what = wparam.0 as u32;
-    let gone = match msg {
+    let says = match msg {
         WM_WTSSESSION_CHANGE => matches!(
             what,
             WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT
-        ),
-        WM_POWERBROADCAST if what == PBT_APMSUSPEND => true,
-        // SAFETY: with this event Windows passes a POWERBROADCAST_SETTING that lives for the call.
-        WM_POWERBROADCAST if what == PBT_POWERSETTINGCHANGE => unsafe { screen_off(lparam) },
-        _ => false,
-    };
-    if gone {
-        if let Some(tell) = TELL.get() {
-            tell();
+        )
+        .then_some(Says::Locks),
+        WM_POWERBROADCAST if what == PBT_APMSUSPEND => Some(Says::Sleeps),
+        WM_POWERBROADCAST if what == PBT_POWERSETTINGCHANGE => {
+            // SAFETY: with this event Windows passes a POWERBROADCAST_SETTING that lives for the call.
+            unsafe { screen_off(lparam) }.then_some(Says::Locks)
         }
+        _ => None,
+    };
+    if let (Some(says), Some(tell)) = (says, TELL.get()) {
+        tell(says);
     }
     // SAFETY: the arguments Windows called this with.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }

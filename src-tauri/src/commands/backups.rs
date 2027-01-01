@@ -414,6 +414,7 @@ fn adopt_restored_vault<'a>(
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
                 clean_up: false,
+                new_lock: None,
             }
         } else {
             crate::vault::migrate::MigrationPlan {
@@ -423,6 +424,7 @@ fn adopt_restored_vault<'a>(
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
                 clean_up: false,
+                new_lock: None,
             }
         };
         warnings = crate::vault::migrate::migrate_vault(app, plan, windows)?;

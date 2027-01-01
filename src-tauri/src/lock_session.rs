@@ -174,6 +174,13 @@ fn close_store(app: &AppHandle, state: &AppState) {
     crate::mods::ledger::on_store_closed(app);
 }
 
+/// Close the store for "Close PM's data", and let a shared vault go to whoever asks for it next.
+pub(crate) fn close_and_let_go(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    close_store(app, &state);
+    let_go(&state);
+}
+
 /// Whether this instance writes the store it has open: a device vault (the session never engages,
 /// `root` is `None`) or a shared vault whose baton it holds. A profile waiting behind another, or
 /// asking for the baton, does not, and its store is closed anyway. The mods startup load and its
@@ -1204,7 +1211,7 @@ enum WriterTick {
 /// other account would open it with the old one. Not after a change that stopped half-way either, until
 /// PM restarts and puts the vault back. Nor for the moment a save or a check has the index. A Rebuild is
 /// no reason to keep the vault: it is cut off, as it always was, and resumed by whoever opens it next.
-fn clear_to_hand_off(state: &AppState) -> Option<Option<IndexClaim<'_>>> {
+pub(crate) fn clear_to_hand_off(state: &AppState) -> Option<Option<IndexClaim<'_>>> {
     match state.claim_index(IndexHolder::HandOff) {
         Ok(claim) => Some(Some(claim)),
         Err(IndexHolder::Rebuild) => Some(None),

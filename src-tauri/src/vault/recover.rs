@@ -298,31 +298,21 @@ pub fn recover(app: &AppHandle, patient: bool) -> Result<Option<String>> {
     )
 }
 
-fn with_the_kept_keys(root: &Path, look: Look, other: Option<&Path>) -> Verdict {
+pub(crate) fn with_the_kept_keys(root: &Path, look: Look, other: Option<&Path>) -> Verdict {
     match whole::keys_kept_here(root) {
         Ok(keys) => whole::check(root, &keys, look, other),
         Err(e) => Verdict::Unsure(e.to_string()),
     }
 }
 
-/// [`recover`], asked for by somebody who has typed the vault's passphrase: it is tried in place of the
-/// key this account has, and a lock that another account left is looked into as well.
+/// [`recover`], asked for by somebody who has typed the vault's passphrase, or the password of one that PM
+/// closes: it is tried in place of the key this account has, and a lock that another account left is looked into as well.
 pub(crate) fn recover_with(app: &AppHandle, passphrase: &str) -> Result<Option<String>> {
     recover_in(
         &paths::data_dir(app)?,
         &Asking {
             now_at: &|| Ok(resolve(app)?.vault_root),
-            look: &|root, look, other| match load_meta(root) {
-                Ok(Some(meta)) if meta.key_mode == KeyMode::Passphrase => {
-                    match super::derive_master_from_passphrase(&meta, passphrase) {
-                        Ok(master) => {
-                            whole::check(root, &[super::db_key_hex(&master)], look, other)
-                        }
-                        Err(e) => Verdict::Unsure(e.to_string()),
-                    }
-                }
-                _ => with_the_kept_keys(root, look, other),
-            },
+            look: &|root, look, other| with_what_was_typed(root, look, other, passphrase),
             may_look: &|_| true,
             answers: &answers::gives_one,
             patient: true,
@@ -330,10 +320,38 @@ pub(crate) fn recover_with(app: &AppHandle, passphrase: &str) -> Result<Option<S
     )
 }
 
+/// [`with_the_kept_keys`], and with the key that `passphrase` gives.
+pub(crate) fn with_what_was_typed(
+    root: &Path,
+    look: Look,
+    other: Option<&Path>,
+    passphrase: &str,
+) -> Verdict {
+    match load_meta(root) {
+        Ok(Some(meta)) if meta.lock_box.is_some() => {
+            match super::held::open_with(&meta, passphrase) {
+                Ok(true) => with_the_kept_keys(root, look, other),
+                Ok(false) => Verdict::Unsure("that isn't its password".into()),
+                Err(e) => Verdict::Unsure(e.to_string()),
+            }
+        }
+        Ok(Some(meta)) if meta.key_mode == KeyMode::Passphrase => {
+            match super::derive_master_from_passphrase(&meta, passphrase) {
+                Ok(master) => whole::check(root, &[super::db_key_hex(&master)], look, other),
+                Err(e) => Verdict::Unsure(e.to_string()),
+            }
+        }
+        _ => with_the_kept_keys(root, look, other),
+    }
+}
+
 pub(crate) fn recover_in(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
     use VaultFaultCode::{HalfChanged, PuttingRight};
     // A vault that was making room for a new one is looked for in its place by everything below.
     let left = kept::take_back(data_dir)?;
+    if waits_for_the_password(data_dir, ask) {
+        return Ok(left);
+    }
     let done = recover_now(data_dir, ask);
     done.map(|told| match (left, told) {
         (Some(left), Some(told)) => Some(format!("{left} {told}")),
@@ -353,6 +371,19 @@ pub(crate) fn recover_in(data_dir: &Path, ask: &Asking) -> Result<Option<String>
             ),
         ),
     })
+}
+
+/// Whether all there is to do is to finish a move of a vault that PM has closed. Neither of its two places is
+/// half-changed, so that can wait until the vault is opened: only then can one of them be looked through and
+/// the other go.
+fn waits_for_the_password(data_dir: &Path, ask: &Asking) -> bool {
+    let moving =
+        matches!(read_journal(data_dir), Ok(Some(j)) if j.stage == MigrationStage::Relocating);
+    let is_closed = || {
+        let meta = load_meta(&(ask.now_at)().ok()?).ok()??;
+        Some(meta.lock_box.is_some() && super::held::db_key(&meta).ok()?.is_none())
+    };
+    moving && is_closed() == Some(true)
 }
 
 pub(super) fn half_changed(at: &Path, message: String) -> Error {
@@ -394,9 +425,15 @@ fn wait_for_them(root: &Path) -> Error {
 /// Why a look at the vault didn't settle it, for the person, and whether the passphrase could.
 fn and_why(root: &Path, verdict: Verdict) -> (String, &'static str) {
     let meta = load_meta(root).ok().flatten();
-    let asks = meta.is_some_and(|meta| meta.key_mode == KeyMode::Passphrase);
+    let asks = meta
+        .as_ref()
+        .is_some_and(|meta| meta.key_mode == KeyMode::Passphrase);
+    let is_closed = meta.is_some_and(|meta| meta.lock_box.is_some());
     let hint = match verdict {
         Verdict::Unsure(_) if asks => " If you have its passphrase, type it below.",
+        Verdict::Unsure(_) if is_closed => {
+            " Type the password you open PM with below, or your recovery code."
+        }
         _ => "",
     };
     let why = match verdict {

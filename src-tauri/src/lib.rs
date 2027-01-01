@@ -55,6 +55,7 @@ mod chat_summary;
 mod chat_title;
 mod clock;
 // Files a sync program lists without keeping them here, and where iCloud Drive's folder is.
+mod closing;
 mod cloud_files;
 mod cloud_openai;
 // The Google Drive + OneDrive sync engines, lifted out of `commands` so the IPC layer keeps only the
@@ -807,6 +808,8 @@ pub struct AppState {
     pub app_unlocked: AtomicBool,
     /// When that ends again while PM runs.
     pub autolock: autolock::AutoLock,
+    /// When PM closes its data after that.
+    pub closing: closing::Closing,
     /// When the person last showed that it's them (`identity::confirm`).
     pub identity: identity::Identity,
     /// This process's random id, written into the vault lockfile so a shared vault's
@@ -1256,6 +1259,7 @@ impl AppState {
             sidecar,
             app_unlocked: AtomicBool::new(false),
             autolock: autolock::AutoLock::default(),
+            closing: closing::Closing::default(),
             identity: identity::Identity::default(),
             instance_id: vault::lock::new_instance_id(),
             lock_session: Mutex::new(lock_session::LockSession::default()),
@@ -2534,6 +2538,7 @@ pub fn run() {
 
             app.manage(AppState::new(None, None, sidecar, None, None));
             autolock::spawn(handle);
+            closing::spawn(handle);
             app.state::<AppState>().set_vault_notice(vault_notice);
 
             // Open the store and its Markdown runtime. A device vault opens with the keychain key; a
@@ -2947,6 +2952,18 @@ pub fn run() {
             commands::keep_files_readable,
             commands::clean_up_vault,
             commands::move_vault,
+            closing::closing_status,
+            closing::new_recovery_code,
+            closing::turn_on_closing,
+            closing::turn_off_closing,
+            closing::set_closing_after,
+            closing::change_closing_password,
+            closing::change_recovery_code,
+            closing::open_closed_data,
+            closing::open_closed_data_with_code,
+            closing::keep_typed_text,
+            closing::typed_text,
+            closing::forget_typed_text,
             commands::unlock_vault,
             commands::forget_vault_passphrase,
             commands::score_passphrase,

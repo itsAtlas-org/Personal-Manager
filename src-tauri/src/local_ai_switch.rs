@@ -248,7 +248,7 @@ pub fn set_local_ai_enabled(app: AppHandle, on: bool) -> Result<LocalAiSwitch> {
 /// configured server: a model PM put on an old one is still PM's to free), and regardless of the
 /// release policy: switching off is somebody asking, as the "Release now" button is. The token goes
 /// only to the server it was saved for (`residency::token_for`).
-fn spawn_release(app: &AppHandle) {
+pub(crate) fn spawn_release(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();

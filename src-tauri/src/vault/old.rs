@@ -143,13 +143,13 @@ fn last_of(data_dir: &Path, folder: &Path) -> Option<String> {
 /// For whoever is about to write another key under the id of a vault, or has just put one aside.
 ///
 /// Not of one with a passphrase, which is what opens it: "forget the passphrase on this device" has to mean
-/// that no key is left of it here.
+/// that no key is left of it here. Nor of one that PM closes, which has its key with it.
 pub(crate) fn keep_their_keys(data_dir: &Path, keep: &dyn Fn(&str, &str) -> Result<()>) {
     for old in all(data_dir) {
         let Ok(Some(meta)) = load_meta(Path::new(&old.folder)) else {
             continue;
         };
-        if meta.key_mode == KeyMode::Passphrase {
+        if meta.key_mode == KeyMode::Passphrase || meta.lock_box.is_some() {
             continue;
         }
         // Nothing is lost by that yet: the key is where it was.

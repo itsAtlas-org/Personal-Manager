@@ -325,11 +325,16 @@ mod tests {
         ("backups.rs", "backup_to_proton"),
         ("backups.rs", "backup_to_gdrive"),
         ("backup_folder.rs", "backup_to_folder"),
+        ("closing.rs", "turn_on_closing"),
+        ("closing.rs", "change_closing_password"),
+        // Of the new password. What opens the vault there is the recovery code.
+        ("closing.rs", "open_closed_data_with_code"),
     ];
 
     /// Functions the floor must NEVER be reachable from. Implied by the list above, but named so a
     /// failure says which RULE was broken rather than just "the count changed".
     const READ_PATHS: &[&str] = &[
+        "open_closed_data",
         "unlock_vault",
         "adopt_shared_vault",
         "adopt_restored_vault",
@@ -339,7 +344,7 @@ mod tests {
     ];
 
     #[test]
-    fn the_strength_floor_still_has_exactly_its_eight_create_change_call_sites() {
+    fn the_strength_floor_still_has_exactly_its_create_change_call_sites() {
         // Rule 3, enforced instead of merely documented. `the_padding_rule_can_never_reach_an_unlock`
         // above proves the floor REFUSES what `derive_master` still accepts; that is only safe while
         // no read path calls the floor. Nothing in the type system says so, and the tempting edit —

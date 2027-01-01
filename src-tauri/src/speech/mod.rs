@@ -922,6 +922,19 @@ pub fn hang_up(app: &tauri::AppHandle) {
     }
 }
 
+/// End the engine that turns speech into text, which has what it heard in its memory. The next time starts it
+/// again.
+pub fn forget_all(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(manager) = app
+        .try_state::<Speech>()
+        .as_ref()
+        .and_then(|s| s.0.manager.get())
+    {
+        manager.stop_worker();
+    }
+}
+
 /// Nobody sees `window` any more: a talk in it is over, so that no microphone is open and nothing is said by
 /// what isn't there. Its page isn't told by every system that it is hidden.
 pub fn out_of_sight(app: &tauri::AppHandle, window: &str) {

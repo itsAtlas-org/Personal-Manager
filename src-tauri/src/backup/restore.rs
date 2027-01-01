@@ -269,6 +269,15 @@ pub fn restore(
             "backup is inconsistent (metadata vault id does not match the manifest)".into(),
         ));
     }
+    if meta.lock_box.is_some() {
+        // PM closed this vault with a password of its own. The backup's has just opened it, which must do for
+        // whoever has lost the other. So the key goes into the keychain with the switch, as any other's.
+        let master = vault::master_from_db_key_hex(&man.db_key_hex)?;
+        vault::change_meta(&staging_path, &master, |meta| {
+            meta.lock_box = None;
+            Ok(())
+        })?;
+    }
     report(BackupPhase::Validate, 1.0);
 
     // --- promote staging → target (atomic; old vault untouched until now) -----------

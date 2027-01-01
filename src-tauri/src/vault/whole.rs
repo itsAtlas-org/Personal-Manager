@@ -198,13 +198,14 @@ fn length_of_either(root: &Path, name: &str) -> Option<u64> {
     length(&folder.join(plain)).max(length(&folder.join(encrypted)))
 }
 
-/// The keys this account has for the vault at `root`: the one kept for that vault, and its own.
+/// The keys this account has for the vault at `root`: the one kept for that vault, and its own. Of one that PM
+/// has closed there is none.
 pub(super) fn keys_kept_here(root: &Path) -> Result<Vec<Secret>> {
     let Some(meta) = load_meta(root)? else {
         return Ok(Vec::new());
     };
     let mut keys: Vec<Secret> = current_db_key(&meta)?.into_iter().collect();
-    if meta.key_mode == KeyMode::Device {
+    if meta.key_mode == KeyMode::Device && meta.lock_box.is_none() {
         keys.push(secrets::get_or_create_db_key()?);
         // The one a clean-up made for it ([`super::clean_up`]), if PM stopped before it was the vault's own.
         keys.extend(secrets::next_vault_key(&meta.vault_id)?);

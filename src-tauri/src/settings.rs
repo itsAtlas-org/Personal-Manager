@@ -1262,6 +1262,11 @@ pub async fn set_app_lock(app: tauri::AppHandle, enabled: bool) -> Result<()> {
 
 fn turn_app_lock(state: &AppState, enabled: bool) -> Result<()> {
     refuse_while_locked(state)?;
+    if !enabled && crate::closing::is_on(state) {
+        return Err(Error::Other(
+            "PM closes your data when it has been locked for a while. Turn that off first.".into(),
+        ));
+    }
     if enabled && !applock::available() {
         return Err(Error::Other(
             "this device can't perform a biometric/Windows Hello check, so the app-lock can't be enabled".into(),

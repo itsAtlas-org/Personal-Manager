@@ -2387,6 +2387,220 @@ fn wherever_a_change_stops_the_vault_can_be_put_right() {
     });
 }
 
+/// "Close PM's data" over a real box, and the keychain as this account has it. PM can stop at any moment of
+/// turning it on, of a clean-up or a move of a vault that it closes, and of the launch after that. What comes
+/// next asks for no more than the password, loses nothing, and leaves no key of a closed vault in the keychain.
+#[cfg(not(windows))]
+mod closed {
+    use super::*;
+    use crate::secrets;
+    use crate::vault::lock_box::{cheap_params, LockBox, Opener, RecoveryCode};
+    use crate::vault::recover::{recover_in, with_the_kept_keys, with_what_was_typed, Asking};
+    use crate::vault::{clean_up, held, kept, old, VaultMeta};
+
+    const TYPED: &str = "four blue pelicans";
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Doing {
+        TurningOn,
+        CleaningUp,
+        Moving,
+    }
+
+    /// The vault with its settings, whose key only the box has, if it `is_closed` already. Otherwise it is in
+    /// the keychain.
+    fn world(is_closed: bool) -> (World, VaultMeta, RecoveryCode) {
+        secrets::pretend_keychain();
+        let world = World::new();
+        world.chat(true);
+        let root = world.place();
+        let code = RecoveryCode::random().unwrap();
+        std::fs::create_dir_all(world.data_dir()).unwrap();
+        // Or a launch would let go of the device key that every test of this run has.
+        std::fs::write(
+            world
+                .data_dir()
+                .join(vault::pointer::RETIRED_POINTER_FILENAME),
+            "not to be read",
+        )
+        .unwrap();
+        if is_closed {
+            let master = vault::master_from_db_key_hex(KEY).unwrap();
+            vault::change_meta(&root, &master, |meta| {
+                let id = meta.vault_id.clone();
+                let (made, own) = LockBox::new(&id, &master, TYPED, &code, &cheap_params())?;
+                meta.lock_box = Some(made);
+                held::hold_box_key(&id, own);
+                Ok(())
+            })
+            .unwrap();
+        }
+        let meta = vault::load_meta(&root).unwrap().unwrap();
+        (world, meta, code)
+    }
+
+    /// What `migrate_vault` does for it, all but the keychain, which is left to the next launch.
+    fn change(world: &World, before: &VaultMeta, code: &RecoveryCode, doing: Doing) {
+        if doing == Doing::Moving {
+            return apply(&world.state, &world.data_dir(), Change::Place).unwrap();
+        }
+        let id = &before.vault_id;
+        let next = vault::master_from_db_key_hex(OTHER_KEY).unwrap();
+        let the_box = match &before.lock_box {
+            None => {
+                LockBox::new(id, &next, TYPED, code, &cheap_params())
+                    .unwrap()
+                    .0
+            }
+            Some(there) => {
+                let own = held::box_key(id).unwrap();
+                there.with_vault_key(id, &own, &next).unwrap()
+            }
+        };
+        let mut after = before.clone();
+        after.meta_mac = None;
+        after.lock_box = Some(the_box);
+        let claim = migrate::claim_vault_change(&world.state).unwrap();
+        let changed = migrate::change_in_place(
+            claim,
+            &world.data_dir(),
+            &vault::resolve_layout(&world.place(), None),
+            None,
+            (before, &KEY.into()),
+            (&after, &OTHER_KEY.into()),
+            true,
+        );
+        drop(changed.unwrap());
+    }
+
+    fn put_right(world: &World, typed: Option<&str>) -> Result<Option<String>> {
+        let ask = |patient| {
+            let ask = Asking {
+                now_at: &|| Ok(world.place()),
+                look: &|root, look, other| match typed {
+                    None => with_the_kept_keys(root, look, other),
+                    Some(typed) => with_what_was_typed(root, look, other, typed),
+                },
+                may_look: &|_| false,
+                answers: &|_| true,
+                patient,
+            };
+            recover_in(&world.data_dir(), &ask)
+        };
+        match ask(false) {
+            Err(Error::Vault(fault)) if fault.code == VaultFaultCode::PuttingRight => ask(true),
+            done => done,
+        }
+    }
+
+    /// PM starts, and somebody opens it. Whether that needed the password.
+    fn launch(world: &World, id: &str) -> bool {
+        held::let_go(id);
+        let before = put_right(world, None);
+        let meta = vault::load_meta(&world.place()).unwrap().unwrap();
+        let needs_it = before.is_err() || vault::current_db_key(&meta).unwrap().is_none();
+        if needs_it {
+            if before.is_err() {
+                put_right(world, Some(TYPED)).unwrap();
+            }
+            let meta = vault::load_meta(&world.place()).unwrap().unwrap();
+            assert!(!held::open_with(&meta, "four blue pelican").unwrap());
+            assert!(held::open_with(&meta, TYPED).unwrap());
+            // As `open_again` does, for what had to wait for it.
+            put_right(world, None).unwrap();
+        }
+        let (root, data) = (world.place(), world.data_dir());
+        let meta = vault::load_meta(&root).unwrap().unwrap();
+        let (conn, _, _) = vault::open_at_boot(&vault::resolve_layout(&root, None), &meta)
+            .unwrap()
+            .expect("it opens");
+        assert_eq!(kept::settle(&data, &root, &conn).unwrap(), None);
+        clean_up::settle(&data, &root).unwrap();
+        old::keep_their_keys(&data, &secrets::keep_vault_key_for);
+        needs_it
+    }
+
+    #[test]
+    fn wherever_it_stops_the_password_opens_the_vault_and_nothing_else_does() {
+        side_by_side(
+            &[Doing::TurningOn, Doing::CleaningUp, Doing::Moving],
+            |doing| {
+                let (world, before, code) = world(doing != Doing::TurningOn);
+                let id = before.vault_id.clone();
+                let keychain_as_it_was = || {
+                    secrets::clear_cached_vault_key(&id).unwrap();
+                    if doing == Doing::TurningOn {
+                        secrets::set_cached_vault_key(&id, KEY).unwrap();
+                    }
+                };
+                keychain_as_it_was();
+                let moments = world.at_each_moment(|| change(&world, &before, &code, doing));
+                drop(world.state.take_conn().unwrap());
+                assert!(moments.len() > 5, "{}", moments.len());
+                launch(&world, &id);
+                let texts = world.is_put_right();
+                assert_eq!(texts.len(), 2);
+
+                let is_settled = || {
+                    assert_eq!(world.is_put_right(), texts);
+                    let meta = vault::load_meta(&world.place()).unwrap().unwrap();
+                    held::let_go(&id);
+                    let Some(the_box) = &meta.lock_box else {
+                        assert_eq!(doing, Doing::TurningOn);
+                        let key = vault::current_db_key(&meta).unwrap().unwrap();
+                        assert_eq!(key.expose(), KEY);
+                        return false;
+                    };
+                    assert!(secrets::get_cached_vault_key(&id).unwrap().is_none());
+                    assert!(secrets::next_vault_key(&id).unwrap().is_none());
+                    assert!(secrets::kept_vault_keys(&id).is_empty());
+                    assert!(vault::current_db_key(&meta).unwrap().is_none());
+                    let written = code.groups().join(" ");
+                    let own = the_box.open(&id, Opener::RecoveryCode, &written).unwrap();
+                    let key = the_box.vault_key(&id, &own.unwrap()).unwrap();
+                    assert_eq!(vault::db_key_hex(&key).expose(), key_for(&world.place()));
+                    true
+                };
+                let mut ends = BTreeSet::new();
+                for moment in &moments {
+                    world.go_back_to(moment);
+                    keychain_as_it_was();
+                    let mut needed = false;
+                    let again = world.at_each_moment(|| needed = launch(&world, &id));
+                    let closes = is_settled();
+                    assert_eq!(
+                        needed, closes,
+                        "asked for what it didn't need, or the other way"
+                    );
+                    ends.insert((closes, key_for(&world.place()), world.place()));
+                    for stopped_again in &again {
+                        world.go_back_to(stopped_again);
+                        keychain_as_it_was();
+                        launch(&world, &id);
+                        is_settled();
+                    }
+                }
+                assert_eq!(ends.len(), 2, "some were undone and some were done");
+            },
+        );
+    }
+
+    /// Whoever has the backup and what opens that needs no more, as they may have lost the other.
+    #[test]
+    fn a_backup_of_it_opens_without_the_password() {
+        let (world, before, _) = world(true);
+        let dest = world.dir.path().join("a backup");
+        back_up(&world, &dest, || ()).unwrap();
+        let copy = unpacked(&world, &dest);
+        let meta = vault::load_meta(&copy).unwrap().unwrap();
+        assert!(before.lock_box.is_some() && meta.lock_box.is_none());
+        let master = vault::master_from_db_key_hex(KEY).unwrap();
+        let report = vault::authenticate_meta(&copy, &meta, &master).unwrap();
+        assert!(!report.needs_warning(), "{report:?}");
+        held::let_go(&before.vault_id);
+    }
+}
+
 /// Encrypting a private vault's files leaves no plain copy of them behind, and going back gives the same
 /// files, saved photos too.
 #[test]

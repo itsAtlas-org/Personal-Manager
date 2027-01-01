@@ -59,6 +59,15 @@ const WITH_COMPUTER_KEY: &str = "app_lock_with_computer";
 const AFTER: [u32; 7] = [5, 10, 15, 30, 60, 120, 0];
 const AFTER_UNSET: u32 = 15;
 
+/// What the computer says of itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Says {
+    /// It is about to sleep.
+    Sleeps,
+    /// It was locked, or its screen turned off.
+    Locks,
+}
+
 /// The longest wait between two looks while PM could lock itself.
 const LOOK: Duration = Duration::from_secs(30);
 /// The same while it couldn't. What changes that wakes the loop, except another vault opening.
@@ -135,6 +144,11 @@ impl AutoLock {
         let _ = self.turn.lock().await;
     }
 
+    /// Nobody unlocks PM, nor does it lock, while this is held.
+    pub async fn one_at_a_time(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.turn.lock().await
+    }
+
     /// What came of asking the person to unlock PM. `asked` is false when the system couldn't.
     pub fn was_asked(&self, asked: bool) {
         self.nobody_to_ask.store(!asked, Ordering::SeqCst);
@@ -188,7 +202,7 @@ fn next(rules: Rules, idle: Duration) -> Next {
 }
 
 /// Whether the computer slept during a wait of `set` that took `took`.
-fn slept(set: Duration, took: Duration) -> bool {
+pub(crate) fn slept(set: Duration, took: Duration) -> bool {
     took > set + SLEPT
 }
 
@@ -215,11 +229,14 @@ pub fn spawn(app: &AppHandle) {
     state.autolock.input();
     let told = {
         let app = app.clone();
-        move || {
+        move |says| {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 if armed(&app).await.is_some_and(|rules| rules.with_computer) {
                     lock(&app).await;
+                }
+                if says == Says::Sleeps {
+                    app.state::<AppState>().closing.slept();
                 }
             });
         }
@@ -252,9 +269,19 @@ pub fn spawn(app: &AppHandle) {
             if woken.is_err() && slept(wait, took) && rules.is_some_and(|rules| rules.with_computer)
             {
                 lock(&app).await;
+                state.closing.slept();
             }
         }
     });
+}
+
+/// Have the computer wait for PM before it sleeps, for a few seconds at most, or not any more. Only Linux can
+/// be asked to: a Mac and Windows say that they sleep and give no more than a moment.
+pub(crate) async fn hold_off_sleep(on: bool) {
+    #[cfg(target_os = "linux")]
+    linux::hold_off_sleep(on).await;
+    #[cfg(not(target_os = "linux"))]
+    let _ = on;
 }
 
 /// Lock PM. False when there is nothing to lock: the app lock is off, can't work here, or is locked already.
@@ -288,6 +315,7 @@ pub async fn lock(app: &AppHandle) -> bool {
         .await;
     }
     state.app_unlocked.store(false, Ordering::SeqCst);
+    state.closing.hidden();
     state.identity.forget();
     state.autolock.nobody_to_ask.store(false, Ordering::SeqCst);
     if let Some(runtime) = app.try_state::<crate::mods::runtime::ModRuntime>() {
@@ -303,6 +331,7 @@ pub async fn lock(app: &AppHandle) -> bool {
 pub fn opened(app: &AppHandle) {
     let state = app.state::<AppState>();
     state.app_unlocked.store(true, Ordering::SeqCst);
+    state.closing.shown();
     state.autolock.input();
     state.autolock.look_again();
     let _ = app.emit(CHANGED, false);

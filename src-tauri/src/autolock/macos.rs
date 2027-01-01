@@ -7,32 +7,42 @@
 
 use std::ffi::CStr;
 use std::ptr::NonNull;
+use std::sync::Arc;
 
 use block2::RcBlock;
 use objc2::rc::autoreleasepool;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 
+use super::Says;
+
 /// From the shared workspace.
-const WORKSPACE: [&CStr; 3] = [
-    c"NSWorkspaceWillSleepNotification",
-    c"NSWorkspaceScreensDidSleepNotification",
-    c"NSWorkspaceSessionDidResignActiveNotification",
+const WORKSPACE: [(&CStr, Says); 3] = [
+    (c"NSWorkspaceWillSleepNotification", Says::Sleeps),
+    (c"NSWorkspaceScreensDidSleepNotification", Says::Locks),
+    (
+        c"NSWorkspaceSessionDidResignActiveNotification",
+        Says::Locks,
+    ),
 ];
 /// From the other programs of this person's session.
 const LOCKED: &CStr = c"com.apple.screenIsLocked";
 
 pub fn watch(
     _app: &tauri::AppHandle,
-    tell: impl Fn() + Send + Sync + 'static,
+    tell: impl Fn(Says) + Send + Sync + 'static,
 ) -> Result<(), String> {
     observe(tell).map_err(str::to_owned)
 }
 
-fn observe(tell: impl Fn() + Send + Sync + 'static) -> Result<(), &'static str> {
-    let heard = RcBlock::new(move |_note: NonNull<AnyObject>| tell());
+fn observe(tell: impl Fn(Says) + Send + Sync + 'static) -> Result<(), &'static str> {
+    let tell = Arc::new(tell);
+    let heard = |says: Says| {
+        let tell = Arc::clone(&tell);
+        RcBlock::new(move |_note: NonNull<AnyObject>| tell(says))
+    };
     autoreleasepool(|_| {
-        // SAFETY: AppKit's shared objects, which live as long as PM. Both centres copy the block, and call it
+        // SAFETY: AppKit's shared objects, which live as long as PM. Both centres copy the blocks, and call it
         // with a notification it doesn't keep. Without a queue it runs on the thread that posts, for which the
         // block is fit: what it holds is Send and Sync. The observers they return are kept by the centres
         // until they are removed, which PM never does.
@@ -45,10 +55,11 @@ fn observe(tell: impl Fn() + Send + Sync + 'static) -> Result<(), &'static str> 
                 return Err("no notification centre");
             }
             let names = WORKSPACE
-                .map(|name| (of_workspace, name))
+                .map(|(name, says)| (of_workspace, name, says))
                 .into_iter()
-                .chain([(of_others, LOCKED)]);
-            for (centre, name) in names {
+                .chain([(of_others, LOCKED, Says::Locks)]);
+            for (centre, name, says) in names {
+                let heard = heard(says);
                 let name: *mut AnyObject =
                     msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
                 let any: *mut AnyObject = std::ptr::null_mut();

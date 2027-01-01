@@ -241,7 +241,7 @@ pub fn quit_during_change(app: AppHandle, webview: tauri::Webview) -> Result<()>
 
 /// Make `plans`' changes to the vault one after the other, then `after`, and settle the writer lock: one
 /// change to the windows, which stay covered until all of it is done, and to a quit, which waits for it.
-async fn change_vault(
+pub(crate) async fn change_vault(
     app: &AppHandle,
     plans: Vec<vault::migrate::MigrationPlan>,
     after: impl FnOnce() -> Result<()> + Send + 'static,
@@ -359,6 +359,13 @@ fn open_again(app: &AppHandle, state: &AppState, claim: crate::IndexClaim<'_>) -
     }
     let (resolved, meta) = own_vault(state, &paths::data_dir(app)?)?;
     open_own_vault(app, state, claim, &resolved, &meta)
+}
+
+/// Open a vault that PM had closed, now that what opens it is held ([`vault::held`]).
+pub(crate) fn open_closed_vault(app: &AppHandle, state: &AppState) -> Result<()> {
+    let data_dir = paths::data_dir(app)?;
+    let claim = vault::migrate::claim_vault_switch(state, &data_dir)?;
+    open_again(app, state, claim)
 }
 
 /// This profile's vault as a launch would open it, or the fault that one would have: a store that has been
@@ -549,6 +556,7 @@ pub async fn create_shareable_vault(
         // device vault has nothing to keep and this account is stamped as the creator, as it always was.
         owner: vault::OwnerOnRekey::Keep,
         clean_up: false,
+        new_lock: None,
     };
     change_vault(&app, vec![plan], || Ok(())).await
 }
@@ -622,6 +630,7 @@ pub async fn change_vault_passphrase(
         target_location: None,
         owner,
         clean_up: false,
+        new_lock: None,
     };
     change_vault(&app, vec![plan], || Ok(())).await
 }
@@ -705,6 +714,7 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
             target_location: Some(data_dir.clone()),
             owner: vault::OwnerOnRekey::Keep,
             clean_up: false,
+            new_lock: None,
         });
     }
 
@@ -718,6 +728,7 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
         // clears the owner (and any transfer record) itself.
         owner: vault::OwnerOnRekey::Keep,
         clean_up: false,
+        new_lock: None,
     });
 
     // The vault is now a device vault at the default location; clear the pointer so it's the
@@ -788,6 +799,7 @@ pub async fn set_files_encrypted(app: AppHandle, on: bool) -> Result<VaultOpOutc
         target_location: None,
         owner: vault::OwnerOnRekey::Keep, // a private vault has no owner to keep
         clean_up: false,
+        new_lock: None,
     };
     let done = change_vault(&app, vec![plan], || Ok(())).await?;
     if !on {
@@ -840,6 +852,7 @@ pub async fn clean_up_vault(app: AppHandle, passphrase: Option<String>) -> Resul
         target_location: None,
         owner,
         clean_up: true,
+        new_lock: None,
     };
     let (data_dir, at) = (paths::data_dir(&app)?, root.clone());
     let before = spawn_blocking_result("clean-up", move || {
@@ -878,6 +891,7 @@ pub async fn move_vault(app: AppHandle, folder: String) -> Result<VaultOpOutcome
             // all, so this never reaches `prepare_shareable`.
             owner: vault::OwnerOnRekey::Keep,
             clean_up: false,
+            new_lock: None,
         }
     };
     change_vault(&app, vec![plan], || Ok(())).await
@@ -913,26 +927,6 @@ pub fn unlock_vault(app: AppHandle, state: State<'_, AppState>, passphrase: Stri
     let meta = vault::load_meta(&resolved.vault_root)?
         .ok_or_else(|| Error::Other("this vault has no metadata to unlock".into()))?;
     let master = vault::prove_passphrase(&resolved, &meta, &passphrase)?;
-    // Cache-first is deliberate, and matches `adopt_shared_vault` and every migration: a cache
-    // failure costs one passphrase prompt next launch, never a failed unlock. It used to be a `?`
-    // — so a broken OS credential store (Credential Manager disabled, no Secret Service) meant the
-    // CORRECT passphrase opened the store and then threw the connection away, locking the user out
-    // of all their data until they repaired an OS service the error didn't name. Nothing below reads
-    // the cache back, unless somebody else has the vault now: PM opens it with this key once it is
-    // handed over, or asks for the passphrase again.
-    //
-    // NOTE for the next reader: the identical-looking `?` in `switch_to_vault` is CORRECT and must
-    // stay — there the keychain write is load-bearing (the boot path reads it back) and it fails
-    // safely, before the pointer commits.
-    let mut cache_warning = None;
-    if let Err(e) =
-        secrets::set_cached_vault_key(&meta.vault_id, vault::db_key_hex(&master).expose())
-    {
-        cache_warning = Some(format!(
-            "PM couldn't keep the key on this account ({e}) — you'll be asked for the \
-             passphrase again next launch."
-        ));
-    }
     let meta_report = std::cell::RefCell::default();
     let opened = lock_session::open_here(&app, &resolved.vault_root, &meta, &|| {
         let (conn, report) = vault::open_with_master(&resolved, &meta, &master)?;
@@ -940,6 +934,27 @@ pub fn unlock_vault(app: AppHandle, state: State<'_, AppState>, passphrase: Stri
         meta_report.replace(report);
         Ok(lock_session::Store::Open)
     })?;
+    // Only now, because the store says whether PM closes this vault, and then its key is in no keychain. A
+    // failure costs one passphrase prompt at the next launch, never the unlock: a broken credential store
+    // (Credential Manager disabled, no Secret Service) must not keep out somebody who typed the right one.
+    // Nothing below reads it back, unless somebody else has the vault now: PM opens it with this key once it
+    // is handed over, or asks for the passphrase again.
+    //
+    // NOTE for the next reader: the identical-looking `?` in `switch_to_vault` is CORRECT and must
+    // stay — there the keychain write is load-bearing (the boot path reads it back) and it fails
+    // safely, before the pointer commits.
+    let key = vault::db_key_hex(&master);
+    let closes = state.is_unlocked() && crate::closing::is_wanted(&*state.conn()?)?;
+    let mut cache_warning = None;
+    if closes {
+        vault::held::hold_vault_key(&meta.vault_id, key);
+        crate::closing::it_is_them(&app);
+    } else if let Err(e) = secrets::set_cached_vault_key(&meta.vault_id, key.expose()) {
+        cache_warning = Some(format!(
+            "PM couldn't keep the key on this account ({e}) — you'll be asked for the \
+             passphrase again next launch."
+        ));
+    }
     if let lock_session::Opened::Theirs(holder) = &opened {
         lock_session::stand_behind(&app, &resolved.vault_root, holder);
     }

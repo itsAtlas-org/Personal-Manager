@@ -22,10 +22,12 @@ pub(crate) mod answers;
 pub(crate) mod clean_up;
 pub(crate) mod copy;
 pub mod crypto;
+pub(crate) mod held;
 pub(crate) mod hold;
 pub mod kdf;
 pub(crate) mod kept;
 pub mod lock;
+pub(crate) mod lock_box;
 pub mod migrate;
 pub(crate) mod old;
 pub mod pointer;
@@ -48,6 +50,7 @@ use crate::paths;
 use crate::secret::Secret;
 use crate::secrets;
 use kdf::{KdfParams, KEY_LEN};
+use lock_box::LockBox;
 use pointer::VaultPointer;
 use verifier::Verifier;
 
@@ -86,7 +89,7 @@ const META_MAC_CONTEXT: &str = "org.itsatlas.pm vault-meta auth subkey v1";
 const MARKDOWN_SUBKEY_SCHEME: &str = "blake3-derive-key";
 /// Target Argon2id derivation time when creating a shareable vault (~mid of the
 /// 250–500 ms band; spec §2.2). Calibrated once at creation, then stored + reused.
-const CALIBRATE_TARGET_MS: u64 = 350;
+pub(crate) const CALIBRATE_TARGET_MS: u64 = 350;
 
 /// A fresh array of CSPRNG bytes (salts, etc.). Centralised so a zeroed
 /// initializer never flows into a KDF/MAC as the live salt: the buffer is
@@ -222,6 +225,10 @@ pub struct VaultMeta {
     /// older build reads the file exactly as it did before this field existed.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub ownership_transfer: Option<OwnershipTransfer>,
+    /// The vault's key, locked away under PM's own password: only while "Close PM's data" is on, and only in
+    /// a private vault. The key is in no keychain then.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub lock_box: Option<LockBox>,
     /// Keyed BLAKE3 MAC (hex) over the authenticated meta fields, under a master subkey (M-3).
     /// Absent on a legacy vault written before meta authentication; stamped on the first authenticated
     /// open and enforced thereafter. `skip_serializing_if`/`default` keep older files loading and keep
@@ -245,6 +252,7 @@ impl VaultMeta {
             markdown: MarkdownPolicy::default(),
             owner_sid: None,          // a device vault has no sharing owner
             ownership_transfer: None, // ...so there is no ownership to have transferred either
+            lock_box: None,
             // Stamped lazily on the first authenticated open (the device key isn't created yet here).
             meta_mac: None,
         }
@@ -1136,13 +1144,26 @@ pub fn authenticate_meta(
 /// all) reads as "altered outside PM" on the next open. `master` MUST already be authenticated (the DB
 /// opened with it). Idempotent: a device vault (owner already `None`) just gets a clean re-stamp.
 pub fn normalize_adopted_meta(vault_root: &Path, master: &[u8; KEY_LEN]) -> Result<()> {
+    change_meta(vault_root, master, |meta| {
+        meta.owner_sid = None;
+        meta.ownership_transfer = None;
+        Ok(())
+    })
+}
+
+/// Change something in the settings of the vault at `vault_root` that needs no change of its key or its files,
+/// and seal them again. `master` MUST be the vault's.
+pub(crate) fn change_meta(
+    vault_root: &Path,
+    master: &[u8; KEY_LEN],
+    change: impl FnOnce(&mut VaultMeta) -> Result<()>,
+) -> Result<()> {
     let Some(mut meta) = load_meta(vault_root)? else {
         return Ok(());
     };
     // What the files really are, asked while the MAC that can contradict the file's claim is still there.
     meta.markdown.encryption = MarkdownCipher::from_meta(&meta, master).encryption;
-    meta.owner_sid = None;
-    meta.ownership_transfer = None;
+    change(&mut meta)?;
     meta.meta_mac = None;
     authenticate_meta(vault_root, &meta, master)?;
     Ok(())
@@ -1521,6 +1542,8 @@ fn build_passphrase_meta(
         // A NEW vault has no history to record. A re-key that means to change hands sets this in
         // `prepare_shareable`, which is the only place a takeover is ever written.
         ownership_transfer: None,
+        // It has a password of its own.
+        lock_box: None,
         // Stamped on the first authenticated open (uniform with the device path).
         meta_mac: None,
     };
@@ -1683,7 +1706,14 @@ pub(crate) fn open_with_master(
 /// device vault opened here must never fall back to this machine's global device key.
 /// A normal local device vault has no such cache entry and takes the global key, exactly
 /// as before (backward compatible).
+///
+/// A vault that PM closes has its key in no keychain, so for that it is the one somebody's password has
+/// opened since PM was started, if it hasn't been closed again ([`held`]). Nothing else is ever tried for
+/// one with a [`VaultMeta::lock_box`].
 pub fn current_db_key(meta: &VaultMeta) -> Result<Option<Secret>> {
+    if meta.lock_box.is_some() {
+        return held::db_key(meta);
+    }
     Ok(
         match (
             meta.key_mode,
@@ -1691,7 +1721,7 @@ pub fn current_db_key(meta: &VaultMeta) -> Result<Option<Secret>> {
         ) {
             (_, Some(cached)) => Some(cached),
             (KeyMode::Device, None) => Some(secrets::get_or_create_db_key()?),
-            (KeyMode::Passphrase, None) => None,
+            (KeyMode::Passphrase, None) => held::db_key(meta)?,
         },
     )
 }
@@ -1716,6 +1746,8 @@ pub fn open_at_boot(resolved: &ResolvedVault, meta: &VaultMeta) -> Result<Option
     };
     let conn = match db::open(&resolved.db_path, key.expose()) {
         Ok(conn) => conn,
+        // Its box gave this key, so there is no other to try.
+        Err(e) if meta.lock_box.is_some() => return Err(e),
         Err(e) => {
             // A Passphrase vault whose CACHED key fails to open the store has two very different
             // causes, told apart by the meta verifier (which authenticates the master — and the

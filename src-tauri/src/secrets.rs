@@ -694,6 +694,28 @@ pub fn rearm_for_retry() {
     cache().rearm_if_untrusted();
 }
 
+/// Keep nothing of what was read from the keychain in PM's memory: the next one to need something reads it
+/// again. What couldn't be read stays known as that, or PM would ask for it once more.
+pub(crate) fn forget_what_was_read() {
+    let mut cache = cache();
+    if cache.bundle != BundleState::Untrusted {
+        cache.clear();
+    }
+}
+
+/// The vault `vault_id` isn't closed any more: its key goes back into the keychain, and is there when this
+/// returns.
+pub(crate) fn put_vault_key_back(vault_id: &str, key: &Secret) -> Result<()> {
+    go_back_to_vault_key(vault_id, key)?;
+    match get_cached_vault_key(vault_id)? {
+        Some(there) if there.expose() == key.expose() => Ok(()),
+        _ => Err(Error::Other(
+            "PM couldn't put the vault's key back into the keychain, so nothing was changed."
+                .into(),
+        )),
+    }
+}
+
 /// Whether a `None` from [`get`] might mean "unreadable" rather than "not set", making any
 /// create-if-missing response to it unsafe (see [`BundleState`]).
 ///

@@ -39,6 +39,8 @@ pub enum What {
     OpenVault,
     /// Give the vault a new key, which leaves no way back to what was deleted.
     CleanUp,
+    /// Have PM close its data, which then opens only with a password.
+    CloseData,
 }
 
 /// In [`AppState`].
@@ -143,7 +145,7 @@ mod tests {
     #[test]
     fn what_takes_data_out_or_lets_others_in_asks_first() {
         let asks = "identity::confirm(";
-        let files: [(&str, &[&str]); 8] = [
+        let files: [(&str, &[&str]); 9] = [
             (
                 include_str!("commands/export.rs"),
                 &["export_all_data", "export_plaintext_markdown"],
@@ -186,6 +188,10 @@ mod tests {
             ),
             (include_str!("settings.rs"), &["set_app_lock"]),
             (include_str!("autolock.rs"), &["set_app_lock_rules"]),
+            (
+                include_str!("closing.rs"),
+                &["turn_on_closing", "turn_off_closing", "set_closing_after"],
+            ),
             (
                 include_str!("mods/mcp/commands.rs"),
                 &["is_it_you", "mcp_set_on", "mcp_connect_app"],

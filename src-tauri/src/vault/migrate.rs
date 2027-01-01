@@ -26,15 +26,16 @@ use tauri::{AppHandle, Emitter, Manager};
 // which owns the layout rule — this module used to declare its own private copies of the first two,
 // so a rename here and a rename in `resolve_layout` could silently disagree. Lock/journal files are
 // per-profile or ephemeral and are not moved.
+use super::lock_box::{BoxKey, LockBox, RecoveryCode};
 pub(crate) use super::recover::{recover, recover_with};
 use super::{
-    access, advert, clean_up, kept, load_meta, lock, master_from_db_key_hex, meta_path, pointer,
-    prepare_shareable, resolve, store_meta, whole, KeyMode, MarkdownCipher, MarkdownEncryption,
-    MarkdownPolicy, OwnerOnRekey, VaultMeta, DB_FILENAME, MARKDOWN_DIRNAME,
+    access, advert, clean_up, held, kdf, kept, load_meta, lock, master_from_db_key_hex, meta_path,
+    pointer, prepare_shareable, resolve, store_meta, whole, KeyMode, MarkdownCipher,
+    MarkdownEncryption, MarkdownPolicy, OwnerOnRekey, VaultMeta, DB_FILENAME, MARKDOWN_DIRNAME,
 };
 use crate::error::{io_at, Error, Result};
 use crate::secret::Secret;
-use crate::{db, ingest, paths, secrets, AppState, IndexClaim, IndexHolder, VaultRuntime};
+use crate::{closing, db, ingest, paths, secrets, AppState, IndexClaim, IndexHolder, VaultRuntime};
 
 /// A requested vault transition. The four spec transitions are all expressed as plans:
 /// make shareable (Device to Passphrase, encrypt), make private (Passphrase to Device,
@@ -57,6 +58,17 @@ pub struct MigrationPlan {
     /// Write the store anew with only what there still is, and under another key even where the vault keeps
     /// its mode: a private vault gets a new random one ([`super::clean_up`]).
     pub clean_up: bool,
+    /// Lock the key of a private vault away under a password of PM's own from here on, with `clean_up`: the key
+    /// it had is in the keychain. `None` leaves that as it is.
+    pub new_lock: Option<NewLock>,
+}
+
+/// See [`MigrationPlan::new_lock`].
+#[derive(Clone)]
+pub struct NewLock {
+    pub password: zeroize::Zeroizing<String>,
+    pub code: RecoveryCode,
+    pub params: kdf::KdfParams,
 }
 
 // Manual Debug (I-03): redact the passphrase so it can never leak into a log line, while keeping the
@@ -73,6 +85,7 @@ impl std::fmt::Debug for MigrationPlan {
             .field("target_location", &self.target_location)
             .field("owner", &self.owner)
             .field("clean_up", &self.clean_up)
+            .field("new_lock", &self.new_lock.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }
@@ -91,6 +104,12 @@ impl MigrationPlan {
         {
             return Err(Error::Other(
                 "a shareable vault must encrypt its Markdown at rest".into(),
+            ));
+        }
+        if self.new_lock.is_some() && !(self.clean_up && self.target_key_mode == KeyMode::Device) {
+            return Err(Error::Other(
+                "only a private vault can be closed with a password, and only under a new key"
+                    .into(),
             ));
         }
         Ok(())
@@ -635,6 +654,29 @@ fn plan_new_key_and_meta(
     }
 }
 
+/// The box with the vault's key for the settings a plan comes to ([`plan_new_key_and_meta`]): a new one, or the
+/// one there is with the next key in it. What opens a new one comes back with it.
+fn lock_up(
+    old_meta: &VaultMeta,
+    plan: &MigrationPlan,
+    new_key: &Secret,
+    new_meta: &mut VaultMeta,
+) -> Result<Option<BoxKey>> {
+    let id = &new_meta.vault_id;
+    let key = master_from_db_key_hex(new_key.expose())?;
+    if let Some(new) = &plan.new_lock {
+        let (made, own) = LockBox::new(id, &key, &new.password, &new.code, &new.params)?;
+        new_meta.lock_box = Some(made);
+        return Ok(Some(own));
+    }
+    if let (Some(the_box), KeyMode::Device) = (&old_meta.lock_box, plan.target_key_mode) {
+        let own = held::box_key(id)
+            .ok_or_else(|| Error::Other("PM's password is needed to change this vault".into()))?;
+        new_meta.lock_box = Some(the_box.with_vault_key(id, &own, &key)?);
+    }
+    Ok(None)
+}
+
 /// Bring this profile's keychain into line with the new key: cache the derived key for a
 /// passphrase vault, or drop any cached key for a device vault (which uses the keychain
 /// device key directly). Done after the journal is cleared, so a crash here costs at most
@@ -645,18 +687,28 @@ fn plan_new_key_and_meta(
 ///
 /// Nothing to do when the key stayed (a private vault whose files are now encrypted, or no longer are). What
 /// is cached is then still the vault's own, and for a private vault from a backup the only copy of it.
+///
+/// The key of a vault that PM closes stays out of it: it is in the vault's own box, or, with a passphrase,
+/// typed in each time.
 fn update_keychain(
     data_dir: &Path,
     new_meta: &VaultMeta,
     old_key: &Secret,
     new_key: &Secret,
-    clean_up: bool,
+    (clean_up, closes): (bool, bool),
 ) -> Result<()> {
     if old_key.expose() == new_key.expose() {
         return Ok(());
     }
     super::old::keep_their_keys(data_dir, &secrets::keep_vault_key_for);
     match new_meta.key_mode {
+        KeyMode::Passphrase if closes => {
+            held::hold_vault_key(&new_meta.vault_id, new_key.clone());
+            secrets::clear_cached_vault_key(&new_meta.vault_id)
+        }
+        KeyMode::Device if new_meta.lock_box.is_some() => {
+            clean_up::keep_none(data_dir, new_meta, old_key)
+        }
         KeyMode::Passphrase => secrets::set_cached_vault_key(&new_meta.vault_id, new_key.expose()),
         KeyMode::Device if clean_up => clean_up::use_the_next_key(data_dir, new_meta, old_key),
         KeyMode::Device => {
@@ -1261,7 +1313,10 @@ pub(crate) fn migrate_vault<'a>(
     }
 
     let old_key = current_key_hex(&old_meta)?;
-    let (new_key, new_meta) = plan_new_key_and_meta(&old_meta, &plan)?;
+    let (new_key, mut new_meta) = plan_new_key_and_meta(&old_meta, &plan)?;
+    let opens_the_new_box = lock_up(&old_meta, &plan, &new_key, &mut new_meta)?;
+    let closes = held::holds_one_for(&new_meta.vault_id);
+    let made_a_box = opens_the_new_box.is_some();
 
     // The in-place phase runs when the key changes (which also moves the Markdown subkey)
     // or the Markdown policy changes — either way the files must be re-encoded. By what is really written,
@@ -1291,7 +1346,14 @@ pub(crate) fn migrate_vault<'a>(
     // ---- Phase A: in-place key + Markdown change (the risky, fully-backed-up part) ----
     // Held to the end of the function either way.
     let _claim = if needs_inplace {
-        if plan.clean_up && new_meta.key_mode == KeyMode::Device {
+        if let Some(own) = opens_the_new_box {
+            // For whoever opens the vault's store again in this run of PM. Until the vault has the box, it
+            // isn't asked for.
+            held::hold_box_key(&new_meta.vault_id, own);
+        } else if plan.clean_up
+            && new_meta.key_mode == KeyMode::Device
+            && new_meta.lock_box.is_none()
+        {
             // Nothing else has this key. Once the store is under it, it has to be there to open it.
             secrets::set_next_vault_key(&new_meta.vault_id, &new_key)?;
         }
@@ -1306,11 +1368,15 @@ pub(crate) fn migrate_vault<'a>(
         );
         if changed.is_err() && !rollback_is_owed(&data_dir) {
             clean_up::drop_the_next_key(&new_meta.vault_id);
+            if made_a_box {
+                held::let_go(&new_meta.vault_id);
+            }
         }
         let claim = changed?;
         // The keychain cache is a convenience only; a failure costs at most one extra passphrase
         // prompt (see update_keychain), so it must never abort a migration that has already committed.
-        if let Err(e) = update_keychain(&data_dir, &new_meta, &old_key, &new_key, plan.clean_up) {
+        let how = (plan.clean_up, closes);
+        if let Err(e) = update_keychain(&data_dir, &new_meta, &old_key, &new_key, how) {
             eprintln!(
                 "vault: could not cache the new vault key ({e}); you may be prompted to unlock once"
             );
@@ -1321,6 +1387,15 @@ pub(crate) fn migrate_vault<'a>(
     };
 
     let mut warnings = Vec::new();
+    if closes && new_meta.key_mode == KeyMode::Device && new_meta.lock_box.is_none() {
+        // What opened it was its passphrase, which a private vault hasn't got.
+        closing::is_over(&*state.conn()?, &new_meta.vault_id)?;
+        warnings.push(
+            "PM doesn't close this vault any more, because it has no passphrase now. Turn that on again in \
+             Settings → Data & Security if you want it."
+                .into(),
+        );
+    }
     let final_root = plan
         .target_location
         .clone()
@@ -2064,6 +2139,7 @@ mod tests {
             // through the confirmed-takeover branch of `change_vault_passphrase`.
             owner: OwnerOnRekey::Keep,
             clean_up: false,
+            new_lock: None,
         }
     }
 
@@ -2103,7 +2179,7 @@ mod tests {
             secrets::set_cached_vault_key(&meta.vault_id, &its_own).unwrap();
             meta.key_mode = mode;
             let (old, new) = (Secret::from(its_own.as_str()), Secret::from(new.as_str()));
-            update_keychain(data.path(), &meta, &old, &new, false).unwrap();
+            update_keychain(data.path(), &meta, &old, &new, (false, false)).unwrap();
             let kept = secrets::kept_vault_keys(&meta.vault_id);
             assert_eq!(kept.len(), 1, "{mode:?}");
             assert_eq!(kept[0].expose(), its_own);
@@ -2128,7 +2204,7 @@ mod tests {
             let (new, after) =
                 plan_new_key_and_meta(&meta, &plan(KeyMode::Device, None, md)).unwrap();
             assert_eq!(after.markdown.encryption, md);
-            update_keychain(data.path(), &after, &old, &new, false).unwrap();
+            update_keychain(data.path(), &after, &old, &new, (false, false)).unwrap();
             assert_eq!(current_key_hex(&after).unwrap().expose(), from_the_backup);
             meta = after;
         }

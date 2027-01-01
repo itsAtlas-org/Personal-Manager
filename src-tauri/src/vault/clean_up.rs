@@ -98,14 +98,38 @@ pub(super) fn use_the_next_key(data_dir: &Path, meta: &VaultMeta, old_key: &Secr
     secrets::forget_next_vault_key(id)
 }
 
+/// The vault is whole, and its key is in its own box ([`VaultMeta::lock_box`]): no key of it is to stay in the
+/// keychain, nor the one it had before.
+pub(super) fn keep_none(data_dir: &Path, meta: &VaultMeta, old_key: &Secret) -> Result<()> {
+    if paths::data_dir_overridden() {
+        // As in [`use_the_next_key`].
+        secrets::keep_beside(&meta.vault_id, old_key)?;
+    }
+    clear_the_keychain(data_dir, &meta.vault_id)
+}
+
+fn clear_the_keychain(data_dir: &Path, vault_id: &str) -> Result<()> {
+    keep_it_for_the_others(data_dir)?;
+    secrets::clear_cached_vault_key(vault_id)?;
+    let_the_old_one_go(data_dir, &secrets::forget_device_key);
+    secrets::forget_next_vault_key(vault_id)
+}
+
 /// A private vault that has just been opened: finish with the new key that a clean-up had made for it, if PM
 /// stopped before that was done. The vault's own key is the one it was opened with by now
 /// ([`super::open_at_boot`]).
-pub(super) fn settle(data_dir: &Path, root: &Path) -> Result<()> {
+pub(crate) fn settle(data_dir: &Path, root: &Path) -> Result<()> {
     let Some(meta) = load_meta(root)? else {
         return Ok(());
     };
     let id = &meta.vault_id;
+    if meta.lock_box.is_some() {
+        // PM stopped between the change that locked the key away and this.
+        return match migrate::rollback_is_owed(data_dir) {
+            true => Ok(()),
+            false => clear_the_keychain(data_dir, id),
+        };
+    }
     let Some(next) = secrets::next_vault_key(id)? else {
         return Ok(());
     };
@@ -134,6 +158,8 @@ fn keep_it_for_the_others(data_dir: &Path) -> Result<()> {
     for folder in old::all(data_dir) {
         let meta = match load_meta(Path::new(&folder.folder)) {
             Ok(Some(meta)) if meta.key_mode == KeyMode::Passphrase => continue,
+            // It has its key with it.
+            Ok(Some(meta)) if meta.lock_box.is_some() => continue,
             Ok(Some(meta)) => meta,
             // It says nothing about a key, so nothing could look for one by its id.
             _ => continue,
