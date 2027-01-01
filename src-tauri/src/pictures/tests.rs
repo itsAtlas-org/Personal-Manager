@@ -157,7 +157,8 @@ fn nothing_goes_while_a_text_cant_be_read() {
 
 /// The bytes of a vault file that this vault has no key for.
 fn sealed() -> Vec<u8> {
-    crate::vault::crypto::encrypt(b"words", &[7; 32], "another", "b.md").unwrap()
+    let key = crate::vault::random_array().unwrap();
+    crate::vault::crypto::encrypt(b"words", &key, "another", "b.md").unwrap()
 }
 
 #[test]
