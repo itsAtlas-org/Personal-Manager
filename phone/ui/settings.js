@@ -54,6 +54,7 @@ import { healthWords } from "./health.js";
 import { linkWords } from "./link.js";
 import { aiWords } from "./ai.js";
 import { chatWords, personRow } from "./contacts.js";
+import { focusWords } from "./focus.js";
 import {
   S,
   ACC,
@@ -151,6 +152,7 @@ V.Settings = (L, S) =>
         ) +
           setRow(L, "textsize", "Text size", S.size, "Sizes") +
           setRow(L, "bar", "Bottom bar", S.bar.join(", "), "Bar") +
+          setRow(L, "focus", "Focus", focusWords(), "FocusPick") +
           setRow(
             L,
             "mail",

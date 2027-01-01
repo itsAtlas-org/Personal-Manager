@@ -39,6 +39,9 @@ const KEPT = {
   on: { lock: 0, code: "", "al-mail": 0, "al-ev": 1, high: 0 },
   sw: { r: "file", l: "archive" },
   bar: ["Focus", "Calendar", "Mail", "Pinboard", "Menu"],
+  /** What stands on Focus: the order, and what is hidden. */
+  focus: [],
+  unfocus: {},
   view: "ThreeDays",
   hh: 44,
   zone: "",

@@ -11,7 +11,7 @@ import { marginLine } from "./mail.js";
 import { until } from "./calendar.js";
 import { pressing, projectRow } from "./projects.js";
 import { askRow, planRows } from "./talk.js";
-import { S, app, eventsOn, loadLists, loadTasks } from "./store.js";
+import { S, app, eventsOn, loadLists, loadTasks, remember } from "./store.js";
 
 /** A task with its box. Its words open the whole of it. */
 export const taskRow = (L, x) =>
@@ -33,6 +33,80 @@ export const taskRow = (L, x) =>
       ),
     `data-key="t${esc(x.id)}"`,
   );
+
+/** What can stand on Focus: its name, and what it is. */
+const PARTS = {
+  next: ["Next event", "With the way there and a call to join"],
+  ask: ["Ask PM", "The assistant’s box, once it is on"],
+  plan: ["Your plan", "The assistant’s plan for the day"],
+  after: ["After that", "The event after the next, and tomorrow’s first"],
+  tasks: ["Tasks", "Today’s, and what is set aside"],
+  projects: ["Projects due soon", "The three that press most"],
+  mail: ["Mail", "How much is new"],
+  waiting: ["Waiting mail", "Who waits for your answer, and whom you wait for"],
+};
+/** On a wide screen these stand on the left. */
+const LEFT = ["next", "ask", "plan", "after"];
+/** All of them as the person ordered them. One that a later PM brings comes at the end. */
+export const focusOrder = () => [
+  ...new Set([...S.focus.filter((k) => PARTS[k]), ...Object.keys(PARTS)]),
+];
+/** What holding a part of Focus opens, as holding the bar does. */
+M.FocusPick = (L, S, held) => {
+  const t = L.t;
+  return [
+    "On Focus",
+    scr(
+      "padding: 0 20px",
+      (held && !S.unfocus[held]
+        ? d(
+            "margin-bottom: 10px",
+            btn(L, `!focushide:${held}`, `Hide “${PARTS[held][0]}”`, { k: "sec", h: 46 }),
+          )
+        : "") +
+        p(
+          `font-size: 14px; color: ${t.ink3}; margin-bottom: 4px`,
+          "Tick what you want to see. Drag to change the order.",
+        ) +
+        focusOrder()
+          .map((k) =>
+            d(
+              `min-height: 54px; display: flex; align-items: center; background: ${t.bg}; border-bottom: 1px solid ${L.line}`,
+              `<label style="flex: 1; min-width: 0; min-height: 54px; display: flex; align-items: center; gap: 13px; cursor: pointer"><input class="ck" type="checkbox" data-tg="focus.${k}"${S.unfocus[k] ? "" : " checked"}>` +
+                d(
+                  "flex: 1; min-width: 0; line-height: 1.3",
+                  d("font-weight: 600", PARTS[k][0]) +
+                    d(`font-size: 13px; color: ${t.ink3}; ${ELL}`, PARTS[k][1]),
+                ) +
+                `</label><span data-grip aria-hidden="true" style="flex: none; width: 48px; height: 54px; display: flex; align-items: center; justify-content: center; color: ${t.ink3}; touch-action: none">${ic("grip", 22, 2)}</span>`,
+              `data-key="${k}" data-row="${k}"`,
+            ),
+          )
+          .join(""),
+      'data-order="focus"',
+    ),
+  ];
+};
+export const focusWords = () => {
+  const off = focusOrder().filter((k) => S.unfocus[k]);
+  return off.length ? `Without ${off.map((k) => PARTS[k][0]).join(", ")}` : "What stands there";
+};
+export function showPart(k, on) {
+  S.unfocus[k] = on ? 0 : 1;
+  remember();
+  app.draw();
+}
+Object.assign(DO, {
+  focushide(k) {
+    S.sheet = null;
+    showPart(k, false);
+    app.say(`${PARTS[k][0]} is hidden. Settings, Focus brings it back`, {
+      icon: "check",
+      act: "Undo",
+      then: () => showPart(k, true),
+    });
+  },
+});
 
 V.Focus = (L, S) => {
   const t = L.t,
@@ -152,11 +226,6 @@ V.Focus = (L, S) => {
           : ""),
     );
   const mail = S.mail ?? { longest: [] },
-    counts = [
-      [mail.new, "new", "!box:all"],
-      [mail.you, "waiting on you", "!box:you"],
-      [mail.others, "waiting on others", "!box:others"],
-    ].filter(([n]) => n),
     tasks = [...S.tasks].sort((a, b) =>
       (a.day ?? "9") < (b.day ?? "9") ? -1 : (a.day ?? "9") > (b.day ?? "9") ? 1 : 0,
     ),
@@ -166,16 +235,22 @@ V.Focus = (L, S) => {
       .slice(0, 3),
     near = S.allTasks ? tasks : tasks.slice(0, 6);
   const pd = (x) => (b === "margin" || b === "front" || b === "plain" ? x : d("padding: 0 5px", x));
-  const one =
-    hero +
-    pd(
-      askRow(L) +
-        planRows(L, sec) +
-        (then ? sec("After that", "Day", `Calendar${ic("right", 15, 2.2)}`) + row(then) : "") +
-        (e && tom && view.h > 700 ? sec("Tomorrow starts with") + row(tom) : ""),
+  const link = (go, words) =>
+    act(
+      L,
+      go,
+      `min-height: 44px; font-size: 15px; font-weight: 600; color: ${t.accent_text}`,
+      words,
     );
-  const two = pd(
-    sec("Tasks", "Task", ic("plus", 17, 2.2) + "Task") +
+  const inside = {
+    next: () => hero,
+    ask: () => askRow(L),
+    plan: () => planRows(L, sec),
+    after: () =>
+      (then ? sec("After that", "Day", `Calendar${ic("right", 15, 2.2)}`) + row(then) : "") +
+      (e && tom && view.h > 700 ? sec("Tomorrow starts with") + row(tom) : ""),
+    tasks: () =>
+      sec("Tasks", "Task", ic("plus", 17, 2.2) + "Task") +
       (tasks.length
         ? near.map((x) => taskRow(L, x)).join("") +
           (tasks.length > near.length
@@ -196,25 +271,20 @@ V.Focus = (L, S) => {
             "",
             `aria-expanded="${!!S.showAside}"`,
           ) + (S.showAside ? S.aside.map((x) => taskRow(L, x)).join("") : "")
-        : "") +
-      (soon.length
+        : ""),
+    projects: () =>
+      soon.length
         ? sec("Projects due soon", "Projects", `All${ic("right", 15, 2.2)}`) +
           soon.map((x) => projectRow(L, x)).join("")
-        : "") +
-      (counts.length
-        ? sec("Mail") +
+        : "",
+    mail: () => (mail.new ? sec("Mail", "!box:all", `${mail.new} new${ic("right", 15, 2.2)}`) : ""),
+    waiting: () =>
+      mail.you || mail.others
+        ? sec("Waiting mail") +
           d(
             "display: flex; flex-wrap: wrap; column-gap: 18px; margin-top: -6px",
-            counts
-              .map(([n, words, go]) =>
-                act(
-                  L,
-                  go,
-                  `min-height: 44px; font-size: 15px; font-weight: 600; color: ${t.accent_text}`,
-                  `${n} ${words}`,
-                ),
-              )
-              .join(""),
+            (mail.you ? link("!box:you", `${mail.you} waiting on you`) : "") +
+              (mail.others ? link("!box:others", `${mail.others} waiting on others`) : ""),
           ) +
           // What has waited longest comes first: the newest is at the top of the Mail tab anyway.
           mail.longest
@@ -239,8 +309,22 @@ V.Focus = (L, S) => {
               ),
             )
             .join("")
-        : ""),
-  );
+        : "",
+  };
+  const shown = focusOrder().filter((k) => !S.unfocus[k]);
+  const part = (k, i) => {
+    const s = inside[k]();
+    if (!s) return "";
+    return d(
+      k === "next" && i ? "margin-top: 12px" : "",
+      k === "next" ? s : pd(s),
+      `data-hold="FocusPick:${k}" data-key="f${k}"`,
+    );
+  };
+  const put = (list) => list.map(part).join("");
+  const none = shown.length
+    ? ""
+    : d("padding-top: 30px", btn(L, "FocusPick", "Choose what stands here", { k: "quiet", h: 46 }));
   return tabbed(
     L,
     S,
@@ -262,9 +346,10 @@ V.Focus = (L, S) => {
         view.wide
           ? d(
               "display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 26px; align-items: start; padding: 0 8px",
-              d("", one) + d("margin-top: -6px", two),
+              d("", put(shown.filter((k) => LEFT.includes(k)))) +
+                d("margin-top: -6px", put(shown.filter((k) => !LEFT.includes(k)))),
             )
-          : one + two,
+          : put(shown) + none,
       ),
   );
 };

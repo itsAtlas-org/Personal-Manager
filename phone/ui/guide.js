@@ -108,6 +108,13 @@ export const GUIDE = {
       "todo to-do deadline due",
     ),
     part(
+      "What stands on Focus",
+      "FocusPick",
+      "hold a part of the Focus tab, or Settings, then Focus",
+      "Hides parts of Focus, such as Waiting mail, and changes their order.",
+      "focus hide show move order arrange waiting",
+    ),
+    part(
       "Projects",
       "Projects",
       "the Projects tab",

@@ -1419,7 +1419,7 @@ describe("the page", { concurrency: 4 }, () => {
     const p = await open(t);
     await p.press("Focus");
     const words = () => p.locator("#base").innerText();
-    assert.match(await words(), /7 new\s+2 waiting on you/);
+    assert.match(await words(), /7 new\s+Waiting mail\s+2 waiting on you/);
     const rows = p.locator("#base [data-key^=w]");
     assert.equal(await rows.count(), 2);
     assert.match(await rows.first().innerText(), /since/);
@@ -1444,6 +1444,53 @@ describe("the page", { concurrency: 4 }, () => {
     await p.tap("text=2 waiting on you");
     await p.waitForFunction(() => window.pm.S.scr === "Main" && window.pm.S.box === "you");
   });
+  it("hides a part of Focus that is held, and carries one to another place", async (t) => {
+    const p = await open(t);
+    await p.waitForSelector("text=Waiting mail");
+    const held = async (sel) => {
+      await p.locator(sel).scrollIntoViewIfNeeded();
+      const b = await p.locator(sel).boundingBox();
+      await p.finger([[[b.x + 30, b.y + 20]]], { hold: 620 });
+    };
+    await held('[data-key="fwaiting"]');
+    await p.tap("text=Hide “Waiting mail”");
+    const base = () => p.innerText("#base");
+    assert.doesNotMatch(await base(), /Waiting mail/);
+    assert.match(await base(), /Mail\s+7 new/);
+    await p.tap("text=Undo");
+    assert.match(await base(), /Waiting mail/);
+
+    // Its first task isn't ticked or opened by a finger that stays on it.
+    await held('[data-key="ftasks"]');
+    assert.equal(await p.S(() => window.pm.S.scr), "Focus");
+    await p.waitForTimeout(300);
+    const row = p.locator('#over [data-row="tasks"] [data-grip]');
+    const [x, y] = await middle(p, '#over [data-row="tasks"] [data-grip]');
+    const [, top] = await middle(p, '#over [data-row="next"] [data-grip]');
+    assert.equal(await row.count(), 1);
+    await p.finger(line([x, y], [x, top]));
+    assert.deepEqual((await p.S(() => window.pm.S.focus)).slice(0, 2), ["tasks", "next"]);
+    await p.tap('[data-tg="focus.waiting"]');
+    await p.press("back");
+    assert.match(await base(), /^[\s\S]*Tasks[\s\S]*(Until|Next, )/);
+    assert.doesNotMatch(await base(), /Waiting mail/);
+    // It is kept, and Settings says what is missing.
+    await p.waitForTimeout(400);
+    const kept = JSON.parse((await p.asked("phone_keep")).at(-1).value);
+    assert.equal(kept.unfocus.waiting, 1);
+    await p.press("Settings");
+    assert.match(await base(), /Without Waiting mail/);
+
+    await p.press("Focus");
+    await p.evaluate(() => {
+      for (const k of ["next", "ask", "plan", "after", "tasks", "projects", "mail"])
+        window.pm.DO.focushide(k);
+    });
+    await p.press("FocusPick");
+    await p.press("back");
+    assert.match(await base(), /Choose what stands here/);
+  });
+
   it("finds things everywhere", async (t) => {
     const p = await open(t, {
       notes: [{ id: "a1", k: "text", txt: "Paint for the drawings", c: "sage" }],

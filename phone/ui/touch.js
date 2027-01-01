@@ -185,9 +185,11 @@ export function touch(page) {
   }
   function drop(q, off) {
     if (!off && q.to !== q.from) {
-      const bar = [...S.bar];
-      bar.splice(q.to, 0, ...bar.splice(q.from, 1));
-      S.bar = bar;
+      // The parts of Focus say so, and everything else is the bar.
+      const what = q.el.closest("[data-order]")?.dataset.order ?? "bar";
+      const list = what === "bar" ? [...S.bar] : q.all.map((x) => x.dataset.row);
+      list.splice(q.to, 0, ...list.splice(q.from, 1));
+      S[what] = list;
       remember();
     }
     for (const x of q.all)
