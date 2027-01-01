@@ -12,6 +12,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { localFormat } from "../../kit/lib/format";
 import { formatDateOnly, formatNumber } from "../../lib/format";
 import { addWhatsappChat, discardWhatsappChats, pickWhatsappChats } from "../../lib/ipc";
 import { errorWords } from "../../lib/people";
@@ -265,11 +266,15 @@ function HowTo() {
 
 const chatWords = (c: WhatsappChat): string => c.name;
 
-function days(first: string, last: string): string {
+function days(first: string, last: string, write = formatDateOnly): string {
   return first === last
-    ? formatDateOnly(first)
-    : say("{from} to {to}", { from: formatDateOnly(first), to: formatDateOnly(last) });
+    ? write(first)
+    : say("{from} to {to}", { from: write(first), to: write(last) });
 }
+
+const inFull = localFormat({ day: "numeric", month: "long", year: "numeric" });
+/** With the month's name: 03-04 is what the person is asked about, so it can't be the answer. */
+const spelledOut = (day: string): string => inFull(new Date(`${day}T00:00`));
 
 function Chats({
   preview,
@@ -366,7 +371,7 @@ function Chats({
             </option>
             {chat.readings.map((r) => (
               <option key={r.order} value={r.order}>
-                {days(r.first, r.last)}
+                {days(r.first, r.last, spelledOut)}
               </option>
             ))}
           </Select>

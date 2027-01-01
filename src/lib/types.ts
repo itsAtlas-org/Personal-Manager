@@ -6858,7 +6858,7 @@ export interface SnapchatPick {
 export type ImportedChat = "added" | "continued" | "nothing_new";
 
 /** Which number of a WhatsApp chat's dates is which (`whatsapp::Order`). */
-export type WhatsappOrder = "day_first" | "month_first" | "year_first";
+export type WhatsappOrder = "day" | "month" | "year";
 
 /** One chat exported from WhatsApp (`commands::whatsapp::WhatsappChat`). */
 export interface WhatsappChat {

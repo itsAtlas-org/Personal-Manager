@@ -60,7 +60,7 @@ fn an_android_chat_in_english() {
     assert!(!chat.is_group());
     assert_eq!(chat.names, ["Ada Example", "Ben Example"]);
     assert_eq!(chat.with_files(), 2);
-    assert_eq!(chat.orders, [Order::DayFirst]);
+    assert_eq!(chat.orders, [Order::Day]);
     assert_eq!(
         shown(&chat),
         "\n## 31-01-2026\n\n**Ada Example** (10:15) hello\\\nand a second line\\\n\\- and a list\n\
@@ -76,7 +76,7 @@ fn an_android_chat_in_english() {
 fn an_iphone_chat_in_german() {
     let chat = read_as("WhatsApp Chat - Ada Example", IPHONE);
     assert_eq!(chat.name, "Ada Example");
-    assert_eq!(chat.orders, [Order::DayFirst]);
+    assert_eq!(chat.orders, [Order::Day]);
     assert_eq!(
         said(&chat),
         [
@@ -101,7 +101,7 @@ fn a_group_has_its_name_from_the_file_or_from_itself() {
     assert_eq!(chat.name, "Hiking");
     assert!(chat.is_group());
     assert_eq!(chat.names, ["Ada", "+44 7700 900123", "Cy"]);
-    assert_eq!(chat.orders, [Order::MonthFirst]);
+    assert_eq!(chat.orders, [Order::Month]);
     assert_eq!(chat.title(), "WhatsApp group Hiking");
     let hours: Vec<_> = chat.messages.iter().map(|m| m.written.hour).collect();
     assert_eq!(hours, [9, 12, 0]);
@@ -161,33 +161,30 @@ fn whether_the_day_or_the_month_comes_first_is_worked_out_or_asked() {
             .collect();
         chat(&lines.join("\n")).orders
     };
-    use Order::{DayFirst, MonthFirst};
-    assert_eq!(of(&["03/04/26", "13/04/26"]), [DayFirst]);
-    assert_eq!(of(&["03/04/26", "04/13/26"]), [MonthFirst]);
+    use Order::{Day, Month};
+    assert_eq!(of(&["03/04/26", "13/04/26"]), [Day]);
+    assert_eq!(of(&["03/04/26", "04/13/26"]), [Month]);
     // They have to go up.
-    assert_eq!(of(&["03/04/26", "01/05/26"]), [DayFirst]);
-    assert_eq!(of(&["03/04/26", "04/01/26"]), [MonthFirst]);
+    assert_eq!(of(&["03/04/26", "01/05/26"]), [Day]);
+    assert_eq!(of(&["03/04/26", "04/01/26"]), [Month]);
     // A message that came late isn't a step back.
-    assert_eq!(
-        of(&["03/04/26", "04/04/26", "03/04/26", "01/05/26"]),
-        [DayFirst]
-    );
+    assert_eq!(of(&["03/04/26", "04/04/26", "03/04/26", "01/05/26"]), [Day]);
     // Not after today.
-    assert_eq!(of(&["01/02/27"]), [DayFirst, MonthFirst]);
-    assert_eq!(of(&["12/11/26"]), [DayFirst, MonthFirst]);
+    assert_eq!(of(&["01/02/27"]), [Day, Month]);
+    assert_eq!(of(&["12/11/26"]), [Day, Month]);
     let late = NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
     let orders = |d| {
         parse(&format!("{d}, 10:15 - Ada: x"), "", late)
             .unwrap()
             .orders
     };
-    assert_eq!(orders("03/12/26"), [MonthFirst]);
+    assert_eq!(orders("03/12/26"), [Month]);
     // Nothing settles these, and here it makes no difference.
-    assert_eq!(of(&["03/04/26", "04/04/26"]), [DayFirst, MonthFirst]);
-    assert_eq!(of(&["04/04/26"]), [DayFirst]);
+    assert_eq!(of(&["03/04/26", "04/04/26"]), [Day, Month]);
+    assert_eq!(of(&["04/04/26"]), [Day]);
     // The name of a picture has the day in it.
     let chat = chat("03/04/26, 10:15 - Ada: IMG-20260304-WA0001.jpg (Datei angehängt)");
-    assert_eq!(chat.orders, [MonthFirst]);
+    assert_eq!(chat.orders, [Month]);
 }
 
 #[test]
@@ -232,7 +229,7 @@ fn kept(chat: &Chat) -> Kept {
 }
 
 fn stands(new: &Chat, old: &Chat) -> Option<Place> {
-    place(new, Order::DayFirst, &[kept(old)]).map(|(_, p)| p)
+    place(new, Order::Day, &[kept(old)]).map(|(_, p)| p)
 }
 
 const DAY: [(&str, &str); 4] = [
@@ -316,7 +313,7 @@ fn a_gap_an_older_part_and_somebody_else_of_that_name() {
     assert_eq!(kept(&old).ended().to_string(), "2026-01-31");
     assert!(gap(
         kept(&old).ended(),
-        after.messages[0].written.at(Order::DayFirst).date()
+        after.messages[0].written.at(Order::Day).date()
     )
     .contains("ended on 31-01-2026, and the next begins on 05-02-2026"));
 

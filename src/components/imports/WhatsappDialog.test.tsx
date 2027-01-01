@@ -18,7 +18,7 @@ vi.mock("../../lib/ipc", () => ipc);
 
 import { WhatsappDialog } from "./WhatsappDialog";
 
-const whole = { order: "day_first", first: "2026-01-01", last: "2026-02-01" } as const;
+const whole = { order: "day", first: "2026-01-01", last: "2026-02-01" } as const;
 const PREVIEW: WhatsappPreview = {
   preview_id: "p1",
   chats: [
@@ -36,9 +36,9 @@ const PREVIEW: WhatsappPreview = {
       messages: 9,
       with_files: 0,
       readings: [
-        { order: "day_first", first: "2026-04-03", last: "2026-04-04", fresh: 9, standing: "new" },
+        { order: "day", first: "2026-04-03", last: "2026-04-04", fresh: 9, standing: "new" },
         {
-          order: "month_first",
+          order: "month",
           first: "2026-03-04",
           last: "2026-04-04",
           fresh: 2,
@@ -104,26 +104,26 @@ it("asks which days are right before a chat that can be read in two ways comes i
   fireEvent.click(box(/Hiking/));
   expect(button("Bring in 1").disabled).toBe(true);
   fireEvent.change(screen.getByRole("combobox", { name: /dates in Hiking/ }), {
-    target: { value: "month_first" },
+    target: { value: "month" },
   });
   expect(box(/Hiking.*2 new since last time/).checked).toBe(true);
   fireEvent.click(button("Bring in 1"));
   await screen.findByText("Import finished");
-  expect(ipc.addWhatsappChat.mock.calls).toEqual([["p1", 1, "month_first", []]]);
+  expect(ipc.addWhatsappChat.mock.calls).toEqual([["p1", 1, "month", []]]);
 });
 
 it("says who is a contact only for those the person ticked, in every chat they are in", async () => {
   await open();
   fireEvent.click(box(/Zoë.*12 messages/));
   fireEvent.click(box(/Hiking/));
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "day_first" } });
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "day" } });
   expect(box(/Ada Example.*is \+44 7700 900123 in the chat/).checked).toBe(false);
   fireEvent.click(box(/Zoë Example/));
   fireEvent.click(button("Bring in 2"));
   await screen.findByText(/2 chats are in Documents/);
   expect(ipc.addWhatsappChat.mock.calls).toEqual([
-    ["p1", 0, "day_first", [1]],
-    ["p1", 1, "day_first", [0]],
+    ["p1", 0, "day", [1]],
+    ["p1", 1, "day", [0]],
   ]);
   expect(ipc.discardWhatsappChats).toHaveBeenCalledWith("p1");
 });

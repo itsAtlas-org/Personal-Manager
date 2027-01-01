@@ -33,7 +33,7 @@ fn look(state: &AppState, chat: &Chat) -> WhatsappChat {
 }
 
 fn add(state: &AppState, desk: &mut Desk, chat: &Chat, people: &[usize]) -> ChatDone {
-    add_chat(state, chat, Order::DayFirst, people, desk).unwrap()
+    add_chat(state, chat, Order::Day, people, desk).unwrap()
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn a_long_chat_is_several_documents_and_a_failure_carries_on_where_it_stopped() 
     let chat = chat(&lines.iter().map(String::as_str).collect::<Vec<_>>());
     let mut desk = Desk::new(&state);
     desk.fails_at = Some(2);
-    assert!(add_chat(&state, &chat, Order::DayFirst, &[], &mut desk).is_err());
+    assert!(add_chat(&state, &chat, Order::Day, &[], &mut desk).is_err());
     assert_eq!(desk.texts[1].0, "WhatsApp with Hiking (2)");
     assert_eq!(look(&state, &chat).readings[0].fresh, 2);
     desk.fails_at = None;

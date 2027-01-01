@@ -54,13 +54,13 @@ fn refuse(words: &str) -> Error {
     Error::Other(words.into())
 }
 
-/// Which number of a date is which.
+/// Which number of a date comes first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Order {
-    DayFirst,
-    MonthFirst,
-    YearFirst,
+    Day,
+    Month,
+    Year,
 }
 
 /// A date and a time as the phone wrote them.
@@ -75,9 +75,9 @@ impl Written {
     fn day(&self, order: Order) -> Option<NaiveDate> {
         let [a, b, c] = self.numbers;
         let (year, month, day) = match order {
-            Order::DayFirst => (c, b, a),
-            Order::MonthFirst => (c, a, b),
-            Order::YearFirst => (a, b, c),
+            Order::Day => (c, b, a),
+            Order::Month => (c, a, b),
+            Order::Year => (a, b, c),
         };
         let year = if year < 100 { year + 2000 } else { year };
         // WhatsApp is from 2009. A day or a month read as the year isn't one.
@@ -521,16 +521,16 @@ fn name_of(file: &str, from_itself: Option<String>, names: &[String]) -> String 
 /// that have to go up, and a day that hasn't come yet. What is left are the readings nothing rules out.
 fn orders(messages: &[Message], between: char, today: NaiveDate) -> Vec<Order> {
     let fits = |order: Order| messages.iter().all(|m| m.written.day(order).is_some());
-    if between == '.' && fits(Order::DayFirst) {
-        return vec![Order::DayFirst];
+    if between == '.' && fits(Order::Day) {
+        return vec![Order::Day];
     }
-    let mut left: Vec<Order> = [Order::DayFirst, Order::MonthFirst]
+    let mut left: Vec<Order> = [Order::Day, Order::Month]
         .into_iter()
         .filter(|&o| fits(o))
         .collect();
     if left.is_empty() {
-        return if fits(Order::YearFirst) {
-            vec![Order::YearFirst]
+        return if fits(Order::Year) {
+            vec![Order::Year]
         } else {
             left
         };

@@ -103,7 +103,7 @@ fn brought_in(conn: &Connection) -> Result<Vec<Kept>> {
 }
 
 /// What of a chat isn't in PM, and how it stands to what is.
-fn fresh<'a>(chat: &'a Chat, place: Option<Place>) -> (&'a [Message], Standing) {
+fn fresh(chat: &Chat, place: Option<Place>) -> (&[Message], Standing) {
     match place {
         None => (&chat.messages, Standing::New),
         Some(Place::Known(n)) => (&chat.messages[n..], Standing::GoesOn),
