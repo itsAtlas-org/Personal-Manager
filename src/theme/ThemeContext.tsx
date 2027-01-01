@@ -7,8 +7,9 @@
 // with the data folder. It is the same context object a mod's frame uses; the kit's `useTheme` is
 // re-exported here so every core import site (and every test that reads it) is unchanged.
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { getPref, setPref } from "../lib/ipc";
+import { useSavesOn } from "../lib/powerSaving";
 import { ThemeProvider as KitThemeProvider, type ThemeStore } from "../kit/theme";
 
 export { storedContrast, storedDensity, useTheme } from "../kit/theme";
@@ -23,5 +24,12 @@ const ipcStore: ThemeStore = {
 };
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  return <KitThemeProvider store={ipcStore}>{children}</KitThemeProvider>;
+  const still = useSavesOn("motion");
+  const unlit = useSavesOn("light");
+  const rest = useMemo(() => ({ still, unlit }), [still, unlit]);
+  return (
+    <KitThemeProvider store={ipcStore} rest={rest}>
+      {children}
+    </KitThemeProvider>
+  );
 }

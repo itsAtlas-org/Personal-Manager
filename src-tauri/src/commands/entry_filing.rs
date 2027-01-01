@@ -143,7 +143,7 @@ pub(crate) async fn sort_new_entries_if_due(app: &AppHandle) {
         return;
     }
     // A locked vault has nothing to sort, and is no news.
-    if state.conn().is_err() {
+    if state.conn().is_err() || llm_gateway::own_work_waits(app, Role::Background) {
         return;
     }
     if let Err(e) = state.in_one_vault(sort_some(app)).await {

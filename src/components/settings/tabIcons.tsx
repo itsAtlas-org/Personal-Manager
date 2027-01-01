@@ -54,6 +54,16 @@ export function LookIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Power — a leaf. Also the sign in the title bar while power is being saved. */
+export function LeafIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M20 4C9 4 4 9.5 5.5 18.5 14.5 20 20 15 20 4z" />
+      <path d="M3.5 20.5 13 11" />
+    </Icon>
+  );
+}
+
 /** Assistant — a speech bubble with a spark in it: you talk to it, in Focus. */
 export function AssistantIcon(props: SVGProps<SVGSVGElement>) {
   return (

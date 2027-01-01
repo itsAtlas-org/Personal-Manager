@@ -31,6 +31,7 @@ import { ExampleFocus } from "../look/ExampleFocus";
 import { radioKeys } from "../look/radioKeys";
 import { ResetLink } from "./ResetControls";
 import { formatClock } from "../../lib/format";
+import { useSavesOn } from "../../lib/powerSaving";
 import { say, sayAs } from "../../kit/lib/words";
 
 const FONTS: ReadonlyArray<{ value: FontChoice; label: string }> = [
@@ -115,6 +116,15 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
     appearanceIsDefault,
     resetAppearance,
   } = useTheme();
+  const still = useSavesOn("motion");
+  const unlit = useSavesOn("light");
+  // Under the pointer light and the click ripples: why there is none, where there is none.
+  const lit =
+    motion !== "full"
+      ? say("Shown only with Motion on Full.")
+      : still || unlit
+        ? say("Off for now, because PM is saving power.")
+        : undefined;
   const noLevelsId = useId();
   const now = MODE_WORDS[mode];
   const detected = modePref === "auto" ? deviceCoords() : null;
@@ -404,6 +414,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
           </SettingRow>
           <SettingRow
             label={say("Motion")}
+            description={still ? say("Off for now, because PM is saving power.") : undefined}
             explain={
               <Explain title={say("What is Calm?")}>
                 <p>{say("Full includes each look’s own small flourishes.")}</p>
@@ -425,7 +436,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
           </SettingRow>
           <SettingRow
             label={say("Pointer light")}
-            description={motion === "full" ? undefined : say("Shown only with Motion on Full.")}
+            description={lit}
             explain={
               <Explain title={say("What is the pointer light?")}>
                 <p>
@@ -442,7 +453,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
           </SettingRow>
           <SettingRow
             label={say("Click ripples")}
-            description={motion === "full" ? undefined : say("Shown only with Motion on Full.")}
+            description={lit}
             explain={
               <Explain title={say("What are click ripples?")}>
                 <p>

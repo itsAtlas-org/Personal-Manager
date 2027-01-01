@@ -172,7 +172,9 @@ describe("the copies PM keeps of a Drive account", () => {
     await keep();
     const text = document.body.textContent;
     expect(text).toContain("On this computer: 2 files, 1 MB.");
-    expect(text).toContain("7 files still to come. PM waits while the computer runs on battery.");
+    expect(text).toContain(
+      "7 files still to come. PM waits while this computer is on battery or PM saves power.",
+    );
     expect(text).toContain("Left out: 1 too large, 5 pictures and videos.");
     expect(text).toContain("no room for 3 files");
   });

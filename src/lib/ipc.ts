@@ -263,6 +263,8 @@ import type {
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
+  PowerSave,
+  PowerSaving,
   PowerScope,
   PullProgress,
   PullSnapshot,
@@ -4239,6 +4241,31 @@ export const setLocalPowerPolicy = (p: {
     roles: p.roles ?? null,
     consent: p.consent ?? null,
   });
+
+/** Power saving: what is chosen and what is on (Settings › Power). */
+export const powerSaving = () => invoke<PowerSaving>("power_saving");
+
+/** Choose when power saving starts by itself and what it saves on. What is left out stays. "How soon" is
+ *  the On battery rule's too: a change here is one there. */
+export const setPowerSaving = (p: {
+  auto?: boolean;
+  level?: number;
+  wait?: number;
+  what?: PowerSave[];
+}) =>
+  invoke<void>("set_power_saving", {
+    auto: p.auto ?? null,
+    level: p.level ?? null,
+    wait: p.wait ?? null,
+    what: p.what ?? null,
+  });
+
+/** Switch it on, until it is switched off, or off, until the plug was in once. */
+export const savePowerNow = (on: boolean) => invoke<void>("save_power_now", { on });
+
+/** Power saving began, ended or was set otherwise: read it again. */
+export const onPowerSaving = (handler: () => void): Promise<UnlistenFn> =>
+  listen("power://saving", () => handler());
 
 /** "Keep using local until I quit PM" (#432). Memory only — deliberately not a `set_*` command, so
  *  the Settings "Saved ✓" tick never claims something was saved that a restart forgets. */

@@ -178,6 +178,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
 
   ["settings-appearance", "settings/look/sec-general-appearance"],
   ["settings-models-footer", "settings/look/sec-look-level"],
+  ["settings-power", "settings/power"],
   ["settings-a11y-text", "settings/accessibility/sec-a11y-text"],
   ["settings-a11y-contrast", "settings/accessibility/sec-a11y-contrast"],
   ["settings-a11y-density", "settings/accessibility/sec-a11y-density"],
