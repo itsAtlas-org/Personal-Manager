@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { openContextMenu, wantsAppMenu } from "../../lib/contextMenu";
-import { providerNames } from "../../lib/contactsProvider";
+import { CONTACT_PROVIDERS, providerNames } from "../../lib/contactsProvider";
 import {
   LABEL_ACCOUNTS_UNKNOWN,
   labelGoesWords,
@@ -121,6 +121,7 @@ import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
+import { SnapchatDialog } from "./SnapchatDialog";
 import { LabelChipName } from "./LabelChipName";
 import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -292,6 +293,7 @@ export function PeopleView({
   // The import dialog (it opens the file picker itself) and the export dialog (the choices of who
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
+  const [snapchat, setSnapchat] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
   // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
@@ -377,6 +379,11 @@ export function PeopleView({
       // focus back to whatever held it when it opened.
       importButton.current?.focus();
       setImporting(true);
+      return;
+    }
+    if (source.opens === "snapchat") {
+      importButton.current?.focus();
+      setSnapchat(true);
       return;
     }
     // Apple has no client to set up first: its Contacts block always offers a link.
@@ -1690,6 +1697,16 @@ export function PeopleView({
           onClose={() => setImporting(false)}
           onReview={() => {
             // The import has announced its change; read the snapshot now rather than wait for it.
+            dupes.reload();
+            setDupesOpen(true);
+          }}
+        />
+      )}
+      {snapchat && (
+        <SnapchatDialog
+          sendsTo={CONTACT_PROVIDERS.filter((p) => sendingAddresses(contacts, p).length > 0)}
+          onClose={() => setSnapchat(false)}
+          onReview={() => {
             dupes.reload();
             setDupesOpen(true);
           }}

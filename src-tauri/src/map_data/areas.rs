@@ -156,6 +156,15 @@ pub(super) fn make(data_dir: &Path, name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// PM's own folder of whole areas.
+pub(super) fn own_folder(data_dir: &Path) -> PathBuf {
+    folder(data_dir, AREAS)
+}
+
+pub(super) fn make_own_folder(data_dir: &Path) -> io::Result<()> {
+    make(data_dir, AREAS)
+}
+
 #[cfg(test)]
 thread_local! {
     /// What a test does when this thread asks a folder the person chose.

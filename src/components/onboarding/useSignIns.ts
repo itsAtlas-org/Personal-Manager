@@ -18,6 +18,7 @@ import {
   connectOneDrive,
   connectOutlookCalendar,
   driveStatus,
+  getDriveScope,
   icloudAccountsStatus,
   linkGoogleContacts,
   linkGoogleEverything,
@@ -28,6 +29,8 @@ import {
   linkOutlookMail,
   mailOverview,
   oneDriveStatus,
+  setDriveScope,
+  setOneDriveScope,
   onMailChanged,
   setGoogleClient,
   setMicrosoftClient,
@@ -267,11 +270,25 @@ export function useSignIns() {
       const linked = isWhole(service)
         ? await signInWhole(service)
         : { [service]: await signIn(service) };
+      await readNothingYet(linked);
       setFresh((f) => ({ ...f, ...linked }));
       // Linking lists the calendars; their events come with a sync, which nobody waits for here.
       if (Object.keys(linked).some((s) => s.endsWith("-calendar")))
         void syncCalendar().catch(() => {});
     });
+
+  /** A drive linked here is read only once the person has said what of it: PM would take all of it at its
+   *  next look, and it can hold tens of thousands of files. A save that fails leaves it at all of it, which
+   *  is what its choice then shows. */
+  async function readNothingYet(linked: Partial<Record<Service, string>>): Promise<void> {
+    const { "google-drive": drive, onedrive } = linked;
+    try {
+      if (drive) await setDriveScope(drive, { ...(await getDriveScope(drive)), my_drive: false });
+      if (onedrive) await setOneDriveScope(onedrive, { folders: [], exclude: [] });
+    } catch {
+      /* said by the choice itself */
+    }
+  }
 
   /** One sign-in for all that is ticked; answers with the account under each service it linked. */
   async function signInWhole(whole: Whole): Promise<Partial<Record<Service, string>>> {

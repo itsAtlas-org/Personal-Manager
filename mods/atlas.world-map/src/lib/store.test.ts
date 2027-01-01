@@ -1122,17 +1122,20 @@ describe("the people", () => {
     }
   });
 
-  it("how the map looks is remembered, and is PM's colours before that and for nonsense", async () => {
+  it("how the map looks is remembered, and is the street map before that and for nonsense", async () => {
     const { pm, store, advance } = await started();
-    expect(store.get().look).toBe("plain");
-    store.setLook("streets");
+    expect(store.get().look).toBe("streets");
+    store.setLook("pm");
     advance(0);
     await pm.quiet();
-    expect(pm.storage.get("settings")?.value).toEqual({ ...FIRST_SHOWN, look: "streets" });
-    const again = await started({ seed: { settings: { look: "streets" } } });
-    expect(again.store.get().look).toBe("streets");
-    const odd = await started({ seed: { settings: { look: "satellite" } } });
-    expect(odd.store.get().look).toBe("plain");
+    expect(pm.storage.get("settings")?.value).toEqual({ ...FIRST_SHOWN, look: "pm" });
+    const again = await started({ seed: { settings: { look: "pm" } } });
+    expect(again.store.get().look).toBe("pm");
+    // "plain" is what an older version wrote whether or not anybody had chosen it.
+    for (const look of ["satellite", "plain"]) {
+      const odd = await started({ seed: { settings: { look } } });
+      expect(odd.store.get().look).toBe("streets");
+    }
   });
 
   it("which kinds are shown is remembered, and nonsense in its place is not", async () => {
@@ -1145,7 +1148,7 @@ describe("the people", () => {
     advance(0);
     await pm.quiet();
     expect(pm.storage.get("settings")?.value).toEqual({
-      ...{ look: "plain", showAreas: true, showPeople: true },
+      ...{ look: "streets", showAreas: true, showPeople: true },
       ...{ showRoutes: false, showSpots: false, showSaved: false },
       hidden: ["now"],
     });

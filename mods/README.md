@@ -183,7 +183,8 @@ and a few fields: `system` (the look's id), `accent` (its colour scheme's id), `
 The variables you will want: `--bg`, `--panel`, `--surface`, `--border`, `--ink`, `--ink2`, `--ink3`,
 `--ink4` (use it for the edge of a field or button), `--accent`, `--accent-text` (accent-coloured
 words), `--accent-ink` (words on an accent fill), `--accent-soft`, `--st-due` and the other status
-colours, `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
+colours, `--alert`, `--alert-edge` and `--alert-ink` (the red box of a real warning, the same in every
+look; a PM too old for it leaves them out, so give a fallback), `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
 look arrives as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`. The person's region
 format arrives as `--pm-region`, a language tag ("en-GB"): give it to `Intl` for times, numbers, money and the names
 of months and weekdays, so 15:30 or 3:30 PM matches PM, and write them again on `theme.changed`. A mod built on
@@ -398,7 +399,7 @@ lasting on them yet:
 | `calendar.synced` (event) | `calendar.read` | The calendar changed; ask `calendar.agenda` again. |
 | `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the areas the person downloaded, the credit to show. |
 | `map.tile` | `map.tiles` | One square of the map, by its numbers. |
-| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on a country's list of postcodes, or on neither. |
+| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on the postcodes, or on neither. |
 | `map.changed` (event) | `map.tiles` | Streaming was turned on or off, how near it goes changed, an area changed, or the credit did; ask `map.status` again. |
 | `people.places` | `people.places` | Where the people in the address book are: their addresses and where they are now, up to 500 rows a page. |
 | `people.done` | `people.places` | Say that your page shows nobody any more, so that PM may stream streets to it again. |
@@ -663,8 +664,8 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   where somebody is now, up to 500 of them, and the cursor of the next page or `null`. A row is `{ person,
   name, id, kind, label, text, since, position, needs }`. `position` is `{ lat, lon, precision }`, worked out
   by PM on this computer, or `null` where it can't be or isn't clear, and then `needs` may name the country
-  whose list would help. `ui.openMapData({ country })` opens PM's window on that list; downloading it is the
-  person's press. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
+  whose postcodes would help. `ui.openMapData({ country })` opens PM's window at the postcodes; the person
+  downloads the whole world's there by one press, so ask for it once and not for each country. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
 - While people are on the map, show the credit for the lists beside the map's own: "Places: GeoNames,
   CC BY 4.0", and Royal Mail's when the UK's list is here. `map.status()` has the text that applies in
   `placesAttribution`, or `null` when no list is here.

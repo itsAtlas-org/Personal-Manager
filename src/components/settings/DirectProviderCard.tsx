@@ -61,6 +61,8 @@ interface Props {
   /** Called once a key has been checked and kept, with the state read after it. The first-run
    *  wizard uses it to point the roles at the provider when there is no OpenRouter key. */
   onKeySaved?: (result: KeyCheckResult, state: DirectProvidersState | null) => void;
+  /** Setup's shorter row: who it is, and what the key is for. */
+  short?: { name: string; line: string };
 }
 
 /**
@@ -75,7 +77,15 @@ interface Props {
  * The key is a SUBMIT, unlike the OpenRouter pair (which save on blur): it makes a network call and
  * has verdicts, and blur would fire a check on every tab-through and on a half-pasted key.
  */
-export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySaved }: Props) {
+export function DirectProviderCard({
+  info,
+  view,
+  reload,
+  orKey,
+  onError,
+  onKeySaved,
+  short,
+}: Props) {
   const name = info.name;
   const [typed, setTyped] = useState("");
   const [checking, setChecking] = useState(false);
@@ -318,8 +328,10 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
   return (
     <div ref={cardRef} className="border-t border-rule py-3">
       <SettingRow
-        label={info.toggleLabel}
-        description={view.opted_in ? undefined : hasKey ? info.offWithKeyLine : info.offLine}
+        label={short?.name ?? info.toggleLabel}
+        description={
+          short?.line ?? (view.opted_in ? undefined : hasKey ? info.offWithKeyLine : info.offLine)
+        }
         spacing="none"
       >
         {(a11y) => <Toggle {...a11y} checked={view.opted_in} onChange={(on) => void toggle(on)} />}

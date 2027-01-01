@@ -26,7 +26,7 @@ import type {
   PowerRoleView,
   PowerView,
 } from "../../lib/types";
-import { RESET_SECTION, sectionsFor } from "../settings/registry";
+import { sectionsFor } from "../settings/registry";
 
 const activeLocalPull = vi.fn();
 const cancelLocalPull = vi.fn();
@@ -391,22 +391,31 @@ async function mount() {
   return view;
 }
 
+const NESTED = "[data-settings-section] [data-settings-section]";
+
 /** The checks every state must pass. */
 function expectShape(container: HTMLElement) {
-  const sections = Array.from(container.querySelectorAll<HTMLElement>("[data-settings-section]"));
-  // DOM order = registry order = the list's order, with the page's own reset last.
-  expect(sections.pop()?.id).toBe(RESET_SECTION.id);
-  expect(sections.map((s) => s.id)).toEqual(sectionsFor("localai").map((s) => s.id));
-  for (const [k, s] of sections.entries()) {
-    const row = LOCALAI_SECTIONS[k];
-    // Each heading is the rail's label, word for word.
-    expect(s.querySelector("h2")?.textContent).toBe(sectionsFor("localai")[k].label);
+  const all = Array.from(container.querySelectorAll<HTMLElement>("[data-settings-section]"));
+  // The page's own sections, in the order its list shows them.
+  const ids = all.filter((s) => !s.matches(NESTED)).map((s) => s.id);
+  expect(ids).toEqual(
+    sectionsFor("ai")
+      .map((s) => s.id)
+      .filter((id) => ids.includes(id)),
+  );
+  expect(ids).toHaveLength(5);
+  for (const row of LOCALAI_SECTIONS) {
+    const s = container.querySelector(`#${row.id}`) as HTMLElement;
+    expect(s.querySelector("h2")?.textContent).toBe(row.label);
     // Each wrapper's help is its own row's, and the entry exists — HelpOverlay renders nothing for
     // an id it can't find.
     expect(s.getAttribute("data-help")).toBe(row.help);
     expect(HELP[row.help], row.help).toBeDefined();
     expect(HELP[row.help].title).toBe(row.label);
   }
+  // The parts stand in the order of their list.
+  const parts: string[] = LOCALAI_SECTIONS.map((s) => s.id);
+  expect(all.map((s) => s.id).filter((id) => parts.includes(id))).toEqual(parts);
 }
 
 describe("the tab's shape, in every state", () => {
@@ -416,12 +425,11 @@ describe("the tab's shape, in every state", () => {
       const { container } = await mount();
       expectShape(container);
       expect(container.querySelectorAll('[data-variant="primary"]').length).toBeLessThanOrEqual(1);
-      // The pane's first-child rule (no top rule, no top margin) lands on the Local AI switch (D7),
-      // the tab's master, so the start section's own top rule is what sets the switch apart from
-      // the sections it switches.
-      const first = container.firstElementChild as HTMLElement;
-      expect(first.querySelector('[data-help="settings-localai-switch"]')).not.toBeNull();
-      expect((first.nextElementSibling as HTMLElement).id).toBe("sec-localai-start");
+      // The switch comes first in what it switches.
+      const computer = container.querySelector("#sec-ai-computer") as HTMLElement;
+      const on = computer.querySelector('[data-help="settings-localai-switch"]') as HTMLElement;
+      const start = container.querySelector("#sec-localai-start") as HTMLElement;
+      expect(on.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     });
   }
 

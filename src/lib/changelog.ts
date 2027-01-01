@@ -24,6 +24,177 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.432.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: trips are found by where you spent your nights, with several homes, and can be split and joined. The maps draw a trip's whole route.",
+    ],
+  },
+  {
+    version: "3.431.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Travel: the places of a Snapchat export."],
+  },
+  {
+    version: "3.430.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: a map to move and zoom, trips as cards with a page each, a diary, a budget, and a passport with stamps and challenges.",
+    ],
+  },
+  {
+    version: "3.429.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Setup asks once where PM's AI should run, and helps you put a model on your computer step by step.",
+      "Local AI is now part of AI & Models in Settings, with your keys first.",
+      "On battery, PM can move to the cloud after 5 seconds, or at once, and your assistant can move too.",
+      "Claude Opus 5.6 and Sonnet 5.6 can be chosen, and two new models for your own computer.",
+    ],
+  },
+  {
+    version: "3.428.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM finds more in your files. Older files no longer lose out to newer ones, a short question like “and when does it end?” is searched together with the one before it, and for an answer PM opens up to four files in Google Drive, OneDrive or a watched folder instead of two.",
+    ],
+  },
+  {
+    version: "3.427.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "With the search at Google on, an answer can also look in Gmail and Google Calendar.",
+    ],
+  },
+  {
+    version: "3.426.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "An answer can also search your Google Drive at Google. It is off until you turn it on in Settings.",
+    ],
+  },
+  {
+    version: "3.425.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "PM can find where you are by Wi-Fi on Linux.",
+      "Region formats for Germany, France, Switzerland, India and China.",
+    ],
+  },
+  {
+    version: "3.424.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Setup shows an example beside each choice of the look, what the assistant sees, and a last page with everything you chose.",
+    ],
+  },
+  {
+    version: "3.423.0-alpha",
+    date: "2027-01-01",
+    highlights: ["People: bring in friends and saved chats from a Snapchat export."],
+  },
+  {
+    version: "3.422.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Disconnecting a Google Drive account also deletes what PM indexed from it."],
+  },
+  {
+    version: "3.421.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "World Map starts as the street map; PM's colours is the plainer look beside it.",
+      "Downloaded map areas go to one folder, which you can change in Map data.",
+      "One press downloads the postcodes and towns of the whole world.",
+    ],
+  },
+  {
+    version: "3.420.0-alpha",
+    date: "2027-01-01",
+    highlights: ["Health files: PM reads the exports of Strava, Whoop, Google Fit and Fitbit."],
+  },
+  {
+    version: "3.419.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Google Health can be linked in Settings: your steps, sleep and workouts, with Fitbit and Google Fit, read-only and encrypted on your computer.",
+    ],
+  },
+  {
+    version: "3.418.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "App lock works on Linux: PM opens with your fingerprint, your face or your password, whichever your system takes. Turn it on in Settings › Data & Security.",
+    ],
+  },
+  {
+    version: "3.417.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel: trips hold costs, a kind, people and details, can be saved to a file and brought back, and one form adds them all.",
+    ],
+  },
+  {
+    version: "3.416.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Long lists of checkboxes: tick one, hold Shift and click another to tick everything between them.",
+    ],
+  },
+  {
+    version: "3.415.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Settings pages open at once instead of going blank for a moment.",
+      "Warnings that matter are red in every look.",
+      "A ? at the top right turns on help mode: hover a coloured area to see what it does.",
+      "Backups: Google Drive, Proton Drive and a folder each have a card of their own.",
+    ],
+  },
+  {
+    version: "3.414.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The assistant's box and the daily briefing are one window on Focus, and the briefing is easier to read.",
+      "A bar shows how far your daily plan is while it is made.",
+      "Day on Focus shows today and tomorrow, Everything shows it all.",
+    ],
+  },
+  {
+    version: "3.413.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      '"Make a report" now makes one with nothing private in it, for whoever fixes PM, and another for yourself.',
+    ],
+  },
+  {
+    version: "3.412.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "The Calendar shows changes made in Google within about ten seconds while you look at it.",
+    ],
+  },
+  {
+    version: "3.411.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: delete a mail, or several at once. It goes to your provider's bin, and Undo brings it back.",
+    ],
+  },
+  {
+    version: "3.410.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Mail: Undo and Ctrl+Z take back a tag you put on or took off, on one mail or several.",
+    ],
+  },
+  {
+    version: "3.409.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Travel no longer offers tickets it already has. In mods' lists, hold Shift and click to tick a whole row.",
+    ],
+  },
+  {
     version: "3.408.1-alpha",
     date: "2026-12-31",
     release: true,

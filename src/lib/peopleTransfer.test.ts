@@ -290,8 +290,8 @@ describe("what Import… offers", () => {
 
   it("offers Google, Apple and Outlook only where Settings can be opened", () => {
     const closed = { appleLinked: false, outlookLinked: false, canOpenSettings: false };
-    expect(keys(importSources({ googleLinked: false, ...closed }))).toEqual(["vcard"]);
-    expect(keys(importSources({ googleLinked: true, ...closed }))).toEqual(["vcard"]);
+    expect(keys(importSources({ googleLinked: false, ...closed }))).toEqual(["vcard", "snapchat"]);
+    expect(keys(importSources({ googleLinked: true, ...closed }))).toEqual(["vcard", "snapchat"]);
     expect(
       keys(
         importSources({
@@ -301,7 +301,7 @@ describe("what Import… offers", () => {
           canOpenSettings: true,
         }),
       ),
-    ).toEqual(["vcard", "google", "icloud", "microsoft"]);
+    ).toEqual(["vcard", "snapchat", "google", "icloud", "microsoft"]);
   });
 
   it("words Apple's choice by whether an Apple account is linked, whatever Google's is", () => {

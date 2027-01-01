@@ -581,7 +581,7 @@ export function sectionFor(
       return {
         provider,
         title,
-        line: local.where?.off ?? say("Local AI is off. Turn it on just below the lists first."),
+        line: local.where?.off ?? say("Local AI is off. Turn it on under This computer first."),
         blocked: true,
       };
     }
@@ -589,7 +589,7 @@ export function sectionFor(
       return {
         provider,
         title,
-        line: local.where?.noModel ?? say("Pick a local model in Local AI first"),
+        line: local.where?.noModel ?? say("Pick a local model under the lists first"),
         blocked: true,
       };
     }
@@ -660,19 +660,7 @@ export function priceLine(inPerM: number, outPerM: number): string {
   return say("${in} in, ${out} out per million tokens", { in: f(inPerM), out: f(outPerM) });
 }
 
-/** The Local AI tab's link to the lists. `elsewhere`: Local AI is a server on another machine, which
- *  this link and the place line must not call say("this computer") (the lists call that row "Your Local
- *  AI server"). The tab's folds, its Power section and its disconnect question still do (#1202). */
-export function localLinkText(elsewhere: boolean, model?: string | null): string {
-  const who = inOllamaCloud(model)
-    ? YOUR_CLOUD_MODEL
-    : elsewhere
-      ? say("your Local AI server")
-      : say("this computer");
-  return say("Where {who} sits in each list is set in AI & Models", { who });
-}
-
-/** The Local AI tab's one line for a role: where this computer (or, with `elsewhere`, your Local AI
+/** The one line for a role under its local model: where this computer (or, with `elsewhere`, your Local AI
  *  server) sits in that role's list. It names the row the way the list itself does. */
 export function localPlaceLine(
   role: ListRole,

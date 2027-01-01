@@ -953,6 +953,50 @@ describe("tags", () => {
     expect(screen.getByRole("button", { name: "Take the tag Boat off" })).toBeTruthy();
   });
 
+  it("are put back by Undo, and by Ctrl+Z press by press", async () => {
+    withTags(bills, boat);
+    ipc.listMail.mockResolvedValue({ rows: [row(1, { tags: [boat] })], next: null });
+    ipc.openMail.mockResolvedValue(opened(row(1, { tags: [boat] })));
+    await show();
+    await openFirst();
+    await press("Take the tag Boat off");
+    expect(screen.getByText("Took Boat off.")).toBeTruthy();
+    await press("Undo");
+    expect(ipc.putMailTag).toHaveBeenLastCalledWith([1], 5, true);
+    expect(screen.getByRole("button", { name: "Take the tag Boat off" })).toBeTruthy();
+    expect(screen.queryByText("Took Boat off.")).toBeNull();
+
+    await press("Tags");
+    fireEvent.click(screen.getByRole("option", { name: "Bills" }));
+    await act(async () => {});
+    expect(screen.getByText("Tagged Bills.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("option", { name: "Boat" }));
+    await act(async () => {});
+    ipc.putMailTag.mockClear();
+    for (let i = 0; i < 3; i++) {
+      fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+      await act(async () => {});
+    }
+    expect(ipc.putMailTag.mock.calls).toEqual([
+      [[1], 5, true],
+      [[1], 6, false],
+    ]);
+  });
+
+  it("can be put back again when Undo didn't work", async () => {
+    withTags(boat);
+    ipc.openMail.mockResolvedValue(opened(row(1, { tags: [boat] })));
+    await show();
+    await openFirst();
+    await press("Take the tag Boat off");
+    ipc.putMailTag.mockRejectedValueOnce("The vault is locked.");
+    await press("Undo");
+    expect(screen.getByText("The vault is locked.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Take the tag Boat off" })).toBeNull();
+    await press("Undo");
+    expect(screen.getByRole("button", { name: "Take the tag Boat off" })).toBeTruthy();
+  });
+
   it("stand in the first column, where one is opened, renamed and deleted", async () => {
     withTags(bills, boat);
     await show();

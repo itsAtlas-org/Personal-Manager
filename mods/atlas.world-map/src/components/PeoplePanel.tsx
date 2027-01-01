@@ -9,7 +9,6 @@ import { Button, Collapsible, VisuallyHidden } from "../../../../src/kit";
 import {
   KINDS,
   KIND_WORDS,
-  countryName,
   countPlaces,
   unplaced,
   whoseWords,
@@ -21,7 +20,7 @@ import { PinIcon } from "./icons";
 import { Passing, useWished, type Wish } from "./keyboard";
 import { PlaceList } from "./PlaceList";
 import { Switch } from "./Switch";
-import { say, sayCount } from "../../../../src/kit/lib/words";
+import { say } from "../../../../src/kit/lib/words";
 
 /** A place that was asked for and has no pin, for the list to open on. */
 export interface Unplaced {
@@ -32,7 +31,8 @@ export interface Unplaced {
   wish: Wish;
 }
 
-/** The places in one country that PM couldn't put on the map, or the ones that no list would help. */
+/** The places that PM couldn't put on the map for want of the world's postcodes, or the ones those wouldn't
+ *  help. */
 function Group({
   country,
   spots,
@@ -40,6 +40,7 @@ function Group({
   onOpenCountry,
   onOpenPerson,
 }: {
+  /** Where most of those the postcodes would help are, or null for the others. */
   country: string | null;
   spots: readonly Spot[];
   /** The one of them that was asked for. */
@@ -58,21 +59,13 @@ function Group({
       <p id={id}>
         {country === null
           ? say("PM couldn't place {places}.", { places: countPlaces(spots) })
-          : sayCount(
-              spots.length,
-              "{country}: {places} needs its postcode list.",
-              "{country}: {places} need its postcode list.",
-              { country: countryName(country), places: countPlaces(spots) },
-            )}
+          : say("PM needs the world's postcodes to place {places}.", {
+              places: countPlaces(spots),
+            })}
       </p>
       {country !== null && (
-        <Button
-          size="xs"
-          className="mt-1"
-          aria-label={say("Get the list for {country}", { country: countryName(country) })}
-          onClick={() => onOpenCountry(country)}
-        >
-          {say("Get the list")}
+        <Button size="xs" className="mt-1" onClick={() => onOpenCountry(country)}>
+          {say("Get the postcodes")}
         </Button>
       )}
       <Collapsible
@@ -81,7 +74,7 @@ function Group({
         title={
           <>
             {say("Who they are")}
-            {country !== null && <VisuallyHidden>, {countryName(country)}</VisuallyHidden>}
+            {country !== null && <VisuallyHidden>, {say("without the postcodes")}</VisuallyHidden>}
           </>
         }
         defaultOpen={asked !== null}
@@ -123,10 +116,14 @@ function NotPlaced({
     <div className="border-t border-border2 pt-3">
       <h3 className="pm-h3 text-sm text-ink">{say("Not on the map")}</h3>
       {groups.some(({ country }) => country !== null) && (
-        <Collapsible title={say("What is a postcode list?")} defaultOpen={false} className="mt-1">
+        <Collapsible
+          title={say("What are the postcodes for?")}
+          defaultOpen={false}
+          className="mt-1"
+        >
           <p className="p-1 text-xs text-ink2">
             {say(
-              "A postcode list is a small list, not the map. With it PM works out on this computer where an address is. It's downloaded once, and pins need it also while the map is streamed.",
+              "They're lists, not the map. With them PM works out on this computer where an address is. They're downloaded once, for the whole world, and pins need them also while the map is streamed.",
             )}
           </p>
         </Collapsible>

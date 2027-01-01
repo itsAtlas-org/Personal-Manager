@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.408.1-alpha"
+version = "3.432.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -131,7 +131,7 @@ open = "5"
 # correct timezone handling for event times; rrule expands recurring events within
 # the agenda window. `exrule`: without it the crate drops an EXRULE with only a log line, and a feed's
 # excluded occurrences show up (ics.rs).
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 rrule = { version = "0.14", features = ["exrule"] }
 # The OS time zone id (region.rs: where Google's free Gemini keys are refused). chrono's `clock`
