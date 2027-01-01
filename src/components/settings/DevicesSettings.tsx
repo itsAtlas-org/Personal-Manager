@@ -18,6 +18,8 @@ import {
   linkedInvite,
   linkedRemove,
   linkedSettings,
+  linkedSharesVoice,
+  linkedVoiceOffered,
   onLinkedChanged,
 } from "../../lib/ipc";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
@@ -99,6 +101,36 @@ export function DevicesSettings() {
           </div>
         </Callout>
       ))}
+
+      {all?.voice_offered != null && (
+        <Callout tone="info" body="ink">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <span>
+              {say(
+                "The sentences for your voice were read again on {device}. Should this computer know that voice from now on?",
+                { device: all.voice_offered || say("your phone") },
+              )}
+            </span>
+            <span className="flex gap-2">
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => void run(() => linkedVoiceOffered(true))}
+              >
+                {say("Yes, that was me")}
+              </Button>
+              <Button
+                size="sm"
+                variant="tertiary"
+                disabled={busy}
+                onClick={() => void run(() => linkedVoiceOffered(false))}
+              >
+                {say("No, keep this one")}
+              </Button>
+            </span>
+          </div>
+        </Callout>
+      )}
 
       <DevPanel
         title={say("Your devices")}
@@ -197,6 +229,38 @@ export function DevicesSettings() {
                 checked={!!all?.takes_health}
                 disabled={!all}
                 onChange={(takesHealth) => void run(() => linkedSettings({ takesHealth }))}
+              />
+            )}
+          </SettingRow>
+          <SettingRow
+            label={say("One voice for both")}
+            description={say("Your phone and this computer know the same voice, if both want it.")}
+            explain={
+              <Explain title={say("What does “One voice for both” do?")}>
+                <p>
+                  {say(
+                    "If you use “Only my voice”, you read the sentences for it only once, on one of the two. What either of them learns of your voice later helps the other.",
+                  )}
+                </p>
+                <p>
+                  {say(
+                    "What PM knows of a voice is numbers and no sound, but somebody could imitate you with them. So it is off until you turn it on for each device. Nothing but your own linked devices gets them, encrypted on the way.",
+                  )}
+                </p>
+                <p>
+                  {say(
+                    "Forgetting your voice on one of them turns this off there, and the other one keeps what it has. A phone that you remove here forgets it.",
+                  )}
+                </p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <Toggle
+                {...a11y}
+                checked={!!all?.shares_voice}
+                disabled={!all || busy}
+                onChange={(on) => void run(() => linkedSharesVoice(on))}
               />
             )}
           </SettingRow>

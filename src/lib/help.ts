@@ -1620,7 +1620,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-voice-own": {
     title: say("Only my voice"),
     body: say(
-      "PM can learn your voice from six sentences you read aloud, and then leave out what somebody else says into a text box or to the assistant. What it left out is shown, with ‘That was me’ for when PM was wrong. It is no lock: a recording of you sounds like you, so your voice never opens PM and never allows anything. In a talk a spoken yes changes nothing while this is on, and you press the button. PM keeps numbers that describe your voice, encrypted on this computer only, and no sound. Where the app lock is on, PM asks whether it’s you before it learns a voice, forgets it or turns this off.",
+      "PM can learn your voice from six sentences you read aloud, and then leave out what somebody else says into a text box or to the assistant. What it left out is shown, with ‘That was me’ for when PM was wrong. It is no lock: a recording of you sounds like you, so your voice never opens PM and never allows anything. In a talk a spoken yes changes nothing while this is on, and you press the button. PM keeps numbers that describe your voice, encrypted on this computer, and no sound. If you let it, it goes on learning from what you dictate, when it is surely you. Where the app lock is on, PM asks whether it’s you before it learns a voice from sentences, forgets it or turns this off.",
     ),
   },
   "settings-voice-tidy": {

@@ -612,6 +612,16 @@ const PARTS = {
       took("what is written there shows here", await until(shows("Written a moment ago")));
       check("a note from behind the lock stays here", !state().notes.includes(shut.text));
 
+      // One voice for both, once both want it.
+      does("voice");
+      await wait(2500);
+      const voice = () =>
+        page(`window.__TAURI__.core.invoke("voice_status").then((x) => x.knowsVoice)`);
+      check("the computer's voice stays there", !(await voice()));
+      await call("linked_shares_voice", { on: true });
+      took("until it is wanted here as well", await until(voice));
+      took("the phone can open what it keeps", await until(async () => state().voice_came));
+
       // Out of sight, as somebody has it who asked to stay connected.
       await page(`(window.pm.S.on.always = 1, window.pm.draw(), 0)`);
       await phone("link", { on: true });
@@ -653,6 +663,7 @@ const PARTS = {
         await until(async () => !(await shows("From the computer")()), 30),
       );
       check("and what was written here stays", await shows(shut.text)());
+      took("the voice is forgotten here", await until(async () => !(await voice())));
       took("the computer knows it", await until(async () => existsSync(at("gone"))));
       await press("Link", 0);
       const over = async () =>

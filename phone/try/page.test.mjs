@@ -1041,6 +1041,34 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await p.S(() => window.pm.S.locked?.scr), "Voice");
   });
 
+  it("goes on learning, and knows the same voice as the computer if the person wants that", async (t) => {
+    const study = { link: "aa", stage: "linked", name: "Study", phase: "open", up_to_date: true };
+    const p = await open(t, {
+      made: { whose: "mine", learned: 12, link: { links: [study], voice_offered: "Study" } },
+    });
+    await p.waitForFunction(() => window.pm.S.scr === "Focus");
+    await p.press("Voice");
+    await p.waitForSelector("text=So far from 12 things you said");
+    await p.tap('[aria-label="Keep learning"]');
+    await p.waitForFunction(() => !window.pm.S.voice.learns);
+
+    const both = '[aria-label="One voice for both"]';
+    assert.ok(!(await p.isChecked(both)), "off until they ask for it");
+    await p.tap(both);
+    await p.waitForFunction(() => window.pm.S.link.shares_voice);
+    assert.deepEqual((await p.asked("linked_shares_voice")).at(-1), { on: true });
+
+    // Read anew there: nothing changes here before they say so.
+    await p.tap("text=Yes, that was me");
+    await p.waitForFunction(() => window.pm.S.link.voice_offered === null);
+    assert.deepEqual(await p.asked("linked_voice_offered"), [{ take: true }]);
+
+    await p.tap("text=Forget my voice");
+    await p.waitForSelector("text=Your computer keeps what it has");
+    await p.tap('[data-go="!voiceforget"]');
+    await p.waitForFunction(() => !window.pm.S.voice.knowsVoice && !window.pm.S.link.shares_voice);
+  });
+
   it("closes its own microphone when it goes out of sight", async (t) => {
     const p = await open(t, { made: { whose: "mine" } });
     await p.waitForFunction(() => window.pm.S.scr === "Focus");

@@ -186,14 +186,16 @@ fn it_is_sure_of_one_voice_only_and_all_along() {
         let sentence = sound(&[(ONE, 4.0 + one as f32 / 4.0)]).whole();
         ear.voice(&sentence).unwrap().unwrap().0
     });
-    let mine = Profile::of(read.collect()).unwrap();
+    let mine = Profile::of(read.collect(), 1).unwrap();
     let whose = |parts: &[(Voice, f32)]| {
-        let early = Mutex::new(None);
-        let whose = judge(&ear, &mine, &sound(parts), |other| {
-            *early.lock().unwrap() = Some(other);
-        });
-        let whose = whose.unwrap();
+        let (early, sure) = (Mutex::new(None), Mutex::new(None));
+        let clearly = |other| *early.lock().unwrap() = Some(other);
+        let surely = |_, seconds| *sure.lock().unwrap() = Some(seconds);
+        let whose = judge(&ear, &mine, &sound(parts), clearly, surely).unwrap();
         assert_eq!(early.into_inner().unwrap(), Some(whose == Whose::Other));
+        // Only the person's own voice is ever handed on to learn from.
+        let sure: Option<f32> = sure.into_inner().unwrap();
+        assert_eq!(sure.is_some(), whose == Whose::Mine);
         whose
     };
     assert_eq!(whose(&[(ONE, 6.0)]), Whose::Mine);

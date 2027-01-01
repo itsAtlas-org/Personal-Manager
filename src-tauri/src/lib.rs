@@ -2542,6 +2542,7 @@ fn start(context: tauri::Context) {
             app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             app.manage(speech::dictation::Dictation::default());
             app.manage(speech::whose::Learning::default());
+            app.manage(linked::voice::Offered::default());
             app.manage(speech::aloud::Aloud::default());
             app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
@@ -2811,6 +2812,7 @@ fn start(context: tauri::Context) {
             commands::read_sentence,
             commands::sentence_read,
             commands::set_only_my_voice,
+            commands::set_voice_learning,
             commands::forget_my_voice,
             commands::try_voice,
             commands::stop_voice,
@@ -3239,6 +3241,8 @@ fn start(context: tauri::Context) {
             commands::linked_agree,
             commands::linked_remove,
             commands::linked_settings,
+            commands::linked_shares_voice,
+            commands::linked_voice_offered,
             commands::linked_ended_read,
             commands::linked_differences,
             commands::preview_health_files,

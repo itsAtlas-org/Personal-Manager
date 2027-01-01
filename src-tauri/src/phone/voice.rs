@@ -21,7 +21,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use pm_voiceprint::{Broken, Ear, Profile, SAMPLE_RATE};
+use pm_voiceprint::{Broken, Ear, Print, Profile, SAMPLE_RATE};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -73,11 +73,13 @@ impl Sound {
 }
 
 /// Whose voice it is. `clearly` hears early whether it is clearly somebody else's: the open PM needs no more.
+/// `surely` gets the voice when it is the person's all along, and for how many seconds it speaks.
 pub fn judge(
     ear: &Ear,
     mine: &Profile,
     sound: &Sound,
     clearly: impl FnOnce(bool),
+    surely: impl FnOnce(Print, f32),
 ) -> Result<Whose, Broken> {
     let whole = sound.whole();
     let Some((voice, seconds)) = ear.voice(&whole)? else {
@@ -99,6 +101,7 @@ pub fn judge(
             return Ok(Whose::Mixed);
         }
     }
+    surely(voice, seconds);
     Ok(Whose::Mine)
 }
 
@@ -287,7 +290,8 @@ mod on_the_phone {
     use crate::phone::{ask, board};
     use crate::speech::whose::{self, Learning, Read};
     use crate::speech::{Speech, Status, Trouble};
-    use crate::{voice_profile, AppState};
+    use crate::voice_profile::{self, HERE};
+    use crate::AppState;
 
     static TAKES: Takes = Takes::new(|note, whose| {
         let Some(app) = ask::app() else { return };
@@ -325,11 +329,21 @@ mod on_the_phone {
         let Some((model, mine)) = ready else {
             return if shut { Ok(None) } else { Err(cant()) };
         };
+        // PM learns only while it is open. Behind its lock it is the phone that somebody else may hold.
+        let keep = (!shut && speech.learns()).then(|| whose::keep_in(speech.data_dir()));
         let judge = move |sound: Receiver<Sound>, clearly: &dyn Fn(bool)| {
             let ear = whose::ear(&model).map_err(|e| e.to_string());
             let sound = sound.recv().ok()?;
-            let came =
-                ear.and_then(|ear| judge(&ear, &mine, &sound, clearly).map_err(|e| e.to_string()));
+            let learn = |voice: Print, seconds| {
+                let day = whose::today();
+                let keep = keep.filter(|_| mine.would_learn(&voice, seconds, day, HERE));
+                if let Some(keep) = keep {
+                    keep(voice, seconds, day);
+                }
+            };
+            let came = ear.and_then(|ear| {
+                judge(&ear, &mine, &sound, clearly, learn).map_err(|e| e.to_string())
+            });
             // The person wanted it checked, so the note says that PM couldn't tell.
             Some(came.unwrap_or_else(|e| {
                 eprintln!("[voice] {e}");

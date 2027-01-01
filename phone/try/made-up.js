@@ -9,7 +9,16 @@
   const kept = new Map(Object.entries(start.kept ?? {}));
   const board = new Map((start.cards ?? []).map((x) => [x.id, x]));
   const heard = new Map();
-  const link = { name: "Pixel", relay: false, ended: null, joined: [], links: [], ...start.link };
+  const link = {
+    name: "Pixel",
+    relay: false,
+    shares_voice: false,
+    voice_offered: null,
+    ended: null,
+    joined: [],
+    links: [],
+    ...start.link,
+  };
   const linkChanged = (x) => {
     Object.assign(link, x);
     setTimeout(() => window.tell("linked-changed"));
@@ -804,7 +813,13 @@
       return "learned";
     },
     set_only_my_voice: ({ on }) => Object.assign(voice, { onlyMe: on }),
-    forget_my_voice: () => Object.assign(voice, { knowsVoice: false, onlyMe: false }),
+    set_voice_learning: ({ on }) => Object.assign(voice, { learns: on }),
+    forget_my_voice() {
+      linkChanged({ shares_voice: false });
+      return Object.assign(voice, { knowsVoice: false, onlyMe: false, learned: 0 });
+    },
+    linked_shares_voice: ({ on }) => linkChanged({ shares_voice: on }),
+    linked_voice_offered: () => linkChanged({ voice_offered: null }),
     remove_own_voice: () => Object.assign(voice, { onlyMe: false, ownVoice: own_voice }),
     phone_card_gone: ({ id }) => {
       const was = board.get(id);
@@ -1384,6 +1399,8 @@
     ownVoice: { ...own_voice, whole: !!start.whose },
     knowsVoice: !!start.whose,
     onlyMe: !!start.whose,
+    learns: true,
+    learned: start.learned ?? 0,
     job: null,
     trouble: null,
     troubleWith: null,

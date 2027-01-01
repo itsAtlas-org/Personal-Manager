@@ -197,6 +197,11 @@ pub(crate) fn forget(conn: &Connection, link: &str) -> Result<()> {
             [&device],
         )?;
     }
+    // Whether the next device is to know the person's voice is for them to say again.
+    conn.execute(
+        "DELETE FROM settings WHERE key = ?1 AND NOT EXISTS (SELECT 1 FROM link_peers)",
+        [super::voice::SHARES],
+    )?;
     Ok(())
 }
 

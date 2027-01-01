@@ -18,6 +18,7 @@ const ipc = vi.hoisted(() => ({
   removeOwnVoice: vi.fn(),
   sentenceRead: vi.fn(),
   setOnlyMyVoice: vi.fn(),
+  setVoiceLearning: vi.fn(),
   stopDictation: vi.fn(),
   stopVoice: vi.fn(),
   voiceStatus: vi.fn(),
@@ -43,14 +44,23 @@ const ownVoice = {
   whole: true,
 };
 const status = (over: Partial<VoiceStatus> = {}) =>
-  ({ ownVoice, knowsVoice: false, onlyMe: false, job: null, ...over }) as VoiceStatus;
+  ({
+    ownVoice,
+    knowsVoice: false,
+    onlyMe: false,
+    learns: true,
+    learned: 0,
+    job: null,
+    ...over,
+  }) as VoiceStatus;
 
 const run = vi.fn((what: () => Promise<VoiceStatus>) => void what());
 const open = (over: Partial<VoiceStatus> = {}) =>
   render(<VoiceOwn status={status(over)} run={run} trouble={null} />);
 const button = (name: string) => screen.getByRole("button", { name });
 const press = (name: string) => act(async () => void fireEvent.click(button(name)));
-const toggle = () => screen.getByRole("switch") as HTMLButtonElement;
+const toggle = (name = "Leave out what others say") =>
+  screen.getByRole("switch", { name }) as HTMLButtonElement;
 const shows = (text: string | RegExp) => screen.queryByText(text) !== null;
 
 /** What Rust sends about the microphone that was opened last. */
@@ -202,13 +212,24 @@ describe("Only my voice", () => {
     expect(toggle().disabled).toBe(true);
     cleanup();
     const gone = { ...ownVoice, here: 0, whole: false };
+    // As on a computer that got the voice from the phone.
     open({ knowsVoice: true, ownVoice: gone });
-    expect(toggle().disabled).toBe(true);
+    expect(toggle().disabled && shows(/needs the small model below/)).toBe(true);
     cleanup();
     open({ knowsVoice: true, ownVoice: gone, onlyMe: true });
     expect(shows(/can’t listen to you/)).toBe(true);
     await act(async () => void fireEvent.click(toggle()));
     expect(ipc.setOnlyMyVoice).toHaveBeenCalledWith(false);
+  });
+
+  it("goes on learning a voice it knows, until that is turned off", async () => {
+    open();
+    expect(screen.queryByRole("switch", { name: "Keep learning my voice" })).toBeNull();
+    cleanup();
+    open({ knowsVoice: true, learned: 12 });
+    expect(shows(/So far from 12 things you said/)).toBe(true);
+    await act(async () => void fireEvent.click(toggle("Keep learning my voice")));
+    expect(ipc.setVoiceLearning).toHaveBeenCalledWith(false);
   });
 
   it("asks before it forgets the voice", async () => {

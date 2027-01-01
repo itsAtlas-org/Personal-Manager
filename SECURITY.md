@@ -399,7 +399,9 @@ backup and no export, and "Forget my voice" deletes the key and the numbers. Of 
 lock: a recording of you, or a good copy of your voice made by a computer, sounds like you. So your voice never opens
 PM and never allows anything, and while the check is on a change that the assistant suggests in a talk needs the
 button. What was left out is shown to you, because the check is sometimes wrong. With the app lock on, PM asks whether
-it is you before it learns a voice, forgets it or stops checking.
+it is you before it learns a voice, forgets it or stops checking. A voice changes, so PM goes on learning from what you
+say, unless you turn that off: at most three times a day, only where it sounds clearly like your six sentences and
+nobody else is heard, and it never counts for more than they do.
 
 If you turn on "Tidy up what you said" there, off until you do, your Background AI model is sent the words you
 spoke into a text box, once you have stopped, and nothing else from the box or from PM. That is one request, under
@@ -727,7 +729,8 @@ somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 Off until you link one under Settings → Devices. This computer shows a code, the phone scans
 it, and both show six digits that are the same only if nobody sits between them; nothing of yours is sent before
 you said on both that they are. The code works once, for one day. From then on tasks, projects, milestones and the Pinboard go both ways, and
-the health figures your phone reads come here, unless you turn that off. No password, key, mail, calendar, file,
+the health figures your phone reads come here, unless you turn that off. What PM knows of your voice ("Only my voice")
+goes to the other device only if you turn on "One voice for both" on each of them. No password, key, mail, calendar, file,
 chat or spend is ever sent, and the other side can ask for nothing else. Each link has keys of its own, in the OS
 keychain (`link_key::<link>`) and in no backup, so a copied or restored store is linked with nothing.
 It is encrypted from one device to the other (TLS 1.3 in QUIC, X25519 with ML-KEM-768). The relays are run by the makers
@@ -737,7 +740,7 @@ is open PM cuts the line to the relay (`link/src/valve.rs`). Without a direct wa
 allow it on **both** devices; then the relay passes on what it can't read. While a link exists, PM has a network
 port open for it, may ask your router to let the phone through (UPnP, PCP or NAT-PMP), and hangs up on whoever
 can't prove that they hold the other device's key. "Remove" on this computer ends the link at once. The
-phone then deletes everything it has in common with this computer, as soon as the two can reach each other (PM waits 90 days for that), and only
+phone then deletes everything it has in common with this computer, a shared voice too, as soon as the two can reach each other (PM waits 90 days for that), and only
 then the key goes; what was written on the phone and never came over stays there. Another device that is linked
 with this computer says when a new one joins. "Remove" on the phone ends the link and deletes nothing. It guards against somebody on the network, the relay, and a stranger with a code
 that was used or has run out. It does not guard against somebody who holds your unlocked phone and keeps it offline.

@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn what_takes_data_out_or_lets_others_in_asks_first() {
         let asks = "identity::confirm(";
-        let files: [(&str, &[&str]); 9] = [
+        let files: [(&str, &[&str]); 10] = [
             (
                 include_str!("commands/export.rs"),
                 &["export_all_data", "export_plaintext_markdown"],
@@ -204,6 +204,10 @@ mod tests {
                     "forget_my_voice",
                     "remove_own_voice",
                 ],
+            ),
+            (
+                include_str!("commands/linked.rs"),
+                &["linked_shares_voice", "linked_voice_offered"],
             ),
             (include_str!("settings.rs"), &["set_app_lock"]),
             (include_str!("autolock.rs"), &["set_app_lock_rules"]),

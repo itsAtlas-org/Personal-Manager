@@ -7,6 +7,7 @@ import { btn, d, esc, full, ib, inkOn, p, rgba, scr, sp } from "./look.js";
 import { DO, M, V, h2, setRow, top } from "./parts.js";
 import { S, app } from "./store.js";
 import { asking, call, phone, why } from "./engine.js";
+import { linkedWith, loadLink } from "./link.js";
 import { WAVE, heardLevel } from "./wave.js";
 
 /** The same as on the computer. The engine counts them too (`pm_voiceprint::SENTENCES`). */
@@ -46,6 +47,17 @@ async function change(what) {
   } catch (e) {
     app.say(why(e), { icon: "x" });
   }
+  return loadVoice();
+}
+
+/** The same for what the two devices know together. */
+async function link(what) {
+  try {
+    await what();
+  } catch (e) {
+    app.say(why(e), { icon: "x" });
+  }
+  await loadLink();
   return loadVoice();
 }
 
@@ -116,6 +128,10 @@ Object.assign(DO, {
   voiceget: () => change(() => call("phone_voice_get")),
   voicestop: () => change(() => call("stop_voice")),
   onlyme: () => change(() => asking("set_only_my_voice", { on: !S.voice.onlyMe })),
+  voicegrow: () => change(() => call("set_voice_learning", { on: !S.voice.learns })),
+  voiceshare: () => link(() => asking("linked_shares_voice", { on: !S.link.shares_voice })),
+  voicetake: () => link(() => asking("linked_voice_offered", { take: true })),
+  voicenot: () => link(() => call("linked_voice_offered", { take: false })),
   voiceforget: () => change(() => asking("forget_my_voice")),
   voiceremove: () => change(() => asking("remove_own_voice")),
   async lesson() {
@@ -209,6 +225,60 @@ function model(L, v) {
     )
   );
 }
+const onOff = (go, name, on) =>
+  `<input class="sw" type="checkbox" role="switch" data-go="!${go}" aria-label="${name}"${on ? " checked" : ""}>`;
+/** What PM learns later, and the other device. */
+function more(L, v) {
+  const other = linkedWith(),
+    k = S.link,
+    n = v.learned;
+  return (
+    (v.knowsVoice
+      ? setRow(
+          L,
+          "spark",
+          "Keep learning",
+          "From what you say while PM is open, when it is surely you. " +
+            (n
+              ? `So far from ${n === 1 ? "one thing" : `${n} things`} you said`
+              : "So it knows you better where it’s loud"),
+          null,
+          onOff("voicegrow", "Keep learning", v.learns),
+        )
+      : "") +
+    (other && (v.knowsVoice || v.ownVoice.whole || k.shares_voice)
+      ? setRow(
+          L,
+          "laptop",
+          "One voice for both",
+          k.shares_voice
+            ? `${esc(other)} gets what this phone has learned, and the other way round, if it is on there too`
+            : `So you read the sentences only once. Turn it on here and on ${esc(other)}`,
+          null,
+          onOff("voiceshare", "One voice for both", k.shares_voice),
+        )
+      : "") +
+    (k?.voice_offered != null
+      ? d(
+          `margin: 14px 0 0; padding: 12px 15px; border-radius: ${L.r14}; background: ${L.t.accent_soft}; color: ${L.t.accent_text}`,
+          p(
+            "",
+            `The sentences were read again on ${esc(k.voice_offered || "your computer")}. Shall this phone know that voice from now on?`,
+          ) +
+            d(
+              "margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 18px",
+              btn(L, "!voicetake", "Yes, that was me", { h: 44 }) +
+                btn(L, "!voicenot", "No, keep this one", {
+                  k: "quiet",
+                  h: 44,
+                  px: 0,
+                  s: "color: inherit",
+                }),
+            ),
+        )
+      : "")
+  );
+}
 V.Voice = (L, S) => {
   const t = L.t,
     v = S.voice;
@@ -242,9 +312,10 @@ V.Voice = (L, S) => {
                     "Only my voice",
                     "While PM is open it asks you about what clearly sounds like somebody else",
                     null,
-                    `<input class="sw" type="checkbox" role="switch" data-go="!onlyme" aria-label="Only my voice"${v.onlyMe ? " checked" : ""}>`,
+                    onOff("onlyme", "Only my voice", v.onlyMe),
                   )
                 : "") +
+              more(L, v) +
               d("margin-top: 16px", model(L, v)) +
               (v.ownVoice.whole
                 ? btn(
@@ -273,7 +344,7 @@ V.Voice = (L, S) => {
             "A note of less than two seconds says too little about a voice. It waits, like one in which somebody else may be heard, or one that was spoken where it’s loud.",
           ) +
           small(
-            "PM keeps numbers that describe your voice, and no sound. They are only on this phone, locked with a key that its secure hardware never gives away. They are in no backup and go to nobody.",
+            "PM keeps numbers that describe your voice, and no sound. They are on this phone, locked with a key that its secure hardware never gives away. They are in no backup, and go to nobody but your own computer, if you turn that on.",
           ),
       ),
   );
@@ -287,7 +358,10 @@ M.VoiceGone = (L, S, what) => {
       p(
         "",
         all
-          ? "PM deletes what it has learned of your voice. Your spoken notes all wait for you again. To go back you read the sentences once more."
+          ? "PM deletes what it has learned of your voice. Your spoken notes all wait for you again. To go back you read the sentences once more." +
+              (S.link?.shares_voice
+                ? " Your computer keeps what it has, until you forget it there."
+                : "")
           : "Your spoken notes all wait for you again. What PM has learned of your voice stays until you press “Forget my voice”, and the model can be downloaded again.",
       ) +
         d(

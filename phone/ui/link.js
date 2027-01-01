@@ -17,6 +17,12 @@ const joining = () => all().find((x) => x.stage === "joining");
 const linked = () => all().filter((x) => x.stage === "check" || x.stage === "linked");
 const nameOf = (x) => x.name || "Your computer";
 
+/** What it is called, when there is one. */
+export const linkedWith = () => {
+  const x = all().find((x) => x.stage === "linked");
+  return x && nameOf(x);
+};
+
 function doing(x) {
   const name = nameOf(x);
   if (x.trouble) return `Something went wrong: ${x.trouble} PM tries again.`;

@@ -18,7 +18,7 @@ use crate::speech::dictation::{Dictation, Event};
 use crate::speech::microphone::Microphone;
 use crate::speech::whose::{self, Checked, Learning, Read, Sentence};
 use crate::speech::{aloud::Aloud, Speech, Status, Trouble};
-use crate::{settings, voice_profile, AppState};
+use crate::{linked, settings, voice_profile, AppState};
 
 fn said(trouble: Trouble) -> Error {
     Error::Other(trouble.to_string())
@@ -33,8 +33,9 @@ pub(super) fn only_mine(app: &AppHandle, listen: Listen) -> Result<(Listen, bool
     }
     let model = whose::model(&speech.own_voice_dir()).map_err(said)?;
     let profile = voice_profile::load(speech.data_dir())?;
+    let keep = speech.learns().then(|| whose::keep_in(speech.data_dir()));
     let listen = Box::new(move || {
-        let judge = whose::judge(whose::ear(&model)?, profile);
+        let judge = whose::judge(whose::ear(&model)?, profile, keep);
         Ok(Box::new(Checked::new(listen()?, judge)) as Ears)
     });
     Ok((listen, true))
@@ -137,13 +138,19 @@ pub async fn set_only_my_voice(app: AppHandle, on: bool) -> Result<Status> {
     .await
 }
 
+/// Go on learning the voice from what the person says, or stop that. What was learned stays.
+#[tauri::command]
+pub async fn set_voice_learning(app: AppHandle, on: bool) -> Result<Status> {
+    then_status(app, move |speech| speech.choose_learns(on)).await
+}
+
 #[tauri::command]
 pub async fn forget_my_voice(app: AppHandle) -> Result<Status> {
     identity::confirm(&app, What::Voice).await?;
     app.state::<Learning>().end();
-    then_status(app, |speech| {
-        voice_profile::forget(speech.data_dir()).map_err(|e| Trouble::Other(e.to_string()))?;
-        speech.choose_only_me(false)
+    let here = app.clone();
+    then_status(app, move |_| {
+        linked::voice::forget(&here).map_err(|e| Trouble::Other(e.to_string()))
     })
     .await
 }

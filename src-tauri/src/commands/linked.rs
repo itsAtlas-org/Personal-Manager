@@ -8,11 +8,12 @@
 //! holds. Nothing connects to anything before the person asks for a code here.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::db;
 use crate::error::{Error, Result};
-use crate::linked::{differ, keep, run, TAKES_HEALTH};
+use crate::identity::{self, What};
+use crate::linked::{differ, keep, run, voice, TAKES_HEALTH};
 use crate::AppState;
 
 use super::vaults::require_vault_owner;
@@ -35,6 +36,10 @@ pub struct LinkedDevices {
     name: String,
     relay: bool,
     takes_health: bool,
+    /// Whether this device and the others know the same voice of the person's.
+    shares_voice: bool,
+    /// On which of them the person has read the sentences anew, until they have decided what that means here.
+    voice_offered: Option<String>,
     /// What a device was called that ended the link itself.
     ended: Option<String>,
     /// Devices that another one of the person's was linked with.
@@ -43,13 +48,18 @@ pub struct LinkedDevices {
 }
 
 #[tauri::command]
-pub fn linked_devices(state: State<'_, AppState>) -> Result<LinkedDevices> {
+pub fn linked_devices(
+    state: State<'_, AppState>,
+    offered: State<'_, voice::Offered>,
+) -> Result<LinkedDevices> {
     let links = run::views(&state)?;
     let conn = state.conn()?;
     Ok(LinkedDevices {
         name: keep::my_name(&conn)?,
         relay: db::get_bool(&conn, keep::RELAY, false)?,
         takes_health: db::get_bool(&conn, TAKES_HEALTH, true)?,
+        shares_voice: db::get_bool(&conn, voice::SHARES, false)?,
+        voice_offered: offered.from(),
         ended: db::get_setting(&conn, keep::ENDED)?,
         joined: keep::joined_there(&conn)?,
         links,
@@ -127,6 +137,33 @@ pub fn linked_settings(
     }
     let _ = app.emit(run::CHANGED, ());
     Ok(())
+}
+
+/// Know the same voice on this device and the others, or stop that. Each of them has to want it.
+#[tauri::command]
+pub async fn linked_shares_voice(window: tauri::Window, app: AppHandle, on: bool) -> Result<()> {
+    allowed(&window, &app)?;
+    if on {
+        identity::confirm(&app, What::Voice).await?;
+    }
+    db::set_bool(&*app.state::<AppState>().conn()?, voice::SHARES, on)?;
+    let _ = app.emit(run::CHANGED, ());
+    Ok(())
+}
+
+/// The sentences were read anew on another device: know that voice here too, or go on with the one there is.
+#[tauri::command]
+pub async fn linked_voice_offered(window: tauri::Window, app: AppHandle, take: bool) -> Result<()> {
+    allowed(&window, &app)?;
+    if take {
+        identity::confirm(&app, What::Voice).await?;
+    }
+    crate::blocking::spawn_blocking_result("voice", move || {
+        voice::decide(&app, take)?;
+        let _ = app.emit(run::CHANGED, ());
+        Ok(())
+    })
+    .await
 }
 
 /// The person read that a device ended the link, or that another one joined.

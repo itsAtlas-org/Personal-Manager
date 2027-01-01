@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Loudness } from "../../kit/dictation/Loudness";
-import { say, sayAs } from "../../kit/lib/words";
+import { say, sayAs, sayCount } from "../../kit/lib/words";
 import {
   beginLearningVoice,
   dropDictation,
@@ -18,6 +18,7 @@ import {
   removeOwnVoice,
   sentenceRead,
   setOnlyMyVoice,
+  setVoiceLearning,
   stopDictation,
   stopVoice,
   voiceStatus,
@@ -54,7 +55,7 @@ export function VoiceOwn({
   run: (what: () => Promise<VoiceStatus>, then?: () => void) => void;
   trouble: string | null;
 }) {
-  const { ownVoice, knowsVoice, onlyMe, job } = status;
+  const { ownVoice, knowsVoice, onlyMe, learns, learned, job } = status;
   const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState<"forget" | "remove" | null>(null);
   /** What came of the sentences, or why there are none. */
@@ -96,11 +97,13 @@ export function VoiceOwn({
         <SettingRow
           label={say("Leave out what others say")}
           description={
-            knowsVoice
-              ? say(
-                  "In text boxes and in a talk with the assistant. You see what was left out, and can put it back.",
-                )
-              : say("PM has to learn your voice for that: read six sentences aloud.")
+            !knowsVoice
+              ? say("PM has to learn your voice for that: read six sentences aloud.")
+              : ownVoice.whole || onlyMe
+                ? say(
+                    "In text boxes and in a talk with the assistant. You see what was left out, and can put it back.",
+                  )
+                : say("PM knows your voice. It needs the small model below to use that here.")
           }
         >
           {(a11y) => (
@@ -110,6 +113,26 @@ export function VoiceOwn({
               disabled={!onlyMe && !(knowsVoice && ownVoice.whole)}
               onChange={(on) => run(() => setOnlyMyVoice(on))}
             />
+          )}
+        </SettingRow>
+      )}
+      {knowsVoice && (
+        <SettingRow
+          label={say("Keep learning my voice")}
+          description={
+            learned > 0
+              ? sayCount(
+                  learned,
+                  "From what you dictate, when it is surely you. So far from {n} thing you said.",
+                  "From what you dictate, when it is surely you. So far from {n} things you said.",
+                )
+              : say(
+                  "From what you dictate, when it is surely you. So PM knows you better where it’s loud.",
+                )
+          }
+        >
+          {(a11y) => (
+            <Toggle {...a11y} checked={learns} onChange={(on) => run(() => setVoiceLearning(on))} />
           )}
         </SettingRow>
       )}
@@ -193,6 +216,14 @@ export function VoiceOwn({
         <p>
           {say(
             "PM keeps numbers that describe your voice, and no sound. They are encrypted on this computer, with a key in your computer’s keychain. They are in no backup and no export, and go to no company and no mod. Forgetting your voice deletes the key and the numbers.",
+          )}
+        </p>
+        <p>
+          {say(
+            "A voice changes, so PM goes on learning if you let it: at most three things a day, and the newest thirty. They have to sound clearly like your six sentences, with nobody else in between, and never count more than the sentences do.",
+          )}{" "}
+          {say(
+            "A phone that you linked gets to know your voice only if you turn that on for both, where you linked it.",
           )}
         </p>
         <p>

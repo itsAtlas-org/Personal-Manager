@@ -14,7 +14,8 @@ use pm_link::{Channel, DeviceKey, Event, Link, LinkConfig, Net, Phase, Policy};
 use serde_json::{json, Value};
 
 use super::super::talk::{LastWord, Talk};
-use super::{no_names, note, Side};
+use super::{no_names, note, voice, Side};
+use crate::voice_profile;
 
 const WAY: Channel = Channel::Bulk;
 
@@ -61,6 +62,8 @@ async fn a_computer_for_the_simulated_phone() {
     let (link, invite, mut events) = Link::invite(config, relay).await.unwrap();
     std::fs::write(dir.join("code"), invite.to_string()).unwrap();
 
+    crate::secrets::pretend_keychain();
+    let mut voice_came = false;
     let (mut paired, mut open, mut early) = (false, false, None::<Vec<u8>>);
     let (mut opened, mut left) = (0, false);
     let mut next = tokio::time::interval(Duration::from_millis(500));
@@ -86,6 +89,7 @@ async fn a_computer_for_the_simulated_phone() {
                     None => match side.talk.as_mut() {
                         Some(talk) => {
                             let heard = talk.hear(&side.conn, &bytes, &mut no_names).unwrap();
+                            voice_came |= heard.voice.is_some();
                             send(&link, heard.answers).await;
                         }
                         None => early = Some(bytes.to_vec()),
@@ -103,13 +107,19 @@ async fn a_computer_for_the_simulated_phone() {
                             side.talk = None;
                             send(&link, vec![Talk::goodbye(true)]).await;
                         }
+                        // It learns a voice, and the person wants one for both.
+                        "voice" => {
+                            voice_profile::keep(&dir, &voice::tests::read(0, 5)).unwrap();
+                            crate::db::set_bool(&side.conn, voice::SHARES, true).unwrap();
+                        }
                         title => {
                             side.task(title, None);
                         }
                     }
                 }
                 if let Some(talk) = side.talk.as_mut() {
-                    let more = talk.more(&side.conn).unwrap();
+                    let mut more = talk.more(&side.conn).unwrap();
+                    more.extend(talk.voice(&dir).unwrap());
                     send(&link, more).await;
                 }
                 let state = json!({
@@ -118,6 +128,7 @@ async fn a_computer_for_the_simulated_phone() {
                     "settled": side.talk.as_ref().is_some_and(Talk::is_settled),
                     "tasks": side.titles(),
                     "notes": notes(&side),
+                    "voice_came": voice_came,
                     "stones": side.list(
                         "SELECT project_name || ': ' || label || ', ' || coalesce(state, 'open') FROM project_milestones",
                     ),

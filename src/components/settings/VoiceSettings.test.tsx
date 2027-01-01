@@ -84,6 +84,8 @@ const nothing: VoiceStatus = {
   ownVoice: { ...model, id: "o-1", name: "CAM++" },
   knowsVoice: false,
   onlyMe: false,
+  learns: true,
+  learned: 0,
   language: "auto",
   by: "here",
   cloudModel: null,

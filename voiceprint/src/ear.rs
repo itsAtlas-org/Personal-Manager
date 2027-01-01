@@ -39,8 +39,26 @@ impl Print {
             numbers.zeroize();
             return None;
         }
-        numbers.iter_mut().for_each(|n| *n /= length);
+        // One that was kept stays what it was, to the last bit: two devices ask whether theirs are the same.
+        if (length - 1.0).abs() > 1e-5 {
+            numbers.iter_mut().for_each(|n| *n /= length);
+        }
         Some(Self(numbers))
+    }
+
+    /// As it is kept. `bytes` has room for it: a list that grows leaves copies behind.
+    pub(crate) fn write(&self, bytes: &mut Vec<u8>) {
+        for number in &self.0 {
+            bytes.extend_from_slice(&number.to_le_bytes());
+        }
+    }
+
+    pub(crate) fn read(bytes: &[u8; NUMBERS * 4]) -> Option<Self> {
+        let mut numbers = Zeroizing::new([0.0; NUMBERS]);
+        for (number, bytes) in numbers.iter_mut().zip(bytes.as_chunks().0) {
+            *number = f32::from_le_bytes(*bytes);
+        }
+        Self::new(*numbers)
     }
 
     pub fn numbers(&self) -> &[f32; NUMBERS] {
@@ -54,9 +72,16 @@ impl Print {
 
     /// What `all` have in common.
     pub fn middle<'a>(all: impl IntoIterator<Item = &'a Self>) -> Option<Self> {
+        Self::weighed(all.into_iter().map(|one| (one, 1.0)))
+    }
+
+    /// The same, when one says more than another.
+    pub(crate) fn weighed<'a>(all: impl IntoIterator<Item = (&'a Self, f32)>) -> Option<Self> {
         let mut sum = [0.0; NUMBERS];
-        for one in all {
-            sum.iter_mut().zip(&one.0).for_each(|(sum, n)| *sum += n);
+        for (one, weight) in all {
+            sum.iter_mut()
+                .zip(&one.0)
+                .for_each(|(sum, n)| *sum += n * weight);
         }
         Self::new(sum)
     }

@@ -23,6 +23,7 @@ pub(crate) mod store;
 mod take;
 mod talk;
 mod tell;
+pub(crate) mod voice;
 
 #[cfg(test)]
 mod tests;

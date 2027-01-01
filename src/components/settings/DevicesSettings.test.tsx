@@ -33,6 +33,8 @@ const rust = vi.hoisted(() => ({
   remove: vi.fn(async () => {}),
   cancel: vi.fn(async () => {}),
   settings: vi.fn(async () => {}),
+  sharesVoice: vi.fn(async () => {}),
+  voiceOffered: vi.fn(async () => {}),
   ended: vi.fn(async () => {}),
 }));
 vi.mock("../../lib/ipc", async (original) => ({
@@ -44,6 +46,8 @@ vi.mock("../../lib/ipc", async (original) => ({
   linkedRemove: rust.remove,
   linkedCancel: rust.cancel,
   linkedSettings: rust.settings,
+  linkedSharesVoice: rust.sharesVoice,
+  linkedVoiceOffered: rust.voiceOffered,
   linkedEndedRead: rust.ended,
   onLinkedChanged: async (then: () => void) => {
     rust.changed = then;
@@ -58,6 +62,8 @@ const made = (links: Partial<LinkedDevice>[], more: Partial<LinkedDevices> = {})
     name: "Laptop",
     relay: false,
     takes_health: true,
+    shares_voice: false,
+    voice_offered: null,
     ended: null,
     joined: [],
     links: links.map((l) => ({ ...PHONE, ...l })),
@@ -123,6 +129,25 @@ describe("The linked phone on the Dev tab", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "Remove" }));
     await act(async () => {});
     expect(rust.remove).toHaveBeenCalledWith("a1");
+  });
+
+  it("knows one voice with the phone only when asked to, and takes another one only with a yes", async () => {
+    made([{}]);
+    await open();
+    const both = screen.getByRole("switch", { name: "One voice for both" });
+    expect(both.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(both);
+    await act(async () => {});
+    expect(rust.sharesVoice).toHaveBeenCalledWith(true);
+
+    made([{}], { shares_voice: true, voice_offered: "Pixel" });
+    await act(async () => rust.changed());
+    expect(screen.getByText(/were read again on Pixel/)).toBeTruthy();
+    expect(rust.voiceOffered).not.toHaveBeenCalled();
+    await press("No, keep this one");
+    expect(rust.voiceOffered).toHaveBeenLastCalledWith(false);
+    await press("Yes, that was me");
+    expect(rust.voiceOffered).toHaveBeenLastCalledWith(true);
   });
 
   it("lists what both had changed, with what was replaced", async () => {
