@@ -1090,15 +1090,17 @@ fn create_arrived_with(
     let iso = |at: chrono::DateTime<chrono::Utc>| at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
     let was = Was {
         uuid: arrival.uuid,
+        by: WrittenBy::NotKnown,
         created_at: arrival.created_at.map(iso),
         last_activity: arrival.last_activity.map(iso),
     };
     create_as(state, engine, arrival.title, "", arrival.text, None, was)
 }
 
-/// What a new document is called and when it was made and changed. Without the dates, now.
+/// What a new document is called, who its text is by, and when it was made and changed. Without the dates, now.
 struct Was {
     uuid: uuid::Uuid,
+    by: WrittenBy,
     created_at: Option<String>,
     last_activity: Option<String>,
 }
@@ -1179,6 +1181,7 @@ fn create_with(
 ) -> Step<DocumentWrite> {
     let was = Was {
         uuid: uuid::Uuid::new_v4(),
+        by,
         created_at: None,
         last_activity: None,
     };
@@ -1234,7 +1237,7 @@ fn create_as(
         source_id,
         file_name: written_file_name(&was.uuid.to_string()),
         content_hash,
-        by,
+        by: was.by,
         copied,
         was,
     };
