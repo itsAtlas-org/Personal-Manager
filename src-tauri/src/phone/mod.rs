@@ -23,6 +23,8 @@ pub mod copying;
 #[cfg(mobile)]
 pub mod files;
 #[cfg(mobile)]
+pub mod links;
+#[cfg(mobile)]
 pub mod open;
 #[cfg(mobile)]
 pub use absent::{Computer, ComputerBuilder, PickFolder};

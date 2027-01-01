@@ -403,6 +403,36 @@ const PARTS = {
     check("and only once", (await S("sheet")) === null, JSON.stringify(await S("sheet")));
   },
 
+  /** What the link with a computer needs of Android: the camera, and a way to stay while PM is out of sight. */
+  async link() {
+    sh(`pm grant ${APP} android.permission.CAMERA`);
+    await press("Link");
+    await tap(button("Scan the code"));
+    await wait(4000);
+    const film = await page(
+      `(() => { const v = document.querySelector("video"); return [v?.videoWidth, v?.paused, window.pm.S.cam].join(" "); })()`,
+    );
+    check("the camera shows a picture", /^[1-9]\d+ false/.test(film), film);
+    picture("scan");
+    await press("back");
+    const wrong = await call("linked_join", { code: "PMLINK1-AAAA" }).catch((e) => `${e}`);
+    check("a broken code is told", /code|invite/i.test(wrong), wrong);
+    check("this phone has a name", /"name":"(?!PM")[^"]+"/.test(await call("linked_devices")));
+    await phone("link", { on: true });
+    sh("input keyevent HOME");
+    await wait(2500);
+    check("it stays while PM is out of sight", heard().includes("Linked with your computer"));
+    check("and the engine is told of another network", true, sh("svc wifi disable"));
+    await wait(4000);
+    sh("svc wifi enable");
+    sh(START);
+    await wait(2500);
+    await look();
+    await phone("link", { on: false });
+    await wait(1000);
+    check("and goes when it is switched off", !heard().includes("Linked with your computer"));
+  },
+
   /** A reminder rings with PM closed, and opens it. */
   async reminders() {
     if (!(await S("notes.length"))) {

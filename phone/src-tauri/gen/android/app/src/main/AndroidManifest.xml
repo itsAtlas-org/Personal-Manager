@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Speaking a note. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The code that links PM with the computer. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Health Connect, read only, each for the person to allow. The last one: what is older than 30 days. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
@@ -85,6 +88,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Finishes the first copy of the person's own mailboxes, which can take an hour, when they leave PM meanwhile." />
+        </service>
+
+        <service
+            android:name=".LinkService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the link with the person's own computer, when they ask for that, so that what changes on one is on the other without a server of ours." />
         </service>
 
         <receiver

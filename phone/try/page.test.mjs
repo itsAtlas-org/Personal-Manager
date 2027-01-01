@@ -193,6 +193,20 @@ describe("the page", { concurrency: 4 }, () => {
     assert.equal(await looks(), before);
     await p.finger(line([x, y], [x + 4, y + 190]));
     assert.equal(await p.locator("[data-slot=mails]").evaluate((e) => e.scrollTop), 0);
+    // It turns all the way round, from where the finger left it, and doesn't jump back.
+    const [from, to] = await p.S(() => {
+      const icon = document.querySelector(".pulled.busy svg");
+      const [round] = icon.getAnimations();
+      const at = (ms) => {
+        round.currentTime = ms;
+        return Number.parseFloat(getComputedStyle(icon).rotate);
+      };
+      round.pause();
+      const both = [at(0), at(899.99)];
+      round.play();
+      return both;
+    });
+    assert.ok(from > 100 && Math.abs(to - from - 360) < 1, `from ${from} to ${to}`);
     await p.waitForFunction(() => !document.querySelector(".pulled"));
     assert.equal(await looks(), before + 2);
     assert.equal(await p.S(() => window.pm.S.scr), "Main");
@@ -435,6 +449,92 @@ describe("the page", { concurrency: 4 }, () => {
       ["Bread", 0],
       ["Butter", 0],
     ]);
+  });
+
+  /** The picture of `PMLINK1-MADEUPCODE234567`, each line a number. */
+  const CODE =
+    "13tri7 u681t yjg4d yjujh yi5wd u5n41 13umpr k1ekg u6f9q vjge5 wxm78 pylsy o8sel 11guey wf76c v7x8q yavwb k0rgx 13tzrt u4jdh yhud2 yit05 yhzxh u5bkc 13u8h7".split(
+      " ",
+    );
+  it("links with the computer: the code, the six digits, and how the two are doing", async (t) => {
+    const p = await open(t, { made: { camera: "yes" } });
+    await p.press("Menu");
+    await p.tap("text=Link with your computer");
+    await p.tap("text=Scan the code");
+    await p.waitForFunction(() => document.querySelector("video")?.videoWidth);
+    await p.evaluate((rows) => window.holdUp(rows), CODE);
+    await p.waitForSelector("text=Looking for your computer");
+    assert.deepEqual(await p.asked("linked_join"), [{ code: "PMLINK1-MADEUPCODE234567" }]);
+    assert.equal(await p.S(() => window.film.active), false, "the camera is still on");
+    await p.waitForSelector("text=314 159");
+    assert.equal(await p.S(() => window.pm.S.scr), "Link");
+    await p.tap("text=They are the same");
+    await p.waitForSelector("text=Everything is up to date");
+
+    // PM goes out of sight, and comes back.
+    const hide = (on) =>
+      p.evaluate((on) => {
+        Object.defineProperty(document, "hidden", { value: on, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, on);
+    await hide(true);
+    await hide(false);
+    assert.deepEqual(await p.asked("phone_rest"), [{ on: true }, { on: false }]);
+    // Unless it stays connected.
+    await p.locator("[data-tg=always]").check();
+    await p.waitForTimeout(60);
+    await hide(true);
+    await hide(false);
+    assert.deepEqual((await p.asked("phone_rest")).slice(2), [{ on: false }]);
+    const keeps = async () =>
+      (await p.asked("phone")).filter((x) => x.ask === "link").map((x) => x.args.on);
+    assert.deepEqual(await keeps(), [true]);
+
+    await p.press("LinkGone:aa");
+    await p.locator("#over").getByText("Remove", { exact: true }).tap();
+    await p.waitForSelector("text=Scan the code");
+    assert.deepEqual(await keeps(), [true, false]);
+  });
+
+  it("says why the camera doesn't start, and takes the code as text", async (t) => {
+    const p = await open(t, { made: { camera: "no", meets: 1e6 } });
+    await p.press("Link");
+    await p.press("!scan");
+    await p.waitForSelector("text=PM may not use the camera");
+    await p.tap("text=Type or paste it");
+    await p.fill("#lcode", "hello");
+    await p.press("!linkjoin");
+    assert.match(await said(p), /isn’t a code/);
+    await p.fill("#lcode", "PMLINK1-MADEUPCODE234567");
+    await p.press("!linkjoin");
+    await p.waitForSelector("text=Looking for your computer");
+    await p.tap("text=Stop");
+    await p.waitForSelector("text=Scan the code");
+    // What the computer did while nobody looked.
+    await p.evaluate(() => {
+      window.pm.S.link = {
+        ...window.pm.S.link,
+        ended: "Study",
+        joined: [{ name: "Tablet", with: "Study" }],
+      };
+      window.pm.draw();
+    });
+    assert.match(await p.innerText("#base"), /Study ended the link[\s\S]*Tablet, was linked/);
+    await p.press("!linkread");
+    await p.waitForTimeout(60);
+    assert.doesNotMatch(await p.innerText("#base"), /ended the link/);
+  });
+
+  it("makes a list of what was clearly spoken as one", async (t) => {
+    const p = await open(t);
+    await p.press("Speak:board");
+    await p.waitForFunction(() => window.voice);
+    await p.S(() => window.voice("piece", "Here's a shopping list. Eggs, um, oat milk and bread"));
+    await p.tap('[aria-label="Done, keep it"]');
+    await p.waitForSelector("text=Kept on the Pinboard as a list");
+    const { card } = (await p.asked("phone_card")).at(-1);
+    assert.equal(card.title, "Shopping list");
+    assert.equal(card.text, "[] Eggs\n[] Oat milk\n[] Bread");
   });
 
   it("shows the laptop's cards, and changes only what was changed here", async (t) => {
@@ -1065,7 +1165,18 @@ describe("the page", { concurrency: 4 }, () => {
             c: "amber",
           },
         ];
-        const p = await open(t, { ui: { mode }, size, notes, calm: true });
+        const one = {
+          link: "aa",
+          stage: "linked",
+          name: "Study",
+          phase: "looking",
+          why: "other_away",
+        };
+        const made = {
+          link: { links: [{ ...one, met_at: "2030-02-03T10:00:00Z" }] },
+          camera: "no",
+        };
+        const p = await open(t, { ui: { mode }, size, notes, made, calm: true });
         const wrong = await p.evaluate(async (all) => {
           const { S, M, V, press } = window.pm;
           const id = window.pm.find("Drawings with Priya");
@@ -1090,6 +1201,7 @@ describe("the page", { concurrency: 4 }, () => {
             People: "to",
             Sending: S.accounts[0],
             Dates: "",
+            LinkGone: "aa",
           };
           const skip = [
             "Speak",

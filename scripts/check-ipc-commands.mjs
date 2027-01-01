@@ -55,6 +55,7 @@ export const NO_WRAPPER_EXPECTED = new Set([
   "phone_card",
   "phone_card_gone",
   "phone_card_back",
+  "phone_rest",
   "phone_health",
   "phone_health_forget",
   "phone_health_read",

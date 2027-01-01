@@ -51,6 +51,7 @@ import { row, draftFor } from "./mail.js";
 import { newNote, noteWords } from "./notes.js";
 import { safe } from "./lock.js";
 import { healthWords } from "./health.js";
+import { linkWords } from "./link.js";
 import {
   S,
   ACC,
@@ -91,13 +92,13 @@ M.Menu = (L, S) => {
       "padding: 2px 14px 0; display: flex; flex-direction: column; gap: 8px",
       act(
         L,
-        "Laptop",
+        "Link",
         `flex: none; width: 100%; min-height: 60px; padding: 0 14px; display: flex; align-items: center; gap: 13px; border-radius: ${L.r14}; border: 1.5px solid ${t.border2}`,
         ic("laptop", 26) +
           d(
             "flex: 1; line-height: 1.3",
-            d("font-weight: 600", "No laptop linked") +
-              d(`font-size: 13px; color: ${t.ink3}`, "Not in this version yet"),
+            d("font-weight: 600", linkWords()[0]) +
+              d(`font-size: 13px; color: ${t.ink3}`, linkWords()[1]),
           ) +
           ic("right", 20, 2),
       ) +
@@ -120,19 +121,6 @@ M.Menu = (L, S) => {
     { above: 1 },
   ];
 };
-M.Laptop = (L) => [
-  "Your laptop",
-  d(
-    "padding: 2px 24px 0; display: flex; flex-direction: column; gap: 14px",
-    p(
-      "",
-      "This version works on its own. Mail and calendar come straight from Google and Apple, so they are the same on both.",
-    ) +
-      p("", "Quick notes and tasks you make here stay on this phone until the two can be linked.") +
-      btn(L, "back", "All right", { h: 48 }),
-  ),
-];
-
 /* ── settings ── */
 const SIZES = ["Small", "Default", "Large", "XL"],
   MODES = ["Light", "Dark", "Phone", "Daytime"];
@@ -176,7 +164,7 @@ V.Settings = (L, S) =>
             "Swipes",
           ) +
           setRow(L, "heart", "Health", healthWords(), "Health") +
-          setRow(L, "laptop", "Laptop", "Not linked", "Laptop") +
+          setRow(L, "laptop", ...linkWords(), "Link") +
           setRow(L, "refresh", "Show the setup again", "", "!setupagain") +
           p(
             `padding-top: 14px; font-size: 13px; color: ${L.t.ink3}`,

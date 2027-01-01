@@ -33,4 +33,7 @@ object Native {
   @JvmStatic external fun knock()
 
   @JvmStatic external fun stop()
+
+  /** The phone has another network, or another address in it (src-tauri/src/phone/links.rs). */
+  @JvmStatic external fun network()
 }

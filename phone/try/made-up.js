@@ -9,6 +9,11 @@
   const kept = new Map(Object.entries(start.kept ?? {}));
   const board = new Map((start.cards ?? []).map((x) => [x.id, x]));
   const heard = new Map();
+  const link = { name: "Pixel", relay: false, ended: null, joined: [], links: [], ...start.link };
+  const linkChanged = (x) => {
+    Object.assign(link, x);
+    setTimeout(() => window.tell("linked-changed"));
+  };
   const asked = (window.asked = []);
   const later = (ms) => new Promise((r) => setTimeout(r, ms));
   const party = (name, address) => ({ name, address });
@@ -312,6 +317,30 @@
     },
     phone_card_back: ({ id, was: { in: held, ...card } }) =>
       void board.set(id, { id, in: held, card, at: new Date().toISOString(), own: null }),
+    linked_devices: () => link,
+    linked_join: ({ code }) => {
+      if (!code.startsWith("PMLINK1-")) throw "That isn’t an invite.";
+      const one = { link: "aa", stage: "joining", name: "", phase: "looking", why: null };
+      linkChanged({ links: [one] });
+      setTimeout(
+        () =>
+          linkChanged({
+            links: [{ ...one, stage: "check", name: "Study", check_number: "314 159" }],
+          }),
+        start.meets ?? 300,
+      );
+    },
+    linked_cancel: () => linkChanged({ links: link.links.filter((x) => x.stage !== "joining") }),
+    linked_agree: () =>
+      linkChanged({
+        links: [
+          { ...link.links[0], stage: "linked", phase: "open", route: "direct", up_to_date: true },
+        ],
+      }),
+    linked_remove: () => linkChanged({ links: [] }),
+    linked_settings: ({ relay }) => linkChanged({ relay }),
+    linked_ended_read: () => linkChanged({ ended: null, joined: [] }),
+    phone_rest: () => {},
     list_all_milestones: () => start.milestones ?? [],
     phone_mail: ({ id }) => (id === "1f" ? 2 : null),
     follow_time_zone: () => ({ outcome: "unchanged" }),
@@ -691,6 +720,35 @@
   const tell = (window.tell = (name, payload) => {
     for (const f of heard.get(name) ?? []) f({ event: name, payload });
   });
+  /** The camera sees the code that is drawn on `window.paper`. */
+  if (start.camera) {
+    const paper = (window.paper = document.createElement("canvas"));
+    paper.width = 640;
+    paper.height = 480;
+    const pen = paper.getContext("2d");
+    window.holdUp = (rows) => {
+      pen.fillStyle = "#ddd";
+      pen.fillRect(0, 0, 640, 480);
+      pen.fillStyle = "#111";
+      const size = rows.length;
+      const z = Math.floor(330 / size);
+      rows.forEach((row, y) =>
+        [...Number.parseInt(row, 36).toString(2).padStart(size, "0")].forEach((dot, x) => {
+          if (dot === "1") pen.fillRect(150 + x * z, 70 + y * z, z, z);
+        }),
+      );
+    };
+    window.holdUp([]);
+    setInterval(() => pen.fillRect(0, 0, 1, 1), 50);
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        async getUserMedia() {
+          if (start.camera === "no") throw new DOMException("no", "NotAllowedError");
+          return (window.film = paper.captureStream(20));
+        },
+      },
+    });
+  }
   window.__TAURI__ = {
     core: {
       Channel: class {

@@ -17,6 +17,11 @@ struct Phone(PluginHandle<Wry>);
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
+/// The app, once it has started.
+pub(super) fn app() -> Option<&'static AppHandle> {
+    APP.get()
+}
+
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("phone")
         .setup(|app, api| {
@@ -31,7 +36,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
 
 /// What the page may ask for. Each is a method of `PhonePlugin.kt`, which has a few more for the
 /// engine alone: `copying`, `health`, and `keep`, `pick` and `front`, which name files: a path never comes from the page.
-const ASKS: [&str; 21] = [
+const ASKS: [&str; 22] = [
     "bars",
     "buzz",
     "code",
@@ -40,6 +45,7 @@ const ASKS: [&str; 21] = [
     "forgot",
     "healthask",
     "hear",
+    "link",
     "notify",
     "open",
     "prove",
@@ -87,8 +93,6 @@ pub fn tell(app: &AppHandle, ask: &str, args: Value) -> Result<Value> {
 
 /// The same from where there is no app at hand.
 pub fn anywhere(ask: &str, args: Value) -> Result<Value> {
-    let app = APP
-        .get()
-        .ok_or_else(|| Error::Other("PM hasn't started yet.".into()))?;
+    let app = app().ok_or_else(|| Error::Other("PM hasn't started yet.".into()))?;
     tell(app, ask, args)
 }

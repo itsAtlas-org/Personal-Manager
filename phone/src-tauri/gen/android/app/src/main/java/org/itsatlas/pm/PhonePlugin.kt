@@ -17,6 +17,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
@@ -116,6 +117,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     if (page == null) brought = what else page.send(what)
   }
 
+  private val nets = Nets()
+
   private val came =
     object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
@@ -137,6 +140,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         IntentFilter(WatchService.CAME),
         ContextCompat.RECEIVER_NOT_EXPORTED,
       )
+      activity.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(nets)
     }
     brought?.let { page?.send(it) }
     brought = null
@@ -144,7 +148,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   override fun onDestroy() {
-    if (page != null) activity.unregisterReceiver(came)
+    if (page != null) {
+      activity.unregisterReceiver(came)
+      activity.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(nets)
+    }
     page = null
     ears?.drop()
   }
@@ -235,6 +242,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
   fun copying(invoke: Invoke) {
     val far = invoke.getArgs()
     activity.runOnUiThread { CopyService.tell(activity, far.optInt("have"), far.optInt("of")) }
+    invoke.resolve()
+  }
+
+  /** Keep the link with the computer while PM is out of sight, or no longer. */
+  @Command
+  fun link(invoke: Invoke) {
+    val on = invoke.getArgs().optBoolean("on")
+    activity.runOnUiThread { LinkService.keep(activity, on) }
     invoke.resolve()
   }
 

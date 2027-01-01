@@ -68,6 +68,10 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6
         run: node phone/try/go.mjs notes
+      - name: The link with a computer
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node phone/try/go.mjs link
       - name: A reminder
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         timeout-minutes: 6

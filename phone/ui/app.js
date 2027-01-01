@@ -26,6 +26,7 @@ import { loadLeft, signOpen } from "./settings.js";
 import { askCode, byPhone, guarded, heardOfCode, patterns, typeCode } from "./lock.js";
 import { wave } from "./wave.js";
 import { heardOfHealth, openHealth } from "./health.js";
+import { rest, scans, startLink } from "./link.js";
 import "./focus.js";
 import "./fonts.js";
 import {
@@ -203,6 +204,7 @@ function draw(move = "") {
     else if (what === "paper") fillPaper(slot);
     else if (what === "wave" && !same) wave(slot, slot.dataset.ink, slot.dataset.round);
   }
+  scans(base);
   grow(base);
   cards(base);
   pulls(base);
@@ -645,6 +647,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     gone = Date.now();
     ours = sentAway();
+    scans(base);
+    rest(true);
     // Android takes its question away with PM. The next time PM comes up it asks anew.
     proving = 0;
     greeted = false;
@@ -655,6 +659,8 @@ document.addEventListener("visibilitychange", () => {
   const free = Math.max(S.again, ours ? 1 : 0) * 60000;
   if (locks() && Date.now() - gone >= free && !S.signing && !S.picking) draw(lock());
   greet();
+  rest(false);
+  if (S.scr === "Scan") soon();
   minute();
   app.status();
   if (Date.now() - looked > 5000) look2();
@@ -710,6 +716,7 @@ async function begin() {
   if (!ok) return;
   loadLeft();
   remindAll();
+  startLink().catch((e) => console.warn(why(e)));
   if (!S.ready) return;
   watchThem().catch((e) => console.warn(why(e)));
   if (S.on["al-mail"] && S.phone.notify === false)

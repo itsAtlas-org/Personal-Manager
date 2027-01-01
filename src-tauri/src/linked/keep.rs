@@ -229,8 +229,13 @@ pub(crate) fn key_names(conn: &Connection) -> Result<Vec<String>> {
 pub(crate) fn my_name(conn: &Connection) -> Result<String> {
     let given = crate::db::get_setting(conn, NAME)?.filter(|n| !n.trim().is_empty());
     Ok(given.unwrap_or_else(|| {
-        // "bobbys-macbook.local" is the network's word for it.
-        let host = sysinfo::System::host_name().unwrap_or_default();
+        // "bobbys-macbook.local" is the network's word for it. Android calls every phone "localhost", and
+        // gives its model where a computer names its system.
+        let host = match cfg!(target_os = "android") {
+            true => sysinfo::System::name(),
+            false => sysinfo::System::host_name(),
+        };
+        let host = host.unwrap_or_default();
         let host = host
             .strip_suffix(".local")
             .unwrap_or(&host)

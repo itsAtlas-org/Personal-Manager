@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Presses, switches and what is typed. An element says in its data- attributes what it stands for.
+import { stayLinked } from "./link.js";
 import { S, app, keepNote, noteById, remember, remindAll, watchThem } from "./store.js";
 import { DO } from "./parts.js";
 import { keepDraft, lookPeople } from "./mail.js";
@@ -33,9 +34,10 @@ async function turned(key, on) {
   S.on[key] = on;
   remember();
   app.draw();
+  if (key === "always" || key === "saver") stayLinked();
   const mail = key === "al-mail" || key.startsWith("away-");
   let quiet = false;
-  if (on && (mail || key === "al-ev")) {
+  if (on && (mail || key === "al-ev" || key === "always")) {
     quiet = (await phone("notify").catch(() => null))?.notify === false;
     if (quiet) {
       S.sheet = ["Quiet", ""];
@@ -45,10 +47,10 @@ async function turned(key, on) {
   if (key === "al-ev") remindAll();
   if (mail) {
     await watchThem().catch((e) => app.say(why(e), { icon: "x" }));
-    // Without this Android ends the connection after a while in a pocket.
-    if (key === "al-mail" && on && !quiet && S.phone.unlimited === false)
-      await phone("unlimited").catch(() => {});
   }
+  // Without this Android ends the connection after a while in a pocket.
+  if (["al-mail", "always"].includes(key) && on && !quiet && S.phone.unlimited === false)
+    await phone("unlimited").catch(() => {});
   app.status();
 }
 

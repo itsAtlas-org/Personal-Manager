@@ -7,7 +7,7 @@ use std::path::Path;
 
 use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
 use jni::JNIEnv;
-use pm_lib::phone::{keyring, watch};
+use pm_lib::phone::{keyring, links, watch};
 
 #[no_mangle]
 extern "system" fn Java_org_itsatlas_pm_Native_open(
@@ -33,6 +33,11 @@ extern "system" fn Java_org_itsatlas_pm_Native_open(
 #[no_mangle]
 extern "system" fn Java_org_itsatlas_pm_Native_knock(_: JNIEnv, _: JClass) {
     watch::knock();
+}
+
+#[no_mangle]
+extern "system" fn Java_org_itsatlas_pm_Native_network(_: JNIEnv, _: JClass) {
+    links::new_network();
 }
 
 #[no_mangle]

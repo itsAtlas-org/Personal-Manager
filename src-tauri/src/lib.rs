@@ -3669,6 +3669,8 @@ fn start(context: tauri::Context) {
             #[cfg(mobile)]
             phone::board::phone_card_back,
             #[cfg(mobile)]
+            phone::links::phone_rest,
+            #[cfg(mobile)]
             phone::kept::phone_keep,
             #[cfg(mobile)]
             phone::kept::phone_kept,

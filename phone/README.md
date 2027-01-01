@@ -18,6 +18,18 @@ The board is the computer's: one value in the place the Pinboard mod keeps it (`
 The page shows it card by card (`ui/cards.js`) and sends only what was changed on a card, so what it has no
 name for stays. What only this phone knows of a card is a row beside it and never goes over a link.
 
+## The link with the computer
+
+The engine's (`src-tauri/src/linked/`, with the connection in `link/`). Here are only its screens (`ui/link.js`), the
+camera that reads the code (`ui/scan.js`), and what Android has to say: `Nets` tells of another network, and
+`LinkService` keeps PM going out of sight when the person asked to stay connected. Otherwise the link rests
+while nobody looks at PM (`phone_rest`).
+
+## Spoken notes
+
+`ui/words.js` puts together what Android's recogniser says, which repeats itself, and makes a list of it: new
+lines at pauses, stops and spoken numbers. `try/words.test.mjs` has what a real phone said.
+
 ## The battery saver
 
 A switch in the menu (`S.on.saver`): nothing on the page moves, the phone doesn't tremble, and PM looks for

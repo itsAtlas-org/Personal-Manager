@@ -71,7 +71,7 @@ export const mic = (L, to, label, z = 46) =>
 // a line in the settings and in the setup
 export const setRow = (L, i, a, b, to, r, h = 54) => {
   const w = d(
-    "flex: 1; min-width: 0",
+    "flex: 1; min-width: 0; padding: 7px 0",
     d("font-weight: 600; font-size: 16px; line-height: 1.3", a) +
       (b ? d(`font-size: 13px; line-height: 1.35; color: ${L.t.ink3}`, b) : ""),
   );
