@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -54,8 +54,10 @@ pub const INVITE_LIFE: Duration = Duration::from_secs(24 * 60 * 60);
 
 const HELLO_WAIT: Duration = Duration::from_secs(15);
 const DIAL_WAIT: Duration = Duration::from_secs(20);
-/// Two devices that have met and found no direct path start over after this long, with fresh addresses.
-const DIRECT_WAIT: Duration = Duration::from_secs(60);
+/// Two devices that have met and found no direct path start over after this long, each with a new socket,
+/// and after twice as long the next time.
+const DIRECT_WAIT: Duration = Duration::from_secs(15);
+const DIRECT_WAIT_MAX: Duration = Duration::from_secs(120);
 /// How long a goodbye may take.
 /// After a change of network: when to knock, because answers to earlier messages may still be arriving, and
 /// how long the other device then has to be heard. An answer takes a third of a second around the world.
@@ -158,7 +160,37 @@ struct Shared {
     valve: Valve,
     /// What had passed the valve when content was let through.
     relay_at_open: watch::Sender<Option<Flow>>,
-    endpoint: Endpoint,
+    /// Another one after a try without a direct path: see [`Worker::another_door`].
+    endpoint: Mutex<Endpoint>,
+}
+
+impl Shared {
+    fn endpoint(&self) -> Endpoint {
+        self.endpoint.lock().expect("no panic while held").clone()
+    }
+}
+
+/// Everything it takes to make this link's endpoint, again and again.
+struct Door {
+    net: Net,
+    key: iroh::SecretKey,
+    relays: Vec<RelayUrl>,
+    proxy: String,
+}
+
+impl Door {
+    async fn bind(&self) -> Result<Endpoint, LinkError> {
+        self.net
+            .builder()
+            .secret_key(self.key.clone())
+            .alpns(vec![ALPN.to_vec()])
+            .relay_mode(self.net.relay_mode(&self.relays))
+            .proxy_url(self.proxy.parse().map_err(|_| LinkError::Damaged)?)
+            .transport_config(transport(self.net.keep_alive))
+            .bind()
+            .await
+            .map_err(|e| LinkError::Network(e.to_string()))
+    }
 }
 
 /// A running link. Dropping it ends the connection.
@@ -172,7 +204,7 @@ pub struct Link {
 impl Drop for Link {
     fn drop(&mut self) {
         self.task.abort();
-        let endpoint = self.shared.endpoint.clone();
+        let endpoint = self.shared.endpoint();
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move { endpoint.close().await });
         }
@@ -262,19 +294,14 @@ impl Link {
         let valve = Valve::new(allowed)
             .await
             .map_err(|e| network(e.to_string()))?;
-        let proxy = valve.proxy_url().parse().map_err(|_| LinkError::Damaged)?;
-        let relays: Vec<_> = relay.iter().cloned().collect();
-        let endpoint = config
-            .net
-            .builder()
-            .secret_key(config.device.for_link(id))
-            .alpns(vec![ALPN.to_vec()])
-            .relay_mode(config.net.relay_mode(&relays))
-            .proxy_url(proxy)
-            .transport_config(transport(config.net.keep_alive))
-            .bind()
-            .await
-            .map_err(|e| network(e.to_string()))?;
+        let proxy = valve.proxy_url();
+        let door = Door {
+            net: config.net.clone(),
+            key: config.device.for_link(id),
+            relays: relay.iter().cloned().collect(),
+            proxy,
+        };
+        let endpoint = door.bind().await?;
         let (events_tx, events) = mpsc::channel(256);
         let (commands, commands_rx) = mpsc::channel(256);
         let shared = Arc::new(Shared {
@@ -282,16 +309,19 @@ impl Link {
             conn: watch::channel(None).0,
             relay_at_open: watch::channel(None).0,
             valve,
-            endpoint: endpoint.clone(),
+            endpoint: Mutex::new(endpoint.clone()),
         });
         let start = move |config: LinkConfig, known: Known| {
             let (callers_tx, callers) = mpsc::channel(4);
             let mut accepting = JoinSet::new();
-            accepting.spawn(accept(shared.endpoint.clone(), callers_tx));
+            accepting.spawn(accept(shared.endpoint(), callers_tx));
             let worker = Worker {
                 shared: shared.clone(),
                 callers,
-                _accepting: accepting,
+                accepting,
+                door,
+                misses: 0,
+                was_open: false,
                 policy: config.policy,
                 known,
                 relay,
@@ -401,7 +431,7 @@ impl Link {
         if self.command(Command::Close).await.is_ok() {
             let _ = timeout(GOODBYE_WAIT * 2, &mut self.task).await;
         }
-        self.shared.endpoint.close().await;
+        self.shared.endpoint().close().await;
     }
 }
 
@@ -459,7 +489,11 @@ struct Worker {
     /// Callers that got through the handshake. They come from a task of their own, because a handshake
     /// that `select!` drops half way is lost.
     callers: mpsc::Receiver<Connection>,
-    _accepting: JoinSet<()>,
+    accepting: JoinSet<()>,
+    door: Door,
+    /// Tries in a row that ended without a direct path, and whether this one found it.
+    misses: u32,
+    was_open: bool,
     policy: Policy,
     known: Known,
     relay: Option<RelayUrl>,
@@ -511,6 +545,7 @@ impl Worker {
             };
             self.shared.conn.send_replace(Some(conn.clone()));
             let began = Instant::now();
+            self.was_open = false;
             let end = self.session(&conn).await;
             // In this order: the connection ends and takes its content with it, then the relay may be
             // reached again.
@@ -535,12 +570,41 @@ impl Worker {
                     if matches!(why, Why::Refused | Why::Version) {
                         pause = PAUSE_MAX;
                     }
+                    // The other side says it with the second word.
+                    if matches!(why, Why::NoDirectPath | Why::DirectPathLost) && !self.was_open {
+                        self.misses += 1;
+                        self.another_door().await;
+                    }
                 }
                 End::Replaced(conn) => next = Some(conn),
                 End::Pause => self.paused = true,
                 End::Restart => pause = PAUSE_MIN,
                 End::Gone => return,
             }
+        }
+    }
+
+    /// A new socket, which means a new door in the router. What a router does with a door can differ from
+    /// one to the next, and trying the same one again finds the same: between GitHub's computers, calling
+    /// again never helped a pair that had failed, and other sockets on the same two computers got through.
+    /// Without a relay the other side only knows the old door.
+    async fn another_door(&mut self) {
+        if self.relay.is_none() {
+            return;
+        }
+        match self.door.bind().await {
+            Ok(endpoint) => {
+                let (callers_tx, callers) = mpsc::channel(4);
+                self.accepting = JoinSet::new();
+                self.accepting.spawn(accept(endpoint.clone(), callers_tx));
+                self.callers = callers;
+                let old = std::mem::replace(
+                    &mut *self.shared.endpoint.lock().expect("no panic while held"),
+                    endpoint,
+                );
+                let _ = timeout(GOODBYE_WAIT * 2, old.close()).await;
+            }
+            Err(err) => tracing::warn!("no new socket: {err}"),
         }
     }
 
@@ -580,14 +644,17 @@ impl Worker {
                 self.policy = policy;
                 Ok(false)
             }
-            Some(Command::NetworkChanged) => Ok(true),
+            Some(Command::NetworkChanged) => {
+                self.misses = 0;
+                Ok(true)
+            }
             Some(_) => Ok(false),
         }
     }
 
     /// Finds the other device: one of the two calls, the other listens.
     async fn find(&mut self, pause: Duration) -> Result<Connection, End> {
-        let endpoint = self.shared.endpoint.clone();
+        let endpoint = self.shared.endpoint();
         let call = match &self.known {
             Known::Joining(invite) => Some((invite.host, invite.addrs.clone())),
             Known::Paired(peer) if !peer.host => Some((peer.key, Vec::new())),
@@ -654,7 +721,7 @@ impl Worker {
     fn helper_or(&self, other: Why) -> Why {
         let met = self
             .shared
-            .endpoint
+            .endpoint()
             .home_relay_status()
             .get()
             .iter()
@@ -690,12 +757,13 @@ impl Worker {
         let (said_tx, mut said) = mpsc::channel(64);
         tasks.spawn(read_control(recv, said_tx));
 
-        let endpoint = self.shared.endpoint.clone();
+        let endpoint = self.shared.endpoint();
         let mut paths = conn.path_events();
         let mut writers: HashMap<Channel, mpsc::Sender<Bytes>> = HashMap::new();
         let mut open = false;
         let (mut mine, mut theirs) = (false, false);
-        let patience = tokio::time::sleep(DIRECT_WAIT);
+        let patience =
+            tokio::time::sleep((DIRECT_WAIT * 2u32.pow(self.misses.min(3))).min(DIRECT_WAIT_MAX));
         tokio::pin!(patience);
         let hint = tokio::time::sleep(Duration::from_secs(8));
         tokio::pin!(hint);
@@ -742,6 +810,8 @@ impl Worker {
                     ended_tx.clone(),
                 ));
                 open = true;
+                self.was_open = true;
+                self.misses = 0;
             }
             if open {
                 if let Some((route, family)) = route {
@@ -819,6 +889,7 @@ impl Worker {
                     Some(Command::Resume) => {}
                     Some(Command::NetworkChanged) => {
                         endpoint.network_change().await;
+                        self.misses = 0;
                         // The old path often dies with the old network, without a word. A new connection
                         // takes half a second, waiting for the old one to time out up to fifteen.
                         if open {
@@ -856,7 +927,7 @@ impl Worker {
         &mut self,
         conn: &Connection,
     ) -> Result<(SendStream, RecvStream, Policy), End> {
-        let endpoint = self.shared.endpoint.clone();
+        let endpoint = self.shared.endpoint();
         let (_, none) = mpsc::channel(1);
         let mut commands = std::mem::replace(&mut self.commands, none);
         let heard = AtomicBool::new(false);
@@ -965,7 +1036,7 @@ impl Worker {
                 key: PeerKey(*conn.remote_id().as_bytes()),
                 host: !caller,
                 relay: invite.relay.as_ref().map(ToString::to_string),
-                check_number: check_number(invite, conn, caller, self.shared.endpoint.id()),
+                check_number: check_number(invite, conn, caller, self.shared.endpoint().id()),
             };
             let _ = self.events.send(Event::Paired(peer.clone())).await;
             self.known = Known::Paired(peer);

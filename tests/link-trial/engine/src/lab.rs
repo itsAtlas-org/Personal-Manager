@@ -416,8 +416,8 @@ async fn ping(inner: Arc<Inner>) {
 /// The side that made the code: runs once when the two have met, and again when asked.
 async fn lead(inner: Arc<Inner>, mut says: mpsc::Receiver<Say>) {
     inner.met().await;
-    // A direct path may take a moment. Without one the other ways are still tried.
-    inner.open(Duration::from_secs(25)).await;
+    // A direct path may take two or three tries. Without one the other ways are still tried.
+    inner.open(Duration::from_secs(60)).await;
     loop {
         while says.try_recv().is_ok() {}
         match run(&inner, &mut says).await {

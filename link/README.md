@@ -50,8 +50,8 @@ It builds for Android as it is. Android doesn't tell iroh of a change of network
 `network_changed`, and the link belongs in the process that has PM's window: iroh reads the name servers through
 it.
 
-Whether a direct path exists depends on both networks. Between GitHub's Mac and Windows computers iroh found
-one for 3 pairs of 5 and WebRTC for 2 (1 January 2027), and calling again from the same socket never
-helped a pair that had failed.
+Whether a direct path is found depends on both networks, and on the door that a router happens to give out. So
+two devices that met and found none try again after 15 seconds with a new socket each, then after 30, 60 and
+120. `.github/workflows/link-trial-internet.yml` tries it between pairs of GitHub's computers.
 
 Not proven yet: an outside review of the protocol, IPv6, and a run on a phone.
