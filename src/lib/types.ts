@@ -5578,8 +5578,16 @@ export type PowerSourceName = "ac" | "battery" | "unknown";
 /** What PM acts on, after the level and time guards (power.rs PowerState). "mains" also covers a
  *  machine PM can't read and a reading PM has stopped trusting. */
 export type PowerState = "mains" | "battery" | "battery_low";
-/** Which roles the On battery policy may move (power.rs PowerScope). */
-export type PowerScope = "chat" | "background" | "both";
+/** Which roles the On battery policy may move (power.rs PowerScope). "both" is chat and background
+ *  work; the assistant is always named, as it reads all of PM. */
+export type PowerScope =
+  | "chat"
+  | "background"
+  | "both"
+  | "assistant"
+  | "chat+assistant"
+  | "background+assistant"
+  | "both+assistant";
 /** What the policy is doing to one role right now (llm_gateway.rs PowerRoute). */
 export type PowerRoute = "unchanged" | "needs_consent" | "kept_local" | "cloud";
 /** Why the policy can never move a role, in the order the copy prefers (llm_gateway.rs
@@ -5643,8 +5651,10 @@ export interface PowerView {
   has_battery: boolean;
   /** What PM acts on. */
   state: PowerState;
-  /** The open store's switch level; 0 = never switch. */
+  /** The open store's switch level; 0 = never switch, 100 = as soon as it is unplugged. */
   threshold: number;
+  /** Seconds between the plug and the move, with a level of 100 only. */
+  wait: number;
   /** The level the battery has to climb back to before PM returns to local while unplugged. */
   return_at: number;
   roles: PowerScope;
@@ -5653,6 +5663,12 @@ export interface PowerView {
   consent: PowerScope | null;
   /** Some role would move now but for the one-time question — the consent strip's only trigger. */
   consent_needed: boolean;
+  /** Whole seconds until PM moves `moving` to the cloud, or null when nothing counts down. */
+  moves_in: number | null;
+  /** The roles that go when the count ends. */
+  moving: PowerScope | null;
+  /** What was said about this time on battery ("Stay here", "Switch now"), until the plug is back. */
+  hold: "here" | "cloud" | null;
   /** "Keep using local until I quit PM". In memory only, never saved. */
   keep_local: boolean;
   /** Some OpenRouter key exists for either role. Chat's "no_key" alone can't tell a keyless setup
@@ -5660,6 +5676,9 @@ export interface PowerView {
   any_cloud_key: boolean;
   chat: PowerRoleView;
   background: PowerRoleView;
+  assistant: PowerRoleView;
+  /** The assistant has a list of its own; without one it uses Background's models. */
+  assistant_own: boolean;
 }
 
 /** Live endpoint status for the tab's connection chip (local_ai.rs LocalLlmStatus). */

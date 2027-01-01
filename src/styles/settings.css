@@ -206,7 +206,9 @@
 }
 
 /* A page that wraps its sections in a box of its own: the room is the layout's to give. */
-.pm-settings-page[data-layout] .pm-set-content > div:has(> [data-settings-section]) {
+.pm-settings-page[data-layout]
+  .pm-set-content
+  > div:not([data-settings-section]):has(> [data-settings-section]) {
   max-width: none;
   margin: 0;
   padding: 0;
@@ -320,7 +322,9 @@
 
 /* The board. What isn't a section (a status, an error) and the sections with a lot in them go across. */
 .pm-settings-page[data-layout="board"] .pm-set-content:has(> [data-settings-section]),
-.pm-settings-page[data-layout="board"] .pm-set-content > div:has(> [data-settings-section]) {
+.pm-settings-page[data-layout="board"]
+  .pm-set-content
+  > div:not([data-settings-section]):has(> [data-settings-section]) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   gap: 1rem;
@@ -333,7 +337,7 @@
 .pm-settings-page[data-layout="board"] .pm-set-content > :not([data-settings-section]),
 .pm-settings-page[data-layout="board"]
   .pm-set-content
-  > div:has(> [data-settings-section])
+  > div:not([data-settings-section]):has(> [data-settings-section])
   > :not([data-settings-section]),
 .pm-settings-page[data-layout="board"]
   :is(
@@ -344,8 +348,8 @@
     #sec-assistant-waiting,
     #sec-assistant-plan,
     #sec-assistant-reads,
-    #sec-localai-start,
-    #sec-localai-models,
+    #sec-ai-computer,
+    #sec-ai-local-models,
     #sec-backup-places,
     #sec-dev-endpoints,
     #sec-reset

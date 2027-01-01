@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.429.0-alpha",
+    date: "2027-01-01",
+    highlights: [
+      "Setup asks once where PM's AI should run, and helps you put a model on your computer step by step.",
+      "Local AI is now part of AI & Models in Settings, with your keys first.",
+      "On battery, PM can move to the cloud after 5 seconds, or at once, and your assistant can move too.",
+      "Claude Opus 5.6 and Sonnet 5.6 can be chosen, and two new models for your own computer.",
+    ],
+  },
+  {
     version: "3.428.0-alpha",
     date: "2027-01-01",
     highlights: [

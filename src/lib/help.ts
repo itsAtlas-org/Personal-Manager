@@ -1409,13 +1409,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-direct-keys": {
     title: say("Your own keys"),
     body: say(
-      "Use your own OpenAI, Google Gemini or Anthropic key instead of OpenRouter; off until you turn it on. These requests aren't zero data retention. OpenAI keeps them in abuse logs for up to 30 days and doesn't train on them unless your project shares data. Anthropic may keep them up to 30 days, or 2 years if flagged (Claude Fable always 30 days), and doesn't train without permission. A free Gemini key lets Google train on them and its staff read them; a paid one doesn't, but Google logs them for a while. Keys stay in your keychain; a mod uses one only after PM asks you.",
+      "Use your own OpenAI, Google Gemini or Anthropic key instead of OpenRouter; off until you turn it on. These requests aren't zero data retention. OpenAI keeps them in abuse logs for up to 30 days and doesn't train on them unless your project shares data. Anthropic may keep them up to 30 days, or 2 years if flagged (Claude Fable and Opus 5.6 always 30 days), and doesn't train without permission. A free Gemini key lets Google train on them and its staff read them; a paid one doesn't, but Google logs them for a while. Keys stay in your keychain; a mod uses one only after PM asks you.",
     ),
   },
   "settings-anthropic-key": {
     title: say("Anthropic API key"),
     body: say(
-      "A key from the Anthropic Console (platform.claude.com/settings/keys). Save and check asks which models it can use and sends one tiny test message. A refused key isn't saved. With no credit or at a spend limit, it's kept: add credit and press Check again. Claude Fable needs a workspace with 30-day data retention on.",
+      "A key from the Anthropic Console (platform.claude.com/settings/keys). Save and check asks which models it can use and sends one tiny test message. A refused key isn't saved. With no credit or at a spend limit, it's kept: add credit and press Check again. Claude Fable and Opus 5.6 need a workspace with 30-day data retention on.",
     ),
   },
   "settings-gemini-key": {
@@ -1495,12 +1495,11 @@ export const HELP: Record<string, HelpEntry> = {
       "Pick a look and its Colours, and whether PM is light or dark: Computer follows your device, Sunrise follows sunrise and sunset. Changes apply at once. Text size, font, How much shows and motion are also in Settings → Look.",
     ),
   },
-  // The Local AI switch (D7): at the top of its tab while on, and in AI & Models while off, where
-  // the "pick a model" prompt also lives.
+  // The Local AI switch (D7), in "This computer"; while it is off the lists have a "pick a model" prompt.
   "settings-localai-switch": {
     title: say("Local AI"),
     body: say(
-      "Turns PM's use of models on your own computer on or off. Off, this page goes away, PM frees your graphics card, and anything set to a local model waits until you pick another in AI & Models. Nothing moves to the cloud by itself. Downloaded models and your server's address and token are kept.",
+      "Turns PM's use of models on your own computer on or off. Off, PM frees your graphics card, and anything set to a local model waits until you pick another. Nothing moves to the cloud by itself. Downloaded models and your server's address and token are kept.",
     ),
   },
   "settings-localai-switch-row": {
@@ -1515,7 +1514,7 @@ export const HELP: Record<string, HelpEntry> = {
       "These jobs were set to a model on your computer, and Local AI is off, so nothing does them. PM never moves them to the cloud by itself. Use the cloud model to hand them to the one shown, or turn Local AI back on.",
     ),
   },
-  // The Local AI tab's sections, in the tab's order, each titled with its rail label (sections.ts).
+  // The parts about this computer, in the page's order, each titled with its heading (sections.ts).
   "settings-localai-start": {
     title: say("Your local model"),
     body: say(
@@ -1529,15 +1528,15 @@ export const HELP: Record<string, HelpEntry> = {
     ),
   },
   "settings-localai-roles": {
-    title: say("Assign roles"),
+    title: say("Local model for each job"),
     body: say(
-      "Choose which local model each job uses. Set your Local AI row's place in each job's list in AI & Models. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
+      "Choose which local model each job uses. The place of your Local AI row in that job's list decides when it is tried. If it's first, the next row answers when your server isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model. A background job interrupted by chat waits for your server, unless you let it use the cloud. Each line says what will happen.",
     ),
   },
   "settings-localai-power": {
     title: say("On battery"),
     body: say(
-      "When your battery falls to the level you choose, PM can send new requests to your cloud model instead. That reduces power use by not running inference on your GPU. You pick chat, background work or both; only jobs whose list starts with your Local AI row, with a cloud model after it, move. PM asks before first moving anything, and comes back about a minute after you plug in. Keep using local until I quit PM lasts for this session. You can also free graphics memory on battery. Moving a model in Ollama's cloud saves no power.",
+      "When you unplug, PM can send new requests to your cloud model instead, after five seconds, at once, or only at a low charge. That reduces power use by not running inference on your GPU. You pick what moves: chat, background work, the assistant. Only jobs whose list starts with your Local AI row, with a cloud model after it, can move. A short count offers Switch now and Stay here, and PM comes back soon after you plug in. You can also free graphics memory on battery. Moving a model in Ollama's cloud saves no power.",
     ),
   },
   "settings-localai-lifecycle": {
@@ -1555,7 +1554,7 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-localai-downloaded": {
     title: say("Already on this device"),
     body: say(
-      "Models on this computer that no server is running yet, each with how to get it running; after that you can pick it under Assign roles. PM looks in the Ollama, LM Studio and Hugging Face folders, any folder you point it at, and asks your server. It says if it's not allowed to read a folder.",
+      "Models on this computer that no server is running yet, each with how to get it running; after that you can pick it under Local model for each job. PM looks in the Ollama, LM Studio and Hugging Face folders, any folder you point it at, and asks your server. It says if it's not allowed to read a folder.",
     ),
   },
   "settings-localai-machine": {

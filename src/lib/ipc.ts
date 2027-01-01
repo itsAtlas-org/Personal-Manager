@@ -531,7 +531,7 @@ export const hasOpenRouterKey = () => invoke<boolean>("has_openrouter_key");
  *  (#295); combine with `lib/aiGate.aiReady`. */
 export const aiProviderStatus = () => invoke<AiProviderStatus>("ai_provider_status");
 
-/** Mark first-run onboarding complete (finished the wizard, or chose "Set up AI later"). */
+/** Mark first-run onboarding complete (finished the wizard, with or without a model). */
 export const setOnboardingDone = () => invoke<void>("set_onboarding_done");
 
 export const setOpenRouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });
@@ -4085,16 +4085,19 @@ export const setLocalReleasePolicy = (
 ) => invoke<void>("set_local_release_policy", { policy, idleMinutes, batteryIdleMinutes });
 
 /** Store the On battery policy (#432). Each field left out leaves its stored value alone.
- *  `threshold: 0` is "never switch". `consent` names the roles a yes is about — it is added to any
+ *  `threshold: 0` is "never switch" and 100 is "as soon as it is unplugged", after `wait` seconds.
+ *  `consent` names the roles a yes is about — it is added to any
  *  earlier yes and never covers a role the question didn't name — and `"none"` withdraws every yes.
  *  The backend pings `local-llm://status`, so the status snapshot catches up without a refetch. */
 export const setLocalPowerPolicy = (p: {
   threshold?: number;
+  wait?: number;
   roles?: PowerScope;
   consent?: PowerScope | "none";
 }) =>
   invoke<void>("set_local_power_policy", {
     threshold: p.threshold ?? null,
+    wait: p.wait ?? null,
     roles: p.roles ?? null,
     consent: p.consent ?? null,
   });
@@ -4102,6 +4105,10 @@ export const setLocalPowerPolicy = (p: {
 /** "Keep using local until I quit PM" (#432). Memory only — deliberately not a `set_*` command, so
  *  the Settings "Saved ✓" tick never claims something was saved that a restart forgets. */
 export const keepLocalOnBattery = (on: boolean) => invoke<void>("keep_local_on_battery", { on });
+
+/** "Switch now" (true) or "Stay here" (false), until the plug is back. Memory only, as above. */
+export const answerBatteryMove = (toCloud: boolean) =>
+  invoke<void>("answer_battery_move", { toCloud });
 
 /** The Workbench payload: the hardware scan + the curated catalog scored against this machine +
  *  any models the configured endpoint already serves + any found on disk, sorted best-fit first. */

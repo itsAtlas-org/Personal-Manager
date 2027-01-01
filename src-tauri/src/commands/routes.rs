@@ -496,7 +496,7 @@ pub(crate) fn gate_for_write(app: &AppHandle, role: Role, entry: &Entry) -> Resu
             }
             if llm_gateway::local_offer_model(app, role).is_none() {
                 return Err(Error::Other(format!(
-                    "Pick a local model for {} in Local AI first.",
+                    "Pick a local model for {} in AI & Models first.",
                     match role {
                         Role::Chat => "Chat",
                         Role::Background => "Background",

@@ -60,13 +60,13 @@ interface Props {
   onOpenTeach?: () => void;
   /** Hand the undo of a change to an event to the Calendar tab (#1447) — closes Settings and navigates. */
   onCalendar?: (ask: CalendarAsk) => void;
-  /** A better-fitting local model is available (#437) — marks the Local AI tab row. */
+  /** A better-fitting local model is available (#437) — marks the AI & Models row. */
   betterFit?: boolean;
   /** A connected Google account predates the Sheets permission — marks the Connectors tab row. */
   sheetsNudge?: boolean;
   /** A contacts account (Google's or Apple's) signed PM out — marks the Connectors tab row too. */
   contactsNudge?: boolean;
-  /** Re-read that suggestion after the Local AI tab acts on or dismisses it, so the dots clear
+  /** Re-read that suggestion after AI & Models acts on or dismisses it, so the dots clear
    *  without waiting for the next navigation. */
   onBetterFitChange?: () => void;
 }
@@ -87,7 +87,7 @@ export function SettingsView({
   // The window's own heading, wired to the dialog through `labelledBy` so a screen reader announces
   // "Settings, dialog" instead of a bare "dialog".
   const titleId = useId();
-  // The Local AI switch (D7). It decides whether the Local AI tab exists.
+  // The Local AI switch (D7). It decides whether the sections about a local model are searched.
   const localAi = useLocalAiSwitch();
   // Whether this computer offers connected apps: the rail leaves that page out where it doesn't.
   const features = {
@@ -103,11 +103,9 @@ export function SettingsView({
   // Active tab. The scrolling content pane is reset to the top on a
   // tab change so each tab opens from its first section.
   const [chosenTab, setTab] = useState<SettingsTab>(initialTab ?? "look");
-  // The tab on screen. A chosen tab can vanish under the reader — switching Local AI off from its
-  // own tab is how — and they then stand on the first tab left in its group, AI & Models, where
-  // the way back on is. Derived rather than written back, so no render ever shows a vanished tab;
-  // and until the switch has answered, the chosen tab stands (it could only be one that was shown).
-  const tab = localAi === null ? chosenTab : fallbackTab(chosenTab, SETTINGS_GROUPS, features);
+  // The tab on screen. A chosen tab can vanish under the reader, and they then stand on the first tab
+  // left in its group. Derived rather than written back, so no render ever shows a vanished tab.
+  const tab = fallbackTab(chosenTab, SETTINGS_GROUPS, features);
   const contentRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   const onPage = useCallback((el: HTMLDivElement | null) => {
@@ -332,7 +330,7 @@ export function SettingsView({
                                 // following one leads to the other rather than to a dead end.
                                 appSuggested && t.id === "assistant" ? (
                                   <AttentionDot label={APP_SUGGESTED} />
-                                ) : betterFit && t.id === "localai" ? (
+                                ) : betterFit && t.id === "ai" ? (
                                   <AttentionDot
                                     label={say("A better-fitting local model is available")}
                                   />
@@ -393,6 +391,7 @@ export function SettingsView({
                     sections={sections}
                     open={open}
                     onPick={pickSection}
+                    marked={betterFit && tab === "ai" ? "sec-ai-computer" : undefined}
                   />
                 </div>
               )}

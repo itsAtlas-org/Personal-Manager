@@ -1689,12 +1689,9 @@ impl AppState {
     /// Hand the open store's On battery threshold to the latch (#432). The DB guard is dropped
     /// before the latch's leaf lock is taken, so the two are never held together.
     fn learn_power_threshold(&self) {
-        let threshold = self.conn().ok().and_then(|conn| {
-            db::get_setting(&conn, power::THRESHOLD_KEY)
-                .ok()
-                .map(|v| power::threshold_from(v.as_deref()))
-        });
-        if let Some(t) = threshold {
+        let learned = self.conn().ok().and_then(|conn| power::stored_level(&conn));
+        if let Some((t, wait)) = learned {
+            self.local_ai.power_apply_wait(wait);
             self.local_ai
                 .power_apply_threshold(t, std::time::Instant::now());
         }
@@ -2801,6 +2798,7 @@ pub fn run() {
             local_ai::set_local_release_policy,
             local_ai::set_local_power_policy,
             local_ai::keep_local_on_battery,
+            local_ai::answer_battery_move,
             local_ai::set_local_model_rescan_cadence,
             // The tab's "Reset to defaults" footer (#445).
             local_ai::local_ai_settings_are_default,

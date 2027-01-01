@@ -240,6 +240,11 @@ describe("isDraftHead", () => {
     expect(isDraftHead("MTP/anything.gguf")).toBe(true);
   });
 
+  it("spots the other kinds of draft head published beside a model", () => {
+    expect(isDraftHead("dflash-Qwen3.8-27B-Q4_K_M.gguf")).toBe(true);
+    expect(isDraftHead("dspark-Qwen3.8-27B-Q4_K_M.gguf")).toBe(true);
+  });
+
   it("leaves the model's own weights alone", () => {
     // The prefix is anchored and separator-terminated on purpose: a real model whose name merely
     // begins with those three letters is not a draft head.

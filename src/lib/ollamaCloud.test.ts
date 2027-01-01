@@ -24,7 +24,6 @@ import {
   headDownNote,
   howParagraphs,
   localFailureLine,
-  localLinkText,
   localPlaceLine,
   rowName,
   sectionFor,
@@ -153,9 +152,6 @@ describe("a model in Ollama's cloud is never called this computer's", () => {
     );
     expect(howParagraphs(false, ID).join(" ")).not.toMatch(/this computer/i);
     expect(sectionFor("local", null, false, { on: true, model: ID }).title).toBe("Ollama's cloud");
-    expect(localLinkText(false, ID)).toBe(
-      "Where your model in Ollama's cloud sits in each list is set in AI & Models",
-    );
     expect(localPlaceLine("chat", routeView([cloudRow]))).toBe(
       "Your model in Ollama's cloud is Chat's only row.",
     );

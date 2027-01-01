@@ -563,7 +563,7 @@ pub(crate) fn first_cloud_provider(conn: &Connection, role: Role) -> Result<Clou
     role_cloud_provider(conn, role)
 }
 
-/// Both roles' effective providers, read once: the provider of each role's FIRST cloud row, which is
+/// The roles' effective providers, read once: the provider of each role's FIRST cloud row, which is
 /// the row the On battery policy would move the role onto and so the one whose consent counts. A
 /// list nobody has edited reads exactly as before (the role's own provider setting). What the power
 /// policy and its status copy need; it stays `Copy`, one provider per role.
@@ -571,6 +571,8 @@ pub(crate) fn first_cloud_provider(conn: &Connection, role: Role) -> Result<Clou
 pub struct RoleProviders {
     pub chat: CloudProvider,
     pub background: CloudProvider,
+    /// The assistant's own, or Background's while it follows that.
+    pub assistant: CloudProvider,
 }
 
 impl Default for RoleProviders {
@@ -580,25 +582,29 @@ impl Default for RoleProviders {
 }
 
 impl RoleProviders {
-    /// Both roles on OpenRouter: every install's state until it opts into a provider of its own.
+    /// Everything on OpenRouter: every install's state until it opts into a provider of its own.
     pub const OPENROUTER: Self = Self {
         chat: CloudProvider::OpenRouter,
         background: CloudProvider::OpenRouter,
+        assistant: CloudProvider::OpenRouter,
     };
 
     pub(crate) fn read(conn: &Connection) -> Result<Self> {
         Ok(Self {
             chat: first_cloud_provider(conn, Role::Chat)?,
             background: first_cloud_provider(conn, Role::Background)?,
+            assistant: first_cloud_provider(
+                conn,
+                crate::route::serving_role(conn, Role::Assistant)?,
+            )?,
         })
     }
 
     pub fn for_role(&self, role: Role) -> CloudProvider {
         match role {
             Role::Chat => self.chat,
-            // Nothing asks for the assistant: the battery policy never moves one with a list of its
-            // own ([`crate::power::PowerScope::covers`]), and one without is Background.
-            Role::Background | Role::Assistant => self.background,
+            Role::Background => self.background,
+            Role::Assistant => self.assistant,
         }
     }
 }
@@ -1580,6 +1586,7 @@ fn resolve_in(app: &AppHandle, asked: Role, mode: Mode) -> Result<Option<Plan>> 
     list_plan::plan(
         list_plan::Inputs {
             role,
+            asked,
             route: &route,
             prefs: &prefs,
             ctx: &ctx,
@@ -1643,52 +1650,31 @@ pub fn refresh_plan(app: &AppHandle, role: Role, plan: &mut Plan) {
 
 /// Appended to a failed reply that the On battery policy sent to the cloud. The person most likely
 /// to meet it is offline on battery, and the override is the one thing that gets them an answer.
-pub(crate) const POWER_ROUTED_FAILED_HINT: &str = "you're on battery, so PM sent this to the cloud. To use your local model instead, turn on \"Keep using local until I quit PM\" in Settings → Local AI → On battery.";
+pub(crate) const POWER_ROUTED_FAILED_HINT: &str = "you're on battery, so PM sent this to the cloud. To use your local model instead, press \"Move back now\" in Settings → AI & Models → On battery.";
 
 pub(crate) fn power_route_error(e: Error, hint: &str) -> Error {
     Error::Other(format!("{e} — {hint}"))
 }
 
-/// [`POWER_ROUTED_FAILED_HINT`] as it is true of these models: `moved` is the one the policy set
-/// aside, and the setting is named for what the page calls it, which is otherwise once either job's
-/// model runs in Ollama's cloud (`anyInCloud` in `powerRoute.ts`).
-fn power_routed_hint(moved: &str, any_in_cloud: bool) -> String {
-    let mut hint = POWER_ROUTED_FAILED_HINT.to_string();
+/// [`POWER_ROUTED_FAILED_HINT`] as it is true of `moved`, the model the policy set aside: one that
+/// runs in Ollama's cloud is not called local.
+fn power_routed_hint(moved: &str) -> String {
     if openai_compat::names_a_cloud_model(moved) {
-        hint = hint.replace("your local model", crate::offers::YOUR_CLOUD_MODEL);
+        return POWER_ROUTED_FAILED_HINT
+            .replace("your local model", crate::offers::YOUR_CLOUD_MODEL);
     }
-    if any_in_cloud {
-        hint = hint.replace(
-            "Keep using local until I quit PM",
-            "Don't move anything until I quit PM",
-        );
-    }
-    hint
+    POWER_ROUTED_FAILED_HINT.to_string()
 }
 
 /// The hint a failure of `plan` carries: `None` unless the On battery policy moved it.
-pub(crate) fn power_hint(conn: &Connection, plan: &Plan) -> Result<Option<String>> {
-    let Plan::Route(RoutePlan::CloudForPower {
-        displaced_local_model,
-        ..
-    }) = plan
-    else {
-        return Ok(None);
-    };
-    let mut any_in_cloud = false;
-    for (role, key) in [
-        (Role::Chat, LOCAL_CHAT_MODEL_KEY),
-        (Role::Background, LOCAL_BACKGROUND_MODEL_KEY),
-    ] {
-        let used = crate::local_ai::role_local_model(
-            Some(routing_word(conn, role)?),
-            db::get_setting(conn, key)?.as_deref(),
-        );
-        any_in_cloud |= used
-            .as_deref()
-            .is_some_and(openai_compat::names_a_cloud_model);
+pub(crate) fn power_hint(plan: &Plan) -> Option<String> {
+    match plan {
+        Plan::Route(RoutePlan::CloudForPower {
+            displaced_local_model,
+            ..
+        }) => Some(power_routed_hint(displaced_local_model)),
+        _ => None,
     }
-    Ok(Some(power_routed_hint(displaced_local_model, any_in_cloud)))
 }
 
 /// The OpenRouter rows of the plan a mod's call runs on, which is what the mod's money prompt names
@@ -4410,7 +4396,7 @@ pub(crate) fn local_failure_to_error(failure: &LocalFailure, model: &str) -> Err
         LocalFailKind::Timeout => format!("{who} didn't respond in time"),
         LocalFailKind::ModelLoading => format!("{who} is still loading — try again in a moment"),
         LocalFailKind::ClientError(_) => {
-            "the local endpoint rejected the request — check the model id in Settings → Local AI"
+            "the local endpoint rejected the request — check the model id in Settings → AI & Models"
                 .to_string()
         }
         LocalFailKind::ServerError(_) => format!("{server} returned an error"),
@@ -5358,8 +5344,8 @@ mod tests {
         // And a role the policy cannot move is not routed to the cloud, however low the battery.
         let ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
             keep_local: false,
             ..RuntimeContext::default()
         };
@@ -5547,7 +5533,7 @@ mod tests {
             .and_then(|r| r.split("let (in_cooldown, cooldown_remaining_s)").next())
             .expect("local_llm_status");
         let block_end = status
-            .find("    };\n    if !configured")
+            .find("    };\n    // The keys are in-memory reads")
             .expect("the guard block closes");
         for (at, _) in status.match_indices(needles[1]) {
             assert!(at > block_end, "key_presence called inside the guard block");
@@ -6231,8 +6217,8 @@ mod tests {
         use KeyPresence::*;
         let moved = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
             keep_local: false,
             ..RuntimeContext::default()
         };
@@ -6332,8 +6318,8 @@ mod tests {
         use KeyPresence::*;
         let moved = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
             keep_local: false,
             ..RuntimeContext::default()
         };
@@ -6530,12 +6516,14 @@ mod tests {
             reading: PowerReading::default(),
             state,
             threshold,
+            moves_in: None,
+            hold: None,
         }
     }
 
     fn yes(consent: bool) -> Consent {
         if consent {
-            Consent::ALL
+            Consent::BOTH
         } else {
             Consent::NONE
         }
@@ -6562,7 +6550,7 @@ mod tests {
 
     fn is_inert(ctx: &RuntimeContext) -> bool {
         !ctx.battery_low
-            && ctx.scope == PowerScope::Both
+            && ctx.scope == PowerScope::BOTH
             && ctx.consent == Consent::NONE
             && ctx.direct_consent == DirectConsent::NONE
             && ctx.providers == RoleProviders::OPENROUTER
@@ -6579,7 +6567,7 @@ mod tests {
 
     #[test]
     fn r2_the_context_is_inert_unless_the_latch_and_the_store_agree() {
-        let on = settings(60, PowerScope::Chat, true);
+        let on = settings(60, PowerScope::CHAT, true);
         assert!(is_inert(&RuntimeContext::from_parts(
             &snap(PowerState::Battery, Some(60)),
             &on,
@@ -6587,13 +6575,13 @@ mod tests {
         )));
         assert!(is_inert(&RuntimeContext::from_parts(
             &snap(PowerState::BatteryLow, Some(60)),
-            &settings(0, PowerScope::Chat, true),
+            &settings(0, PowerScope::CHAT, true),
             true
         )));
         // A vault switched mid-tick: the latch was computed on another store's threshold.
         assert!(is_inert(&RuntimeContext::from_parts(
             &snap(PowerState::BatteryLow, Some(60)),
-            &settings(40, PowerScope::Chat, true),
+            &settings(40, PowerScope::CHAT, true),
             true
         )));
         // A stale latch already reads as Mains.
@@ -6604,8 +6592,8 @@ mod tests {
         )));
         let ctx = RuntimeContext::from_parts(&snap(PowerState::BatteryLow, Some(60)), &on, true);
         assert!(ctx.battery_low);
-        assert_eq!(ctx.scope, PowerScope::Chat);
-        assert_eq!(ctx.consent, Consent::ALL);
+        assert_eq!(ctx.scope, PowerScope::CHAT);
+        assert_eq!(ctx.consent, Consent::BOTH);
         assert!(ctx.keep_local);
     }
 
@@ -6613,7 +6601,8 @@ mod tests {
     fn chat_on_openai(openrouter_yes: Consent, openai_yes: Consent) -> PowerSettings {
         PowerSettings {
             threshold: 60,
-            scope: PowerScope::Both,
+            wait: crate::power::DEFAULT_WAIT,
+            scope: PowerScope::BOTH,
             consent: openrouter_yes,
             direct_consent: openai_yes.as_scope().map_or(DirectConsent::NONE, |scope| {
                 DirectConsent::NONE.with(CloudProvider::OpenAi, scope)
@@ -6621,6 +6610,7 @@ mod tests {
             providers: RoleProviders {
                 chat: CloudProvider::OpenAi,
                 background: CloudProvider::OpenRouter,
+                assistant: CloudProvider::OpenRouter,
             },
         }
     }
@@ -6634,7 +6624,7 @@ mod tests {
         let prefs = RoutingPrefs::uniform(ProviderPref::LocalThenCloud);
         // OpenRouter's yes only (both roles). Chat is on OpenAI: not covered; Background still is.
         let ctx =
-            RuntimeContext::from_parts(&snap, &chat_on_openai(Consent::ALL, Consent::NONE), false);
+            RuntimeContext::from_parts(&snap, &chat_on_openai(Consent::BOTH, Consent::NONE), false);
         assert!(!ctx.consent_for(Role::Chat));
         assert!(ctx.consent_for(Role::Background));
         assert_eq!(
@@ -6658,7 +6648,7 @@ mod tests {
     fn consent_recorded_for_openai_covers_that_role_only() {
         let snap = snap(PowerState::BatteryLow, Some(60));
         let only_chat = PowerSettings {
-            direct_consent: DirectConsent::NONE.with(CloudProvider::OpenAi, PowerScope::Chat),
+            direct_consent: DirectConsent::NONE.with(CloudProvider::OpenAi, PowerScope::CHAT),
             ..chat_on_openai(Consent::NONE, Consent::NONE)
         };
         let ctx = RuntimeContext::from_parts(&snap, &only_chat, false);
@@ -6674,7 +6664,8 @@ mod tests {
             only_chat.effective_consent(),
             Consent {
                 chat: true,
-                background: false
+                background: false,
+                assistant: false,
             }
         );
     }
@@ -6686,7 +6677,7 @@ mod tests {
     fn a_direct_role_behind_local_ai_off_or_local_only_never_builds_a_cloud_arm() {
         let snap = snap(PowerState::BatteryLow, Some(60));
         let ctx =
-            RuntimeContext::from_parts(&snap, &chat_on_openai(Consent::ALL, Consent::ALL), false);
+            RuntimeContext::from_parts(&snap, &chat_on_openai(Consent::BOTH, Consent::BOTH), false);
         let mut off = RoutingPrefs::uniform(ProviderPref::LocalThenCloud);
         off.local_ai_on = false;
         assert_eq!(
@@ -6721,7 +6712,7 @@ mod tests {
 
     #[test]
     fn r3_on_a_low_battery_only_local_then_cloud_moves() {
-        let ctx = low(PowerScope::Both, true, false);
+        let ctx = low(PowerScope::BOTH, true, false);
         for role in [Role::Chat, Role::Background] {
             for (pref, expected) in [
                 (ProviderPref::Cloud, ProviderChoice::Cloud),
@@ -6740,7 +6731,7 @@ mod tests {
     #[test]
     fn r4_r5_the_scope_picks_the_role() {
         let prefs = RoutingPrefs::uniform(ProviderPref::LocalThenCloud);
-        let chat = low(PowerScope::Chat, true, false);
+        let chat = low(PowerScope::CHAT, true, false);
         assert_eq!(
             resolve_provider(Role::Chat, &prefs, &chat),
             ProviderChoice::CloudForPower
@@ -6749,7 +6740,7 @@ mod tests {
             resolve_provider(Role::Background, &prefs, &chat),
             ProviderChoice::LocalThenCloud
         );
-        let background = low(PowerScope::Background, true, false);
+        let background = low(PowerScope::BACKGROUND, true, false);
         assert_eq!(
             resolve_provider(Role::Background, &prefs, &background),
             ProviderChoice::CloudForPower
@@ -6768,8 +6759,8 @@ mod tests {
         let prefs = RoutingPrefs::uniform(ProviderPref::LocalThenCloud);
         let ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::NONE.with(PowerScope::Background),
+            scope: PowerScope::BOTH,
+            consent: Consent::NONE.with(PowerScope::BACKGROUND),
             keep_local: false,
             ..RuntimeContext::default()
         };
@@ -6796,10 +6787,10 @@ mod tests {
     fn a_local_row_below_a_cloud_row_is_a_cloud_role_while_it_cannot_run() {
         let moving = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
+            scope: PowerScope::BOTH,
             consent: Consent::NONE
-                .with(PowerScope::Chat)
-                .with(PowerScope::Background),
+                .with(PowerScope::CHAT)
+                .with(PowerScope::BACKGROUND),
             keep_local: false,
             ..RuntimeContext::default()
         };
@@ -6859,8 +6850,8 @@ mod tests {
     fn r6_r7_no_consent_or_the_override_keeps_it_local() {
         let prefs = RoutingPrefs::uniform(ProviderPref::LocalThenCloud);
         for ctx in [
-            low(PowerScope::Both, false, false),
-            low(PowerScope::Both, true, true),
+            low(PowerScope::BOTH, false, false),
+            low(PowerScope::BOTH, true, true),
         ] {
             for role in [Role::Chat, Role::Background] {
                 assert_eq!(
@@ -6942,7 +6933,7 @@ mod tests {
         assert_eq!(
             power_route(
                 r,
-                &low(PowerScope::Both, true, false),
+                &low(PowerScope::BOTH, true, false),
                 Some(PowerBlocked::NoKey)
             ),
             PowerRoute::Unchanged
@@ -6952,19 +6943,19 @@ mod tests {
             PowerRoute::Unchanged
         );
         assert_eq!(
-            power_route(r, &low(PowerScope::Background, true, false), None),
+            power_route(r, &low(PowerScope::BACKGROUND, true, false), None),
             PowerRoute::Unchanged
         );
         assert_eq!(
-            power_route(r, &low(PowerScope::Both, false, true), None),
+            power_route(r, &low(PowerScope::BOTH, false, true), None),
             PowerRoute::KeptLocal
         );
         assert_eq!(
-            power_route(r, &low(PowerScope::Both, false, false), None),
+            power_route(r, &low(PowerScope::BOTH, false, false), None),
             PowerRoute::NeedsConsent
         );
         assert_eq!(
-            power_route(r, &low(PowerScope::Both, true, false), None),
+            power_route(r, &low(PowerScope::BOTH, true, false), None),
             PowerRoute::Cloud
         );
     }
@@ -6985,13 +6976,13 @@ mod tests {
                     for key in [Present, Absent, Unreadable] {
                         for battery_low in [true, false] {
                             for scope in
-                                [PowerScope::Chat, PowerScope::Background, PowerScope::Both]
+                                [PowerScope::CHAT, PowerScope::BACKGROUND, PowerScope::BOTH]
                             {
                                 for consent in [
-                                    Consent::ALL,
+                                    Consent::BOTH,
                                     Consent::NONE,
-                                    Consent::NONE.with(PowerScope::Chat),
-                                    Consent::NONE.with(PowerScope::Background),
+                                    Consent::NONE.with(PowerScope::CHAT),
+                                    Consent::NONE.with(PowerScope::BACKGROUND),
                                 ] {
                                     for keep_local in [true, false] {
                                         let ctx = RuntimeContext {
@@ -7112,8 +7103,8 @@ mod tests {
         use KeyPresence::*;
         let moved_ctx = RuntimeContext {
             battery_low: true,
-            scope: PowerScope::Both,
-            consent: Consent::ALL,
+            scope: PowerScope::BOTH,
+            consent: Consent::BOTH,
             keep_local: false,
             ..RuntimeContext::default()
         };
@@ -7351,29 +7342,23 @@ mod tests {
 
     #[test]
     fn r14_a_failed_power_route_names_the_override() {
-        let hint = power_routed_hint("llama3.2", false);
+        let hint = power_routed_hint("llama3.2");
         let msg = power_route_error(Error::Other("x".into()), &hint).to_string();
         assert!(msg.contains('x'));
         assert!(msg.contains(POWER_ROUTED_FAILED_HINT));
-        assert!(msg.contains("Keep using local until I quit PM"));
+        assert!(msg.contains("Move back now"));
     }
 
-    /// A model in Ollama's cloud is not called local, and the setting is named as the page names it,
-    /// which changes once either job's model runs there.
+    /// A model in Ollama's cloud is not called local.
     #[test]
     fn the_power_hint_never_calls_a_model_in_ollamas_cloud_local() {
-        let moved = power_routed_hint("gpt-oss:120b-cloud", true);
+        let moved = power_routed_hint("gpt-oss:120b-cloud");
         assert!(
             moved.contains("To use your model in Ollama's cloud instead"),
             "{moved}"
         );
-        assert!(
-            moved.contains("\"Don't move anything until I quit PM\""),
-            "{moved}"
-        );
-        let other = power_routed_hint("llama3.2", true);
+        let other = power_routed_hint("llama3.2");
         assert!(other.contains("To use your local model instead"), "{other}");
-        assert!(other.contains("Don't move anything"), "{other}");
     }
 
     /// A list's own walk and skip are failure-family notices of their own: kept apart from a local

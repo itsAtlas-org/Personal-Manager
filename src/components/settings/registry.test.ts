@@ -18,52 +18,46 @@ import {
 const ids = (groups: ReturnType<typeof visibleGroups>) =>
   groups.flatMap((g) => g.tabs.map((t) => t.id));
 
-describe("the Settings rail and the Local AI switch", () => {
-  it("shows every tab, in order, while Local AI is on", () => {
-    expect(ids(visibleGroups(SETTINGS_GROUPS, { localAi: true, apps: true, voice: true }))).toEqual(
-      SETTINGS_TABS.map((t) => t.id),
-    );
+describe("the Settings rail and what is switched off", () => {
+  const all = { localAi: true, apps: true, voice: true };
+  const tab = (id: string) => SETTINGS_TABS.filter((t) => t.id === id);
+
+  it("shows every tab, in order, while everything is on", () => {
+    expect(ids(visibleGroups(SETTINGS_GROUPS, all))).toEqual(SETTINGS_TABS.map((t) => t.id));
   });
 
-  it("leaves only the Local AI tab out while it is off, keeping the AI group and its order", () => {
-    const off = visibleGroups(SETTINGS_GROUPS, { localAi: false, apps: true, voice: true });
-    expect(ids(off)).toEqual(SETTINGS_TABS.map((t) => t.id).filter((id) => id !== "localai"));
+  it("keeps AI & Models while Local AI is off: the switch is on that page", () => {
+    const off = visibleGroups(SETTINGS_GROUPS, { ...all, localAi: false });
+    expect(ids(off)).toEqual(SETTINGS_TABS.map((t) => t.id));
+    expect(tabShown("ai", { ...all, localAi: false })).toBe(true);
+  });
+
+  it("leaves a switched-off tab out, keeping its group and the order", () => {
+    const off = visibleGroups(SETTINGS_GROUPS, { ...all, voice: false });
+    expect(ids(off)).toEqual(SETTINGS_TABS.map((t) => t.id).filter((id) => id !== "voice"));
     const ai = off.find((g) => g.header === "AI");
-    expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "assistant", "search", "voice"]);
+    expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "assistant", "search"]);
     expect(off).toHaveLength(SETTINGS_GROUPS.length);
   });
 
   it("drops a group whose every tab is switched off, heading and all", () => {
     const groups = [
-      { header: "Only local", tabs: SETTINGS_TABS.filter((t) => t.id === "localai") },
-      { header: "Other", tabs: SETTINGS_TABS.filter((t) => t.id === "general") },
+      { header: "Only voice", tabs: tab("voice") },
+      { header: "Other", tabs: tab("general") },
     ];
-    expect(
-      visibleGroups(groups, { localAi: false, apps: true, voice: true }).map((g) => g.header),
-    ).toEqual(["Other"]);
+    expect(visibleGroups(groups, { ...all, voice: false }).map((g) => g.header)).toEqual(["Other"]);
   });
 
-  it("moves a reader off the vanished tab to AI & Models, where the switch's way back on is", () => {
-    expect(
-      fallbackTab("localai", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true }),
-    ).toBe("ai");
-    // A tab that is still shown stays put, and so does Local AI while it is on.
-    expect(
-      fallbackTab("localai", SETTINGS_GROUPS, { localAi: true, apps: true, voice: true }),
-    ).toBe("localai");
-    expect(
-      fallbackTab("storage", SETTINGS_GROUPS, { localAi: false, apps: true, voice: true }),
-    ).toBe("storage");
-    expect(tabShown("ai", { localAi: false, apps: true, voice: true })).toBe(true);
+  it("moves a reader off a vanished tab to the first one left in its group", () => {
+    expect(fallbackTab("voice", SETTINGS_GROUPS, { ...all, voice: false })).toBe("ai");
+    // A tab that is still shown stays put.
+    expect(fallbackTab("voice", SETTINGS_GROUPS, all)).toBe("voice");
+    expect(fallbackTab("storage", SETTINGS_GROUPS, { ...all, voice: false })).toBe("storage");
   });
 
   it("falls back to Look when nothing is left in the vanished tab's group", () => {
-    const groups = [
-      { header: "Only local", tabs: SETTINGS_TABS.filter((t) => t.id === "localai") },
-    ];
-    expect(fallbackTab("localai", groups, { localAi: false, apps: true, voice: true })).toBe(
-      "look",
-    );
+    const groups = [{ header: "Only voice", tabs: tab("voice") }];
+    expect(fallbackTab("voice", groups, { ...all, voice: false })).toBe("look");
   });
 });
 
@@ -88,13 +82,16 @@ describe("Settings search", () => {
     expect(found("MCP")).toEqual(["apps"]);
   });
 
-  it("never offers a page the rail leaves out", () => {
+  it("never offers a page the rail leaves out, or a section that isn't there", () => {
     const none = { localAi: false, apps: false, voice: false };
-    expect(found("ollama", none)).toEqual([]);
     expect(found("MCP", none)).toEqual([]);
     expect(found("dictation", none)).toEqual([]);
-    expect(found("ollama")).toContain("sec-localai-start");
     expect(found("dictation")).toEqual(["voice"]);
+    // What is about a local model is only there while Local AI is on; the way to turn it on always is.
+    expect(found("battery", none)).toEqual([]);
+    expect(found("battery")).toEqual(["sec-localai-power"]);
+    expect(found("ollama", none)).toEqual(["sec-ai-computer"]);
+    expect(found("local ai", none)).toContain("sec-ai-computer");
   });
 
   it("offers the Connectors sections of the grouping in force, not the other's", () => {

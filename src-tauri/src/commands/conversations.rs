@@ -1769,7 +1769,7 @@ pub(super) async fn send(
         let turn = gather_turn(&conn, conversation_id, content.clone())?;
         let last_search = last_own_search(&conn, conversation_id, epoch, &state.web_links)?;
         // How a power-routed turn that fails names the way back.
-        let power_hint = llm_gateway::power_hint(&conn, &plan)?;
+        let power_hint = llm_gateway::power_hint(&plan);
         (turn, web_on, web_auto, last_search, epoch, power_hint)
     };
 
@@ -4297,9 +4297,7 @@ mod tests {
                 "The model stopped before it wrote an answer, so PM didn't save this reply — {hint}"
             ))
         );
-        assert!(
-            message("", true, true).is_some_and(|m| m.contains("Keep using local until I quit PM"))
-        );
+        assert!(message("", true, true).is_some_and(|m| m.contains("Move back now")));
         assert_eq!(message("hi", false, true), None);
         assert_eq!(message("hi", true, true), None);
     }

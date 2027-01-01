@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Assign roles says where each job's requests REALLY go — from the backend's own route
+// Local model for each job says where each job's requests REALLY go — from the backend's own route
 // (`effective`), never guessed from the routing alone. The trap these pin is the one every earlier
 // design fell into: a role set to Local with no model was said to "use the cloud", when the gateway
 // gives it nothing to answer with; and "on this computer" was said of a server on someone's LAN.
@@ -93,7 +93,6 @@ function show({
   served = SERVED,
   coResidency = null as LocalCoResidency | null,
   configured = true,
-  onOpenAiModels = undefined as (() => void) | undefined,
   testing = null as "chat" | "background" | null,
 } = {}) {
   return render(
@@ -109,7 +108,6 @@ function show({
       measuring={false}
       onConfigPatch={vi.fn()}
       onError={vi.fn()}
-      onOpenAiModels={onOpenAiModels}
     />,
   );
 }
@@ -296,41 +294,27 @@ describe("each role's row", () => {
     expect(screen.queryByRole("option", { name: /use cloud/ })).toBeNull();
   });
 
-  it("says where this computer sits in each list, with the one link to where that is set", async () => {
-    const open = vi.fn();
-    show({ onOpenAiModels: open });
+  it("says where this computer sits in each list", async () => {
+    show();
     expect(await screen.findByText(/This computer is number 2 of 2 in Chat's list\./)).toBeTruthy();
     expect(screen.getByText(/This computer is not in Background's list\./)).toBeTruthy();
-    const links = screen.getAllByRole("button", {
-      // The arrow is decoration (aria-hidden), so it is not part of the name a screen reader says.
-      name: "Where this computer sits in each list is set in AI & Models",
-    });
-    expect(links).toHaveLength(2);
-    fireEvent.click(links[0]);
-    expect(open).toHaveBeenCalledTimes(1);
   });
 
   // A LAN or remote server is "Your Local AI server" in the lists, so it is here too: this tab is
   // the one place that must never call another machine "this computer".
   it("names a server on another machine the way the lists do", async () => {
-    show({ config: lan(), onOpenAiModels: vi.fn() });
+    show({ config: lan() });
     expect(
       await screen.findByText(/Your Local AI server is number 2 of 2 in Chat's list\./),
     ).toBeTruthy();
     expect(screen.getByText(/Your Local AI server is not in Background's list\./)).toBeTruthy();
     expect(screen.queryByText(/This computer is/)).toBeNull();
-    expect(
-      screen.getAllByRole("button", {
-        name: "Where your Local AI server sits in each list is set in AI & Models",
-      }),
-    ).toHaveLength(2);
   });
 
-  it("says nothing about the place until the list has been read, and draws no link without a way there", () => {
+  it("says nothing about the place until the list has been read", () => {
     routeStatus.mockRejectedValue("no");
     show();
     expect(screen.queryByText(/This computer is/)).toBeNull();
-    expect(screen.queryByRole("button", { name: /set in AI & Models/ })).toBeNull();
   });
 });
 
