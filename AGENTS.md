@@ -136,6 +136,9 @@ release remain the open post-v1 work.
     count by a test in that file, and a store past that count refused untouched, INVARIANTS.md
     I-28); `vault/` (the Markdown vault
     + its crypto / KDF / ACL / pointer / migration).
+  - **For a second device** — `marks/` (one id on every device for each task, stack, project, milestone and
+    Pinboard card, and when each of its fields changed; written by triggers, INVARIANTS.md I-54). Nothing is
+    sent yet.
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
     the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md

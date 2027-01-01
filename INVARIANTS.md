@@ -2573,6 +2573,30 @@ through it), `backup/strip.rs`, `wipe.rs`. A new column or kind says in which ha
 error may hold (I-40, I-47, I-49) are as they were: a password or a mail's text stays out of `words` too. No model
 of PM's own and no mod gets the record; the first that does changes this entry in the same pull request.
 
+### I-54 · What goes to another device has one id everywhere, and a mark for each change — **Enforced**
+
+A task, a stack, a project, a milestone and a card of the Pinboard each have an id that means the same thing on all
+of a person's devices (`sync_ids`), and a time for each of their fields that changed (`sync_marks`). The numbers
+PM's own tables use (`tasks.id`) mean nothing outside the store they are in, and never leave it. Nothing is sent
+anywhere yet: a link between two devices needs this to have been kept before it existed.
+
+- **Triggers write the marks, and nobody else** (`marks::start`, on every store opened to be used). So a write from
+  anywhere is marked, in the same transaction, SQLite's own `ON DELETE SET NULL` included. Don't write either table
+  from other code, and don't take `updated_at` for a field's time.
+- **Every column is decided about.** A new column of one of those tables goes into `carried` or `stays` in
+  `marks/mod.rs`, or a test fails.
+- **A renamed project is the same project.** A rename makes a new row and deletes the old one;
+  `marks::project_renamed` says so in between. Its tasks didn't move and get no mark.
+- **Gone is known, and what it was is not.** What was deleted keeps its id and the time, no name and no text.
+- **What PM can't read deletes nothing.** The board is the mod's, and `marks/board.rs` only looks at it. A board
+  that doesn't parse, or goes with its mod, says of no card that it is gone.
+- **`turn`, never a clock, says what changed since.** It only goes up. A time says which of two changes was the
+  later one, and no more.
+
+**Co-signers.** Anything that should go to another device joins `KINDS`, with an id of its own here, rather than a
+second way of noting changes. The link itself has still to say which device is which (I-08), and what a restored
+backup means: a store that went back in time has given its `turn`s before, so its links begin again from nothing.
+
 ### I-52 · Searching a Google account live only reads, sends a question's naming words, and keeps a title and a link — **Enforced**
 
 An answer can search the person's Google Drive, Gmail and Google Calendar at Google, through Google's MCP servers
