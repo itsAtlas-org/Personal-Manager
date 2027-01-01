@@ -432,11 +432,13 @@ mod tests {
     fn of_all_that_a_model_or_an_app_reads_from_two_files_know_health() {
         const CALL: &str = "mods/api/health_calls.rs";
         const FOUND: &str = "assistant/health_found.rs";
-        const MAY: [&str; 4] = [
+        const MAY: [&str; 5] = [
             CALL,
             "mods/api/health_tests.rs",
             FOUND,
             "assistant/health_found_tests.rs",
+            // The names of all of PM's tables, and who reads each. It reads none.
+            "assistant/sources_tests.rs",
         ];
         fn all(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {

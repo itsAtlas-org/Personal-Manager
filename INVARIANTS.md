@@ -2790,6 +2790,31 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
   app, no web search, no daily plan. Such an exchange can't go on in a chat, and the record keeps no answer.
   Letting another reader in is a decision of its own, for each.
 
+---
+
+### I-57 · What the assistant may read stands on one list, and a text is the person's own only where PM knows it — **Enforced**
+
+- **One list.** `assistant/sources.rs` has an entry for each kind of thing a model is given of the person's: the
+  yes it needs (`access::Area`) and the places it may be used in (a question in Focus, the plan for the day, a
+  chat, a project's chat, another app). `gather`, `for_chat` and `for_app` read by it, and `sources::only`, the
+  last step before a text is made, drops what isn't on it for that place. A kind without an entry doesn't compile.
+- **New data is a decision.** A test fails for a database table that says neither which kind reads it nor why the
+  assistant has no use for it or mustn't have it. Another test holds what each place read when the list was made:
+  a line changed there lets a place see more or less, and is the person's to decide.
+- **Who wrote it is data** (`written_by.rs`): the person, an AI, somebody else, or not known. PM's code sets it,
+  never a model and never the text. An answer saved from a chat is an AI's, and stays so through an edit, a copy
+  and a Rebuild. Every prompt that holds a document's text or its name says when the person didn't write it.
+- **Not known is the answer to every doubt.** A missing or unreadable mark never reads as the person's own words. A
+  vault file's header can say that a text isn't the person's, and can't say that it is, because any program can
+  write one. Nothing sets "the person" yet: a note can be pasted.
+
+**Why.** PM's own AI text, saved and found again, would come back to a model as something the person said. And a
+source added by hand in several places is one day added to a place it was never meant for.
+
+**Co-signers.** `assistant/{sources,access,gather,for_chat,for_app,focus}.rs`, `written_by.rs`,
+`retrieval::grounding_sources`, `ingest.rs` (the header), `versions::absorb`, `mods/api/search_calls.rs`
+(`writtenBy`).
+
 ## 6. Build tooling and dependencies
 
 ### I-18 · `scripts/` is zero-dependency, and each exception is a recorded decision — **Enforced**

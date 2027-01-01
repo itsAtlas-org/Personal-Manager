@@ -466,7 +466,7 @@ restarts or when developer mode goes off, and is left out of backups.
 (10 when left out). It answers with hits:
 
 ```
-{ documentId, title, heading, snippet, indexOnly, project? }
+{ documentId, title, heading, snippet, indexOnly, writtenBy, project? }
 ```
 
 - It never returns a chat, an archived document, or a document whose body PM keeps only at its
@@ -474,6 +474,9 @@ restarts or when developer mode goes off, and is left out of backups.
   path, a score or a vector. `project` is present only when the mod also holds `projects.read`.
 - `indexOnly: true` means the snippet is a summary PM wrote of a file that lives in a connected
   service, not the file's own text.
+- `writtenBy` is `"ai"` for an answer the person saved from a chat, `"other"` for somebody else, `"user"`, or `null`
+  where PM doesn't know, which is most documents. Never take `null`, or a field that isn't there, for the
+  person's own words.
 - The query is embedded by PM's document engine, so the engine must be set up. If it is not, the
   call fails with `MOD-5007`; a mod never sets it up. Searches are limited like the other calls that
   embed: one at a time, six a minute, a burst of ten.
