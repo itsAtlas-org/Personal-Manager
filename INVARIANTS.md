@@ -1589,7 +1589,7 @@ grants only for the same mod from the same maker asking for nothing more than th
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
 row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
-`map.tiles`, `people.places`, `people.relations`, `health.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
+`map.tiles`, `people.places`, `people.relations`, `health.read`, `trips.share`, `trips.read`, `map.share` or `map.layers`**, and a folder is never first party in its row, so the permission
 policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
 where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
 test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
@@ -2778,9 +2778,18 @@ PM keeps steps, sleep, workouts and a few body figures (`src-tauri/src/health/`)
 - **Two files hand it on, and a test in `health/mod.rs` counts them.** Nothing in `assistant/`, `llm_gateway/`,
   `mods/` or `mcp` reads `crate::health` but `mods/api/health_calls.rs`, which answers `health.read`, and
   `assistant/health_found.rs`, below.
-- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage` and `ui.tab`
-  (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws the figures has no way to send
-  them on. It is told the kind of source, never the account, and `health.changed` says only that something changed.
+- **One page gets it.** Only a mod Atlas made and signed may ask, it may hold nothing beside it but `storage`,
+  `ui.tab` and `trips.read`, below (`package::BESIDE_HEALTH_READ`), and the person grants it. So the page that draws
+  the figures has no way to send them on. It is told the kind of source, never the account, and `health.changed` says
+  only that something changed.
+- **The trips come to the figures, never the figures to the trips.** Travel leaves the days and the main towns of the
+  person's trips (`trips.share`), without an exact place and without the days at home, and the page above may read
+  them (`trips.read`, `mods/api/trip_calls.rs`) once the person turns that on in it. The two are put together on that
+  page and kept nowhere: the health tables have no place still, and what Travel left is one `cache` row of its own, in
+  no backup, and gone when `trips.share` is taken away. The assistant reads it only to find which days "how did I
+  sleep in Lisbon?" means (`assistant/trip_days.rs`): a model is told the trip's name and days, never which town a day
+  was in. A mod that may leave trips can't read health, in any version, so nothing of it gets to Travel, which has an
+  AI model and may save files.
 - **A model gets it for a question about it, on two yeses.** `assistant/health_yes.rs` keeps them, off at first, for
   each computer (`location/opt_in.rs`): one for the assistant, which covers a model the person runs, and one for
   each company, Ollama's cloud included, by its tag or by what the server says of the model. `HealthYes::narrow`

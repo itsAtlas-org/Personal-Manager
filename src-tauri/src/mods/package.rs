@@ -66,7 +66,8 @@ pub const LICENCE: &str = "AGPL-3.0-or-later";
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
 /// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), 1.9's `voice.words`, 1.12's `map.share` and
 /// `map.layers`, 1.13's `bookings.pick` and `documents.pick`, 1.14's `people.relations`,
-/// 1.15's `pictures.save`, 1.17's `files.save` and 1.18's `health.read` (first party's too).
+/// 1.15's `pictures.save`, 1.17's `files.save`, 1.18's `health.read` and 1.22's `trips.share` and `trips.read` (first
+/// party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -98,6 +99,8 @@ pub const PERMISSIONS: &[&str] = &[
     "pictures.save",
     "files.save",
     "health.read",
+    "trips.share",
+    "trips.read",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -129,6 +132,8 @@ pub const FIRST_PARTY_PERMISSIONS: &[&str] = &[
     "pictures.save",
     "files.save",
     "health.read",
+    "trips.share",
+    "trips.read",
 ];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
@@ -145,6 +150,9 @@ pub const HEALTH_READ: &str = "health.read";
 pub const MAP_SHARE: &str = "map.share";
 pub const MAP_LAYERS: &str = "map.layers";
 
+/// To leave the person's trips, by day and town, for another mod of Atlas's.
+pub const TRIPS_SHARE: &str = "trips.share";
+
 /// The repeating events of a calendar that the person hands it.
 pub const CALENDAR_PICK: &str = "calendar.pick";
 
@@ -157,8 +165,8 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles", "m
 pub const BESIDE_PEOPLE_RELATIONS: &[&str] = &["storage", "ui.tab"];
 
 /// The same for [`HEALTH_READ`]. No list names it, so no one mod knows both somebody's health and the people around
-/// them.
-pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab"];
+/// them. `trips.read` is the one thing that comes to it: when the person was away, which takes nothing out.
+pub const BESIDE_HEALTH_READ: &[&str] = &["storage", "ui.tab", "trips.read"];
 
 /// The permissions that say something about people, those in the address book or the person's own body, each with
 /// its list.
@@ -3536,7 +3544,7 @@ pub(crate) mod tests {
             serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();
         let later = table["aLaterPermission"].as_str().unwrap();
         assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
-        for (about, few) in [(PEOPLE_PLACES, 4), (PEOPLE_RELATIONS, 2), (HEALTH_READ, 2)] {
+        for (about, few) in [(PEOPLE_PLACES, 4), (PEOPLE_RELATIONS, 2), (HEALTH_READ, 3)] {
             let mut stay = Vec::new();
             for p in PERMISSIONS.iter().copied().filter(|p| *p != about) {
                 match ways_in("first", &[p, about], &[]).remove(0) {

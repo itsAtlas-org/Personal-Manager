@@ -94,6 +94,8 @@ const WORDS: Record<string, string> = {
   "pictures.save": say("Save pictures it draws, where you say"),
   "files.save": say("Save what it keeps to a file, where you say"),
   "health.read": say("Read your steps, sleep, workouts and body figures"),
+  "trips.share": say("Give Health the days and towns of your trips"),
+  "trips.read": say("Read the days and towns of your trips that Travel gives it"),
 };
 
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
@@ -136,7 +138,10 @@ const NOTES: Record<string, string> = {
     "Your system asks you each time where the file goes, and nothing is saved if you close its window. The mod learns only whether it was saved. The file isn't encrypted, so keep it somewhere safe.",
   ),
   "health.read": say(
-    "It has no internet access and no AI, and it can't read anything else in PM: PM refuses that to any mod that asks for this.",
+    "It has no internet access and no AI. All it can read beside this is when you were on a trip and in which town, if you allow it: PM refuses the rest to any mod that asks for this.",
+  ),
+  "trips.share": say(
+    "Only Health can read them, and only if you allow it to. It gets the name of a trip, its days and the towns, never an exact place. Travel gets none of your health figures. PM keeps the trips on this computer and leaves them out of backups.",
   ),
   "map.layers": say(
     "They can show where you live. While they are on the map, PM streams it no closer than a town, unless you told PM that it may.",

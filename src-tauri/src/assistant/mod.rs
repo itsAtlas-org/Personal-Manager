@@ -51,6 +51,7 @@ pub mod question;
 pub mod report;
 pub mod rule_words;
 pub mod source;
+mod trip_days;
 pub mod watch;
 pub mod watch_lines;
 pub mod work_log;

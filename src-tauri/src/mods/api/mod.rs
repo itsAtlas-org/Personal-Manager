@@ -157,6 +157,9 @@ mod task_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+pub(crate) mod trip_calls;
+#[cfg(test)]
+mod trip_tests;
 mod voice_calls;
 #[cfg(test)]
 mod voice_tests;

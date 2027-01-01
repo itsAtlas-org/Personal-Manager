@@ -32,10 +32,12 @@ use serde_json::Value;
 
 use super::error::{Code, ModError};
 use super::permissions::{self, Class, Origin, Policy, PolicyTier, When};
-use super::{layer_calls, people_mark};
+use super::{layer_calls, people_mark, trip_calls};
 use crate::mods::ids::ModId;
 use crate::mods::own_key;
-use crate::mods::package::{not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES};
+use crate::mods::package::{
+    not_beside_people, DataClass, MAP_LAYERS, MAP_SHARE, PEOPLE_PLACES, TRIPS_SHARE,
+};
 use crate::mods::store;
 
 /// A stored decision.
@@ -590,6 +592,9 @@ pub fn set_decision(
         if decision == Decision::Denied && policy.id == MAP_SHARE {
             layer_calls::drop_it(conn, id)?;
         }
+        if decision == Decision::Denied && policy.id == TRIPS_SHARE {
+            trip_calls::drop_it(conn, id)?;
+        }
         Ok(())
     })
 }
@@ -778,6 +783,8 @@ mod tests {
             "pictures.save",
             "files.save",
             "health.read",
+            "trips.share",
+            "trips.read",
         ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
@@ -787,7 +794,7 @@ mod tests {
             &conn,
             &ModRow::signed("atlas.people-map", "first", &people_asks),
         );
-        let health_asks = ["storage", "health.read"];
+        let health_asks = ["storage", "health.read", "trips.read"];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.health", "first", &health_asks),
@@ -802,6 +809,7 @@ mod tests {
             "documents.pick",
             "pictures.save",
             "files.save",
+            "trips.share",
         ];
         insert_mod(
             &conn,

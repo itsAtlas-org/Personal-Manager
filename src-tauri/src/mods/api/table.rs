@@ -24,7 +24,7 @@
 //! `voice.changed`). API 1.10 adds the answer that waited for its mod (`ai.kept`),
 //! and API 1.14 who is related to whom in the address book (`people.relations`, `ui.openContact`, and the event
 //! `people.relationsChanged`). API 1.18 adds how the person walked, slept and trained (`health.read` and the event
-//! `health.changed`).
+//! `health.changed`), and API 1.22 the trips one mod of Atlas's leaves for another (`trips.set` and `trips.read`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -430,6 +430,15 @@ pub const ROWS: &[Row] = &[
         (1, 18),
         experimental_call("health.read", "health.read", Class::Read, Family::General),
     ),
+    // When the person was away and in which town: Travel leaves it, Health puts their days beside it.
+    since(
+        (1, 22),
+        experimental_call("trips.set", "trips.share", Class::Local, Family::General),
+    ),
+    since(
+        (1, 22),
+        experimental_call("trips.read", "trips.read", Class::Read, Family::General),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -699,7 +708,8 @@ mod tests {
         assert_eq!(BESIDE_PEOPLE_RELATIONS, ["storage", "ui.tab"]);
     }
 
-    /// The same for a mod that knows the person's health: one read, and nothing that takes it further.
+    /// The same for a mod that knows the person's health: two reads, and nothing that takes it further. `trips.read`
+    /// brings the person's trips to it and takes nothing.
     #[test]
     fn the_calls_beside_health_are_these() {
         let mut reachable: Vec<&str> = ROWS
@@ -721,9 +731,10 @@ mod tests {
                 "storage.get",
                 "storage.set",
                 "theme.get",
+                "trips.read",
             ]
         );
-        assert_eq!(BESIDE_HEALTH_READ, ["storage", "ui.tab"]);
+        assert_eq!(BESIDE_HEALTH_READ, ["storage", "ui.tab", "trips.read"]);
     }
 
     /// The coverage gate (spec §1.5): every handler has a call row, every call row a handler (but a
@@ -866,17 +877,19 @@ mod tests {
                     | "ui.openContact"
                     | "ui.savePicture"
                     | "ui.saveFile"
-                    | "health.read" => (Family::General, Kind::Call),
+                    | "health.read"
+                    | "trips.set"
+                    | "trips.read" => (Family::General, Kind::Call),
                     "bookings.picked"
                     | "documents.picked"
                     | "people.relationsChanged"
                     | "health.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the forty-five"),
+                    other => panic!("{other} is experimental but isn't one of the forty-seven"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5, the pick from the calendar with 1.6, spoken words with 1.9,
                 // `ai.kept` with 1.10, a map's layers with 1.12, the picks of bookings and documents with 1.13, who
-                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17 and health with 1.18; the
+                // is related to whom with 1.14, the saving of a picture with 1.15, of a file with 1.17, health with 1.18 and trips with 1.22; the
                 // others were there from the first.
                 let came = match (row.name, row.permission) {
                     ("ai.kept", _) => (1, 10),
@@ -892,6 +905,7 @@ mod tests {
                     (_, Some("pictures.save")) => (1, 15),
                     (_, Some("files.save")) => (1, 17),
                     (_, Some("health.read")) => (1, 18),
+                    (_, Some("trips.share" | "trips.read")) => (1, 22),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -906,7 +920,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these forty-five, in table order (the Developer tab lists them so).
+        // Exactly these forty-seven, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -942,6 +956,8 @@ mod tests {
                 "ui.savePicture",
                 "ui.saveFile",
                 "health.read",
+                "trips.set",
+                "trips.read",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",

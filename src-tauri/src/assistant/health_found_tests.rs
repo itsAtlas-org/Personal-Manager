@@ -64,7 +64,7 @@ fn lines(conn: &Connection, from: &str, to: &str) -> Vec<String> {
         from: day(from),
         to: day(to),
     };
-    let found = look(conn, Some(span), day(TODAY)).unwrap();
+    let found = look(conn, Some(span), &[], day(TODAY)).unwrap();
     found.items.into_iter().map(|i| i.text).collect()
 }
 
@@ -97,14 +97,55 @@ fn a_long_time_is_told_by_the_month_and_an_empty_one_says_so() {
     assert_eq!(year.len(), 3);
 
     let span = Some(Span::day(day("2026-10-01")));
-    let none = look(&conn, span, day(TODAY)).unwrap();
+    let none = look(&conn, span, &[], day(TODAY)).unwrap();
     assert!(none.items.is_empty());
     assert_eq!(none.note, "PM has no health figures of these days");
     // Without a day it is the last two weeks.
-    let usual = look(&conn, None, day(TODAY)).unwrap();
+    let usual = look(&conn, None, &[], day(TODAY)).unwrap();
     assert!(usual.items[0]
         .text
         .starts_with("2026-12-16 to 2026-12-29, average: "));
+}
+
+#[test]
+fn a_trip_is_told_by_its_name_beside_the_days_before_it() {
+    let (_dir, conn) = a_week();
+    let trip = |name: &str, from, to| Trip {
+        name: name.into(),
+        days: Span {
+            from: day(from),
+            to: day(to),
+        },
+        began: Some(day(from)),
+    };
+    let told = |trips: &[Trip]| {
+        let found = look(&conn, None, trips, day(TODAY)).unwrap();
+        let all = found.items.into_iter().map(|i| i.text);
+        all.collect::<Vec<_>>()
+    };
+    let all = told(&[
+        trip("No watch yet", "2020-01-01", "2020-01-09"),
+        trip("By the\nsea", "2026-12-28", TODAY),
+        trip("Older", "2026-12-20", "2026-12-21"),
+        trip("Oldest", "2019-01-01", "2019-01-09"),
+    ]);
+    // The night before it began was still at home.
+    assert!(
+        all[0].starts_with(
+            "The trip By the sea, 2026-12-28 to 2026-12-29, average: 10000 steps (1 day); \
+             asleep 6 h 40 min a night (1 night); "
+        ),
+        "{all:?}"
+    );
+    assert!(all[1].starts_with("Before that, 2026-12-26 to 2026-12-27, average: 8000 steps"));
+    assert_eq!(all[2], "2026-12-28 Mon: 10000 steps");
+    assert_eq!(
+        all.last().unwrap(),
+        "Another trip, Older, 2026-12-20 to 2026-12-21, average: 4000 steps (1 day)"
+    );
+    // With nothing of any trip it isn't the last two weeks instead.
+    let none = told(&[trip("No watch yet", "2020-01-01", "2020-01-09")]);
+    assert!(none.is_empty(), "{none:?}");
 }
 
 /// Nobody but the assistant, and it only with the yes.
