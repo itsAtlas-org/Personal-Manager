@@ -46,7 +46,8 @@ const isBlank = (n: PMNode) =>
   n.type === S.nodes.paragraph &&
   n.children.every(
     (c) =>
-      !c.isText || (/^[ \t\n]*$/.test(c.text!) && !c.marks.some((m) => m.type === S.marks.src)),
+      c.type === S.nodes.hard_break ||
+      (c.isText && /^[ \t\n]*$/.test(c.text!) && !c.marks.some((m) => m.type === S.marks.src)),
   );
 
 /** Match a container's children with the ones it was read with. The same object is the same block

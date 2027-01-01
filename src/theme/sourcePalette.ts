@@ -20,6 +20,9 @@ const SOURCE_HUES: readonly number[] = [255, 160, 300, 70, 200, 5];
 const MILESTONE_HUE = 332;
 const PINBOARD_HUE = 38;
 const TASK_HUE = 118;
+/** And birthdays, in a narrower gap, so they are lighter as well. */
+const BIRTHDAY_HUE = 228;
+const BIRTHDAY_LIGHTNESS = 0.76;
 /** One lightness that carries on a light ground and on a dark one. */
 const LIGHTNESS = 0.68;
 /** How strong the hues are in each look: quiet beside a strip bay, loud beside colour blocks. */
@@ -51,9 +54,14 @@ const CVD_SOURCES: readonly string[] = [
   "#d55e00",
   "#cc79a7",
 ];
-// PM's own three beside them: the colours that stay furthest from those six and from each other, seen as
+// PM's own four beside them: the colours that stay furthest from those six and from each other, seen as
 // they are and with the two common kinds of colour blindness (palettes.test.ts measures it).
-const CVD_OWN = { milestone: "#4433ff", pinboard: "#775555", task: "#5588ff" } as const;
+const CVD_OWN = {
+  milestone: "#4433ff",
+  pinboard: "#775555",
+  task: "#5588ff",
+  birthday: "#22ddaa",
+} as const;
 
 /** The categorical source hues for a System: the six above less the ones near the `accent` scheme's own
  *  accent, which is reserved for chrome. When the colour-blind axis is on, the CVD-safe set above replaces
@@ -116,6 +124,11 @@ export function taskColor(system: System, colorblind = false): string {
   return colorblind ? CVD_OWN.task : hueOf(system, TASK_HUE);
 }
 
+/** The distinct hue for birthdays (#1722), whoever keeps them, by the same rule. */
+export function birthdayColor(system: System, colorblind = false): string {
+  return colorblind ? CVD_OWN.birthday : lchHex([BIRTHDAY_LIGHTNESS, CHROMA[system], BIRTHDAY_HUE]);
+}
+
 /** How far apart two hues are to the eye (distance in OKLab). */
 function hueDistance(a: string, b: string): number {
   const [p, q] = [a, b].map((hex) => {
@@ -158,7 +171,9 @@ export function modColors(
     colorblind,
   );
   const synced = new Set(calendars.filter((c) => c.selected).map((c) => slots.get(c.id)));
-  const own = [milestoneColor, pinboardColor, taskColor].map((of) => of(system, colorblind));
+  const own = [milestoneColor, pinboardColor, taskColor, birthdayColor].map((of) =>
+    of(system, colorblind),
+  );
   const palette = sourcePalette(system, accent, colorblind).filter((hue) =>
     own.every((o) => hueDistance(hue, o) >= TOO_CLOSE),
   );

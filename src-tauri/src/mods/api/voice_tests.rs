@@ -50,11 +50,20 @@ fn words(text: &str) -> Event {
 async fn a_mod_learns_whether_voice_is_on_and_no_more() {
     let (host, session) = first(MOD, MAY);
     let asked = |args| call(&host, &session, "voice.status", args);
-    assert_eq!(value(asked(json!({})).await), json!({"on": false}));
+    assert_eq!(
+        value(asked(json!({})).await),
+        json!({"on": false, "others": true})
+    );
     voice_mod(&host, "active");
-    assert_eq!(value(asked(json!({})).await), json!({"on": true}));
+    assert_eq!(
+        value(asked(json!({})).await),
+        json!({"on": true, "others": true})
+    );
     voice_mod(&host, "paused");
-    assert_eq!(value(asked(json!({})).await), json!({"on": false}));
+    assert_eq!(
+        value(asked(json!({})).await),
+        json!({"on": false, "others": true})
+    );
     assert_eq!(code(asked(json!({"model": 1})).await), Code::BadArgs);
 }
 
@@ -64,11 +73,14 @@ async fn starting_and_stopping_are_left_to_pms_page() {
     let asked = |name, args| call(&host, &session, name, args);
     assert_eq!(
         page(asked("voice.start", json!({})).await),
-        (PageAction::VoiceStart, json!({"again": null}))
+        (
+            PageAction::VoiceStart,
+            json!({"again": null, "others": false})
+        )
     );
     assert_eq!(
-        page(asked("voice.start", json!({"again": 7})).await),
-        (PageAction::VoiceStart, json!({"again": 7}))
+        page(asked("voice.start", json!({"again": 7, "others": true})).await),
+        (PageAction::VoiceStart, json!({"again": 7, "others": true}))
     );
     assert_eq!(
         page(asked("voice.stop", json!({"id": 7})).await),

@@ -24,6 +24,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
+    calendarBirthdays: vi.fn(async () => ({ people: [], asks: [] })),
     listProjectOverviews: vi.fn(async () => []),
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
   };
@@ -353,10 +354,12 @@ describe("the line of the day", () => {
     fields: [],
     becomes: null,
     reason: "",
+    by_model: false,
     based_on: ["Ideas"],
     since: [],
     at: "2026-12-30T10:00:00.000Z",
     undone_at: null,
+    carrier: null,
   };
   const press = (name: string) =>
     act(async () => fireEvent.click(within(strip()!).getByRole("button", { name })));

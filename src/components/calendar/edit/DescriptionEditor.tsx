@@ -20,6 +20,11 @@
 // window on it, editable or not: a click on one does nothing, and Ctrl+click (⌘ on a Mac) opens a
 // web or email address, as the formatted view does.
 //
+// A LINK'S OWN PANEL IS WHERE THE LINK IS (#1493): the caret in a link shows its address beside it, to
+// open, change or remove, as Google's description does; and the fields that make or change one open at the
+// words they are about, whichever way they were asked for. Both are laid over the box, in the editor's own
+// scroll, so they are never left behind when it moves, and both are in reach of Tab from the box.
+//
 // `DescriptionView` shows what PM can of a description (a table, a colour as their words), where
 // the editor can't or may not change it, with "Replace with plain text…" when the editor offers it.
 
@@ -240,6 +245,32 @@ function typedBefore(node: Node, offset: number, words: string): number | null {
   return spaced((node as Text).data.slice(from, offset)) === spaced(words) ? from : null;
 }
 
+/** How wide the panel at the cursor is, in px, where the box has the room. */
+const PANEL_W = 288;
+/** The room between the line it is about and the panel, in px. */
+const PANEL_GAP = 4;
+
+/** Where something about `range` goes in `frame`, which holds the box: under the last line of it, and
+ *  never past the box's right edge. A caret that has no place of its own takes its link's. */
+function under(range: Range, frame: HTMLElement): { left: number; top: number } {
+  const to = frame.getBoundingClientRect();
+  const around = range.startContainer.parentElement;
+  // jsdom lays nothing out, and has no box for a range.
+  const own = range.getBoundingClientRect?.();
+  const at = own && own.height > 0 ? own : (around?.getBoundingClientRect() ?? to);
+  return {
+    left: Math.max(0, Math.min(at.left - to.left, to.width - PANEL_W)),
+    top: at.bottom - to.top + PANEL_GAP,
+  };
+}
+
+interface AtLink {
+  link: HTMLAnchorElement;
+  href: string;
+  left: number;
+  top: number;
+}
+
 /** A mail link's words when the link panel is given none: the address alone, as Google shows it. */
 const addressWords = (url: string) => (/^mailto:/i.test(url) ? url.slice("mailto:".length) : url);
 
@@ -264,6 +295,10 @@ export function DescriptionEditor({
     key: number;
   } | null>(null);
   const panelRange = useRef<Range | null>(null);
+  const [panelAt, setPanelAt] = useState({ left: 0, top: 0 });
+  // The link the caret is in, and where its panel goes; null while there is none, or Escape closed it.
+  const [atLink, setAtLink] = useState<AtLink | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
   // The toolbar is one Tab stop: the button last moved to (critique C2-M4).
   const [stop, setStop] = useState(0);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -293,7 +328,9 @@ export function DescriptionEditor({
 
   // Saving: the panel closes with nothing applied.
   useEffect(() => {
-    if (disabled) setPanel(null);
+    if (!disabled) return;
+    setPanel(null);
+    setAtLink(null);
   }, [disabled]);
 
   useEffect(() => {
@@ -308,6 +345,7 @@ export function DescriptionEditor({
       s.kept = sel.getRangeAt(0).cloneRange();
       const now = pressedAt(box, sel);
       setPressed((was) => (samePressed(was, now) ? was : now));
+      showLink(box);
     };
     // The backstop: a paste that skipped the paste event (a middle-click on Linux) is words too, and
     // a drop from elsewhere is the drop handler's alone. The data is read now, before the microtask.
@@ -336,6 +374,26 @@ export function DescriptionEditor({
       box.removeEventListener("beforeinput", onBeforeInput);
     };
   }, []);
+
+  /** The panel of the link the caret is in, or none: a stretch selected is being worked on, not read. */
+  function showLink(box: HTMLElement) {
+    const range = selectionIn(box)?.getRangeAt(0);
+    const link = range?.collapsed ? linkAround(range.startContainer, box) : null;
+    const href = link?.getAttribute("href") ?? "";
+    if (!range || !link || !href || !frame.current) {
+      setAtLink(null);
+      return;
+    }
+    setAtLink({ link, href, ...under(range, frame.current) });
+  }
+
+  /** Ctrl+click on a link, or its panel's address. */
+  function follow(href: string) {
+    const address = linkTarget(href);
+    if (address === null) return;
+    if (/^mailto:/i.test(address)) onMail(address);
+    else openLink(address);
+  }
 
   /** A button or its shortcut. Link's button closes its panel when it is open, as its
    *  `aria-expanded` says; its shortcut, pressed in the box, opens it again on the selection there. */
@@ -369,6 +427,8 @@ export function DescriptionEditor({
       range.selectNodeContents(link);
     }
     panelRange.current = range;
+    setAtLink(null);
+    if (frame.current) setPanelAt(under(range, frame.current));
     // A new key each time: a panel opened again on another selection reads its fields afresh,
     // rather than keeping the words it was first given for the range it now acts on.
     setPanel((was) => ({
@@ -382,6 +442,7 @@ export function DescriptionEditor({
   /** The panel closes, however it closes: focus back in the box, on the range it was about. */
   function closePanel(box: HTMLElement) {
     setPanel(null);
+    setAtLink(null);
     restore(box, panelRange.current);
   }
 
@@ -415,6 +476,14 @@ export function DescriptionEditor({
     report(box, state.current);
   }
 
+  /** The link at the cursor, whole, as the range what comes next is about. */
+  function takeLink(box: HTMLElement, link: HTMLAnchorElement) {
+    const range = box.ownerDocument.createRange();
+    range.selectNodeContents(link);
+    restore(box, range);
+    panelRange.current = range;
+  }
+
   function removeLink() {
     const box = host.current;
     if (!box) return;
@@ -431,10 +500,7 @@ export function DescriptionEditor({
     if (link === null) return;
     e.preventDefault();
     if (e.type !== "click" || !(IS_MAC ? e.metaKey : e.ctrlKey)) return;
-    const address = linkTarget(link.getAttribute("href") ?? "");
-    if (address === null) return;
-    if (/^mailto:/i.test(address)) onMail(address);
-    else openLink(address);
+    follow(link.getAttribute("href") ?? "");
   }
 
   /** ←, →, Home and End move along the toolbar, its one Tab stop. */
@@ -497,80 +563,170 @@ export function DescriptionEditor({
           })}
         </div>
       )}
-      {panel && (
-        <LinkPanel
-          key={panel.key}
-          text={panel.text}
-          href={panel.href}
-          editing={panel.editing}
-          onApply={applyLink}
-          onRemove={removeLink}
-          onCancel={() => host.current && closePanel(host.current)}
-        />
-      )}
       <div
-        ref={host}
-        id={id}
-        role="textbox"
-        aria-multiline="true"
-        aria-labelledby={labelledBy}
-        aria-disabled={disabled || undefined}
-        tabIndex={disabled ? -1 : 0}
-        contentEditable={!disabled}
-        spellCheck
-        className={cn(
-          // Textarea's look, disabled as aria-disabled, and `pm-desc-box` for the lists and links
-          // inside it (index.css). No `white-space` of its own: typed runs of spaces are kept as
-          // no-break spaces, as Google's editor keeps them.
-          "pm-input pm-desc-box max-h-[16rem] min-h-[6rem] w-full overflow-y-auto rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2 outline-none transition focus:border-accent-text aria-disabled:cursor-not-allowed aria-disabled:border-border2 aria-disabled:bg-transparent aria-disabled:text-ink3",
-        )}
-        onFocus={(e) => {
-          // Bold, italic and underline as their own elements, not styled spans.
-          e.currentTarget.ownerDocument.execCommand?.("styleWithCSS", false, "false");
+        ref={frame}
+        className="relative"
+        onBlur={(e) => {
+          // Gone from the box and from what hangs on it: its panel goes too.
+          if (!e.currentTarget.contains(e.relatedTarget)) setAtLink(null);
         }}
-        onInput={(e) => report(e.currentTarget, state.current)}
-        onBlur={(e) => report(e.currentTarget, state.current)}
         onKeyDown={(e) => {
-          // Formatting keys on every platform: WebKitGTK has no Ctrl+U of its own, and Ctrl+K
-          // stays off the command palette. Tab is left alone: it leaves the box.
-          const key = formatKey(e);
-          if (key === null) return;
-          e.preventDefault();
+          // Escape closes the link's panel first, and the editor only after it.
+          if (e.key !== "Escape" || !atLink || panel) return;
           e.stopPropagation();
-          run(key);
+          setAtLink(null);
+          host.current?.focus();
         }}
-        onPaste={(e) => {
-          e.preventDefault();
-          if (disabled) return;
-          insertPlain(e.currentTarget, e.clipboardData.getData("text/plain"));
-          report(e.currentTarget, state.current);
-        }}
-        onDragStart={() => {
-          state.current.dragging = true;
-        }}
-        onDragEnd={() => {
-          state.current.dragging = false;
-        }}
-        onDrop={(e) => {
-          // A drag inside the box moves as the engine moves it; text from elsewhere comes in as
-          // words, where it was let go (critique C2-L9).
-          if (state.current.dragging) return;
-          e.preventDefault();
-          if (disabled) return;
-          const box = e.currentTarget;
-          const doc = box.ownerDocument;
-          const text = e.dataTransfer.getData("text/plain");
-          const at =
-            typeof doc.caretRangeFromPoint === "function"
-              ? doc.caretRangeFromPoint(e.clientX, e.clientY)
-              : null;
-          restore(box, at ?? state.current.kept);
-          insertPlain(box, text);
-          report(box, state.current);
-        }}
-        onClick={onLinkClick}
-        onAuxClick={onLinkClick}
-      />
+      >
+        <div
+          ref={host}
+          id={id}
+          role="textbox"
+          aria-multiline="true"
+          aria-labelledby={labelledBy}
+          aria-disabled={disabled || undefined}
+          tabIndex={disabled ? -1 : 0}
+          contentEditable={!disabled}
+          spellCheck
+          className={cn(
+            // Textarea's look, disabled as aria-disabled, and `pm-desc-box` for the lists and links
+            // inside it (index.css). No `white-space` of its own: typed runs of spaces are kept as
+            // no-break spaces, as Google's editor keeps them.
+            "pm-input pm-desc-box max-h-[16rem] min-h-[6rem] w-full overflow-y-auto rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2 outline-none transition focus:border-accent-text aria-disabled:cursor-not-allowed aria-disabled:border-border2 aria-disabled:bg-transparent aria-disabled:text-ink3",
+          )}
+          onFocus={(e) => {
+            // Bold, italic and underline as their own elements, not styled spans.
+            e.currentTarget.ownerDocument.execCommand?.("styleWithCSS", false, "false");
+          }}
+          onInput={(e) => report(e.currentTarget, state.current)}
+          onBlur={(e) => report(e.currentTarget, state.current)}
+          onKeyDown={(e) => {
+            // Formatting keys on every platform: WebKitGTK has no Ctrl+U of its own, and Ctrl+K
+            // stays off the command palette. Tab is left alone: it leaves the box.
+            const key = formatKey(e);
+            if (key === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            run(key);
+          }}
+          onPaste={(e) => {
+            e.preventDefault();
+            if (disabled) return;
+            insertPlain(e.currentTarget, e.clipboardData.getData("text/plain"));
+            report(e.currentTarget, state.current);
+          }}
+          onDragStart={() => {
+            state.current.dragging = true;
+          }}
+          onDragEnd={() => {
+            state.current.dragging = false;
+          }}
+          onDrop={(e) => {
+            // A drag inside the box moves as the engine moves it; text from elsewhere comes in as
+            // words, where it was let go (critique C2-L9).
+            if (state.current.dragging) return;
+            e.preventDefault();
+            if (disabled) return;
+            const box = e.currentTarget;
+            const doc = box.ownerDocument;
+            const text = e.dataTransfer.getData("text/plain");
+            const at =
+              typeof doc.caretRangeFromPoint === "function"
+                ? doc.caretRangeFromPoint(e.clientX, e.clientY)
+                : null;
+            restore(box, at ?? state.current.kept);
+            insertPlain(box, text);
+            report(box, state.current);
+          }}
+          onClick={onLinkClick}
+          onAuxClick={onLinkClick}
+          onScroll={(e) => {
+            if (atLink) showLink(e.currentTarget);
+          }}
+        />
+        {atLink && !panel && !plain && (
+          <AtCursor at={atLink} label={say("Link here")}>
+            <div className="flex items-center gap-1 rounded-[var(--radius-sm)] border border-border2 p-1">
+              {linkTarget(atLink.href) === null ? (
+                <span className="min-w-0 flex-1 truncate px-1 text-xs text-ink3">
+                  {atLink.href}
+                </span>
+              ) : (
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  className="min-w-0 flex-1 justify-start"
+                  aria-label={say("Open {address}", { address: addressWords(atLink.href) })}
+                  onClick={() => follow(atLink.href)}
+                >
+                  <span className="truncate underline">
+                    {addressWords(atLink.href).replace(/^https?:\/\//i, "")}
+                  </span>
+                </Button>
+              )}
+              <Button
+                variant="tertiary"
+                size="xs"
+                onClick={() => {
+                  const box = host.current;
+                  if (!box) return;
+                  takeLink(box, atLink.link);
+                  openPanel(box);
+                }}
+              >
+                {say("Change")}
+              </Button>
+              <Button
+                variant="tertiary"
+                size="xs"
+                onClick={() => {
+                  const box = host.current;
+                  if (!box) return;
+                  takeLink(box, atLink.link);
+                  removeLink();
+                }}
+              >
+                {say("Remove link")}
+              </Button>
+            </div>
+          </AtCursor>
+        )}
+        {panel && (
+          <AtCursor at={panelAt} label={say("Link")}>
+            <LinkPanel
+              key={panel.key}
+              text={panel.text}
+              href={panel.href}
+              editing={panel.editing}
+              onApply={applyLink}
+              onRemove={removeLink}
+              onCancel={() => host.current && closePanel(host.current)}
+            />
+          </AtCursor>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Something laid over the box at the words it is about. */
+function AtCursor({
+  at,
+  label,
+  children,
+}: {
+  at: { left: number; top: number };
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="pm-paper absolute z-20 max-w-full rounded-[var(--radius-sm)] bg-panel shadow-lg"
+      style={{ left: at.left, top: at.top, width: PANEL_W }}
+    >
+      {children}
     </div>
   );
 }

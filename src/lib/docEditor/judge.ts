@@ -33,6 +33,8 @@ interface Tree {
   title?: string | null;
   identifier?: string;
   alt?: string | null;
+  /** Set on everything in a table's cell. */
+  inCell?: boolean;
   lang?: string | null;
   meta?: string | null;
 }
@@ -186,7 +188,13 @@ function readInline(nodes: Tree[], text: string, marks: string[]): Char[] {
         return chars(n.value!.replace(/[ \t]*\n[ \t]*/g, " "), marked(marks, "html"));
       // The page shows these as they are written.
       case "image":
-        return chars(written(n, text), marked(marks, partOf("image", [n.url, n.title, n.alt])));
+        return chars(
+          // (In a table the bar in front of a picture's width has a backslash, as every bar there.)
+          n.inCell && /^pictures\//.test(n.url!)
+            ? written(n, text).replace(/\\\|/g, "|")
+            : written(n, text),
+          marked(marks, partOf("image", [n.url, n.title, n.alt])),
+        );
       case "footnoteReference":
         return chars(written(n, text), marked(marks, partOf("note", n.identifier)));
       case "linkReference":
@@ -248,6 +256,11 @@ function readBlocks(nodes: Tree[], text: string): Seen[] {
         ];
       case "table": {
         const sides = n.align as (string | null)[];
+        const within = (t: Tree) => {
+          t.inCell = true;
+          t.children?.forEach(within);
+        };
+        kids.forEach(within);
         const row = (r: Tree): Seen =>
           sides.map((_, c) => line(readInline(r.children?.[c]?.children ?? [], text, [])));
         return [["table", sides.map((a) => a ?? "none"), ...kids.map(row)]];
@@ -327,8 +340,13 @@ function pageInline(block: PMNode, definitions: string[]): Char[] {
   const rawOf = (n: PMNode | undefined) => n?.marks.find((m) => m.type.name === "raw");
   for (let i = 0; i < kids.length; i++) {
     const raw = rawOf(kids[i]);
+    const { name, alt, width } = kids[i].attrs as Record<string, string | number | null>;
     if (kids[i].type.name === "hard_break") out.push(["\n", ""]);
-    else if (!raw) out.push(...chars(kids[i].text!.replace(/\n/g, " "), names(i)));
+    else if (kids[i].type.name === "picture") {
+      const words = width ? `${alt}|${width}` : String(alt);
+      const part = partOf("image", [`pictures/${name}`, null, words]);
+      out.push(...chars(`![${words}](pictures/${name})`, marked(names(i), part)));
+    } else if (!raw) out.push(...chars(kids[i].text!.replace(/\n/g, " "), names(i)));
     else {
       // What it shows, and what that is in the file: a wrapped line is a space here. (A line break typed
       // into it is one more edit to it.)

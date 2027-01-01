@@ -121,7 +121,9 @@ export function reasonText(reason: ReadOnlyReason): string {
         "On a birthday or other special date, Google lets PM change only its name, notifications and colour, and its date if it was added in Google Calendar.",
       );
     case "date_from_contacts":
-      return say("This date comes from Google Contacts, so change it there.");
+      return say(
+        "This date is the contact's. Change it on the person in People, or in Google Contacts.",
+      );
     // On someone else's calendar that you can change, the birthday is theirs (C20 critique C2-L4).
     case "date_from_profile":
       return say(

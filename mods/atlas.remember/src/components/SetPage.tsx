@@ -5,33 +5,16 @@
 
 import { useState } from "react";
 import { Button, ConfirmDialog } from "../../../../src/kit";
-import { factWords, partialDay } from "../../../../src/kit/peoplePick";
 import { say, sayCount } from "../../../../src/kit/lib/words";
-import { askOf, cardsOf, progressOf, timed } from "../recall/cards";
+import { cardsOf, progressOf, timed } from "../recall/cards";
 import type { RememberStore } from "../recall/store";
-import { isAsked } from "../recall/timing";
 import type { Deck, Item } from "../recall/types";
+import { pointsOf, stopsOf } from "../recall/walk";
 import { AddBar } from "./AddBar";
 import { DeckDialog } from "./DeckDialog";
-import { Group, Row } from "./Group";
-import { DateDialog, PersonDialog, PointDialog } from "./ItemDialog";
-import { pointsOf } from "./RunThrough";
+import { ItemList } from "./ItemList";
 import { useRemember } from "./useRemember";
-import { inOneLine, nextText, whenText } from "./words";
-
-const titleOf = (item: Item): string =>
-  item.kind === "person" ? item.name : item.kind === "point" ? item.front : item.what;
-
-function aboutOf(item: Item): string {
-  if (item.kind === "point") return inOneLine(item.back);
-  if (item.kind === "date") {
-    const on = partialDay(item.on);
-    return item.yearly ? say("{day}, every year", { day: on }) : on;
-  }
-  return [...item.facts.map((fact) => factWords(fact).said), item.note]
-    .filter((said) => said !== "")
-    .join(" · ");
-}
+import { whenText } from "./words";
 
 export function SetPage({
   deck,
@@ -40,6 +23,8 @@ export function SetPage({
   onBack,
   onPractise,
   onRun,
+  onWalk,
+  onEditPicture,
 }: {
   deck: Deck;
   store: RememberStore;
@@ -48,25 +33,23 @@ export function SetPage({
   /** Everything in it, or only what is due. */
   onPractise: (all: boolean) => void;
   onRun: () => void;
+  onWalk: () => void;
+  onEditPicture: (item: Item) => void;
 }) {
   const { coming } = useRemember(store);
-  const [editing, setEditing] = useState<Item | "set" | null>(null);
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const close = () => setEditing(null);
+  const close = () => setEditing(false);
 
   const times = timed([deck], now);
   const due = times.filter((one) => one.due <= now).length;
-  const nextOf = (item: Item): string => {
-    if (item.stopped || !isAsked(deck, now)) return say("Not asked");
-    const next = times.find(({ card }) => card.item.id === item.id);
-    if (next !== undefined) return say("Next: {when}", { when: nextText(next.due, now) });
-    return item.kind === "person" ? say("Write something about them first") : "";
-  };
   const { sure, all } = progressOf(deck);
+  const of = (...kinds: Item["kind"][]) => deck.items.filter(({ kind }) => kinds.includes(kind));
   const groups: [string, Item[]][] = [
-    [say("People"), deck.items.filter(({ kind }) => kind === "person")],
-    [say("Things to know"), deck.items.filter(({ kind }) => kind === "point")],
-    [say("Days"), deck.items.filter(({ kind }) => kind === "date")],
+    [say("People"), of("person")],
+    [say("Things to know"), of("point", "gap", "steps")],
+    [say("Pictures with hidden parts"), of("hidden")],
+    [say("Days"), of("date")],
   ];
 
   return (
@@ -85,7 +68,7 @@ export function SetPage({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setEditing("set")}>
+            <Button size="sm" onClick={() => setEditing(true)}>
               {say("Change")}
             </Button>
             <Button size="sm" variant="danger" onClick={() => setDeleting(true)}>
@@ -93,7 +76,7 @@ export function SetPage({
             </Button>
           </div>
         </div>
-        {cardsOf(deck).some((card) => askOf(card) !== undefined) && (
+        {cardsOf(deck).length > 0 && (
           <div data-help="remember-quiz" className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => onPractise(due === 0)}>
               {due > 0
@@ -103,6 +86,9 @@ export function SetPage({
             {pointsOf(deck).length > 1 && (
               <Button onClick={onRun}>{say("Run through it aloud")}</Button>
             )}
+            {stopsOf(deck).length > 1 && (
+              <Button onClick={onWalk}>{say("Walk it in your head")}</Button>
+            )}
           </div>
         )}
       </div>
@@ -110,33 +96,22 @@ export function SetPage({
         <p className="text-sm text-ink2">{say("Add to it:")}</p>
         <AddBar store={store} into={deck.id} />
       </div>
-      {groups
-        .filter(([, items]) => items.length > 0)
-        .map(([title, items]) => (
-          <Group key={title} title={title}>
-            {items.map((item) => (
-              <Row
-                key={item.id}
-                title={titleOf(item)}
-                about={
-                  <>
-                    <span className="block whitespace-pre-line">{aboutOf(item)}</span>
-                    <span className="block">{nextOf(item)}</span>
-                  </>
-                }
-              >
-                <Button
-                  size="sm"
-                  aria-label={say("Change {name}", { name: titleOf(item) })}
-                  onClick={() => setEditing(item)}
-                >
-                  {say("Change")}
-                </Button>
-              </Row>
-            ))}
-          </Group>
-        ))}
-      {editing === "set" && (
+      <div data-help="remember-assistant" className="space-y-6">
+        {groups
+          .filter(([, items]) => items.length > 0)
+          .map(([title, items]) => (
+            <ItemList
+              key={title}
+              title={title}
+              deck={deck}
+              items={items}
+              store={store}
+              now={now}
+              onEditPicture={onEditPicture}
+            />
+          ))}
+      </div>
+      {editing && (
         <DeckDialog
           deck={deck}
           coming={coming}
@@ -146,15 +121,6 @@ export function SetPage({
             close();
           }}
         />
-      )}
-      {editing !== null && editing !== "set" && editing.kind === "point" && (
-        <PointDialog item={editing} store={store} deck={deck.id} onClose={close} />
-      )}
-      {editing !== null && editing !== "set" && editing.kind === "date" && (
-        <DateDialog item={editing} coming={coming} store={store} deck={deck.id} onClose={close} />
-      )}
-      {editing !== null && editing !== "set" && editing.kind === "person" && (
-        <PersonDialog item={editing} store={store} onClose={close} />
       )}
       <ConfirmDialog
         open={deleting}

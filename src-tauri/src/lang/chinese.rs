@@ -280,6 +280,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("add", "添加|新增|加上|加一个|加个|增加"),
     ("rename", "重命名|改名"),
     ("undo", "撤销|撤回"),
+    ("pause", "暂停"),
+    ("resume", "恢复|继续"),
     ("cancel", "取消"),
     ("reopen", "重新打开"),
     ("open", "打开"),

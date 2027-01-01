@@ -79,6 +79,21 @@ describe("what PM knows itself", () => {
     }
   });
 
+  it("knows the dates of a file in the cloud that became a document here, and keeps its author", () => {
+    for (const source_id of ["gdrive:robin@example.org:F1", "onedrive:robin@example.org:F1"]) {
+      const facts = knownFacts(
+        doc({ source_id, source_author: "Robin", pm_refreshed_at: EDITED, byte_size: 40 }),
+      );
+      expect(facts).toMatchObject({
+        author: "Robin",
+        modifiedBy: null,
+        created: MADE,
+        updated: EDITED,
+        size: 40,
+      });
+    }
+  });
+
   it("says who changed an added file last once it was edited here, and not who wrote it", () => {
     const facts = knownFacts(
       doc({ source_author: "Jane Okafor", source_modified_at: MADE, pm_refreshed_at: EDITED }),
