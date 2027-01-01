@@ -6289,6 +6289,27 @@ export interface PersonSource {
   didnt_keep?: string[];
 }
 
+/** How often to be in touch (`people::in_touch::Every`): "P10D", "P6W", "P3M" or "P1Y". */
+export type TouchEvery = string;
+
+/** What is set for somebody to keep in touch with (`people::in_touch::InTouch`). Days are `YYYY-MM-DD`. */
+export interface InTouch {
+  every: TouchEvery;
+  /** The newest meeting, call, message or mail, or null. A note isn't one. */
+  last: string | null;
+  /** That was a mail, which the timeline doesn't show. */
+  mail: boolean;
+  /** The day it is time again, or was. */
+  due: string;
+}
+
+/** Somebody it is time to be in touch with (`people::in_touch::ReachOut`). */
+export interface ReachOut extends InTouch {
+  id: number;
+  uid: string;
+  display_name: string;
+}
+
 /** One person, everything (`people::Person`). */
 export interface Person {
   id: number;
@@ -6319,6 +6340,8 @@ export interface Person {
   labels: PersonLabelRef[];
   /** The newest "met" entry's date, or null. */
   last_met: string | null;
+  /** How often to be in touch with them, when the user set it. */
+  in_touch?: InTouch | null;
   /** The first page of their timeline, newest first. */
   timeline: TimelinePage;
   sources: PersonSource[];
@@ -6860,7 +6883,7 @@ export type SnapchatChatDone = "added" | "continued" | "nothing_new";
 /** A person PM kept its own values for, and which (`people::import::KeptNote`). */
 export interface PeopleImportKept {
   name: string;
-  /** "name", "birthday", "where you met", "notes" or "some details (over the limit)". */
+  /** "name", "birthday", "where you met", "notes", "how often to be in touch" or "some details (over the limit)". */
   fields: string[];
 }
 

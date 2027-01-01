@@ -823,6 +823,7 @@ fn is_mapped(name: &str) -> bool {
             | "X-PM-MET-WHERE"
             | "X-PM-MET-ON"
             | "X-PM-LEAP-DAY"
+            | "X-PM-KEEP-IN-TOUCH"
             | "X-PM-LOCATION"
             | "X-PM-SCHOOL"
             | "X-PM-FORMER-NAME"
@@ -1793,6 +1794,9 @@ fn build_card(props: &[Prop], warnings: &mut BTreeMap<Warning, usize>) -> Built 
             // Any other word is no answer; `Card::finish` drops it unless the BDAY is 29 February.
             "X-PM-LEAP-DAY" => {
                 card.leap_day = super::LeapDay::from_word(value.trim());
+            }
+            "X-PM-KEEP-IN-TOUCH" => {
+                card.keep_in_touch = super::in_touch::Every::from_word(value);
             }
             "X-PM-LOCATION" if !value.is_empty() => {
                 found.push(Found {

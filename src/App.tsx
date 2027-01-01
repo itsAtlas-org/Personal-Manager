@@ -36,6 +36,7 @@ import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
+import { useReachOut } from "./components/people/useReachOut";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
 import { forgetAllMergeOffers } from "./lib/mergeOffers";
 import { Composer } from "./components/Composer";
@@ -337,6 +338,8 @@ export default function App() {
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
   const storeOpen = !loading && !vaultNeedsUnlock && !vault?.fault && vaultLock?.active !== false;
   const owedMeetings = useOwedMeetings(storeOpen, view);
+  // Who it is time to be in touch with: the same badge, and the top of the People tab.
+  const toReach = useReachOut(storeOpen, view);
   // Google Contacts: the "Changes to check" count joins the People badge, an account Google signed
   // out lights Settings' dot, and opening People (or coming back to the window) nudges the sync.
   const contactsAttention = useContactsAttention(storeOpen, view);
@@ -1474,6 +1477,7 @@ export default function App() {
                   peopleCount={peopleBadgeCount(
                     owedMeetings.meetings.length,
                     contactsAttention.changes,
+                    toReach.length,
                   )}
                   betterFit={betterFit}
                   sheetsNudge={sheetsNudge}
@@ -1638,6 +1642,7 @@ export default function App() {
                       onShowPlace={showPlace.show}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
+                      toReach={toReach}
                       onOpenContactsSettings={(anchor) => {
                         // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.

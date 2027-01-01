@@ -1159,6 +1159,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     // The folded person goes: their remaining label, timeline and project rows cascade, and
     // nothing else points at them any more.
     let moved_me = super::me::follow_merge(tx, from, into)?;
+    super::in_touch::follow_merge(tx, from, into)?;
     tx.execute("DELETE FROM people WHERE id = ?1", params![from])?;
     rekey_person(tx, into)?;
     touch_people(tx, &[into])?;

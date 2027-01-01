@@ -48,6 +48,7 @@ pub mod for_mods;
 pub mod from_snapchat;
 pub mod guest_matches;
 pub mod import;
+pub mod in_touch;
 pub mod labels;
 pub mod links;
 pub mod me;
@@ -480,6 +481,8 @@ pub struct Person {
     pub labels: Vec<LabelRef>,
     /// The newest `met` entry's date, or none.
     pub last_met: Option<String>,
+    /// How often the user wants to be in touch with them, and when it is time again ([`in_touch`]).
+    pub in_touch: Option<in_touch::InTouch>,
     /// The first page of their timeline, newest first; the rest comes from `list_timeline`.
     pub timeline: timeline::TimelinePage,
     pub sources: Vec<SourceInfo>,
@@ -1700,6 +1703,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         details,
         labels: labels_of(conn, id)?,
         last_met: timeline::last_met(conn, id)?,
+        in_touch: in_touch::of(conn, id, &in_touch::Mail::default())?,
         timeline: timeline::TimelinePage {
             entries: Vec::new(),
             next: None,

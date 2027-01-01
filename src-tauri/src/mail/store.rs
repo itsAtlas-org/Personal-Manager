@@ -15,6 +15,7 @@
 mod bookings;
 mod found;
 mod gmail;
+mod last_with;
 mod outlook;
 mod rules;
 mod stacks;
@@ -39,6 +40,7 @@ use crate::error::Result;
 pub use bookings::*;
 pub use found::*;
 pub use gmail::*;
+pub use last_with::*;
 pub use outlook::*;
 pub use rules::*;
 pub use stacks::talk;

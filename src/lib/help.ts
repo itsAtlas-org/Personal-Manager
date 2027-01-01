@@ -383,6 +383,12 @@ export const HELP: Record<string, HelpEntry> = {
       "Meetings, calls, messages and notes with this person, newest first, with when you last met. Press + Log, or Log a meeting in the record or right-click menu, to add one. Deleting an entry asks first and removes it from everyone it names. Someone in Trash has a timeline you can read but not change.",
     ),
   },
+  "people-in-touch": {
+    title: say("Keeping in touch"),
+    body: say(
+      "Say how often you want to be in touch with somebody, on their record beside Last met, or for everyone you ticked. When that long has passed since the last meeting, call or message you logged or the last mail either of you sent, they appear at the top of the People tab and count in its badge. A note doesn't count. The clock starts on the day you choose, so nobody is due at once. + Log takes them off the list, and Later asks again after a week or more. PM never chooses this for you and doesn't send it to Google or Apple.",
+    ),
+  },
   "people-meet": {
     title: say("Who did you meet?"),
     body: say(
@@ -470,13 +476,13 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-apple-writing": {
     title: say("Send my PM changes to iCloud"),
     body: say(
-      "Off until you turn it on, for Keep in sync accounts only. PM first says what will be sent. It sends your changes to names, numbers, emails, birthdays, notes and the like, but never relation to you, where you met, where they are now, map pins, your timeline or projects. Stars and custom fields stay in PM. It deletes an iCloud contact only if you tick the box, and a list only when you delete that label or merge it with another. Labels go only with Keep lists in sync. Turning this off pauses sending; reading carries on.",
+      "Off until you turn it on, for Keep in sync accounts only. PM first says what will be sent. It sends your changes to names, numbers, emails, birthdays, notes and the like, but never relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline or projects. Stars and custom fields stay in PM. It deletes an iCloud contact only if you tick the box, and a list only when you delete that label or merge it with another. Labels go only with Keep lists in sync. Turning this off pauses sending; reading carries on.",
     ),
   },
   "settings-contacts-writing": {
     title: say("Send my PM changes to Google"),
     body: say(
-      "Off until you turn it on, for Keep in sync accounts only. Google asks you to let PM see, edit, download and permanently delete your contacts, and PM says what will be sent. PM sends your changes, but never relation to you, where you met, where they are now, map pins, your timeline or projects. It deletes a contact only when you tick the box, and a label only when you delete that label or merge it with another. Paused stops sending while reading carries on. Labels go only with Keep lists in sync. Needs Google's permission again means PM can no longer change contacts.",
+      "Off until you turn it on, for Keep in sync accounts only. Google asks you to let PM see, edit, download and permanently delete your contacts, and PM says what will be sent. PM sends your changes, but never relation to you, where you met, where they are now, how often to be in touch, map pins, your timeline or projects. It deletes a contact only when you tick the box, and a label only when you delete that label or merge it with another. Paused stops sending while reading carries on. Labels go only with Keep lists in sync. Needs Google's permission again means PM can no longer change contacts.",
     ),
   },
   "nav-documents": {

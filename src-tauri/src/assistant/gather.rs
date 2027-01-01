@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
+use super::mail_found;
 use super::mod_data;
 use super::work_log;
 use crate::app_language::{self, AppLanguage};
@@ -138,7 +139,8 @@ pub fn fingerprint(conn: &Connection, ask: &Ask, models: &[String]) -> Result<St
 
 /// Read everything.
 pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
-    let reading = Reading::new(ask);
+    let mut reading = Reading::new(ask);
+    reading.by_mail = true;
     let mut projects = projects::list_active_overviews(conn, &reading.today)?;
     // The inbox is not a project: nothing in it is on track or late, and its documents say they are in none.
     projects.retain(|p| !is_inbox(&p.name));
@@ -246,6 +248,9 @@ fn mark_clashes(events: &mut [Event]) {
 pub(super) struct Reading {
     mode: Mode,
     contacts: bool,
+    /// A mail counts as being in touch, out of the accounts the assistant may read. Off, unless whoever made
+    /// this knows that mail may be seen.
+    pub(super) by_mail: bool,
     pub(super) zone: Tz,
     now: DateTime<Utc>,
     pub(super) date: NaiveDate,
@@ -282,6 +287,7 @@ impl Reading {
         Self {
             mode: ask.mode,
             contacts: ask.contacts,
+            by_mail: false,
             zone: ask.zone,
             now: ask.now,
             date: clock::today_in_at(ask.zone, ask.now),
@@ -290,6 +296,19 @@ impl Reading {
             since_text: ask
                 .since
                 .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true)),
+        }
+    }
+
+    /// When there was last a mail with each of these addresses, where that may be seen.
+    pub(super) fn last_mail(
+        &self,
+        conn: &Connection,
+        who: &[&str],
+    ) -> Result<HashMap<String, String>> {
+        if self.by_mail {
+            mail_found::last_with(conn, who)
+        } else {
+            Ok(HashMap::new())
         }
     }
 
@@ -890,6 +909,7 @@ impl Reading {
                 titles: &titles,
                 projects,
                 since: self.since_text.as_deref(),
+                last_mail: &|who| self.last_mail(conn, who),
             },
         )?;
         let items = who.known.into_iter().map(|k| {

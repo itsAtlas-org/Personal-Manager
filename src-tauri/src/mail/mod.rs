@@ -1049,7 +1049,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 24] = [
+        const MAY: [&str; 25] = [
             "mail/",
             "assistant/mail_found.rs",
             "assistant/mail_found_tests.rs",
@@ -1069,6 +1069,8 @@ mod tests {
             "commands/mail_server.rs",
             "commands/mail_tidy.rs",
             "commands/mail_writing.rs",
+            // When there was last a mail with somebody the person keeps in touch with (#1689). No mail.
+            "commands/people.rs",
             "commands/mail_writing_tests.rs",
             "commands/icloud.rs",
             "commands/mod.rs",

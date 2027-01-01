@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The record's Timeline section (spec 6.1): "Last met 12-11-2026 (2 weeks ago)" or "Not met yet" at
-// the top, "+ Log", and the entries newest first. The first page comes with the person; "Show
+// the top, "+ Log", how often to keep in touch (#1689), and the entries newest first. The first page comes with the person; "Show
 // earlier entries" reads the next. Edit and Delete are the owner's (it holds the dialogs and does
 // the writes), so this draws and asks. A person in Trash is read-only, as their other sections are.
 //
@@ -15,8 +15,9 @@ import { listTimeline } from "../../lib/ipc";
 import { errorWords } from "../../lib/people";
 import { lastMetLine } from "../../lib/personRecord";
 import { entryWhen, entryWith, kindNoun, kindWord } from "../../lib/timeline";
-import type { Person, TimelineEntry, TimelinePage } from "../../lib/types";
+import type { Person, TimelineEntry, TimelinePage, TouchEvery } from "../../lib/types";
 import { Button, Collapsible } from "../ui";
+import { KeepInTouch } from "./KeepInTouch";
 import { OwnNote } from "./StoredNotes";
 import { say } from "../../kit/lib/words";
 
@@ -29,9 +30,19 @@ interface Props {
   onLog: () => void;
   onEdit: (entry: TimelineEntry) => void;
   onDelete: (entry: TimelineEntry) => void;
+  onKeepInTouch: (every: TouchEvery | null) => void;
 }
 
-export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onDelete }: Props) {
+export function PersonTimeline({
+  person,
+  trashed,
+  today,
+  rev,
+  onLog,
+  onEdit,
+  onDelete,
+  onKeepInTouch,
+}: Props) {
   const [open, setOpen] = useRememberedFold("people.record.timeline", true);
   const first: TimelinePage = person.timeline;
   // Later pages, read on request; the record's own page is always the newest, so they follow it.
@@ -104,6 +115,9 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
               </Button>
             )}
           </div>
+          {!you && !trashed && (
+            <KeepInTouch touch={person.in_touch ?? null} today={today} onChoose={onKeepInTouch} />
+          )}
 
           {entries.length === 0 ? (
             <p className="text-sm text-ink3">
